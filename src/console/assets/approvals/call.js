@@ -2,8 +2,9 @@ import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { plainCode } from "../plainError.js";
 import { demo, planUrl, workspaceStop } from "../home/facts.js";
+import { reasonText } from "./refusals.js";
 import { offersApprove } from "../approvalCallView.js";
-import { activation, admin, changed, closed, digest, outcome, rowFacts, safeId } from "./facts.js";
+import { activation, admin, changed, closed, digest, outcome, reviewers, rowFacts, safeId, starterListed } from "./facts.js";
 
 // Studio rejects invisible text in an approval name. Keep the same exclusions for a displayed decision.
 export const visible = text => typeof text === "string" &&
@@ -65,25 +66,27 @@ export function callFacts(s) {
   const link = destination(s, r);
   const hold = blocked(s, r);
   const mine = q?.askedBy?.you || [me.userId, me.username].includes(r.initiator?.replace(/^(LOCAL_USER|WORKSPACE_ROUTER):/, ""));
+  const starter = starterListed(q, me) && r.requireDistinctUsers === false && r.requiredApprovals === 1 &&
+    record.quorum?.required === 1 && record.quorum.received === 0;
   const canWithdraw = me.roles.includes("OWNER") || r.initiator === me.userId ||
     r.initiator?.endsWith(":" + me.userId) || (q?.askedBy?.you && r.initiator?.startsWith("sha256-16:"));
   const missing = incomplete(call, s.copy, r, binding);
-  const starter = r.requireDistinctUsers === false && q?.you === "decide"
-    && Array.isArray(q.canDecide) && q.canDecide.includes(me.username);
-  const note = admin(me) ? "Sign in as a person to say yes." : mine && !starter ? "You started this work. Someone else must say yes."
+  const note = reasonText(q?.why) || (admin(me) ? "Sign in as a person to say yes." : mine && !starter ? "You started this work. Someone else must say yes."
     : q?.you === "decided" ? "You already answered. Another reviewer needs to decide."
-    : q?.you !== "decide" ? "Someone else must say yes." : missing;
+    : q?.you !== "decide" ? "Someone else must say yes." : missing);
   const no = !hold && !link;
   const yes = no && !note && q?.you === "decide" && ["call", "other"].includes(q.kind);
   const sign = no && !admin(me);
   const signed = q?.needsSignature || r.esignRequirement?.decisions?.includes("APPROVE_EXECUTE");
+  const after = outcome(record.sentence || record.happened || record.afterYes !== undefined ? record : q);
+  const people = reviewers(q, { ...record.quorum, after });
   return { title: call?.title || r.toolName || "One request", subject: q?.agentName || r.agentId,
-    requirement: call?.paper?.kind === "message" || (Array.isArray(call?.paper) && call.paper[0]?.kind === "message")
-      ? "A sent message cannot be taken back." : "",
+    requirement: [people, call?.paper?.kind === "message" || (Array.isArray(call?.paper) && call.paper[0]?.kind === "message")
+      ? "A sent message cannot be taken back." : ""].filter(Boolean).join(" "),
     question: "Allow this action?", warning: hold || note, missing, yes, no, sign, signed, link,
-    cancel: !link && record.status === "PENDING" && q?.id === s.id && !demo(me) && !me.thisComputer &&
+    cancel: !link && record.status === "PENDING" && q?.status === "PENDING" && q.id === s.id && !demo(me) && !me.thisComputer &&
       (admin(me) || canWithdraw) && (admin(me) || me.nativeCsrfToken && s.waiting?.person?.username === me.username),
-    after: outcome(record.sentence || record.afterYes ? record : q), decisions: record.decisions, status: record.status,
+    after, decisions: record.decisions, status: record.status,
     required: record.quorum?.required, received: record.quorum?.received, created: r.createdTs, end: r.expiresTs };
 }
 
@@ -101,12 +104,14 @@ function paper(p, i, all) {
 
 export function callPaper(s, facts) {
   const { request: r, call } = s.record;
+  const rules = s.rules?.agentId === r.agentId ? s.rules : null;
+  const kind = Array.isArray(rules?.outcomes) && rules.outcomes.find(item => item?.actionClass === r.actionClass);
   const shown = call && !call.withheld && !call.unavailable && Array.isArray(call.lines);
   const papers = shown && call.paper ? [call.paper].flat() : [];
   return html`<div class="approval-call d-letters">
     ${papers.length > 1 && html`<p>Read all ${papers.length} parts before you answer.</p>`}
     ${papers.map(paper)}
-    ${s.result?.step === "yes" && s.record.status === "PENDING" && html`<p>Another reviewer needs to decide.</p>`}
+    ${s.result?.step === "yes" && s.result.happened === "waiting" && s.record.status === "PENDING" && html`<p>Another reviewer needs to decide.</p>`}
     <article class="paper"><header class="d-to"><h2>${r.toolName || "Requested action"}</h2>
       <span>${plainCode(r.actionClass)} · ${r.riskTier || "Unknown"} risk</span></header>
       ${shown && html`<p>Working folder <code class="approval-folder">${call.folder}</code></p>
@@ -117,7 +122,10 @@ export function callPaper(s, facts) {
     ${Array.isArray(s.copy?.papers) && s.copy.requestDigestSha256 === s.record.requestBindingDigestSha256 && html`<article class="paper"><h2>Copy for sharing</h2>
       ${s.copy.papers.map(p => html`<pre>${JSON.stringify(p, null, 2)}</pre>`)}<p>Fingerprint ${s.copy.digest}</p></article>`}
     ${facts.link && btn(facts.link.button, { to: facts.link.to, go: true })}
-    <div class="pro"><p>Request fingerprint ${s.record.requestBindingDigestSha256 || "unavailable"}</p>
+    ${rules?.canSwitchOn === true && s.me.roles.includes("OWNER") && btn("Review workspace rules", { to: "./agent-rules?agent=" + encodeURIComponent(r.agentId) })}
+    <div class="pro"><p>${r.actionClass} · Approvals required for this request · ${facts.required ?? "unknown"}</p>
+    ${Number.isInteger(kind?.peopleNeeded) && Number.isInteger(kind?.peopleHere) && html`<p>General rule for this kind of action · ${kind.peopleNeeded} needed · ${kind.peopleHere} with a matching role. This request can have different limits.</p>`}
+    <p>Request fingerprint ${s.record.requestBindingDigestSha256 || "unavailable"}</p>
     ${call?.digest && html`<p>Arguments fingerprint ${call.digest}</p>`}
     ${safeId(s.id) && safeId(r.agentId) && cmd("amc approvals show " + s.id + " --agent " + r.agentId, "Read the request in a terminal")}</div>
     </div>`;

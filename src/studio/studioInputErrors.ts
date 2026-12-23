@@ -4,6 +4,7 @@ import { AgentNotNamedError } from "../fleet/chosenAgent.js";
 import { UnverifiedRecordError } from "../utils/unverifiedRecordError.js";
 import { RunReportReadError } from "../diagnostic/runReportReadError.js";
 import { AdminTokenApprovalRefusedError } from "../approvals/adminTokenApproval.js";
+import { refusedNameWords } from "../utils/pathSafety.js";
 
 /**
  * C-08: refusals about what the caller sent that some routes throw as plain Errors deep inside (an advisory, plugin,
@@ -13,7 +14,7 @@ import { AdminTokenApprovalRefusedError } from "../approvals/adminTokenApproval.
 const NOT_FOUND = /^(?:advisory not found|plugin is not installed|registry not configured in workspace)\b/i;
 const BAD_INPUT = /^(?:Unknown org role\(s\))/i;
 const SAID_PLAINLY = /^Username must be /;
-const STORE_ID_ESCAPES = /^path escapes the (?:value scope|value contracts|passport cache) folder(?:$|: )/;
+const RUN_REPORT = /^\/runs\/[^/]+\/report$/;
 
 export function studioInputError(pathname: string, error: unknown): { status: 400 | 403 | 404 | 409; body: { error: string; code?: string } } | null {
   const problem = caseInputError(error);
@@ -27,8 +28,10 @@ export function studioInputError(pathname: string, error: unknown): { status: 40
   const message = error instanceof Error ? error.message : String(error);
   if (NOT_FOUND.test(message)) return { status: 404, body: { error: message, code: "NOT_FOUND" } };
   if (SAID_PLAINLY.test(message)) return { status: 400, body: { error: message, code: "BAD_INPUT" } };
-  // A scope id that would leave the value or passport store. The thrown text names the id, so it is not echoed.
-  if (STORE_ID_ESCAPES.test(message)) return { status: 400, body: { error: "That id is not valid. Use the id of an item in this workspace.", code: "BAD_INPUT" } };
+  // The run report has its own words for an id it cannot use, also when the address check stops the request first.
+  if (message === "path escapes the request folder" && RUN_REPORT.test(pathname)) return { status: 400, body: { error: "invalid run id" } };
+  const refused = refusedNameWords(error);
+  if (refused !== null) return { status: 400, body: { error: refused, code: "BAD_INPUT" } };
   if (BAD_INPUT.test(message)) return { status: 400, body: { error: `${message}. Pick roles from the list.`, code: "BAD_INPUT" } };
   // A file the caller named that is not there: say so without the server's full path.
   if (pathname === "/bench/publish" && (error as NodeJS.ErrnoException | null)?.code === "ENOENT") {

@@ -1,8 +1,9 @@
 import { flag, object, protectedEndpoints, text, type Endpoint, type Paths } from "./protectedOpenapi.js";
 
 const name = { ...text, minLength: 1 };
-const keyFile = { ...name, description: "Path to a local key file. Never put key material in the request." };
+const keyFile = { ...name, description: "Name of a key file in the workspace. For a registry that AMC made, the keyPath of that answer. Never put key material in the request." };
 const invalid = { "400": { description: "Check the required fields and the local trust configuration." } };
+const keptRegistry = { ...invalid, "409": { description: "The registry stays as it is. The answer says why and what to do next." } };
 
 export function pluginOperations(): Paths {
   const post = (path: string, summary: string, body: object, extras?: Partial<Endpoint>): Endpoint => ({
@@ -19,9 +20,9 @@ export function pluginOperations(): Paths {
     post("registries-apply", "Apply registry settings to this workspace", object({ config: object({}) }, ["config"])),
     post("registry-fingerprint", "Calculate a registry public key fingerprint", object({ pubkeyPath: name }, ["pubkeyPath"]),
       { data: object({ fingerprint: text }, ["fingerprint"]) }),
-    post("registry/init", "Initialize a local registry", object({ dir: name, registryId: text, registryName: text }, ["dir"]), { status: 201 }),
+    post("registry/init", "Initialize a local registry", object({ dir: name, registryId: text, registryName: text }, ["dir"]), { status: 201, responses: keptRegistry }),
     post("registry/publish", "Add a package to a local registry", object({ dir: name, pluginFile: name,
-      registryKeyPath: keyFile }, ["dir", "pluginFile", "registryKeyPath"]), { status: 201 }),
+      registryKeyPath: keyFile }, ["dir", "pluginFile", "registryKeyPath"]), { status: 201, responses: keptRegistry }),
     post("registry/verify", "Check a registry against local trust settings", object({ dir: name }, ["dir"]),
       { description: "Trust anchors come from the workspace. Requests cannot supply replacement trust settings." }),
     post("search", "Search a plugin registry", object({ registry: name, query: text }, ["registry"])),

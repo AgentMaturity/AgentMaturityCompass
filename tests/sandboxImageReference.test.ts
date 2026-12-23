@@ -189,3 +189,20 @@ describe("image references the repository uses are accepted unchanged", () => {
     expect(buildSandboxDockerArgs({ workspace, ...base, image })).toEqual(expectedArgs(image));
   });
 });
+
+describe("the sandbox joins a network of its own", () => {
+  const NETWORK_REFUSAL = "sandbox network must be a docker network name";
+
+  test("a docker network name is accepted by the preview", async () => {
+    const reply = await post("/api/v1/sandbox/docker-args", { ...base, networkName: "team_net-1.a" });
+    expect(reply.status).toBe(200);
+    expect(reply.json.data.dockerArgs.slice(0, 4)).toEqual(["run", "--rm", "--network", "team_net-1.a"]);
+  });
+
+  test.each([OPTION_LIKE, "host", "container:web", "name=web", "two words", ".net", 7])("%s is refused before any docker command", async (networkName) => {
+    const reply = await post("/api/v1/sandbox/docker-args", { ...base, networkName });
+    expect([reply.status, JSON.stringify(reply.json).includes(NETWORK_REFUSAL)]).toEqual([400, true]);
+    await expect(runSandboxCommand({ workspace, ...base, networkName: networkName as string })).rejects.toThrow(NETWORK_REFUSAL);
+    expect(childProcessCalls()).toBe(0);
+  });
+});

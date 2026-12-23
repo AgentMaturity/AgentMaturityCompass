@@ -126,7 +126,7 @@ export function tools(s) {
   for (const tool of s.can?.scope?.tools ?? []) {
     for (const key of ["paths", "hosts"]) for (const path of tool[key] ?? []) {
       const folder = key === "paths", id = `tools:${folder ? "folder" : "web"}:${path}`;
-      const name = folder ? path.replace(/^\.\//, "").replace(/\/\*\*$/, "") || path : path;
+      const name = folder ? path.replace(/^\.\//, "").replace(/\/?\*\*$/, "") || "The workspace folder" : path;
       if (!places.has(id)) places.set(id, { id, path, name, icon: folder ? "folder" : "globe", tools: [],
         text: !s.can.scope.ready ? "Unavailable in Chat" : "Each use in Chat asks first." });
       places.get(id).tools.push(tool);

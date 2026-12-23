@@ -1,9 +1,11 @@
 import { manageSignIns } from "../auth/sessionRecords.js";
 import { writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
+import { bindAnswerWorkspace } from "../utils/answerJson.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { archiveHostWorkspace, checkWorkspaceArchive, hostLifecycleLock, WorkspaceArchiveError } from "./hostArchive.js";
 import { URL } from "node:url";
+import { writeOpenAuditCounts } from "../gateway/preAuthAudit.js";
 import { hostedTraceIdentity } from "../identity/hostedTraceRead.js";
 import { startStudioApiServer } from "../studio/studioServer.js";
 import { serveConsolePath } from "../console/consoleServer.js";
@@ -536,6 +538,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
 
   const server = createServer(async (req, res) => {
     if (workspaceApis.closing) { writeControlError(res, 503, "workspace router is stopping"); return; }
+    bindAnswerWorkspace(res, options.hostDir);
     try {
       const url = new URL(req.url ?? "/", `http://${options.host}:${options.port}`);
       const pathname = url.pathname;
@@ -810,7 +813,8 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
           started = startSamlLogin({
             hostDir: options.hostDir,
             config: identityConfig,
-            providerId
+            providerId,
+            address: clientIp
           });
         } catch (error) {
           writeControlError(res, 400, String(error));
@@ -1429,6 +1433,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
       // Begin service teardown before HTTP drain: hosted streams may be waiting on those services.
       const runtimesClosing = workspaceApis.close();
       shutdown = Promise.allSettled([runtimesClosing, new Promise<void>(done => server.close(() => done()))]).then(results => {
+        writeOpenAuditCounts();
         if (results.some(result => result.status === "rejected")) throw new Error("Workspace router shutdown did not complete cleanly.");
         release();
       });

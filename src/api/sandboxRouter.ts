@@ -6,9 +6,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, apiSuccess, apiError } from './apiHelpers.js';
 
-/** A refused image is the caller's mistake; every other failure stays a server error. */
+/** A refused image or network is the caller's mistake; every other failure stays a server error. */
 function sandboxErrorStatus(err: unknown): number {
-  return err instanceof Error && err.name === 'SandboxImageError' ? 400 : 500;
+  return err instanceof Error && err.name === 'SandboxArgumentError' ? 400 : 500;
 }
 
 export async function handleSandboxRoute(

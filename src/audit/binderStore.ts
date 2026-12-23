@@ -3,6 +3,7 @@ import { prepareFileSignatureWithAuditor, signSerializedPayloadWithAuditor } fro
 import { publishAuditFiles, type AuditPublicationOptions } from "./binderPublication.js";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { childPath } from "../utils/pathSafety.js";
 import { inCheckPass } from "../utils/checkPass.js";
 import { UnverifiedRecordError } from "../utils/unverifiedRecordError.js";
 import { verifiedExportsDirectory } from "./binderExportReader.js";
@@ -18,7 +19,7 @@ function scopeSegment(scopeType: "WORKSPACE" | "NODE" | "AGENT"): string {
 }
 
 export function binderCachePath(workspace: string, scopeType: "WORKSPACE" | "NODE" | "AGENT", scopeId: string): string {
-  return join(auditBindersCacheDir(workspace), `latest_${scopeSegment(scopeType)}_${scopeId}.json`);
+  return childPath(auditBindersCacheDir(workspace), "the audit binder cache folder", `latest_${scopeSegment(scopeType)}_${scopeId}.json`);
 }
 
 export function binderCacheSigPath(workspace: string, scopeType: "WORKSPACE" | "NODE" | "AGENT", scopeId: string): string {
@@ -26,7 +27,7 @@ export function binderCacheSigPath(workspace: string, scopeType: "WORKSPACE" | "
 }
 
 export function binderExportsScopeDir(workspace: string, scopeType: "WORKSPACE" | "NODE" | "AGENT", scopeId: string): string {
-  return join(auditBindersExportsDir(workspace), scopeSegment(scopeType), scopeId);
+  return childPath(join(auditBindersExportsDir(workspace), scopeSegment(scopeType)), "the audit binder exports folder", scopeId);
 }
 
 export function saveBinderCache(params: {

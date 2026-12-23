@@ -32,7 +32,7 @@ amc connect --token-file ./agent.token --bridge-url http://127.0.0.1:3212
 ## Security Properties
 
 - Pairing codes are single-use and expire strictly.
-- Redeem is rate-limited and audited.
+- Redeem is rate-limited and audited. Refused codes leave at most ten audit rows a minute for each address and kind. The next refusal after that minute adds one row with the number of the others.
 - Redeem returns a signed lease token with bounded scopes/TTL.
 - Agents cannot create pairing codes.
 

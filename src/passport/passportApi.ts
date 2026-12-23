@@ -18,6 +18,7 @@ import { PASSPORT_POLICY_CONFIGURED, witnessConfiguration } from "../transparenc
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { childPath } from "../utils/pathSafety.js";
 import { passportPolicySchema, type PassportPolicy } from "./passportPolicySchema.js";
 import {
   defaultPassportExportPath,
@@ -57,7 +58,7 @@ function pendingExportDir(workspace: string): string {
 }
 
 function pendingExportPath(workspace: string, approvalRequestId: string): string {
-  return join(pendingExportDir(workspace), `${approvalRequestId}.json`);
+  return childPath(pendingExportDir(workspace), "the pending exports folder", `${approvalRequestId}.json`);
 }
 
 function savePendingExport(workspace: string, pending: z.infer<typeof pendingExportSchema>): string {

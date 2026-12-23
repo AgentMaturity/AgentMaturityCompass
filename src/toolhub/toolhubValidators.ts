@@ -408,8 +408,10 @@ function locationRefusal(workspace: string, resolvedPath: string, allow: string[
   if (allow.length > 0 && !allow.some((pattern) => globToRegex(normalizePattern(pattern)).test(relWithDot))) {
     return `path '${relWithDot}' not in allowlist`;
   }
+  // Asked for the name with and without `./` in front, so a deny holds at the top of the workspace as it does in a folder.
   // Case-insensitive, so a deny holds against `.AMC` on a case-insensitive volume; it can only deny more.
-  if (deny.length > 0 && deny.some((pattern) => globToRegex(normalizePattern(pattern), "i").test(relWithDot))) {
+  const names = rel ? [rel, `./${rel}`] : [relWithDot];
+  if (deny.some((pattern) => names.some((name) => globToRegex(normalizePattern(pattern), "i").test(name)))) {
     return `path '${relWithDot}' blocked by denylist`;
   }
   return null;
@@ -505,17 +507,11 @@ function shellCommandRules(tool: ToolDefinition): CommandRule[] | null {
  *   ../etc       "./"+globstar  none            denied  (outside the workspace)
  *   .git/hooks   "./"+globstar  none            denied  (leading dot never matches)
  *   src          "./"+globstar  none            allowed
- *   ../etc       bare globstar  a .git pattern  ALLOWED (an escape!)
- *   .git/hooks   bare globstar  a .git pattern  ALLOWED (the deny never fires)
  *
- * So there is deliberately NO deny list here. An earlier version carried
- * patterns for `.amc` and `.git`, and neither ever fired: `.amc` is refused
- * unconditionally inside `pathAllowedByPatterns`, and a `.git` pattern of the
- * globstar-slash form needs a segment before `.git` that a workspace-relative
- * path does not have. A deny list that cannot fire is the same
- * dead-config-reading-as-policy this rewrite exists to remove — worse here,
- * because widening the allow pattern to a bare globstar to "make the deny
- * work" would have opened an escape.
+ * So there is deliberately NO deny list here: the allow pattern already keeps
+ * out what one would name, and `.amc` is refused unconditionally inside
+ * `pathAllowedByPatterns`. A bare globstar reads `../etc` as a match too, so
+ * this pattern is not widened to one.
  */
 const CWD_ALLOW_PATTERNS = ["./**"];
 

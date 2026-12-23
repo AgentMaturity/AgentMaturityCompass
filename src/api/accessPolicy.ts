@@ -207,6 +207,10 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     if (/^\/api\/v1\/console\/rewind\//.test(pathname)) {
       return { access: "verify", roles: [...VERIFIER_ROLES] };
     }
+    // This check starts the tools it looks for, so it belongs to the roles that operate.
+    if (pathname === "/api/v1/adapters/detect") {
+      return { access: "operate", roles: [...OPERATOR_ROLES] };
+    }
     return { access: "read", roles: [...HUMAN_READ_ROLES] };
   }
 

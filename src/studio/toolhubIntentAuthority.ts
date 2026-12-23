@@ -9,6 +9,7 @@ import { nativeCsrfTokenForSession } from "./nativeAdmission.js";
 import { authenticateStudioAgent } from "./agentCredentialAuth.js";
 import { loadGatewayConfig } from "../gateway/config.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
+import { recordRefusedLease } from "../leases/leaseRefusalAudit.js";
 import { readRevokedLeaseIds } from "../leases/leaseStore.js";
 import { verifyLeaseToken } from "../leases/leaseVerifier.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
@@ -86,6 +87,17 @@ export function hasScope(auth: AuthContext, scope: string): boolean {
   return auth.isAdmin || auth.scopes.has("*") || auth.scopes.has(scope);
 }
 
+function carriedLease(workspace: string, req: IncomingMessage): { leaseToken: string | null; path: string } {
+  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`);
+  return { leaseToken: extractLeaseCarrier({ headers: req.headers, url, allowQueryCarrier: leaseQueryCarrierEnabled(workspace) }).leaseToken, path: url.pathname };
+}
+
+/** For a route that refuses an agent's lease by its scopes, before verifyLeaseForScope looks at it. */
+export function recordScopeRefusal(workspace: string, req: IncomingMessage, scope: string): void {
+  const { leaseToken, path } = carriedLease(workspace, req);
+  if (leaseToken) recordRefusedLease({ workspace, source: "studio", token: leaseToken, reason: `lease scope denied: ${scope}`, path });
+}
+
 export function verifyLeaseForScope(params: {
   workspace: string;
   req: IncomingMessage;
@@ -95,13 +107,7 @@ export function verifyLeaseForScope(params: {
   model?: string | null;
   actionClass?: ActionClass;
 }): { ok: true } | { ok: false; status: number; error: string } {
-  const parsedUrl = new URL(params.req.url ?? "/", `http://${params.req.headers.host ?? "127.0.0.1"}`);
-  const carrier = extractLeaseCarrier({
-    headers: params.req.headers,
-    url: parsedUrl,
-    allowQueryCarrier: leaseQueryCarrierEnabled(params.workspace)
-  });
-  const leaseToken = carrier.leaseToken ?? undefined;
+  const { leaseToken, path } = carriedLease(params.workspace, params.req);
   if (!leaseToken) {
     return {
       ok: false,
@@ -132,6 +138,7 @@ export function verifyLeaseForScope(params: {
   });
   if (!verification.ok) {
     const message = verification.error ?? "lease verification failed";
+    recordRefusedLease({ workspace: params.workspace, source: "studio", token: leaseToken, reason: message, path });
     const status = message.includes("scope denied") ||
       message.includes("route denied") ||
       message.includes("model denied") ||

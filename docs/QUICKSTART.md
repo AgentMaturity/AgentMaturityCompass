@@ -85,7 +85,7 @@ Follow the explicit stub/echo command it prints. This exercises local recording,
 A new workspace starts with signed rules for its tools (`--tools workspace`). `fs.read`,
 `ls` and `glob` run on their own inside the folder. `fs.write` and `fs.edit` ask first and
 run after one person says yes. There is no shell and no network tool, and files that
-usually hold secrets stay closed. See [Starting rules](GOVERNOR.md#starting-rules). A
+usually hold secrets stay closed. See [Starting rules](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#starting-rules). A
 workspace made by an earlier version denies every workspace tool call with
 `missing-policy` until `amc firewall enable` has signed its Runtime Firewall policy.
 
@@ -209,6 +209,8 @@ the semver policy and both starter profiles.
 ---
 
 ## 2. Run AMC in your agent project
+
+Release 1.1.1 has most of the evidence-score steps in an older form; `amc connect hooks` (step 3) is new in the source build.
 
 ```bash
 mkdir my-agent && cd my-agent
@@ -445,7 +447,7 @@ amc up
 amc adapters run --agent my-agent --adapter generic-cli -- your-agent-command
 ```
 
-> See [the examples](../examples/README.md). AMC sees requests routed through its gateway. Check which requests your agent sends there.
+> See [the examples](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/README.md). AMC sees requests routed through its gateway. Check which requests your agent sends there.
 
 ---
 

@@ -68,12 +68,15 @@ export async function handleAdaptersRoute(
   // GET /api/v1/adapters/detect — detect installed adapter runtimes
   if (pathname === '/api/v1/adapters/detect' && method === 'GET') {
     try {
-      const timeoutMs = queryParam(req.url ?? '', 'timeoutMs');
+      const given = queryParam(req.url ?? '', 'timeoutMs');
+      const timeoutMs = given ? Number(given) : undefined;
+      // Every tool found is started once, and Studio waits for each of them.
+      if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10_000)) {
+        apiError(res, 400, 'timeoutMs must be a whole number from 1 to 10000.');
+        return true;
+      }
       const { adaptersDetectCli } = await import('../adapters/adapterCli.js');
-      const rows = adaptersDetectCli({
-        workspace,
-        timeoutMs: timeoutMs ? Number(timeoutMs) : undefined,
-      });
+      const rows = adaptersDetectCli({ workspace, timeoutMs });
       apiSuccess(res, { adapters: rows, total: rows.length });
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Adapters detect failed');

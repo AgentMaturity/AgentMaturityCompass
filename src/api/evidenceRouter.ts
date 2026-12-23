@@ -6,6 +6,7 @@ import { runHashHttpOptions } from "./runHashPublication.js";
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, apiSuccess, apiError, apiRequestError, pathParam, queryParam } from './apiHelpers.js';
+import { requestFile } from './requestFile.js';
 import { basename, join, resolve } from 'node:path';
 import { isRecordName } from '../utils/pathSafety.js';
 import { readdirSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -375,7 +376,7 @@ export async function handleEvidenceRoute(
       const result = ingestEvidence({
         workspace,
         agentId: body.agentId ?? 'default',
-        inputPath: body.inputPath,
+        inputPath: requestFile(workspace, body.inputPath, 'content'),
         type: body.type as Parameters<typeof ingestEvidence>[0]['type'],
       });
       apiSuccess(res, { collected: true, ...result }, 201);

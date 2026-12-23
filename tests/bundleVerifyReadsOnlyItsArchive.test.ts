@@ -41,7 +41,7 @@ function extract(archive: string): string {
 }
 
 function pack(root: string, name: string): string {
-  const out = join(dir("amc-bundle-inside-out-"), name);
+  const out = join(workspace, name);
   tar(["-czf", out, "-C", root, "."]);
   return out;
 }

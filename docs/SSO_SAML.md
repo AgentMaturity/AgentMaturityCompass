@@ -37,7 +37,7 @@ The Assertion Consumer Service base64-decodes the posted `SAMLResponse` as a JSO
 
 - a signature over AMC's compact JSON assertion, checked with the configured IdP certificate (not a SAML XML signature)
 - issuer equals the configured IdP issuer, and audience equals the SP entity ID
-- `inResponseTo` equals the pending login request, whose relay state is single-use and expires after 10 minutes
+- `inResponseTo` equals the pending login request, whose relay state is single-use and expires after 10 minutes; at most 1000 started sign-ins wait at one time, and one more takes the place of the oldest one from the address that started the most, whose person starts again
 - `notBefore` and `notOnOrAfter`, both required as numbers in milliseconds since the Unix epoch, with `notOnOrAfter` after `notBefore` and a lifetime of at most 10 minutes, and the current time inside that window within the configured clock skew (`saml.security.acceptedClockSkewMs`, default 120000), which is honoured up to 5 minutes: a larger value still loads and is treated as 5 minutes
 - a non-empty subject and email
 

@@ -113,10 +113,12 @@ describe("website hero truth", () => {
     expect(install).toContain("so you can type <code>amc</code> in any folder");
     expect(install).toContain("installs the published 1.1.1");
     expect(install).toContain("has not been tested on a real Windows machine");
-    for (const label of ["Chat with an AI in my browser", "Try a demo chat (no account or key needed)",
-      "Build an agent for my industry (A4 Forge preview)", "Open the console in my browser", "Just show my score (empty for now)"]) {
+    for (const label of ["Chat with an AI in my browser", "Try made-up answers (no account or key needed)",
+      "Give an agent a job", "Open AMC in my browser", "Score this folder (no score yet)"]) {
       expect(read("src/setup/frontDoor.ts")).toContain(label);
-      expect(install).toContain(label);
+      for (const file of ["index.html", "get.html", "install.html", "install/index.html"]) {
+        expect(read(`website/${file}`), file).toContain(label);
+      }
     }
     for (const os of ["mac", "win", "linux"]) expect(install).toContain(`id="${os}"`);
     for (const [file, line] of [["sh", "curl -fsSL https://agentmaturity.co/install-source.sh | sh"],

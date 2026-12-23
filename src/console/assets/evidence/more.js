@@ -113,7 +113,7 @@ export const GROUPS = [
   { ...lessons, draw: (data, { roles }) => html`${lessons.draw(data)}${may(roles, WORK)
     && html`<div class="actions">${btn("Keep a lesson from the newest episode", { act: "lesson" })}</div>`}` },
   guarded,
-  { ...imports, draw: (data, { roles }) => html`${imports.draw(data)}${may(roles, WORK) && html`<form class="e-pick" data-act="review"><label class="labelled"><span>A folder or a file on the computer where AMC runs</span>
+  { ...imports, draw: (data, { roles }) => html`${imports.draw(data)}${may(roles, WORK) && html`<form class="e-pick" data-act="review"><label class="labelled"><span>A file or folder in this workspace</span>
     <input id="e-import" autocomplete="off" spellcheck="false"></label><button class="btn">Look at it first</button></form>
     <p class="soft">What another tool says stays its own word. AMC does not check it.</p><div data-row></div>`}` },
   listed({ id: "models", title: "Models compared", path: of("/api/v1/strategy/runs", 6), rows: "runs", heads: ["Run", "Best choice", "Change of route", "Why"],

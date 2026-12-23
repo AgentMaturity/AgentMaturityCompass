@@ -271,7 +271,7 @@ export class PackManager {
     for (const [name, pkg] of Object.entries(lockfile.packages)) {
       // Match name or check manifest for description/keywords
       const nameMatch = name.toLowerCase().includes(lowerQuery);
-      const manifestPath = join(this.packDir, name, "pack.json");
+      const manifestPath = join(this.packFolder(name), "pack.json");
       let manifest: any = {};
       if (pathExists(manifestPath)) {
         try { manifest = JSON.parse(readUtf8(manifestPath)); } catch { /* skip */ }
@@ -351,7 +351,7 @@ export class PackManager {
       return lockfile.packages[name].version;
     }
     // Check local pack manifest
-    const manifestPath = join(this.packDir, name, "pack.json");
+    const manifestPath = join(this.packFolder(name), "pack.json");
     if (pathExists(manifestPath)) {
       try {
         const manifest = JSON.parse(readUtf8(manifestPath));
@@ -365,7 +365,7 @@ export class PackManager {
   private async fetchPackInfo(name: string, version: string): Promise<any> {
     const registryUrl = this.getRegistryUrl();
     // Check local pack directory for real manifest data
-    const localManifest = join(this.packDir, name, "pack.json");
+    const localManifest = join(this.packFolder(name), "pack.json");
     if (pathExists(localManifest)) {
       try {
         const manifest = JSON.parse(readUtf8(localManifest));
@@ -389,7 +389,7 @@ export class PackManager {
 
   /** Compute SHA-512 integrity hash from pack directory contents */
   private computePackIntegrity(name: string): string {
-    const packPath = join(this.packDir, name);
+    const packPath = this.packFolder(name);
     if (!pathExists(packPath)) return "";
     try {
       const hash = createHash("sha512");
@@ -456,7 +456,7 @@ export class PackManager {
   }
 
   private async installPackage(name: string, info: any): Promise<PackInstallRecord> {
-    const packPath = join(this.packDir, name);
+    const packPath = this.packFolder(name);
     ensureDir(packPath);
     
     // Write pack manifest to disk so it's available locally

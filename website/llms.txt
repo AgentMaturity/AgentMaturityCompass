@@ -31,12 +31,14 @@ The installers pin the GitHub release and verify SHA-256 before installing. npm 
 Verify a real signed evidence bundle yourself: https://agentmaturity.co/verify.html
 
 ## First run
-`amc` alone in a terminal shows one menu of what can work on this machine:
-- Watch Claude Code as it works / Watch Codex as it works (shown once you are signed in with the vendor's own sign-in; `amc login status` shows it; AMC never sees the password, token or plan)
-- Chat with a model (shown when a provider key such as ANTHROPIC_API_KEY is set)
-- Try a demo chat (no account or key needed; the built-in stand-in model gives canned replies)
-- Open the console in my browser (the local Compass Console on 127.0.0.1)
-- Just show my score (the full 244-question score; a new folder scores L0 because AMC has not seen the agent do anything yet)
+`amc` opens Chat in an empty folder. In a project folder the menu depends on your setup.
+- Chat with an AI in my browser
+- Try made-up answers (no account or key needed)
+- Give an agent a job
+- Open AMC in my browser
+- Score this folder (no score yet)
+
+Use an eligible ChatGPT plan, an API key or a local AI. An online AI receives what you send. Use `amc chat` in the terminal. Run `amc login status` to check Claude Code or Codex sign-in for watching.
 
 Watching uses hooks. Observe mode records each tool call. Claude Code control mode can deny a tool call and needs Claude Code settings with no enabled plugin and no other hook that can change a tool call.
 

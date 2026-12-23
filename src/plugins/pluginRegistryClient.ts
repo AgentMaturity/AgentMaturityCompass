@@ -1,12 +1,13 @@
 import { verifyWithKey } from "../keys/algorithmPolicy.js";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { getWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { registryEntryPath } from "../registry/staticRegistry.js";
 import { verifyPluginPackage } from "./pluginPackage.js";
 import { admitKey, loadTrustContext, untrustedReasons, withPins, type TrustContext } from "../trust/index.js";
 import {
@@ -24,18 +25,6 @@ function isHttp(base: string): boolean {
 function joinUrl(base: string, rel: string): string {
   const normalized = rel.replace(/^\/+/, "");
   return `${base.replace(/\/+$/, "")}/${normalized}`;
-}
-
-function assertSafeRegistryRelativePath(relPath: string): string {
-  const normalized = relPath.replace(/\\/g, "/").trim();
-  if (!normalized || normalized.startsWith("/") || normalized.includes("://")) {
-    throw new Error(`registry entry url must be a relative path: ${relPath}`);
-  }
-  const clean = posix.normalize(normalized);
-  if (clean === "." || clean.startsWith("../") || clean.includes("/../") || clean.endsWith("/..")) {
-    throw new Error(`registry entry url escapes registry root: ${relPath}`);
-  }
-  return clean;
 }
 
 function compareVersions(a: string, b: string): number {
@@ -209,7 +198,7 @@ export async function resolveRegistryPackage(params: {
     throw new Error("registry fingerprint mismatch with pinned fingerprint");
   }
   const selected = selectVersion(index, pluginId, requestedVersion);
-  const packageUrl = assertSafeRegistryRelativePath(selected.url);
+  const packageUrl = registryEntryPath(selected.url);
   if (allowPluginPublishers && allowPluginPublishers.length > 0) {
     if (!allowPluginPublishers.includes(selected.publisherFingerprint)) {
       throw new Error(`plugin publisher not allowlisted: ${selected.publisherFingerprint}`);

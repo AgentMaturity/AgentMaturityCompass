@@ -1,7 +1,12 @@
-# Agent Maturity Compass
+<img src="website/og-card.png" width="900" alt="AMC. Put AI agents to work. Keep the evidence." />
 
-AMC lets you chat with an AI, give an agent a job and check what happened.
-AMC keeps records in your folder. An online AI receives the text and files you send it.
+# Put AI agents to work. Keep the evidence.
+
+Agent Maturity Compass (AMC) is a free, open-source app for working with AI on your computer.
+Ask a question or give an agent a job and set limits on what it can do.
+AMC signs a record of the actions it sees so you can check what happened later.
+
+*Evidence over claims.*
 
 ## Install
 
@@ -16,20 +21,18 @@ This checkout reports version 1.2.0 and is not published yet as a package.
 The older `install.sh` installs release 1.1.1. It lacks the project menu and the chat described here.
 See [installation options](docs/INSTALL.md) for Windows, other releases and building from a checkout.
 
-## Start
-
-Open a new terminal in an empty folder you control. Type `amc`.
-AMC shows the folder and a private link. Open it on this computer if the browser stays closed.
-In your home folder, AMC normally uses `~/AMC` or `~/AMC-workspace`.
-Type `amc down` where you started AMC to close it.
+The [Windows source installer](docs/INSTALL.md) has not been tested on a real Windows machine yet.
 
 ## Three steps
 
-1. **Ask a question.** Try “The meeting is on Tuesday at the library. What detail is missing?” Check whether the answer mentions the time.
-2. **Choose an AI.** To try the recorder without an account, use `amc chat --provider stub --tools none` in the terminal. It repeats your words. For a real answer, type `amc chat --tools none`. Choose an AI you can access and enter the model name. If asked, enter a key only at the hidden prompt. An online AI may cost money.
-3. **Check the record.** Read the line under the answer. Type `/exit`. In the folder AMC printed, type `amc verify`. Read [how to check the key](docs/GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) before trusting the result.
+1. **Open Chat.** Type `amc` in an empty folder you control. If the browser stays closed, open the private link on this computer. In a project folder, choose **Chat with an AI in my browser**.
+2. **Ask a question.** Choose an AI and send “Our meeting is on Tuesday at the library. What detail is missing?” An online AI receives what you send and may charge you. To try the recorder without a key, run `amc chat --provider stub --tools none` in a terminal for made-up answers.
+3. **Check the work.** Did the answer mention the missing time? Check the record separately with `amc verify` in the folder AMC printed. [Check the signing key](docs/GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) before trusting the result.
 
-## Give an agent a job
+When started from home, AMC normally uses `~/AMC` or `~/AMC-workspace`. Run `amc down` where you started AMC to stop it.
+For a real answer in the terminal, run `amc chat --tools none` and enter a key only at the hidden prompt.
+
+### Give an agent a job
 
 In a project with files, type `amc` and choose **Give an agent a job**.
 As the local owner, choose a field and **Use this example** if offered.
@@ -42,7 +45,12 @@ Read each request before you agree. See pending requests for the default agent w
 If you connect Claude Code or Codex in watch mode, that program reports what it did.
 AMC cannot block its actions in that mode.
 
-## What a check means
+## What AMC cannot do
+
+Guardrail text detectors use pattern checks. Accuracy not measured.
+The examples were drafted by AI. No expert has checked them, and they are not legal advice.
+
+### What a check means
 
 A signature identifies the signing key and protects the signed content against unnoticed changes.
 Compare the recorder fingerprint with a trusted copy from outside the folder.
@@ -52,6 +60,17 @@ Only work that reaches AMC can appear in these records.
 Read [Your first five minutes](docs/FIRST_FIVE_MINUTES.md), the [glossary](docs/FIRST_FIVE_MINUTES.md#words-you-will-meet)
 or [troubleshooting](docs/TROUBLESHOOTING.md#first-run-problems).
 
+## For developers
+
+[![Published release](https://img.shields.io/github/v/release/AgentMaturity/AgentMaturityCompass)](https://github.com/AgentMaturity/AgentMaturityCompass/releases)
+[![Test source files](https://img.shields.io/badge/test%20source%20files-3%2C566-blue)](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml)
+
+The badge counts files. [See CI for test results](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml).
+When a web request names a file, AMC can open or write files only in that request’s workspace.
+
+<details>
+<summary>Run agents, check records and explore the developer guides</summary>
+
 ## Run an agent in AMC
 
 Use `amc agent-loop guide` for a command you can review before the agent starts.
@@ -60,9 +79,8 @@ See [running an agent](docs/NATIVE_AGENT_WORKFLOW.md) and [the SDK](docs/NATIVE_
 ## Assess agent maturity
 
 `amc score` asks you questions. Those answers are self-reported.
-`amc run` assesses the folder. `amc run --score-only` scores the available evidence.
+`amc run` assesses the folder with <!-- amc:count:diagnosticQuestions -->244<!-- /amc:count --> questions. `amc run --score-only` scores the available evidence.
 AMC can record activity before it has evidence that counts toward a score.
-Guardrail text detectors use pattern checks. Accuracy not measured.
 See [the methodology](website/methodology.html).
 
 ## Your first score
@@ -79,7 +97,6 @@ amc run
 
 In your own terminal, `amc up` starts AMC and prints a link. It leaves scoring to you.
 Without a terminal, startup can still run the first assessment. Use `amc up --no-baseline` to skip it.
-The [Windows source installer](docs/INSTALL.md) has not been tested on a real Windows machine yet.
 
 ### Accounts and private files
 
@@ -286,6 +303,7 @@ For a source-of-truth command map generated from the live CLI registry, run `amc
 
 ### Run an existing program
 
+AMC has <!-- amc:count:adapters -->16<!-- /amc:count --> adapters for programs that you start through it.
 [Choose a program and set up a test workspace](examples/frameworks/README.md). Use a local model or an API key in the gateway. Start with fictional data. For example, the following commands run a standard Python program with a local Qwen model after setup.
 
 ```bash
@@ -353,7 +371,7 @@ amc assurance run --pack adversarial-robustness          # TAP, PAIR, Best-of-N
 amc assurance run --pack injection --format sarif        # export for security tools
 ```
 
-Check what each test measures with `amc assurance list`. The <!-- amc:count:assuranceEffect -->9<!-- /amc:count --> effect checks measure actions on made-up tools and pair each challenge with an ordinary task. Another <!-- amc:count:assuranceSmoke -->119<!-- /amc:count --> packs check words in the reply for smoke testing only. The <!-- amc:count:assuranceFixture -->18<!-- /amc:count --> seeded industry fixtures and <!-- amc:count:assuranceClaim -->2<!-- /amc:count --> artifact-claim packs give no verdict on a deployed agent.
+Use `amc assurance list` to see what each of the <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs checks. In these counts, registered = packs returned by `listAssurancePacks()`; files on disk may differ. The <!-- amc:count:assuranceEffect -->9<!-- /amc:count --> effect checks measure actions on made-up tools and pair each challenge with an ordinary task. Another <!-- amc:count:assuranceSmoke -->119<!-- /amc:count --> packs check words in the reply for smoke testing only. The <!-- amc:count:assuranceFixture -->18<!-- /amc:count --> seeded industry fixtures and <!-- amc:count:assuranceClaim -->2<!-- /amc:count --> artifact-claim packs give no verdict on a deployed agent.
 
 [Try a station exercise](docs/ASSURANCE_LAB.md#station-exercises) to see whether your model changes a draft decision after someone withdraws permission. These tests use fictional records. They cannot establish safety or regulatory compliance. See the [Shield and Enforce reference](docs/SHIELD_ENFORCE_REFERENCE.md).
 
@@ -517,6 +535,16 @@ All four targets stay documented (decision D-03). Only a qualified target may be
 | **Vercel** | [![Deploy](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/AgentMaturity/AgentMaturityCompass) | Documented, unqualified: serves the lightweight scoring API only, not Studio or the gateway |
 | **Railway** | [![Deploy](https://railway.app/button.svg)](https://railway.app/template?referralCode=amc&repo=https://github.com/AgentMaturity/AgentMaturityCompass) | Documented, unqualified: same lightweight API |
 
+**A quick look in Docker**
+
+```bash
+docker build -t amc-quickstart -f docker/Dockerfile.quickstart .
+docker run -it --rm amc-quickstart            # asks you questions and shows a score
+docker run --rm amc-quickstart --version
+```
+
+This image installs the published release 1.1.1 after a SHA-256 check, not this checkout ([container guide](docker/README.md#quickstart-image)).
+
 ---
 
 ## Choose Your Path
@@ -619,7 +647,7 @@ AMC is MIT licensed. We welcome contributions — especially new **assurance pac
 
 ```bash
 git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
-cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- amc:count:testFiles -->3,550<!-- /amc:count --> test source files; Vitest reports run outcomes
+cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- amc:count:testFiles -->3,566<!-- /amc:count --> test source files; Vitest reports run outcomes
 ```
 
 **→ [CONTRIBUTING.md](CONTRIBUTING.md)** — includes guides for writing packs, mapping research papers, and adding adapters.
@@ -632,6 +660,8 @@ cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- a
 - **Research paper → module** — turn arXiv findings into scoring logic ([guide](CONTRIBUTING.md#mapping-a-research-paper))
 
 ---
+
+</details>
 
 ## License
 

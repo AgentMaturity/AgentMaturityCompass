@@ -5,6 +5,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
+import { requestFile } from './requestFile.js';
 import type {
   ProviderDriftCanaryRow,
   ProviderDriftThresholds,
@@ -82,7 +83,7 @@ export async function handleBenchmarkRoute(
         workspace,
         agentId: body.agentId,
         runId: body.runId,
-        outFile: body.outFile,
+        outFile: requestFile(workspace, body.outFile, 'write'),
         publisherOrgName: body.publisherOrgName,
         publisherContact: body.publisherContact,
         publicAgentId: body.publicAgentId,
@@ -110,7 +111,7 @@ export async function handleBenchmarkRoute(
       const refused = requestTrustOverride(body);
       if (refused) { apiError(res, 400, refused); return true; }
       const { ingestBenchmarks } = await import('../benchmarks/benchImport.js');
-      const result = ingestBenchmarks(workspace, body.path, loadTrustContext());
+      const result = ingestBenchmarks(workspace, requestFile(workspace, body.path, 'check'), loadTrustContext());
       apiSuccess(res, { imported: result.imported, total: result.imported.length });
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Benchmark import failed');
@@ -130,7 +131,7 @@ export async function handleBenchmarkRoute(
       const refused = requestTrustOverride(body);
       if (refused) { apiError(res, 400, refused); return true; }
       const { verifyBenchmarkArtifact } = await import('../benchmarks/benchVerify.js');
-      const result = verifyBenchmarkArtifact(body.file, loadTrustContext());
+      const result = verifyBenchmarkArtifact(requestFile(workspace, body.file, 'check'), loadTrustContext());
       apiSuccess(res, result);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Benchmark verification failed');

@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { linkSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import { withConfigSignaturePairLock } from "../config/configSignaturePair.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { containedExists, removeContained } from "../utils/containedFs.js";
+import { childPath } from "../utils/pathSafety.js";
 import { assertVersionApprovalPerson, recordNativeUpdateGrant } from "./nativeUpdateGrant.js";
 import { NATIVE_UPDATE_POLICY_PATH, NATIVE_UPDATE_POLICY_SIGNATURE_PATH, readNativeUpdatePolicy } from "./nativeUpdatePolicyRecord.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -55,15 +56,15 @@ function consumedDir(workspace: string, agentId?: string): string {
 }
 
 function requestPath(workspace: string, agentId: string, approvalRequestId: string): string {
-  return join(requestsDir(workspace, agentId), `${approvalRequestId}.json`);
+  return childPath(requestsDir(workspace, agentId), "the approval requests folder", `${approvalRequestId}.json`);
 }
 
 function decisionPath(workspace: string, agentId: string, decisionId: string): string {
-  return join(decisionsDir(workspace, agentId), `${decisionId}.json`);
+  return childPath(decisionsDir(workspace, agentId), "the approval decisions folder", `${decisionId}.json`);
 }
 
 function consumedPath(workspace: string, agentId: string, approvalRequestId: string): string {
-  return join(consumedDir(workspace, agentId), `${approvalRequestId}.json`);
+  return childPath(consumedDir(workspace, agentId), "the used approvals folder", `${approvalRequestId}.json`);
 }
 
 function sigPathFor(path: string): string {
@@ -261,7 +262,7 @@ function readPair(workspace: string, path: string, replaceable = false) {
 }
 
 function readRequestBytes(workspace: string, path: string, signed: boolean): Buffer {
-  if (!isRegularFile(path)) throw new Error(`approval request not found: ${path}`);
+  if (!isRegularFile(path)) throw new Error(`approval request not found: ${basename(path, ".json")}`);
   if (!signed) return readFileInPass(path);
   const { bytes, verification } = readPair(workspace, path, true);
   if (!verification.valid) throw new Error(`invalid approval request signature: ${verification.reason ?? "unknown"}`);

@@ -10,7 +10,7 @@ import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
+import { assertDistinctPath, childPath, containedPath, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import type { ActionClass } from "../types.js";
 import { casebookCaseSchema, casebookSchema, type CasebookCase, type CasebookFile } from "./casebookSchema.js";
 import { measurementLanguageWarnings } from "../experiments/measurementLanguage.js";
@@ -29,10 +29,11 @@ function casebooksRoot(workspace: string, agentId?: string): string {
 }
 
 function casebookFolder(workspace: string, casebookId: string, agentId?: string): string {
-  return join(casebooksRoot(workspace, agentId), casebookId);
+  return containedPath(casebooksRoot(workspace, agentId), "the casebooks folder", casebookId); // an id may hold a separator, so it is held to the store
 }
 
 function assertMutableCasebook(workspace: string, casebookId: string, agentId: string): void {
+  assertDistinctPath(casebooksRoot(workspace, agentId), casebookFolder(workspace, casebookId, agentId));
   const root = physicalPathWithMissingSuffix(casebooksRoot(workspace, agentId));
   const folder = physicalPathWithMissingSuffix(casebookFolder(workspace, casebookId, agentId));
   if (relative(root, folder).split(sep).some(segment => /^reviewed-[a-f0-9]{64}$/.test(segment))) {
@@ -49,7 +50,7 @@ function casebookCasesDir(workspace: string, casebookId: string, agentId?: strin
 }
 
 function caseFilePath(workspace: string, casebookId: string, caseId: string, agentId?: string): string {
-  return join(casebookCasesDir(workspace, casebookId, agentId), `${caseId}.json`);
+  return childPath(casebookCasesDir(workspace, casebookId, agentId), "the cases folder", `${caseId}.json`);
 }
 
 function signFile(workspace: string, file: string): string {

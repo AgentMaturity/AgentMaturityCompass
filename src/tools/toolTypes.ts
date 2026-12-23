@@ -228,6 +228,11 @@ export class DefiniteFailureError extends Error {
   }
 }
 
+/** The writer checked the approved file state and refused before publishing anything. */
+export class ReviewedFileChanged extends DefiniteFailureError {
+  constructor() { super("The file changed. Ask again."); }
+}
+
 export type ToolBody = (execution: ToolExecution) => Promise<ToolBodyResult> | ToolBodyResult;
 
 /** One entered step owns conditional admission until its disposer runs. */

@@ -24,7 +24,7 @@ import { captureWorkspaceLogAuthority } from "../transparency/asyncWorkspaceAppe
 import { captureOrgFiles, assertOrgPairsCurrent, observedFileMode } from "../org/preparedOrgPairs.js";
 import { assertKeysetComplete } from "../keys/keyset.js";
 import { highWaterPath } from "../keys/highWater.js";
-import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
+import { childPath, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import type { AssuranceReport, AssurancePackResult } from "../types.js";
 import { signWithPurposeKey } from "../keys/purposeProviders.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
@@ -217,7 +217,7 @@ export async function exportBenchmarkArtifactAsync(input: BenchmarkExportInput, 
   const logAuthority = captureWorkspaceLogAuthority(workspace, actor);
   const agentId = resolveAgentId(workspace, params.agentId), paths = getAgentPaths(workspace, agentId), pathRef = JSON.stringify(paths);
   const reportsDir = join(paths.reportsDir, "assurance"), outFile = resolve(workspace, params.outFile);
-  const scopedRunPath = join(paths.runsDir, `${params.runId}.json`), legacyRunPath = join(workspace, ".amc", "runs", `${params.runId}.json`);
+  const scopedRunPath = childPath(paths.runsDir, "the runs folder", `${params.runId}.json`), legacyRunPath = join(workspace, ".amc", "runs", `${params.runId}.json`);
   const inputFiles = [...new Set([scopedRunPath, legacyRunPath, paths.agentConfig, join(workspace, "amc-bom.json")])];
   const reports = () => pathExists(reportsDir) ? readdirSync(reportsDir).filter(name => name.endsWith(".json")).map(name => join(reportsDir, name)).sort((a, b) => a.localeCompare(b)) : [];
   const reportPaths = reports(), original = captureOrgFiles([...inputFiles, ...reportPaths]);

@@ -43,14 +43,23 @@ export async function readQueue(me, tab = "you", agent = "") {
   return { me, waiting, tab, agent, now, offset: now - Date.now(), kill, plans: await plansFor(waiting), error: "" };
 }
 
+function showGroup(api, group, backwards = false) {
+  if (api.state.signedOut || api.state.busy) return;
+  api.draw({ group });
+  const links = document.querySelectorAll("#app .d-q");
+  links[backwards ? links.length - 1 : 0]?.focus();
+  api.say(document.querySelector("#app [data-range]")?.textContent || "");
+}
+
 export const listActs = {
+  group(value, button, api) { showGroup(api, Number(value)); },
   async tab(value, button, api) {
     if (api.state.busy || api.state.signedOut) return;
     api.set({ busy: true });
     try {
       const next = await readQueue(api.me, value, api.state.agent);
       if (api.state.signedOut) return;
-      api.draw({ ...next, searching: false, busy: false, preview: null });
+      api.draw({ ...next, group: 0, searching: false, busy: false, preview: null });
       api.say(queue(next).title);
     } finally { api.set({ busy: false }); }
   },
@@ -101,7 +110,8 @@ export function mountList(main, api) {
   if (!s.waiting) return;
   const link = main.querySelector("[data-assignments]");
   if (link && !admin(s.me) && !s.me.thisComputer) void assignments(link).catch(() => {});
-  const front = s.tab === "you" && queue(s).mine[0];
+  const current = queue(s);
+  const front = s.tab === "you" && !current.group && current.mine[0];
   const preview = main.querySelector("[data-preview]");
   if (front?.kind === "call" && front.id !== s.preview?.id && preview) {
     void get(one(front.id)).then(({ call, request, status }) => {
@@ -116,7 +126,11 @@ export function mountList(main, api) {
     if (document.documentElement.dataset.depth !== "pro" || e.metaKey || e.altKey || e.ctrlKey ||
         !/^[jk]$/i.test(e.key) || e.target.closest("input,textarea,select,dialog") || document.querySelector("dialog[open]")) return;
     const list = [...main.querySelectorAll(".d-q")], i = list.indexOf(document.activeElement);
-    list[Math.max(0, Math.min(list.length - 1, i + (e.key.toLowerCase() === "j" ? 1 : -1)))]?.focus();
+    if (!list.length) return;
+    const forward = e.key.toLowerCase() === "j";
+    if (forward && i === list.length - 1 && current.group < current.last) return showGroup(api, current.group + 1);
+    if (!forward && i === 0 && current.group > 0) return showGroup(api, current.group - 1, true);
+    list[Math.max(0, Math.min(list.length - 1, i + (forward ? 1 : -1)))]?.focus();
   };
   document.addEventListener("keydown", move);
   return () => document.removeEventListener("keydown", move);

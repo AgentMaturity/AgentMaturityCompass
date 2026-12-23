@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import { readdirSync, renameSync } from "node:fs";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { captureOrgFiles, orgPairBytes, assertOrgPairsCurrent } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
-import { safeIdSchema } from "../utils/pathSafety.js";
+import { childPath, safeIdSchema } from "../utils/pathSafety.js";
 import { controlMapDigest } from "./evidenceReview.js";
 import { AuditSelectionError } from "./auditSelection.js";
 import { signFileWithAuditor } from "../org/orgSigner.js";
@@ -14,14 +13,12 @@ import { auditRequestsClosedDir, auditRequestsOpenDir, ensureAuditDirs } from ".
 import { evidenceRequestSchema, type EvidenceRequest } from "./evidenceRequestSchema.js";
 
 function openRequestPath(workspace: string, requestId: string): string {
-  return join(auditRequestsOpenDir(workspace), `${requestId}.json`);
+  return childPath(auditRequestsOpenDir(workspace), "the evidence requests folder", `${requestId}.json`);
 }
 
 function closedRequestPath(workspace: string, requestId: string): string {
-  return join(auditRequestsClosedDir(workspace), `${requestId}.json`);
+  return childPath(auditRequestsClosedDir(workspace), "the evidence requests folder", `${requestId}.json`);
 }
-
-
 
 export function createEvidenceRequest(params: {
   workspace: string;

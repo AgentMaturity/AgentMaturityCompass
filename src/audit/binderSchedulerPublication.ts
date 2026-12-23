@@ -1,3 +1,4 @@
+import { relative } from "node:path";
 import { BinderPrivateText, scanBinderForPii } from "./binderRedaction.js";
 import { captureAuditOutputAliases } from "./binderOutputAliases.js";
 import { KeyProviderError } from "../keys/provider.js";
@@ -58,7 +59,7 @@ async function publishAuditSchedulerRunOwned(input: { workspace: string; scopeTy
     phase = "created-log";
     const entry = await appendTransparencyEntryAsync({ workspace, type: "AUDIT_BINDER_CREATED", agentId: scopeType === "AGENT" ? scopeId : "workspace",
       artifact: { kind: "policy", sha256: sha256Hex(cache.writes[0]!.bytes), id: collected.binder.binderId } }, { beforeCommit: continuation }); logs.push(entry.hash);
-    continuation(); return { binder: collected.binder, cache: { path: cache.path, sigPath: cache.sigPath }, scheduler: next, transparencyHash: entry.hash };
+    continuation(); return { binder: collected.binder, cache: { path: relative(workspace, cache.path), sigPath: relative(workspace, cache.sigPath) }, scheduler: next, transparencyHash: entry.hash };
   } catch (cause) { if (paths.length === 0 && logs.length === 0 && (cause instanceof KeyProviderError || cause instanceof KeyRevokedError)) throw cause;
     if (cause instanceof AuditBinderPublicationError) paths = cause.publishedPaths;
     throw new AuditBinderPublicationError(phase, paths, Object.freeze([...logs]), cause, cause instanceof AuditBinderPublicationError ? cause.attemptedPath : null); }

@@ -3,7 +3,7 @@ import { connect } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { gatewayConfigSchema, initGatewayConfig } from "../src/gateway/config.js";
 import { createPreAuthAuditLimiter, type PreAuthAuditSummary } from "../src/gateway/preAuthAudit.js";
 import { startGateway } from "../src/gateway/server.js";
@@ -26,6 +26,30 @@ describe("pre-auth audit limiter", () => {
     expect(summaries).toEqual([
       { auditType: "LEASE_INVALID_OR_MISSING", severity: "HIGH", clientIp: "10.0.0.1", suppressed: 20, windowStartTs: 0 }
     ]);
+  });
+
+  test("a burst that stops is counted when its minute is over, and a count that cannot be written ends nothing", () => {
+    vi.useFakeTimers();
+    const printed = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const summaries: PreAuthAuditSummary[] = [], startTs = Date.now();
+      const limiter = createPreAuthAuditLimiter({ appendSummary: (row) => {
+        if (row.clientIp === "10.0.0.2") throw new Error("the disk is full");
+        summaries.push(row);
+      } });
+      for (let i = 0; i < 13; i += 1) for (const ip of ["10.0.0.1", "10.0.0.2"]) limiter.shouldAudit(ip, "LEASE_INVALID_OR_MISSING");
+      vi.advanceTimersByTime(59_000);
+      expect(summaries).toEqual([]);
+      vi.advanceTimersByTime(1_000);
+      const counted = [{ auditType: "LEASE_INVALID_OR_MISSING", severity: "HIGH", clientIp: "10.0.0.1", suppressed: 3, windowStartTs: startTs }];
+      expect([summaries, printed.mock.calls.length]).toEqual([counted, 1]);
+      vi.advanceTimersByTime(120_000);
+      limiter.flushAll();
+      expect(summaries, "one count for one burst").toEqual(counted);
+    } finally {
+      printed.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   test("other audit types are never limited, and flushAll writes what is pending", () => {

@@ -7,6 +7,7 @@ import { consumeApprovedExecution, createApprovalForIntent, verifyApprovalForExe
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertDistinctPath } from "../utils/pathSafety.js";
 import {
   browseRegistry,
   cleanupResolvedPackage,
@@ -344,6 +345,7 @@ export async function requestPluginInstall(params: {
   }));
   const requestId = `plreq_${randomUUID().replace(/-/g, "")}`;
   try {
+    assertDistinctPath(pluginsInstalledDir(workspace), pluginInstalledPackagePath(workspace, resolved.pluginId, resolved.version));
     const intentId = `plugin-${action}-${requestId}`;
     const approval = createApprovalForIntent({
       workspace,
@@ -539,6 +541,7 @@ export function executePluginRequest(params: {
     if (!verified.ok) {
       throw new Error(`pending plugin package publisher not admitted: ${untrustedReasons(verified.report).join("; ")}`);
     }
+    assertDistinctPath(pluginsInstalledDir(params.workspace), pluginInstalledPackagePath(params.workspace, pending.pluginId, pending.version!));
     consumeApproval();
     const installPath = writeInstalledPackage({
       workspace: params.workspace,

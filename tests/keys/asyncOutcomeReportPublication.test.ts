@@ -239,7 +239,7 @@ describe("actual awaitable outcome-report artifact publication", () => {
     const viewer = addUser({ workspace: f.workspace, username: "report-viewer", roles: ["VIEWER"], password: "report-viewer-password" });
     const session = createSession({ workspace: f.workspace, user: viewer }), api = await startStudioApiServer({ workspace: f.workspace, host: "127.0.0.1", port: 0, token: "report-admin" }); servers.push(api);
     const get = (admin = false) => fetch(api.url + "/outcomes/report?window=1d", { headers: admin ? { "x-amc-admin-token": "report-admin" } : { cookie: `amc_session=${encodeURIComponent(session.token)}` } });
-    const first = await get(), firstBody = await first.json() as { jsonPath: string }; expect(first.status).toBe(200); verified(f, firstBody.jsonPath);
+    const first = await get(), firstBody = await first.json() as { jsonPath: string }; expect(first.status).toBe(200); verified(f, join(f.workspace, firstBody.jsonPath));
     const before = readdirSync(f.dir).sort(), paused = pauseSign(f), pending = get();
     try {
       await atPause(paused, pending);
@@ -249,7 +249,7 @@ describe("actual awaitable outcome-report artifact publication", () => {
       const denied = await pending, text = await denied.text(); expect(denied.status).toBe(401); expect(text).toContain("authenticated authority changed while signing");
       expect(text).not.toContain('"reportSealSig"'); expect(readdirSync(f.dir).sort()).toEqual(before);
     } finally { paused.release.resolve(); await Promise.allSettled([pending]); }
-    const fresh = await get(true), body = await fresh.json() as { jsonPath: string }; expect(fresh.status).toBe(200); verified(f, body.jsonPath);
+    const fresh = await get(true), body = await fresh.json() as { jsonPath: string }; expect(fresh.status).toBe(200); verified(f, join(f.workspace, body.jsonPath));
   });
 });
 
@@ -452,7 +452,7 @@ test.each(["revoked token", "changed roles"] as const)("the actual Studio caller
   const viewer = addUser({ workspace: f.workspace, username: "late-report-viewer", roles: ["VIEWER"], password: "late-report-viewer-password" });
   const session = createSession({ workspace: f.workspace, user: viewer }), api = await startStudioApiServer({ workspace: f.workspace, host: "127.0.0.1", port: 0, token: "late-report-admin" }); servers.push(api);
   const get = (admin = false) => fetch(api.url + "/outcomes/report?window=1d", { headers: admin ? { "x-amc-admin-token": "late-report-admin" } : { cookie: `amc_session=${encodeURIComponent(session.token)}` } });
-  const first = await get(), firstBody = await first.json() as { jsonPath: string }; expect(first.status).toBe(200); verified(f, firstBody.jsonPath);
+  const first = await get(), firstBody = await first.json() as { jsonPath: string }; expect(first.status).toBe(200); verified(f, join(f.workspace, firstBody.jsonPath));
   const before = readdirSync(f.dir).sort(), gate = pauseReportLog(f), pending = get();
   let jsonPath: string | undefined, mdPath: string | undefined;
   try {
@@ -469,7 +469,7 @@ test.each(["revoked token", "changed roles"] as const)("the actual Studio caller
     expect(text).not.toContain('"reportSealSig"'); expect(readFileSync(jsonPath)).toEqual(json); expect(readFileSync(mdPath)).toEqual(markdown);
     expect(readFileSync(transparencyLogPath(f.workspace))).toEqual(log);
   } finally { gate.release.resolve(); await Promise.allSettled([pending]); gate.spy.mockRestore(); }
-  const fresh = await get(true), body = await fresh.json() as { jsonPath: string }; expect(fresh.status).toBe(200); verified(f, body.jsonPath); healthyReportLog(f.workspace);
+  const fresh = await get(true), body = await fresh.json() as { jsonPath: string }; expect(fresh.status).toBe(200); verified(f, join(f.workspace, body.jsonPath)); healthyReportLog(f.workspace);
 });
 
 test("outcome partial failure retains both files and the actual committed-entry native cause after post-line I/O refusal", async () => {

@@ -1,39 +1,15 @@
-import { actionErrors } from "../actionErrors.js";
 import { apiPost, apiNativeRequest, getCurrentUser } from "../api.js";
 import { bindSignButtons } from "../approvalSign.js";
 import { changed, closed, outcome, remaining } from "./facts.js";
 import { choices, factsFor } from "./decision.js";
 import { data, get, one, project, readQueue } from "./read.js";
+import { message } from "./refusals.js";
+export { message };
 
 const answers = { yes: "APPROVE_EXECUTE", dry: "APPROVE_SIMULATE", no: "DENY" };
 const verbs = { yes: "approve", no: "deny", change: "request-changes" };
 const labels = { yes: "You said yes.", no: "You said no.", change: "You asked for a change.", dry: "You chose a dry run only.",
   cancel: "You took the question back.", accept: "You accepted the note.", reject: "You refused the note." };
-const messages = {
-  MEMORY_HIDDEN_TEXT: actionErrors.MEMORY_HIDDEN_TEXT,
-  MEMORY_UNCONFIRMED: "Check the signed record before trying again.",
-  APPROVAL_CALL_INCOMPLETE: "AMC could not show all of this call, so it cannot take a yes here. Read it in the terminal, or say no.",
-  APPROVAL_CHANGED: changed, MEMORY_CHANGED: changed, A4_GATE_STALE: changed, A4_STALE_HEAD: changed, A4_GATE_SEQ_MISMATCH: changed,
-  NATIVE_CSRF_REQUIRED: "Your sign-in changed. Open the request again.", APPROVAL_NOT_PENDING: "This request is no longer waiting.",
-  APPROVAL_INITIATOR: "You started this work. Someone else must say yes.", APPROVAL_DUPLICATE: "You already answered.",
-  A4_DUPLICATE_DECISION: "You already answered.", SOD_VIOLATION: "Someone else must say yes to this version.",
-  RESOURCE_DRIFTED: "A rule or file changed. Ask for a new version.", FREEZE_ACTIVE: "Work is stopped. Answer when it starts again.",
-  GATE_EXPIRING: "Less than a minute remains. Ask for a new request.", GATE_EXPIRED: "Time is up. Ask for a new request.",
-  PASSWORD_REFUSED: "AMC did not accept that password. Try again.", TLS_REQUIRED: "Use HTTPS or open AMC on this computer.",
-  OWNER_REQUIRED: "Sign in as an owner on this computer.", NATIVE_READ_ONLY: "AMC is read-only until the list of people is repaired.",
-  ESIGN_REQUIRED: "This needs a signature. Open the request again.", APPROVAL_CONTEXT_UNTRUSTED: "The rules changed. Ask for a new request.",
-  CATALOG_RECOVERY_ONLY: "AMC was updated. First somebody must check what changed.",
-  AMC_RESIDENCY_EGRESS_BLOCKED: "Open Agent projects to see why this project cannot be shown."
-};
-
-export function message(error) {
-  return messages[error?.code] || ({
-    400: "AMC could not read this answer. Check the request.", 401: "You are signed out. Sign in again.",
-    403: "Your role cannot do this. Ask an owner for help.", 404: "AMC does not know this request.",
-    409: "AMC could not confirm this. Check the record before trying again.", 413: "Make the reason shorter.",
-    423: "AMC is locked. Unlock it, then open the request again.", 429: "Too many requests. Wait a minute and try again."
-  })[error?.status] || "AMC did not answer. Check that it is running and read the record before trying again.";
-}
 
 function draft(s, value) {
   try {
@@ -63,6 +39,15 @@ export function submission(s, reason) {
 const stillHere = api => !api.state.signedOut && api.me?.userId && api.me.nativeCsrfToken === getCurrentUser()?.nativeCsrfToken &&
   api.me.userId === getCurrentUser()?.userId;
 
+export function recorded(result, answer) {
+  if (!answer?.sentence?.trim()) {
+    if (answer?.happened === "unclear" || answer?.afterYes === "unknown")
+      return { ...result, happened: "unclear", detail: "AMC cannot confirm what happened. Check the record." };
+    return result;
+  }
+  return { ...result, happened: answer.happened, detail: answer.sentence };
+}
+
 async function completed(api, result) {
   if (!stillHere(api)) return;
   const s = api.state;
@@ -71,9 +56,9 @@ async function completed(api, result) {
   const [list, fresh] = await Promise.all([readQueue(s.me).catch(() => null),
     s.screen === "call" ? get(one(s.id)).catch(() => null) : null]);
   if (!stillHere(api) || api.state.result !== result) return;
-  const matching = fresh && fresh.requestBindingDigestSha256 === s.record.requestBindingDigestSha256;
+  const matching = fresh?.request?.approvalRequestId === s.id && fresh.requestBindingDigestSha256 === s.record.requestBindingDigestSha256;
   const record = matching ? fresh : s.record;
-  api.draw({ ...list, agent: s.agent, record, result: { ...result, detail: matching && record.sentence || result.detail } });
+  api.draw({ ...list, agent: s.agent, record, result: matching ? recorded(result, record) : result });
 }
 
 async function confirm(api, s, out, reason) {
@@ -94,9 +79,10 @@ async function confirm(api, s, out, reason) {
   } else {
     const a = out?.approval;
     if (a?.approvalRequestId !== s.id || !a.status) throw new Error();
+    result.happened = out.happened;
     result.detail = out.sentence || (s.step === "no" ? "The request ended." : s.step === "dry" ? "It does not count as a yes."
-      : a.status === "PENDING" && a.quorum ? [remaining(a.quorum), "Your yes stays in the record. While it waits you can still say no.", outcome(out)].join(" ")
-        : outcome(out));
+      : a.status === "PENDING" && a.quorum ? [remaining(a.quorum), outcome(out)].join(" ")
+        : "AMC cannot confirm what happened. Check the record.");
   }
   await completed(api, result);
 }
@@ -111,7 +97,7 @@ async function failure(api, s, error, sent, reason) {
   if (error?.status === 500 && (await data("vault/status").catch(() => null))?.unlocked === false) return failed(message({ status: 423 }));
   const unknown = !error?.status || error.status >= 500 || error.code === "INVALID_RESPONSE";
   if (s.screen === "gate" && (unknown || error.code === "LEASE_REVOKE_FAILED" || error.data?.detail?.leaseIds)) {
-    if (stillHere(api)) api.draw({ error: unknown ? message(error) : "Your no is recorded. Unlock AMC and try again to end the test access.",
+    if (stillHere(api)) api.draw({ error: unknown ? message(error) : message({ code: "LEASE_REVOKE_FAILED" }),
       retry: sent, reason, busy: false });
     return;
   }
@@ -158,7 +144,7 @@ export const decisionActs = {
     if (!form.isConnected || !stillHere(api) || s.busy) return;
     const reason = form.elements.reason?.value.trim() || "";
     if (s.screen === "gate" && !reason) return;
-    if (s.screen === "memory" && !globalThis.isSecureContext) return api.draw({ error: messages.TLS_REQUIRED });
+    if (s.screen === "memory" && !globalThis.isSecureContext) return api.draw({ error: message({ code: "TLS_REQUIRED" }) });
     if (Date.now() + s.offset >= factsFor(s).end) return api.draw({ error: "Time is up. Open the request again." });
     await submit(api, submission(s, reason), form.elements.password);
   },

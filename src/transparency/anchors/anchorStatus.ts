@@ -106,8 +106,8 @@ export function publicAnchorLine(status: PublicAnchorStatus): string {
 }
 
 /**
- * Every Markdown anchor line starts with this, in the current and earlier wordings. The Markdown file is unsigned and can be
- * forwarded, so its line says who checked and when; signed copies drop any line with this prefix.
+ * Every Markdown anchor line starts with this. The Markdown file is unsigned and can be forwarded, so its line says who
+ * checked and when. Signed copies are written from the report itself and never hold the line.
  */
 const MARKDOWN_ANCHOR_PREFIX = "- Public log anchor, ";
 
@@ -117,11 +117,6 @@ export function withPublicAnchorLine(markdown: string, workspace: string): strin
   const lines = markdown.split("\n");
   const at = lines.findIndex(row => row.startsWith("- Trust Boundary Message:"));
   return at < 0 ? `${markdown}\n${line}` : [...lines.slice(0, at + 1), line, ...lines.slice(at + 1)].join("\n");
-}
-
-/** The written report without its write-time anchor line, for copies that are signed (evidence bundles, and certificates from them). */
-export function withoutPublicAnchorLine(markdown: string): string {
-  return markdown.split("\n").filter(row => !row.startsWith(MARKDOWN_ANCHOR_PREFIX)).join("\n");
 }
 
 /** Printed by `amc init` while no public log is configured: a pointer only, no network call and no prompt. */

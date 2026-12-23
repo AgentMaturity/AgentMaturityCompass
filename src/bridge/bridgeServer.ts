@@ -2,10 +2,12 @@ import { readUpstreamBody, extractUsage, extractModel } from "./upstreamResponse
 import { beginOperationDispatch, DISPATCH_HEADER } from "../gateway/bridgeOperationDispatch.js";
 import { canonicalize, parseProviderFrame } from "../utils/json.js";
 import { writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
+import { bindAnswerWorkspace } from "../utils/answerJson.js";
 import { residencyFetch } from "../residency/checkEgress.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { createWorkspaceAuditLimiter, writeOpenAuditCounts } from "../gateway/preAuthAudit.js";
 import { openLedger, hashBinaryOrPath } from "../ledger/ledger.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { readSignedBridgeConfig } from "./bridgeConfigStore.js";
@@ -149,6 +151,11 @@ function auditDeniedBridgeCall(params: {
   }
 }
 
+/** Model calls without a valid lease: at most ten rows a minute for each address, as at the gateway, and one more row with the count of the rest. */
+const auditsCallWithoutLease = createWorkspaceAuditLimiter<[workspace: string, ip: string]>("Bridge", ([workspace], { auditType, suppressed, windowStartTs }) =>
+  auditDeniedBridgeCall({ workspace, requestId: randomUUID(), agentId: "unknown", auditType, status: 401, provider: null,
+    reason: `${suppressed} more calls without a valid lease since ${new Date(windowStartTs).toISOString()}` }));
+
 function bridgeFirewallAuditSeverity(decision: RuntimeFirewallDecision): "LOW" | "MEDIUM" | "HIGH" {
   if (decision.severity === "critical" || decision.severity === "high") return "HIGH";
   if (decision.severity === "medium") return "MEDIUM";
@@ -244,6 +251,7 @@ async function forwardToGateway(params: {
 }
 export async function handleBridgeRequest(options: HandleBridgeRequestOptions): Promise<boolean> {
   if (!options.pathname.startsWith("/bridge/")) return false;
+  bindAnswerWorkspace(options.res, options.workspace);
   if (isLeasedHookPath(options.pathname)) return handleLeasedHookRoute(options);
 
   if (options.pathname === "/bridge/health") {
@@ -284,7 +292,8 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     const verification = verifyBridgeLease({
       workspace: options.workspace,
       requestUrl: options.url,
-      headers: { authorization: `Bearer ${token}` }
+      headers: { authorization: `Bearer ${token}` },
+      recordRefusal: false
     });
     if (!verification.ok || !verification.payload) {
       writeJson(options.res, verification.status, {
@@ -606,15 +615,15 @@ export async function handleBridgeRequest(options: HandleBridgeRequestOptions): 
     routePath: route.gatewayPath,
     requestBody,
     requestMethod: options.req.method,
-    model: intent.model
+    model: intent.model, recordRefusal: false
   });
   if (!lease.ok || !lease.payload || !lease.leaseToken) {
-    const requestId = randomUUID();
-    auditDeniedBridgeCall({
+    const requestId = randomUUID(), auditType = lease.auditType ?? "LEASE_INVALID_OR_MISSING";
+    if (auditsCallWithoutLease([options.workspace, options.req.socket.remoteAddress ?? "unknown"], auditType)) auditDeniedBridgeCall({
       workspace: options.workspace,
       requestId,
       agentId: "unknown",
-      auditType: lease.auditType ?? "LEASE_INVALID_OR_MISSING",
+      auditType,
       status: lease.status,
       reason: lease.error ?? "lease verification failed",
       provider: route.provider
@@ -1349,6 +1358,7 @@ export async function startBridgeServer(params: {
     server,
     close: async () => {
       await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+      writeOpenAuditCounts();
     }
   };
 }

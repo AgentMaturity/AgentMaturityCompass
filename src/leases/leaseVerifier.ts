@@ -1,4 +1,5 @@
 import { verify } from "node:crypto";
+import { activeUserRecord } from "../auth/authApi.js";
 import { permitsTextRequest, type TextRequest } from "../gateway/textRequest.js";
 import { getPublicKeyHistory } from "../crypto/keys.js";
 import type { ActionClass } from "../types.js";
@@ -78,6 +79,20 @@ export function delegationChainRefusal(workspace: string, payload: Pick<LeasePay
   return null;
 }
 
+/**
+ * A lease issued for a user acts for that user, so it ends with them: they must be an active user of the signed
+ * users.yaml, read and verified on every check. A lease that names no one is not tied to a person and reads nothing.
+ * The words name no user, because a caller without an account can see them.
+ */
+export function leaseUserRefusal(workspace: string, principal: LeasePayload["principal"]): string | null {
+  if (principal === undefined) return null;
+  try {
+    return activeUserRecord(workspace, principal.userId) === null ? "lease refused: the user it was issued for is not an active user" : null;
+  } catch {
+    return "lease refused: the user list cannot be verified, so the user this lease was issued for cannot be checked";
+  }
+}
+
 export function verifyLeaseToken(input: VerifyLeaseOptions): VerifyLeaseResult {
   const decision = inspectLeaseToken(input);
   if (decision.ok && decision.payload?.scopes.includes("workflow:trigger") &&
@@ -86,7 +101,8 @@ export function verifyLeaseToken(input: VerifyLeaseOptions): VerifyLeaseResult {
   if (decision.ok && decision.payload && limitedProfile(decision.payload) && !input.requiredScope) {
     return { ok: false, payload: null, error: "A model or reporting lease cannot grant generic access." };
   }
-  return decision;
+  const refused = decision.ok ? leaseUserRefusal(input.workspace, decision.payload?.principal) : null;
+  return refused === null ? decision : { ok: false, payload: decision.payload, error: refused };
 }
 
 function limitedProfile(payload: LeasePayload): boolean {
@@ -131,16 +147,25 @@ function verifyLimitedProfile(payload: LeasePayload, input: VerifyLeaseOptions):
   return { ok: true, payload };
 }
 
+/** The parts of a token, before anybody checks who signed it. A token that does not read as a lease gives the words that say why. */
+export function readLeaseToken(token: string): { payload: LeasePayload; payloadBytes: Buffer; signature: Buffer } | string {
+  const [payloadB64, signatureB64, ...extra] = token.split(".");
+  if (!payloadB64 || !signatureB64 || extra.length > 0) return "invalid lease format";
+  try {
+    const payloadBytes = fromBase64Url(payloadB64);
+    const payload = leasePayloadSchema.parse(JSON.parse(payloadBytes.toString("utf8")) as unknown);
+    return { payload, payloadBytes, signature: fromBase64Url(signatureB64) };
+  } catch (error) {
+    return String(error);
+  }
+}
+
 /** Inspection and revocation only. Access decisions must go through verifyLeaseToken. */
 export function inspectLeaseToken(input: VerifyLeaseOptions): VerifyLeaseResult {
   try {
-    const [payloadB64, signatureB64, ...extra] = input.token.split(".");
-    if (!payloadB64 || !signatureB64 || extra.length > 0) {
-      return { ok: false, payload: null, error: "invalid lease format" };
-    }
-    const payloadBytes = fromBase64Url(payloadB64);
-    const signature = fromBase64Url(signatureB64);
-    const payload = leasePayloadSchema.parse(JSON.parse(payloadBytes.toString("utf8")) as unknown);
+    const read = readLeaseToken(input.token);
+    if (typeof read === "string") return { ok: false, payload: null, error: read };
+    const { payload, payloadBytes, signature } = read;
 
     const publicKeys = getPublicKeyHistory(input.workspace, "lease");
     // Preserve the legacy observation and its native throw boundary; neither mathematical verdict bypasses purpose admission.

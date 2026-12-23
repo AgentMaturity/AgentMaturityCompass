@@ -268,7 +268,7 @@ describe("the admin token cannot approve in Studio", () => {
     expect((await sign(second)).status).toBe(200);
     const result = await asUser(path, owner, { approvalRequestId });
     expect(result.status).toBe(200);
-    expect(await result.json()).toMatchObject({ outFile: join(workspace, outFile) });
+    expect(await result.json()).toMatchObject({ outFile });
   }, 60_000);
 
   it("serves the reviewed bytes only to an eligible session after two other people agree", async () => {
@@ -303,7 +303,7 @@ describe("the admin token cannot approve in Studio", () => {
     const archive = await get(download, auditorB);
     expect(archive.status).toBe(200);
     expect(archive.headers.get("content-type")).toBe("application/gzip");
-    expect(Buffer.from(await archive.arrayBuffer())).toEqual(readFileSync(outFile));
+    expect(Buffer.from(await archive.arrayBuffer())).toEqual(readFileSync(join(workspace, outFile)));
     expect((await get(download + "?file=elsewhere", owner)).status).toBe(400);
   }, 90_000);
 

@@ -12,6 +12,7 @@ import { assertKeysetComplete } from "../keys/keyset.js";
 import { loadTrustConfig } from "../trust/trustConfig.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { assertDistinctName } from "../utils/pathSafety.js";
 import { orgSchema, type OrgConfig, type OrgNodeType } from "./orgSchema.js";
 import { assertOrgPairsCurrent, captureOrgFiles, orgPairBytes } from "./preparedOrgPairs.js";
 import { assertValidOrgGraph } from "./orgValidator.js";
@@ -207,6 +208,7 @@ type AssignAgentInput = { workspace: string; agentId: string; nodeId: string; we
 type UnassignAgentInput = { workspace: string; agentId: string; nodeId: string };
 function withOrgNode(config: OrgConfig, params: AddOrgNodeInput): OrgConfig {
   if (config.nodes.some(node => node.id === params.id)) throw new Error(`Node already exists: ${params.id}`);
+  assertDistinctName(params.id, config.nodes.map(node => node.id)); // a node's id names its folders
   return { ...config, nodes: [...config.nodes, { id: params.id, type: params.type, name: params.name, parentId: params.parentId }] };
 }
 function withAgentAssigned(config: OrgConfig, params: AssignAgentInput): OrgConfig {

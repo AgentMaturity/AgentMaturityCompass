@@ -587,8 +587,6 @@ function selectEnforceResourceManifest(input: {
   const latest = latestEnforceResourceManifestPath(workspace, agentId);
   const snapshots = join(root, "snapshots");
   const candidate = resolve(workspace, input.manifestPath ?? latest);
-  if (!existsSync(candidate)) integrityError("MANIFEST_MISSING");
-
   if (!pathWithin(root, candidate)) {
     const defaultRoot = enforceResourceDir(workspace, "default");
     const agentsRoot = join(workspace, ".amc", "agents");
@@ -597,6 +595,7 @@ function selectEnforceResourceManifest(input: {
     }
     integrityError("MANIFEST_PATH_INVALID");
   }
+  if (!existsSync(candidate)) integrityError("MANIFEST_MISSING");
   if (lstatSync(candidate).isSymbolicLink()) integrityError("MANIFEST_PATH_INVALID");
   const rootPhysical = existsSync(root) ? realpathSync(root) : resolve(root);
   const workspacePhysical = canonicalExistingPath(workspace);

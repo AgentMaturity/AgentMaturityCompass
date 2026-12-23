@@ -50,8 +50,8 @@ function primaryCommitted(workspace:string,family:"plugin"|"policy",audit:string
   const ledger=openLedger(workspace);try{expect(ledger.getAllEvents().some(row=>String(row.payload_inline??"").includes(audit))).toBe(true);}finally{ledger.close();}
 }
 describe("actual Studio console snapshot and completed-primary semantics",()=>{
-  test("actual authenticated GET writes the compact-digest signature and returns its real paths",async()=>{
-    const f=await studio(),res=await f.request("/console/snapshot"),body=await res.json();expect(res.status).toBe(200);const saved=JSON.parse(readFileSync(body.snapshotPath,"utf8")),sig=JSON.parse(readFileSync(body.signaturePath,"utf8"));
+  test("actual authenticated GET writes the compact-digest signature and names both files from the workspace folder",async()=>{
+    const f=await studio(),res=await f.request("/console/snapshot"),body=await res.json();expect(res.status).toBe(200);const saved=JSON.parse(readFileSync(join(f.workspace,body.snapshotPath),"utf8")),sig=JSON.parse(readFileSync(join(f.workspace,body.signaturePath),"utf8"));
     expect(sig.digestSha256).toBe(sha256Hex(Buffer.from(JSON.stringify(saved))));expect(verify(null,Buffer.from(sig.digestSha256,"hex"),getSigningPublicKeyPem(f.workspace,"artifact-seal"),Buffer.from(sig.signature,"base64"))).toBe(true);
     expect(control.messages).toEqual([Buffer.from(sig.digestSha256,"hex")]);
   });

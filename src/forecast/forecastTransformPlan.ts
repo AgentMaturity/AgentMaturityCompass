@@ -5,7 +5,7 @@ import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { transparencyLogPath, verifiedTransparencyLog } from "../transparency/logChain.js";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { transformPlanSchema, type TransformPlan } from "../transformation/transformTasks.js";
+import { transformLatestPath, transformPlanSchema, type TransformPlan } from "../transformation/transformTasks.js";
 import type { ForecastScope } from "./forecastSchema.js";
 
 export interface ForecastTransformPlanInput {
@@ -18,9 +18,7 @@ export function loadForecastTransformPlan(workspace: string, scope: ForecastScop
   if (scope.type === "WORKSPACE") {
     return { plan: null, outcome: "not_evaluated", reason: "Transform plans are scoped to agents or nodes." };
   }
-  const path = scope.type === "AGENT"
-    ? join(workspace, ".amc", "agents", scope.id, "transform", "latest.json")
-    : join(workspace, ".amc", "org", "transform", scope.id, "latest.json");
+  const path = transformLatestPath(workspace, scope.type === "AGENT" ? { type: "AGENT", agentId: scope.id } : { type: "NODE", nodeId: scope.id });
   try {
     const bytes = readFileSync(path);
     const plan = transformPlanSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);

@@ -82,8 +82,8 @@ function forYou(q, s) {
   if (!q.all.length && !q.notes.length && !q.stopped) return example(false);
   return html`${q.stopped && html`<div class="pane d-pad"><p>Agents are stopped. Their requests can still expire.</p>
     ${btn("See what stopped", { to: "./stop-all" })}</div>`}
-    ${q.mine.length > 0 && html`<ol class="d-line">${q.mine.slice(0, 3).map((item, i) => paper(item, i, s.preview))}</ol>
-      ${rows(q.mine.slice(3), s)}
+    ${q.mine.length > 0 && html`${!q.group && html`<ol class="d-line">${q.mine.slice(0, 3).map((item, i) => paper(item, i, s.preview))}</ol>`}
+      ${rows(q.group ? q.mine : q.mine.slice(3), s)}
       <div class="pro">${table(["Request", "Who can answer", "Ends"], q.mine.map(item =>
         [html`<a href="${item.to}">${item.title}</a>`, item.people, item.left]))}</div>`}
     ${q.rest.length > 0 && html`<h2>Other requests</h2>${rows(q.rest, s)}`}`;
@@ -101,7 +101,11 @@ export function listView(s) {
     ${s.agent && html`<p>Showing ${s.agent}. ${btn("All agents", { to: "./approvals" })}</p>`}
     ${s.error && html`<p role="alert">${s.error} This list is from ${stamp(s.now)}. ${btn("Refresh", { act: "reload" })}</p>`}
     ${q.notes.map(note => html`<p>${note}</p>`)}
+    ${q.last > 0 && html`<p data-range>Requests ${q.range}</p>`}
     ${s.tab === "you" ? forYou(q, s) : q.all.length ? rows(q.all, s) : html`<p>No entries to show here.</p>`}
+    ${q.last > 0 && html`<div role="group" class="actions" aria-label="Request groups">
+      ${q.group > 0 && btn("Previous group", { act: "group", val: q.group - 1 })}
+      ${q.group < q.last && btn("Next group", { act: "group", val: q.group + 1 })}</div>`}
     ${s.tab === "you" && html`<div>${historyButton()}</div>`}
     ${search(s)}
     ${safeId(id) && cmd("amc approvals list --agent " + id + " --status pending", "Open requests for this agent. J and K move between requests. Enter opens one.")}

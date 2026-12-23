@@ -1,3 +1,4 @@
+import { reasonText } from "./refusals.js";
 import { approveOffer } from "../a4View.js";
 import { QUESTION_LABELS } from "../a4Questions.js";
 import { planUrl, workspaceStop } from "../home/facts.js";
@@ -48,6 +49,7 @@ export function gateFacts(s) {
   const { head, gate: g, readiness: r, me, q, revision } = s;
   const current = r.gates?.[g.gate];
   const warning = hold(s, current);
+  const refused = !r.allowed?.decide?.allowed && reasonText(r.allowed?.decide?.reasonCodes);
   const no = !warning && r.allowed?.decide?.allowed === true && ["decide", "only_no"].includes(q.you);
   const change = !warning && r.allowed?.requestChanges?.allowed === true;
   const full = revision?.projectId === g.projectId && revision.revisionNo === g.revisionNo &&
@@ -66,7 +68,7 @@ export function gateFacts(s) {
       ? "An auditor still needs to say yes." : "",
     status: g.status, decisions: g.decisions, created: g.ts, end: g.expiresTs, required: g.quorum.required, received: g.quorum.approvals,
     yes, no, change, after: "An owner still has to carry out the next step. This answer alone puts nothing live.",
-    deny: "This version ends for good.", warning: warning || (!full ? "AMC cannot show this whole version. You cannot approve it here."
+    deny: "This version ends for good.", warning: warning || refused || (!full ? "AMC cannot show this whole version. You cannot approve it here."
       : author ? "You asked for this review. Someone else must say yes." : !yes ? "Someone else must give this approval."
       : failed ? "At least one test did not pass for this version." : "A decision cannot be taken back.") };
 }

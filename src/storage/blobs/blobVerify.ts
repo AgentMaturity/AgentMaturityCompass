@@ -1,9 +1,7 @@
-import { join } from "node:path";
 import type { EvidenceEvent } from "../../types.js";
 import { preparePostgresReferences, visitAlternateReferences } from "./alternateReferences.js";
-import { pathExists } from "../../utils/fs.js";
 import { openLedger } from "../../ledger/ledger.js";
-import { loadBlobMetadata, loadBlobPlaintext, inspectBlobIndex } from "./blobStore.js";
+import { loadBlobMetadata, loadBlobPlaintext, inspectBlobIndex, storedPayloadExists } from "./blobStore.js";
 import { matchesBlobIndex } from "./blobIndexContinuity.js";
 
 import type { TrustContext } from "../../trust/trustContext.js";
@@ -44,8 +42,7 @@ export function verifyBlobStore(
         errors.push(`blob missing from the signed index or changed for event ${event.id}`);
       const payloadPath = event.payload_path;
       if (!payloadPath) return;
-      const full = join(workspace, payloadPath);
-      if (!pathExists(full)) {
+      if (!storedPayloadExists(workspace, payloadPath)) {
         const meta = (() => {
           try {
             return JSON.parse(event.meta_json) as Record<string, unknown>;

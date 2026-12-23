@@ -8,20 +8,21 @@ const foot = document.querySelector(".o-giant canvas");
 let light;
 
 function appearance() {
-  const choice = root.dataset.theme ?? "auto";
-  picker.value = choice;
-  document.body.classList.toggle("clean-theme", choice === "light" || (choice === "auto" && system.matches));
+  picker.value = root.dataset.themeAuto === undefined ? root.dataset.theme : "auto";
+  document.body.classList.toggle("clean-theme", root.dataset.theme === "light");
   document.dispatchEvent(new Event("amc-appearance"));
   light?.redraw();
 }
 picker.hidden = false;
 picker.addEventListener("change", () => {
-  if (picker.value === "auto") delete root.dataset.theme;
-  else root.dataset.theme = picker.value;
+  amcUseTheme(picker.value);
   appearance();
   try { localStorage.setItem("amc-theme", picker.value); } catch { /* Keep this page usable. */ }
 });
-system.addEventListener("change", appearance);
+system.addEventListener("change", () => {
+  if (root.dataset.themeAuto !== undefined) amcUseTheme("auto");
+  appearance();
+});
 appearance();
 document.addEventListener("keydown", e => {
   if (menu.open && e.key === "Escape") {

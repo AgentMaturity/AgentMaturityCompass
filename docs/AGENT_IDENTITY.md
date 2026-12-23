@@ -109,7 +109,8 @@ A lease issued with `delegation: { chainDigest, spiffeId }` is version 2. It car
 `spiffeId` (the SPIFFE ID the issuer verified for the leaf delegate, or null). On every verification AMC loads the chain
 by its digest from `.amc/delegation/chains/`, verifies it, and refuses the lease when the chain is missing, does not
 verify, is revoked, does not end at the lease's agent and SPIFFE ID, or ends before the lease does. Version 1 leases
-keep working.
+keep working. A lease of either version that names a user is refused once that user is not active
+([Leases issued for a user](LEASES.md#leases-issued-for-a-user)).
 
 The authorization record (P1-02) copies the chain digest and SPIFFE ID of a v2 lease into `delegation.chainDigest` and
 `delegation.spiffeId`, next to the principal it already records. The started-action receipt's intent
@@ -151,7 +152,8 @@ what happened stays self-reported. Older records and calls without a verified le
 | `credential` | The lease version, lease ID, carrier and optional chain digest. The bearer token stays out of the record. |
 
 Pairing codes and `amc lease issue` without a principal can produce leases that name no user.
-An ID records who the lease was issued for. It cannot establish that a user was still active when the call arrived.
+An ID records who the lease was issued for. AMC refuses a lease whose named user is not active, so a record written under
+such a lease was written while that user was active. Records from versions before this check do not show that.
 Anyone holding a bearer credential can present it. A SPIFFE ID verified at issuance identifies the workload
 at that point. A later call alone cannot establish which process sent it.
 

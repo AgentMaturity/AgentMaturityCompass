@@ -6,7 +6,7 @@ import { publishWorkloadTrustConfig, workloadTrustConfigSchema } from "../../src
 import { issueChildLease, issueSessionLease } from "../../src/leases/delegatedLease.js";
 import { leaseRunIdentity } from "../../src/leases/leaseRunIdentity.js";
 import { issueLeaseToken, type IssueLeaseInput } from "../../src/leases/leaseSigner.js";
-import { verifyLeaseToken } from "../../src/leases/leaseVerifier.js";
+import { inspectLeaseToken, verifyLeaseToken } from "../../src/leases/leaseVerifier.js";
 import { revokedLeaseIdSet } from "../../src/leases/leaseStore.js";
 import { newWorkspace } from "../catalog/l0/workspaces.js";
 
@@ -16,8 +16,8 @@ function fixture() {
   const input: IssueLeaseInput = { workspace, agentId: "default", ttlMs: 3_600_000, scopes: ["toolhub:execute"],
     executeActionClasses: ["READ_ONLY", "WRITE_LOW"], routeAllowlist: ["/native-task"], modelAllowlist: ["*"],
     maxTokensPerMinute: 1000, maxRequestsPerMinute: 10, maxCostUsdPerDay: null };
-  const identify = (token: string) => {
-    const verified = verifyLeaseToken({ workspace, token, revokedLeaseIds: revokedLeaseIdSet(workspace) });
+  const identify = (token: string, check = verifyLeaseToken) => {
+    const verified = check({ workspace, token, revokedLeaseIds: revokedLeaseIdSet(workspace) });
     expect(verified.ok, verified.error).toBe(true);
     const identity = leaseRunIdentity(workspace, verified.payload!, "x-amc-lease");
     const serialized = JSON.stringify(identity);
@@ -56,7 +56,8 @@ test("private or credential-shaped identifiers are pseudonymized before recordin
   expect(identity.triggering).toMatchObject({ kind: "service", serviceId: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) });
   expect(JSON.stringify(identity)).not.toContain(privateId);
   for (const userId of [privateId, "Example Person", "sk-test-should-never-reach-the-evidence"]) {
-    const user = identify(issueLeaseToken({ ...input, principal: { userId } }).token);
+    // No user has these names, so the lease itself would not be admitted: only the record of it is checked here.
+    const user = identify(issueLeaseToken({ ...input, principal: { userId } }).token, inspectLeaseToken);
     expect(user.triggering).toMatchObject({ kind: "user", subject: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) });
     expect(JSON.stringify(user)).not.toContain(userId);
   }

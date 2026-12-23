@@ -1,7 +1,7 @@
 import { approvalRequestBindingDigest, loadApprovalRequestRecord } from "../../approvals/approvalChainStore.js";
 import type { ApprovalRequestRecord } from "../../approvals/approvalSchemas.js";
 import { sha256Hex } from "../../utils/hash.js";
-import type { ToolExecution } from "../toolTypes.js";
+import { ReviewedFileChanged, type ToolExecution } from "../toolTypes.js";
 import { parsePatch } from "./applyPatchParse.js";
 import { readBeforeWrite, refuseBeforeWrite, writeTarget } from "./fsWritePrimitives.js";
 import { insideWorkspaceNoLinks } from "./workspacePath.js";
@@ -10,7 +10,6 @@ type Files = NonNullable<ApprovalRequestRecord["files"]>;
 type Call = Pick<ToolExecution, "workspace" | "name" | "arguments" | "fileBoundary">;
 type Target = { full: string; rel: string };
 type Read = (path: string, op?: Files[number]["op"]) => Target & { before: Buffer | null };
-const changed = "The file changed. Ask again.";
 
 function read(call: Call, path: string): Target & { before: Buffer | null } {
   let target: Target;
@@ -62,12 +61,12 @@ export function reviewedRead(execution: ToolExecution): Read {
   return (path, op) => {
     let actual: ReturnType<Read>;
     try { actual = read(execution, path); }
-    catch { throw refuseBeforeWrite(changed); }
+    catch { throw new ReviewedFileChanged(); }
     const before = digest(actual.before);
     for (const files of reviews) {
       const expected = files[index];
       if (!expected || expected.path !== actual.rel || expected.op !== (op ?? (before === null ? "create" : "change"))
-        || before !== expected.beforeSha256) throw refuseBeforeWrite(changed);
+        || before !== expected.beforeSha256) throw new ReviewedFileChanged();
     }
     index++;
     return actual;

@@ -19,7 +19,7 @@ In a terminal, start with `amc approvals list --agent <agentId> --status pending
 
 An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. When no rules exist, choose **Set up approval rules** or run `amc policy approval init`.
 
-Choose **See who decides what** to open **People and roles**. Owners can use **Change role** or **Take out** for an existing account. See [first account and invitations](PAIRING.md#people-and-programs).
+Choose **See who decides what** to open **People and roles**. Owners can use **Change role** or **Take out** for an existing account. See [first account and invitations](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#people-and-programs).
 
 ## Flow
 
@@ -72,10 +72,10 @@ Every answer to a question about a tool call says in one sentence what the answe
 `POST /approvals/requests/:id/decide`, `POST /approvals/:id/approve`, `POST /approvals/:id/deny` and `GET /approvals/requests/:id` carry these fields. The call runs after the answer, so read the request again to see whether it ran.
 
 - AMC says "It ran." only when the signed records of that run verify in this workspace.
-- Whether a yes runs a call depends on the rules of the workspace. See [What a yes does here](GOVERNOR.md#what-a-yes-does-here).
+- Whether a yes runs a call depends on the rules of the workspace. See [What a yes does here](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#what-a-yes-does-here).
 - A call through ToolHub runs when the agent sends it again after the yes. Another program, such as Claude Code, runs its calls itself, so AMC cannot say how such a call ended.
 - When too few people here may answer, the sentence says so and what to do.
-- A question that is not about a tool call has none of these fields. Examples are a project plan and a question that a person asked with `amc approvals ask`.
+- A question that is not about a tool call has none of these fields. A request to approve a project plan is one example.
 
 ## Scoped exceptions and review records
 
@@ -143,7 +143,7 @@ or role; a deny only ever stops an action. Inbox and Studio displays still list 
 
 ### Approval modes (`--approval-mode`)
 
-No mode lets a call run without the person that an agent's own rules ask for. In `plan`, where nobody is asked, such a call does not run. See [stricter rules for one agent](GOVERNOR.md#stricter-rules-for-one-agent).
+No mode lets a call run without the person that an agent's own rules ask for. In `plan`, where nobody is asked, such a call does not run. See [stricter rules for one agent](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#stricter-rules-for-one-agent).
 
 `amc agent-loop run` and `agent-loop chat` take `--approval-mode <plan|default|accept-edits|untrusted>`, the
 operator-facing form of the gate, comparable to Claude Code's `plan`/`default`/`acceptEdits` and Codex's
@@ -153,7 +153,7 @@ approval classes, every guard, every freeze and the signed Action Policy; none o
 | Mode | What is asked | What executes |
 |---|---|---|
 | `plan` | nothing (no gate is composed) | nothing outside `READ_ONLY`: every other call enters as `SIMULATE` and the tool reports what it would do. The mode is composed with the Action Policy's own narrowing (neither can widen the other) and is inherited by every delegated child, so `--delegate` under `plan` cannot write through a child either |
-| `default` | every call outside `READ_ONLY` (file edits, the shell, network, deploys, secrets) | what a human allows, where [the signed rules let a yes run it](GOVERNOR.md#what-a-yes-does-here); AMC simulates the rest |
+| `default` | every call outside `READ_ONLY` (file edits, the shell, network, deploys, secrets) | what a human allows, where [the signed rules let a yes run it](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#what-a-yes-does-here); AMC simulates the rest |
 | `accept-edits` | as `default`, except `WRITE_LOW` (the file tools' workspace edits) | `WRITE_LOW` gets no question, so it runs only where the signed rules run it without a person, and AMC simulates it otherwise; the shell still asks. AMC does not pre-approve "filesystem-looking" shell commands by inspecting their text |
 | `untrusted` | every call, `READ_ONLY` included, except `ask_user` | as `default` |
 
@@ -257,6 +257,10 @@ Studio Approvals supports a direct authenticated review link:
 ```
 
 Hosted workspace notifications use the router-aware form `/w/<workspaceId>/console/approvals?approval=<requestId>`. AMC accepts only these relative same-origin path shapes; absolute or arbitrary review targets are rejected.
+
+The inbox shows 50 requests at a time. Use **Previous group** and **Next group** to move through the list. In **Pro**, J and K move between requests across groups. Enter opens the focused request. The headline counts all requests that need you.
+
+The request shows the recorded kind of action and how many approvals it needs. The names or count under the request come from `canDecide`. The general rule in **Pro** can include people who cannot answer this request. The receipt distinguishes permission from what actually happened. If a file changed after review, AMC says “The file changed. Ask again.” A new request must cover the current file.
 
 The inbox refreshes on privacy-safe approval SSE events. It opens **For you** and checks again every 15 seconds while visible, supports the same bounded search and filters as the CLI, and shows decision controls only for pending rows whose request, chain, and current context are trusted. The current Studio routes are:
 

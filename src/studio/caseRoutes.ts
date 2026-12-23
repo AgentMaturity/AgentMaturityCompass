@@ -1,4 +1,5 @@
 import { requestCase, caseDownload, hasShare, reviewerCopy } from "../audit/caseShare.js";
+import { optionalRequestFile } from "../api/requestFile.js";
 import {
   auditBinderExportExecuteForApi,
   auditBinderExportRequestForApi,
@@ -73,7 +74,7 @@ export async function reviewedPost(
           options
         )
       };
-    const input = { workspace, ...parseScope(legacy), outFile: legacy.outFile };
+    const input = { workspace, ...parseScope(legacy), outFile: optionalRequestFile(workspace, legacy.outFile, "write") };
     if (legacy.externalShare)
       return {
         status: 202,

@@ -245,6 +245,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "LEASE_PASSPORT_ACCESS_DENIED": "Temporary access did not allow a passport request.",
   "LEASE_QUERY_CARRIER_USED": "AMC found temporary access details in a web address.",
   "LEASE_RATE_LIMITED": "AMC limited requests using temporary access.",
+  "LEASE_REFUSED": "AMC refused a request that used temporary access.",
   "LEASE_ROUTE_DENIED": "Temporary access did not allow this request.",
   "LEASE_SCOPE_DENIED": "A request went beyond its temporary permissions.",
   "LEASE_VALUE_ACCESS_DENIED": "Temporary access did not allow a value report request.",

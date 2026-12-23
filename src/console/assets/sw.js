@@ -274,6 +274,8 @@ function staticAssets() {
     assetPath("assets/approvals/memory.js"),
     assetPath("assets/approvals/page.js"),
     assetPath("assets/approvals/read.js"),
+    assetPath("assets/approvals/refusals.js"),
+    assetPath("assets/actionErrors.js"),
     assetPath("assets/approvals.js"),
     assetPath("assets/approvalSign.js"),
     assetPath("assets/a4Approvals.js"),

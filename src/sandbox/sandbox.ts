@@ -72,10 +72,10 @@ function permittedImageArgument(image: string): boolean {
 }
 
 /** Named so the API can answer 400 for it alone; the router loads this module lazily and matches the name. */
-class SandboxImageError extends Error {
-  constructor() {
-    super("sandbox image must be a docker image reference");
-    this.name = "SandboxImageError";
+class SandboxArgumentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SandboxArgumentError";
   }
 }
 
@@ -85,8 +85,17 @@ class SandboxImageError extends Error {
  */
 function sandboxImage(image: unknown): string {
   if (image === undefined || image === null) return "node:20-alpine";
-  if (typeof image !== "string" || !permittedImageArgument(image)) throw new SandboxImageError();
+  if (typeof image !== "string" || !permittedImageArgument(image)) throw new SandboxArgumentError("sandbox image must be a docker image reference");
   return image;
+}
+
+/** The network a caller names: a docker network name of its own, never the network of the host or of another container. */
+const DOCKER_NETWORK_NAME = /^(?!host$)[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+function sandboxNetwork(name: unknown): string {
+  if (typeof name !== "string" || !DOCKER_NETWORK_NAME.test(name)) {
+    throw new SandboxArgumentError("sandbox network must be a docker network name, and not the host network");
+  }
+  return name;
 }
 
 export function buildSandboxDockerArgs(opts: SandboxRunOptions): string[] {
@@ -99,7 +108,7 @@ export function buildSandboxDockerArgs(opts: SandboxRunOptions): string[] {
 
   const args: string[] = ["run", "--rm"];
   if (opts.networkName) {
-    args.push("--network", opts.networkName);
+    args.push("--network", sandboxNetwork(opts.networkName));
   } else if (useGatewayRoute) {
     args.push("--add-host", "host.docker.internal:host-gateway");
     args.push("--network", "bridge");
@@ -209,6 +218,7 @@ export async function runSandboxCommand(opts: SandboxRunOptions, beforeLaunch?: 
   networkName: string;
 }> {
   const image = sandboxImage(opts.image);
+  const networkName = sandboxNetwork(opts.networkName ?? `amc-sandbox-${randomUUID().slice(0, 12)}`);
   beforeLaunch?.();
   const docker = dockerAvailable();
   if (!docker.ok) {
@@ -216,7 +226,6 @@ export async function runSandboxCommand(opts: SandboxRunOptions, beforeLaunch?: 
   }
 
   const agentId = resolveAgentId(opts.workspace, opts.agentId);
-  const networkName = opts.networkName ?? `amc-sandbox-${randomUUID().slice(0, 12)}`;
   beforeLaunch?.();
   const networkCreate = spawnSync("docker", ["network", "create", "--driver", "bridge", "--internal", networkName], {
     encoding: "utf8"

@@ -58,6 +58,7 @@ import {
   pathParam,
   queryParam
 } from "./apiHelpers.js";
+import { optionalRequestFile, requestFile } from "./requestFile.js";
 
 export async function handleAssuranceRoute(
   pathname: string,
@@ -233,7 +234,7 @@ export async function handleAssuranceRoute(
       const result = await assuranceCertIssueForApi({
         workspace,
         runId: body.runId,
-        outFile: body.outFile
+        outFile: optionalRequestFile(workspace, body.outFile, 'write')
       });
       apiSuccess(res, result);
     } catch (err) {
@@ -256,7 +257,7 @@ export async function handleAssuranceRoute(
         apiError(res, 400, refused);
         return true;
       }
-      apiSuccess(res, assuranceCertVerifyForApi({ file: body.file, trust: loadTrustContext() }));
+      apiSuccess(res, assuranceCertVerifyForApi({ file: requestFile(workspace, body.file, 'check'), trust: loadTrustContext() }));
     } catch (err) {
       apiRequestError(res, err, "cert verify failed");
     }

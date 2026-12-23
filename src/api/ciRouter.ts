@@ -5,6 +5,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, apiSuccess, apiError, apiRequestError, queryParam } from './apiHelpers.js';
+import { requestFile } from './requestFile.js';
 
 export async function handleCiRoute(
   pathname: string,
@@ -52,8 +53,8 @@ export async function handleCiRoute(
       const { runBundleGate } = await import('../ci/gate.js');
       const result = await runBundleGate({
         workspace,
-        bundlePath: body.bundlePath,
-        policyPath: body.policyPath,
+        bundlePath: requestFile(workspace, body.bundlePath, 'check'),
+        policyPath: requestFile(workspace, body.policyPath, 'check'),
       });
       apiSuccess(res, result);
     } catch (err) {
@@ -83,7 +84,7 @@ export async function handleCiRoute(
       }
       const { parseGatePolicy, writeSignedGatePolicy } = await import('../ci/gate.js');
       const policy = parseGatePolicy(body.policy);
-      const result = writeSignedGatePolicy({ workspace, policyPath: body.policyPath, policy });
+      const result = writeSignedGatePolicy({ workspace, policyPath: requestFile(workspace, body.policyPath, 'write'), policy });
       apiSuccess(res, { signed: true, ...result });
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Policy signing failed');
@@ -100,7 +101,7 @@ export async function handleCiRoute(
         return true;
       }
       const { verifyGatePolicySignature } = await import('../ci/gate.js');
-      const result = verifyGatePolicySignature({ workspace, policyPath: body.policyPath });
+      const result = verifyGatePolicySignature({ workspace, policyPath: requestFile(workspace, body.policyPath, 'check') });
       apiSuccess(res, result);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Policy verification failed');

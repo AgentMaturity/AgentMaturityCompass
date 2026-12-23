@@ -13,6 +13,7 @@ import type { ActionClass, ExecutionMode, RiskTier } from "../types.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { readContainedOrNull, writeContained } from "../utils/containedFs.js";
+import { childPath } from "../utils/pathSafety.js";
 import { signWithPurposeKey } from "../keys/purposeProviders.js";
 import { assertPurposePublicationCurrent, capturePurposePublication } from "../keys/purposePublication.js";
 
@@ -40,17 +41,28 @@ function workOrdersDir(workspace: string, agentId?: string): string {
   return join(getAgentPaths(workspace, resolved).rootDir, "workorders");
 }
 
-function workOrderPath(workspace: string, agentId: string, workOrderId: string): string {
-  return join(workOrdersDir(workspace, agentId), `${workOrderId}.json`);
+export function workOrderPath(workspace: string, agentId: string, workOrderId: string): string {
+  return childPath(workOrdersDir(workspace, agentId), "the work orders folder", `${workOrderId}.json`);
 }
 
 function workOrderSigPath(file: string): string {
   return `${file}.sig`;
 }
 
-function workOrderRevokePath(workspace: string, agentId: string, workOrderId: string): string {
-  return join(workOrdersDir(workspace, agentId), `${workOrderId}.revocation.json`);
+export function workOrderRevokePath(workspace: string, agentId: string, workOrderId: string): string {
+  return childPath(workOrdersDir(workspace, agentId), "the work orders folder", `${workOrderId}.revocation.json`);
 }
+
+/** A signed work order that names another agent, or another id than its file. `agentId` is the agent it names. */
+export class WorkOrderBindingError extends Error {
+  constructor(readonly agentId: string) {
+    super("work order names another agent or another id than its file");
+    this.name = "WorkOrderBindingError";
+  }
+}
+
+const boundTo = (workOrder: WorkOrder, agentId: string, workOrderId: string): boolean =>
+  workOrder.agentId === agentId && workOrder.workOrderId === workOrderId;
 
 function signFile(workspace: string, filePath: string): string {
   const digest = sha256Hex(readFileSync(filePath));
@@ -200,19 +212,20 @@ export function verifyWorkOrder(params: {
   const agentId = resolveAgentId(params.workspace, params.agentId);
   const path = workOrderPath(params.workspace, agentId, params.workOrderId);
   const sig = verifyFileSignature(params.workspace, path);
-  let expired = false;
+  let expired = false, bound = true;
   if (pathExists(path)) {
     try {
       const wo = workOrderSchema.parse(JSON.parse(readUtf8(path)) as unknown);
+      bound = boundTo(wo, agentId, params.workOrderId);
       expired = isWorkOrderExpired(params.workspace, agentId, wo);
     } catch {
       expired = true;
     }
   }
   return {
-    valid: sig.valid,
+    valid: sig.valid && bound,
     signatureExists: sig.signatureExists,
-    reason: sig.reason,
+    reason: sig.valid && !bound ? new WorkOrderBindingError(agentId).message : sig.reason,
     path,
     sigPath: sig.sigPath,
     expired
@@ -228,7 +241,7 @@ export function loadWorkOrder(params: {
   const agentId = resolveAgentId(params.workspace, params.agentId);
   const path = workOrderPath(params.workspace, agentId, params.workOrderId);
   if (!pathExists(path)) {
-    throw new Error(`Work order not found: ${path}`);
+    throw new Error(`Work order not found: ${params.workOrderId}`);
   }
   const workOrder = workOrderSchema.parse(JSON.parse(readUtf8(path)) as unknown);
   if (params.requireValidSignature !== false) {
@@ -237,6 +250,7 @@ export function loadWorkOrder(params: {
       throw new Error(`Invalid work order signature: ${verification.reason ?? "unknown"}`);
     }
   }
+  if (!boundTo(workOrder, agentId, params.workOrderId)) throw new WorkOrderBindingError(workOrder.agentId);
   if (isWorkOrderExpired(params.workspace, agentId, workOrder)) {
     throw new Error(`Work order ${workOrder.workOrderId} is expired/revoked`);
   }
@@ -274,7 +288,7 @@ export function listWorkOrders(params: {
         title: workOrder.title,
         riskTier: workOrder.riskTier,
         requestedMode: workOrder.requestedMode,
-        valid: verify.valid,
+        valid: verify.valid && boundTo(workOrder, agentId, basename(file, ".json")),
         expired: isWorkOrderExpired(params.workspace, agentId, workOrder)
       });
     } catch {
@@ -368,7 +382,7 @@ export function latestActiveWorkOrder(workspace: string, agentId?: string): Work
     try {
       const workOrder = workOrderSchema.parse(JSON.parse(readUtf8(file)) as unknown);
       const verify = verifyFileSignature(workspace, file);
-      if (!verify.valid) {
+      if (!verify.valid || !boundTo(workOrder, resolved, basename(file, ".json"))) {
         continue;
       }
       if (isWorkOrderExpired(workspace, resolved, workOrder)) {

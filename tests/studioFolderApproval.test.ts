@@ -9,6 +9,7 @@ import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { startingToolsConfig } from "../src/setup/startingRules.js";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
+import { approvalOutcomeFields } from "../src/approvals/approvalOutcome.js";
 import { listApprovalRequests } from "../src/approvals/approvalChainStore.js";
 import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
 import { NativeTaskDescriptors } from "../src/studio/nativeTaskDescriptors.js";
@@ -106,6 +107,9 @@ test("a page chat reads, lists, forks and writes with the starter's one yes", as
   decideApprovalForIntent({ workspace, agentId, approvalId: stale.approvalRequestId, decision: "APPROVED", mode: "EXECUTE",
     reason: "Reviewed", username: owner.username, userId: owner.userId, userRoles: ["OWNER"], reviewerAuthentication: "authenticated" });
   await idle(actor, child.taskId);
+  expect(approvalOutcomeFields(workspace, agentId, stale.approvalRequestId)).toEqual({
+    happened: "ended", afterYes: null, sentence: "The file changed. Ask again."
+  });
   expect(readFileSync(join(workspace, "later.txt"), "utf8")).toBe("keep");
   expect(service.poll(actor, child.taskId).events).toContainEqual(expect.objectContaining({
     kind: "tool-update", text: expect.stringContaining("The file changed. Ask again.")

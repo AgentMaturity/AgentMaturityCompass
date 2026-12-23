@@ -80,6 +80,7 @@ function byReceipts(ledger: EvidenceLedgerReader, workspace: string, item: Appro
     if (action === null) return BAD_RECORD;
     if (onlySimulated(action.mode, action.actionClass)) return SIMULATED;
   }
+  if (head.effect === "not_applied" && head.reasonCode === "reviewed_file_changed") return ended("The file changed. Ask again.");
   const quiet = head.effect === "not_applied";
   if (head.resolution === "operator") return ran(quiet ? "A person looked, and said that it changed nothing." : "A person looked, and said that it ran.");
   return ran(quiet ? "It ran, and it changed nothing." : "It ran.");

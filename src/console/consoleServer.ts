@@ -18,11 +18,13 @@ const CONSOLE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Referrer-Policy": "same-origin"
 };
 
-/** The page for a console address that names no page: what happened and the way back, in the console's colours. */
+/** The page for a console address that names no page: what happened and the way back, in the look of the other pages. */
 const NOT_FOUND_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Page not found · AMC</title><link rel="stylesheet" href="./assets/styles.css?v=20261126a" /></head>
-<body><main style="max-width:560px;margin:15vh auto;padding:0 16px"><section class="card"><h2>There is no page at this address</h2>
-<p>Check the address for a typing mistake, or go back to Home.</p><p><a class="button" href="./home">Go to Home</a></p></section></main></body></html>`;
+<title>Page not found · AMC</title><link rel="icon" type="image/png" sizes="32x32" href="./assets/icons/favicon-32.png" />
+<link rel="stylesheet" href="./assets/look/tokens.css" /><link rel="stylesheet" href="./assets/look/base.css" /><link rel="stylesheet" href="./assets/look/frame.css" />
+<script src="./assets/pageTransition.js"></script></head>
+<body data-look="new"><div class="world"><div class="sky" aria-hidden="true"></div><main id="main" style="display:grid;align-content:start;justify-items:start;gap:22px;max-width:640px;margin:0 auto;padding:24vh 24px 0">
+<h1>There is no page at this address.</h1><p>Check the address for a typing mistake, or go back to Home.</p><a class="btn go" href="./home">Go to Home</a></main></div></body></html>`;
 
 function moduleDir(): string {
   return dirname(fileURLToPath(import.meta.url));

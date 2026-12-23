@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { IdentityConfig, IdentityProvider } from "../identityConfig.js";
 import { resolveIdentitySecretRef } from "../identityConfig.js";
+import { MAX_PENDING } from "../pendingLoginStore.js";
 import { evaluateRoleMapping } from "../roleMapping.js";
 import { appendHostAudit, completeFederatedSignIn } from "../../workspaces/hostDb.js";
 import { MAX_COMPACT_ASSERTION_LIFETIME_MS, parseCompactSamlResponse, verifyCompactSamlAssertion } from "./samlVerify.js";
@@ -8,10 +9,20 @@ import { MAX_COMPACT_ASSERTION_LIFETIME_MS, parseCompactSamlResponse, verifyComp
 interface PendingSamlRequest {
   providerId: string;
   requestId: string;
+  /** Where the start came from, so that a full list makes room at the cost of whoever fills it. */
+  address: string;
   createdTs: number;
 }
 
 const pendingRequests = new Map<string, PendingSamlRequest>();
+
+/** Drops the oldest start of the address that has the most of them. */
+function makeRoom(): void {
+  const starts = new Map<string, number>();
+  for (const { address } of pendingRequests.values()) starts.set(address, (starts.get(address) ?? 0) + 1);
+  const most = Math.max(...starts.values());
+  for (const [key, { address }] of pendingRequests) if (starts.get(address) === most) { pendingRequests.delete(key); return; }
+}
 
 type SamlProvider = Extract<IdentityProvider, { type: "SAML" }>;
 
@@ -45,28 +56,37 @@ export function startSamlLogin(params: {
   hostDir: string;
   config: IdentityConfig;
   providerId: string;
+  address: string;
 }): { redirectUrl: string; relayState: string; requestId: string } {
   const provider = findProvider(params.config, params.providerId);
+  const now = Date.now();
+  for (const [key, pending] of pendingRequests) if (now - pending.createdTs > MAX_COMPACT_ASSERTION_LIFETIME_MS) pendingRequests.delete(key);
+  // Anybody can start a sign-in. A full list makes room and writes no row, so the list and the rows stay bounded and nobody is turned away.
+  const full = pendingRequests.size >= MAX_PENDING;
+  if (full) makeRoom();
   const requestId = `req_${randomUUID().replace(/-/g, "")}`;
   const relayState = requestId;
   pendingRequests.set(pendingKey(params.hostDir, requestId), {
     providerId: provider.id,
     requestId,
-    createdTs: Date.now()
+    address: params.address,
+    createdTs: now
   });
   const requestPayload = {
     requestId,
     issuer: provider.saml.sp.entityId,
     acsUrl: provider.saml.sp.acsUrl,
-    ts: Date.now()
+    ts: now
   };
   const samlRequest = Buffer.from(JSON.stringify(requestPayload), "utf8").toString("base64");
   const url = new URL(provider.saml.idp.entryPoint);
   url.searchParams.set("SAMLRequest", samlRequest);
   url.searchParams.set("RelayState", relayState);
-  appendHostAudit(params.hostDir, "SAML_LOGIN_STARTED", null, {
-    providerId: provider.id
-  });
+  if (!full) {
+    appendHostAudit(params.hostDir, "SAML_LOGIN_STARTED", null, {
+      providerId: provider.id
+    });
+  }
   return {
     redirectUrl: url.toString(),
     relayState,

@@ -14,6 +14,7 @@ import type { ActionClass } from "../types.js";
 import { pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { childPath } from "../utils/pathSafety.js";
 import { killSwitchFrozenClasses } from "../runtime/killSwitch.js";
 
 const incidentSchema = z.object({
@@ -79,11 +80,11 @@ function incidentsDir(workspace: string, agentId: string): string {
 }
 
 function incidentPath(workspace: string, agentId: string, incidentId: string): string {
-  return join(incidentsDir(workspace, agentId), `${incidentId}.json`);
+  return childPath(incidentsDir(workspace, agentId), "the incidents folder", `${incidentId}.json`);
 }
 
 function incidentLiftPath(workspace: string, agentId: string, incidentId: string): string {
-  return join(incidentsDir(workspace, agentId), `${incidentId}.lift.json`);
+  return childPath(incidentsDir(workspace, agentId), "the incidents folder", `${incidentId}.lift.json`);
 }
 
 /** Historical local admission, never a carried signer or broad auditor-purpose union. */

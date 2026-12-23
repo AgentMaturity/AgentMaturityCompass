@@ -4,8 +4,8 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { resolve } from 'node:path';
 import { bodyJson, apiSuccess, apiError, apiRequestError, queryParam } from './apiHelpers.js';
+import { optionalRequestFile, requestFile } from './requestFile.js';
 
 export async function handleBomRoute(
   pathname: string,
@@ -42,7 +42,7 @@ export async function handleBomRoute(
           workspace,
           agentId,
           runId,
-          outFile: body.outFile,
+          outFile: requestFile(workspace, body.outFile, 'write'),
           bundleId: body.bundleId ?? null,
           certId: body.certId ?? null,
         });
@@ -59,7 +59,9 @@ export async function handleBomRoute(
         const body = await bodyJson<{ inputFile: string; outputSigFile?: string }>(req);
         if (!body.inputFile) { apiError(res, 400, 'inputFile required'); return true; }
         const bom = await import('../bom/bomVerifier.js');
-        const input = { workspace, inputFile: body.inputFile, outputSigFile: body.outputSigFile };
+        // Without a name of its own the signature is written beside the file.
+        const input = { workspace, inputFile: requestFile(workspace, body.inputFile, body.outputSigFile === undefined ? 'write' : 'check'),
+          outputSigFile: optionalRequestFile(workspace, body.outputSigFile, 'write') };
         // Only a trusted caller can opt into an awaited write with fresh authority; request fields cannot supply this.
         const signed = revalidateAuthority ? await bom.signBomFileAsync(input, { beforePublish: () => {
           if (!revalidateAuthority()) {
@@ -87,7 +89,7 @@ export async function handleBomRoute(
         const refused = requestTrustOverride(body);
         if (refused) { apiError(res, 400, refused); return true; }
         const { verifyBomSignature } = await import('../bom/bomVerifier.js');
-        const result = verifyBomSignature({ workspace, inputFile: body.inputFile, sigFile: body.sigFile, trust: loadTrustContext() });
+        const result = verifyBomSignature({ workspace, inputFile: requestFile(workspace, body.inputFile, 'check'), sigFile: requestFile(workspace, body.sigFile, 'check'), trust: loadTrustContext() });
         apiSuccess(res, { ok: result.ok, reason: result.reason ?? null, report: result.report });
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'BOM verification failed');
@@ -108,7 +110,7 @@ export async function handleBomRoute(
         const { releaseSbomCli } = await import('../release/releaseCli.js');
         const out = releaseSbomCli({
           workspace,
-          outPath: resolve(workspace, body.outPath),
+          outPath: requestFile(workspace, body.outPath, 'write'),
         });
         apiSuccess(res, { path: out.path, sha256: out.sha256 }, 201);
       } catch (err) {
@@ -134,7 +136,7 @@ export async function handleBomRoute(
           workspace,
           agentId: body.agentId,
           runId: body.runId,
-          outFile: body.outFile,
+          outFile: requestFile(workspace, body.outFile, 'write'),
         });
         apiSuccess(res, { outFile: badge.outFile, runId: badge.runId, agentId: badge.agentId }, 201);
       } catch (err) {
@@ -159,7 +161,7 @@ export async function handleBomRoute(
         const result = exportEvidenceBundle({
           workspace,
           runId: body.runId,
-          outFile: body.outFile,
+          outFile: requestFile(workspace, body.outFile, 'write'),
           agentId: body.agentId,
         });
         apiSuccess(res, {
@@ -184,7 +186,7 @@ export async function handleBomRoute(
         const refused = requestTrustOverride(body);
         if (refused) { apiError(res, 400, refused); return true; }
         const { verifyEvidenceBundle } = await import('../bundles/bundle.js');
-        const result = await verifyEvidenceBundle(resolve(workspace, body.file), loadTrustContext());
+        const result = await verifyEvidenceBundle(requestFile(workspace, body.file, 'check'), loadTrustContext());
         apiSuccess(res, {
           ok: result.ok,
           errors: result.errors,
@@ -204,8 +206,8 @@ export async function handleBomRoute(
         const body = await bodyJson<{ file: string }>(req);
         if (!body.file) { apiError(res, 400, 'file required'); return true; }
         const { inspectEvidenceBundle, loadBundleRunAndTrustMap } = await import('../bundles/bundle.js');
-        const inspected = inspectEvidenceBundle(resolve(workspace, body.file));
-        const trustMap = loadBundleRunAndTrustMap(resolve(workspace, body.file)).eventTrustTier;
+        const inspected = inspectEvidenceBundle(requestFile(workspace, body.file, 'check'));
+        const trustMap = loadBundleRunAndTrustMap(requestFile(workspace, body.file, 'check')).eventTrustTier;
         const observedCount = [...trustMap.values()].filter((tier) => tier === 'OBSERVED').length;
         apiSuccess(res, {
           runId: inspected.run.runId,
@@ -231,8 +233,8 @@ export async function handleBomRoute(
         }
         const { diffEvidenceBundles } = await import('../bundles/bundle.js');
         const diff = diffEvidenceBundles(
-          resolve(workspace, body.bundleA),
-          resolve(workspace, body.bundleB),
+          requestFile(workspace, body.bundleA, 'check'),
+          requestFile(workspace, body.bundleB, 'check'),
         );
         apiSuccess(res, diff);
       } catch (err) {

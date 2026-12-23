@@ -20,7 +20,7 @@ Unsigned/invalid budgets config is treated as untrusted and restricts execute be
 
 - Per-minute and per-day model request allowances. Native admission refuses the next request when the allowance is reached.
 - Per-day tool execution allowances by `ActionClass`. Executed attempts and pending reservations consume slots. Policy-denied calls are reported separately; a tool body that runs and fails still consumes an attempt.
-- A lower number of tool executions a day for one agent, when an owner set one ([stricter rules for one agent](GOVERNOR.md#stricter-rules-for-one-agent)). It also holds for calls that come through hooks, which otherwise do not count.
+- A lower number of tool executions a day for one agent, when an owner set one ([stricter rules for one agent](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#stricter-rules-for-one-agent)). It also holds for calls that come through hooks, which otherwise do not count.
 - Token thresholds checked between model dispatches. A single admitted request can cross a token threshold because its final usage is not yet known.
 - Native USD admission when `daily.maxCostUsd` is present: reserve an auditor-attested worst-case request ceiling before dispatch. Measured settled spend plus outstanding reservations must fit the signed daily allowance. This limit holds only as far as the auditor's ceiling contract covering the request; indicative catalog pricing is insufficient.
 

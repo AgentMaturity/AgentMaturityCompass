@@ -47,7 +47,7 @@ session running any other binary is not registered. Re-install after upgrading A
 When your Claude Code settings enable a plugin or hold another hook that can change a tool call, the install prints a
 warning that starts `Claude Code's settings keep AMC from registering sessions`, and every tool call in the session is
 denied with `This Claude Code session has no AMC registration, so it is not governed; AMC denied the call.` To watch
-without blocking, install observe mode (`--mode observe`) or follow the [browser steps](../PAIRING.md#watch-claude-code-or-codex).
+without blocking, install observe mode (`--mode observe`) or follow the [browser steps](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#watch-claude-code-or-codex).
 Observe mode records reported tool calls and never denies one. The approval steps below apply to control mode only.
 
 The `hooks` block below is the `hooks` field of `--dry-run --json` output. Only two paths are machine-specific and were

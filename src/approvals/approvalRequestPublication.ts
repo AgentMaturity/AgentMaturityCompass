@@ -13,7 +13,7 @@ import { containedExists, readContained } from "../utils/containedFs.js";
 import { pathExists, writeFileAtomic } from "../utils/fs.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { workOrderSchema } from "../workorders/workorderSchema.js";
-import { loadWorkOrder, workOrderDigest } from "../workorders/workorderEngine.js";
+import { loadWorkOrder, workOrderDigest, workOrderPath as orderPath, workOrderRevokePath } from "../workorders/workorderEngine.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { vaultStatus } from "../vault/vault.js";
@@ -61,7 +61,7 @@ export function captureApprovalBoundInputs(inputWorkspace: string, inputAgentId:
   const workspace = resolve(inputWorkspace), agentId = resolveAgentId(workspace, inputAgentId);
   const agentPaths = getAgentPaths(workspace, agentId), agentSelection = canonicalize(agentPaths);
   const bodies = ["action-policy.yaml", "tools.yaml", "budgets.yaml"].map(name => join(workspace, ".amc", name));
-  const workOrderPath = !workOrderId ? null : join(agentPaths.rootDir, "workorders", `${workOrderId}.json`);
+  const workOrderPath = !workOrderId ? null : orderPath(workspace, agentId, workOrderId);
   const paths = [...bodies.flatMap(path => [path, `${path}.sig`]), ...(workOrderPath === null ? [] : [workOrderPath, `${workOrderPath}.sig`])];
   const original = paths.map(path => observeInput(workspace, path));
   const workOrderBytes = workOrderPath === null ? null : original.find(row => row.path === workOrderPath)!.bytes;
@@ -70,7 +70,7 @@ export function captureApprovalBoundInputs(inputWorkspace: string, inputAgentId:
     try { selectedWorkOrder = workOrderSchema.parse(JSON.parse(workOrderBytes.toString("utf8")) as unknown); }
     catch { /* Preserve the actual later load/hash recipe's error or caught-null classification. */ }
   }
-  const revokePath = selectedWorkOrder === null ? null : join(agentPaths.rootDir, "workorders", `${selectedWorkOrder.workOrderId}.revocation.json`);
+  const revokePath = selectedWorkOrder === null ? null : workOrderRevokePath(workspace, agentId, workOrderId!);
   const revoked = revokePath === null ? null : pathExists(revokePath);
   let positiveWorkOrderDigest: string | null = null;
   const assertCurrent = inCheckPass(() => {

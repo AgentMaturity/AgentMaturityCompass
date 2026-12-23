@@ -37,6 +37,7 @@ function form(s, f) {
   const prompt = gate ? ({ yes: "Why is this right?", no: "Why not?", change: "What should change?" })[s.step] : "Your reason (optional)";
   return html`<form data-act="save" id="d-answer">
     <h2 data-result>${titles[s.step]}</h2>
+    ${s.screen === "call" && s.step === "yes" && html`<p>${remaining(f)} ${f.requirement}</p><p>${f.after}</p>`}
     ${reason && html`<p>${gate ? "AMC needs your reason in writing. " : ""}Your reason goes into the record with your name. Write no passwords here.</p>
       <label>${prompt}<textarea name="reason" id="why" rows="4" maxlength="${limit}" ${gate && html`required`}>${s.reason || ""}</textarea></label>
       <span class="small" id="d-count">${s.reason?.length || 0} of ${limit}</span>`}
@@ -51,7 +52,9 @@ function form(s, f) {
 
 function receipt(s) {
   const next = s.waiting && queue({ ...s, tab: "you" }).mine.find(q => q.id !== s.id);
-  return html`<div class="d-stack" data-result><p class="d-mark">${ico(["no", "reject", "cancel"].includes(s.result.step) ? "close" : "check", 28)}</p>
+  const mark = ["no", "reject", "cancel"].includes(s.result.step) || s.result.happened === "ended" ? "close"
+    : s.screen !== "call" || s.result.happened === "ran" ? "check" : "unknown";
+  return html`<div class="d-stack" data-result><p class="d-mark">${ico(mark, 28)}</p>
     <h2>${s.result.title}</h2><p>${s.result.detail}</p>
     ${s.result.reason && html`<blockquote>${s.result.reason}</blockquote>`}
     ${s.result.receipt && html`<p class="small">Signed receipt ${s.result.receipt}</p>`}
@@ -71,7 +74,7 @@ function pane(s, f) {
     <p class="soft">Asked ${when(f.created, s.now)}. ${f.end && html`Deadline ${when(f.end, s.now)}.`}</p>
     ${pending && f.end > f.created && html`<meter aria-label="Time left" max="${f.end - f.created}" value="${Math.max(0, f.end - s.now)}"></meter>`}</div>
     ${votes.map(v => html`<p class="d-seat">${face(v.username)}${v.username} said yes · ${when(v.ts ?? v.decisionTs, s.now)}</p>`)}
-    ${pending && html`<p>${remaining(f)} ${f.requirement} ${reviewers(s.q)}</p>
+    ${pending && html`<p>${remaining(f)} ${f.requirement} ${s.screen !== "call" && reviewers(s.q, f)}</p>
     <dl class="d-facts"><div><dt>If you say yes</dt><dd>${f.after}</dd></div>
     <div><dt>If you say no</dt><dd>${f.deny || "The request ends."}</dd></div>
     <div><dt>If you do nothing</dt><dd>${f.idle || "It can expire without your answer."}</dd></div></dl>`}
@@ -83,7 +86,7 @@ function pane(s, f) {
 export function decisionView(s) {
   if (s.signedOut) return html`<h1>You are signed out.</h1>`;
   const f = factsFor(s);
-  const list = s.waiting && queue({ ...s, tab: "you" }).mine;
+  const list = s.waiting && queue({ ...s, tab: "you" }).personal;
   const index = list?.findIndex(q => q.id === s.id);
   return html`<section id="app" data-appr="${s.id}"><div class="d-top">${btn("Approvals", { icon: "back", to: "./approvals", quiet: true })}
     ${index >= 0 && !s.result && html`<span class="small">${index + 1} of ${list.length} that wait for you</span>`}</div>

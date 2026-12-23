@@ -30,6 +30,9 @@ export function resolveNotaryBindHost(override: string | undefined, savedHost: s
   return override;
 }
 
+/** Shorter than one second, the least age of an attestation that a workspace can ask for (`notaryMaxClockSkewSeconds`). */
+const ATTESTATION_KEPT_MS = 500;
+
 interface NotaryRuntimeState {
   ok: boolean;
   reasons: string[];
@@ -133,8 +136,20 @@ export async function startNotaryServer(options: NotaryStartOptions = {}): Promi
     attestationLevel: signer ? signer.attestationLevel() : null,
     attestationBasis: signer ? signer.attestationBasis() : null
   };
+  for (const reason of reasons) console.error("[AMC Notary] Not ready:", reason);
   const limiter = rateLimiter(config.notary.rateLimitPerMinute);
   const markAuthReplay = createNotaryReplayGuard();
+  // Every workspace that trusts this notary asks for its attestation at each check, so the route has no limit. The key signs one
+  // for all who ask in the same half second; one that could not be signed is not kept. A clock change does not make it older.
+  let attested: { at: number; answer: ReturnType<typeof signNotaryAttestationAsync> } | null = null;
+  const currentAttestation = (by: AsyncNotarySigner): ReturnType<typeof signNotaryAttestationAsync> => {
+    if (attested === null || performance.now() - attested.at >= ATTESTATION_KEPT_MS) {
+      const answer = signNotaryAttestationAsync({ signer: by, workspace: options.workspace });
+      answer.catch(() => { attested = null; });
+      attested = { at: performance.now(), answer };
+    }
+    return attested.answer;
+  };
   const sockets = new Set<Socket>();
 
     const server = createServer(async (req, res) => {
@@ -149,10 +164,18 @@ export async function startNotaryServer(options: NotaryStartOptions = {}): Promi
         return;
       }
 
+      /** One address gets so many answers of a kind a minute. True when it has had them: it is told so here. */
+      const askedTooOften = (kind: string): boolean => {
+        if (limiter(`${kind}:${req.socket.remoteAddress ?? "unknown"}`)) return false;
+        json(res, 429, { error: "rate limited" });
+        return true;
+      };
+
       if (pathname === "/readyz") {
         json(res, state.ok ? 200 : 503, {
           status: state.ok ? "READY" : "NOT_READY",
-          reasons: state.reasons,
+          // The code only: the start prints the text behind it, where the notary runs.
+          reasons: state.reasons.map((reason) => reason.split(":", 1)[0]),
           backend: config.notary.backend.type,
           fingerprint: state.fingerprint,
           attestationLevel: state.attestationLevel,
@@ -182,11 +205,7 @@ export async function startNotaryServer(options: NotaryStartOptions = {}): Promi
           json(res, 503, { error: "notary signer unavailable" });
           return;
         }
-        const attestation = await signNotaryAttestationAsync({
-          signer,
-          workspace: options.workspace
-        });
-        json(res, 200, attestation);
+        json(res, 200, await currentAttestation(signer));
         return;
       }
 
@@ -200,10 +219,7 @@ export async function startNotaryServer(options: NotaryStartOptions = {}): Promi
           return;
         }
         const body = await readBody(req);
-        if (!limiter(`sign:${req.socket.remoteAddress ?? "unknown"}`)) {
-          json(res, 429, { error: "rate limited" });
-          return;
-        }
+        if (askedTooOften("sign")) return;
         if (config.notary.auth.enabled) {
           if (!authSecret) {
             json(res, 503, { error: "notary auth secret missing" });
@@ -276,6 +292,8 @@ export async function startNotaryServer(options: NotaryStartOptions = {}): Promi
           json(res, 503, { error: "notary signer unavailable" });
           return;
         }
+        // Before the sign-in check: a refused sign-in is an entry in the signed log.
+        if (askedTooOften("log")) return;
         if (config.notary.auth.enabled) {
           if (!authSecret) {
             json(res, 503, { error: "notary auth secret missing" });

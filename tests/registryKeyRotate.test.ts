@@ -5,20 +5,29 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { handleToolsRoute } from "../src/api/toolsRouter.js";
+import { ControlFileLockError, withControlFileLock } from "../src/lifecycle/controlFileLock.js";
 import { initWorkspace } from "../src/workspace.js";
 import { pluginKeygen, pluginPack } from "../src/plugins/pluginPackage.js";
 import { initPluginRegistry, publishPluginToRegistry, rotatePluginRegistryKey, verifyPluginRegistry } from "../src/plugins/pluginRegistry.js";
-import { browseRegistry, registryTrust } from "../src/plugins/pluginRegistryClient.js";
+import { browseRegistry, registryTrust, resolveRegistryPackage } from "../src/plugins/pluginRegistryClient.js";
 import { initBenchRegistry, publishBenchToRegistry, rotateBenchRegistryKey, verifyBenchRegistry } from "../src/bench/benchRegistryServer.js";
 import { createBenchArtifact } from "../src/bench/benchArtifact.js";
 import { initBenchPolicy } from "../src/bench/benchPolicyStore.js";
 import { registerRegistryRotateKey } from "../src/registry/registryKeyCommands.js";
 import { canonicalize } from "../src/utils/json.js";
 import { sha256Hex } from "../src/utils/hash.js";
+import { callRoute } from "./helpers/routeCall.js";
 import { pinnedTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
+
+// A command that waits for another one gives up after 100 ms here instead of 5 s.
+vi.mock("../src/lifecycle/controlFileLock.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/lifecycle/controlFileLock.js")>();
+  return { ...actual, withControlFileLock: ((input) => actual.withControlFileLock({ ...input, timeoutMs: 100 })) as typeof actual.withControlFileLock };
+});
 
 const roots: string[] = [];
 let amcHome = "";
@@ -141,6 +150,54 @@ describe("plugin registry rotate-key", () => {
     expect(readdirSync(join(amcHome, "registry-keys"))).toEqual(keysBefore);
   });
 
+  test("publish and rotate-key refuse a list that was edited after it was signed", async () => {
+    const base = root(), dir = join(base, "registry");
+    const init = initPluginRegistry({ dir, registryId: "fixture" });
+    const file = join(dir, "index.json"), index = JSON.parse(readFileSync(file, "utf8")) as { registry: Record<string, unknown> };
+    writeFileSync(file, JSON.stringify({ ...index, registry: { ...index.registry, name: "edited" } }));
+    const before = snapshot(dir), keysBefore = readdirSync(join(amcHome, "registry-keys"));
+    const publish = { dir, pluginFile: pluginPackage(base, "1.0.0"), registryKeyPath: init.keyPath };
+    expect(() => publishPluginToRegistry(publish)).toThrow(/does not verify under registry.pub/);
+    expect(await callRoute(handleToolsRoute, base, "POST", "/api/v1/plugins/registry/publish", publish))
+      .toMatchObject({ status: 409, json: { error: expect.stringMatching(/does not verify under registry.pub\. Nothing was changed\. If a key change was interrupted/) } });
+    expect(() => rotatePluginRegistryKey({ dir, registryKeyPath: init.keyPath })).toThrow(/does not verify under registry.pub/);
+    expect(snapshot(dir)).toEqual(before);
+    expect(readdirSync(join(dir, "packages"))).toEqual([]);
+    expect(readdirSync(join(amcHome, "registry-keys"))).toEqual(keysBefore);
+  });
+
+  test("init, publish and rotate-key each wait while another one works on the registry", () => {
+    const base = root(), dir = join(base, "registry");
+    const init = initPluginRegistry({ dir, registryId: "fixture" });
+    const before = snapshot(dir), keysBefore = readdirSync(join(amcHome, "registry-keys"));
+    withControlFileLock({ root: dir, name: "plugin-registry-publication", operation: () => {
+      expect(() => initPluginRegistry({ dir })).toThrow(ControlFileLockError);
+      expect(() => publishPluginToRegistry({ dir, pluginFile: join(base, "none.amcplug"), registryKeyPath: init.keyPath })).toThrow(ControlFileLockError);
+      expect(() => rotatePluginRegistryKey({ dir, registryKeyPath: init.keyPath })).toThrow(ControlFileLockError);
+    } });
+    expect(snapshot(dir)).toEqual(before);
+    expect(readdirSync(join(amcHome, "registry-keys"))).toEqual(keysBefore);
+    expect(rotatePluginRegistryKey({ dir, registryKeyPath: init.keyPath }).retiredFingerprint).toBe(init.fingerprint);
+  });
+
+  test("an entry of the list names a file inside the registry folder", async () => {
+    const base = root(), dir = join(base, "registry");
+    const init = initPluginRegistry({ dir, registryId: "fixture" });
+    publishPluginToRegistry({ dir, pluginFile: pluginPackage(base, "1.0.0"), registryKeyPath: init.keyPath });
+    const file = join(dir, "index.json"), pub = readFileSync(init.pubPath, "utf8");
+    const listed = JSON.parse(readFileSync(file, "utf8")) as { plugins: { id: string; versions: Record<string, unknown>[] }[] };
+    const beside = relative(dir, join(base, "plugin-1.0.0.amcplug"));
+    for (const url of [relative(dir, base), beside, beside.replaceAll(".", "%2e")]) {
+      const payload = Buffer.from(canonicalize({ ...listed, plugins: [{ ...listed.plugins[0]!, versions: [{ ...listed.plugins[0]!.versions[0]!, url }] }] }), "utf8");
+      writeFileSync(file, payload);
+      writeFileSync(join(dir, "index.sig"), JSON.stringify({ digestSha256: sha256Hex(payload),
+        signature: sign(null, payload, readFileSync(init.keyPath, "utf8")).toString("base64"), signedTs: Date.now(), signer: "registry" }));
+      expect(verifyPluginRegistry(dir, seal(pub)).errors).toEqual([`registry entry url escapes registry root: ${url}`]);
+      await expect(resolveRegistryPackage({ registryBase: dir, pluginRef: listed.plugins[0]!.id, pinnedRegistryPubkeyFingerprint: init.fingerprint }))
+        .rejects.toThrow(/escapes registry root/);
+    }
+  });
+
   test("the rotate-key command prints the new fingerprint and the re-pin instruction", async () => {
     const base = root(), dir = join(base, "registry");
     const init = initPluginRegistry({ dir, registryId: "fixture" });
@@ -173,6 +230,17 @@ describe("plugin registry rotate-key", () => {
 });
 
 describe("bench registry rotate-key", () => {
+  test("a key change that is refused before it writes leaves the registry and the key folder as they were", () => {
+    const dir = join(root(), "registry");
+    const init = initBenchRegistry({ dir, registryId: "fixture" });
+    const before = snapshot(dir), keysBefore = readdirSync(join(amcHome, "registry-keys"));
+    let calls = 0;
+    const beforePublish = () => { calls += 1; if (calls === 2) throw new Error("guard"); };
+    expect(() => rotateBenchRegistryKey({ dir, registryKeyPath: init.keyPath }, { beforePublish })).toThrow(/guard/);
+    expect(snapshot(dir)).toEqual(before);
+    expect(readdirSync(join(amcHome, "registry-keys"))).toEqual(keysBefore);
+  });
+
   test("rotates without a new index field and refuses content signed with the old key", () => {
     const workspace = root();
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });

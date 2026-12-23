@@ -209,8 +209,8 @@ describe("actual async config-purpose work-order authoring and expiry", () => {
     const row = await created.json() as { data: { workOrderId: string; filePath: string; sigPath: string } };
     expect(created.status).toBe(201);
     expect(verifyWorkOrder({ workspace: f.workspace, workOrderId: row.data.workOrderId })).toMatchObject({ valid: true, expired: false });
-    const sidecar = JSON.parse(readFileSync(row.data.sigPath, "utf8"));
-    expect(Buffer.from(sidecar.signature, "base64")).toEqual(sign(null, Buffer.from(sha256Hex(readFileSync(row.data.filePath)), "hex"), key));
+    const sidecar = JSON.parse(readFileSync(join(f.workspace, row.data.sigPath), "utf8"));
+    expect(Buffer.from(sidecar.signature, "base64")).toEqual(sign(null, Buffer.from(sha256Hex(readFileSync(join(f.workspace, row.data.filePath))), "hex"), key));
     const issued = await runtime.post("/api/v1/tickets/issue", { workOrderId: row.data.workOrderId, action: "WRITE_HIGH", tool: "fs.write", agentId: "default" });
     const ticket = (await issued.json() as { data: { ticket: string } }).data.ticket;
     expect(issued.status).toBe(201); expect(verifyExecTicket({ workspace: f.workspace, ticket }).ok).toBe(true);
@@ -218,8 +218,8 @@ describe("actual async config-purpose work-order authoring and expiry", () => {
     const expired = await runtime.post(`/api/v1/workorders/${row.data.workOrderId}/expire`, { reason: "Default HTTP expiry", agentId: "default" });
     const expiry = await expired.json() as { data: { revokePath: string; sigPath: string } };
     expect(expired.status).toBe(200); expect(verifyWorkOrder({ workspace: f.workspace, workOrderId: row.data.workOrderId })).toMatchObject({ valid: true, expired: true });
-    const seal = JSON.parse(readFileSync(expiry.data.sigPath, "utf8"));
-    expect(Buffer.from(seal.signature, "base64")).toEqual(sign(null, Buffer.from(sha256Hex(readFileSync(expiry.data.revokePath)), "hex"), key));
+    const seal = JSON.parse(readFileSync(join(f.workspace, expiry.data.sigPath), "utf8"));
+    expect(Buffer.from(seal.signature, "base64")).toEqual(sign(null, Buffer.from(sha256Hex(readFileSync(join(f.workspace, expiry.data.revokePath))), "hex"), key));
   });
 
   test.each(["create", "expire"] as const)("the actual registry %s caller refuses a provider-held key without Sign or publication when no trusted callback is forwarded", async operation => {
@@ -263,8 +263,8 @@ describe("actual async config-purpose work-order authoring and expiry", () => {
     expect(listWorkOrders({ workspace: f.workspace })).toEqual(before); expect(existsSync(marker(target.filePath))).toBe(false);
     const positive = await runtime.post(path, body), result = await positive.json() as { data: { workOrderId?: string; filePath?: string; revokePath?: string } };
     expect(positive.status).toBe(operation === "create" ? 201 : 200);
-    if (operation === "create") { expectP256(result.data.filePath!, f.pem); expect(verifyWorkOrder({ workspace: f.workspace, workOrderId: result.data.workOrderId! })).toMatchObject({ valid: true, expired: false }); }
-    else { expectP256(result.data.revokePath!, f.pem); expect(verifyWorkOrder({ workspace: f.workspace, workOrderId: target.workOrder.workOrderId })).toMatchObject({ valid: true, expired: true }); }
+    if (operation === "create") { expectP256(join(f.workspace, result.data.filePath!), f.pem); expect(verifyWorkOrder({ workspace: f.workspace, workOrderId: result.data.workOrderId! })).toMatchObject({ valid: true, expired: false }); }
+    else { expectP256(join(f.workspace, result.data.revokePath!), f.pem); expect(verifyWorkOrder({ workspace: f.workspace, workOrderId: target.workOrder.workOrderId })).toMatchObject({ valid: true, expired: true }); }
   });
 
 });

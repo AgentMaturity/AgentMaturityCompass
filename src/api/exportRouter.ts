@@ -6,6 +6,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
+import { requestFile } from './requestFile.js';
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from '../keys/provider.js';
 import { refuseNotaryDir } from './cryptoRouter.js';
 
@@ -41,7 +42,7 @@ export async function handleExportRoute(
         workspace,
         agentId: body.agentId,
         targetName: body.target,
-        outDir: body.outDir,
+        outDir: requestFile(workspace, body.outDir, 'write'),
       });
       apiSuccess(res, result);
     } catch (err) {
@@ -62,7 +63,7 @@ export async function handleExportRoute(
         workspace,
         agentId: body.agentId,
         runId: body.runId,
-        outFile: body.outFile,
+        outFile: requestFile(workspace, body.outFile, 'write'),
       });
       apiSuccess(res, result);
     } catch (err) {
@@ -130,7 +131,7 @@ export async function handleExportRoute(
       const { notaryAttestCliAsync } = await import('../notary/notaryCli.js');
       const result = await notaryAttestCliAsync({
         workspace,
-        outFile: body.outFile,
+        outFile: requestFile(workspace, body.outFile, 'write'),
       });
       apiSuccess(res, result);
     } catch (err) {
@@ -151,7 +152,7 @@ export async function handleExportRoute(
       const refused = requestTrustOverride(body);
       if (refused) { apiError(res, 400, refused); return true; }
       const { notaryVerifyAttestCli } = await import('../notary/notaryCli.js');
-      const result = notaryVerifyAttestCli(body.file, loadTrustContext());
+      const result = notaryVerifyAttestCli(requestFile(workspace, body.file, 'check'), loadTrustContext());
       apiSuccess(res, result);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Notary verification failed');

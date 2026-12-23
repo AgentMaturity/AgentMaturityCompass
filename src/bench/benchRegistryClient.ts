@@ -15,6 +15,7 @@ import { benchRegistryConfigSchema, benchRegistryIndexSchema, benchRegistryIndex
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { registryEntryPath } from "../registry/staticRegistry.js";
 import { verifyBenchArtifactFile } from "./benchVerifier.js";
 import { admitKey, loadTrustContext, untrustedReasons, withPins, type TrustContext } from "../trust/index.js";
 import { benchRegistryCachePath, importedBenchPath, listImportedBenches, type ImportedBenchMeta } from "./benchRegistryStore.js";
@@ -248,7 +249,7 @@ export async function importBenchFromRegistryAttempt(params: { workspace: string
     if (registry.allowSignerFingerprints.length > 0 && !registry.allowSignerFingerprints.includes(selected.signerFingerprint)) throw new Error(`bench signer not allowlisted: ${selected.signerFingerprint}`);
     // Derived targets are captured immediately after authenticated selection, before fetching that artifact.
     const target = importedBenchPath(workspace, benchId, selected.version), targetBefore = captureBenchImportFiles(workspace, [target.artifactPath, target.shaPath, target.benchJsonPath, target.metaPath]);
-    const bytes = await readBytes(fetched.base, selected.url, workspace); current();
+    const bytes = await readBytes(fetched.base, registryEntryPath(selected.url), workspace); current();
     if (sha256Hex(bytes) !== selected.sha256) throw new Error(`bench sha mismatch for ${benchId}@${selected.version}`);
     stage = mkdtempSync(join(tmpdir(), "amc-bench-import-")); const file = join(stage, "candidate.amcbench"); writeFileAtomic(file, bytes, 0o600);
     const trust = withPins(operator, [{ keyId: selected.signerFingerprint, purposes: ["artifact-seal"], origin: `bench registry ${registry.id} index` }]);

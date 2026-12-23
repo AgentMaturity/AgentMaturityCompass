@@ -231,7 +231,7 @@
 
 /* The last question can always stand at the top, with its answer growing below it. Nothing jumps while words arrive. */
 .c-turn.is-last {
-  min-height: calc(100cqh - 12px);
+  min-height: calc(100cqh + 16px);
 }
 
 .c-you {
@@ -400,6 +400,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  padding-left: 12px;
   color: var(--ink-2);
   font-size: 14.5px;
 }

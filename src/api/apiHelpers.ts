@@ -6,6 +6,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ZodError, type ZodType } from "zod";
 import type { ClaimFields } from "../claims/eligibility/index.js";
 import { RunReportReadError } from "../diagnostic/runReportReadError.js";
+import { refusedNameWords } from "../utils/pathSafety.js";
+import { answerJson } from "../utils/answerJson.js";
 import { PASTED_MESSAGE } from "../importers/bringTypes.js";
 import { AgentNotNamedError } from "../fleet/chosenAgent.js";
 import { ensureRequestContext, logApiError, requestContextOf } from "./requestContext.js";
@@ -177,11 +179,14 @@ export function apiSuccess(res: ServerResponse, data: unknown, status = 200): vo
   const labelled = resultLabellers.get(res)?.(data) ?? { data };
   const requestId = requestContextOf(res)?.requestId;
   res.writeHead(status, requestId ? { 'Content-Type': 'application/json', 'X-Request-Id': requestId } : { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ ok: true, data: labelled.data, ...labelled.claim }));
+  res.end(answerJson(res, status, { ok: true, data: labelled.data, ...labelled.claim }));
 }
 
 /** A 500 body never carries the message: it goes to the log line as detail, with the request id that links them. */
 function writeError(res: ServerResponse, status: number, message: string, detail: unknown, errorCode?: string): void {
+  // An id or a new name that a store refused is the caller's input: every route says it in the same words.
+  const refused = status === 500 || (status === 400 && errorCode === undefined) ? refusedNameWords(detail) : null;
+  if (refused !== null) { writeError(res, 400, refused, detail, "BAD_INPUT"); return; }
   const { requestId } = ensureRequestContext(res);
   const req = requestOf.get(res);
   const oversized = req !== undefined && oversizedBodies.has(req);
@@ -189,7 +194,7 @@ function writeError(res: ServerResponse, status: number, message: string, detail
   const paste = code === 413 && req?.method === "POST" && req.url?.split("?")[0] === "/api/v1/bring/pasted";
   const error = paste ? PASTED_MESSAGE : oversized ? BODY_TOO_LARGE : code === 500 ? INTERNAL_SERVER_ERROR : message;
   res.writeHead(code, { 'Content-Type': 'application/json', 'X-Request-Id': requestId });
-  res.end(JSON.stringify({ ok: false, error, ...(paste ? { code: "PASTED_TOO_LONG" } : errorCode === undefined || code !== status ? {} : { code: errorCode }), requestId }));
+  res.end(answerJson(res, code, { ok: false, error, ...(paste ? { code: "PASTED_TOO_LONG" } : errorCode === undefined || code !== status ? {} : { code: errorCode }), requestId }));
   logApiError(res, code, error, code === 500 || detail !== message ? detail : undefined);
 }
 

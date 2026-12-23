@@ -4,9 +4,9 @@ import { page, repo } from "./frame.mjs";
 const read = name => readFileSync(new URL("../../" + name, import.meta.url), "utf8");
 const version = JSON.parse(read("website/publication-status.json")).channels.githubRelease.version;
 const front = read("src/setup/frontDoor.ts");
-const labels = [
-  "Chat with an AI in my browser", "Try a demo chat (no account or key needed)",
-  "Build an agent for my industry (A4 Forge preview)", "Open the console in my browser", "Just show my score (empty for now)"
+export const labels = [
+  "Chat with an AI in my browser", "Try made-up answers (no account or key needed)",
+  "Give an agent a job", "Open AMC in my browser", "Score this folder (no score yet)"
 ];
 for (const text of ["What do you want to do?", ...labels]) {
   if (!front.includes(text)) throw new Error("Check the first menu in frontDoor.ts");
@@ -53,13 +53,13 @@ ${systems.map(paste).join("\n")}
 <li><div class="o-step" aria-hidden="true"><b>1</b><pre class="o-shell">${systems[0].first}
 …
 ${systems[0].prompt}</pre></div>
-<h3>Paste the line.</h3><p>AMC builds itself on your computer. That takes a few minutes. On Mac and Linux, press Return at the prompt to start AMC. The browser chat in this preview cannot send yet. Use the terminal for a reply.</p></li>
+<h3>Paste the line.</h3><p>AMC builds itself on your computer. That takes a few minutes. On Mac and Linux, press Return at the prompt to start AMC.</p></li>
 <li><div class="o-step" aria-hidden="true"><b>2</b><pre class="o-shell"><b>$ amc</b>
 What do you want to do?
-${labels.map(t=>t === labels[3] ? `<em>› ${t}</em>` : t).join("\n")}</pre></div>
-<h3>Type amc.</h3><p>Open a new terminal and go to your project folder. Type <code>amc</code>. Choose: Open the console in my browser. The menu depends on your setup.</p></li>
-<li><div class="o-step" aria-hidden="true"><b>3</b><div class="paper"><p class="small soft">Your first answer</p><p><strong>Demo chat</strong></p>${seal({size:300,made:true,text:"DEMO CHAT · MADE-UP DATA · NO AI RAN ·",label:"Demo"})}</div></div>
-<h3>Ask your first question.</h3><p>For a first answer without a key, type <code>amc</code> in a terminal, then choose: Try a demo chat (no account or key needed). Type a question. The stand-in model gives a made-up reply.</p></li>
+${labels.map(t=>t === labels[1] ? `<em>› ${t}</em>` : t).join("\n")}</pre></div>
+<h3>Type amc.</h3><p>If Chat is already open, go to the next step. Otherwise, type <code>amc</code> in a new terminal. In a project folder, choose <strong>${labels[0]}</strong>. Your menu depends on your setup.</p></li>
+<li><div class="o-step" aria-hidden="true"><b>3</b><div class="paper"><p class="small soft">Your first answer</p><p><strong>Made-up answers</strong></p>${seal({size:300,made:true,text:"DEMO CHAT · MADE-UP DATA · NO AI RAN ·",label:"Demo"})}</div></div>
+<h3>Ask your first question.</h3><p>In Chat, choose an AI, type “Our meeting is on Tuesday. What detail is missing?” and press Send. Does it ask what time? To try the stand-in model instead, choose <strong>${labels[1]}</strong> in the terminal menu.</p></li>
 </ol></section>
 <section class="o-band"><h2>Before you install</h2>
 <p>Both commands download and run a script. It adds the command to your path so you can type <code>amc</code> in any folder. Running it again updates the build. Only a finished build replaces the old one.</p>

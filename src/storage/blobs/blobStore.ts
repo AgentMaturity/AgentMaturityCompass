@@ -7,6 +7,7 @@ import { z } from "zod";
 import { loadOpsPolicy } from "../../ops/policy.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import { readContained } from "../../utils/containedFs.js";
+import { containedPath, isWithin } from "../../utils/pathSafety.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { lastBlobIndexHash, publishDefaultBlob, unsignedBlobIndex } from "./blobIndexTail.js";
 import { prepareBlobReferences } from "./blobIndexContinuity.js";
@@ -57,14 +58,18 @@ function parseBlobIdFromPath(payloadPath: string): string | null {
   return match?.[1] ?? null;
 }
 
-function normalizeStoredPath(workspace: string, payloadPath: string): string {
-  const absolute = join(workspace, payloadPath);
-  return pathExists(absolute) ? absolute : payloadPath;
+/**
+ * Whether the file a row names for its payload is there. A row can come from a bundle made elsewhere, so only a file of
+ * this workspace counts; `readStoredBlob` opens no other.
+ */
+export function storedPayloadExists(workspace: string, payloadPath: string): boolean {
+  const file = join(workspace, payloadPath);
+  return isWithin(workspace, file) && pathExists(file);
 }
 
 function readStoredBlob(workspace: string, payloadPath: string): Buffer {
   const limit = containedReadLimit.getStore();
-  return limit === undefined ? readFileSync(normalizeStoredPath(workspace, payloadPath)) : readContained(workspace, payloadPath, limit);
+  return limit === undefined ? readFileSync(containedPath(workspace, "the workspace", payloadPath)) : readContained(workspace, payloadPath, limit);
 }
 
 type BoundedBlobFailure =

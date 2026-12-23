@@ -11,11 +11,12 @@ import { verifySignedFileWithAuditor } from "../org/orgSigner.js";
 import { openLedger } from "../ledger/ledger.js";
 import { latestRunForAgent } from "../governor/actionPolicyEngine.js";
 import { latestAssuranceByPack } from "../assurance/assuranceRunner.js";
-import { loadLatestTransformPlan, transformPlanSchema, type TransformPlan, type TransformTask, writeSignedTransformPlan, writeSignedTransformSnapshot, summarizeBy4C } from "./transformTasks.js";
+import { loadSignedLatestTransformPlan, transformPlanSchema, type TransformPlan, type TransformTask, writeSignedTransformPlan, writeSignedTransformSnapshot, summarizeBy4C } from "./transformTasks.js";
 import { percentDone, topBlockers, nextTasks } from "./transformScoring.js";
 import { attestationPathById, type TransformAttestation } from "./transformAttestations.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { readUtf8, pathExists } from "../utils/fs.js";
+import { isWithin } from "../utils/pathSafety.js";
 import { computeOrgScorecard } from "../org/orgEngine.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -125,7 +126,8 @@ function evaluateCheckpoint(params: {
 
   if (kind === "config_signature_valid") {
     const rawPath = String(params.checkpoint.path ?? "");
-    const abs = rawPath.startsWith(".amc/") ? join(params.workspace, rawPath) : join(params.workspace, rawPath);
+    const abs = join(params.workspace, rawPath);
+    if (!isWithin(params.workspace, abs)) return { ok: false, reason: `${rawPath} is not in the workspace folder`, eventHashes: [] };
     params.reads?.pair(abs);
     const verify = verifySignedFileWithAuditor(params.workspace, abs);
     return {
@@ -225,7 +227,7 @@ function computeTransformTracking(params: Parameters<typeof runTransformTracker>
   const scope = params.scope.type === "AGENT"
     ? { type: "AGENT" as const, agentId: resolveAgentId(params.workspace, params.scope.agentId) }
     : params.scope;
-  const before = loadLatestTransformPlan(params.workspace, scope);
+  const before = loadSignedLatestTransformPlan(params.workspace, scope);
   if (!before) {
     throw new Error("No transformation plan found for scope. Generate one with `amc transform plan`.");
   }

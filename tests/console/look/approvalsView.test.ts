@@ -36,3 +36,27 @@ test("demo shows the sample request without offering a decision", () => {
   expect(page.match(/class="btn go/g)).toHaveLength(1);
   expect(page).not.toMatch(/Sign in|Made-up data|data-act="decide/);
 });
+
+test("one thousand requests are rendered in bounded groups, including the Pro table", () => {
+  const items = Array.from({ length: 1000 }, (_, i) => ({ ...row, id: "id_" + i, agentName: "Agent " + i,
+    expiresTs: now + (1000 - i) * 60000 }));
+  const seen: string[] = [];
+  for (let group = 0; group < 20; group++) {
+    const output = String(listView({ ...base, waiting: { ...waiting, items }, group }));
+    const ids = Array.from(output.matchAll(/data-appr="([^"]+)"/g), m => m[1]!);
+    expect(ids).toHaveLength(50);
+    expect(output.match(/<tr>/g)).toHaveLength(51);
+    expect(output).toContain("1000 things need you.");
+    expect(output.includes("Next group")).toBe(group < 19);
+    expect(output.includes("Previous group")).toBe(group > 0);
+    expect(output).not.toMatch(/data-approve|data-deny|data-sim/);
+    seen.push(...ids);
+  }
+  expect(seen).toEqual(items.map(item => item.id).reverse());
+  const last = String(listView({ ...base, waiting: { ...waiting, items: items.slice(0, 51) }, group: 19 }));
+  expect(last).toContain("51–51 of 51");
+  const mixed = String(listView({ ...base, waiting: { ...waiting, items: items.map((item, i) =>
+    i < 975 ? { ...item, you: "only_no" } : item) } }));
+  expect(mixed.match(/data-appr=/g)).toHaveLength(50);
+  expect(mixed).toContain("Other requests");
+});

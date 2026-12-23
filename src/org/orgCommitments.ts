@@ -4,6 +4,7 @@ import { questionBank } from "../diagnostic/questionBank.js";
 import { notEvaluatedLevel } from "../diagnostic/levelSemantics.js";
 import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
+import { childPath, containedPath } from "../utils/pathSafety.js";
 import { appendTransparencyEntry, appendTransparencyEntryAsync } from "../transparency/logChain.js";
 import { publishOrgPairs, prepareOrgPairsAsync } from "./preparedOrgPairs.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
@@ -71,8 +72,11 @@ type PreparedCommitment = { nodeId: string; commitId: string; markdown: string; 
 type CommitmentType = "ORG_EDUCATION_CREATED" | "ORG_OWNERSHIP_CREATED" | "ORG_COMMITMENT_CREATED";
 type CommitmentResult = { commitId: string; outPath: string; sigPath: string; markdown: string; auditEventId: string };
 export interface OrgCommitmentOptions extends OrgEffectOptions { outFile?: string }
-function commitmentPath(workspace: string, prepared: PreparedCommitment): string {
-  return join(orgCommitmentsDir(workspace), prepared.nodeId, `${prepared.commitId}.md`);
+/** The one place of a commitment, for its writer and its reader. */
+export function orgCommitmentPath(workspace: string, nodeId: string, commitId: string): string {
+  const commitments = orgCommitmentsDir(workspace);
+  containedPath(commitments, "the commitments folder", nodeId); // a stored node id may hold a separator, so it is held to the store
+  return childPath(join(commitments, nodeId), "the commitments folder", `${commitId}.md`);
 }
 function auditCommitment(workspace: string, prepared: PreparedCommitment, path: string, sha256: string, type: CommitmentType) {
   return writeOrgAudit({ workspace, nodeId: prepared.nodeId, auditType: type, payload: {
@@ -80,7 +84,7 @@ function auditCommitment(workspace: string, prepared: PreparedCommitment, path: 
   } });
 }
 function publishCommitmentSync(workspace: string, prepared: PreparedCommitment, type: CommitmentType): CommitmentResult {
-  const path = commitmentPath(workspace, prepared), bytes = Buffer.from(prepared.markdown), digest = sha256Hex(bytes);
+  const path = orgCommitmentPath(workspace, prepared.nodeId, prepared.commitId), bytes = Buffer.from(prepared.markdown), digest = sha256Hex(bytes);
   const written = publishOrgPairs(workspace, [{ path, bytes }])[0]!;
   let phase: "log" | "audit" = "log", entryHash: string | null = null;
   const paths = Object.freeze([relative(workspace, written.path), relative(workspace, written.sigPath)]);
@@ -93,7 +97,7 @@ function publishCommitmentSync(workspace: string, prepared: PreparedCommitment, 
 }
 async function publishCommitmentAsync(workspace: string, doc: PreparedCommitment, type: CommitmentType,
   assertOriginal: () => void, outFile?: string): Promise<CommitmentResult> {
-  const path = commitmentPath(workspace, doc), bytes = Buffer.from(doc.markdown), digest = sha256Hex(bytes);
+  const path = orgCommitmentPath(workspace, doc.nodeId, doc.commitId), bytes = Buffer.from(doc.markdown), digest = sha256Hex(bytes);
   const mirror = prepareOrgCommitmentMirror(workspace, outFile, path);
   const prepared = await prepareOrgPairsAsync(workspace, [{ path, bytes }], { beforePublish: assertOriginal });
   const written = prepared.publish()[0]!, paths = Object.freeze([relative(workspace, written.path), relative(workspace, written.sigPath)]);

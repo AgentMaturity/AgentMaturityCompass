@@ -196,7 +196,9 @@ function approvalBinding(execution: ToolExecution, approvalRequestId: string): A
 }
 
 const LEASE_ERRORS: Record<string, RecheckFailure> = {
-  "lease revoked": "lease_revoked", "lease expired": "capability_expired", "signature verification failed": "authority_store_unavailable"
+  "lease revoked": "lease_revoked", "lease expired": "capability_expired", "signature verification failed": "authority_store_unavailable",
+  "lease refused: the user it was issued for is not an active user": "principal_unresolved",
+  "lease refused: the user list cannot be verified, so the user this lease was issued for cannot be checked": "authority_store_unavailable"
 };
 
 /**

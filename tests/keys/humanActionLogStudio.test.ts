@@ -80,7 +80,7 @@ test.each(["roles", "tracked-token"] as const)("actual maintenance primary effec
     else authApi.revokeSessionByToken({ workspace: f.workspace, token: f.session.token });
     expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: f.session.token }).ok).toBe(false);
     wait.gate.resolve(); const response = await pending, body = await response.json();
-    expect(response.status).toBe(200); expect(body.removedGenericCacheFiles).toContain(f.target);
+    expect(response.status).toBe(200); expect(body.removedGenericCacheFiles).toContain(".amc/cache/owned-old-cache.json");
     expect(body.studioAuditEventId).toEqual(expect.any(String)); expect(body.studioAuditReceiptId).toEqual(expect.any(String));
     expect(primaryCount(f, "OPS_MAINTENANCE_PRUNE")).toBe(1); expect(f.snapshot()).toEqual(before);
     expect(wait.spy.mock.calls.filter(([ref]) => ref.id === "artifact-seal")).toHaveLength(1);
@@ -345,7 +345,7 @@ test("a genuine secondary signature-file publication failure leaves primary cach
   const f = fixture(), api = await server(f), before = f.snapshot(), original = fs.renameSync, fault = Object.assign(new Error("owned secondary signature EIO"), { code: "EIO" });
   vi.spyOn(fs, "renameSync").mockImplementation((from, to) => { if (String(to) === f.paths[2]) throw fault; return original(from, to); }); syncBuiltinESMExports();
   const response = await postPrune(api, f.session), body = await response.json();
-  expect(response.status).toBe(200); expect(body.removedGenericCacheFiles).toContain(f.target); expect(fs.existsSync(f.target)).toBe(false);
+  expect(response.status).toBe(200); expect(body.removedGenericCacheFiles).toContain(".amc/cache/owned-old-cache.json"); expect(fs.existsSync(f.target)).toBe(false);
   expect(primaryCount(f, "OPS_MAINTENANCE_PRUNE")).toBe(1); expect(f.snapshot()[0]).not.toEqual(before[0]); expect(f.snapshot()[2]).toEqual(before[2]);
   expect(verifyHumanActionLog(f.workspace).ok).toBe(false); expect(fs.existsSync(join(f.workspace, ".amc", ".human-action-log.lock"))).toBe(false);
 });

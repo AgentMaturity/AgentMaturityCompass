@@ -140,6 +140,7 @@ An approval gives permission for the specific request. AMC checks it again at ex
 
 - deny by default
 - no access to `.amc/**` or vault paths
+- A `deny.paths` pattern holds at the top of the workspace and in every folder: `**/.env` covers `.env` and `api/.env`.
 - argv denylist for dangerous patterns (`rm`, `sudo`, `chmod`, `chown`)
 - host allowlist for external HTTP fetches
 - Set `cwd` to a string or omit it. ToolHub uses the workspace when `cwd` is missing, null or empty. A relative folder starts at the workspace.

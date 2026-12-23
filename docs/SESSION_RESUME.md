@@ -281,7 +281,7 @@ code. Add `--require-head-anchor` to any of the commands above to make that case
 recorded and verification reports the anchor as not checked. The head anchor never stops a session from being
 read, continued or written. It changes verification results, and it stops the calls of agents while the store does not
 hold the recorded place: AMC then cannot tell whether an owner made the rules of an agent stricter (see
-[Stricter rules for one agent](GOVERNOR.md#stricter-rules-for-one-agent)).
+[Stricter rules for one agent](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#stricter-rules-for-one-agent)).
 
 Exported session bundles and the standalone verifier carry no machine record, so they behave as before; see
 [Standalone verifier](STANDALONE_VERIFIER.md).

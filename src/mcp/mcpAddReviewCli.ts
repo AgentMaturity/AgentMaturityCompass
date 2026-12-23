@@ -1,7 +1,7 @@
 /**
  * The interactive half of `amc mcp add` (mcpAddReview.ts says what is decided and why): start the server once, show its
  * tools, ask, then sign. The question is answered only by typing `yes`; anything else, end of input or Ctrl-C writes
- * nothing (an earlier file for this id stays as it was) and changes no policy. The allowlist is signed first, so a refusal there (a locked vault, an
+ * no file (an earlier file for this id stays as it was) and changes no policy. The allowlist is signed first, so a refusal there (a locked vault, an
  * unsigned tools.yaml) leaves nothing half-allowed.
  */
 import { existsSync } from "node:fs";
@@ -53,7 +53,13 @@ async function discoverMcpReview(input: McpAddReviewInput, say: (line: string) =
         say(`Warning: ${launch.launcher} can fetch or select code at launch. The server executable is not pinned. Evidence session ${session}.`);
       }
     }
-    say(`Starting the server once to read its tools: ${shownServerText(server.transport === "streamable-http" ? server.url : server.command, 512)}`);
+    // The person has not seen the tools yet, so the record says that the server was started and whether it got the saved key.
+    const key = (server.transport === "streamable-http" ? server.headers : server.env) === undefined ? "without a saved key" : "with the key saved for it";
+    try { recordNativeMcpPinAudit(input.workspace, { serverId: server.id, status: "tools-read", reason: key }); } catch {
+      stop(`AMC could not write its record, so it did not start the server (is the vault unlocked? amc vault unlock). ${unreviewed(input)}`, "mcp-add-signing-refused");
+      return null;
+    }
+    say(`Starting the server once to read its tools, ${key}: ${shownServerText(server.transport === "streamable-http" ? server.url : server.command, 512)}`);
     return { catalog: await discoverNativeMcpCatalog(server, input.workspace), launch };
   } catch (error) {
     if (error instanceof McpExecutableRefused && error.code === "mcp-executable-unpinned") {

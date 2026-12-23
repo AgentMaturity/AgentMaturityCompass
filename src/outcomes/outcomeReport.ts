@@ -31,7 +31,7 @@ import { captureOrgFiles, assertOrgPairsCurrent } from "../org/preparedOrgPairs.
 import { appendTransparencyEntryAttemptAsync, captureWorkspaceLogAuthority } from "../transparency/asyncWorkspaceAppend.js";
 import { captureTransparencyAppendPublication, type TransparencyState } from "../transparency/workspacePublication.js";
 import { TransparencyMerkleLagError } from "../transparency/merkleIndexState.js";
-import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
+import { childPath, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { trustConfigPath, trustConfigSigPath } from "../trust/trustConfig.js";
 import { highWaterPath } from "../keys/highWater.js";
 
@@ -518,7 +518,7 @@ export function loadOutcomeReport(workspace: string, agentId: string, reportId: 
   const file =
     reportId === "latest"
       ? files[files.length - 1]!
-      : join(dir, reportId.endsWith(".json") ? reportId : `${reportId}.json`);
+      : childPath(dir, "the outcome reports folder", reportId.endsWith(".json") ? reportId : `${reportId}.json`);
   if (!pathExists(file)) {
     throw new Error(`Outcome report not found: ${file}`);
   }

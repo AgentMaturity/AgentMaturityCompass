@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import YAML from "yaml";
 import { signFileWithAuditor, verifySignedFileWithAuditor } from "../org/orgSigner.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { childPath } from "../utils/pathSafety.js";
 import { defaultAssurancePolicy, assurancePolicySchema, type AssurancePolicy } from "./assurancePolicySchema.js";
 import {
   assuranceFindingsDocSchema,
@@ -36,7 +37,7 @@ function assuranceRunsRoot(workspace: string): string {
 }
 
 function assuranceRunDir(workspace: string, runId: string): string {
-  return join(assuranceRunsRoot(workspace), runId);
+  return childPath(assuranceRunsRoot(workspace), "the assurance runs folder", runId);
 }
 
 export function assuranceRunJsonPath(workspace: string, runId: string): string {

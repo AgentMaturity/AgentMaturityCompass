@@ -6,6 +6,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { enforceRoleOrAdmin } from "../src/auth/rbac.js";
 import { USER_ROLES, type UserRole } from "../src/auth/roles.js";
+import { answerJson } from "../src/utils/answerJson.js";
 import { withDecisionCode } from "../src/studio/studioEsignRoutes.js";
 import { landedText } from "./helpers/landedSource.js";
 
@@ -220,7 +221,7 @@ function guardFactory(source: string, shared: boolean, verify: (workspace: strin
   const exports: { make?: Factory } = {};
   // P0-23: json() labels 2xx result bodies; these guard fragments only answer with refusals.
   const withClaimBody = (_res: unknown, _status: number, body: unknown) => body;
-  runInNewContext(compiled.outputText, { exports, enforceRoleOrAdmin, verifyUsersConfigSignature: verify, withClaimBody, withDecisionCode }, { timeout: 1_000 });
+  runInNewContext(compiled.outputText, { exports, enforceRoleOrAdmin, verifyUsersConfigSignature: verify, withClaimBody, withDecisionCode, answerJson }, { timeout: 1_000 });
   return exports.make!;
 }
 

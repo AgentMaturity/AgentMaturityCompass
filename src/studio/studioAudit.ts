@@ -1,4 +1,5 @@
 import { appendHumanActionEvent, prepareHumanActionEvent } from "../auth/humanLog.js";
+import { createWorkspaceAuditLimiter } from "../gateway/preAuthAudit.js";
 import { openLedger } from "../ledger/ledger.js";
 import { publishStudioPassportFailure } from "../integrations/connectorPublication.js";
 import { dispatchIntegrationEvent } from "../integrations/integrationDispatcher.js";
@@ -105,6 +106,13 @@ export function writeStudioAuditEvent(params: StudioAuditInput): { eventId: stri
     catch { /* Human publication never rolls back or replaces the primary audit. */ }
   }
   return primaryAudit(params);
+}
+const auditsUnproven = createWorkspaceAuditLimiter<[workspace: string, ip: string]>("Studio", ([workspace, ip], { auditType, suppressed, windowStartTs }) => {
+  primaryAudit({ workspace, auditType, severity: "MEDIUM", payload: { ip, suppressed, windowStartTs } });
+});
+/** A refused caller who has shown no credential: at most ten rows a minute for each address and kind, and one more row with the count of the rest. */
+export function writeUnprovenCallerAudit(clientIp: string, params: StudioAuditInput): void {
+  if (auditsUnproven([params.workspace, clientIp], params.auditType)) writeStudioAuditEvent(params);
 }
 /** Internal actual Studio caller only: fixed inputs, no root SDK/auth forwarding channel. */
 export async function writeStudioAuditEventAsync(params: StudioAuditInput, assertActorCurrent?: () => void,

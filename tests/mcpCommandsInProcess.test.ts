@@ -5,6 +5,8 @@ import { PassThrough } from "node:stream";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { lockVault } from "../src/vault/vault.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import YAML from "yaml";
@@ -288,6 +290,28 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
     expect(readFileSync(log, "utf8")).toContain("tools/list");
     expect((await amc("list")).out).toContain("not pinned (acknowledged)");
   }, 60_000);
+
+  it("says and records that a server gets its saved key before it starts, and starts nothing without the record", async () => {
+    const { workspace, dirs, log, script } = workspaceFixture(true);
+    vi.stubEnv("AMC_INPROC_TOKEN_REF", "stand-in");
+    const keyed = await amc("add", "keyed", "--scope", "project", "--env-ref", "TOKEN=AMC_INPROC_TOKEN_REF", "--yes", "--", process.execPath, script, log);
+    expect(keyed.code, keyed.err).toBe(0);
+    expect(keyed.out).toContain("Starting the server once to read its tools, with the key saved for it: ");
+    const ledger = openLedger(workspace, { readonly: true });
+    try {
+      expect(ledger.getAllEvents().map((event) => JSON.parse(event.meta_json) as Record<string, unknown>).filter((meta) => meta.auditType === "NATIVE_MCP_PIN"))
+        .toMatchObject([{ serverId: "keyed", status: "tools-read", reason: "with the key saved for it" }, { serverId: "keyed", status: "created" }]);
+    } finally { ledger.close(); }
+
+    writeFileSync(log, "");
+    lockVault(workspace);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
+    const locked = await amc("add", "plain", "--scope", "project", "--yes", "--", process.execPath, script, log);
+    expect(locked.code).toBe(1);
+    expect(locked.err).toContain("AMC could not write its record, so it did not start the server (is the vault unlocked? amc vault unlock). Nothing was saved.");
+    expect(readFileSync(log, "utf8")).toBe("");
+    expect(existsSync(join(dirs.project, "plain.json"))).toBe(false);
+  }, 120_000);
 
   it("a new id whose server does not start is saved unreviewed so the diagnostics can read it", async () => {
     const { workspace, dirs } = workspaceFixture(true);

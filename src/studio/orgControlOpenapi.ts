@@ -49,8 +49,8 @@ const organization: Control[] = [
       days: { ...integer, enum: [14, 30, 90], default: 30 } }, ["nodeId"]), responses: invalid,
     data: object({ commitId: text, outPath: text, sigPath: text, markdown: text, auditEventId }) },
   { method: "GET", path: "/org/commitments/{nodeId}/{commitId}", access: readers, summary: "Read a saved commitment",
-    data: object({ nodeId: text, commitId: text, path: text, content: text }),
-    responses: { "404": { description: "This commitment was not found." } } }
+    data: object({ nodeId: text, commitId: text, content: text }),
+    responses: { ...invalid, "404": { description: "This commitment was not found." } } }
 ];
 
 const publication = { auditEventId, secondaryWarnings: docs };
@@ -66,7 +66,8 @@ function planOperations(base: string, subject: string): Control[] {
     { method: "POST", path: root + "track", access: operators, summary: "Measure progress against the plan for " + subject,
       bodyOptional: true, body: object({ window: text }),
       data: object({ before: document, after: document, changed: flag, written: document, snapshot: document,
-        missingEvidence: stringList, ...publication }) },
+        missingEvidence: stringList, ...publication }),
+      responses: { "409": { description: "The saved plan does not pass its signature check, or it was made for another agent or team. Nothing was changed." } } },
     { method: "POST", path: root + "attest", access: auditors, summary: "Record a statement about an improvement task for " + subject,
       body: object({ taskId: id, statement: id, files: stringList, evidenceLinks: stringList }, ["taskId", "statement"]),
       data: object({ attestation: document, ...paths, ...publication }), responses: invalid }

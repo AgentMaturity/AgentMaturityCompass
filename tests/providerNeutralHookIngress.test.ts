@@ -710,7 +710,8 @@ describe("provider-neutral observed hook ingress", () => {
       expect(wrongRoute.body.error).toBe("lease route denied");
 
       const ledger = openLedger(workspace);
-      expect(ledger.getAllEvents()).toHaveLength(0);
+      // No event of the hook: only the rows that say which two leases of this workspace were refused.
+      expect(ledger.getAllEvents().map((event) => (JSON.parse(event.meta_json) as { auditType?: string }).auditType)).toEqual(["LEASE_REFUSED", "LEASE_REFUSED"]);
       ledger.close();
     } finally {
       await bridge.close();

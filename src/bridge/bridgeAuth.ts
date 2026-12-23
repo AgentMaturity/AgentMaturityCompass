@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { URL } from "node:url";
 import { issueLeaseToken } from "../leases/leaseSigner.js";
 import { extractLeaseCarrier, type LeaseCarrier } from "../leases/leaseCarriers.js";
+import { recordRefusedLease } from "../leases/leaseRefusalAudit.js";
 import { readRevokedLeaseIds } from "../leases/leaseStore.js";
 import { verifyLeaseToken } from "../leases/leaseVerifier.js";
 import type { LeasePayload, LeaseScope } from "../leases/leaseSchema.js";
@@ -188,6 +189,8 @@ export function verifyBridgeLease(params: {
   model?: string | null;
   requestBody?: Buffer;
   requiredScope?: LeaseScope;
+  /** The caller writes its own row for a refusal, or only looks at the token. */
+  recordRefusal?: false;
 }): BridgeLeaseAuthResult {
   const carrier = extractLeaseCarrier({
     headers: params.headers,
@@ -232,6 +235,7 @@ export function verifyBridgeLease(params: {
   });
   if (!verification.ok || !verification.payload) {
     const error = verification.error ?? "lease verification failed";
+    if (params.recordRefusal !== false) recordRefusedLease({ workspace: params.workspace, source: "bridge", token: carrier.leaseToken, reason: error, path: params.requestUrl.pathname });
     const status = error.includes("scope denied") ||
       error.includes("route denied") ||
       error.includes("model denied") ||

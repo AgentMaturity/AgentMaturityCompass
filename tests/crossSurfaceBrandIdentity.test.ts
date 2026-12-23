@@ -53,8 +53,7 @@ describe("cross-surface AMC brand identity", () => {
     const header = readme.slice(0, 2200);
 
     expect(header).toContain('src="website/og-card.png"');
-    expect(header).toContain("Build an AI agent for work that gets audited");
-    expect(header).toContain("Build, run and check AI agents for regulated work.");
+    expect(header).toContain("Put AI agents to work. Keep the evidence.");
     expect(header).not.toContain("Run one command");
     expect(header).toContain("Evidence over claims.");
     expect(header).not.toContain("img.shields.io/badge/🧭_AMC");
@@ -68,8 +67,7 @@ describe("cross-surface AMC brand identity", () => {
     const header = docsIndex.slice(0, 1200);
 
     expect(header).toContain('src="https://agentmaturity.co/og-card.png"');
-    expect(header).toContain("Build an AI agent for work that gets audited");
-    expect(header).toContain("Build, run and check AI agents for regulated work.");
+    expect(header).toContain("Put AI agents to work. Keep the evidence.");
     expect(header).not.toContain("Run one command");
     expect(header).toContain("Evidence over claims.");
   });
@@ -78,8 +76,7 @@ describe("cross-surface AMC brand identity", () => {
     const docs = read("website/docs/docs.js");
     const styles = read("website/docs/docs.css");
 
-    expect(docs).toContain("Build an AI agent for work that gets audited");
-    expect(docs).toContain("Build, run and check AI agents for regulated work.");
+    expect(docs).toContain("Put AI agents to work. Keep the evidence.");
     expect(docs).not.toContain("Run one command");
     expect(docs).toContain("Evidence over claims.");
     // The source install is the current way in; the release installers are shown as the older 1.1.1 release.

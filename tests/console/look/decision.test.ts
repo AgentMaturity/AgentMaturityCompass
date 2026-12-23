@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { ico } from "../../../src/console/assets/look/icons.js";
 import { callFacts } from "../../../src/console/assets/approvals/call.js";
 import { decisionView } from "../../../src/console/assets/approvals/decision.js";
 
@@ -79,5 +80,38 @@ test("a receipt appears while AMC refreshes the list, without offering another d
     const page = String(decisionView({ ...screen, result: { title: "You said yes.", step: "yes" }, waiting: null }));
     expect(page).toContain("You said yes.");
     expect(page).not.toContain("data-approve");
+  }
+});
+
+test("the starter of a single-vote call needs both signed permission and a place among current reviewers", async () => {
+  const { permission } = await import("../../../src/console/assets/chat/requests.js");
+  const { submission } = await import("../../../src/console/assets/approvals/actions.js");
+  const starter = { ...q, askedBy: { you: true }, required: 1, canDecide: [me.username] };
+  const signed = { ...request, actionClass: "WRITE_LOW", initiator: "LOCAL_USER:u", requireDistinctUsers: false, requiredApprovals: 1 };
+  const detail = { ...record, request: signed, quorum: { required: 1, received: 0 }, happened: "waiting", afterYes: "runs",
+    sentence: "It runs when one person says yes." };
+  const s = { ...state, q: starter, record: detail, waiting: { ...waiting, items: [starter] }, step: "yes" };
+  const pointer = { ...signed, requestDigestSha256: record.requestDigestSha256, required: 1 };
+  expect(permission(s, pointer, agentId).reason).toBe("");
+  expect(submission(s, "").body).toMatchObject({ expectedRequestDigestSha256: record.requestBindingDigestSha256 });
+  const page = String(decisionView({ ...s, step: "", rules: { agentId, canSwitchOn: true,
+    outcomes: [{ actionClass: "WRITE_LOW", peopleHere: 5, peopleNeeded: 2 }] } }));
+  for (const words of ["Small changes", "One yes is enough.", "Me can decide.", detail.sentence, "data-approve", "./agent-rules?agent=agent"])
+    expect(page).toContain(words);
+  expect(page).not.toContain("Someone else must say yes");
+  for (const patch of [{ q: { ...starter, canDecide: [] } }, { q: { ...starter, you: "only_no" } },
+    { q: { ...starter, canDecide: ["Sam"] } }, { record: { ...detail, request: { ...signed, requireDistinctUsers: true } } },
+    { record: { ...detail, quorum: record.quorum } }, { record: { ...detail, call: { ...call, complete: false } } }]) {
+    expect(() => submission({ ...s, ...patch }, "")).toThrow();
+    expect(permission({ ...s, ...patch }, pointer, agentId).reason).not.toBe("");
+  }
+});
+
+test("a receipt distinguishes a vote from execution and preserves the server's sentence", () => {
+  for (const [happened, sentence] of [["unclear", "AMC could not check its record."], ["allowed", "It can run now."],
+    ["waiting", "It needs another yes."], ["simulated", "AMC only simulated it."], ["ended", "The file changed. Ask again."], ["ran", "It ran."]]) {
+    const output = String(decisionView({ ...state, result: { step: "yes", title: "You said yes.", detail: sentence, happened } }));
+    expect(output).toContain(sentence);
+    expect(output.includes(String(ico("check", 28)))).toBe(happened === "ran");
   }
 });

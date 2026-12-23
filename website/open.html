@@ -40,24 +40,24 @@
 <code data-line="533"><small>533</small>      metaJson</code>
 <code data-line="534"><small>534</small>    });</code>
 <code data-line="535"><small>535</small>    <b>const</b> eventHash = sha256Hex(<i>`${prevHash}${canonicalMetadata}${payloadSha256}`</i>);</code>
-<code data-line="536"><small>536</small>    <b>const</b> writerSig = <b>this</b>.signMonitorDigest(eventHash);</code><p>src/ledger/ledgerVerification.ts</p><code data-line="255"><small>255</small>  <b>let</b> previousHash = <i>"GENESIS"</i>;</code>
-<code data-line="256"><small>256</small>  <b>for</b> (<b>const</b> prefixEvent <b>of</b> prefix) {</code>
-<code data-line="257"><small>257</small>    <b>if</b> (prefixEvent.prev_event_hash !== previousHash) {</code>
-<code data-line="258"><small>258</small>      errors.push(<i>`Event ${prefixEvent.id} previous hash mismatch`</i>);</code>
-<code data-line="259"><small>259</small>    }</code>
-<code data-line="260"><small>260</small>    <b>const</b> recalculated = recomputeEventHash(input.ledger.workspace, prefixEvent, errors);</code>
-<code data-line="261"><small>261</small>    <b>if</b> (recalculated !== prefixEvent.event_hash) errors.push(<i>`Event ${prefixEvent.id} event_hash mismatch`</i>);</code>
-<code data-line="262"><small>262</small>    <b>if</b> (!verifyHexDigestAny(prefixEvent.event_hash, prefixEvent.writer_sig, monitorKeys)) {</code>
-<code data-line="263"><small>263</small>      errors.push(<i>`Event ${prefixEvent.id} writer signature invalid`</i>);</code>
-<code data-line="264"><small>264</small>    }</code>
-<code data-line="265"><small>265</small>    previousHash = prefixEvent.event_hash;</code>
-<code data-line="266"><small>266</small>  }</code></div></div>
+<code data-line="536"><small>536</small>    <b>const</b> writerSig = <b>this</b>.signMonitorDigest(eventHash);</code><p>src/ledger/ledgerVerification.ts</p><code data-line="256"><small>256</small>  <b>let</b> previousHash = <i>"GENESIS"</i>;</code>
+<code data-line="257"><small>257</small>  <b>for</b> (<b>const</b> prefixEvent <b>of</b> prefix) {</code>
+<code data-line="258"><small>258</small>    <b>if</b> (prefixEvent.prev_event_hash !== previousHash) {</code>
+<code data-line="259"><small>259</small>      errors.push(<i>`Event ${prefixEvent.id} previous hash mismatch`</i>);</code>
+<code data-line="260"><small>260</small>    }</code>
+<code data-line="261"><small>261</small>    <b>const</b> recalculated = recomputeEventHash(input.ledger.workspace, prefixEvent, errors);</code>
+<code data-line="262"><small>262</small>    <b>if</b> (recalculated !== prefixEvent.event_hash) errors.push(<i>`Event ${prefixEvent.id} event_hash mismatch`</i>);</code>
+<code data-line="263"><small>263</small>    <b>if</b> (!verifyHexDigestAny(prefixEvent.event_hash, prefixEvent.writer_sig, monitorKeys)) {</code>
+<code data-line="264"><small>264</small>      errors.push(<i>`Event ${prefixEvent.id} writer signature invalid`</i>);</code>
+<code data-line="265"><small>265</small>    }</code>
+<code data-line="266"><small>266</small>    previousHash = prefixEvent.event_hash;</code>
+<code data-line="267"><small>267</small>  }</code></div></div>
 <div class="o-places" role="group" aria-label="Show a place in the code"><button disabled data-val="join" data-line="535" aria-pressed="true"><strong>It joins each record to the one before.</strong><span>A record’s fingerprint includes the previous fingerprint.</span></button>
 <button disabled data-val="sign" data-line="536" aria-pressed="false"><strong>It signs the record.</strong><span>AMC signs that fingerprint with a key of its own.</span></button>
-<button disabled data-val="find" data-line="261" aria-pressed="false"><strong>It finds a change.</strong><span>A changed record no longer matches its fingerprint. The check fails and names the record.</span></button></div>
+<button disabled data-val="find" data-line="262" aria-pressed="false"><strong>It finds a change.</strong><span>A changed record no longer matches its fingerprint. The check fails and names the record.</span></button></div>
 <ul class="pane o-three"><li><span>Get it</span><code>curl -fsSL https://agentmaturity.co/install-source.sh | sh</code><button class="btn" hidden data-copy>Copy</button><small role="status"></small></li><li><span>Start it</span><code>amc</code><button class="btn" hidden data-copy>Copy</button><small role="status"></small></li><li><span>Check records</span><code>amc verify</code><button class="btn" hidden data-copy>Copy</button><small role="status"></small></li></ul></section>
 <section class="o-band on-paper o-inside"><h2 class="o-h">Inside AMC.</h2><div class="o-comb">
-<p data-part="code" style="--n:38"><i aria-hidden="true"></i><strong><!-- amc:count:cliCommandPaths -->1,529<!-- /amc:count --></strong><span>CLI command paths</span></p><p data-part="tests" style="--n:86"><i aria-hidden="true"></i><strong><!-- amc:count:testFiles -->3,550<!-- /amc:count --></strong><span>test source files</span></p></div>
+<p data-part="code" style="--n:38"><i aria-hidden="true"></i><strong><!-- amc:count:cliCommandPaths -->1,529<!-- /amc:count --></strong><span>CLI command paths</span></p><p data-part="tests" style="--n:88"><i aria-hidden="true"></i><strong><!-- amc:count:testFiles -->3,566<!-- /amc:count --></strong><span>test source files</span></p></div>
 <p class="sub">These are inventory counts. See <a href="https://github.com/AgentMaturity/AgentMaturityCompass/actions">test results</a> for each build.</p></section>
 <section class="o-band o-black o-measured" data-theme="dark"><div class="o-two"><h2 class="o-h">What is measured, and what is not.</h2>
 <p class="sub">AMC asks <!-- amc:count:diagnosticQuestions -->244<!-- /amc:count --> questions in the default score. A self-reported answer can reach level 1 at most. Recorded work can raise some answers higher. <a href="methodology.html">Read the scoring rules</a>.</p></div>

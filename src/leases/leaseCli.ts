@@ -1,6 +1,6 @@
 import { issueLeaseForPrincipal } from "./leasePrincipal.js";
 import { issueLeaseToken } from "./leaseSigner.js";
-import { inspectLeaseToken } from "./leaseVerifier.js";
+import { inspectLeaseToken, leaseUserRefusal } from "./leaseVerifier.js";
 import { bootstrapLeaseRevocations, revokeLease, revokeLeaseAsync, revokedLeaseIdSet, signLeaseRevocations, signLeaseRevocationsAsync, verifyLeaseRevocationsSignature } from "./leaseStore.js";
 import type { LeaseScope } from "./leaseSchema.js";
 
@@ -91,10 +91,11 @@ export function verifyLeaseForCli(params: {
     token: params.token,
     revokedLeaseIds
   });
+  const refused = verify.ok ? leaseUserRefusal(params.workspace, verify.payload?.principal) : null;
   return {
-    ok: verify.ok,
+    ok: verify.ok && refused === null,
     payload: verify.payload,
-    error: verify.error
+    error: refused ?? verify.error
   };
 }
 

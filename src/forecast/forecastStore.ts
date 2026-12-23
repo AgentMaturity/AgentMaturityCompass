@@ -3,6 +3,7 @@ import { readdirSync } from "node:fs";
 import YAML from "yaml";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { childPath, containedPath } from "../utils/pathSafety.js";
 import type { SignedFileVerification } from "../org/orgSigner.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { FORECAST_SCHEDULER_CONFIGURED, witnessConfiguration } from "../transparency/configWitness.js";
@@ -14,17 +15,19 @@ import { advisorySchema, forecastArtifactSchema, forecastPolicySchema, forecastS
 function forecastRoot(workspace: string): string { return join(workspace, ".amc", "forecast"); }
 export function forecastPolicyPath(workspace: string): string { return join(forecastRoot(workspace), "policy.yaml"); }
 export function forecastPolicySigPath(workspace: string): string { return `${forecastPolicyPath(workspace)}.sig`; }
-export function forecastScopeLatestPath(workspace: string, scope: ForecastScope): string {
-  return scope.type === "WORKSPACE" ? join(forecastRoot(workspace), "scopes", "workspace", "latest.json")
-    : scope.type === "AGENT" ? join(forecastRoot(workspace), "scopes", "agents", scope.id, "latest.json")
-      : join(forecastRoot(workspace), "scopes", "nodes", scope.id, "latest.json");
+/** Agents and nodes have a folder each. A stored node id may hold a separator, so an id is held to the folder of its type. */
+function forecastScopeDir(workspace: string, area: "scopes" | "snapshots", scope: ForecastScope): string {
+  const root = join(forecastRoot(workspace), area);
+  if (scope.type === "WORKSPACE") return join(root, "workspace");
+  const folder = join(root, scope.type === "AGENT" ? "agents" : "nodes");
+  containedPath(folder, "the forecast scopes folder", scope.id);
+  return join(folder, scope.id);
 }
-function forecastScopeSnapshotsDir(workspace: string, scope: ForecastScope): string {
-  const segment = scope.type === "WORKSPACE" ? "workspace" : scope.type === "AGENT" ? `agents/${scope.id}` : `nodes/${scope.id}`;
-  return join(forecastRoot(workspace), "snapshots", segment);
+export function forecastScopeLatestPath(workspace: string, scope: ForecastScope): string {
+  return join(forecastScopeDir(workspace, "scopes", scope), "latest.json");
 }
 function forecastAdvisoriesDir(workspace: string): string { return join(forecastRoot(workspace), "advisories"); }
-function forecastAdvisoryPath(workspace: string, id: string): string { return join(forecastAdvisoriesDir(workspace), `${id}.json`); }
+function forecastAdvisoryPath(workspace: string, id: string): string { return childPath(forecastAdvisoriesDir(workspace), "the advisories folder", `${id}.json`); }
 function forecastSchedulerPath(workspace: string): string { return join(forecastRoot(workspace), "scheduler.json"); }
 function write(path: string, bytes: string): OrgPairWrite { return { path, bytes: Buffer.from(bytes) }; }
 function pairVerification(workspace: string, path: string, snapshot?: OrgPairsSnapshot): { file: SignedFileVerification; bytes: Buffer | null; before: OrgPairsSnapshot } {
@@ -67,7 +70,7 @@ function policyWrites(workspace: string, policy: ForecastPolicy) { return [write
 function advisoryWrites(workspace: string, advisory: AdvisoryRecord) { return [write(forecastAdvisoryPath(workspace, advisory.advisoryId), JSON.stringify(advisorySchema.parse(advisory), null, 2))]; }
 function artifactWrites(workspace: string, scope: ForecastScope, forecast: ForecastArtifact) {
   const normalized = forecastArtifactSchema.parse(forecast), bytes = JSON.stringify(normalized, null, 2);
-  const latestPath = forecastScopeLatestPath(workspace, scope), snapshotPath = join(forecastScopeSnapshotsDir(workspace, scope), `${normalized.generatedTs}.json`);
+  const latestPath = forecastScopeLatestPath(workspace, scope), snapshotPath = join(forecastScopeDir(workspace, "snapshots", scope), `${normalized.generatedTs}.json`);
   return { writes: [write(latestPath, bytes), write(snapshotPath, bytes)], result: { latestPath, latestSigPath: `${latestPath}.sig`,
     snapshotPath, snapshotSigPath: `${snapshotPath}.sig`, snapshotSha256: sha256Hex(bytes) } };
 }

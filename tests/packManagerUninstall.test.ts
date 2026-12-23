@@ -1,10 +1,10 @@
 /**
- * Removing a pack is a file-system removal confined to the packs folder (T-098): a pack name is never put into a shell
- * command, and a name that resolves outside `.amc/packs` (or to the folder itself) is refused before anything is removed.
+ * Installing or removing a pack stays in the packs folder (T-098): a pack name is never put into a shell command, and a
+ * name that resolves outside `.amc/packs` (or to the folder itself) is refused before anything is written or removed.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PackManager } from "../src/packs/packManager.js";
 import type { PackRegistryConfig } from "../src/packs/packTypes.js";
@@ -86,5 +86,24 @@ describe("PackManager.uninstall", () => {
     expect(existsSync(join(packs, "base"))).toBe(false);
     expect(existsSync(join(packs, "child"))).toBe(false);
     expect(lockedNames()).toEqual(["other"]);
+  });
+});
+
+describe("PackManager.install", () => {
+  const install = (name: string) => new PackManager(workspace, config).install(name);
+
+  it("writes a pack, also one with a scope, into its own folder", async () => {
+    expect((await install("@team/pack")).installed.map((row) => row.name)).toEqual(["@team/pack"]);
+    expect(existsSync(join(packs, "@team", "pack", "pack.json"))).toBe(true);
+    expect(lockedNames()).toEqual(["@team/pack"]);
+  });
+
+  it("refuses a name, or the name of a dependency, that leaves the packs folder and writes nothing there", async () => {
+    const victim = join(root, "victim"), leading = relative(packs, victim);
+    await expect(install(leading)).rejects.toThrow(/escapes the packs folder/);
+    writeFileSync(join(packs, "other", "pack.json"), JSON.stringify({ name: "other", version: "1.0.0", dependencies: { [leading]: "1.0.0" } }));
+    await expect(install("other")).rejects.toThrow(/escapes the packs folder/);
+    expect(existsSync(victim)).toBe(false);
+    expect(existsSync(join(workspace, ".amc", "pack-lock.json"))).toBe(false);
   });
 });

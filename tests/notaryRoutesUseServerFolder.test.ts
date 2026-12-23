@@ -157,10 +157,12 @@ describe("the notary HTTP routes use the server's own notary folder", () => {
     const f = await fixture();
     const status = await call(`${f.url}/api/v1/crypto/notary/status`, f.viewer);
     expect(status.status).toBe(200);
-    expect(status.json.data).toMatchObject({ notaryDir: resolve(f.serverNotary), ready: true });
+    expect(status.json.data).toMatchObject({ ready: true, fingerprint: (await notaryStatusCliAsync({ notaryDir: f.serverNotary })).fingerprint });
+    expect(JSON.stringify(status.json)).not.toContain(f.serverNotary);
     const pubkey = await call(`${f.url}/api/v1/crypto/notary/pubkey`, f.viewer);
     expect(pubkey.status).toBe(200);
     expect(pubkey.json.data.fingerprint).toBe(status.json.data.fingerprint);
+    expect(pubkey.json.data).not.toHaveProperty("notaryDir");
     const log = await call(`${f.url}/api/v1/crypto/notary/log-verify`, f.viewer);
     expect(log.status).toBe(200);
     expect(log.json.data.ok).toBe(true);
@@ -187,7 +189,7 @@ describe("the notary HTTP routes use the server's own notary folder", () => {
     const f = await fixture({ externalServerSigner: true });
     const status = await call(`${f.url}/api/v1/crypto/notary/status`, f.viewer);
     expect(status.status).toBe(200);
-    expect(status.json.data).toMatchObject({ notaryDir: resolve(f.serverNotary), ready: true, backend: "EXTERNAL_SIGNER" });
+    expect(status.json.data).toMatchObject({ ready: true, backend: "EXTERNAL_SIGNER" });
   }, 60_000);
 
   test("a direct call still reports the folder it names, as the command line option does", async () => {

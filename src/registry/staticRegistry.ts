@@ -1,7 +1,7 @@
 import { createPublicKey, generateKeyPairSync } from "node:crypto";
-import { chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { signingKeyId } from "../keys/algorithmPolicy.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
@@ -43,6 +43,33 @@ export function resolveRegistryRequest(dir: string, layout: RegistryLayout, rawU
   }
 }
 
+/**
+ * The path of a file that a registry's index names. It stays inside the registry, also where a web address reads `%2e`
+ * as a dot. The clients and the verifiers of both registries read an entry through this.
+ */
+export function registryEntryPath(url: string): string {
+  const normalized = url.replace(/\\/g, "/").trim();
+  if (!normalized || normalized.startsWith("/") || normalized.includes("://")) {
+    throw new Error(`registry entry url must be a relative path: ${url}`);
+  }
+  const plain = posix.normalize(normalized.replace(/%2e/gi, "."));
+  if (plain === "." || plain === ".." || plain.startsWith("../")) {
+    throw new Error(`registry entry url escapes registry root: ${url}`);
+  }
+  return posix.normalize(normalized);
+}
+
+/** What a registry, as it stands, does not allow. The message says what to do next, and nothing was changed. */
+export class RegistryRefused extends Error {}
+
+/** `init` makes a new registry only: one that is there keeps its key and its list. */
+export function assertNoRegistryYet(kind: RegistryKind, dir: string): void {
+  const held = [...ROOT_FILES].find((name) => existsSync(join(dir, name)));
+  if (held === undefined) return;
+  throw new RegistryRefused(`That folder already holds a registry (${held}). Nothing was changed. Name another folder for a new registry, `
+    + `or run \`amc ${kind} registry rotate-key\` to change the key of this one.`);
+}
+
 /** Listens and returns the bound port; a listen error (a port in use) rejects instead of escaping as an uncaught error. */
 export async function listenRegistryServer(server: Server, port: number, host: string): Promise<number> {
   await new Promise<void>((resolvePromise, rejectPromise) => {
@@ -68,8 +95,11 @@ export function newRegistryKeyPair(): { privatePem: string; publicPem: string } 
   };
 }
 
+/** Where AMC keeps the keys of the registries it made: outside each registry's folder, which is served to others. */
+export const registryKeysFolder = (): string => join(resolveAmcHome(), "registry-keys");
+
 function defaultRegistryKeyPath(kind: RegistryKind, fingerprint: string): string {
-  return join(resolveAmcHome(), "registry-keys", `${kind}-registry-${fingerprint}.key`);
+  return join(registryKeysFolder(), `${kind}-registry-${fingerprint}.key`);
 }
 
 function prepareKeyPath(dir: string, keyPath: string, defaultFolder: boolean): void {
@@ -138,12 +168,13 @@ export function assertRegistryKeyMatches(dir: string, privatePem: string): strin
 interface RotatableIndex { registry: { issuerFingerprint: string; updatedTs: number } }
 
 /**
- * The shared half of `registry rotate-key`: proves possession of the current key, writes a new key outside the
- * directory, and hands the caller the index with the new issuer fingerprint and time. The caller re-signs and writes it.
+ * The shared half of `registry rotate-key`: proves possession of the current key and hands the caller the index with
+ * the new issuer fingerprint and time. `prepare` signs it, makes the caller's own checks and returns the step that
+ * writes it. The new key is stored outside the directory after that, so a refused change leaves no key file behind.
  */
 export function rotateRegistryKey<I extends RotatableIndex>(params: {
   kind: RegistryKind; dir: string; registryKeyPath: string; keyOut?: string; index: I;
-  write: (index: I, keys: { privatePem: string; publicPem: string }) => void;
+  prepare: (index: I, keys: { privatePem: string; publicPem: string }) => () => void;
 }): { keyPath: string; pubPath: string; fingerprint: string; retiredFingerprint: string } {
   const dir = resolve(params.dir);
   const retiredFingerprint = assertRegistryKeyMatches(dir, readFileSync(resolve(params.registryKeyPath), "utf8"));
@@ -151,7 +182,8 @@ export function rotateRegistryKey<I extends RotatableIndex>(params: {
   // A key an earlier build left in the directory moves out too; this rotation already answers the warning serve would print.
   moveLegacyRegistryKey(params.kind, dir, false);
   const keys = newRegistryKeyPair(), fingerprint = registryKeyFingerprint(keys.privatePem), now = Date.now();
+  const write = params.prepare({ ...params.index, registry: { ...params.index.registry, issuerFingerprint: fingerprint, updatedTs: now } }, keys);
   const keyPath = storeRegistryKey(params.kind, dir, keys.privatePem, params.keyOut);
-  params.write({ ...params.index, registry: { ...params.index.registry, issuerFingerprint: fingerprint, updatedTs: now } }, keys);
+  write();
   return { keyPath, pubPath: join(dir, "registry.pub"), fingerprint, retiredFingerprint };
 }

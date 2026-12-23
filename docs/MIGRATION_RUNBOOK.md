@@ -101,7 +101,7 @@ cd "$original"
 ```
 
 For the workspace option, use an initialized operator workspace on the same filesystem.
-Follow [the recovery procedure](deploy/reference/ROLLBACK.md) for the original path and checkpoints.
+Follow [the recovery procedure](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/ROLLBACK.md) for the original path and checkpoints.
 An inspection restore in another folder can exit 2. Keep that copy offline.
 Check the original records, decisions, agent names, scores and active stops before continuing.
 The archive can predate the audit entry for its own creation.

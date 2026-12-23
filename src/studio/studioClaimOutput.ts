@@ -10,6 +10,7 @@ import { claimFields, type ClaimFields } from "../claims/eligibility/index.js";
 import { evaluateDiagnosticEvidenceReadiness } from "../diagnostic/evidenceReadiness.js";
 import { loadRunReport } from "../diagnostic/runReportResolution.js";
 import { normalizeAgentId } from "../fleet/paths.js";
+import { bindAnswerWorkspace } from "../utils/answerJson.js";
 
 const DIAGNOSTIC = { source: "diagnostic_report" } as const;
 
@@ -40,6 +41,7 @@ export const ENTITLEMENT_NOTE =
 const bound = new WeakMap<ServerResponse, { route: ResultRoute; workspace: string; claim?: ClaimFields }>();
 
 export function bindStudioResultRoute(res: ServerResponse, method: string, pathname: string, workspace: string): void {
+  bindAnswerWorkspace(res, workspace);
   const route = matchResultRoute(STUDIO_RESULT_ROUTES, method, pathname);
   if (route) bound.set(res, { route, workspace });
 }

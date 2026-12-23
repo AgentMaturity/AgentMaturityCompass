@@ -1,14 +1,13 @@
-import { join } from "node:path";
 import type { DiagnosticReport } from "../types.js";
+import { envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
+import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
 import { generateReport } from "../diagnostic/runner.js";
-import { withoutPublicAnchorLine } from "../transparency/anchors/anchorStatus.js";
-import { pathExists, readUtf8 } from "../utils/fs.js";
 
 /**
- * The report Markdown that goes under a bundle's signature as run.md: the stored report when it exists, else a fresh
- * render, without the write-time public log anchor line, which is workspace state and not part of the run.
+ * run.md of a bundle, written from the run report the bundle carries as run.json and dated like that report. The stored
+ * Markdown is not read: it is unsigned, and its line on the public log is workspace state, not part of the run.
  */
-export function reportMarkdownForSignedCopy(reportsDir: string, runId: string, report: DiagnosticReport): string {
-  const reportMdPath = join(reportsDir, `${runId}.md`);
-  return withoutPublicAnchorLine(pathExists(reportMdPath) ? readUtf8(reportMdPath) : (generateReport(report, "md") as string));
+export function reportMarkdownForSignedCopy(workspace: string, report: DiagnosticReport): string {
+  const sealVerified = sealedRunReportVerifies(workspace, report as unknown as Record<string, unknown>);
+  return generateReport(report, "md", envelopeForStoredRun(report, { sealVerified, now: report.ts })) as string;
 }

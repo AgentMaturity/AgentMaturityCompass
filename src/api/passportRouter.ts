@@ -4,6 +4,7 @@ import { apiError, apiRequestError, apiSuccess, bodyJsonSchema, isRequestBodyErr
 import { requestTrustOverride } from "../trust/requestTrust.js";
 import { sha256Hex } from "../utils/hash.js";
 import { secretEquals } from "../utils/secretEquals.js";
+import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import {
   passportPublicForApi,
   passportRegistryForApi,
@@ -148,7 +149,7 @@ export async function handlePassportRoute(
       }
       const { issueTrustToken } = await import("../passport/trustInterchange.js");
       const token = issueTrustToken(
-        body.workspaceId ?? workspace,
+        body.workspaceId ?? workspaceIdFromDirectory(workspace),
         body.publicKeyHash ?? "",
         body.agentId,
         body.claims as Parameters<typeof issueTrustToken>[3],

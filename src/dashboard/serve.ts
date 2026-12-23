@@ -23,6 +23,8 @@ export interface DashboardServerHandle {
   close: () => Promise<void>;
 }
 
+const EXPORT_FAILED = "AMC could not read the numbers of this dashboard. Run 'amc dashboard build', then try again.";
+
 function contentType(file: string): string {
   const ext = extname(file).toLowerCase();
   if (ext === ".html") {
@@ -189,9 +191,9 @@ export async function serveDashboard(input: ServeDashboardInput): Promise<Dashbo
         res.setHeader("content-disposition", "attachment; filename=amc-dashboard-export.md");
         res.end(md);
         return;
-      } catch (error) {
+      } catch {
         res.statusCode = 500;
-        res.end(`Unable to build markdown export: ${String(error)}`);
+        res.end(EXPORT_FAILED);
         return;
       }
     }
@@ -205,9 +207,9 @@ export async function serveDashboard(input: ServeDashboardInput): Promise<Dashbo
         res.setHeader("content-disposition", "attachment; filename=amc-dashboard-export.html");
         res.end(html);
         return;
-      } catch (error) {
+      } catch {
         res.statusCode = 500;
-        res.end(`Unable to build pdf export: ${String(error)}`);
+        res.end(EXPORT_FAILED);
         return;
       }
     }

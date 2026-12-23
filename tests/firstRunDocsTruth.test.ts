@@ -66,7 +66,7 @@ describe("the first console login is in the first-run path", () => {
     expect(step).not.toMatch(/^amc user init/m);
     expect(step).toContain("amc user init --username &lt;you&gt;   # new workspace only: the first console login (asks for a password)");
     expect(step.indexOf("amc user init")).toBeGreaterThan(step.indexOf("amc up"));
-    expect(step).toContain("Then sign in to the Compass Console at the address <code>amc up</code> printed.");
+    expect(step).toContain("Then sign in to AMC at the address <code>amc up</code> printed.");
     expect(step).toContain("If the workspace already has logins, an owner adds yours with <code>amc user add</code>.");
     expect(step).not.toContain("amc vault unlock");
   });

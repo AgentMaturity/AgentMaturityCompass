@@ -33,6 +33,8 @@ test("one folder for two tools, closed for changes during a partial stop", () =>
   const list = ["fs.read", "fs.write"].map(name => ({ name, paths: ["./Letters/**"] }));
   expect(tools({ can: { scope: { tools: list, ready: true } }, stop: { kills: [{ scope: { kind: "workspace" }, mode: "stop_new_effects" }] } }))
     .toMatchObject([{ name: "Letters", tools: list, fig: "Only reading" }]);
+  for (const path of ["**", "./**"]) expect(tools({ can: { scope: { tools: [{ name: "fs.read", paths: [path] }], ready: true } } }))
+    .toMatchObject([{ path, name: "The workspace folder" }]);
   expect(skills([])).toBe("No skill yet.");
   expect(skills([{ state: "refused" }, { state: "waiting" }, { state: "changed" }])).toBe("Two skills. 1 to read. 1 stopped after a file changed. 1 out of use.");
 });

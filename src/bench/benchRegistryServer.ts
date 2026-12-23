@@ -1,6 +1,6 @@
 import { distrustAt, listsAt } from "../trust/admissionRule.js";
 import { captureRegistryFiles, registryFileBytes, assertRegistryFiles, withBenchRegistryLock, writeRegistryMembers, type BenchRegistryOptions } from "./benchRegistryPublication.js";
-import { containedPath, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
+import { assertDistinctPath, containedPath, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { tmpdir } from "node:os";
 import { sign } from "node:crypto";
 import { verifyWithKey } from "../keys/algorithmPolicy.js";
@@ -23,7 +23,7 @@ import {
   type IssuerAdmission, type TrustContext, type VerifierReportV1
 } from "../trust/index.js";
 import { fileSha256 } from "../trust/signatureCheck.js";
-import { isRegistrySegment, listenRegistryServer, moveLegacyRegistryKey, newRegistryKeyPair, resolveRegistryRequest, rotateRegistryKey, storeRegistryKey } from "../registry/staticRegistry.js";
+import { assertNoRegistryYet, isRegistrySegment, listenRegistryServer, moveLegacyRegistryKey, newRegistryKeyPair, registryEntryPath, resolveRegistryRequest, rotateRegistryKey, storeRegistryKey } from "../registry/staticRegistry.js";
 
 const BENCH_LAYOUT = { content: "benches", artifact: "bench.amcbench" } as const;
 
@@ -121,6 +121,7 @@ export function initBenchRegistry(params: {
 } {
   const { dir: rawDir, registryId, registryName } = params, beforePublish = options.beforePublish;
   const dir = resolve(rawDir); beforePublish?.();
+  assertNoRegistryYet("bench", dir);
   const movedLegacyKeyTo = moveLegacyRegistryKey("bench", dir);
   const before = captureRegistryFiles([registryPubPath(dir), registryIndexPath(dir), registryIndexSigPath(dir)]);
   const { privatePem, publicPem } = newRegistryKeyPair();
@@ -199,7 +200,13 @@ export function verifyBenchRegistry(dirRaw: string, trust: TrustContext, pubkeyP
     }
     for (const bench of index.benches) {
       for (const version of bench.versions) {
-        const file = join(dir, version.url);
+        let file: string;
+        try {
+          file = join(dir, registryEntryPath(version.url));
+        } catch (error) {
+          errors.push((error as Error).message);
+          continue;
+        }
         const shaFile = `${file}.sha256`;
         if (!pathExists(file)) {
           errors.push(`missing bench artifact: ${version.url}`);
@@ -252,6 +259,7 @@ export function prepareBenchRegistryPublish(params: { dir: string; benchFile: st
   // The server serves only benches/<id>/<version>/bench.amcbench with plain segments; refuse what it would never serve.
   if (!isRegistrySegment(benchId) || !isRegistrySegment(version)) throw new Error(`bench id and version must each be one path segment without a leading dot: ${benchId} ${version}`);
   const targetDir = containedPath(join(dir, "benches"), "the registry benches directory", benchId, version), targetPath = join(targetDir, "bench.amcbench");
+  assertDistinctPath(dir, targetPath);
   const targets = captureRegistryFiles([targetPath, `${targetPath}.sha256`]);
   // A legacy no-envelope archive still names its real math-valid bench signer in the actual verifier result.
   const signerFingerprint = admissions.find(row => row.signature === "bench.sig")?.keyId;
@@ -399,11 +407,11 @@ export function rotateBenchRegistryKey(params: { dir: string; registryKeyPath: s
     const read = (path: string) => { const bytes = registryFileBytes(members, path); if (bytes === null) throw new Error(`registry file missing: ${path}`); return bytes.toString("utf8"); };
     const index = benchRegistryIndexSchema.parse(JSON.parse(read(registryIndexPath(dir))) as unknown);
     if (!verifyIndex(index, read(registryIndexSigPath(dir)), read(registryPubPath(dir))).ok) throw new Error("registry index signature does not verify under registry.pub");
-    return rotateRegistryKey({ kind: "bench", dir, registryKeyPath: params.registryKeyPath, keyOut: params.keyOut, index, write: (next, keys) => {
+    return rotateRegistryKey({ kind: "bench", dir, registryKeyPath: params.registryKeyPath, keyOut: params.keyOut, index, prepare: (next, keys) => {
       const prepared = preparedIndex(next, keys.privatePem, keys.publicPem);
       beforePublish?.();
       assertRegistryFiles(members);
-      writeRegistryMembers(dir, [{ path: registryPubPath(dir), bytes: Buffer.from(keys.publicPem), mode: 0o644 },
+      return () => void writeRegistryMembers(dir, [{ path: registryPubPath(dir), bytes: Buffer.from(keys.publicPem), mode: 0o644 },
         { path: registryIndexPath(dir), bytes: prepared.body, mode: 0o644 }, { path: registryIndexSigPath(dir), bytes: prepared.sidecar, mode: 0o644 }]);
     } });
   });

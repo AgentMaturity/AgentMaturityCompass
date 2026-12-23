@@ -1,9 +1,8 @@
 import { createPreAuthAuditLimiter } from "../gateway/preAuthAudit.js";
 import { matchBridgeRoute } from "../bridge/bridgeModelRouter.js";
-import { verifyLeaseToken, type VerifyLeaseOptions } from "../leases/leaseVerifier.js";
+import { appendLeaseAudit, recordRefusedLease, signedLeasePayload } from "../leases/leaseRefusalAudit.js";
+import { readLeaseToken, verifyLeaseToken, type VerifyLeaseOptions } from "../leases/leaseVerifier.js";
 import { readRevokedLeaseIds } from "../leases/leaseStore.js";
-import { openLedger } from "../ledger/ledger.js";
-import { sha256Hex } from "../utils/hash.js";
 import { normalizeWorkspaceId } from "./workspaceId.js";
 import type { WorkspaceManager } from "./workspaceManager.js";
 
@@ -14,6 +13,8 @@ export interface LeaseAdmission {
 }
 
 const MISMATCH: LeaseAdmission = { ok: false, error: "lease workspace mismatch", status: 403 };
+// One answer for every lease the named workspace did not sign, whether or not that workspace exists.
+const UNSIGNED: LeaseAdmission = { ok: false, error: "signature verification failed", status: 401 };
 
 function workspaceFromLeaseToken(token: string): string | null {
   try {
@@ -62,104 +63,57 @@ function verifyWorkspaceLeaseToken(
   manager: WorkspaceManager,
   workspaceId: string,
   leaseToken: string,
+  pathname: string,
   request?: HostRequest
 ): LeaseAdmission {
+  const read = readLeaseToken(leaseToken);
+  if (typeof read === "string") return { ok: false, error: read, status: 401 }; // said from the token alone
+  let workspace: string;
+  let verification: { ok: boolean; error?: string };
   try {
-    const workspace = manager.existingWorkspaceDir(workspaceId);
+    workspace = manager.existingWorkspaceDir(workspaceId);
     const revocations = readRevokedLeaseIds(workspace);
-    if (!revocations.ok) {
-      return {
-        ok: false,
-        error: `lease revocation signature invalid: ${revocations.reason}`,
-        status: 401
-      };
-    }
-    const revokedLeaseIds = revocations.ids;
-    const verification = verifyLeaseToken({
-      workspace: workspace,
-      token: leaseToken,
-      expectedWorkspaceId: workspaceId,
-      ...bridgeUse(request), revokedLeaseIds
-    });
-    if (verification.ok) {
-      return { ok: true, status: 200 };
-    }
-    const error = verification.error ?? "lease verification failed";
-    const status = error.includes("scope denied") ||
-      error.includes("route denied") ||
-      error.includes("model denied") ||
-      error.includes("agent mismatch") ||
-      error.includes("workspace mismatch")
-      ? 403
-      : 401;
-    return {
-      ok: false,
-      error,
-      status
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      error: String(error),
-      status: 401
-    };
+    verification = revocations.ok
+      ? verifyLeaseToken({ workspace, token: leaseToken, expectedWorkspaceId: workspaceId, ...bridgeUse(request), revokedLeaseIds: revocations.ids })
+      : { ok: false, error: `lease revocation signature invalid: ${revocations.reason}` };
+  } catch {
+    return UNSIGNED; // no such workspace, or its keys cannot be read
   }
+  if (verification.ok) return { ok: true, status: 200 };
+  if (signedLeasePayload(workspace, leaseToken) === null) return UNSIGNED;
+  const error = verification.error ?? "lease verification failed";
+  recordRefusedLease({ workspace, source: "host-router", token: leaseToken, reason: error, path: pathname });
+  const status = error.includes("scope denied") ||
+    error.includes("route denied") ||
+    error.includes("model denied") ||
+    error.includes("agent mismatch") ||
+    error.includes("workspace mismatch")
+    ? 403
+    : 401;
+  return { ok: false, error, status };
 }
 
 function appendOverrideAudit(manager: WorkspaceManager, urlWorkspaceId: string, claimWorkspaceId: string, pathname: string): void {
+  let workspace: string;
   try {
-    const workspace = manager.existingWorkspaceDir(urlWorkspaceId);
-    const ledger = openLedger(workspace);
-    try {
-      const sessionId = `host-router-${Date.now()}`;
-      const payload = JSON.stringify({
-        auditType: "SUSPICIOUS_WORKSPACE_OVERRIDE_ATTEMPT",
-        severity: "HIGH",
-        leaseWorkspaceId: claimWorkspaceId,
-        requestedWorkspaceId: urlWorkspaceId,
-        path: pathname
-      });
-      ledger.startSession({
-        sessionId,
-        runtime: "unknown",
-        binaryPath: "amc-host-router",
-        binarySha256: sha256Hex("amc-host-router")
-      });
-      ledger.appendEvidenceWithReceipt({
-        sessionId,
-        runtime: "unknown",
-        eventType: "audit",
-        payload,
-        inline: true,
-        payloadExt: "json",
-        meta: {
-          auditType: "SUSPICIOUS_WORKSPACE_OVERRIDE_ATTEMPT",
-          severity: "HIGH",
-          leaseWorkspaceId: claimWorkspaceId,
-          requestedWorkspaceId: urlWorkspaceId,
-          trustTier: "OBSERVED"
-        },
-        receipt: {
-          kind: "guard_check",
-          agentId: "unknown",
-          providerId: "host-router",
-          model: null,
-          bodySha256: sha256Hex(Buffer.from(payload, "utf8"))
-        }
-      });
-      ledger.sealSession(sessionId);
-    } finally {
-      ledger.close();
-    }
+    workspace = manager.existingWorkspaceDir(urlWorkspaceId);
   } catch {
-    // best effort audit logging
+    return; // no such workspace, so no ledger to write to
   }
+  appendLeaseAudit(workspace, "host-router", null, {
+    auditType: "SUSPICIOUS_WORKSPACE_OVERRIDE_ATTEMPT",
+    severity: "HIGH",
+    leaseWorkspaceId: claimWorkspaceId,
+    requestedWorkspaceId: urlWorkspaceId,
+    path: pathname
+  });
 }
 
 /**
  * Admits a lease for a `/w/<workspace>/` request. A lease that names another workspace is always refused with the same
  * answer; it is recorded in the requested workspace's signed ledger only when it verifies under the workspace it names,
- * so a caller with no credential cannot write rows. Unverified attempts go to the process log at a bounded rate.
+ * so a caller with no credential cannot write rows. Unverified attempts go to the process log at a bounded rate. A
+ * lease that the workspace it names signed and refuses (ended, revoked, outside its limits) is a row in that workspace.
  */
 export function createWorkspaceLeaseAdmission(
   manager: WorkspaceManager
@@ -170,9 +124,9 @@ export function createWorkspaceLeaseAdmission(
   return (urlWorkspaceId, leaseToken, pathname, clientIp, request) => {
     const claimWorkspaceId = workspaceFromLeaseToken(leaseToken);
     if (!claimWorkspaceId || claimWorkspaceId === urlWorkspaceId) {
-      return verifyWorkspaceLeaseToken(manager, urlWorkspaceId, leaseToken, request);
+      return verifyWorkspaceLeaseToken(manager, urlWorkspaceId, leaseToken, pathname, request);
     }
-    if (verifyWorkspaceLeaseToken(manager, claimWorkspaceId, leaseToken, request).ok) {
+    if (verifyWorkspaceLeaseToken(manager, claimWorkspaceId, leaseToken, pathname, request).ok) {
       appendOverrideAudit(manager, urlWorkspaceId, claimWorkspaceId, pathname);
     } else if (logLimiter.shouldAudit(clientIp, "LEASE_INVALID_OR_MISSING")) {
       console.error(`host router: unverified lease naming workspace ${claimWorkspaceId} refused on workspace ${urlWorkspaceId} from ${clientIp}`);

@@ -33,6 +33,14 @@ test("console pages, assets and misses carry the security headers", () => {
   }
 });
 
+test("an address without a page shows the way home in the look of the other pages", () => {
+  const { status, body } = serve("/console/missing");
+  expect(status).toBe(404);
+  for (const part of ['<body data-look="new">', "<h1>There is no page at this address.</h1>", 'href="./home">Go to Home</a>', 'src="./assets/pageTransition.js"'])
+    expect(body).toContain(part);
+  for (const [, file] of body.matchAll(/(?:href|src)="\.\/(assets\/[^"]+)"/g)) expect(serve(`/console/${file}`).status, file).toBe(200);
+});
+
 test("the checker, whose script stands in the page, may run that script and nothing else", () => {
   const { status, headers, body } = serve("/console/assets/check-evidence.html"), policy = headers["content-security-policy"]!;
   const script = body.split("<script>")[1]!.split("</script>")[0]!;

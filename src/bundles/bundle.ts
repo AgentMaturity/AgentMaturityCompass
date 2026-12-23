@@ -20,6 +20,8 @@ import { verifyLedgerIntegrity } from "../ledger/ledger.js"; import { verifyLedg
 import { openSessionsAt, unsealedLegacySessionIds, verifyInstantFor } from "../ledger/verifyAsOf.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { reportMarkdownForSignedCopy } from "./bundleRunMarkdown.js";
+import { renderExperimentReportMarkdown } from "../experiments/experimentRunner.js";
+import { renderOutcomeReportMarkdown } from "../outcomes/outcomeReport.js";
 import { extractValidatedTarGzipArchive, type TarArchiveLimits } from "../security/safeTarArchive.js";
 import { admitKey, buildVerifierReport, checkDigestSignature, type IssuerAdmission, type TrustContext, type VerifierReportV1 } from "../trust/index.js";
 import { carriedLedgerAnchoring } from "../trust/signatureCheck.js";
@@ -558,6 +560,7 @@ function materializeBundleWorkspace(root: string): { workspace: string; spillGap
     ensureDir(blobsDir);
     ensureDir(targetsDir);
 
+    restorePayloadsFromBundle(root, workspace); // first, so that no payload stands in for the ledger, blobs or keys below
     writeFileAtomic(join(amc, "evidence.sqlite"), readFileSync(join(root, "evidence", "evidence.sqlite")));
 
     const bundleBlobDir = join(root, "evidence", "blobs");
@@ -568,7 +571,6 @@ function materializeBundleWorkspace(root: string): { workspace: string; spillGap
         writeFileAtomic(target, readFileSync(source));
       }
     }
-    restorePayloadsFromBundle(root, workspace);
 
     writeFileAtomic(join(keysDir, "monitor_ed25519.pub"), readUtf8(join(root, "public-keys", "monitor.pub")), 0o644);
     writeFileAtomic(join(keysDir, "auditor_ed25519.pub"), readUtf8(join(root, "public-keys", "auditor.pub")), 0o644);
@@ -621,25 +623,20 @@ export function exportEvidenceBundle(params: {
     if (!pathExists(reportJsonPath)) throw new Error(`Run JSON not found: ${reportJsonPath}`);
     writeFileAtomic(join(root, "run.json"), readFileSync(reportJsonPath));
 
-    writeFileAtomic(join(root, "run.md"), reportMarkdownForSignedCopy(agentPaths.reportsDir, params.runId, report), 0o644);
+    writeFileAtomic(join(root, "run.md"), reportMarkdownForSignedCopy(params.workspace, report), 0o644);
 
     writeFileAtomic(join(root, "context-graph.json"), readFileSync(agentPaths.contextGraph));
 
-    const latestOutcome = findLatestOutcomeReport(agentPaths.rootDir);
-    if (latestOutcome) {
-      ensureDir(join(root, "outcomes"));
-      writeFileAtomic(join(root, "outcomes", "report.json"), readFileSync(latestOutcome.json));
-      if (latestOutcome.md) writeFileAtomic(join(root, "outcomes", "report.md"), readFileSync(latestOutcome.md), 0o644);
-    }
-
-    const latestExperiment = findLatestExperimentReport(agentPaths.rootDir);
-    if (latestExperiment) {
-      ensureDir(join(root, "experiments"));
-      writeFileAtomic(join(root, "experiments", "report.json"), readFileSync(latestExperiment.json));
-      if (latestExperiment.md) {
-        writeFileAtomic(join(root, "experiments", "report.md"), readFileSync(latestExperiment.md), 0o644);
-      }
-    }
+    /** A stored report goes in as its sealed JSON; its Markdown is written from the same bytes. */
+    const addReport = <T>(folder: string, found: { json: string; md: string | null } | null, render: (stored: T) => string): void => {
+      if (!found) return;
+      const bytes = readFileSync(found.json);
+      ensureDir(join(root, folder));
+      writeFileAtomic(join(root, folder, "report.json"), bytes);
+      if (found.md) writeFileAtomic(join(root, folder, "report.md"), render(JSON.parse(bytes.toString("utf8")) as T), 0o644);
+    };
+    addReport("outcomes", findLatestOutcomeReport(agentPaths.rootDir), renderOutcomeReportMarkdown);
+    addReport("experiments", findLatestExperimentReport(agentPaths.rootDir), renderExperimentReportMarkdown);
 
     const targetFile = findTargetFileForRun(agentPaths.targetsDir, report.targetProfileId);
     if (targetFile) {

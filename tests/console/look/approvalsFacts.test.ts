@@ -42,3 +42,17 @@ test("uses server time, known names and the server's account of an action", () =
   expect(outcome({ afterYes: "next_step" })).toMatch(/Another step/);
   expect(outcome({ afterYes: "refused" })).toMatch(/refuse/);
 });
+
+test("the active list counts eligible starters and reports exactly who can still decide", () => {
+  const own = { ...call, status: "PENDING", required: 1, received: 0, askedBy: { you: true }, canDecide: [me.username] };
+  const needsTwo = { ...own, required: 2, canDecide: ["Lena"] };
+  const result = queue({ ...state, waiting: { ...waiting, items: [own, needsTwo,
+    { ...own, canDecide: [] }, { ...own, status: "unavailable" }] } });
+  expect(result.mine).toHaveLength(1);
+  expect(result.mine[0]?.people).toContain("<b> can decide.");
+  expect(result.rest[0]?.people).toContain("Too few people");
+  expect(result.rest.at(-1)?.left).toBe("Unavailable.");
+  expect(rowFacts({ ...needsTwo, canDecide: 2 }, now).people).toContain("Two people can decide.");
+  expect(rowFacts({ ...needsTwo, canDecide: 0 }, now).people).toContain("Nobody");
+  expect(rowFacts({ ...needsTwo, canDecide: undefined }, now).people).not.toContain("Too few people");
+});

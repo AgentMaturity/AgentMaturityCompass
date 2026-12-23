@@ -1,4 +1,5 @@
 import type { IncomingHttpHeaders } from "node:http";
+import { recordRefusedLease } from "../leases/leaseRefusalAudit.js";
 import { revokedLeaseIdSet } from "../leases/leaseStore.js";
 import { verifyLeaseToken } from "../leases/leaseVerifier.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
@@ -84,7 +85,10 @@ export function authenticateStudioAgent(params: {
       for (const token of leases) {
         const verification = verifyLeaseToken({ workspace: params.workspace, token,
           expectedWorkspaceId, revokedLeaseIds });
-        if (!verification.ok || verification.payload === null) return null;
+        if (!verification.ok || verification.payload === null) {
+          recordRefusedLease({ workspace: params.workspace, source: "studio", token, reason: verification.error ?? "lease verification failed", path: params.url.pathname });
+          return null;
+        }
         grants.push(verification.payload);
       }
     } catch {

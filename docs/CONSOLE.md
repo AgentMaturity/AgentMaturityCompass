@@ -15,7 +15,7 @@ In the [Mac preview](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), cho
 | **Agents** | Open one agent to see its job, rules, latest work and score. |
 | **Approvals** | Start in **For you**. Read the action before you answer. Find earlier answers in **Decided**. |
 | **Evidence** | Find a record and check who reported it. An owner can **Make a case file**. |
-| **Connections** | Choose an AI, [watch Claude Code or Codex](PAIRING.md#watch-claude-code-or-codex), set up tools or send notices to Teams. |
+| **Connections** | Choose an AI, [watch Claude Code or Codex](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#watch-claude-code-or-codex), set up tools or send notices to Teams. |
 
 ## Your picture and settings
 
@@ -70,7 +70,7 @@ When signed in to a workspace, `GET /auth/sessions` lists your sign-ins by start
 
 ### Change a house rule
 
-Open **House rules** from your picture. Press a daily number to change [limits](BUDGETS.md). Under **Who must say yes**, select an action, choose **Preview change** and review the differences before **Save this rule**. **See who decides what** opens [People and roles](PAIRING.md#people-and-programs).
+Open **House rules** from your picture. Press a daily number to change [limits](BUDGETS.md). Under **Who must say yes**, select an action, choose **Preview change** and review the differences before **Save this rule**. **See who decides what** opens [People and roles](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#people-and-programs).
 
 Read `GET /api/v1/console/house-rules` to check which files AMC could verify. When saving limits, send the `digest` from the original `GET /budgets` as `expectedDigest` alongside the edited `config` to `POST /budgets/apply`. If someone else saved first, open the limits again and review their changes before editing.
 
@@ -155,7 +155,7 @@ These names and controls are for a local workspace. What you can change depends 
   - Watch the steps above the answer. Expand the plan above the message box to see what comes next. For a request you can decide here, choose **Yes, once** or **No**. Check the recorded result to see what ran. If the file changed while you were deciding, ask again. If too few people can decide, an owner can invite someone or review the number under **House rules**. If the request needs more information or another person, open **Approvals** in the new tab. Close it to come back.
   - **Send now** offers new words while the AI works. If it cannot take them, they stay in the box for your next message. Check the answer before sending again if delivery is uncertain. **Stop** asks the AI to stop.
   - **Delete this chat** says what AMC keeps. An older Studio can only take a chat out of the list, and its words stay in the record.
-- **Sign in** opens the **Welcome back.** page. Use your workspace account here. For LAN access, see [Pair another device](PAIRING.md#lan-mode).
+- **Sign in** opens the **Welcome back.** page. Use your workspace account here. For LAN access, see [Pair another device](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#lan-mode).
 - **Build an agent** opens A4 Forge. When **Choose who approves actions** appears, check which actions need another person. Use **Save these approval rules** to keep your choice. Follow the [A4 guide](A4_FORGE.md) to choose a pack, write instructions, test a draft and review a plan.
 - **Run a task** opens a new **Chat** with a folder when available. Under **What do you need?**, choose **What is in this folder?** or write your own request. In **Task settings**, pick an agent if several are available. Select **Choose folder access and limits** to review what the AI may do. Pro also offers **Check setup**. Return from the chat list. In More, **Close and verify** checks the record. Review the answer separately for mistakes. **Try a demo task** uses made-up data. Choose **Yes, once** to see the example record without an AI or key.
 - **My agent** shows the selected agent and its next step. An owner or operator can choose **Run the full score**. Open **Score** for the questions, records and gaps behind the result. AMC withholds the level if it cannot check the records. **What it did** shows the last 24 hours. AMC’s own notes stay in Evidence and do not change the last contact time. **All agents** opens the list. Choose **Pro** for downloads and shared work.
@@ -232,7 +232,7 @@ Use `GET /audit/binders/{binderId}/verify` to check the seal and the server's tr
 
 ## Check connections
 
-Open **Connections**. For Claude Code or Codex, choose **Connect something**, **An agent I already have** and the program. [Review the files first](PAIRING.md#watch-claude-code-or-codex). **A tool for agents** shows [terminal instructions](PLUGINS.md#connect-a-tool-or-message-channel). To set up Teams, choose [Messages to people](APPROVALS.md#lifecycle-delivery).
+Open **Connections**. For Claude Code or Codex, choose **Connect something**, **An agent I already have** and the program. [Review the files first](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#watch-claude-code-or-codex). **A tool for agents** shows [terminal instructions](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PLUGINS.md#connect-a-tool-or-message-channel). To set up Teams, choose [Messages to people](APPROVALS.md#lifecycle-delivery).
 
 A direct local owner session can list saved MCP servers and their granted tool names with `GET /api/v1/mcp/servers`. This check starts no server. `GET /api/v1/watch/hooks` checks all four programs together. Results can be ten seconds old.
 

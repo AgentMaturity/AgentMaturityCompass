@@ -1,7 +1,7 @@
-import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
+import { pinnedTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
 import { sign } from "node:crypto";
 import { afterEach, describe, expect, test } from "vitest";
@@ -10,7 +10,7 @@ import { createBenchArtifact } from "../src/bench/benchArtifact.js";
 import { createBenchComparison, createBenchComparisonAsync, loadImportedBenchObjects } from "../src/bench/benchComparer.js";
 import { initBenchPolicy, saveBenchRegistriesConfig } from "../src/bench/benchPolicyStore.js";
 import { importBenchFromRegistry } from "../src/bench/benchRegistryClient.js";
-import { initBenchRegistry, publishBenchToRegistry } from "../src/bench/benchRegistryServer.js";
+import { initBenchRegistry, publishBenchToRegistry, verifyBenchRegistry } from "../src/bench/benchRegistryServer.js";
 import type { BenchRegistryIndex } from "../src/bench/benchRegistrySchema.js";
 import { canonicalize } from "../src/utils/json.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -35,13 +35,13 @@ async function fixture() {
   return { workspace, created, registry, imported, cache };
 }
 
-function cacheIndex(f: Awaited<ReturnType<typeof fixture>>, change: (index: BenchRegistryIndex) => void, resign = false) {
-  const file = join(f.cache, "index.json");
+function cacheIndex(f: Awaited<ReturnType<typeof fixture>>, change: (index: BenchRegistryIndex) => void, resign = false, folder = f.cache) {
+  const file = join(folder, "index.json");
   const index = JSON.parse(readFileSync(file, "utf8")) as BenchRegistryIndex;
   change(index);
   const payload = canonicalize(index);
   writeFileSync(file, payload);
-  if (resign) writeFileSync(join(f.cache, "index.sig"), JSON.stringify({
+  if (resign) writeFileSync(join(folder, "index.sig"), JSON.stringify({
     digestSha256: sha256Hex(payload), signature: sign(null, Buffer.from(payload), readFileSync(f.registry.keyPath, "utf8")).toString("base64"),
     signedTs: Date.now(), signer: "registry"
   }));
@@ -97,6 +97,15 @@ describe("AXE-22 imported bench verification on load", () => {
     const f = await fixture();
     cacheIndex(f, index => { index.benches[0]!.versions[0]!.signerFingerprint = "f".repeat(64); });
     expect(() => loadImportedBenchObjects(f.workspace)).toThrow(/registry signature invalid/i);
+  });
+
+  test("reads an artifact inside the registry folder only", async () => {
+    const f = await fixture(), folder = join(f.workspace, "registry");
+    const url = relative(folder, f.created.outFile);
+    cacheIndex(f, index => { index.benches[0]!.versions[0]!.url = url; }, true, folder);
+    await expect(importBenchFromRegistry({ workspace: f.workspace, registryId: "fixture", benchRef: f.created.bench.benchId })).rejects.toThrow(/escapes registry root/);
+    const trust = pinnedTrust([{ publicKeyPem: readFileSync(join(folder, "registry.pub"), "utf8"), purposes: ["artifact-seal"] }]);
+    expect(verifyBenchRegistry(folder, trust).errors).toEqual([`registry entry url escapes registry root: ${url}`]);
   });
 
   test("refuses missing archives and malformed import metadata instead of silently dropping them", async () => {

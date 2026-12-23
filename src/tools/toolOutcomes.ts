@@ -4,7 +4,7 @@ import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { digestField, type OutputDigest } from "../dataflow/tokenizer.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { DefiniteFailureError, type ToolBodyResult, type ToolDenial, type ToolExecution, type ToolOutcome } from "./toolTypes.js";
+import { DefiniteFailureError, ReviewedFileChanged, type ToolBodyResult, type ToolDenial, type ToolExecution, type ToolOutcome } from "./toolTypes.js";
 
 // Pure outcome helpers of ToolPipeline, split out to keep toolPipeline.ts under its line cap.
 
@@ -18,6 +18,7 @@ export type EffectVerdict =
 /** Effect classification (P1-03) for a body that returned, or one that threw. */
 export function effectVerdict(actionClass: string, settled: { readonly result: ToolBodyResult } | { readonly error: unknown }): EffectVerdict {
   if ("error" in settled) {
+    if (settled.error instanceof ReviewedFileChanged) return { state: "completed", effect: "not_applied", reasonCode: "reviewed_file_changed" };
     return settled.error instanceof DefiniteFailureError ? { state: "completed", effect: "not_applied", reasonCode: "definite_failure" }
       : { state: "outcome_unknown", reasonCode: "body_threw_ambiguous" };
   }

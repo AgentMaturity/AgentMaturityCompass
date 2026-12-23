@@ -13,7 +13,7 @@ This tests recording. No AI judges the question.
 
 ## Decide what you can share
 
-Read the [threat model](security/THREAT_MODEL.md) and [security guide](SECURITY.md).
+Read the [threat model](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/security/THREAT_MODEL.md) and [security guide](SECURITY.md).
 Review the [case file instructions](AUDIT_BINDER.md) before sharing evidence.
 A reviewer needs the right public key from a trusted source.
 A score or signed file cannot establish legal compliance.

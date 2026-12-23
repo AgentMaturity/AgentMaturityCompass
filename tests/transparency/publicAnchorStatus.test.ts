@@ -8,7 +8,7 @@ import { join } from "node:path";
 import YAML from "yaml";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { anchorReceiptPath, anchorsDir, checkpointNotePath, checkpointNoteText } from "../../src/transparency/anchors/anchor.js";
-import { anchoredOverLedger, publicAnchorInitHint, publicAnchorLine, publicAnchorStatus, withoutPublicAnchorLine, withPublicAnchorLine } from "../../src/transparency/anchors/anchorStatus.js";
+import { anchoredOverLedger, publicAnchorInitHint, publicAnchorLine, publicAnchorStatus, withPublicAnchorLine } from "../../src/transparency/anchors/anchorStatus.js";
 import { unverifiedClaim } from "../../src/cli/claimOutput.js";
 import { printExecutiveSummary } from "../../src/cli/reportRenderers.js";
 import { explainDiagnosticReportStatus } from "../../src/diagnostic/runner.js";
@@ -165,15 +165,6 @@ describe("the anchor lines", () => {
       "- IntegrityIndex: 0.500"]);
     // A report without the header block still gets the line, at the end.
     expect(withPublicAnchorLine("# Other", ws)).toMatch(/^# Other\n- Public log anchor, checked by this workspace when this report was written \(run amc verify all for the state now\): none \(unanchored\)/);
-  });
-
-  test("a signed copy drops every line with the Markdown anchor prefix, in its current and earlier wording, and keeps a similar line", () => {
-    const markdown = ["# Report", "- Trust Boundary Message: none",
-      "- Public log anchor, checked by this workspace when this report was written (run amc verify all for the state now): none (unanchored): x",
-      "- Public log anchor, when this report was written: none (unanchored): x",
-      "- Public log anchor: verified, covers checkpoint 3 in rekor", "- IntegrityIndex: 0.500"].join("\n");
-    expect(withoutPublicAnchorLine(markdown)).toBe(["# Report", "- Trust Boundary Message: none",
-      "- Public log anchor: verified, covers checkpoint 3 in rekor", "- IntegrityIndex: 0.500"].join("\n"));
   });
 
   test("init points at anchoring only while no log is configured", () => {

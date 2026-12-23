@@ -7,7 +7,7 @@ import { canonicalize } from "../utils/json.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 
 const pinAudit = { auditType: "NATIVE_MCP_PIN", schemaVersion: "2026-11-25" } as const;
-const pinStatuses = { created: "pin created", pinned: "earlier pin record", "catalog-mismatch": "catalog mismatch", "launch-refused": "launch refused",
+const pinStatuses = { "tools-read": "tools read before the review", created: "pin created", pinned: "earlier pin record", "catalog-mismatch": "catalog mismatch", "launch-refused": "launch refused",
   "binary-pinned": "binary pinned", "entry-file-pinned": "entry file pinned; imports not pinned", "catalog-pinned": "catalog pinned; server code not pinned",
   "acknowledged-unpinned": "not pinned (acknowledged)", "reviewed-before-pinning": "reviewed before pinning" } as const;
 const changeKeys = ["added", "changed", "removed"] as const;

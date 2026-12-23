@@ -171,13 +171,17 @@
     </div>
     <div class="terminal-body" id="term"><noscript><pre style="white-space:pre-wrap;margin:0">$ amc
 ? What do you want to do?
-&gt; Try a demo chat (no account or key needed)
-  Build an agent for my industry (A4 Forge preview)
+  Chat with an AI in my browser
+  Sign in to Codex first
+&gt; Try made-up answers (no account or key needed)
+  Give an agent a job
+  Open AMC in my browser
+  Score this folder (no score yet)
 you&gt; hello
 Recorded reply: stub provider: 3 message(s) in view; you last said "hello".
 $ amc login status
 Codex        signed-out     next: amc login codex
-$ amc        # choose: Just show my score
+$ amc        # choose: Score this folder
 Overall: L0.00 (0/100) UNRELIABLE — DO NOT USE FOR CLAIMS
 AMC has not seen your agent do anything yet, so this score is empty.</pre></noscript></div>
   </div>
@@ -202,11 +206,12 @@ AMC has not seen your agent do anything yet, so this score is empty.</pre></nosc
       output: [
         { text: 'AMC set up this folder (.amc/).', cls: 'dim' },
         { text: '? What do you want to do?', cls: 'highlight' },
+        { text: '  Chat with an AI in my browser', cls: 'output' },
         { text: '  Sign in to Codex first', cls: 'output' },
-        { text: '> Try a demo chat (no account or key needed)', cls: 'highlight' },
-        { text: '  Build an agent for my industry (A4 Forge preview)', cls: 'output' },
-        { text: '  Open the console in my browser', cls: 'output' },
-        { text: '  Just show my score (empty for now)', cls: 'output' },
+        { text: '> Try made-up answers (no account or key needed)', cls: 'highlight' },
+        { text: '  Give an agent a job', cls: 'output' },
+        { text: '  Open AMC in my browser', cls: 'output' },
+        { text: '  Score this folder (no score yet)', cls: 'output' },
         { text: '', cls: '' },
         { text: 'Native chat · agent default · provider stub · model amc-stub-1', cls: 'output' },
         { text: 'Local demonstration: canned replies, no real model answer.', cls: 'dim' },
@@ -226,7 +231,7 @@ AMC has not seen your agent do anything yet, so this score is empty.</pre></nosc
       ]
     },
     {
-      cmd: 'amc        # choose: Just show my score',
+      cmd: 'amc        # choose: Score this folder',
       output: [
         { text: 'AMC Full Score · Questions: 244', cls: 'output' },
         { text: 'Artifact seal: VALID | Evidence: INSUFFICIENT_EVIDENCE | Claims: BLOCKED', cls: 'output' },

@@ -67,7 +67,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("opening a recorded answer
         requests.push(route.request().url());
         return route.abort();
       });
-      await page.goto("?chat=" + chat.view.taskId);
+      await page.goto(new URL("?chat=" + chat.view.taskId, page.url()).href);
       const source = page.locator(".c-sources a").first();
       await source.waitFor();
       expect(await page.getByRole("link", { name: "Keep this as a skill" }).getAttribute("href"))
@@ -77,6 +77,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("opening a recorded answer
       await page.locator(".c-sources summary").click();
       expect(await page.locator(".c-sources a:visible").count()).toBe(2);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (process.env.AMC_LOOK_PICTURES) for (const width of [1440, 720]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.screenshot({ path: `${process.env.AMC_LOOK_PICTURES}/sources-${width}.png` });
+      }
       expect(requests).toEqual([]);
     }, { chats, at: "?chat=new", options: { viewport: { width: 720, height: 900 } } });
   } finally { await browser.close(); }

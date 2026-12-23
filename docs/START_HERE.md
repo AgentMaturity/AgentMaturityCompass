@@ -45,7 +45,7 @@ Run a local demonstration, then check its signed record. This uses made-up answe
 
 **From the current source checkout**, use Node 22 and pnpm. Run `pnpm install --frozen-lockfile`, `pnpm run build` and `npm pack --ignore-scripts --offline` to create the development archive. This package is for testing. Set `AMC_ARCHIVE` to its absolute path and `AMC_INSTALL` to an empty private installation directory outside the workspace. Use a fresh workspace directory for the commands below. Set `AMC_VAULT_PASSPHRASE` through your private shell or CI secret store before starting.
 
-`amc init` signs the starting rules of this new workspace: AMC's own agent may read the files in it and asks a person before it changes one ([all rules](GOVERNOR.md#starting-rules)). Save the monitor fingerprint outside the workspace before the first turn. Both verifiers must report success.
+`amc init` signs the starting rules of this new workspace: AMC's own agent may read the files in it and asks a person before it changes one ([all rules](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#starting-rules)). Save the monitor fingerprint outside the workspace before the first turn. Both verifiers must report success.
 
 <!-- first-run:begin -->
 ```sh
@@ -86,7 +86,7 @@ The browser accepts up to 32 MiB before and after unpacking and 2,048 entries. F
 | What you want to do | Where to start |
 |---|---|
 | Explore scoring in your browser | [Playground](https://agentmaturity.co/playground.html) uses sample data. A sample cannot validate your agent. |
-| Run a task in a terminal | `amc agent-loop guide` explains your [model options](QUICKSTART.md#run-a-native-task) without contacting a provider. [Learn how to resume a chat](NATIVE_AGENT_WORKFLOW.md#interactive-chat-details). |
+| Run a task in a terminal | `amc agent-loop guide` explains your [model options](QUICKSTART.md#give-an-agent-a-job) without contacting a provider. [Learn how to resume a chat](NATIVE_AGENT_WORKFLOW.md#interactive-chat-details). |
 | Watch an existing agent | Choose a [framework example](agent-framework-compatibility.md#try-one-local-model) or a [local command](adapters/generic-cli.md). Confirm [which actions AMC can observe](ADAPTER_COMPATIBILITY.md). |
 | Check a score | Run `amc --no-menu` in your workspace. A report can have a valid signature and still lack [enough evidence](EVIDENCE_TRUST.md). |
 | Compare two versions | Try the [local comparison](DETERMINISTIC_IMPROVEMENT_DEMO.md) with synthetic data. |

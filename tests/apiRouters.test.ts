@@ -933,6 +933,7 @@ import { handleWatchRoute } from "../src/api/watchRouter.js";
 import { handleWorkflowRoute } from "../src/api/workflowRouter.js";
 import { handleBenchmarkRoute } from "../src/api/benchmarkRouter.js";
 import { handleCiRoute } from "../src/api/ciRouter.js";
+import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import { handleAdaptersRoute } from "../src/api/adaptersRouter.js";
 import { handleProductRoute } from "../src/api/productRouter.js";
 import { handleShieldRoute } from "../src/api/shieldRouter.js";
@@ -1585,7 +1586,7 @@ describe("AMC API routers", () => {
 
     expect(m.generateTrustCertificate).toHaveBeenCalledWith(expect.objectContaining({
       agentId: "agent-1",
-      outputPath: "preview.json",
+      outputPath: join(ws, "preview.json"),
       preview: true
     }));
     expect(data.signatureStatus).toBe("UNSIGNED_PREVIEW");
@@ -1770,6 +1771,7 @@ describe("AMC API routers", () => {
     mkdirSync(runsDir, { recursive: true });
     writeFileSync(join(bundlesDir, "bundle.zip"), "zip");
     writeFileSync(join(runsDir, "run-1.json"), JSON.stringify({ runId: "run-1" }));
+    mkdirSync(join(ws, "notes"));
 
     const csv = await callRoute(handleEvidenceRoute, { pathname: "/api/v1/evidence/export", method: "GET", url: "/api/v1/evidence/export?agentId=default&format=csv", workspace: ws });
     expect(csv.status).toBe(200);
@@ -1780,7 +1782,7 @@ describe("AMC API routers", () => {
       ["/api/v1/evidence/list", "GET", undefined],
       ["/api/v1/evidence/gaps", "GET", undefined],
       ["/api/v1/evidence/ingest", "POST", { agentId: "default", type: "generic_text", content: "hello" }],
-      ["/api/v1/evidence/collect", "POST", { agentId: "default", inputPath: ".", type: "generic_text" }],
+      ["/api/v1/evidence/collect", "POST", { agentId: "default", inputPath: "notes", type: "generic_text" }],
       ["/api/v1/evidence/export", "GET", undefined],
       ["/api/v1/evidence/attest", "POST", { agentId: "default", ingestSessionId: "ingest-1", attestedBy: "auditor@example.com", statement: "verified provenance" }],
       ["/api/v1/evidence/bundle", "POST", { agentId: "default", runId: "run-1" }]
@@ -2113,6 +2115,11 @@ describe("AMC API routers", () => {
     }
   });
 
+  test("the check that starts the installed tools belongs to the roles that operate; the signed list is for every reader", () => {
+    expect(resolveApiRolePolicy("/api/v1/adapters/detect", "GET").roles).toEqual(["OPERATOR", "OWNER"]);
+    expect(resolveApiRolePolicy("/api/v1/adapters/list", "GET").roles).toContain("VIEWER");
+  });
+
   test("adapters router covers init, verify, list, detect, capability receipts, configure, env, run, and init-project routes", async () => {
     const ws = workspace();
     const cases = [
@@ -2127,6 +2134,10 @@ describe("AMC API routers", () => {
     ] as const;
     for (const [pathname, method, body, url, status] of cases) {
       await assertJsonRoute(handleAdaptersRoute, { pathname, method, body, url, workspace: ws }, status);
+    }
+    for (const timeoutMs of ["3600000", "soon"]) {
+      expect(await callRoute(handleAdaptersRoute, { pathname: "/api/v1/adapters/detect", method: "GET", url: `/api/v1/adapters/detect?timeoutMs=${timeoutMs}`, workspace: ws }), timeoutMs)
+        .toMatchObject({ handled: true, status: 400, json: { ok: false, error: "timeoutMs must be a whole number from 1 to 10000." } });
     }
     const capability = await callRoute(handleAdaptersRoute, {
       pathname: "/api/v1/adapters/capability-receipts",

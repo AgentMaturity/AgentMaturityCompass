@@ -598,8 +598,8 @@ function showWelcome() {
     <div class="welcome">
       <section class="welcome-hero">
         <div class="welcome-kicker">Evidence over claims.</div>
-        <h1>Build an AI agent for work that gets audited<span class="brand-cursor">_</span></h1>
-        <p class="welcome-lede"><strong>Build, run and check AI agents for regulated work.</strong> These guides cover the command line, the Compass Console and the macOS app. Start with <a href="getting-started.html">Getting started</a>.</p>
+        <h1>Put AI agents to work. Keep the evidence.<span class="brand-cursor">_</span></h1>
+        <p class="welcome-lede">Use AMC in your browser, in a terminal or on a Mac. Start with <a href="getting-started.html">Getting started</a>.</p>
         <div class="welcome-install-grid">
           <div class="welcome-install-option">
             <div class="welcome-platform">Current source build, macOS and Linux</div>

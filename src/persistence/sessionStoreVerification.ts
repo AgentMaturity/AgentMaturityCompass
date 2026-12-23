@@ -30,10 +30,8 @@ import { protectedLedgerEnabled } from "../ledger/encryption/protectedProfile.js
 import { readEventPayload } from "../session/eventPayload.js";
 import { getPublicKeyPem, getSigningPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
 import { admitSessionEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
-import { loadBlobPlaintext } from "../storage/blobs/blobStore.js";
-import { pathExists } from "../utils/fs.js";
+import { loadBlobPlaintext, storedPayloadExists } from "../storage/blobs/blobStore.js";
 import { sha256Hex } from "../utils/hash.js";
-import { join } from "node:path";
 import { validateSurfaceCompactions } from "../session/surfaceCompaction.js";
 import { overflowRetryProblems } from "../session/overflowRetryRule.js";
 import { routeFailoverProblems } from "../session/routeFailoverRule.js";
@@ -161,7 +159,7 @@ function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[]
     }
     return;
   }
-  if (!pathExists(join(workspace, payloadPath))) {
+  if (!storedPayloadExists(workspace, payloadPath)) {
     errors.push(`Missing blob file for event ${event.id}`);
     return;
   }

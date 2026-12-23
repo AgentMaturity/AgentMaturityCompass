@@ -1071,7 +1071,8 @@ clientRequestId }` (owner) consumes the release approval and runs the effect ins
    `EFFECT_FAILED: RESOURCE_DRIFTED <slot>` and no package is written.
 2. The package must scan `PASS` for secrets. Only then is the staging lease minted: `WRITE_LOW` at most, the staging
    routes, 24 hours, bound to this workspace and agent, with the release as its work order, naming the owner who ran
-   the release when they are an active `users.yaml` user (P1-78; see the principal rule below).
+   the release when they are an active `users.yaml` user (P1-78; see the principal rule below). A lease that names an
+   owner stops working when that owner is switched off ([LEASES.md](LEASES.md#leases-issued-for-a-user)).
 3. The manifest (`amc.a4-package/v1`, no absolute path; it names the staging lease by id and scope, never its token)
    is signed `A4_PACKAGE` and the tarball `a4-package`.
    `RELEASE`'s own refusals (`RELEASE_STEP_MOVED`, `RELEASE_STAGE_REDONE`, `RELEASE_ATTEMPT_SETTLED`) are checked before

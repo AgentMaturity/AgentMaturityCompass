@@ -6,6 +6,7 @@
 // A wrong password answers 403, which does not sign anyone out; 409 and 429 are shown in Studio's own words.
 import { apiGet, apiPost } from "./api.js";
 import { el, note, visible } from "./hpKit.js";
+import { refusal } from "./approvals/refusals.js";
 import { plainErrorText } from "./plainError.js";
 
 const DECISIONS = [["APPROVE_EXECUTE", "Approve"], ["APPROVE_SIMULATE", "Approve as a dry run only"], ["DENY", "Deny"]];
@@ -13,7 +14,7 @@ const MEANINGS = [["approval", "Approval"], ["review", "Review"], ["responsibili
 const ORG_MEANING = /^org:[a-z0-9][a-z0-9-]{0,62}$/;
 
 /** Studio's own sentence for a refusal it explains (403, 409, 429); other failures in the console's plain words. */
-const refusalText = (error) => ([403, 409, 429].includes(error?.status) && typeof error?.message === "string" && error.message ? error.message : plainErrorText(error));
+const refusalText = (error) => refusal(error) || ([403, 409, 429].includes(error?.status) && typeof error?.message === "string" && error.message ? error.message : plainErrorText(error));
 
 export function signatureRequirementText(requirement) {
   if (!requirement) return "This request does not require a signature; signing records one anyway.";
@@ -62,7 +63,7 @@ function passwordStep(form, choice, statement, onDone, projectVote) {
       onDone?.(status.textContent, choice.approvalId);
     } catch (error) {
       status.className = "status-bad";
-      status.textContent = `${refusalText(error)}${error?.status === 409 ? " Show the statement again before you sign." : ""}`;
+      status.textContent = `${refusalText(error)}${error?.status === 409 && !refusal(error) ? " Show the statement again before you sign." : ""}`;
       form.querySelectorAll("input, select, button").forEach(control => { control.disabled = false; });
     } finally {
       input.esign.password = "";

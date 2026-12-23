@@ -7,6 +7,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
+import { requestFile } from './requestFile.js';
 import { containedPath } from '../utils/pathSafety.js';
 import { KeyProviderError } from '../keys/provider.js';
 import { KeyRevokedError } from '../keys/keyRevocations.js';
@@ -39,7 +40,7 @@ export async function handleCryptoRoute(
     try {
       if (refuseNotaryDir(res, queryParam(req.url ?? '', 'notaryDir') !== undefined)) return true;
       const { notaryStatusCliAsync } = await import('../notary/notaryCli.js');
-      const status = await notaryStatusCliAsync({});
+      const { notaryDir: _dir, configPath: _config, logPath: _log, ...status } = await notaryStatusCliAsync({});
       apiSuccess(res, status);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Notary status failed');
@@ -52,7 +53,7 @@ export async function handleCryptoRoute(
     try {
       if (refuseNotaryDir(res, queryParam(req.url ?? '', 'notaryDir') !== undefined)) return true;
       const { notaryPubkeyCliAsync } = await import('../notary/notaryCli.js');
-      const out = await notaryPubkeyCliAsync({});
+      const { notaryDir: _dir, ...out } = await notaryPubkeyCliAsync({});
       apiSuccess(res, out);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Notary pubkey failed');
@@ -70,7 +71,7 @@ export async function handleCryptoRoute(
       const { notaryAttestCliAsync } = await import('../notary/notaryCli.js');
       const out = await notaryAttestCliAsync({
         workspace,
-        outFile: body.outFile
+        outFile: requestFile(workspace, body.outFile, 'write')
       });
       apiSuccess(res, out, 201);
     } catch (err) {
@@ -89,7 +90,7 @@ export async function handleCryptoRoute(
       const refused = requestTrustOverride(body);
       if (refused) { apiError(res, 400, refused); return true; }
       const { notaryVerifyAttestCli } = await import('../notary/notaryCli.js');
-      const result = notaryVerifyAttestCli(body.file, loadTrustContext());
+      const result = notaryVerifyAttestCli(requestFile(workspace, body.file, 'check'), loadTrustContext());
       apiSuccess(res, result);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Notary verify-attest failed');
@@ -107,7 +108,7 @@ export async function handleCryptoRoute(
         return true;
       }
       const { notarySignCliAsync } = await import('../notary/notaryCli.js');
-      const out = await notarySignCliAsync(body);
+      const out = await notarySignCliAsync({ ...body, inFile: requestFile(workspace, body.inFile, 'check'), outFile: requestFile(workspace, body.outFile, 'write') });
       apiSuccess(res, out, 201);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Notary sign failed');
@@ -142,7 +143,7 @@ export async function handleCryptoRoute(
       const out = await generateTrustCertificateAsync({
         workspace,
         agentId: body.agentId,
-        outputPath: body.outputPath,
+        outputPath: requestFile(workspace, body.outputPath, 'write'),
         validityDays: body.validityDays,
         preview: body.preview === true || body.noSign === true
       });
@@ -173,8 +174,8 @@ export async function handleCryptoRoute(
       const out = await issueCertificate({
         workspace,
         runId: body.runId,
-        policyPath: body.policyPath,
-        outFile: body.outFile,
+        policyPath: requestFile(workspace, body.policyPath, 'check'),
+        outFile: requestFile(workspace, body.outFile, 'write'),
         agentId: body.agentId
       });
       apiSuccess(res, out, 201);
@@ -195,8 +196,8 @@ export async function handleCryptoRoute(
       if (refused) { apiError(res, 400, refused); return true; }
       const { verifyCertificate } = await import('../assurance/certificate.js');
       const result = await verifyCertificate({
-        certFile: resolve(workspace, body.certFile),
-        revocationFile: body.revocationFile ? resolve(workspace, body.revocationFile) : undefined,
+        certFile: requestFile(workspace, body.certFile, 'check'),
+        revocationFile: body.revocationFile ? requestFile(workspace, body.revocationFile, 'check') : undefined,
         trust: loadTrustContext()
       });
       apiSuccess(res, result);
@@ -212,7 +213,7 @@ export async function handleCryptoRoute(
       const body = await bodyJson<{ certFile: string }>(req);
       if (!body.certFile) { apiError(res, 400, 'certFile required'); return true; }
       const { inspectCertificate } = await import('../assurance/certificate.js');
-      const out = inspectCertificate(resolve(workspace, body.certFile));
+      const out = inspectCertificate(requestFile(workspace, body.certFile, 'check'));
       apiSuccess(res, {
         certId: out.cert.certId,
         agentId: out.cert.agentId,
@@ -238,9 +239,9 @@ export async function handleCryptoRoute(
       const { revokeCertificateAsync } = await import('../assurance/certificate.js');
       const out = await revokeCertificateAsync({
         workspace,
-        certFile: resolve(workspace, body.certFile),
+        certFile: requestFile(workspace, body.certFile, 'check'),
         reason: body.reason,
-        outFile: body.outFile
+        outFile: requestFile(workspace, body.outFile, 'write')
       });
       apiSuccess(res, out, 201);
     } catch (err) {
@@ -261,7 +262,7 @@ export async function handleCryptoRoute(
       const refused = requestTrustOverride(body);
       if (refused) { apiError(res, 400, refused); return true; }
       const { verifyRevocation } = await import('../assurance/certificate.js');
-      const result = verifyRevocation(resolve(workspace, body.file), loadTrustContext());
+      const result = verifyRevocation(requestFile(workspace, body.file, 'check'), loadTrustContext());
       apiSuccess(res, result);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Cert verify-revocation failed');

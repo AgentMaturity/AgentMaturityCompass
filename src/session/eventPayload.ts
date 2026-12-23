@@ -19,12 +19,10 @@
  * then the canonical path, then the live path) so that a row this function calls
  * pruned is the same row the verifier calls pruned.
  */
-import { join } from "node:path";
 import type { EvidenceEvent } from "../types.js";
-import { BoundedBlobReadError, loadBlobPlaintext } from "../storage/blobs/blobStore.js";
+import { BoundedBlobReadError, loadBlobPlaintext, storedPayloadExists } from "../storage/blobs/blobStore.js";
 import { decryptField, inlinePayloadAad, isEncryptedField, LedgerFieldAuthError } from "../ledger/encryption/ledgerCipher.js";
 import { KeyProviderError } from "../keys/provider.js";
-import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { protectedLedgerEnabled } from "../ledger/encryption/protectedProfile.js";
 import { loadOpsPolicy } from "../ops/policy.js";
@@ -121,7 +119,7 @@ export function readEventPayload(workspace: string, event: EvidenceEvent, option
     }
     return { status: "missing", detail: `event ${event.id} names no payload but commits to ${event.payload_sha256}` };
   }
-  if (!pathExists(join(workspace, payloadPath))) {
+  if (!storedPayloadExists(workspace, payloadPath)) {
     return { status: "missing", detail: `blob for event ${event.id} is gone (${payloadPath}) with no prune record` };
   }
   try {

@@ -63,12 +63,23 @@ Store the returned lease in a secret manager. Keep the lease ID separately for r
 Payload fields include:
 - `leaseId`, `issuedTs`, `expiresTs`
 - `agentId`
+- `principal`, only on a lease issued for a user: that user's ID
 - `scopes` (for example `gateway:llm`, `toolhub:intent`, `hook:observe`)
 - `routeAllowlist`, `modelAllowlist`
 - `maxRequestsPerMinute`, `maxTokensPerMinute`, `maxCostUsdPerDay`
 - `nonce`
 
 Signed with Studio lease signing key (Ed25519, vault-backed).
+
+## Leases issued for a user
+
+Some leases name the user they were issued for. Chats and runs that use tools, scheduled workflows, the A4 connect step and the A4 release and deployment steps ask AMC for one. AMC names the signed-in user; for a run started in the terminal it names the user whose username is the name of the computer account. It names a user only when that user is active in the workspace's signed user list.
+
+Such a lease ends with its user. On every use AMC reads the signed user list and checks its signature. It refuses the lease when the user is not active, or when the list does not verify. This holds for the gateway, the proxy, the Bridge, hooks, tools, the wire and the workspace router. `amc lease verify` gives the same answer. A change of role does not end the lease.
+
+`amc lease issue`, the Leases form in Studio and pairing codes make leases that name no one. Switching a user off does not end those. Revoke each one by its lease ID.
+
+An A4 release holds a lease that names the owner who ran the step. The release and deployment steps are the only ones that issue it, so a finished release gets no second lease. Before you switch that owner off, have another active owner make a new release.
 
 ## Commands
 
@@ -139,3 +150,4 @@ How a list is published (revoke, resign and bootstrap share one path, serialized
   - `LEASE_ROUTE_DENIED`
   - `LEASE_MODEL_DENIED`
   - `LEASE_RATE_LIMITED`
+- A lease that AMC signed and refuses anywhere else leaves a `LEASE_REFUSED` row in the ledger of the workspace that signed it. This covers Studio's tool and agent routes, the Bridge's hook and report routes, the wire and the workspace router. The row names the agent, the lease ID, the path and the reason. One lease writes at most ten such rows a minute. When that minute is over, or when AMC closes, one more row counts the others. A token that the workspace did not sign leaves no such row.

@@ -168,4 +168,33 @@ test("a changed signing statement never reaches the password step", async () => 
     });
   } finally { await browser.close(); }
 }, BUSY_MAC);
+
+test("keyboard navigation crosses a group in either direction and opens the focused request", async () => {
+  const browser = await startBrowser();
+  try {
+    await withLook(browser, async ({ page, console: base, answers }) => {
+      const items = Array.from({ length: 1000 }, (_, i) => ({ ...q, id: "apprreq_" + i, expiresTs: q.expiresTs + i * 1000 }));
+      answers.instead = path => {
+        if (path.endsWith("/waiting")) return ok({ ...waiting, items });
+        if (path.endsWith("/annotations")) return { status: 200, body: { items: [], next: null, unavailable: 0 } };
+        if (path.endsWith("/outcomes")) return ok({ agentId: q.agentId, outcomes: [], canSwitchOn: false });
+        const item = items.find(r => path.endsWith("/" + r.id));
+        return item ? { status: 200, body: { ...detail, request: { ...detail.request, approvalRequestId: item.id, expiresTs: item.expiresTs } } } : false;
+      };
+      await page.addInitScript(() => localStorage.setItem("amc-depth", "pro"));
+      await page.goto(base + "/approvals");
+      await page.getByRole("button", { name: "Next group" }).press("Enter");
+      const focused = () => page.locator("[data-appr]:has(.d-q:focus)").getAttribute("data-appr");
+      expect(await focused()).toBe("apprreq_50");
+      expect(await page.locator(".d-q").count()).toBe(50);
+      await page.keyboard.press("k");
+      expect(await focused()).toBe("apprreq_49");
+      await page.keyboard.press("j");
+      expect(await focused()).toBe("apprreq_50");
+      await page.keyboard.press("Enter");
+      await page.locator("[data-approve]").waitFor();
+      expect(new URL(page.url()).searchParams.get("approval")).toBe("apprreq_50");
+    }, { viewport: { width: 720, height: 900 } });
+  } finally { await browser.close(); }
+}, BUSY_MAC);
 }

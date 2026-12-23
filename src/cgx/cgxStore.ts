@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import YAML from "yaml";
 import { pathExists, readUtf8 } from "../utils/fs.js";
+import { childPath } from "../utils/pathSafety.js";
 import { sha256Hex } from "../utils/hash.js";
 import { captureOrgPairsAuthority, captureOrgPairs, orgPairBytes, publishOrgPairs, publishOrgPairsAsync, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
@@ -27,20 +28,21 @@ export function cgxPolicySigPath(workspace: string): string {
   return `${cgxPolicyPath(workspace)}.sig`;
 }
 
-function scopeSegment(scope: CgxScope): string {
-  return scope.type === "workspace" ? "workspace" : `agents/${scope.id}`;
+function graphScopeDir(workspace: string, kind: "graphs" | "snapshots", scope: CgxScope): string {
+  const root = join(cgxRoot(workspace), kind);
+  return scope.type === "workspace" ? join(root, "workspace") : childPath(join(root, "agents"), "the context graph agents folder", scope.id);
 }
 
 export function cgxLatestGraphPath(workspace: string, scope: CgxScope): string {
-  return join(cgxRoot(workspace), "graphs", scopeSegment(scope), "latest.json");
+  return join(graphScopeDir(workspace, "graphs", scope), "latest.json");
 }
 
 export function cgxSnapshotGraphDir(workspace: string, scope: CgxScope): string {
-  return join(cgxRoot(workspace), "snapshots", scopeSegment(scope));
+  return graphScopeDir(workspace, "snapshots", scope);
 }
 
 export function cgxLatestPackPath(workspace: string, agentId: string): string {
-  return join(cgxRoot(workspace), "packs", "agents", agentId, "latest.pack.json");
+  return join(childPath(join(cgxRoot(workspace), "packs", "agents"), "the context pack agents folder", agentId), "latest.pack.json");
 }
 
 export function defaultCgxPolicy(): CgxPolicy {

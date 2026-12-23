@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { handleToolsRoute } from "../src/api/toolsRouter.js";
 import { initPluginRegistry, servePluginRegistry } from "../src/plugins/pluginRegistry.js";
 import { initBenchRegistry, serveBenchRegistry } from "../src/bench/benchRegistryServer.js";
 import { FileSystemPackRegistryStorage, PackRegistryServer } from "../src/packs/packRegistry.js";
@@ -14,6 +15,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { initBenchPolicy } from "../src/bench/benchPolicyStore.js";
 import { createBenchArtifact } from "../src/bench/benchArtifact.js";
 import { publishBenchToRegistry } from "../src/bench/benchRegistryServer.js";
+import { callRoute } from "./helpers/routeCall.js";
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
 const roots: string[] = [];
@@ -160,13 +162,23 @@ describe.each(families)("$name registry server", (family) => {
     const first = family.init(dir, chosen);
     expect(first.keyPath).toBe(chosen);
     expect(statSync(chosen).mode & 0o777).toBe(0o600);
-    const firstKey = readFileSync(chosen, "utf8");
-    expect(() => family.init(dir, chosen)).toThrow(/refusing to replace/);
+    const firstKey = readFileSync(chosen, "utf8"), other = join(base, "other-registry");
+    expect(() => family.init(other, chosen)).toThrow(/refusing to replace/);
     expect(readFileSync(chosen, "utf8")).toBe(firstKey);
-    // Re-init without --key-out makes a new registry key, as before, and leaves the earlier key file in place.
-    const second = family.init(dir);
-    expect(second.keyPath).not.toBe(chosen);
-    expect(readFileSync(chosen, "utf8")).toBe(firstKey);
+    expect(existsSync(join(other, "registry.pub"))).toBe(false);
+  });
+
+  test("init leaves a registry that is there as it is", () => {
+    const dir = join(root(), "registry");
+    family.init(dir);
+    const files = () => Object.fromEntries([...filesUnder(dir), ...filesUnder(join(amcHome, "registry-keys"))].map((file) => [file, readFileSync(file, "utf8")]));
+    const before = files();
+    expect(() => family.init(dir)).toThrow(/already holds a registry/);
+    expect(files()).toEqual(before);
+    // What is left of a registry still says whose it is.
+    rmSync(join(dir, "index.json"));
+    expect(() => family.init(dir)).toThrow(/already holds a registry/);
+    expect(existsSync(join(dir, "index.json"))).toBe(false);
   });
 
   test("serve moves a key left in the directory by an earlier build before it listens", async () => {
@@ -207,12 +219,13 @@ describe.each(families)("$name registry server", (family) => {
     expect(lines.join("\n")).toContain(`run \`amc ${family.name} registry rotate-key\``);
   });
 
-  test("init on a directory that still holds a legacy key moves it out first", () => {
+  test("init on a directory that holds only a legacy key moves it out first", () => {
     const dir = join(root(), "registry");
     const first = family.init(dir);
     renameSync(first.keyPath, join(dir, "registry.key"));
     const lines: string[] = [];
     vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); });
+    for (const name of ["index.json", "index.sig", "registry.pub"]) rmSync(join(dir, name));
     const second = family.init(dir);
     expect(second.movedLegacyKeyTo).toBe(first.keyPath);
     expect(first.movedLegacyKeyTo).toBeNull();
@@ -260,6 +273,16 @@ describe("bench registry init and publish leave no stray files", () => {
     }
     expect(readdirSync(join(dir, "benches"))).toEqual([]);
   });
+});
+
+test("the init route says that a folder holds a registry and changes nothing", async () => {
+  const base = root(), dir = join(base, "registry");
+  const init = () => callRoute(handleToolsRoute, base, "POST", "/api/v1/plugins/registry/init", { dir });
+  expect((await init()).status).toBe(201);
+  const index = readFileSync(join(dir, "index.json"), "utf8"), second = await init();
+  expect(second).toMatchObject({ status: 409, json: { ok: false, error: expect.stringMatching(/^That folder already holds a registry .*Nothing was changed\. Name another folder/) } });
+  expect(second.body).not.toContain(base);
+  expect(readFileSync(join(dir, "index.json"), "utf8")).toBe(index);
 });
 
 describe("pack registry server", () => {

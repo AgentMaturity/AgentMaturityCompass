@@ -12,7 +12,8 @@ import { hostWorkspaceDir } from "../src/workspaces/workspacePaths.js";
 import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
 
 // A request to one workspace that carries a lease naming another workspace is refused with one answer. A row lands in
-// the requested workspace's signed ledger only when the lease verifies under the workspace it names.
+// the requested workspace's signed ledger only when the lease verifies under the workspace it names. A lease that its own
+// workspace signed and refuses is a row in that workspace.
 
 const tempRoots: string[] = [];
 
@@ -277,18 +278,24 @@ describe("host router lease workspace mismatch", () => {
     }
   }, 60_000);
 
-  test("a correctly signed but revoked lease of another workspace is refused and writes no ledger row", async () => {
+  test("a revoked lease leaves a row in the workspace that signed it, wherever it is used", async () => {
     const { hostDir, workspaceA, workspaceB } = setupHost();
     const lease = issueLeaseOfA(workspaceA);
     const { leaseId } = JSON.parse(Buffer.from(lease.split(".")[0]!, "base64url").toString("utf8")) as { leaseId: string };
     revokeLeaseForCli({ workspace: workspaceA, leaseId, reason: "revoked-fixture", token: lease });
     const beforeA = ledgerCounts(workspaceA);
     const beforeB = ledgerCounts(workspaceB);
-    const denied = await withRouter(hostDir, (port) => postIntent(port, "ws-b", lease));
-    expect(denied.status).toBe(403);
-    expect(denied.body).toContain("lease workspace mismatch");
+    const [elsewhere, home] = await withRouter(hostDir, async (port) => [await postIntent(port, "ws-b", lease), await postIntent(port, "ws-a", lease)]);
+    expect(elsewhere!.status).toBe(403);
+    expect(elsewhere!.body).toContain("lease workspace mismatch");
+    expect(home).toEqual({ status: 401, body: expect.stringContaining("lease revoked") });
     expect(ledgerCounts(workspaceB)).toEqual(beforeB);
-    expect(ledgerCounts(workspaceA)).toEqual(beforeA);
+    expect(ledgerCounts(workspaceA)).toEqual({ sessions: beforeA.sessions + 2, events: beforeA.events + 2 });
+    const ledger = openLedger(workspaceA, { readonly: true });
+    try {
+      expect(ledger.getAllEvents().slice(-2).map((event) => JSON.parse(event.meta_json) as Record<string, unknown>)).toMatchObject(
+        ["ws-b", "ws-a"].map((asked) => ({ auditType: "LEASE_REFUSED", agentId: "default", leaseId, reason: "lease revoked", path: `/w/${asked}/api/toolhub/intent` })));
+    } finally { ledger.close(); }
   }, 40_000);
 
   test("a genuine lease of another workspace is audited once in the requested workspace with the same answer", async () => {
@@ -337,4 +344,19 @@ describe("host router lease workspace mismatch", () => {
     expect(denied.body).not.toContain("lease workspace mismatch");
     expect(ledgerCounts(workspaceB)).toEqual(beforeB);
   }, 40_000);
+
+  test("a token nobody signed gets one answer, whether or not the workspace it names exists", async () => {
+    const { hostDir, workspaceA } = setupHost();
+    const [payload, signature] = editedPayload(issueLeaseOfA(workspaceA)).split(".");
+    const lease = JSON.parse(Buffer.from(payload!, "base64url").toString("utf8")) as Record<string, unknown>;
+    const edited = (workspaceId: string) => `${Buffer.from(JSON.stringify({ ...lease, workspaceId }), "utf8").toString("base64url")}.${signature}`;
+    await withRouter(hostDir, async (port) => {
+      for (const token of [edited, unsignedClaim, () => "invalid.invalid", () => "not-a-lease"]) {
+        const [there, absent] = [await postIntent(port, "ws-b", token("ws-b")), await postIntent(port, "made-up-workspace", token("made-up-workspace"))];
+        expect(there.status).toBe(401);
+        expect(absent).toEqual(there);
+      }
+      expect((await postIntent(port, "ws-b", edited("ws-b"))).body).toContain("signature verification failed");
+    });
+  }, 60_000);
 });

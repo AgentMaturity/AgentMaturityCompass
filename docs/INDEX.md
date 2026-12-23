@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://agentmaturity.co/og-card.png" width="900" alt="Agent Maturity Compass. Build an AI agent for work that gets audited. Evidence over claims." />
+  <img src="https://agentmaturity.co/og-card.png" width="900" alt="AMC. Put AI agents to work. Keep the evidence." />
 </p>
 
 <p align="center">
@@ -12,9 +12,9 @@
 
 # AMC Documentation
 
-**Build an AI agent for work that gets audited.** Build, run and check AI agents for regulated work. *Evidence over claims.*
+**Put AI agents to work. Keep the evidence.** *Evidence over claims.*
 
-Use this page to reach the shortest evidence-backed path for your task. AMC's public documentation is organized for users. Implementation plans and internal roadmaps are not promoted as product guidance, and retired guides, audit working papers and persona transcripts are kept in `docs/archive/` as historical records, not evidence.
+Start with a question, give an agent a job or check a signed record. Historical guides and audit notes live in `docs/archive/`.
 
 ## Start Here
 
@@ -35,14 +35,14 @@ Use this page to reach the shortest evidence-backed path for your task. AMC's pu
 
 | Look up | References |
 | --- | --- |
-| Commands and settings | [CLI inventory](CLI_COMMAND_INVENTORY.md) · [Configuration layers](DECLARATIVE_CONFIG.md) · [Session storage commands](SESSION_SPILL_COMMANDS.md) |
-| Interfaces | [HTTP API](API_REFERENCE.md) · [OpenAPI surfaces](API_SURFACES.md) · [OpenAPI file](../website/openapi.yaml) · [Package exports](PACKAGE_API_REFERENCE.md) · [Execution API](sdk/EXECUTION_API.md) |
+| Commands and settings | [CLI inventory](CLI_COMMAND_INVENTORY.md) · [Configuration layers](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DECLARATIVE_CONFIG.md) · [Session storage commands](SESSION_SPILL_COMMANDS.md) |
+| Interfaces | [HTTP API](API_REFERENCE.md) · [OpenAPI surfaces](API_SURFACES.md) · [OpenAPI file](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/website/openapi.yaml) · [Package exports](PACKAGE_API_REFERENCE.md) · [Execution API](sdk/EXECUTION_API.md) |
 | Program libraries | [SDK](SDK.md) · [TypeScript](sdk/TYPESCRIPT_SDK.md) · [Native agent](NATIVE_SDK.md) · [Runtime](RUNTIME_SDK.md) · [Versions](SDK_VERSIONING.md) |
-| Connections | [Launcher capabilities](ADAPTER_COMPATIBILITY.md#built-in-declarations) · [Harness hooks](adapters/SUPPORT_MATRIX.md) · [AI routes](NATIVE_PROVIDERS.md) · [Model capabilities](providers/CAPABILITY_MATRIX.md) · [MCP server](MCP_SERVER.md) · [MCP tools](NATIVE_MCP.md) |
-| Controls and evidence | [Shield and Enforce](SHIELD_ENFORCE_REFERENCE.md) · [Database schemas](db-schemas.md) · [Shared trace references](SHARED_TRACE_REFERENCES.md) · [Receipts](RECEIPTS.md) · [Export a session](SESSION_EXPORT.md) |
-| Deployment | [Cloud architectures](CLOUD_REFERENCE_ARCHITECTURES.md) · [Topology](deploy/reference/TOPOLOGY.md) · [Install](deploy/reference/INSTALL.md) · [Compose](deploy/reference/COMPOSE.md) · [Add a tenant](deploy/reference/TENANT_ONBOARDING.md) |
-| Operations | [Monitoring](deploy/reference/MONITORING.md) · [API latency](deploy/reference/HOSTED_API_LATENCY.md) · [App checks](deploy/reference/GUI_CHECKLIST.md) · [Offline verification](deploy/reference/OFFLINE_VERIFICATION.md) · [Key service outage](deploy/reference/KEY_PROVIDER_OUTAGE.md) |
-| Updates and recovery | [Workspace migration](MIGRATION_RUNBOOK.md) · [Upgrade](deploy/reference/UPGRADE.md) · [Rollback](deploy/reference/ROLLBACK.md) · [Backups](deploy/reference/BACKUP_RESTORE.md) · [Recovery targets](deploy/reference/RECOVERY_TARGETS.md) · [Crash recovery](deploy/reference/CRASH_RECOVERY.md) |
+| Connections | [Launcher capabilities](ADAPTER_COMPATIBILITY.md#built-in-declarations) · [Harness hooks](adapters/SUPPORT_MATRIX.md) · [AI routes](NATIVE_PROVIDERS.md) · [Model capabilities](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/providers/CAPABILITY_MATRIX.md) · [MCP server](MCP_SERVER.md) · [MCP tools](NATIVE_MCP.md) |
+| Controls and evidence | [Shield and Enforce](SHIELD_ENFORCE_REFERENCE.md) · [Database schemas](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/db-schemas.md) · [Shared trace references](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SHARED_TRACE_REFERENCES.md) · [Receipts](RECEIPTS.md) · [Export a session](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SESSION_EXPORT.md) |
+| Deployment | [Cloud architectures](CLOUD_REFERENCE_ARCHITECTURES.md) · [Topology](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/TOPOLOGY.md) · [Install](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/INSTALL.md) · [Compose](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/COMPOSE.md) · [Add a tenant](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/TENANT_ONBOARDING.md) |
+| Operations | [Monitoring](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/MONITORING.md) · [API latency](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/HOSTED_API_LATENCY.md) · [App checks](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/GUI_CHECKLIST.md) · [Offline verification](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/OFFLINE_VERIFICATION.md) · [Key service outage](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/KEY_PROVIDER_OUTAGE.md) |
+| Updates and recovery | [Workspace migration](MIGRATION_RUNBOOK.md) · [Upgrade](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/UPGRADE.md) · [Rollback](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/ROLLBACK.md) · [Backups](deploy/reference/BACKUP_RESTORE.md) · [Recovery targets](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/RECOVERY_TARGETS.md) · [Crash recovery](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/CRASH_RECOVERY.md) |
 
 ## Choose Your Path
 

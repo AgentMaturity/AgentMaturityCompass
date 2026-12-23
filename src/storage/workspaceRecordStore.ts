@@ -28,6 +28,7 @@ import { canonicalize } from "../utils/json.js";
 import { signHexDigest, getSigningKey, getSigningPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
 import { captureRunHashAuthority, runHashVerificationKeys } from "../ledger/runHashSignature.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { assertDistinctPath, childPath } from "../utils/pathSafety.js";
 import { openLedger } from "../ledger/ledger.js";
 import { inlinePlaintextOrNull, isEncryptedField } from "../ledger/encryption/ledgerCipher.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
@@ -474,7 +475,8 @@ interface WorkspaceRecordPredecessor {
   readonly target: Buffer | null;
 }
 export function captureWorkspaceRecordPredecessor(workspace: string, at: RecordLocation, id: string): WorkspaceRecordPredecessor {
-  const file = resolve(join(recordDir(workspace, at), `${id}.json`));
+  const file = resolve(childPath(recordDir(workspace, at), "the records folder", `${id}.json`));
+  assertDistinctPath(recordDir(workspace, at), file);
   return Object.freeze({ file, head: lastRecordHash(workspace, at), target: pathExists(file) ? readFileSync(file) : null });
 }
 
