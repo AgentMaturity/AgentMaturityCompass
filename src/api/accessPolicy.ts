@@ -65,6 +65,7 @@ const ATTESTER_PATHS = new Set([
 ]);
 
 const OWNER_MUTATION_PATHS = new Set([
+  "/api/v1/a4/connections/keys", // the key of an AI company goes in here
   "/api/v1/agents/proposals",
   "/api/v1/memory",
   "/api/v1/operator/plans/activate",

@@ -2,7 +2,7 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initGatewayConfig, type GatewayConfig } from "../src/gateway/config.js";
 import { startGateway } from "../src/gateway/server.js";
@@ -212,6 +212,32 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     expect(await post(`http://${gateway.host}:${gateway.port}/test/v1/chat/completions`, leaseFor(workspace))).toBe(200);
     expect(seen[0]?.apiKey).toBe(TOKEN_BEFORE);
     expect(credentials.describe(REF)).toEqual({ configured: true, source: "env", writable: false });
+  });
+
+  it("starts where the key file is locked, says so, and still serves a key from the environment", async () => {
+    const workspace = newWorkspace();
+    const seen: CapturedRequest[] = [];
+    const upstream = await startUpstream(seen);
+    initGatewayConfig(workspace, gatewayConfigFor(upstream.port, { type: "bearer_env", env: REF_NAME }));
+    const home = newCredentialsHome({});
+    const first = new LocalCredentialsService({ homeDir: home, projectDir: null, watch: false, env: { AMC_VAULT_PASSPHRASE: "the workspace that saved the key" } });
+    await first.set(REF, TOKEN_BEFORE);
+    await first.close();
+    cleanups.push(() => { vi.unstubAllEnvs(); });
+    vi.stubEnv("AMC_HOME", home);
+    vi.stubEnv("AMC_CREDENTIALS_FILE", undefined);
+
+    const told: string[] = [];
+    const gateway = await startGateway({ workspace, logger: { log: () => undefined, error: (line: string) => { told.push(line); } } });
+    cleanups.push(() => gateway.close());
+    expect(told.join("\n")).toContain("This workspace cannot open the keys saved on this computer.");
+
+    const url = `http://${gateway.host}:${gateway.port}/test/v1/chat/completions`, lease = leaseFor(workspace);
+    expect(await post(url, lease)).toBe(500);
+    expect(seen).toHaveLength(0);
+    vi.stubEnv(REF_NAME, TOKEN_AFTER);
+    expect(await post(url, lease)).toBe(200);
+    expect(seen[0]?.authorization).toBe(`Bearer ${TOKEN_AFTER}`);
   });
 
   it("fails the request with the reference name, never a value, when nothing configures it", async () => {

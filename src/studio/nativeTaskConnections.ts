@@ -5,9 +5,11 @@ import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js"
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
+import { CredentialVaultLockedError } from "../credentials/credentialsVault.js";
+import { isCredentialValuePresent } from "../credentials/credentialValue.js";
 import { nativeTaskInputCapabilities } from "./nativeTaskInput.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
-import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, NativeTaskServiceError, type NativeTaskConfiguration } from "./nativeTaskTypes.js";
+import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, NativeTaskServiceError, type NativeTaskConfiguration, type NativeTaskKeys } from "./nativeTaskTypes.js";
 
 export function operatorRef(provider: NativeTaskDescriptor["provider"]): string | null {
   if (provider === "chatgpt") return CHATGPT_ACCESS_REF;
@@ -37,28 +39,50 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     if (!env.AMC_CONTROL_CHECKPOINT_DIR?.trim() && controlCheckpointRoot(env) !== checkpoints) env.AMC_CONTROL_CHECKPOINT_DIR = checkpoints;
     return runtimeChildEnv(env, true);
   }
+  /** Only each company's own environment variable stands above the key store's file. */
+  function keyEnvironment(): NodeJS.ProcessEnv {
+    const env = childEnvironment("stub");
+    for (const id of STUDIO_KEY_PROVIDERS) {
+      const ref = operatorRef(id)!;
+      env[ref] = childEnvironment(id)[ref];
+    }
+    return env;
+  }
+  /** The encrypted key store Studio and its chats share. */
+  const openKeyStore = (env = keyEnvironment()): LocalCredentialsService =>
+    new LocalCredentialsService({ homeDir: paths.amcHome, path: paths.file, env, projectDir: null, includeDotenv: false, watch: false });
+  /** Read afresh each time, so a key saved a moment ago already counts. A store that stays closed never stops the page. */
+  async function describeKeys(): Promise<NativeTaskKeys> {
+    const env = keyEnvironment();
+    let store: LocalCredentialsService | null = null, closed: CredentialVaultLockedError | null = null;
+    try {
+      store = openKeyStore(env);
+      store.assertPassphrase();
+    } catch (error) {
+      if (!(error instanceof CredentialVaultLockedError)) throw error;
+      closed = error;
+    }
+    try {
+      return { closed, keys: STUDIO_KEY_PROVIDERS.map(id => {
+        const ref = operatorRef(id)!, inEnvironment = isCredentialValuePresent(env[ref]);
+        const { configured, source } = store?.describe(credentialRef(ref)) ?? { configured: inEnvironment || null, source: inEnvironment ? "env" : null };
+        return { id, ref, configured, source: source === "env" || source === "file" ? source : null };
+      }) };
+    } finally { await store?.close(); }
+  }
+  /** Why a chat cannot have its key: none is saved, or this workspace cannot open the store. */
+  async function keyRefusal(): Promise<NativeTaskServiceError> {
+    const { closed } = await describeKeys();
+    return closed ? new NativeTaskServiceError("CREDENTIAL_LOCKED", 409, closed.words)
+      : new NativeTaskServiceError("CREDENTIAL_MISSING", 409, "The selected provider's operator credential reference is not configured.");
+  }
   async function describeProviders(demo: boolean) {
     const providers: NativeTaskConfiguration["providers"][number][] = [{ id: "stub", local: true, model: "fixed", credential: null, input: inputCapabilities("stub") }];
-    if (!demo) {
-      // Open the encrypted operator store once for this list. Only use each provider's allowed environment reference.
-      const env = childEnvironment("stub");
-      for (const id of STUDIO_KEY_PROVIDERS) {
-        const ref = operatorRef(id)!;
-        env[ref] = childEnvironment(id)[ref];
-      }
-      const providerStore = new LocalCredentialsService({ homeDir: paths.amcHome, path: paths.file, env, projectDir: null, includeDotenv: false, watch: false });
-      try {
-        for (const id of STUDIO_KEY_PROVIDERS) {
-          const ref = operatorRef(id)!;
-          const description = providerStore.describe(credentialRef(ref));
-          providers.push({ id, local: false, model: "required", input: inputCapabilities(id), credential: { ref, configured: description.configured,
-            source: description.source === "env" || description.source === "file" ? description.source : null } });
-        }
-      } finally { await providerStore.close(); }
-    }
+    if (!demo) for (const { id, ref, configured, source } of (await describeKeys()).keys)
+      providers.push({ id, local: false, model: "required", input: inputCapabilities(id), credential: { ref, configured: configured === true, source } });
     // A local model server on the Studio host: no credential, but the operator still names the model; nothing is probed here.
     if (!demo) for (const id of STUDIO_LOCAL_PROVIDERS) providers.push({ id, local: true, model: "required", credential: null, input: inputCapabilities(id) });
     return providers;
   }
-  return { describeProviders, childEnvironment };
+  return { describeProviders, childEnvironment, openKeyStore: () => openKeyStore(), describeKeys, keyRefusal };
 }

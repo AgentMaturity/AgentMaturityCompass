@@ -940,6 +940,7 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
   // Bound once, resolved per request. The binding is a store; the resolution is
   // a call, and only the second one happens on the request path.
   const credentials = upstreamCredentials(options.workspace, options.credentials);
+  if (credentials.locked) logger.error(`gateway: ${credentials.locked.words} Keys from environment variables still work.`);
   const missingEnvs = missingUpstreamAuthRefs(config, credentials.resolve);
   const resilience = gatewayResilienceConfig();
 

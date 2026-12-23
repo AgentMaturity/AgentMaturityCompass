@@ -3,6 +3,8 @@
  * AMC_A4_PREVIEW=0 it answers 404 A4_PREVIEW_DISABLED. Response bodies name their published contract
  * (spec/schemas/v1/a4-*.schema.json); result routes gain ClaimResult through withClaimResponses.
  */
+import { KEY_DAYS, KEY_LIMITS_USD } from "../identity/openRouterSignIn.js";
+import { AI_COMPANY_IDS } from "../llm/aiCompanies.js";
 import { STUDIO_DRAFT_CONNECTIONS, STUDIO_DRAFT_PROVIDERS, STUDIO_PRACTICE_CONNECTIONS, STUDIO_PRACTICE_PROVIDERS, STUDIO_TRIAL_CONNECTIONS, STUDIO_TRIAL_ROUTES } from "../llm/studioProviders.js";
 import { STUDIO_LOCAL_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
 import { ruleKinds } from "../attest/replyCheckSchema.js";
@@ -13,6 +15,7 @@ const string = { type: "string" };
 const integer = { type: "integer", minimum: 0 };
 const digest = { type: "string", pattern: "^[a-f0-9]{64}$" };
 const stage = { type: "string", enum: ["aspire", "assemble", "adapt", "activate"] };
+const company = { type: "string", enum: [...AI_COMPANY_IDS] };
 const requestId = { type: "string", pattern: "^[A-Za-z0-9_-]{8,128}$", description: "Owner-scoped idempotency key; a retry with the same key and body answers the recorded result." };
 const reason = { type: "string", minLength: 1, maxLength: 2000 };
 const content = { type: "string", minLength: 1, maxLength: 65536,
@@ -71,8 +74,15 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     "200": json("A retry returned the recorded transition for this request ID.", ref("A4MutationResponse")),
     "201": json("Attached the result of the signed plan named in the latest tuning step.", ref("A4MechanicAttached"))
   };
+  const keys = operation("See, save, test or remove the key of one AI company, list its models, or start a sign-in with OpenRouter", "A4Response", {
+    write: true, body: "A4CompanyKeys", localOwnerResponse: "Local owner only. The companies and whether a key is saved, a test result, the models, or the page to open. No answer holds a key.",
+    conflict: "A4_KEY_FROM_ENVIRONMENT, A4_KEY_MISSING, A4_KEY_STORE_UNUSABLE or A4_MODELS_UNAVAILABLE." });
+  keys.responses = { ...keys.responses,
+    "422": json("A4_KEY_REFUSED or A4_KEY_OTHER_COMPANY: the company does not take this key. Nothing was saved, and an older key stays.", ref("A4Error")),
+    "423": json("A4_KEY_STORE_LOCKED: this AMC cannot open the key store. The sentence says how to start AMC so that it opens.", ref("A4Error")) };
   const paths: Record<string, Record<string, OpenApiOperation>> = {
     [`${p}/mechanic/attach`]: { post: attach },
+    "/api/v1/a4/connections/keys": { post: keys },
     "/api/v1/a4/connections/practice": { post: operation("Review a model connection, approve it, run a practice check or withdraw approval",
       "A4Response", { write: true, body: "A4PracticeConnection",
         localOwnerResponse: "Local owner only. Returns the requested selection, review, registration, run receipt or revocation. A run sends the practice prompt to the approved model." }) },
@@ -320,6 +330,16 @@ export function a4Schemas(): Record<string, unknown> {
     ] },
     A4ChatGPTConnection: object({ action: { type: "string", enum: ["status", "begin", "different", "models", "disconnect"] } }),
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
+    A4CompanyKeys: { oneOf: [
+      object({ action: { const: "status" } }),
+      object({ action: { const: "save" }, provider: company, key: { type: "string", maxLength: 16384, description: "Goes in and never comes out." } }),
+      object({ action: { const: "test" }, provider: company }),
+      object({ action: { const: "models" }, provider: { type: "string", enum: [...AI_COMPANY_IDS, ...STUDIO_LOCAL_PROVIDERS] } }),
+      object({ action: { const: "remove" }, provider: company, confirmed: { const: true } }),
+      object({ action: { const: "begin" }, provider: { const: "openrouter" },
+        limitUsd: { type: "integer", enum: [...KEY_LIMITS_USD], default: 10, description: "The spending limit AMC asks OpenRouter for, in US dollars." },
+        days: { type: "integer", enum: [...KEY_DAYS], default: 90, description: "The days after which the key ends." } }, ["action", "provider"])
+    ] },
     A4StationReview: { ...object(station, Object.keys(station)), ...stationRoutes },
     A4StationRun: { ...object(stationRun, Object.keys(stationRun)), ...stationRoutes },
     A4DraftReview: { ...object(draft, draftFields), ...draftRoutes },

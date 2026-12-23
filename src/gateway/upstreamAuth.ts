@@ -21,6 +21,7 @@
 import { credentialRef, isCredentialRefName } from "../credentials/credentialRef.js";
 import { normalizeCredentialValue } from "../credentials/credentialValue.js";
 import type { CredentialsService } from "../credentials/credentialsService.js";
+import type { CredentialVaultLockedError } from "../credentials/credentialsVault.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import type { GatewayConfig } from "./config.js";
 
@@ -75,6 +76,8 @@ export function envCredentialResolver(
 export interface UpstreamCredentials {
   readonly resolve: UpstreamCredentialResolver;
   readonly close: () => Promise<void>;
+  /** Why the keys saved on this computer stay closed for this gateway; null when they are open. */
+  readonly locked: CredentialVaultLockedError | null;
 }
 
 /**
@@ -86,13 +89,17 @@ export interface UpstreamCredentials {
  * than being served from quietly. The project `.env` layer is anchored on the
  * gateway's workspace, not the process cwd, so a gateway started from elsewhere
  * still reads the workspace it was pointed at.
+ *
+ * A store that is only locked does not stop the gateway, and with it AMC: the
+ * environment's keys still answer, a request that needs another key is refused,
+ * and `locked` is for the start to tell.
  */
 export function upstreamCredentials(
   workspace: string,
   credentials?: CredentialsService
 ): UpstreamCredentials {
   if (credentials) {
-    return { resolve: seamCredentialResolver(credentials), close: async () => {} };
+    return { resolve: seamCredentialResolver(credentials), close: async () => {}, locked: null };
   }
   // projectDir: null — NOT the workspace. These are the credentials AMC sends
   // upstream on the operator's behalf, and the workspace is writable by the
@@ -101,8 +108,8 @@ export function upstreamCredentials(
   // stripAgentProvidedCredentials refuses to accept over the wire; a second
   // door to the same place is still the same escalation. Operator-controlled
   // sources only: process env and the AMC home store.
-  const store = new LocalCredentialsService({ projectDir: null });
-  return { resolve: seamCredentialResolver(store), close: () => store.close() };
+  const store = new LocalCredentialsService({ projectDir: null, allowLocked: true });
+  return { resolve: seamCredentialResolver(store), close: () => store.close(), locked: store.locked };
 }
 
 export interface UpstreamAuthResult {

@@ -675,6 +675,7 @@ async function dispatch(route: A4Route): Promise<void> {
     const { handlePracticeTarget } = await import("./practiceTargetRouter.js");
     return handlePracticeTarget(route);
   }
+  if (rest === "/connections/keys" && route.method === "POST") return (await import("./keyRouter.js")).handleKeys(route);
   if (rest === "/connections/chatgpt" && route.method === "POST") {
     const { handleChatGPT } = await import("./chatgptRouter.js");
     return handleChatGPT(route);

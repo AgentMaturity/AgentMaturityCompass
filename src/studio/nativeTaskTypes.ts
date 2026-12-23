@@ -1,4 +1,4 @@
-import { STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
+import { STUDIO_TRIAL_PROVIDERS, type STUDIO_KEY_PROVIDERS } from "../llm/studioProviders.js";
 export { isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, STUDIO_NATIVE_PROVIDERS } from "../llm/studioProviders.js";
 import type { DelegationChainView } from "../agent/delegationChain.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
@@ -8,6 +8,8 @@ import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js
 import type { TrialBinding, TrialLaunch } from "./nativeTrial.js";
 import type { SteeringResult } from "../agent/steering.js";
 import type { LiveReader, LiveStream } from "./nativeTaskLive.js";
+import type { CredentialVaultLockedError } from "../credentials/credentialsVault.js";
+import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 
 /** Browser-safe contract. Workspace, credentials, process and grant selection stay server-owned. */
 /** Studio never takes an endpoint or a credential name from the browser. */
@@ -183,6 +185,12 @@ export interface NativeTaskPoll {
   readonly task: NativeTaskView; readonly events: readonly NativeTaskEvent[]; readonly truncated: boolean;
   readonly page?: NativeTaskPage;
 }
+/** Where each AI company's key is, never the key. `configured` is null where a closed store hides the answer. */
+export interface NativeTaskKeys {
+  readonly closed: CredentialVaultLockedError | null;
+  readonly keys: readonly { readonly id: typeof STUDIO_KEY_PROVIDERS[number]; readonly ref: string; readonly configured: boolean | null; readonly source: "env" | "file" | null }[];
+}
+
 export interface NativeTaskService {
   assertDraftCapacity?(): void;
   stopDraftPair?(parentId: string): Promise<void>;
@@ -192,6 +200,9 @@ export interface NativeTaskService {
   /** Studio's opt-in from its operator environment at start, as the child records it (--unsafe-unconfined-shell); absent means none (P0-06). */
   readonly shellOptIn?: "cli-flag" | null;
   configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration>;
+  /** The key store Studio's own chats read. Throws while it is locked; the caller closes it. */
+  openKeyStore(): LocalCredentialsService;
+  describeKeys(): Promise<NativeTaskKeys>;
   list(actor: NativeTaskActor, includeArchived?: boolean): readonly NativeTaskView[];
   start(actor: NativeTaskActor, input: NativeTaskStartRequest, trial?: TrialLaunch): Promise<NativeTaskView>;
   poll(actor: NativeTaskActor, taskId: string, cursor?: number | NativeTaskPageOptions): NativeTaskPoll;

@@ -319,10 +319,12 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   // whichever session built it.
   const registry = new AdapterRegistry();
   registry.register(route);
-  const credentials = new LocalCredentialsService({ projectDir: init.workspace, watch: false,
+  const credentials = new LocalCredentialsService({ projectDir: init.workspace, watch: false, allowLocked: true,
     includeDotenv: init.credentialsMode !== "operator-only", projectEnvAdmitted,
     ...(init.credentialsHome === undefined ? {} : { homeDir: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { path: init.credentialsFile }) });
+  // A locked key file stops only a chat whose key may be in it: not the stand-in, a model on this computer or a key from the environment.
+  if (credentials.locked !== null && route.credentialRef !== null && credentials.resolve(route.credentialRef) === null) throw credentials.locked;
 
   // The stub route answers in-process and has no server behind its base URL, so
   // it needs its own transport. Without one the default fetch transport tries to

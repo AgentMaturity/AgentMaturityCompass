@@ -34,6 +34,7 @@ afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) awai
 function fakeService() {
   return {
     configuration: vi.fn<NativeTaskService["configuration"]>(async () => configuration), list: vi.fn<NativeTaskService["list"]>(() => [view]),
+    openKeyStore: vi.fn<NativeTaskService["openKeyStore"]>(), describeKeys: vi.fn<NativeTaskService["describeKeys"]>(),
     start: vi.fn<NativeTaskService["start"]>(async () => view), turn: vi.fn<NativeTaskService["turn"]>(async () => view),
     steer: vi.fn<NativeTaskService["steer"]>(async () => ({ status: "not-consumed", turn: null, reason: "No live turn." })),
     poll: vi.fn<NativeTaskService["poll"]>(() => ({ task: view, events: [], truncated: false })),

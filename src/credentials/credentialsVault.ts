@@ -13,8 +13,19 @@ import { resolveCredentialsPaths, type CredentialsPaths } from "./credentialsPat
 export const CREDENTIALS_LOCK_NAME = "credentials";
 const header = "AMC-CREDENTIALS-VAULT/1\n";
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
-export class CredentialVaultLockedError extends Error {}
-const locked = () => new CredentialVaultLockedError("Cannot open the credential vault. Check the original passphrase or set AMC_CREDENTIALS_PASSPHRASE_FILE to a private passphrase file.");
+export class CredentialVaultLockedError extends Error {
+  /** `missing`: AMC holds no passphrase. `different`: the one it holds, usually this workspace's own, does not open the file. */
+  constructor(readonly passphrase: "missing" | "different") {
+    super("Cannot open the credential vault. Check the original passphrase or set AMC_CREDENTIALS_PASSPHRASE_FILE to a private passphrase file.");
+  }
+  /** The same for a person on the page: what happened and what to do. */
+  get words(): string {
+    return this.passphrase === "missing"
+      ? "AMC's key store is closed, because AMC was started without its passphrase. Stop AMC and start it again with: amc up"
+      : "This workspace cannot open the keys saved on this computer. They are locked with the passphrase of the workspace where the first key was saved. "
+        + "Open AMC in that workspace. To use the keys here too, follow \"One key store, several workspaces\" in docs/VAULT.md.";
+  }
+}
 
 function sameFile(path: string, other: string): boolean {
   if (path === other) return true;
@@ -58,15 +69,21 @@ function readPrivate(path: string): string | null {
 }
 
 function cleartext(raw: string, key: string | null): string {
-  if (!key || !raw.startsWith(header)) throw locked();
+  if (!key) throw new CredentialVaultLockedError("missing");
+  if (!raw.startsWith(header)) throw new CredentialVaultLockedError("different");
   try {
     const box = JSON.parse(raw.slice(header.length)) as VaultEnvelope;
     if (box.cipher.name !== "aes-256-gcm" || box.kdf.iterations !== VAULT_ITERATIONS ||
       Buffer.from(box.kdf.saltB64, "base64").length !== 16 || Buffer.from(box.cipher.ivB64, "base64").length !== 12 ||
-      Buffer.from(box.cipher.authTagB64, "base64").length !== 16) throw locked();
+      Buffer.from(box.cipher.authTagB64, "base64").length !== 16) throw new Error("not a vault envelope");
     const plain = decryptVaultPayload(box, key);
     try { return plain.toString("utf8"); } finally { plain.fill(0); }
-  } catch { throw locked(); }
+  } catch { throw new CredentialVaultLockedError("different"); }
+}
+
+/** Refuses when no passphrase is at hand: the store then takes no key, even before its first one exists. */
+export function assertCredentialPassphrase(paths: CredentialsPaths, env: NodeJS.ProcessEnv): void {
+  if (password(env, paths) === null) throw new CredentialVaultLockedError("missing");
 }
 
 function checkedSource(paths: CredentialsPaths) {
@@ -86,7 +103,7 @@ function seal(paths: CredentialsPaths, text: string, env: NodeJS.ProcessEnv, exp
   if (paths.fileName.toLowerCase() === ".env" || [paths.userEnvFile, paths.projectEnvFile].some(p => p && sameFile(paths.file, p)))
     throw new Error("Use a separate credentials file. AMC will never encrypt your .env in place.");
   const key = password(env, paths);
-  if (!key) throw locked();
+  if (!key) throw new CredentialVaultLockedError("missing");
   parseCredentialsFile(paths.file, text);
   const plain = Buffer.from(text, "utf8");
   try {

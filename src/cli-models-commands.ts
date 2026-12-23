@@ -2,14 +2,14 @@
  * `amc models list`: the models a provider's own list endpoint reports, over enumerateRemoteModels. The result is
  * advisory (`trust: "advisory"`, `modelSupport: "not-probed"`) and is printed as it is: nothing is pinned, routed or
  * added to the reviewed catalog. Only providers with a known list endpoint are supported; others are refused.
+ * The provider names, their addresses and the forms of their lists are the ones the Studio page uses.
  */
 import chalk from "chalk";
 import type { Command } from "commander";
 import { credentialRef } from "./credentials/credentialRef.js";
+import { companyListFor, listedProviders } from "./llm/companyModels.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
-/** The protocol each supported provider lists under when `--protocol` is not given. */
-const DEFAULT_PROTOCOL: Readonly<Record<string, string>> = { openai: "openai-chat-completions", "openai-responses": "openai-responses", deepseek: "deepseek-chat-completions" };
 const MAX_SHOWN_CHARS = 200;
 const show = (value: string): string => escapeTerminalControls(value.length > MAX_SHOWN_CHARS ? `${value.slice(0, MAX_SHOWN_CHARS)}…` : value);
 
@@ -18,7 +18,7 @@ interface ListOptions { provider: string; protocol?: string; baseUrl?: string; c
 async function listAction(opts: ListOptions): Promise<void> {
   const { enumerateRemoteModels } = await import("./llm/modelEnumeration.js");
   const { openStore } = await import("./cli-credentials-commands.js");
-  const result = await enumerateRemoteModels({ workspace: process.cwd(), providerId: opts.provider, protocol: opts.protocol ?? DEFAULT_PROTOCOL[opts.provider] ?? opts.provider,
+  const result = await enumerateRemoteModels({ workspace: process.cwd(), providerId: opts.provider, protocol: opts.protocol ?? companyListFor(opts.provider)?.protocols[0] ?? opts.provider,
     ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credentialRef: credentialRef(opts.credential) }),
     credentials: openStore(opts.credentialsHome === undefined ? {} : { home: opts.credentialsHome }) });
   if (opts.json === true) { console.log(JSON.stringify(result, null, 2)); return; }
@@ -31,7 +31,7 @@ export function registerModelsCommands(program: Command): void {
   const models = program.command("models").description("Models a provider reports (advisory; nothing is pinned or routed)");
   models
     .command("list")
-    .description("List the models a provider's own list endpoint reports (openai, openai-responses, deepseek)")
+    .description(`List the models a provider's own list endpoint reports (${listedProviders().join(", ")})`)
     .requiredOption("--provider <id>", "provider id")
     .option("--protocol <protocol>", "provider protocol (default: the provider's)")
     .option("--base-url <url>", "provider base URL (credential-free HTTP(S) origin)")

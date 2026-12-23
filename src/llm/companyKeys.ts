@@ -1,0 +1,109 @@
+/**
+ * One key goes to one company, the one the person named, at that company's own address. The page and the terminal share
+ * this file, so both follow the same rule: AMC asks the company first, and keeps no key the company refuses. No message
+ * here holds a key.
+ */
+import { checkpointRootInWorkspace } from "../catalog/compiler/activate.js";
+import { credentialRef, type CredentialRef } from "../credentials/credentialRef.js";
+import { ShadowedWriteError } from "../credentials/credentialsErrors.js";
+import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { ManagedModelRefused } from "../managed/managedFloor.js";
+import { EgressBlocked, isEgressRefusal } from "../residency/checkEgress.js";
+import { AI_COMPANY_IDS, aiCompany, companyKeyName, guessCompany, type AiCompanyId } from "./aiCompanies.js";
+import { askWithKey } from "./companyRequest.js";
+
+export interface KeyTest {
+  readonly test: "accepted" | "refused" | "not-tested";
+  /** Always a sentence for the person. */
+  readonly reason: string;
+}
+
+/** A key AMC does not keep, and why. */
+export class CompanyKeyRefused extends Error {
+  constructor(readonly status: 400 | 422, readonly code: "A4_KEY_FORM" | "A4_KEY_OTHER_COMPANY" | "A4_KEY_REFUSED", message: string) {
+    super(message);
+    this.name = "CompanyKeyRefused";
+  }
+}
+
+const noRulesHere = (name: string): string =>
+  `AMC cannot check its rules in a folder that holds AMC's own files, such as your home folder, so nothing was sent to ${name}. Start from the folder you work in.`;
+
+/** Why AMC may not ask this company at all; null when `error` is something else. Nothing was sent in these cases. */
+export function notAllowed(error: unknown, name: string): { readonly code: string; readonly words: string } | null {
+  if (error instanceof ManagedModelRefused) return { code: error.code, words: `The rules your organization set for AMC do not allow ${name}, so nothing was sent.` };
+  if (!isEgressRefusal(error)) return null;
+  if (!(error instanceof EgressBlocked)) return { code: error.code, words: `An emergency stop (kill switch) is on in this workspace, so nothing was sent to ${name}.` };
+  return { code: "AMC_RESIDENCY_EGRESS_BLOCKED", words: error.decision.detail === "control_checkpoint_root_in_workspace"
+    ? noRulesHere(name)
+    : `The rules of this workspace for where data may go do not allow ${name}, so nothing was sent. To see them, run: amc residency status` };
+}
+
+/** What a company means with a 400: Google and xAI answer so to a wrong key, Anthropic to a key that fits no single workspace. */
+function refusedWith400(id: AiCompanyId, says: string): boolean {
+  return id === "xai" || (id === "gemini" && says.includes("API_KEY_INVALID"));
+}
+
+/** Asked before the network guard, which would write its refusal into this folder and so turn a home folder into a workspace. */
+function holdsOwnFiles(workspace: string): boolean {
+  try { return checkpointRootInWorkspace(workspace); } catch { return false; } // the guard then says what is wrong
+}
+
+export async function testCompanyKey(workspace: string, id: AiCompanyId, key: string): Promise<KeyTest> {
+  const { name } = aiCompany(id);
+  if (holdsOwnFiles(workspace)) return { test: "not-tested", reason: noRulesHere(name) };
+  let answer: Awaited<ReturnType<typeof askWithKey>>;
+  try { answer = await askWithKey(workspace, id, key); }
+  catch (error) {
+    // The error's own text stays out: a network error can quote the request.
+    return { test: "not-tested", reason: notAllowed(error, name)?.words
+      ?? `AMC could not reach ${name}, so the key is not tested yet. Check your internet connection, then test the key again.` };
+  }
+  if (answer === null) return { test: "not-tested", reason: `AMC has no test for a key from ${name}. Your first chat shows whether the key works.` };
+  const { status, says } = answer;
+  if (status >= 200 && status < 300) return { test: "accepted", reason: `${name} accepts this key.` };
+  if (status === 401 || (status === 400 && refusedWith400(id, says)))
+    return { test: "refused", reason: `${name} did not accept this key. Copy it again from your ${name} account, or make a new one.` };
+  if (status === 403) return { test: "refused", reason: `${name} did not let this key in. It may be limited to some uses. Make a key without such limits in your ${name} account.` };
+  if (status === 400 && id === "anthropic" && says.includes("anthropic-workspace-id"))
+    return { test: "refused", reason: "This key belongs to a whole Anthropic organization. AMC needs a key for one workspace: make a new key in your Anthropic account and choose a workspace for it." };
+  return { test: "not-tested", reason: `${name} could not check the key just now (its answer was ${status}). Test the key again in a few minutes.` };
+}
+
+/** One long word of visible characters. It is checked before the key goes into a request. */
+const KEY_FORM = /^[!-~]{8,4096}$/;
+
+/** Throws the store's own errors when it can take no key for this company: one in the environment wins, or the store is closed. */
+export function assertKeyCanBeKept(store: LocalCredentialsService, id: AiCompanyId): void {
+  const ref = credentialRef(companyKeyName(id)), { source } = store.describe(ref);
+  if (source === "env") throw new ShadowedWriteError(ref, source);
+  store.assertPassphrase();
+}
+
+/**
+ * Tests a key and keeps it unless its company refuses it; an older key stays until then. `stillAllowed` runs after the
+ * company answered and throws when the person signed out in the meantime.
+ */
+export async function keepCompanyKey(store: LocalCredentialsService, workspace: string, id: AiCompanyId, typed: string, stillAllowed?: () => void): Promise<KeyTest> {
+  assertKeyCanBeKept(store, id);
+  const { name } = aiCompany(id), ref = credentialRef(companyKeyName(id)), key = typed.trim(), before = store.describe(ref);
+  if (!KEY_FORM.test(key)) throw new CompanyKeyRefused(400, "A4_KEY_FORM", `This is not a whole key. A key is one long word without spaces. Copy it again from your ${name} account. Nothing was sent and nothing was saved.`);
+  const other = guessCompany(key.slice(0, 8));
+  if (other !== null && other !== id) {
+    const maker = aiCompany(other).name;
+    throw new CompanyKeyRefused(422, "A4_KEY_OTHER_COMPANY", `This looks like a key from ${maker}, not from ${name}. Nothing was sent and nothing was saved. Choose ${maker}, or paste your key from ${name}.`);
+  }
+  const tested = await testCompanyKey(workspace, id, key);
+  if (tested.test === "refused") throw new CompanyKeyRefused(422, "A4_KEY_REFUSED", `${tested.reason} ${before.configured ? "The key you saved before is still in use." : "Nothing was saved."}`);
+  stillAllowed?.();
+  await store.set(ref, key);
+  return tested;
+}
+
+/** The same for the terminal, where a person types the name a key is stored under. Null: no AI company's name, so it was stored as it is. */
+export async function keepNamedKey(store: LocalCredentialsService, workspace: string, ref: CredentialRef, typed: string): Promise<KeyTest | null> {
+  const id = AI_COMPANY_IDS.find((company) => companyKeyName(company) === ref);
+  if (id !== undefined) return keepCompanyKey(store, workspace, id, typed);
+  await store.set(ref, typed);
+  return null;
+}

@@ -1,42 +1,46 @@
 import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
-import { OLLAMA_DEFAULT_BASE_URL } from "../llm/providers/ollamaContract.js";
-import { openaiCompatibleRouteFor } from "../llm/providers/openaiCompatibleRoutes.js";
-import { assertManagedDirectModel } from "../managed/managedFloor.js";
-import { loadManagedState } from "../managed/managedPolicy.js";
-import { isEgressRefusal, residencyFetch } from "../residency/checkEgress.js";
+import { aiCompany, type AiCompanyId } from "../llm/aiCompanies.js";
+import { notAllowed, testCompanyKey } from "../llm/companyKeys.js";
+import { CompanyAnswerError, companyOrigin, listCompanyModels, type CompanyModels } from "../llm/companyRequest.js";
+import { nativeTaskInputCapabilities } from "../studio/nativeTaskInput.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
-import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
 import { localOwner, modelName } from "./trialRouter.js";
 
 /** Model names are advisory. No user-supplied destination or credential, and no connection until the owner asks. */
 const localBody = z.strictObject({ provider: z.enum(STUDIO_LOCAL_PROVIDERS) });
+type LocalServer = typeof STUDIO_LOCAL_PROVIDERS[number];
+const LOCAL_NAMES: Readonly<Record<LocalServer, string>> = { ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", llamacpp: "llama.cpp" };
+const isLocal = (provider: AiCompanyId | LocalServer): provider is LocalServer => Object.hasOwn(LOCAL_NAMES, provider);
+
+/** The models of one AI company, or of one model server on this computer (`key` null), that a chat of AMC can use. */
+export async function modelsOf(route: A4Route, provider: AiCompanyId | LocalServer, key: string | null): Promise<CompanyModels> {
+  const name = isLocal(provider) ? LOCAL_NAMES[provider] : aiCompany(provider).name;
+  const unavailable = (words: string) => a4Fail(409, "A4_MODELS_UNAVAILABLE", words);
+  let listed: CompanyModels | null;
+  try { listed = await listCompanyModels(route.workspace, provider, key, (id) => modelName.safeParse(id).success); }
+  catch (error) {
+    const rule = notAllowed(error, name);
+    if (rule !== null) throw a4Fail(403, rule.code, rule.words);
+    if (isLocal(provider)) throw unavailable(`${name} does not answer on this computer at ${companyOrigin(provider)}. Start it and try again, or type the name of the model.`);
+    // Only the key test knows what each company means with its answer: Google and xAI say 400 to a wrong key.
+    const tested = error instanceof CompanyAnswerError && key !== null ? await testCompanyKey(route.workspace, provider, key) : null;
+    if (tested?.test === "refused") throw a4Fail(422, "A4_KEY_REFUSED", tested.reason);
+    throw unavailable(`AMC could not read the list of models from ${name}. Try again in a few minutes, or type the name of the model.`);
+  }
+  if (listed === null) throw unavailable(`AMC has no list of models for ${name}. Type the name of the model as ${name} writes it.`);
+  if (listed.models.length === 0) throw unavailable(`${name} lists no model that can chat. ${isLocal(provider) ? "Load one there" : `Check your ${name} account`}, or type the name of the model.`);
+  // What the model can do is the company's word; whether AMC can send it pictures is AMC's.
+  const sendsPictures = nativeTaskInputCapabilities(provider).maxImages > 0;
+  return { ...listed, models: listed.models.map((model) => ({ ...model, pictures: sendsPictures ? model.pictures : false })) };
+}
 
 export async function localModels(route: A4Route): Promise<void> {
   assertQuery(route.params, []);
   const { body: { provider } } = await readJson(route, localBody);
   localOwner(route);
-  const ollama = provider === "ollama";
-  const origin = ollama ? OLLAMA_DEFAULT_BASE_URL : openaiCompatibleRouteFor(provider)?.defaultBaseUrl;
-  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
-    throw a4Fail(409, "A4_LOCAL_ONLY", "Choose a supported local model server.");
-  const url = origin + (ollama ? "/api/tags" : "/v1/models");
-  assertManagedDirectModel(loadManagedState(), { providerId: provider, model: null, url, listing: true });
-  let models: string[];
-  try {
-    const response = await residencyFetch(route.workspace, "provider", url, { headers: { accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(5000) }, { providerId: provider });
-    if (!response.ok) { await response.body?.cancel(); throw new Error("Not available"); }
-    const inventory = JSON.parse(await readBoundedResponseText(response, 1024 * 1024, { missing: "Missing", overflow: "Too large" })) as Record<string, unknown>;
-    const rows = z.array(z.record(z.string(), z.unknown())).max(4096).parse(inventory[ollama ? "models" : "data"]);
-    models = [...new Set(rows.flatMap(row => {
-      const id = modelName.safeParse(row[ollama ? "name" : "id"]);
-      return id.success ? [id.data] : [];
-    }))].slice(0, 256);
-  } catch (error) {
-    if (isEgressRefusal(error)) throw error;
-    throw a4Fail(409, "A4_MODELS_UNAVAILABLE", `Start the local model server at ${origin} and try again, or type its model name.`);
-  }
+  const { models } = await modelsOf(route, provider, null);
   localOwner(route);
-  apiSuccess(route.res, { provider, models });
+  apiSuccess(route.res, { provider, models: models.map(({ id }) => id).slice(0, 256) });
 }

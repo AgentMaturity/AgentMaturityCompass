@@ -312,7 +312,7 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
   withStoreOptions(
     credentials
       .command("set")
-      .description("Store a value for a reference. The value is read from stdin or prompted — never from argv")
+      .description("Store a key under its name. An AI company's key is tested with that company first, and not kept when it is refused. The key is read from stdin or a prompt, never from the command line")
       .argument("<ref>", "credential reference, e.g. OPENAI_API_KEY")
       .option("--json", "Output as JSON")
   ).action(async (raw: string, opts: StoreOptions & { json?: boolean }) => {
@@ -322,12 +322,17 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       // Read before the write so a shadowed reference still consumes stdin
       // rather than leaving a pipe half-drained for the next command.
       const value = await io.readSecret(ref);
-      await store.set(ref, value);
+      const { CompanyKeyRefused, keepNamedKey } = await import("./llm/companyKeys.js");
+      const tested = await keepNamedKey(store, opts.projectDir ?? process.cwd(), ref, value).catch((error: unknown) => {
+        throw error instanceof CompanyKeyRefused
+          ? new Error(`${error.message} If the key is for another service, store it under a name of its own, for example: amc credentials set MY_SERVICE_KEY`) : error;
+      });
       const entry = row(ref, store.describe(ref));
       if (opts.json) {
-        io.log(JSON.stringify({ ...entry, stored: true }, null, 2));
+        io.log(JSON.stringify({ ...entry, stored: true, ...tested }, null, 2));
         return;
       }
+      if (tested !== null) io.log(tested.reason);
       io.log(chalk.green(`Stored ${ref} in ${store.paths.file}`));
       io.log(renderRow(entry));
     }, true);

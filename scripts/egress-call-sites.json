@@ -32,16 +32,6 @@
       "reason": "probeDestination receives the A4 store workspace, verifies the same operator destination and health path for each GET, and sends the matched DNS-pinned address through fetchPinned; no credential or probe turn is sent."
     },
     {
-      "siteId": "src/a4/modelChoices.ts:residencyFetch:51dd7c50b0547d57:1",
-      "path": "src/a4/modelChoices.ts",
-      "line": 28,
-      "call": "residencyFetch",
-      "source": "const response = await residencyFetch(route.workspace, \"provider\", url, { headers: { accept: \"application/json\" }, redirect: \"error\", signal: AbortSignal.timeout(5000) }, { providerId: provider });",
-      "status": "gated",
-      "gate": "residencyFetch",
-      "reason": "The local Studio owner explicitly requests a model list from a fixed loopback service. Managed policy and the provider residency gate check the workspace, provider and URL before the credential-free GET. Redirects are refused."
-    },
-    {
       "siteId": "src/adapters/hookForwarder.ts:fetch:0d31ed41b2bd054a:1",
       "path": "src/adapters/hookForwarder.ts",
       "line": 72,
@@ -761,14 +751,14 @@
       "reason": "The production transport is checked by LlmRuntime; standalone calls outside runtime are not covered."
     },
     {
-      "siteId": "src/llm/modelEnumeration.ts:fetch:9e40fdb0122219de:1",
-      "path": "src/llm/modelEnumeration.ts",
-      "line": 113,
+      "siteId": "src/llm/companyRequest.ts:fetch:489a2cc9ef7bcf42:1",
+      "path": "src/llm/companyRequest.ts",
+      "line": 46,
       "call": "fetch",
-      "source": "const response = await fetch(url, { method: \"GET\", headers: { accept: \"application/json\", authorization: `Bearer ${secret}` },",
+      "source": "return fetch(url, { ...init, redirect: \"error\" });",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "The model-list caller passes workspace and provider ID; enumeration resolves the provider endpoint and checks the exact URL before a GET carrying the provider bearer secret, with redirects disabled."
+      "reason": "One send for three owner requests to an AI company at its fixed address: its list of models, one question that tests a key, and the swap that ends an OpenRouter sign-in. The local model servers' lists use it too. assertMayAsk checks the managed policy, the workspace rules and the stop switch for the exact URL first. Redirects are refused."
     },
     {
       "siteId": "src/llm/providers/onDevice.ts:request:beb6995571db7df1:1",

@@ -1,0 +1,49 @@
+/**
+ * The AI companies a person can connect with a key: names in plain words, the page that gives out the keys, and how its
+ * keys begin. The web address and the name of the stored key are the ones AMC's own routes use (`nativeRouteDefaults`),
+ * so a key can only go where the chats go. Key pages were read on 2026-12-23.
+ */
+import { nativeRouteDefaults } from "./nativeRouteDefaults.js";
+
+export const AI_COMPANY_IDS = ["anthropic", "openai", "gemini", "mistral", "deepseek", "xai", "groq", "openrouter", "together", "fireworks"] as const;
+export type AiCompanyId = typeof AI_COMPANY_IDS[number];
+
+export interface AiCompany {
+  readonly id: AiCompanyId;
+  readonly name: string;
+  /** What its AIs are called, or whose AIs it runs. */
+  readonly ais: string;
+  readonly keyPage: string;
+  /** How every key of this company begins; null where that does not tell companies apart. */
+  readonly keyStarts: string | null;
+}
+
+const company = (id: AiCompanyId, name: string, ais: string, keyPage: string, keyStarts: string | null = null): AiCompany =>
+  Object.freeze({ id, name, ais, keyPage, keyStarts });
+
+export const AI_COMPANIES: readonly AiCompany[] = Object.freeze([
+  company("anthropic", "Anthropic", "Claude", "https://platform.claude.com/keys/api-keys", "sk-ant-"),
+  company("openai", "OpenAI", "GPT", "https://platform.openai.com/api-keys", "sk-proj-"),
+  company("gemini", "Google", "Gemini", "https://aistudio.google.com/apikey", "AIza"),
+  company("mistral", "Mistral", "Mistral", "https://console.mistral.ai/api-keys"),
+  company("deepseek", "DeepSeek", "DeepSeek", "https://platform.deepseek.com/api_keys"),
+  company("xai", "xAI", "Grok", "https://console.x.ai/team/default/api-keys", "xai-"),
+  company("groq", "Groq", "Open models such as Llama", "https://console.groq.com/keys", "gsk_"),
+  company("openrouter", "OpenRouter", "Many AIs with one key", "https://openrouter.ai/keys", "sk-or-"),
+  company("together", "Together", "Open models from many makers", "https://api.together.ai/settings/projects/~current/api-keys"),
+  company("fireworks", "Fireworks", "Open models from many makers", "https://app.fireworks.ai/settings/users/api-keys")
+]);
+
+export function aiCompany(id: AiCompanyId): AiCompany {
+  return AI_COMPANIES.find((entry) => entry.id === id)!;
+}
+
+/** Whose key begins like this. It takes the first characters only, never a whole key; null: they fit no company, or several. */
+export function guessCompany(prefix: string): AiCompanyId | null {
+  return AI_COMPANIES.find(({ keyStarts }) => keyStarts !== null && prefix.startsWith(keyStarts))?.id ?? null;
+}
+
+/** The name under which this company's key is stored, the same one every route of AMC reads. */
+export function companyKeyName(id: AiCompanyId): string {
+  return nativeRouteDefaults(id)!.defaultCredentialRef!;
+}

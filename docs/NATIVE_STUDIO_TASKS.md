@@ -6,9 +6,9 @@ Choose **Stand-in model (canned replies)** to try the workflow without credentia
 
 ## Connect a model
 
-Configure `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` on the Studio host using the masked `amc credentials set` prompt or the server environment. Do not enter a secret into the task prompt. The page displays configuration metadata, never the credential value. Studio native tasks use the server environment and managed credential store; they exclude both project and user `.env` files.
+Save the key of an AI company on the Studio host: use the masked `amc credentials set` prompt with its name, for example `ANTHROPIC_API_KEY`, or the server environment. The local route `POST /api/v1/a4/connections/keys` saves a key too, for the owner signed in on this computer. AMC tests a key with its company first; [Saved model keys](VAULT.md#saved-model-keys) has the rules. Do not enter a secret into the task prompt. The page displays configuration metadata, never the credential value. Studio native tasks use the server environment and managed credential store; they exclude both project and user `.env` files.
 
-Select OpenAI Chat Completions, OpenAI Responses, or Anthropic, and supply a model ID your account can access. Checking setup makes no provider request and does not prove that a credential works. Submitting a real task can incur provider charges. Browser requests cannot override provider origins, the native process command, environment variables or credential paths. For explicit operator-controlled custom provider origins, use the [native CLI workflow](NATIVE_AGENT_WORKFLOW.md).
+Select an AI company, and supply a model ID your account can access. Checking setup makes no provider request and does not prove that a credential works. Submitting a real task can incur provider charges. Browser requests cannot override provider origins, the native process command, environment variables or credential paths. For explicit operator-controlled custom provider origins, use the [native CLI workflow](NATIVE_AGENT_WORKFLOW.md).
 
 The selected agent remains attached to the task after creation. Its tools and approvals do not follow later changes to Studio's default agent. Another user or agent cannot adopt the task by knowing its ID.
 

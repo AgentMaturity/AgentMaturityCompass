@@ -136,7 +136,7 @@ import { applySecurityHeaders, isConsoleStaticAsset } from "./securityHeaders.js
 import { missingOutcomeContract, missingStandardSchema, missingValueInput, optionalRead, type EmptyState } from "./emptyStates.js";
 import { listenWithTimeouts } from "./serverTimeouts.js";
 import { createNativeTaskService } from "./nativeTaskService.js";
-import { endChatGPTConnections } from "../identity/chatgpt/session.js";
+import { endSignIns } from "../identity/endSignIns.js";
 import { isNativeApprovalMutationPath, isNativeProtectedPath, nativeAllowedBrowserOrigins, nativeCsrfTokenForSession } from "./nativeAdmission.js";
 import { admitStudioApproval } from "./studioApprovalAdmission.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -1685,7 +1685,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         }
         clearSessionCookie(res, "/", requestUsesHttps(req, trustForwarded));
         clearPairingCookie(res);
-        const outcome = payload ? await endChatGPTConnections(options.workspace, {
+        const outcome = payload ? await endSignIns(options.workspace, {
           principalId: "session:LOCAL_USER:" + payload.userId, session: nativeCsrfTokenForSession(payload)
         }) : {};
         json(res, 200, { ok: true, ...outcome });
@@ -8355,7 +8355,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   const stop = async () => {
     shuttingDown = true; clearInterval(schedulerTimer); await Promise.allSettled([...forecastSchedulerWork, ...integrationQueueWork, ...outcomeOrgWork.snapshot()]);
     let nativeCleanupError: unknown;
-    if (started) await endChatGPTConnections(options.workspace);
+    if (started) await endSignIns(options.workspace);
     try { await nativeTaskService?.close(); } catch (error) { nativeCleanupError = error; }
     for (const socket of openSockets) {
       socket.setKeepAlive(false);

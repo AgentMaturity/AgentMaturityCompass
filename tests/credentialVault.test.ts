@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { linkSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { expect, test } from "vitest";
+import { PassThrough } from "node:stream";
+import { expect, test, vi } from "vitest";
+import { startAcpStdio } from "../src/acp/acpStdioMain.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
+import { CredentialsFilePermissionsError } from "../src/credentials/credentialsStoreErrors.js";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -44,6 +47,54 @@ test("provider keys and rotating grants stay encrypted through set, refresh and 
   const digest = createHash("sha256").update(f.raw()).digest("hex");
   expect(() => f.open({})).toThrow(/credential vault/i);
   expect(createHash("sha256").update(f.raw()).digest("hex")).toBe(digest);
+});
+
+const otherWorkspace = "the passphrase of another workspace";
+test("a process that can work without saved keys may start while the file is locked, and can say why", async () => {
+  const f = fixture(), other = credentialRef("GROQ_API_KEY");
+  const first = f.open();
+  await first.set(key, fixtureValue);
+  await first.close();
+  const before = f.raw();
+  const env: NodeJS.ProcessEnv = { AMC_VAULT_PASSPHRASE: otherWorkspace, GROQ_API_KEY: "from-the-environment" };
+  const open = () => new LocalCredentialsService({ homeDir: f.root, env, projectDir: null, includeDotenv: false, watch: false, allowLocked: true });
+  const store = open();
+  expect(store.locked?.words).toContain("This workspace cannot open the keys saved on this computer.");
+  expect([store.resolve(key), store.resolve(other)]).toEqual([null, "from-the-environment"]);
+  // Nothing is written into a file that does not open, and a later look refuses as before.
+  await expect(store.set(key, "another-value")).rejects.toThrow(/credential vault/);
+  expect(() => store.reload()).toThrow(/credential vault/);
+  expect(f.raw()).toBe(before);
+  env.AMC_VAULT_PASSPHRASE = pass;
+  store.reload();
+  expect([store.locked, store.resolve(key)]).toEqual([null, fixtureValue]);
+  await store.close();
+  if (process.platform === "win32") return;
+  chmodSync(f.file, 0o644); // Only a lock is passed over. Any other fault of the file stops the start.
+  expect(open).toThrow(CredentialsFilePermissionsError);
+});
+
+test("a locked key file stops only a chat whose key may be in it", async () => {
+  const f = fixture(), workspace = join(f.root, "workspace");
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  const first = f.open();
+  await first.set(key, fixtureValue);
+  await first.close();
+  const chat = async (over: { readonly providerId: string; readonly model?: string }) => {
+    const { close } = startAcpStdio({ workspace, agentId: "default", systemPrompt: "Answer.", credentialsHome: f.root, credentialsMode: "operator-only",
+      stdin: new PassThrough(), stdout: new PassThrough(), stderr: { write: () => true }, ...over });
+    await close();
+    return "started";
+  };
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", otherWorkspace);
+  vi.stubEnv("OPENAI_API_KEY", undefined);
+  try {
+    const openai = { providerId: "openai", model: "fixture-model" };
+    await expect(chat(openai)).rejects.toThrow(/credential vault/);
+    expect(await chat({ providerId: "stub" })).toBe("started");
+    vi.stubEnv("OPENAI_API_KEY", "from-the-environment");
+    expect(await chat(openai)).toBe("started");
+  } finally { vi.unstubAllEnvs(); }
 });
 
 test("without an unlock, a new store never falls back to a plain write", async () => {

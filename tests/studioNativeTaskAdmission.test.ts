@@ -51,6 +51,7 @@ function fakeService() {
   // Only the process-owning service is replaced. HTTP parsing, role policy, admission and API dispatch are real.
   return {
     configuration: vi.fn<NativeTaskService["configuration"]>(async () => configuration),
+    openKeyStore: vi.fn<NativeTaskService["openKeyStore"]>(), describeKeys: vi.fn<NativeTaskService["describeKeys"]>(),
     list: vi.fn<NativeTaskService["list"]>(() => [view]),
     start: vi.fn<NativeTaskService["start"]>(async () => view),
     poll: vi.fn<NativeTaskService["poll"]>(() => ({ task: view, events: [], truncated: false })),

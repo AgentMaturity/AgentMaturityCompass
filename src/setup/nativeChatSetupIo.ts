@@ -2,6 +2,7 @@
 import inquirer from "inquirer";
 import { openStore, readSecretFromStdinOrPrompt } from "../cli-credentials-commands.js";
 import { credentialRef } from "../credentials/credentialRef.js";
+import { keepNamedKey } from "../llm/companyKeys.js";
 import { inspectNativeFirstUse } from "./nativeFirstUseGuide.js";
 import { workspaceModelFamilies, type ChatSetupDeps } from "./nativeChatSetup.js";
 
@@ -20,7 +21,8 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
     storeCredential: async ({ ref, value, options }) => {
       const store = openStore({ projectDir: options.workspace, home: options.credentialsHome, file: options.credentialsFile });
       try {
-        await store.set(credentialRef(ref), value);
+        const tested = await keepNamedKey(store, options.workspace, credentialRef(ref), value);
+        if (tested !== null) io.log(tested.reason);
         return store.paths.file;
       } finally {
         await store.close();

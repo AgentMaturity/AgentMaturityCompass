@@ -11,7 +11,7 @@
  * against a freshly re-read disk, with the shadow question asked again at the
  * moment of writing rather than at the moment of asking.
  */
-import { CREDENTIALS_LOCK_NAME, openCredentialDocument, writeCredentialDocument } from "./credentialsVault.js";
+import { assertCredentialPassphrase, CREDENTIALS_LOCK_NAME, type CredentialVaultLockedError, openCredentialDocument, writeCredentialDocument } from "./credentialsVault.js";
 import { withControlFileLock, withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
 import { denySessionSecretPaths } from "../sandbox/shellSecretPaths.js";
 import { type CredentialRef, credentialRef, credentialRefName } from "./credentialRef.js";
@@ -84,6 +84,12 @@ export interface LocalCredentialsOptions extends CredentialsPathsInput {
    * verdict than the one at the door.
    */
   readonly env?: NodeJS.ProcessEnv;
+  /**
+   * For a process that can work without saved keys. One key file serves every workspace of a computer, but only the
+   * passphrase of the first opens it, so a process that stopped there would stop in all the others. With this a locked
+   * file does not throw at the start: `locked` says why, and the other layers answer. Later loads and all writes refuse as ever.
+   */
+  readonly allowLocked?: boolean;
   /** Watch for external edits. Default true. */
   readonly watch?: boolean;
   readonly debounceMs?: number;
@@ -134,7 +140,7 @@ export class LocalCredentialsService implements CredentialsService {
     this.onUpdate = options.onUpdate ?? null;
     this.onReloadError = options.onReloadError ?? null;
 
-    this.snapshot = this.load();
+    this.snapshot = this.load(options.allowLocked);
     this.publish("boot");
 
     if (options.watch === false || !this.prepareWatchDir()) {
@@ -173,6 +179,11 @@ export class LocalCredentialsService implements CredentialsService {
     return this.watcher.attached;
   }
 
+  /** Why the key file stayed closed at the start (`allowLocked`); null once a load has opened it. */
+  get locked(): CredentialVaultLockedError | null {
+    return this.snapshot.locked;
+  }
+
   /** The last reload failure whose snapshot was kept, or null. */
   get lastReloadError(): unknown {
     return this.reloadError;
@@ -208,6 +219,11 @@ export class LocalCredentialsService implements CredentialsService {
       ...this.snapshot.userEnv.keys()
     ]);
     return [...seen].filter(name => !reservedCredentialName(name)).sort().map(name => credentialRef(name));
+  }
+
+  /** Throws `CredentialVaultLockedError` when no passphrase is at hand, so a caller can say so before it asks for a key. */
+  assertPassphrase(): void {
+    assertCredentialPassphrase(this.paths, this.env);
   }
 
   async set(ref: CredentialRef, value: string): Promise<void> {
@@ -284,8 +300,8 @@ export class LocalCredentialsService implements CredentialsService {
   }
 
   /** Every load goes through here, so none can leave out the folder-trust check. */
-  private load(): CredentialsSnapshot {
-    return loadCredentialsSnapshot(this.paths, this.includeDotenv, this.projectEnvAdmitted, this.env);
+  private load(allowLocked = false): CredentialsSnapshot {
+    return loadCredentialsSnapshot(this.paths, this.includeDotenv, this.projectEnvAdmitted, this.env, allowLocked);
   }
 
   /** Stops watching and waits for queued writes to settle. */

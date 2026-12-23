@@ -74,7 +74,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const queuedInputCap = () => Math.min(NATIVE_TASK_MAX_PARTS_BYTES, sessionSpillCap(workspace));
   const { file } = resolveCredentialsPaths({ env: environment, homeDir: amcHome,
     ...(options.credentialsFile ? { path: options.credentialsFile } : {}) });
-  const { describeProviders, childEnvironment } = taskConnections(workspace, environment, { amcHome, file }, queuedInputCap);
+  const { describeProviders, childEnvironment, openKeyStore, describeKeys, keyRefusal } = taskConnections(workspace, environment, { amcHome, file }, queuedInputCap);
   const command = [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))] as const;
   const entries = new Map<string, Entry>(), openLive = liveDoor();
   let shuttingDown = false, shutdown: Promise<void> | undefined;
@@ -270,8 +270,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     // Refuse a provider Studio does not offer, or one whose operator reference is unset; a local server is offered with none.
     const offered = config.providers.find(p => p.id === d.provider);
     const reviewed = !!trial && isTrialOnlyProvider(d.provider) && mode === "new";
-    if (!reviewed && (offered === undefined || (offered.credential?.configured === false && !trial?.secret)))
-      throw new NativeTaskServiceError("CREDENTIAL_MISSING", 409, "The selected provider's operator credential reference is not configured.");
+    if (!reviewed && (offered === undefined || (offered.credential?.configured === false && !trial?.secret))) throw await keyRefusal();
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     const previousLeases = taskLeaseIds(entry);
     // The lifetime clock starts no later than the lease, so the sweeper stops the runtime before the lease expires.
@@ -461,6 +460,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     shellOptIn: shellOptIn ?? null,
     configuration,
+    openKeyStore, describeKeys,
     list(actor, includeArchived = false) { assertActor(actor); return descriptors.list(includeArchived).filter(d => d.principalId === actor.principalId && d.agentId === actor.agentId
       && (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"))).map(d => view(remember(d))).sort((a, b) => b.createdAt - a.createdAt); },
     async start(actor, input, trial, source) {
