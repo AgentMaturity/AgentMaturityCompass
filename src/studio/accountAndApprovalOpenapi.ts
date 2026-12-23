@@ -59,7 +59,7 @@ export function accountAndApprovalOperations(): Paths {
       responses: { "400": { description: "A field is missing or the password is too short." }, "404": { description: "No account has that name." },
         "409": { description: "The account is switched off or your own, the accounts changed at the same moment, or this is a shared host. The error says which." },
         "429": { description: "Too many wrong codes. Retry-After says how many seconds to wait." } } },
-    { method: "POST", path: "/users/notices/read", summary: "Say that you have read notices about accounts", access: USER_ROLES, sessionOnly: true,
+    { method: "POST", path: "/users/notices/read", summary: "Say that you have read notices about accounts", access: readers, sessionOnly: true,
       description: "The notices stand in /auth/me. This takes only the person who is signed in out of them.",
       body: { ...object({ seen: { type: "array", items: { type: "integer" }, description: "The ts of each notice that was on the page." } }, ["seen"]), additionalProperties: false },
       data: object({ ok: { type: "boolean" } }), responses: { "409": { description: "The accounts changed at the same moment. Try again." } } },
