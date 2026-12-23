@@ -29,8 +29,10 @@ export async function afterYesFor(workspace: string): Promise<Forecast> {
     }
     const stopped = stops.get(agentId);
     if (!stopped) return "unknown";
-    if (stopped.includes(call.actionClass)) return "refused";
-    if (call.effectiveMode === "SIMULATE") return "simulated";
+    const simulated = call.effectiveMode === "SIMULATE";
+    // A stop refuses native and hook calls in either mode. ToolHub still runs a simulation under it.
+    if (stopped.includes(call.actionClass) && !(simulated && call.intentId.startsWith("intent_"))) return "refused";
+    if (simulated) return "simulated";
     if (!native) return "next_step";
     if (rules === null) return "unknown";
     if (!cache.has(agentId)) {

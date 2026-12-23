@@ -177,10 +177,15 @@ test("a note is reviewed in Studio only with signing on, over a safe connection 
   expect(review()).toMatchObject({ code: "OWNER_REQUIRED" });
   expect((await list(owner.token)).items).toMatchObject([{ id: note.memoryId, you: "terminal" }]);
   vi.stubEnv("AMC_NO_SIGN", "");
-  const late = writeLesson(workspace, "late", "A late note");
-  const [old] = writeReasoningMemoryFromEpisode({ workspace, agentId: "default", episodeSelector: late.sourceEpisodeId, summaryOverride: "An old note", ttlDays: 0 }).items;
-  expect(() => review(old)).toThrow("It changed while you were reading");
   expect(review()).toMatchObject({ auditEventId: expect.any(String) });
+  const late = writeLesson(workspace, "late", "A late note");
+  const [old] = writeReasoningMemoryFromEpisode({ workspace, agentId: "default", episodeSelector: late.sourceEpisodeId, summaryOverride: "An old note", ttlDays: 1 }).items;
+  const later = Date.now() + 2 * 86_400_000;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => later);
+  const user = { userId: owner.userId, username: owner.username, roles: ["OWNER"] } as unknown as Parameters<typeof createSession>[0]["user"];
+  const { token } = createSession({ workspace, user });
+  expect(() => review(old, "127.0.0.1", { cookie: "amc_session=" + token })).toThrow("It changed while you were reading");
+  clock.mockRestore();
 });
 
 test("a stopped agent's call reads as refused in the list and in the answer to a yes", async () => {
