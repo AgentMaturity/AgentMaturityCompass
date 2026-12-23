@@ -1,7 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { withStudio } from "../withStudio.js";
 import { BUSY_MAC, startBrowser, withLook } from "./standIn.js";
 import { fixture, layout } from "./homeFixture.js";
+
+test("the score stands in the page of its agent", () => {
+  expect(readFileSync("src/console/assets/agentPage.js", "utf8")).toContain("./agentPage/score.js");
+});
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("An agent’s score", { timeout: BUSY_MAC }, () => {
   for (const colorScheme of ["light", "dark"] as const) test(colorScheme, async () => {

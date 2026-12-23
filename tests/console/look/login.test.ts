@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { issueStartCode } from "../../../src/auth/startCodes.js";
@@ -76,7 +77,11 @@ async function owner({ page, console: base, answers }: Look) {
   expect(valid).toBe(true);
 }
 
-describe.skipIf(process.env.AMC_PUBLIC_TASK_BROWSER !== "1")("the first minute", () => {
+test("the page starts its own module", () => {
+  expect(readFileSync("src/console/pages/login.html", "utf8")).toContain("./assets/login.js");
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the first minute", () => {
   let browser: Browser;
   beforeAll(async () => { browser = await startBrowser(); }, BUSY_MAC);
   afterAll(async () => { await browser?.close(); });

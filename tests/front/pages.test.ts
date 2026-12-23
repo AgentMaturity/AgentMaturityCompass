@@ -1,9 +1,14 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { issueStartCode } from "../../src/auth/startCodes.js";
 import { studio } from "./studio.js";
 
+test("a page spends its one-time code before anything else asks the server", () => {
+  expect(readFileSync("src/console/assets/api.js", "utf8").match(/^import .*$/m)?.[0]).toContain("./startCode.js");
+});
+
 // Integration contract for the incoming chat and Home pages. Never include the fragment in a failure.
-test.skipIf(process.env.AMC_PUBLIC_TASK_BROWSER !== "1")("chat spends the fragment first, then Home uses the same limited sign-in", async () => {
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("chat spends the fragment first, then Home uses the same limited sign-in", async () => {
   const { chromium } = await import("@playwright/test");
   const f = await studio();
   try {

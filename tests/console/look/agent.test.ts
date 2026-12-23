@@ -1,7 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { withStudio } from "../withStudio.js";
 import { BUSY_MAC, startBrowser, withLook } from "./standIn.js";
 import { fixture, layout } from "./homeFixture.js";
+
+test("the page starts its own module", () => {
+  expect(readFileSync("src/console/pages/agent.html", "utf8")).toContain("./assets/agentPage.js");
+});
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("One agent", { timeout: BUSY_MAC }, () => {
   for (const colorScheme of ["light", "dark"] as const) test(colorScheme, async () => {

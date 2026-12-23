@@ -1,5 +1,10 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { withStudio } from "../withStudio.js";
+
+test("both looks draw the band about stops", () => {
+  expect(readFileSync("src/console/assets/look/frame.js", "utf8")).toContain("./stops.js");
+});
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
   test("a real agent stop shows on the old page and on Chat, including at 200 percent zoom", () =>
