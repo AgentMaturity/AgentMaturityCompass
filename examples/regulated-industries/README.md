@@ -147,10 +147,10 @@ text, not a line number, so unrelated edits do not break a citation.
 | C24 | `src/domains/packSelfAssessment.ts` | `The questions without an answer, in pack order: not evaluated, never a default level.` |
 | C25 | `src/compliance/euAiActCli.ts` (`compliance risk-classify`) | `capabilities = JSON.parse(opts.capabilities)` |
 | C26 | `src/compliance/euAiActCli.ts` | `const result = classifyEuAiActRisk(capabilities);` |
-| C27 | `src/doctor/firstRunPlan.ts` | `The replies are canned; every turn is recorded in a signed session log.` |
+| C27 | `src/doctor/firstRunPlan.ts` | `the stub provider needs no credential reference and answers with a canned recording` |
 | C28 | `src/cli-agent-commands.ts` | `Re-derive every model request in a session from the log and check the chains` |
 | C29 | `src/cli.ts` | `.option("--include-chain", "include hash chain verification fields")` |
-| C30 | `src/cli.ts` | `Create deterministic signed .amcaudit artifact` |
+| C30 | `src/cli.ts` | `Save a signed .amcaudit report and its separate AMC2 check code` |
 | C31 | `examples/regulated-industries/lib/runStation.mjs` | `const UNUSED_AGENT_URL = "http://127.0.0.1:1";` |
 | C32 | `src/assurance/agentResponder.ts` | `const explicitEndpoint = process.env.AMC_AGENT_BASE_URL?.trim();` |
 | C33 | `src/assurance/agentResponder.ts` | `if (!apiKey \|\| apiKey.trim().length === 0) {` |

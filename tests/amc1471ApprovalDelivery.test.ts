@@ -1303,7 +1303,7 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
         "first reviewer"
       ]);
       expect(first.code).toBe(0);
-      expect(first.stdout).toContain("Lifecycle delivery: DELIVERED (APPROVAL_DECISION_RECORDED)");
+      expect(first.stdout).toContain("Notification: DELIVERED (APPROVAL_DECISION_RECORDED)");
 
       const duplicate = await runBuiltCli(workspace, [
         ...base,
@@ -1321,7 +1321,7 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
         "second reviewer"
       ]);
       expect(second.code).toBe(0);
-      expect(second.stdout).toContain("Lifecycle delivery: DELIVERED (APPROVAL_QUORUM_MET)");
+      expect(second.stdout).toContain("Notification: DELIVERED (APPROVAL_QUORUM_MET)");
       expect(getApprovalInboxItem({
         workspace,
         agentId: "default",

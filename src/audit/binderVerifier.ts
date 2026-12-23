@@ -81,6 +81,7 @@ export function verifyAuditBinderFile(params: {
 
 function verifySnapshot(params: Parameters<typeof verifyAuditBinderFile>[0], inventory:boolean): AuditBinderVerifyResult {
   let privateText: AuditBinderVerifyResult["privateText"];
+  let trust = params.trust;
   const file = resolve(params.file);
   const errors: AuditBinderVerifyError[] = [];
   const signatures: IssuerAdmission[] = [];
@@ -91,15 +92,15 @@ function verifySnapshot(params: Parameters<typeof verifyAuditBinderFile>[0], inv
   const tree = join(tmp, "tree");
   let binder: AuditBinderDocument | null = null;
   const finish = (): AuditBinderVerifyResult => {
-    const report = buildVerifierReport({ artifact: { kind: "audit-binder", path: file, sha256: fileSha256 }, context: params.trust,
+    const report = buildVerifierReport({ artifact: { kind: "audit-binder", path: file, sha256: fileSha256 }, context: trust,
       integrityErrors: errors.map((error) => `${error.code}: ${error.message}`), signatures, anchoring });
     return { ok: report.trusted, binder, errors, fileSha256, report, ...(privateText ? { privateText } : {}) };
   };
   try {
     // A local revocation can refuse an operator pin. Workspace keys never grant trust here.
-    if (params.workspace && params.trust.mode !== "workspace-self" && pathExists(join(params.workspace, ".amc", "keys"))) {
+    if (params.workspace && trust.mode !== "workspace-self" && pathExists(join(params.workspace, ".amc", "keys"))) {
       const revoked = workspaceSelfTrust(params.workspace).distrust.filter(row => row.source === "workspace-key-revocations");
-      params = { ...params, trust: { ...params.trust, distrust: [...params.trust.distrust, ...revoked] } };
+      trust = { ...trust, distrust: [...trust.distrust, ...revoked] };
     }
     const archive = join(tmp, "binder.amcaudit");
     mkdirSync(tree);
@@ -146,7 +147,7 @@ function verifySnapshot(params: Parameters<typeof verifyAuditBinderFile>[0], inv
     const envelopeKey = envelopePublicKey(signature.envelope);
     const candidates = [params.publicKeyPath ? readUtf8(resolve(params.publicKeyPath)) : null, embedded, envelopeKey];
     const check = checkDigestSignature({ signature: "binder.sig", purpose: "artifact-seal", digestHex: digest,
-      signatureB64: signature.signature, envelope: signature.envelope, candidates, context: params.trust, claimedSignedAt: signature.signedTs });
+      signatureB64: signature.signature, envelope: signature.envelope, candidates, context: trust, claimedSignedAt: signature.signedTs });
     signatures.push(check.admission);
     if (!check.verified || (signature.envelope !== undefined &&
       (signature.signedTs !== signature.envelope.signedTs || embedded?.trim() !== envelopeKey?.trim()))) {
@@ -173,7 +174,7 @@ function verifySnapshot(params: Parameters<typeof verifyAuditBinderFile>[0], inv
     const inclusion = readSignedArtifactInclusionProofs(root);
     if (binder.v === 2 && !disclosureMatchesArchive(tree, root, binder, signature, inclusion))
       errors.push({ code: "DISCLOSURE_MISMATCH", message: "Archive members differ from the signed evidence selection." });
-    const proofs = verifyProofsAgainstSignedRoot({ root, proofs: inclusion, trust: params.trust, candidates, claimedSignedAt: signature.signedTs });
+    const proofs = verifyProofsAgainstSignedRoot({ root, proofs: inclusion, trust, candidates, claimedSignedAt: signature.signedTs });
     errors.push(...proofs.errors.map((message) => ({ code: "PROOF_INVALID", message })));
     if (proofs.admission) signatures.push(proofs.admission);
     anchoring = proofs.anchoring;

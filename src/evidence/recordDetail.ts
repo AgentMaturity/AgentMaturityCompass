@@ -91,7 +91,7 @@ function factsFor(reader: RecordReader, row: StoredRow, record: Description, met
     add("Stage", meta.stage);
     add("Revision", meta.revisionNo);
   }
-  if (type === "FLEET_AGENT_FROZEN") {
+  if (type === "FLEET_AGENT_FROZEN" || type === "FLEET_AGENT_FREEZE_LIFTED") {
     add("Reason", content.reason);
     add("Report", content.incidentId);
   }
@@ -154,7 +154,7 @@ export function describeRecord(reader: RecordReader, window: RecordWindow): Reco
   const allowed = reader.canReadContent(record.type);
   const words = read.status === "ok" && read.bytes.length ? read.bytes.toString("utf8") : undefined;
   let content: Fields = {};
-  if (record.type === "FLEET_AGENT_FROZEN" && words) {
+  if ((record.type === "FLEET_AGENT_FROZEN" || record.type === "FLEET_AGENT_FREEZE_LIFTED") && words) {
     try { content = object(JSON.parse(words)); } catch { /* old text */ }
   }
   const facts = factsFor(reader, row, record, meta, content);

@@ -170,11 +170,12 @@ export class RecordReader {
     const kind = kindOf(type, raw);
     const meta = hiddenProject || (accountEvent(type) && !this.owner) ? {} : raw;
     let who = whoOf(type, meta, this.owner);
-    if (type === "FLEET_AGENT_FROZEN") {
+    // Who stopped an agent, or let it go on, stands in the text of the record.
+    if (type === "FLEET_AGENT_FROZEN" || type === "FLEET_AGENT_FREEZE_LIFTED") {
       const full = this.ledger.db.prepare("SELECT * FROM evidence_events WHERE id=?").get(row.id) as EvidenceEvent;
       const payload = readEventPayload(this.workspace, full, { maxBytes: 65536 });
       if (payload.status === "ok") {
-        try { who = name(object(JSON.parse(payload.bytes.toString("utf8"))).frozenBy); } catch { /* old text */ }
+        try { who = whoOf(type, object(JSON.parse(payload.bytes.toString("utf8"))), this.owner); } catch { /* old text */ }
       }
     }
     if (type === "A4_STATE" && name(meta.projectId) && typeof meta.seq === "number") {

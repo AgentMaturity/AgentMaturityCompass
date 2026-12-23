@@ -117,7 +117,8 @@ function passportWithTrust(params: VerifyParams, trust: TrustContext = operatorT
 }
 
 function binderWithTrust(params: VerifyParams, trust: TrustContext = operatorTrust): VerifyResult {
-  const { report: _report, ...rest } = binderVerifier.verifyAuditBinderFile(Object.create(params, { trust: { value: trust } }));
+  // The case file work added where private text stands. The original had no such field.
+  const { report: _report, privateText: _privateText, ...rest } = binderVerifier.verifyAuditBinderFile(Object.create(params, { trust: { value: trust } }));
   return rest;
 }
 
@@ -233,7 +234,9 @@ describe("entire archived signed artifact workflows against real local signature
         expect(d.verify(params(currentAccess))).toEqual(d.original(params(originalAccess)));
         // P0-09: neither verifier reads workspace keys to check the signature any more (each original read workspace
         // last for that); the trust context decides instead.
-        expect(currentAccess).toEqual(originalAccess.slice(0, -1));
+        // The binder also asks its own workspace which keys were revoked. That can refuse a signer, never admit one.
+        const asked = (access: string[]) => name === "binder" ? access.filter(key => key !== "workspace") : access;
+        expect(asked(currentAccess)).toEqual(asked(originalAccess.slice(0, -1)));
         expect(originalAccess.at(-1)).toBe("workspace");
       });
 
@@ -267,9 +270,12 @@ describe("entire archived signed artifact workflows against real local signature
         for (const content of ["{bad-json", "{}", "null"]) {
           const { root, document } = unpack(d);
           writeFileSync(join(document, `${name}.json`), content);
-          const result = compare(d, { file: pack(root) });
+          const file = pack(root);
+          // The binder reads its JSON strictly and refuses repeated fields, so its words differ from the original.
+          const result = name === "binder" ? withTrust(name, { file }) : compare(d, { file });
           expect(result.ok).toBe(false);
           expect(codes(result)).toEqual(["VERIFY_EXCEPTION"]);
+          expect(codes(d.original({ file }))).toEqual(["VERIFY_EXCEPTION"]);
         }
       });
 
@@ -305,8 +311,13 @@ describe("entire archived signed artifact workflows against real local signature
           : passportVerifier.verifyPassportArtifactFile({ file, trust: pinnedTrust([]) });
         expect(unpinned.ok).toBe(false);
         expect(unpinned.report.issuerAdmission.signatures[0]?.status).toBe("not-pinned");
-        expect(withTrust(name, { file }).ok).toBe(true);
-        expect(withTrust(name, { file, workspace, publicKeyPath: key }).ok).toBe(true);
+        // A binder names its signer twice. When one of the two was taken out, the file changed and AMC refuses it.
+        const admitted = name === "passport";
+        for (const params of [{ file }, { file, workspace, publicKeyPath: key }]) {
+          const result = withTrust(name, params);
+          expect(result.ok).toBe(admitted);
+          expect(codes(result)).toEqual(admitted ? [] : ["SIGNATURE_INVALID"]);
+        }
       });
 
       test.each(["missing scan", "failed scan", "malformed scan", "checksum mismatch", "missing checksum"])("privacy %s retains the domain policy", tamper => {

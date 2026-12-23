@@ -17,7 +17,7 @@ export function accountEvent(type: string): boolean {
 }
 
 const changes = new Set(["POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED",
-  "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE"]);
+  "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
 
 export function kindOf(type: string, meta: Fields): RecordKind {
@@ -55,6 +55,7 @@ export function whoOf(type: string, meta: Fields, owner: boolean): string | null
   if (type === "KILL_SWITCH_ACTIVATED") return name(meta.issuedBy);
   if (type === "KILL_SWITCH_RELEASED") return name(meta.releasedBy);
   if (type === "FLEET_AGENT_FROZEN") return name(meta.frozenBy);
+  if (type === "FLEET_AGENT_FREEZE_LIFTED") return name(meta.liftedBy);
   if (type === "A4_STATE") return name(meta.actorUsername);
   if (decisionTypes.has(type)) return name(meta.username);
   return null;
@@ -77,8 +78,10 @@ export const sentences: Readonly<Record<string, string>> = {
   TOOL_CALL_DENIED: "AMC refused an action.",
   TOOL_CALL_ALLOWED: "AMC allowed a tool request.",
   TOOL_CALL_FAILED: "A tool call failed.",
+  CONNECTION_CHANGED: "A person changed a connection.",
   FLEET_AGENT_FROZEN: "A person stopped an agent.",
   FLEET_AGENT_UNFROZEN: "A stop on an agent ended.",
+  FLEET_AGENT_FREEZE_LIFTED: "A person let an agent work again.",
   EXECUTE_FROZEN_ACTIVE: "AMC recorded a stop on some actions.",
   KILL_SWITCH_ACTIVATED: "A stop took effect.",
   KILL_SWITCH_RELEASED: "A stop ended.",
@@ -368,6 +371,7 @@ export function sentenceFor(type: string, meta: Fields, who: string | null, stre
   if (type === "HUMAN_LOGIN_SUCCESS" && who) sentence = who + " signed in.";
   if (type === "USER_CHANGE" && name(meta.username)) sentence = (who ?? "Someone") + " changed the account for " + name(meta.username) + ".";
   if (type === "FLEET_AGENT_FROZEN" && who) sentence = who + " stopped an agent.";
+  if (type === "FLEET_AGENT_FREEZE_LIFTED" && who) sentence = who + " let an agent work again.";
   if (type === "KILL_SWITCH_ACTIVATED" && meta.mode === "stop_all" && object(meta.scope).kind === "workspace") {
     sentence = "A stop took effect for the whole workspace.";
   }
