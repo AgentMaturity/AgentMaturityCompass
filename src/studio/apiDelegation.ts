@@ -110,6 +110,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
   }
 
   let principal: string | undefined;
+  let chatPrincipalId: string | undefined;
   let browserOwnerId: string | undefined;
   let nativeTasks: NativeTaskApiContext | undefined;
   let revalidateAuthority: (() => boolean) | undefined;
@@ -141,6 +142,8 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     principal = principalFromAuth(apiAuth) ?? undefined;
     adminToken = apiAuth.isAdmin;
     roles = apiAuth.roles;
+    chatPrincipalId = apiAuth.isAdmin ? "bootstrap-admin" : apiAuth.userId
+      ? `session:${apiAuth.sessionAuthSource ?? "LOCAL_USER"}:${apiAuth.userId}` : undefined;
     const identity = JSON.stringify([apiAuth.isAdmin, apiAuth.userId ?? null, apiAuth.username, apiAuth.agentId, apiAuth.sessionAuthSource ?? null]);
     const signedObservation = isSignedObservation(params.pathname, params.method);
     const ownerSetup = isOwnerSetupWrite(params.pathname, params.method);
@@ -188,8 +191,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
           return true;
         }
         // A renamed/recreated username must not inherit another user's task ownership.
-        const principalId = apiAuth.isAdmin ? "bootstrap-admin"
-          : `session:${apiAuth.sessionAuthSource ?? "LOCAL_USER"}:${actor.userId}`;
+        const principalId = chatPrincipalId ?? `session:${apiAuth.sessionAuthSource ?? "LOCAL_USER"}:${actor.userId}`;
         const plan = service && params.pathname.startsWith("/api/v1/native-tasks") && params.nativeExecutionAllowed
           ? localPlan(params.req, params.workspace, principalId, service.openKeyStore, () => params.authenticate(params.req, params.workspace, params.token),
             params.nativeExecutionAllowed) : undefined;
@@ -218,6 +220,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     revalidateAuthority,
     adminToken,
     browserOwnerId,
-    roles
+    roles,
+    chatPrincipalId
   );
 }

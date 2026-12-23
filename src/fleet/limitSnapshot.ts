@@ -1,0 +1,35 @@
+import { statSync } from "node:fs";
+import { budgetsPath, budgetsSigPath, fleetBudgetStatuses, type evaluateBudgetStatus } from "../budgets/budgets.js";
+import { localDayStart } from "../budgets/nativeBudgetUsage.js";
+import { storeKey } from "../evidence/sessionAudit.js";
+import { openLedger } from "../ledger/ledger.js";
+
+type Status = ReturnType<typeof evaluateBudgetStatus>;
+interface Snapshot { at: number; policy: string; stamp: string; latestTs: number; statuses: Map<string, Status> }
+const cache = new Map<string, Snapshot>();
+
+/** For display only. Never carry a snapshot over local midnight, a clock reversal or a policy edit. */
+export function limitSnapshot(workspace: string, agents: readonly string[], now: number): Snapshot {
+  const policy = [budgetsPath(workspace), budgetsSigPath(workspace)].map(path => {
+    const stat = statSync(path, { throwIfNoEntry: false });
+    return stat ? [stat.ino, stat.mtimeMs, stat.size].join(":") : "-";
+  }).join("|");
+  const stamp = storeKey(workspace);
+  const prior = cache.get(workspace);
+  if (prior && prior.policy === policy && prior.at <= now && prior.at >= localDayStart(now)
+    && agents.every(id => prior.statuses.has(id))) {
+    if (now - prior.at < 60_000) return prior;
+    // Without future records or any activity still in the sliding minute, these counts stay exact until midnight.
+    if (prior.stamp === stamp && prior.latestTs <= prior.at && agents.every(id => {
+      const minute = prior.statuses.get(id)!.usage.minute;
+      return !Object.values(minute).some(value => typeof value === "number" && value !== 0);
+    })) return { ...prior, at: now };
+  }
+  const ledger = openLedger(workspace, { readonly: true });
+  try {
+    const snapshot = { at: now, policy, stamp, ...fleetBudgetStatuses(workspace, agents, now, ledger) };
+    if (cache.size >= 16) cache.delete(cache.keys().next().value!);
+    cache.set(workspace, snapshot);
+    return snapshot;
+  } finally { ledger.close(); }
+}

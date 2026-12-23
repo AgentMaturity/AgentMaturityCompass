@@ -1,6 +1,12 @@
 import { flag, integer, object, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
 const id = { ...text, pattern: "^[A-Za-z0-9._:-]{1,128}$" };
+const time = { type: "string", format: "date-time" };
+const amount = { type: ["number", "null"] };
+const cost = { requests: integer, usd: amount, estimate: flag, unknownRequests: integer };
+const buckets = { type: "array", items: object({ key: text, ...cost }) };
+const alive = { enum: [true, false, "unknown"] };
+const hours = { type: ["integer", "null"], minimum: 1, maximum: 168 };
 const agent = { agentId: text };
 const limit = { ...integer, default: 25 };
 const orgRun = { redacted: { ...flag, default: true } };
@@ -11,6 +17,32 @@ const reason = { ...text, pattern: "\\S" };
 export function runtimeOperations(): Paths {
   return {
     ...protectedEndpoints("Runtime controls", [
+      { method: "GET", path: "/usage", summary: "Read recorded AI spending by local day, company, model and agent",
+        description: "From local month start to now by default. Excludes trials and questions from your own programs. Unknown prices stay null. Check the window for the time of the last calculation.",
+        query: { since: time, until: time }, data: object({ known: flag, reason: text, note: text, window: object({ since: time, until: time, dayBasis: { const: "local" } }),
+          total: object(cost), company: buckets, model: buckets, agent: buckets, day: buckets, leftOut: integer,
+          pairs: { type: "array", items: object({ ...agent, provider: text, requests: integer, usd: amount }) } }, ["known"]) },
+      { method: "GET", path: "/runtime/now", summary: "Check open work and actions with no recorded end",
+        data: object({ generatedTs: integer, complete: flag, unknownEnds: integer,
+          tasks: { type: "array", items: object({ ...agent, alive, state: text, mine: flag, startedTs: { type: ["integer", "null"] } }) },
+          actions: { type: "array", items: object({ ...agent, toolName: text, actionClass: text, state: text, startedTs: integer, heartbeatTs: { type: ["integer", "null"] } }) } }) },
+      { method: "GET", path: "/console/today", summary: "See work recorded since local midnight or a time in milliseconds",
+        query: { since: integer }, data: object({ agents: { type: "array", items: object({ ...agent, changes: integer, asked: integer, refused: integer,
+          lastSeenTs: integer, spans: { type: "array", items: object({ from: integer, to: integer, kind: text }) } }) },
+          last: { type: "array", items: object({ ...agent, ts: integer, what: text, by: text }) }, complete: flag,
+          problems: { type: "array", items: object({ sessionId: text, code: text, reason: text }) } }) },
+      { method: "GET", path: "/console/limits-today", summary: "Read use of this agent's limits, kept for up to a minute",
+        query: agent, requiredQuery: ["agentId"], data: object({ ...agent, generatedTs: integer, ok: flag, reasons: stringList, usage: object({ daily: {}, minute: {} }) }) },
+      { method: "POST", path: "/fleet/quiet", summary: "Set how often an agent should have a record, or clear the interval with null",
+        sessionOnly: true, nativeIntent: true, body: { ...object({ ...agent, everyHours: hours }, ["agentId", "everyHours"]), additionalProperties: false },
+        data: object({ ...agent, everyHours: hours }), responses: { "409": { description: "AMC could not sign the change." } } },
+      { method: "GET", path: "/agents/{id}/counts", summary: "Count work since the latest recorded production deployment or rollback",
+        query: { since: { const: "release" } }, requiredQuery: ["since"], responses: notFound,
+        data: object({ since: integer, sessions: integer, actions: integer, asked: integer, refused: integer, unknownEnds: integer, complete: flag }) },
+      { method: "GET", path: "/agents/{id}/day", summary: "Read one agent's records between two times in milliseconds or ISO format",
+        query: { from: text, to: text }, requiredQuery: ["from", "to"],
+        data: object({ marks: { type: "array", items: object({ ts: integer, kind: text }) }, first: { type: ["integer", "null"] },
+          last: { type: ["integer", "null"] }, count: integer, complete: flag }) },
       { method: "GET", path: "/runtime/kill-switch", summary: "Check active stops and unverifiable records",
         data: object({ active: flag, kills: { type: "array", items: {} }, unverifiable: integer }, ["active", "kills", "unverifiable"]) },
       { method: "POST", path: "/runtime/kill-switch", summary: "Stop new effects or all work in a chosen scope", status: 201,
@@ -27,7 +59,7 @@ export function runtimeOperations(): Paths {
       { method: "GET", path: "/runtime/tool-rates", summary: "Measure observed tool use in a time window",
         query: { ...agent, window: { ...text, default: "24h", description: "A positive count of minutes, hours or days, for example 30m." } } },
       { method: "GET", path: "/fleet/inventory", summary: "List agents with cost and status",
-        query: { window: { ...text, description: "A positive duration such as 30s, 45m, 12h or 30d." },
+        query: { light: { const: "1", description: "Leave out costs. Use without CSV options." }, window: { ...text, description: "A positive duration such as 30s, 45m, 12h or 30d." },
           format: { const: "csv", description: "Download a CSV file." }, include: { const: "csv", description: "Include CSV in JSON." } },
         successContent: { "text/csv": { schema: text } } },
       { method: "POST", path: "/fleet/freeze", summary: "Freeze one agent and open an incident", status: 201,

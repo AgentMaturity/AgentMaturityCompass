@@ -58,8 +58,8 @@ For each agent the inventory shows:
 - **Owner**, and how many agents have none.
 - **Runs on**: the runtime and its version, taken from the sessions that registered with AMC's hooks. A Claude Code
   or Pi release AMC has not qualified is marked as such.
-- **Last seen**: the newest record that names the agent in AMC's ledger. AMC's own actions about the agent, such as a
-  freeze, do not count.
+- **Last record** includes records linked through the opening of a chat. A person's approval can move this time
+  forward. AMC leaves out stop records. The time alone cannot tell you whether the agent is working.
 - **Hooks**: which hook is installed, in which mode, and whether control is verified for a registered session.
 - **Budget**: the daily limit from the signed budgets file, or "none".
 - **Frozen**: yes or no.
@@ -70,6 +70,22 @@ For each agent the inventory shows:
 The Compass Console shows the same table on the **Fleet** page, with **Download as CSV** and **Download as JSON**
 buttons. Studio answers `GET /api/v1/fleet/inventory` (add `?format=csv` for the spreadsheet file, `?window=7d` for
 another cost window). Reading the inventory writes nothing.
+
+Use `GET /api/v1/fleet/inventory?light=1` for JSON without costs. Both forms include the agent's job, the most
+recent model AMC recorded, the number of watched runs and the result of checking the limits. A missing limit
+result means AMC could not check it. `GET /api/v1/console/limits-today?agentId=default` gives the counts behind
+the result. These figures can be up to one minute old.
+
+An owner signed in to Studio can send `POST /api/v1/fleet/quiet` with `{"agentId":"default","everyHours":24}`.
+Use the same browser request headers as other owner setup changes. Choose a whole number from 1 to 168 or use
+`null` to clear the interval. Inventory compares the last record with this interval in elapsed hours. Without a
+first record there is no overdue time. A false `quietKnown` means AMC could not verify the setting. This check
+runs when you read the inventory. It sends no messages.
+
+For the same totals as `amc usage`, use `GET /api/v1/usage`. It leaves out test runs and questions from your
+own programs. It starts at local midnight on the first day of the month by default. You can give `since` and
+`until` as ISO times with a time zone. Check the returned window and the number of requests with unknown prices.
+A missing price stays `null`. A failed check gives `known: false` and no totals.
 
 In the CSV, a cell that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet shows it as text and
 does not run it as a formula.

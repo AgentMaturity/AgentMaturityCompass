@@ -6,6 +6,10 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { handleUsageRoute } from './usageRouter.js';
+import { handleWorkRoute } from './workRouter.js';
+import { handleRuntimeNowRoute } from './runtimeNowRouter.js';
+import { handleQuietRoute } from './quietRouter.js';
 import { handleShieldRoute } from './shieldRouter.js';
 import { handleEnforceRoute } from './enforceRouter.js';
 import { handleVaultRoute } from './vaultRouter.js';
@@ -65,6 +69,7 @@ export interface ApiRouteContext {
   /** Set only after a Studio owner session passes browser admission for this action. */
   browserOwnerId?: string;
   roles?: ReadonlySet<string>;
+  chatPrincipalId?: string;
   apiToken?: string;
   /**
    * Identity of the authenticated caller, supplied by the auth layer.
@@ -118,6 +123,26 @@ export const PUBLIC_API_V1_PATHS = new Set<string>([
 ]);
 
 export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
+  {
+    id: 'usage', description: 'Recorded AI costs by company, model, agent and local day',
+    prefixes: ['/api/v1/usage'], methods: ['GET'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: workspaceRoute(handleUsageRoute)
+  },
+  {
+    id: 'console-work', description: 'Work recorded today and current use of the limits',
+    prefixes: ['/api/v1/console/today', '/api/v1/console/limits-today'], methods: ['GET'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: workspaceRoute(handleWorkRoute)
+  },
+  {
+    id: 'runtime-now', description: 'Open chats and unsettled actions',
+    prefixes: ['/api/v1/runtime/now'], methods: ['GET'], auth: 'protected', validationPolicy: 'router-local',
+    handler: (pathname, method, req, res, context) => handleRuntimeNowRoute(pathname, method, req, res, context.workspace, context.chatPrincipalId)
+  },
+  {
+    id: 'fleet-quiet', description: 'Sign the interval between records for one agent',
+    prefixes: ['/api/v1/fleet/quiet'], methods: ['POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleQuietRoute
+  },
   {
     id: 'native-tasks',
     description: 'Authenticated standalone native task sessions in Studio',
@@ -576,7 +601,8 @@ export async function handleApiRoute(
   revalidateAuthority?: () => boolean,
   adminToken = false,
   browserOwnerId?: string,
-  roles?: ReadonlySet<string>
+  roles?: ReadonlySet<string>,
+  chatPrincipalId?: string
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/')) return false;
   // Studio binds first (it may trust a forwarder's id); every other caller gets a server-generated one.
@@ -591,7 +617,7 @@ export async function handleApiRoute(
     if (resultRoute) labelResultsOn(res, (data) => labelResult(resultRoute, data, workspace));
     if (route) {
       const handled = await route.handler(pathname, method, req, res, {
-        workspace, apiToken, principal, adminToken, browserOwnerId, roles, ...(nativeTasks ? { nativeTasks } : {}), ...(revalidateAuthority ? { revalidateAuthority } : {})
+        workspace, apiToken, principal, adminToken, browserOwnerId, roles, chatPrincipalId, ...(nativeTasks ? { nativeTasks } : {}), ...(revalidateAuthority ? { revalidateAuthority } : {})
       });
       if (handled) {
         return true;

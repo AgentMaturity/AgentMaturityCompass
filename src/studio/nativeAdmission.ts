@@ -84,7 +84,7 @@ export function isSignedObservation(pathname: string, method: string) {
 }
 
 export function isOwnerSetupWrite(pathname: string, method: string): boolean {
-  return method.toUpperCase() === "POST" && (pathname === "/api/v1/agents/proposals" || pathname === "/api/v1/policy/approval/init" || pathname === "/api/v1/policy/drift/init");
+  return method.toUpperCase() === "POST" && (pathname === "/api/v1/fleet/quiet" || pathname === "/api/v1/agents/proposals" || pathname === "/api/v1/policy/approval/init" || pathname === "/api/v1/policy/drift/init");
 }
 
 export function isNativeProtectedPath(pathname: string, method: string): boolean {

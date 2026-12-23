@@ -1,4 +1,5 @@
 import type { ApiRouteHandler } from "./index.js";
+import { handleAgentWorkRoute } from "./agentWorkRouter.js";
 import { handleAgentTimelineRoute } from "./agentTimelineRouter.js";
 import { apiError, apiSuccess, bodyJson } from "./apiHelpers.js";
 
@@ -21,5 +22,6 @@ export const handleAgentRoute: ApiRouteHandler = async (pathname, method, req, r
     }
     return true;
   }
-  return handleAgentTimelineRoute(pathname, method, req, res, workspace);
+  return await handleAgentWorkRoute(pathname, method, req, res, workspace)
+    || handleAgentTimelineRoute(pathname, method, req, res, workspace);
 };

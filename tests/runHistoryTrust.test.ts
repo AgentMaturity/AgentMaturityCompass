@@ -145,6 +145,25 @@ describe("trusted run history", () => {
     expect(history().latest?.coverage).toBeUndefined();
   });
 
+  test("the five areas split accepted records into observed and reported once per question", () => {
+    const { add, history, levelInputs } = assessmentHistory();
+    const questions = getQuestionSet().questions;
+    const reach = questions.map(({ id, layerName }) => ({ questionId: id, layerName, weight: 1, ceiling: 5 }));
+    const scores = questions.map(({ id }, i) => ({ questionId: id, evidenceEventIds: i < 2 ? ["event-" + i] : [],
+      claimedLevel: 0, supportedMaxLevel: 0, finalLevel: 0, confidence: 0, flags: [], narrative: "" }));
+    const rows = scores.slice(0, 2).map(({ questionId, evidenceEventIds }, i) => ({ questionId, acceptedEvidenceIds: evidenceEventIds,
+      signedEvidenceRefs: [{ evidenceId: evidenceEventIds[0], trustTier: i ? "SELF_REPORTED" : "OBSERVED_HARDENED", eventType: i ? "test" : "audit" },
+        { evidenceId: "unrelated", trustTier: "OBSERVED" }] }));
+    add(1, { levelInputs: { ...levelInputs, reach }, questionScores: scores, questionApplicability: { status: "answered", notApplicable: [] },
+      questionExplainability: { runId: "test_1", agentId: "default", rows } as unknown as DiagnosticReport["questionExplainability"],
+      evidenceCoverage: Number((2 / scores.length).toFixed(4)) });
+    const coverage = history().latest?.coverage;
+    expect(coverage?.areas).toHaveLength(5);
+    expect(coverage?.areas?.reduce((sum, a) => sum + a.seen, 0)).toBe(1);
+    expect(coverage?.areas?.reduce((sum, a) => sum + a.reported, 0)).toBe(1);
+    expect(coverage?.areas?.reduce((sum, a) => sum + a.total, 0)).toBe(coverage?.total);
+  });
+
   test("A4 shows observation shortfalls from the latest signed explanation without treating event links as qualifying observations", () => {
     const { add, history, levelInputs } = assessmentHistory();
     const id = "AMC-5.29", events = ["private-1", "private-2", "private-3", "private-4"];

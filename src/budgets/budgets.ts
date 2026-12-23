@@ -399,16 +399,20 @@ function budgetNextSteps(agentId: string, reasons: readonly string[], unknownBlo
   return next;
 }
 
-export function evaluateBudgetStatus(workspace: string, agentId: string, now = Date.now(), options: { trust?: TrustContext } = {}): {
-  ok: boolean;
-  reasons: string[];
-  /** What to run or wait for to continue, in plain words; empty when nothing blocks. */
-  next: string[];
-  exceededActionClasses: ActionClass[];
-  usage: ReturnType<typeof budgetUsageSnapshot>;
-  budgetConfigValid: boolean;
-  nativeAdmissionPolicy: { unknownTokenUsage: "BLOCK" | "ALLOW_WITH_WARNING"; tokenLimit: "between-dispatch-threshold"; costLimit: "signed-request-reservations" | "disabled"; acceptUnknownUsageBefore: string | null };
+export function evaluateBudgetStatus(workspace: string, agentId: string, now = Date.now(), options: { trust?: TrustContext } = {}): BudgetStatus {
+  return budgetStatus(workspace, agentId, extra => budgetUsageSnapshot(workspace, agentId, now, { ...options, ...extra }));
+}
+
+/** Display only. All agents share one verified snapshot. Admission always uses evaluateBudgetStatus. */
+export function fleetBudgetStatuses(workspace: string, agents: readonly string[], now: number, ledger: ReturnType<typeof openLedger>): {
+  statuses: Map<string, BudgetStatus>; latestTs: number
 } {
+  const rows = readBudgetEvents(workspace, ledger);
+  const statuses = new Map(agents.map(id => [id, budgetStatus(workspace, id, extra => projectBudgetUsage(rows, id, now, extra))] as const));
+  return { statuses, latestTs: rows.reduce((latest, row) => Math.max(latest, row.ts), 0) };
+}
+
+function budgetStatus(workspace: string, agentId: string, usageFor: (options?: BudgetProjectionOptions) => BudgetUsage): BudgetStatus {
   const nativeAdmissionPolicy = (unknownTokenUsage: "BLOCK" | "ALLOW_WITH_WARNING" = "BLOCK", usd = true, acceptUnknownUsageBefore: string | null = null) => ({ unknownTokenUsage, tokenLimit: "between-dispatch-threshold" as const, costLimit: usd ? "signed-request-reservations" as const : "disabled" as const, acceptUnknownUsageBefore });
   let policyBytes: Buffer | undefined;
   try { policyBytes = readFileSync(budgetsPath(workspace)); } catch { /* Preserve the existing invalid/missing policy status branch. */ }
@@ -420,7 +424,7 @@ export function evaluateBudgetStatus(workspace: string, agentId: string, now = D
       reasons,
       next: budgetNextSteps(agentId, reasons, false),
       exceededActionClasses: ["DEPLOY", "WRITE_HIGH", "SECURITY"],
-      usage: budgetUsageSnapshot(workspace, agentId, now, options),
+      usage: usageFor(),
       budgetConfigValid: false,
       nativeAdmissionPolicy: nativeAdmissionPolicy()
     };
@@ -434,12 +438,12 @@ export function evaluateBudgetStatus(workspace: string, agentId: string, now = D
       reasons: [],
       next: [],
       exceededActionClasses: [],
-      usage: budgetUsageSnapshot(workspace, agentId, now, options),
+      usage: usageFor(),
       budgetConfigValid: true,
       nativeAdmissionPolicy: nativeAdmissionPolicy()
     };
   }
-  const usage = budgetUsageSnapshot(workspace, agentId, now, { ...options, ...acceptUnknownOption(budget) });
+  const usage = usageFor(acceptUnknownOption(budget));
   const reasons: string[] = [];
   const exceededActionClasses: ActionClass[] = [];
   if (budget.daily.maxCostUsd !== null && usage.daily.llmUnreservedCostRequests > 0) {
@@ -485,6 +489,17 @@ export function evaluateBudgetStatus(workspace: string, agentId: string, now = D
     nativeAdmissionPolicy: nativeAdmissionPolicy(budget.unknownTokenUsage, budget.daily.maxCostUsd !== null, budget.acceptUnknownUsageBefore ?? null)
   };
 }
+
+type BudgetStatus = {
+  ok: boolean;
+  reasons: string[];
+  /** What to run or wait for to continue, in plain words; empty when nothing blocks. */
+  next: string[];
+  exceededActionClasses: ActionClass[];
+  usage: ReturnType<typeof budgetUsageSnapshot>;
+  budgetConfigValid: boolean;
+  nativeAdmissionPolicy: { unknownTokenUsage: "BLOCK" | "ALLOW_WITH_WARNING"; tokenLimit: "between-dispatch-threshold"; costLimit: "signed-request-reservations" | "disabled"; acceptUnknownUsageBefore: string | null };
+};
 
 export function resetBudgetDay(params: {
   workspace: string;

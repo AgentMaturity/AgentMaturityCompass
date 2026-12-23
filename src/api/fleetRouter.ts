@@ -3,6 +3,7 @@
  * Full parity with: amc fleet *, amc agent *, amc freeze *
  */
 
+import { z } from 'zod';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { KeyProviderError } from '../keys/provider.js';
 import { bodyJson, apiSuccess, apiError, pathParam, queryParam } from './apiHelpers.js';
@@ -247,7 +248,18 @@ export async function handleFleetRoute(
       const { fleetInventoryCsv } = await import('../fleet/inventoryRender.js');
       const { fleetWindowMs } = await import('../fleet/fleetActions.js');
       const window = queryParam(req.url ?? '', 'window');
-      const inventory = await buildFleetInventory(workspace, window === undefined ? {} : { costWindowMs: fleetWindowMs(window) });
+      const light = z.literal('1').optional().safeParse(queryParam(req.url ?? '', 'light'));
+      if (!light.success || (light.data && (queryParam(req.url ?? '', 'format') || queryParam(req.url ?? '', 'include')))) {
+        apiError(res, 400, 'Use light=1 without a spreadsheet option.', 'INVALID_INVENTORY_QUERY');
+        return true;
+      }
+      const inventory = await buildFleetInventory(workspace, { light: !!light.data, costWindowMs: window === undefined ? undefined : fleetWindowMs(window) });
+      if (light.data) {
+        const { costByOwner, costWindow, costNote, costProblem, agents, unregistered, ...summary } = inventory;
+        const omitCost = ({ cost, ...row }: typeof agents[number]) => row;
+        apiSuccess(res, { ...summary, agents: agents.map(omitCost), unregistered: unregistered.map(omitCost) });
+        return true;
+      }
       const format = queryParam(req.url ?? '', 'format');
       if (format === 'csv') {
         res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="amc-fleet-inventory.csv"' });

@@ -73,6 +73,32 @@ function examplesFor(report: DiagnosticReport, rows: ReturnType<typeof countedQu
   return examples.slice(0, 3);
 }
 
+// Only the recorded reach can place an old question in an area. Never substitute today's bank.
+function coverageAreas(report: DiagnosticReport, included: ReturnType<typeof countedQuestions>) {
+  const reach = report.levelInputs?.reach;
+  if (!Array.isArray(reach) || report.layerScores.length !== 5) return;
+  const layers = new Map(reach.map(row => [row.questionId, row.layerName]));
+  const areas = new Map(report.layerScores.map(({ layerName }) => [layerName, { layerName, seen: 0, reported: 0, total: 0 }]));
+  if (layers.size !== reach.length || areas.size !== 5) return;
+  const details = savedDetails(report);
+  const byId = new Map(details.map(row => [row.questionId, row]));
+  if (byId.size !== details.length) return;
+  for (const question of included) {
+    const layer = layers.get(question.id);
+    const area = layer && areas.get(layer);
+    if (!area) return;
+    area.total++;
+    if (!question.evidence.length) continue;
+    const detail = byId.get(question.id);
+    const seen = detail && Array.isArray(detail.signedEvidenceRefs) && detail.signedEvidenceRefs.some(ref =>
+      (ref?.trustTier === "OBSERVED" || ref?.trustTier === "OBSERVED_HARDENED")
+      && question.evidence.includes(ref.evidenceId) && detail.acceptedEvidenceIds.includes(ref.evidenceId));
+    if (seen) area.seen++;
+    else area.reported++;
+  }
+  return [...areas.values()];
+}
+
 // Reconcile the signed coverage fraction with its underlying rows. Never recalculate an
 // old report against the current question bank or expose event IDs and exclusion reasons.
 function questionCoverage(report: DiagnosticReport, now: number, includeGaps: boolean) {
@@ -90,7 +116,8 @@ function questionCoverage(report: DiagnosticReport, now: number, includeGaps: bo
   const first = included.find(row => row.evidence.length === 0);
   const gap = first && savedDetails(report).find(row => row.questionId === first.id && !row.acceptedEvidenceIds.length);
   const examples = examplesFor(report, included.filter(row => row.evidence.length), includeGaps);
-  return { matched, total, ...(examples.length ? { examples } : {}),
+  const areas = coverageAreas(report, included);
+  return { matched, total, ...(areas ? { areas } : {}), ...(examples.length ? { examples } : {}),
     ...(gap ? { gap: { id: gap.questionId, title: gap.title, hint: gap.repairHint } } : {}) };
 }
 
