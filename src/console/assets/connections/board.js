@@ -52,6 +52,18 @@ function money({ usage, by = "company", now }) {
     ${first && cmd(`amc usage --since ${first} --by ${by === "company" ? "provider" : by}`, "This month")}</div></section>`;
 }
 
+function inventory({mcp,passes,now}) {
+  return html`${mcp && html`<section class="block"><h2>Saved tool programs</h2>
+    ${mcp.servers.length ? table(["Program","Where","Review","Tools"],mcp.servers.map(row=>
+      [row.id,row.scope,row.state === "changed" ? "Changed since review" : row.state === "reviewed" ? "Reviewed" : "Waiting for review",row.tools.join(", ") || "None"]))
+      : html`<p>No saved program found.</p>`}
+    ${mcp.problems.map(row=>html`<p>AMC could not read ${row.id || "a program"} in ${row.scope}.</p>`)}</section>`}
+    ${passes === null ? html`<p>AMC could not check the passes.</p>` : passes && html`<section class="block"><h2>Passes for programs</h2>
+      ${!passes.complete && html`<p>AMC cannot list every older pass.</p>`}${passes.warning && html`<p>${passes.warning}</p>`}
+      ${table(["Agent","What it covers","End","Pass"],passes.leases.map(row=>[row.agentId,row.scopes.join(", "),
+        row.revoked ? "Taken back" : when(row.expiresTs,now),row.leaseId]))}</section>`}`;
+}
+
 function ways({ ports }) {
   const { host, apiPort, gatewayPort } = ports?.studio ?? {};
   const at = host?.includes(":") ? `[${host}]` : host;
@@ -64,7 +76,7 @@ function ways({ ports }) {
     ]) : html`<p>${ports === null ? "AMC could not read the addresses." : "Checking addresses…"}</p>`}
     <div class="actions">${btn("Tools and open requests", { to: "./toolhub" })}${btn("Give a program a pass by hand", { to: "./leases" })}
     ${btn("Plugins", { to: "./plugins" })}</div>
-    ${cmd("amc credentials list", "Names of keys")}${cmd("amc connect hooks status --provider codex", "Is Codex connected?")}
+    ${cmd("amc credentials list", "Names of keys")}
     ${cmd("amc connect --print-env --runtime otel", "What a program needs for traces")}</section>`;
 }
 
@@ -108,6 +120,6 @@ export function board(s, { ai, watched, places, channels, missing, known }) {
     <div class="actions">${btn(ai.length ? "Ask it something" : "Ask a question", { to: "./chat?chat=new" })}${!s.me.thisComputer && btn("Give an agent a job", { to: "./a4" })}
     ${!s.me.thisComputer && btn("Messages to people", { to: "./integrations?view=messages" })}</div>
     ${keepMyWork(s.me)}
-    ${!s.me.thisComputer && html`${s.status?.signature?.reason === "integrations config missing" && html`<p>To set up messages, run <code>amc integrations init</code> in this workspace.</p>`}
-      ${s.me.roles.includes("OWNER") && boxes(s)}${money(s)}${programs(watched, s.now)}${ways(s)}`}`;
+    ${!s.me.thisComputer && html`${s.status?.signature?.reason === "integrations config missing" && html`<p class="pro">To set up messages, run <code>amc integrations init</code> in this workspace.</p>`}
+      ${s.me.roles.includes("OWNER") && boxes(s)}${money(s)}${programs(watched, s.now)}${inventory(s)}${ways(s)}`}`;
 }

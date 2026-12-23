@@ -1,6 +1,7 @@
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
+import { canManage } from "./review.js";
 import { when } from "./facts.js";
 import { back, lede, open, plug } from "./parts.js";
 
@@ -13,7 +14,7 @@ export function channels(s) {
   return list.map(c => {
     const last = c.lastDeliveredTs ?? recentDeliveries?.find(d => d.channelId === c.id && d.delivered)?.ts;
     return { ...c, channelId: c.id, id: "channel:" + c.id, kind: "channel", name: names[c.type] || c.id,
-      icon: "bell", stop: !c.enabled, text: c.id, fig: !c.enabled ? "Off" : c.example ? "Example" : last ? `Last message ${when(last,s.now)}` : "On" };
+      icon: "bell", stop: !c.enabled, text: c.id, fig: c.example ? "Example. Not sent." : [c.enabled ? "On" : "Off", last && `Last message ${when(last,s.now)}`].filter(Boolean).join(" · ") };
   });
 }
 
@@ -24,51 +25,82 @@ export function delivery(c, answer, now) {
   if (queued) return `It could not be delivered now. AMC tries again at ${when(queued.nextAttemptTs,now)}.`;
   const reason = answer.skipped?.find(item => item.startsWith(id + ":"))?.slice(id.length+1);
   if (!reason) return "AMC sent nothing. It does not know this place any more.";
+  if (/timeout|status-missing|finalization/i.test(reason)) return `AMC cannot confirm delivery. Look in ${c.name} before trying again.`;
   if (reason === "disabled") return "This place is switched off.";
   if (reason === "unsupported-event") return "This place cannot show a test message.";
   if (reason === "owner-mode-required") return "AMC runs in a mode that sends nothing.";
-  if (reason === "dispatch-artifacts-missing") return "AMC sent it, but could not write down that it did.";
+  if (reason === "dispatch-artifacts-missing") return "AMC could not write down the result. Check the destination before trying again.";
   if (reason.startsWith("missing-")) return "AMC cannot find the web address in its key store. An owner has to save it again.";
   return "AMC could not send it. Check the address and try again.";
 }
 
-const events = {
-  APPROVAL_REQUEST_CREATED: "A program asks for a tool, or somebody proposes a source",
+export const events = {
+  PROJECT_WAITING: "A project waits for a decision", WORKSPACE_STOPPED: "Somebody stops the workspace",
+  AGENT_QUIET: "An agent misses its expected check in",
+  APPROVAL_REQUEST_CREATED: "Somebody asks for approval",
   APPROVAL_DECISION_RECORDED: "Somebody answered a request", APPROVAL_QUORUM_MET: "Enough people agreed",
   APPROVAL_DENIED: "Somebody refused a request", APPROVAL_CANCELLED: "Somebody took a request back",
   APPROVAL_CONSUMED: "The program used the approval",
   APPROVAL_EXPIRED: "Somebody opens a request after it ends",
   GUARD_DENIED: "AMC refused an action of an agent it runs",
   VERIFICATION_FAILED: "A check failed", PASSPORT_VERIFICATION_FAILED: "A passport check failed",
-  UPDATE_POLICY_REFUSED: "The rules refused an update", INTEGRATION_TEST: "A test message",
-  INCIDENT_CREATED: "A report opens", INCIDENT_CLOSED: "A report closes", A4_GATE_OPENED: "A plan waits for a decision"
+  UPDATE_POLICY_REFUSED: "The rules refused an update",
+  INCIDENT_CREATED: "A report opens", INCIDENT_CLOSED: "A report closes"
 };
-function routes(c) {
+const ownerNote = html`<p>Only the owner on the computer running AMC can change channels or send a test message.</p>`;
+export const canSend = (s,c) => canManage(s) && c.enabled && !c.example && Boolean(c.channelId);
+const test = (c,go) => btn("Send a test message", { act:"message", val:c.id, go });
+const overview = go => btn("Messages to people", { to:"./integrations?view=messages", go });
+
+function routes(s,c) {
   const old = ["webhook","slack_webhook"].includes(c.type);
+  const edit = canManage(s) && c.type === "teams";
   const rows = [...new Set([...Object.keys(events), ...c.routedEvents])].map(key => {
-    const unavailable = old ? /^(GUARD_DENIED|INCIDENT_)/.test(key) : key === "A4_GATE_OPENED" || !Object.hasOwn(events,key);
-    return [events[key] ?? html`Another event <span class="pro">${key}</span>`,
-      unavailable ? "Not available" : c.enabled && c.routedEvents.includes(key) ? "On" : "Off"];
+    const unavailable = old ? /^(GUARD_DENIED|INCIDENT_|PROJECT_WAITING|AGENT_QUIET|WORKSPACE_STOPPED)/.test(key) : !Object.hasOwn(events,key);
+    const on = c.enabled && c.routedEvents.includes(key);
+    const label = Object.hasOwn(events,key) ? events[key] : key;
+    return [label, unavailable ? "Not available" : edit && c.enabled ?
+      html`<button class="l-sw" type="button" role="switch" aria-label="${label} for ${c.channelId}" aria-checked="${String(on)}"
+        data-act="channel" data-val="${key}"><i></i>${on ? "On" : "Off"}</button>` : on ? "On" : "Off"];
   });
-  return html`<section class="block"><h2>What goes to ${c.name} · ${c.channelId}</h2>
+  return html`<section class="block" data-channel="${c.id}"><h2>What goes to ${c.name} · ${c.channelId}</h2>
     <p>${old ? "This address gets the whole event, including details." :
-      "A message can take a minute. People decide in AMC. A request can stay in AMC even when its answer goes out."}</p>
-    ${table(["What happened","Message"], rows)}</section>`;
+      "A message can take a minute. People decide in AMC. Teams hears about a stop when AMC may send again."}</p>
+    ${edit && c.enabled && html`<p>Select a switch to review that change before saving.</p>`}
+    ${table(["What happened","Message"], rows)}
+    ${edit && html`<p>Pausing or removing a channel cancels waiting messages. To reconnect, use a new name and address.</p>
+      <div class="actions">${c.enabled && btn("Pause this channel",{act:"channel",val:"disable"})}
+        ${btn("Remove this channel",{act:"channel",val:"remove"})}</div>`}
+    ${!edit && !old && c.type !== "teams" && /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(c.channelId) &&
+      cmd("amc integrations remove " + c.channelId,"Remove this destination in Terminal")}
+    ${old && html`<p class="pro">To switch it off, an owner sets <code>enabled: false</code> in .amc/integrations.yaml and runs <code>amc integrations sign</code>.</p>`}
+  </section>`;
 }
 
-const canSend = (s,c) => c.enabled && !s.offline && s.can && !s.can.demo && !s.me.thisComputer && s.me.roles.some(r => ["OWNER","OPERATOR"].includes(r));
-const test = c => btn("Send a test message", { act: "message", val: c.id, go: true });
-const overview = go => btn("Messages to people", { to: "./integrations?view=messages", go });
+function add(s,go) {
+  if (!canManage(s)) return ownerNote;
+  return html`<form class="block pane" data-act="addChannel" autocomplete="off">
+    <h2>Add a Teams channel</h2>
+    <label for="teams-name">Name for this channel</label>
+    <input class="l-input" name="channel" id="teams-name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_\\-]*" placeholder="Clinic">
+    <label for="teams-address">Teams workflow address</label>
+    <input class="l-input" name="address" id="teams-address" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="4096">
+    ${btn("Show",{act:"showAddress"})}
+    <p>Copy the private address from your Teams workflow. AMC keeps it in the key store. Only the host appears in the review.</p>
+    <fieldset><legend>What should AMC tell people?</legend>
+      ${Object.entries(events).map(([key,label])=>html`<div class="actions"><label for="event-${key}">
+        <input id="event-${key}" type="checkbox" name="events" value="${key}"> ${label}</label></div>`)}
+    </fieldset>
+    <div class="actions"><label for="teams-test"><input id="teams-test" name="test" type="checkbox"> Send a test message now</label></div>
+    <p>If selected, AMC sends the test only after you save.</p>
+    <button type="submit" class="btn${go ? " go" : ""}">Show me what changes</button></form>`;
+}
 
 export function channelDetails(s,c) {
-  return { title: c.name + ".", text: `${c.channelId} · ${c.fig}. You decide in AMC.`,
-    primary: canSend(s,c) ? test(c) : overview(true),
+  return { title: c.name + ".", text: `${c.channelId} · ${c.fig}`,
+    primary: canSend(s,c) ? test(c,true) : overview(true),
     lines: plug({ name: "Your requests", icon: "approvals", text: "Open in AMC", to: "./approvals" }),
-    more: html`${canSend(s,c) && overview(false)}${routes(c)}
-      ${!["webhook","slack_webhook"].includes(c.type) && /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(c.channelId) &&
-        html`<p>An owner can remove this destination. It stops future messages. AMC keeps previous records.</p>
-        ${cmd("amc integrations remove " + c.channelId, "Remove this destination in Terminal")}`}
-      <p>To switch it off, an owner sets <code>enabled: false</code> in .amc/integrations.yaml and runs <code>amc integrations sign</code>.</p>` };
+    more: html`${canSend(s,c) && overview(false)}${routes(s,c)}${add(s,false)}` };
 }
 
 function queue({ status: { status, signature }, now }) {
@@ -82,26 +114,17 @@ function queue({ status: { status, signature }, now }) {
 }
 
 export function messages(s, { channels: list }) {
-  const chosen = list.find(c => canSend(s,c)), missing = s.status?.signature?.reason === "integrations config missing";
+  const chosen = list.find(c => canSend(s,c));
   return html`${back}<div class="l-tale"><div class="l-words">${lede("AMC can tell you in Microsoft Teams.", "",
-    "Some requests stay in AMC. Open Approvals to see what waits for you.")}
-    <div class="actions">${chosen ? html`<span>${chosen.name} · ${chosen.channelId}</span>${test(chosen)}` :
-      btn("Open Approvals", { to: "./approvals", go: true })}</div>
-    ${!s.me.roles.some(r => ["OWNER","OPERATOR"].includes(r)) && html`<p>Only an owner or operator can send a test message.</p>`}
-    ${list.map(c => btn(`${c.name} · ${c.channelId} · ${c.fig}`, { to: open(c.id) }))}</div>
-    <div class="l-scene"><div class="paper l-msg" data-lamp="1"><p>Microsoft Teams · Example · Not sent</p>
-    <h2>AMC approval requested</h2><p>Event · Time (UTC) · Agent ID · Event ID · Record ID · SHA-256 · Action class · Status · Severity</p>
-    <p>Open AMC</p></div></div></div>
-    ${list.map(routes)}
-    <section class="block"><h2>Set up messages</h2>
-      ${missing && html`<p>First run <code>amc integrations init</code> in the workspace.</p>`}
-      <p>Ask the person who set up AMC to follow <code>docs/CONNECTORS.md</code>. Save the Teams address in AMC’s key store.
-      Keep its private path out of commands and logs. Open AMC needs an HTTPS address.</p>
-      <p>For a destination called teams, replace both example hosts. The key store entry holds the origin and the full Teams address.</p>
-      <pre>amc integrations add teams --type teams --url https://workflow.example.com --secret-ref vault:integrations/teams/credential --link-base-url https://amc.example.com</pre>
-      <p>When changing the list, review the rules in <code>.amc/integrations.yaml</code> before signing.</p>
-      ${cmd("amc integrations verify","Check the signed list")}
-      ${cmd("amc integrations sign","Sign the reviewed list")}
-      ${cmd("amc integrations test --channel teams --dry-run", "Preview a test for the destination named teams")}</section>
+    "Open Approvals to see what waits for you.")}
+    ${list.map(c => html`<div class="actions">${btn(`${c.name} · ${c.channelId} · ${c.fig}`,{to:open(c.id)})}
+      ${canSend(s,c) && test(c,c===chosen)}</div>`)}
+    ${btn("Open Approvals",{to:"./approvals",go:!canManage(s)})}</div>
+    <div class="l-scene"><div class="paper l-msg" data-lamp="1"><p>Microsoft Teams · Example. Not sent.</p>
+    <h2>AMC approval requested</h2><p>Time · Agent · Request · Status</p><p>Open AMC</p></div></div></div>
+    ${add(s,!chosen)}
+    ${list.map(c=>routes(s,c))}
+    ${cmd("amc integrations verify","Check the signed list")}
+    ${cmd("amc integrations test --channel teams --dry-run", "Preview a test for the destination named teams")}
     ${s.status && queue(s)}`;
 }

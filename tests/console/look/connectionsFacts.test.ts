@@ -98,3 +98,37 @@ test("a missing stop check closes access, and untrusted tool groups stay out", (
   expect(read("trusted")[1]).toMatchObject({ name:"Letters", text:"One tool in the terminal." });
   expect(skills(null)).toContain("could not read");
 });
+
+import { canManage, ends, notice, refusal, testResult, watchRecord } from "../../../src/console/assets/connections/review.js";
+
+test("only the local owner can review changes or send a test", () => {
+  const owner = { me: { roles:["OWNER"] }, direct:true, can:{ demo:false } };
+  expect(canManage(owner)).toBe(true);
+  for (const patch of [{direct:false},{remote:true},{offline:true},{can:{demo:true}},{me:{roles:["OWNER"],thisComputer:true}}])
+    expect(canManage({...owner,...patch})).toBe(false);
+  for (const role of ["OPERATOR","APPROVER","VIEWER","AUDITOR"])
+    expect(canManage({...owner,me:{roles:[role]}})).toBe(false);
+});
+
+test("each refusal names a next step without repeating request text", () => {
+  const codes = ["REVIEW_CHANGED","UNTRUSTED","HOOK_DRIFT","LEGACY_HOOK","UNSUPPORTED_MODE","LAST_CHANNEL","LOCKED","SLOW_DOWN",
+    "WRITE_INCOMPLETE","A4_LOCAL_OWNER_ONLY","AGENT_MODE","A4_PREVIEW_DISABLED","DELIVERY_STATUS_UNAVAILABLE","INPUT_INVALID","NOT_FOUND"];
+  const words = codes.map(code => refusal(code));
+  expect(new Set(words).size).toBe(codes.length);
+  for (const line of words) expect(line).toMatch(/\w+\. .+\./);
+  expect(refusal("unexpected")).not.toContain("unexpected");
+  expect(refusal("WRITE_INCOMPLETE")).toContain("part");
+  expect(refusal("UNSUPPORTED_MODE")).toContain("only watch");
+});
+
+test("only records after applying count and every test result has its own meaning", () => {
+  const now = new Date(2026,11,30,14,3).getTime();
+  expect(ends(now)).toBe("Watching ends on Wednesday, 30 December.");
+  const h = {status:"observed",evidence:{lastEvent:{eventId:"a",observedAt:new Date(now).toISOString()}}};
+  expect(watchRecord(h,{previous:"a",started:now-100},now)).toBe("");
+  expect(watchRecord(h,{started:now+100},now)).toBe("");
+  expect(watchRecord(h,{started:now-100},now)).toBe("First record at 14:03.");
+  expect(new Set(["accepted","queued","unknown","failed"].map(testResult)).size).toBe(4);
+  expect(notice({id:"ops",recovered:true,saved:false})).toContain("again");
+  expect(notice({installed:false,manualRepair:true})).toContain("files");
+});

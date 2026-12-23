@@ -3,6 +3,7 @@ import { btn } from "../look/kit.js";
 import { accountView, macApp } from "../look/parts/account.js";
 import { ais, hooks, tools, when } from "./facts.js";
 import { again, back, lede, seat } from "./parts.js";
+import { canManage, ends, problem, reviewPage } from "./review.js";
 import { board } from "./board.js";
 import { aiDetails, chooser, shelf } from "./ai.js";
 import { channelDetails, channels, messages } from "./messages.js";
@@ -18,7 +19,7 @@ function facts(s) {
     Boolean(signature?.valid || signature?.reason === "integrations config missing")
   ];
   if ((!s.can && s.view !== "bring") || (!known[0] && s.keys !== undefined)) missing.push("your AIs");
-  if (s.status === null) missing.push("programs and messages");
+  if (s.status === null && !s.statusError) missing.push("programs and messages");
   if (s.status && !known[3]) missing.push("the signed list of destinations");
   if (s.tools !== undefined && !known[2]) missing.push("the signed list of tools");
   if (s.health && !s.open && s.view !== "agent") missing.push(...watched.filter(p => !p.h).map(p => p.name));
@@ -57,10 +58,27 @@ export function view(s) {
   if (s.me.thisComputer && (["messages","tool","agent","bring"].includes(s.view) || s.view === "one" && /^(hook|tools|channel):/.test(s.open))) {
     return html`<div class="l-page">${back}${accountView("connect", "Connect something", macApp())}</div>`;
   }
-  if (!s.can && (s.view === "ai" || (s.status === null && !s.tools))) return html`${lede("Your connections.")}<p>AMC could not read your choices.</p>${again()}`;
+  if (s.changing) return html`${lede("One moment.")}<p role="status">Waiting for AMC…</p>`;
+  if (s.review && canManage(s)) return html`<div class="l-page">${reviewPage(s)}</div>`;
+  if (s.completed) {
+    const watch = s.completed === "watch";
+    const to = "hook:" + s.app;
+    return html`<div class="l-page">${back}${lede(watch ? "Watching a program" : "Messages to people")}
+      <section class="paper l-result" data-result role="status"><p>${s.result}</p>
+        ${s.host && html`<p>${s.host}</p>`}
+        ${s.watchExpiry && !s.waitUntil && !s.result.startsWith("Watching ends") && html`<p>${ends(s.watchExpiry)}</p>`}
+        ${s.waitUntil && s.app === "codex" && html`<p>Open Codex in that folder. Type /hooks and trust the AMC hooks.</p>`}
+      </section><div class="actions">
+        ${btn(watch ? "Open the program" : "Messages to people",{to:watch ? "./integrations?open="+encodeURIComponent(to) : "./integrations?view=messages",go:true})}
+      </div></div>`;
+  }
+  if (!s.statusError && !s.can && (s.view === "ai" || (s.status === null && !s.tools))) return html`${lede("Your connections.")}<p>AMC could not read your choices.</p>${again()}`;
   const data = facts(s), render = Object.hasOwn(screens,s.view) ? screens[s.view] : board;
   return html`<div class="l-page">
     ${s.offline && html`<p role="alert">AMC did not answer. As of ${when(s.now,s.now)}.</p>${again()}`}
+    ${(s.failure || s.statusError) && problem({...s,failure:s.failure || s.statusError})}
+    ${s.status?.noticeWarning && html`<p role="status">${s.status.noticeWarning}</p>`}
+    ${s.status?.placesOpen === false && html`<small class="soft">${s.status.placesReason}</small>`}
     ${s.offerChat && btn("Ask it something", { to:"./chat?chat=new" })}
     ${s.result && html`<p class="l-result" role="status" data-result>${s.result}</p>`}
     ${s.can?.demo && html`<p>This is the demo. It changes nothing.</p>`}
@@ -70,6 +88,6 @@ export function view(s) {
     ${s.keys?.store === "locked" && html`<p>${s.keys.reason}</p>`}
     ${s.keyError === "A4_VAULT_LOCKED" && html`<p>AMC is locked. An owner opens it with the passphrase.</p>`}
     ${s.keyError === "A4_PREVIEW_DISABLED" && html`<p>Connecting an AI is switched off on this computer.</p>`}
-    ${s.remote && html`<p>Only the owner can connect an AI, on the computer where AMC runs.</p>`}
+    ${s.remote && !s.failure && html`<p>Only the owner can connect an AI, on the computer where AMC runs.</p>`}
     ${s.offline ? html`<div inert>${render(s,data)}</div>` : render(s,data)}</div>`;
 }

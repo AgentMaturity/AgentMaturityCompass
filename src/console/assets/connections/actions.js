@@ -1,4 +1,4 @@
-import { apiGet, apiNativeRequest, apiPost } from "../api.js";
+import { apiGet, apiNativeRequest } from "../api.js";
 import { forgetProgram, known, nameOf, remember } from "../chat/ais.js";
 import { keys, modelsOf, plan } from "../chat/server.js";
 import { openWays, wayActs } from "../look/parts/ways.js";
@@ -6,8 +6,8 @@ import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { ais, family, hooks, when } from "./facts.js";
 import { canChoose, editable, exact, jobs } from "./ai.js";
-import { channels, delivery } from "./messages.js";
-import { healthOf, statusOf } from "./data.js";
+import { changeActs } from "./change.js";
+import { healthOf } from "./data.js";
 import { instructions } from "./plug.js";
 
 const current = api => ais(api.state).find(c => c.id === api.state.open);
@@ -87,21 +87,6 @@ async function confirmed(id,_,api) {
   api.draw({ removed, result:"", models:null });
 }
 
-async function message(id,_,api) {
-  const c = channels(api.state).find(one => one.id === id);
-  if (!c?.enabled || !c.channelId || api.state.offline || api.state.can?.demo) return;
-  let result;
-  try {
-    const answer = await apiPost("/integrations/test",{ channelId:c.channelId });
-    result = delivery(c,answer,Date.now());
-  } catch (e) {
-    if (e.status === 401 || e.status === 403) throw e;
-    result = `AMC cannot confirm delivery. Look in ${c.name} before trying again.`;
-  }
-  const status = await statusOf().catch(() => null);
-  api.draw({ status,result });
-}
-
 async function check(provider,_,api) {
   const before = api.state;
   const h = await healthOf(provider).catch(() => null);
@@ -123,7 +108,7 @@ async function copySetup(text,button,api) {
 }
 
 export const acts = {
-  ...wayActs, choose, model, move, note, remove, confirmed, message, check, copySetup,
+  ...wayActs, ...changeActs, choose, model, move, note, remove, confirmed, check, copySetup,
   ownRecord: async (_,__,api) => {
     const s = api.state, { data } = await apiGet("/api/v1/fleet/inventory?window=30d");
     const ts = [...data.agents, ...data.unregistered].find(a => a.agentId === "default")?.lastSeenTs;
@@ -145,7 +130,7 @@ export const acts = {
     const c = current(api), m = api.state.models.models[index];
     return go(api,{ provider:c.provider, model:m.id, name:m.name, leaves:m.leaves, pictures:m.pictures });
   },
-  app: (app,_,api) => api.draw({ app, copiedAt:0, mode:"observe", dry:false, result:"", checked:0, waitUntil:0, health:null }),
+  app: (app,_,api) => api.draw({ app, programDir:"", agentId:"default", command:null, failure:"", drift:null, copiedAt:0, mode:"observe", dry:false, result:"", waitUntil:0 }),
   mode: (mode,_,api) => api.draw({ mode, result:"" }),
   language: (language,_,api) => api.draw({ language, copiedAt:0, result:"" }),
   dry: (_,__,api) => api.draw({ dry:!api.state.dry, result:"" }),

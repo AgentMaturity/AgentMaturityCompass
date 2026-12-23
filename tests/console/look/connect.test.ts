@@ -4,7 +4,11 @@ import { ChatStandIn } from "./chatStandIn.js";
 import { SHORT } from "./clinic.js";
 import { madeUp } from "./keyStandIn.js";
 import { BUSY_MAC, startBrowser, withLook } from "./standIn.js";
-import { answer } from "./connectionsStandIn.js";
+import { answer, health, review } from "./connectionsStandIn.js";
+
+test("the hook list uses the same provider as the watch page", () => {
+  expect(answer("/api/v1/watch/hooks","GET")).toMatchObject({body:{data:{hooks:[{provider:"codex"}]}}});
+});
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connect something", { timeout: BUSY_MAC }, () => {
   for (const colorScheme of ["dark","light"] as const) test("the wall, watching and tools · " + colorScheme, async () => {
@@ -17,8 +21,28 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connect something", {
         await page.goto(base + "/connect?what=agent&app=codex");
         await page.getByText("AMC does not watch it.", { exact: false }).first().waitFor();
         expect(await page.getByRole("button", { name: "Start watching" }).count()).toBe(0);
-        await page.getByRole("button", { name: "See it first" }).click();
-        expect(await page.locator(".u-code").innerText()).toContain("--mode observe --dry-run");
+        const paper = review(), calls: unknown[] = [];
+        const change = {op:"install",provider:"codex",programDir:"/Clinic",agentId:"clinic",mode:"observe"};
+        await page.route("**/api/v1/a4/connections/watch", route => {
+          const request = route.request();
+          calls.push(request.postDataJSON());
+          expect(Boolean(request.headers()["x-amc-native-csrf"])).toBe(true);
+          return route.fulfill({json:{ok:true,data:calls.length === 1 ?
+            {...paper,...change,workspace:"/AMC",capability:"observe",expiresAt:new Date(Date.now()+604800000).toISOString()} :
+            {provider:"codex",agentId:"clinic",mode:"observe",installed:true,expiresAt:new Date(Date.now()+604800000).toISOString()}}});
+        });
+        await page.route("**/api/v1/watch/hooks/codex/health", route=>route.fulfill({json:{ok:true,data:{...health,
+          status:"observed",mode:"observe",agentId:"clinic",installation:{...health.installation,state:"installed"},
+          evidence:{state:"verified",eventCount:1,lastEvent:{eventId:"first",observedAt:new Date().toISOString()}}}}}));
+        await page.locator("#program-folder").fill("/Clinic");
+        await page.locator("#watch-agent").selectOption("clinic");
+        await page.getByRole("button",{name:"Show me what changes"}).click();
+        await page.getByText("Add one line",{exact:false}).waitFor();
+        expect(calls).toEqual([{action:"preview",change}]);
+        await page.getByRole("button",{name:"Start watching"}).evaluate(button=>{(button as HTMLElement).click(); (button as HTMLElement).click();});
+        await page.getByText(/First record at/).waitFor();
+        expect(calls).toEqual([{action:"preview",change},{action:"apply",reviewId:paper.reviewId,digest:paper.digest}]);
+        await page.goto(base + "/connect?what=agent&app=codex");
         await page.getByRole("button", { name: "My own program" }).click();
         await page.getByRole("button", { name: "Node" }).click();
         expect(await page.locator(".u-code").innerText()).toContain("node agent.js");

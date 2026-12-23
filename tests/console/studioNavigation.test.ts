@@ -709,7 +709,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
   test("Connections exposes setup and distinguishes supported modes from active hooks", async () => {
     await withStudio(async (page, base) => {
       await page.goto(base + "/console/integrations");
-      await page.getByText("amc integrations init", { exact: true }).waitFor();
+      await page.getByText("amc integrations init", { exact: true }).waitFor({ state:"attached" });
+      await page.getByRole("link", { name:"Messages to people", exact:true }).first().waitFor();
       expect(await page.locator('button[data-act="message"]').count()).toBe(0);
       for (const name of ["Claude Code", "Gemini CLI", "Pi", "Codex"]) {
         const row = page.locator(".l-programs tbody tr").filter({ hasText: name });

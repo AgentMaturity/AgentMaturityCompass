@@ -5,6 +5,7 @@ import { dial } from "../look/parts/dial.js";
 import { installed } from "../home/routes.js";
 import { outlet } from "./art.js";
 import { again, back, command, info, lede, open, plug } from "./parts.js";
+import { canManage, ends } from "./review.js";
 import { when } from "./facts.js";
 
 const ways = [
@@ -22,7 +23,7 @@ export function wall(s, { ai, known }) {
       html`<a class="l-way ${!i && "l-main"}" href="${to}" ${!i && html`data-lamp="1"`}>${outlet(icon)}
         <span class="l-wayt"><strong>${name}</strong><span>${text}</span><span class="soft">${i && s.me.thisComputer ? "This needs an account." : why}</span>
         <span class="${i ? "l-cue" : "btn go big"}" aria-hidden="true">${i === 4 ? "Bring them" : "Connect"}</span></span></a>`)}</nav>
-    ${cmd("amc credentials list","Names of keys")}${cmd("amc connect hooks install --provider claude-code --mode observe --dry-run","Preview watching Claude Code")}
+    ${cmd("amc credentials list","Names of keys")}
     ${cmd("amc mcp list","Tool programs")}${cmd("amc integrations status","Messages")}${cmd("amc import . --skills-and-settings","Preview this folder") }`;
 }
 
@@ -57,7 +58,7 @@ function scene(s, p, text) {
     <svg class="u-cable" viewBox="0 0 200 260" aria-hidden="true"><path d="M44 260C44 214 48 194 92 194"/></svg>
     <i class="u-plug" aria-hidden="true"></i><i class="u-sock" aria-hidden="true">${ico("eye",28)}</i>
     <section class="u-term" aria-label="Terminal"><div class="u-bar">${ico("computer")} <span>Terminal</span><b>${p.name}</b></div>
-    ${!s.letter && html`<pre class="u-code"><code>${text}</code></pre>`}</section></div>
+    ${!s.letter && html`<pre class="u-code pro"><code>${text}</code></pre>`}</section></div>
     ${s.letter && html`<div class="paper u-letter"><p>${text}</p></div>`}
     ${last && html`<div class="paper l-record">${info([["Last verified event",when(last.observedAt,s.now)],["Fingerprint",last.eventHash]])}</div>`}</div>`;
 }
@@ -75,21 +76,89 @@ function setup(p, control) {
     <div class="u-aside"><p>${keeps}</p><p>${p.fig || "The usual pass lasts seven days."} To renew it, remove it and install it again.</p>
     <p>${control ? "When AMC is down or the pass ends, actions are refused." : "When AMC is down or the pass ends, the program can go on without records."}
       ${control && app === "claude-code" && "Claude Code also refuses questions."}</p>
-    <h3>Take it out again</h3>${command(remove+" --dry-run")}${command(remove)}
+    <h3>Take it out again</h3>${cmd(remove+" --dry-run","Preview removal")}${cmd(remove,"Stop watching")}
     ${cmd(`amc connect hooks status --provider ${app}`,"Is it installed?")}${cmd(`amc connect hooks health --provider ${app}`,"Check records")}</div></section>`;
+}
+
+const reviewed = p => ["claude-code","codex"].includes(p.provider);
+const ownerOnly = html`<p>Only the owner on the computer running AMC can change how AMC watches a program.</p>`;
+
+function terminal(command,provider) {
+  if (!command) return "";
+  // Keep the quoting from Studio, including quotes inside workspace names.
+  const at = command.command.indexOf(" --workspace ");
+  if (at < 0) return "";
+  const line = op => `amc connect hooks ${op} --provider ${provider}${command.command.slice(at)}`;
+  return html`<p>${command.instruction}</p>
+    ${cmd(command.command+" --dry-run","Preview installation")}
+    ${cmd(command.command,"Install or renew for the selected agent")}
+    ${btn("Copy a message for the person who builds your agents",{
+      act:"amc-copy",val:`${command.instruction}\n${command.command}\n${provider === "codex" ? trust : "Use Claude Code in this folder."}\n${keeps}`
+    })}
+    ${cmd(line("status"),"Check the installation")}
+    ${cmd(line("health"),"Check records")}
+    ${cmd(line("remove")+" --dry-run","Preview removal")}${cmd(line("remove"),"Stop watching")}`;
+}
+
+function watchForm(s,p) {
+  if (!canManage(s)) return ownerOnly;
+  if (!p.h) return html`<p>${p.text}</p>${again()}`;
+  const installed = p.installed, control = p.h.mode === "control";
+  const agents = [...new Set(["default", ...s.fleet?.agents.map(a=>a.id) ?? []])];
+  const current = p.h.agentId || s.agentId || "default";
+  const action = (label,val) => btn(label,{act:"watch",val});
+  return html`<form data-act="watch" data-val="${installed ? "renew" : "install"}" data-provider="${p.provider}" autocomplete="off">
+    <h2><label for="program-folder">Which folder?</label></h2>
+    <p>Enter the full path of the folder where you use ${p.name}. For example, <code>/Users/alex/Clinic</code>.</p>
+    <input class="l-input" id="program-folder" name="programDir" required maxlength="4096" pattern="/.+" value="${s.programDir || ""}">
+    <h2><label for="watch-agent">Which agent?</label></h2>
+    <select id="watch-agent" name="agentId" class="l-input" ${installed && "disabled"}>
+      ${[...new Set([...agents,current])].map(id=>html`<option value="${id}" ${id===current && "selected"}>${id}</option>`)}
+    </select>
+    ${s.fleet === null && !installed && html`<p>AMC could not list your agents. You can use default.</p>`}
+    <h2>What may AMC do?</h2>
+    <p>${control ? "Watch and refuse" : "Only watch"}. ${control ? "When the pass ends, AMC refuses every action." :
+      "The program can keep working if AMC stops."}</p>
+    ${!p.control && html`<p>${p.modes}</p>`}
+    ${p.control && !control && html`<p>AMC can refuse actions only in its own trusted folder with a supported version of Claude Code.</p>`}
+    <div class="actions">
+      <button type="submit" class="btn go">${installed ? "Renew for seven days" : "Show me what changes"}</button>
+      ${control ? action("Change to Only watch","observe") : p.control && action("Check if AMC can refuse actions here","control")}
+      ${installed && action("Stop watching","remove")}
+    </div>
+    <p>Review the files before you decide. Nothing changes yet.</p>
+    <div class="pro">${action("Show the Terminal command","command")}
+      ${terminal(s.command,p.provider)}</div>
+  </form>`;
+}
+
+function program(s,p,all) {
+  const editable = canManage(s) && p.h && !p.installed;
+  return html`${back}<div class="title-row l-top">${lede("Let AMC watch " + p.name + ".", "", keeps)}</div>
+    ${seg("app",s.app,all.map(a => [a.provider,a.name]),"Which agent?")}
+    <div class="l-tale"><section data-lamp="1">
+      ${p.installed ? btn("Open " + p.name,{to:open(p.id),go:true}) : watchForm(s,p)}
+      ${!p.installed && !canManage(s) && btn("Back to Connections",{to:"./integrations",go:true})}
+    </section><div class="paper l-result"><h2>What AMC records</h2>
+      ${(editable || p.installed) && html`<p>${p.text} ${ends(p.h.installation.expiresAt)}</p>`}
+      <p>Another program reports these actions. AMC cannot tell whether it is still running.</p>
+      ${s.app === "codex" && html`<p>${trust}</p>`}
+      ${btn("Connect another", {to:"./connect"})}
+    </div></div>`;
 }
 
 export function agent(s, { watched }) {
   const all = [...watched, own], p = all.find(a => a.provider === s.app);
   if (!p || !installation(s,p)) return html`${back}${lede("AMC could not find that program.")}${again()}`;
+  if (reviewed(p)) return program(s,p,all);
   const mine = p === own, control = p.control && s.mode === "control";
-  const next = mine ? "Change the model and the last command to match your program." : s.app === "codex" ? trust : `Use ${p.name} in this folder.`;
+  const next = mine ? "Change the model and the last command to match your program." : `Use ${p.name} in this folder.`;
   const text = s.letter ? `Connect ${p.name} to AMC. ${folder}\n${installation({ ...s, dry:false },p)}\n${next}\n${mine ? "AMC sees questions sent through its address." : keeps}` : installation(s,p);
   return html`${back}<div class="u-ai u-ag"><div class="u-top">${lede("You have an agent.", "Let AMC watch it.")}</div>
     <div class="u-list">${seg("app",s.app,all.map(a => [a.provider,a.name]),"Which agent?")}
     ${mine ? seg("language",s.language || languages[0][0],languages,"Language") :
       p.control && seg("mode",s.mode || "observe",[["observe","Only watch"],["control","Watch and refuse"]],"What may AMC do?")}
-    <p>${folder} ${s.app === "codex" && "AMC leaves an existing hooks file it did not write alone."}
+    <p>${folder}
     ${s.app === "pi" && "Pi loads the extension only in a trusted folder."}</p>
     ${!mine && html`<p>${control ? `AMC refuses what your rules forbid. After a yes, ${p.name} must try again. Tried with ${p.qualifiedVersions.join(", ")}.` :
       "AMC only watches. It cannot refuse an action."} ${s.health && p.text}</p>`}
@@ -107,19 +176,20 @@ export function agent(s, { watched }) {
 
 export function hookDetails(s,p) {
   const h = p.h, last = h?.evidence.lastEvent, id = h?.agentId;
-  return { title: p.name + ".", text: p.text,
-    primary: btn("Look for a record", { act:"check", val:p.provider, go:true }),
+  const manage = reviewed(p) && p.installed;
+  return { title: p.name + ".", text: [p.text,ends(h?.installation.expiresAt)].filter(Boolean).join(" "),
+    primary: btn("Look for a record", { act:"check", val:p.provider, go:!manage || !canManage(s) }),
     lines: html`${id && plug({ icon:"agents", name:id, text:"Agent", to:"./agent?agent="+encodeURIComponent(id) })}
       ${plug({ icon:"eye", name:h?.mode === "control" ? "Watch and refuse" : "Only watch", text:p.modes })}
       ${plug({ icon:"file", name:"Another program reported this.", text:"AMC did not see it itself." })}`,
-    more: html`<section class="block"><h2>What AMC keeps</h2><p>${keeps}</p>
+    more: html`${manage && watchForm(s,p)}<section class="block"><h2>What AMC keeps</h2><p>${keeps}</p>
       ${p.provider === "codex" && html`<p>AMC cannot tell whether Codex is running. Check the folder and its trust settings.</p>`}
       ${h.mode === "control" && html`<p>When the pass ends, AMC refuses actions. After an approval the program must try the action again.</p>`}
-      ${btn("Review how to watch or remove it", { to:"./connect?what=agent&app="+p.provider })}
+      ${!manage && btn("Review how to watch or remove it", { to:"./connect?what=agent&app="+p.provider })}
       ${s.reports?.incidents?.map(r => btn(r.title, { to:installed("incident") ? "./incident?id="+encodeURIComponent(r.incidentId) :
         "./monitoring?agent="+encodeURIComponent(id) }))}</section>
       <section class="block pro">${info([["State",h?.status],["Last verified event",last ? last.eventType+" · "+when(last.observedAt,s.now) : "No verified event"],
-        ["Reasons", h?.reasonCodes.join(", ") || "None"]])}${h?.repairCommands.map(line => cmd(line,"Repair"))}</section>` };
+        ["Reasons", h?.reasonCodes.join(", ") || "None"]])}${!reviewed(p) && h?.repairCommands.map(line => cmd(line,"Repair"))}</section>` };
 }
 
 /* A ring of glass stands on the land. Its way in is at the front right. Degrees: 90 is the nearest point. */

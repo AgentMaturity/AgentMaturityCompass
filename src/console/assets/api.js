@@ -443,6 +443,10 @@ export async function apiGet(path, options) {
 
 /** Native task writes use the authenticated inspection token, never a URL credential. */
 export async function apiNativeRequest(path, options = {}) {
+  // The channel test uses native admission but keeps its bare dispatch response.
+  if (path === "/integrations/test" && options.method === "POST") {
+    return apiPost(path, options.body, { signal: options.signal, expectStatus: 200 });
+  }
   const memoryRemoval = options.method === "DELETE" && /^\/api\/v1\/memory\?agentId=[a-z0-9_-]+$/.test(path);
   const ownerSetup = options.method === "POST" && (path === "/api/v1/memory/review" || path === "/api/v1/agents/proposals" || path === "/api/v1/policy/approval/init" || path === "/api/v1/policy/approval/edit" || path === "/api/v1/policy/drift/init" || path === "/api/v1/policy/agent-rules");
   const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
