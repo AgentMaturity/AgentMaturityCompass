@@ -6,7 +6,7 @@
 import { KEY_DAYS, KEY_LIMITS_USD } from "../identity/openRouterSignIn.js";
 import { AI_COMPANY_IDS } from "../llm/aiCompanies.js";
 import { STUDIO_DRAFT_CONNECTIONS, STUDIO_DRAFT_PROVIDERS, STUDIO_PRACTICE_CONNECTIONS, STUDIO_PRACTICE_PROVIDERS, STUDIO_TRIAL_CONNECTIONS, STUDIO_TRIAL_ROUTES } from "../llm/studioProviders.js";
-import { STUDIO_LOCAL_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
+import { NATIVE_TASK_MAX_MESSAGES, STUDIO_LOCAL_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
 import { ruleKinds } from "../attest/replyCheckSchema.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
@@ -64,6 +64,35 @@ const readResult = (summary: string, parameters: Array<Record<string, unknown>> 
 const write = (summary: string, body: string, parameters: Array<Record<string, unknown>> = [], status = "200") =>
   operation(summary, "A4MutationResponse", { write: true, body, status, parameters: [project, ...parameters] });
 
+const uuid = { type: "string", format: "uuid" };
+const exampleRevision = { type: "integer", minimum: 1 };
+const exampleReason = { type: "string", minLength: 1, maxLength: 500, description: "One line without secrets." };
+function clinicEndpoints(): Record<string, Record<string, OpenApiOperation>> {
+  const root = "/api/v1/a4/examples", run = root + "/{id}", request = run + "/approvals/requests/{requestId}";
+  const id = path("id", uuid), approval = path("requestId");
+  function clinic(summary: string, parameters = [id], body?: string, response = "A4ClinicResponse"): OpenApiOperation {
+    const op = operation(summary, response, { write: !!body, body, parameters });
+    op.security = [{ sessionCookie: [] }];
+    op.description = "Direct local owner only. Made-up data. No AI ran.";
+    op.responses = { ...op.responses,
+      "403": json("EXAMPLE_PRIVATE", ref("A4Error")), "404": json("EXAMPLE_MISSING or A4_PREVIEW_DISABLED", ref("A4Error")),
+      "409": json("EXAMPLE_CHANGED or NOT_SEALED", ref("A4Error")), "503": json("EXAMPLE_UNAVAILABLE", ref("A4Error")) };
+    if (body === "A4ClinicStart") op.responses["201"] = json("Stopped before writing.", ref(response));
+    return op;
+  }
+  const file = clinic("Download the sealed letter case. Get the check code separately from the sealed example.");
+  file.responses = { ...file.responses, "200": { description: "North Clinic case file",
+    content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } } };
+  return {
+    [root]: { post: clinic("Start North Clinic or reopen the same request", [], "A4ClinicStart") },
+    [run]: { get: clinic("Read progress"), delete: clinic("Remove verified example files", [id], "A4ClinicRemove", "A4ClinicRemoved") },
+    [run + "/continue"]: { post: clinic("Release this stop and ask for the letter", [id], "A4ClinicContinue") },
+    [request + "/view"]: { get: clinic("Review the letter", [id, approval], undefined, "A4ClinicView") },
+    [request + "/decide"]: { post: clinic("Decide on the reviewed letter", [id, approval], "A4ClinicDecision") },
+    [run + "/file"]: { get: file }
+  };
+}
+
 export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> {
   const p = "/api/v1/a4/projects/{projectId}";
   const stagePath = path("stage", stage);
@@ -112,18 +141,19 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
         localOwnerResponse: "Local owner or first person before account setup. Sign-in status, authorization link or model choices.", body: "A4ChatGPTConnection" }) },
     "/api/v1/a4/connections/local-models": { post: operation("List the selected fixed loopback server’s model IDs on this computer",
       "A4Response", { write: true, localOwnerResponse: "Local owner or first person before account setup. The configured local model choices.", body: "A4LocalModels" }) },
+    ...clinicEndpoints(),
     "/api/v1/a4/starters": { get: operation("Editable fictional tasks and a separate directory of official sources, pack links, review dates and open checks", "A4Response") },
     "/api/v1/a4/inbox": { get: operation("All visible projects with blockers, holds, gates and the actions available to the caller", "A4Response") },
     "/api/v1/a4/projects": {
       get: operation("Projects this principal reads (members; workspace OWNER and AUDITOR read all)", "A4Response"),
       post: operation("Create a project (human session with OPERATOR or OWNER; an agent whose config, context graph or target profile exists needs OWNER)", "A4MutationResponse",
-        { write: true, body: "A4CreateProject", status: "201" })
+        { write: true, body: "A4CreateProject", status: "201", conflict: "CHAT_CHANGED if the selected chat or answer changed." })
     },
     "/api/v1/a4/people": {
       post: operation("Add a person to the workspace (workspace owner signed in): their account, with a first password shown once. A name in use returns 409", "A4Response",
         { write: true, body: "A4People", status: "201" })
     },
-    [p]: { get: readResult("Project head, members, revision, gates and readiness (amc.a4-project/v1). Optional gateRules list the eight approval rules and any second request. safetyTest gives the latest qualifying test for this agent or null.") },
+    [p]: { get: readResult("Project head, members, revision, gates and readiness (amc.a4-project/v1). Optional fromChat gives taskId and answerSha256 from the signed creation. Optional gateRules list the eight approval rules and any second request. safetyTest gives the latest qualifying test for this agent or null.") },
     [`${p}/readiness`]: { get: readResult("Readiness for this person (amc.a4-readiness/v1). Optional deciders gives the remaining voter count and sign-in names for the next or pending gate. The count is null when unknown. Only the requester, eligible voters, auditors and owners see names.", [query("stage", stage, "Defaults to the head stage.")]) },
     [`${p}/events`]: { get: read("Poll: events folded from the chain, the head and presence", [
       query("cursor", integer, "The next seq to read (0 for all)."), query("card", string, "Only events on this card.")]) },
@@ -255,6 +285,10 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
 }
 
 export function a4Schemas(): Record<string, unknown> {
+  const clinic = { id: uuid, revision: exampleRevision, example: { type: "boolean", const: true },
+    message: { ...string, const: "Made-up data. No AI ran." }, state: { ...string, enum: ["stopped", "waiting", "refused", "sealed", "failed"] },
+    taskId: string, approvalRequestId: { type: ["string", "null"] }, killId: string, incidentId: string, reason: string };
+  const success = (data: unknown) => object({ ok: { type: "boolean", const: true }, data });
   const decision = { reason: { type: "string", minLength: 1, maxLength: 1000 }, expectedRequestDigestSha256: digest };
   const phrase = { type: "string", minLength: 1, maxLength: 240 };
   const checks = { ...object({ include: phrase,
@@ -411,7 +445,16 @@ export function a4Schemas(): Record<string, unknown> {
     A4TrialRun: { ...object({ ...trial, confirmed: { type: "boolean", enum: [true] }, reviewDigest: digest,
       apiKey: { type: "string", writeOnly: true, description: "One-time key, required only for the key connection. Never part of the signed task." } },
       [...trialRequired, "confirmed", "reviewDigest"]), ...exampleOrPractice },
-    A4CreateProject: object({ clientRequestId: requestId, name: { type: "string", minLength: 1, maxLength: 200 },
+    A4ClinicStart: object({ starterId: { ...string, const: "north-clinic" }, clientRequestId: uuid }),
+    A4ClinicContinue: object({ expectedRevision: exampleRevision, clientRequestId: uuid, reason: exampleReason }),
+    A4ClinicDecision: object({ decision: { ...string, enum: ["APPROVE_EXECUTE", "APPROVE_SIMULATE", "DENY"] },
+      expectedRequestDigestSha256: digest, reason: exampleReason }),
+    A4ClinicRemove: object({ expectedRevision: exampleRevision }),
+    A4ClinicRemoved: success(object({ removed: { type: "boolean", const: true } })),
+    A4ClinicResponse: success(object({ ...clinic, checkCode: string }, Object.keys(clinic))),
+    A4ClinicView: success(object({ ...clinic, requestDigestSha256: digest, path: string, before: { type: ["string", "null"], enum: [null] }, after: string })),
+    A4CreateProject: object({ fromChat: object({ taskId: digest, revision: { type: "integer", minimum: 1, maximum: NATIVE_TASK_MAX_MESSAGES }, answerSha256: digest }),
+      clientRequestId: requestId, name: { type: "string", minLength: 1, maxLength: 200 },
       agentId: { type: "string", pattern: "^[a-z0-9][a-z0-9_-]{0,127}$" }, archetype: { type: "string", minLength: 1, maxLength: 128 },
       packId: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,80}$" }, packDigest: digest,
       expertise: { type: "string", enum: ["novice", "practitioner", "expert"] },

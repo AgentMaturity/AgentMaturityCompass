@@ -4,6 +4,9 @@
  * (a4Schema.deriveSelfApprovalAllowed, a4Schema.practiceNow), and a regulated project's separation of duties is untouched.
  */
 import { randomBytes, randomInt } from "node:crypto";
+import { chatDraft, directChatPerson } from "../studio/chatDraft.js";
+import { NativeTaskDescriptors } from "../studio/nativeTaskDescriptors.js";
+import { NATIVE_TASK_MAX_MESSAGES } from "../studio/nativeTaskTypes.js";
 import { join } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
 import { pathExists } from "../utils/fs.js";
@@ -168,7 +171,32 @@ export async function inviteMember(route: A4Route, projectId: string | null): Pr
   return true;
 }
 
+const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
+const chatSource = z.strictObject({ taskId: fingerprint, revision: z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES), answerSha256: fingerprint });
+
+function withChatSource<T>(route: A4Route, source: z.infer<typeof chatSource>,
+  create: (reference: { taskId: string; answerSha256: string }) => T): T {
+  const descriptors = new NativeTaskDescriptors(route.workspace);
+  const changed = () => a4Fail(409, "CHAT_CHANGED", "It changed while you were reading. Open it again.");
+  return descriptors.lock(() => {
+    let draft;
+    try {
+      const chat = descriptors.read(source.taskId);
+      if (!chat || chat.demo || chat.trial || chat.detached || chat.revision !== source.revision) throw changed();
+      if (chat.principalId !== route.native?.principalId) throw a4Fail(403, "CHAT_PRIVATE", "Choose one of your own chats.");
+      draft = chatDraft(route.workspace, chat);
+    } catch (error) {
+      if (error instanceof A4StoreError) throw error;
+      throw changed();
+    }
+    if (draft?.answerSha256 !== source.answerSha256) throw changed();
+    route.assertAuthority?.();
+    return create({ taskId: source.taskId, answerSha256: draft.answerSha256 });
+  });
+}
+
 const createSchema = z.strictObject({
+  fromChat: chatSource.optional(),
   clientRequestId: clientRequestIdSchema,
   name: z.string().trim().min(1).max(200).refine((value) => !/[\x00-\x1f\x7f-\x9f]/.test(value), "The project name cannot contain control characters."),
   agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/, "Choose a valid agent ID.").optional(),
@@ -187,6 +215,7 @@ const createSchema = z.strictObject({
 export async function createProject(route: A4Route): Promise<void> {
   const principal = requirePrincipal(route);
   const { body, request } = await readJson(route, createSchema);
+  if (body.fromChat && !directChatPerson(route.req, route.native)) throw a4Fail(403, "CHAT_PRIVATE", "Sign in on this computer to use this chat.");
   const replay = priorReplay(route.store, request, null);
   // A replay completes the creation witness a crash after the commit left unwritten (idempotent per project).
   if (replay) {
@@ -214,7 +243,8 @@ export async function createProject(route: A4Route): Promise<void> {
   }
   const call = callOf(route, request), practice = body.practice === true, start = startFacts(route.workspace, principal, call.hostedRouter === true);
   if (practice) assertPracticeAllowed(start);
-  const result = route.store.createProject({ actor: principal, agentId, name: body.name, hostedRouter: call.hostedRouter === true, request,
-    profile: { expertise: body.expertise, archetype: body.archetype ?? null, ...(industryPack ? { industryPack } : {}), ...(practice ? { practice: true as const } : {}) } });
+  const create = (fromChat?: { taskId: string; answerSha256: string }) => route.store.createProject({ actor: principal, agentId, name: body.name, hostedRouter: call.hostedRouter === true, request,
+    profile: { ...(fromChat && { fromChat }), expertise: body.expertise, archetype: body.archetype ?? null, ...(industryPack ? { industryPack } : {}), ...(practice ? { practice: true as const } : {}) } });
+  const result = body.fromChat ? withChatSource(route, body.fromChat, create) : create();
   apiSuccess(route.res, mutationResult(result, { agentId, practice, approvals: approvalsNote(start, practice), deployNote: start.deployNote }), result.replay ? 200 : 201);
 }

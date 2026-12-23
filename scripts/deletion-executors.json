@@ -2587,6 +2587,42 @@
       "reason": "The consoleSnapshot.ts entry uses its caller-selected path, store, or DB handle. The effect (if (sidecar === null && before.signature !== null) { phase = \"signature-removal\"; unlinkSync(sigPath); signatureRemoved = true; }) needs its owning workspace and held-resource/reference mapping established before it can be treated as safe; no unpublished, non-data exemption is shown."
     },
     {
+      "siteId": "src/studio/exampleRuns.ts:rmdirSync:c39c1a5a2b4da052:1",
+      "path": "src/studio/exampleRuns.ts",
+      "line": 140,
+      "call": "rmdirSync",
+      "source": "if (entry.sha256 === null) rmdirSync(join(run.root, entry.path));",
+      "status": "non-data-exempt",
+      "reason": "The North Clinic example holds only made-up data in a folder of its own that AMC created outside every workspace. The signed-in owner removes it. AMC removes only files whose names and digests stand in the list that it signed for this example, and an unlisted or changed file stops the removal. No workspace, no real record and no hold target is in it."
+    },
+    {
+      "siteId": "src/studio/exampleRuns.ts:removeContained:45d634ee75cfc870:1",
+      "path": "src/studio/exampleRuns.ts",
+      "line": 141,
+      "call": "removeContained",
+      "source": "else removeContained(run.root, entry.path);",
+      "status": "non-data-exempt",
+      "reason": "The North Clinic example holds only made-up data in a folder of its own that AMC created outside every workspace. The signed-in owner removes it. AMC removes only files whose names and digests stand in the list that it signed for this example, and an unlisted or changed file stops the removal. No workspace, no real record and no hold target is in it."
+    },
+    {
+      "siteId": "src/studio/exampleRuns.ts:removeContained:9566046811366fd0:1",
+      "path": "src/studio/exampleRuns.ts",
+      "line": 143,
+      "call": "removeContained",
+      "source": "removeContained(run.root, \"manifest.json\");",
+      "status": "non-data-exempt",
+      "reason": "The North Clinic example holds only made-up data in a folder of its own that AMC created outside every workspace. The signed-in owner removes it. AMC removes only files whose names and digests stand in the list that it signed for this example, and an unlisted or changed file stops the removal. No workspace, no real record and no hold target is in it."
+    },
+    {
+      "siteId": "src/studio/exampleRuns.ts:rmdirSync:623ab293e2380305:1",
+      "path": "src/studio/exampleRuns.ts",
+      "line": 144,
+      "call": "rmdirSync",
+      "source": "rmdirSync(run.root);",
+      "status": "non-data-exempt",
+      "reason": "The North Clinic example holds only made-up data in a folder of its own that AMC created outside every workspace. The signed-in owner removes it. AMC removes only files whose names and digests stand in the list that it signed for this example, and an unlisted or changed file stops the removal. No workspace, no real record and no hold target is in it."
+    },
+    {
       "siteId": "src/studio/loginWindows.ts:DELETE FROM:5612db3aaec2ab08:1",
       "path": "src/studio/loginWindows.ts",
       "line": 74,

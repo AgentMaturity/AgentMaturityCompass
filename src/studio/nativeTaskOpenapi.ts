@@ -75,7 +75,12 @@ function liveWords(): OpenApiOperation {
 
 export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOperation>> {
   const prefix = "/api/v1/native-tasks";
+  const personal = (summary: string, response: string) => ({
+    get: { ...operation(summary, response, false, undefined, "200", [taskParameter, agentParameter]), security: [{ sessionCookie: [] }] }
+  });
   const paths: Record<string, Record<string, OpenApiOperation>> = {
+    [`${prefix}/{taskId}/draft`]: personal("Read your verified question and last finished answer on this computer. CHAT_UNREADABLE if incomplete.", "NativeTaskDraftResponse"),
+    [`${prefix}/{taskId}/next`]: personal("Suggest the next permitted AI after a failure. Sends nothing. Null if unavailable.", "NativeTaskNextResponse"),
     "/api/v1/triggers/{workflowId}": { post: {
       summary: "Signal one approved Studio workflow",
       description: "Owner-enabled preview. Send no body, query, browser credentials or other authorization. A dedicated event lease can admit one occurrence of its exact signed task. Repeat delivery returns the same ID while the permission is current.",
@@ -109,7 +114,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/turn`]: { post: operation("Send the next message of a chat, with the revision you have read and a new request ID. A chat that is not running starts again first.", "NativeTaskResponse", true, "NativeTaskTurn", "202", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/title`]: { post: operation("Give a chat a name, or its first words back", "NativeTaskResponse", true, "NativeTaskTitle", "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/steer`]: { post: operation("Steer an owned running turn at its next safe point and return the disposition", "NativeTaskSteerResponse", true, "NativeTaskSteer", "200", [taskParameter, agentParameter]) },
-    [`${prefix}/{taskId}/fork`]: { post: operation("Start a new chat that comes from this one, empty or with the words so far. Its signed record names this one (P2-13).", "NativeTaskResponse", true, "NativeTaskFork", "202", [taskParameter, agentParameter]) }
+    [`${prefix}/{taskId}/fork`]: { post: operation("Start a new chat that comes from this one, empty or with the words so far. Its signed record names this one (P2-13). Copying words to another AI company or replacing the chat requires a direct local session.", "NativeTaskResponse", true, "NativeTaskFork", "202", [taskParameter, agentParameter]) }
   };
   for (const [action, summary] of [
     ["cancel", "Request cancellation of this task revision. Cancelling a pending local example before session attachment prevents it from starting."],
@@ -126,6 +131,11 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
 
 export function nativeTaskSchemas(): Record<string, unknown> {
   return {
+    NativeTaskDraftResponse: envelope(object({ revision, firstQuestion: string, lastAnswer: string, answerSha256: digest,
+      folder: { ...object({ label: string, toolsDigest: digest }), type: ["object", "null"] },
+      skills: { type: "array", items: object({ name: string, digest, review: { ...bool, const: true } }, ["name", "digest"]) }
+    })),
+    NativeTaskNextResponse: envelope({ ...object({ provider, model: string, name: string, online: bool, sentence: string }), type: ["object", "null"] }),
     NativeTaskError: { type: "object", required: ["error"], properties: {
       ok: { type: "boolean", const: false }, error: string, code: string
     } },

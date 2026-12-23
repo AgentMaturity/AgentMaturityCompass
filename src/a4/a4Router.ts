@@ -14,7 +14,7 @@ import { answersDigestOf, aspireSpecOf } from "./spec/aspire.js";
 import { approvalDecisionSchema, approvalRequestBindingDigest } from "../approvals/approvalChainStore.js";
 import { loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { evaluateApprovalQuorum } from "../approvals/approvalQuorum.js";
-import { apiSuccess } from "../api/apiHelpers.js";
+import { apiSuccess, noStoreError as refuse } from "../api/apiHelpers.js";
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import { envelopeForUnboundResult } from "../claims/eligibility/adapters.js";
 import type { ClaimEnvelope } from "../claims/eligibility/types.js";
@@ -517,7 +517,8 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
     const aspire = aspireSpecOf(state), safetyTest = query.live.safetyTest === undefined ? deploymentChecks(route.workspace, state.project.agent_id).safetyTest : query.live.safetyTest;
     apiSuccess(route.res, { ...projectView(state.project, state.members, { status: readiness.status, bindingDigest: readiness.bindingDigest }),
       gateRules: gateRules(state, query), aspireAnswersDigest: answersDigestOf(aspire.answers), aspireRevisionNo: aspire.revisionNo,
-      safetyTest, industryPack: state.chain.find(link => link.kind === "CREATED")?.body.industryPack ?? null,
+      safetyTest, industryPack: state.chain[0]?.body.industryPack ?? null,
+      ...(state.chain[0]?.body.fromChat ? { fromChat: state.chain[0].body.fromChat } : {}),
       practice: openedAsPractice(state.chain), practiceActive: state.practice === true, regulated: regulatedOrClosed(route.workspace, state),
       selfApprovalAllowed: readiness.selfApprovalAllowed, revision: revision && { revisionNo: revision.revision_no, stage: revision.stage, parentRevisionNo: revision.parent_revision_no,
         specDigest: revision.spec_digest, resourceDigestsSha256: revision.resource_digests_sha256, createdByKey: revision.created_by_key, ts: revision.ts },
@@ -743,12 +744,6 @@ async function dispatch(route: A4Route): Promise<void> {
     }
   }
   throw a4Fail(404, "A4_ROUTE_NOT_FOUND", "No A4 route matches this path.");
-}
-
-function refuse(res: ServerResponse, status: number, code: string, message: string): true {
-  res.writeHead(status, { "Content-Type": "application/json", "cache-control": "no-store" });
-  res.end(JSON.stringify({ ok: false, error: message, code }));
-  return true;
 }
 
 export async function handleA4Route(pathname: string, method: string, req: IncomingMessage, res: ServerResponse,

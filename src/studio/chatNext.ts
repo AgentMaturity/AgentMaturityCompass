@@ -1,0 +1,76 @@
+import { nativeRouteFor } from "../cli-agent-options.js";
+import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
+import { ON_DEVICE_ORIGIN, ON_DEVICE_PATH, onDeviceTransport } from "../llm/providers/onDevice.js";
+import { credentialOptionalOrigin } from "../llm/providers/openaiCompatibleRoutes.js";
+import { managedModelRefusal } from "../managed/managedFloor.js";
+import { loadManagedState } from "../managed/managedPolicy.js";
+import { checkEgress } from "../residency/checkEgress.js";
+import { prepareForkWords } from "../session/forkWords.js";
+import type { EvidenceEvent } from "../types.js";
+import { browserAboutYou } from "../you/aboutYouChat.js";
+import { aiName } from "../you/aboutYouCompanies.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
+import { readAboutYou } from "../you/aboutYouStore.js";
+import { assertPersonal, aiView } from "./nativePlanChat.js";
+import { assertChosenAi } from "./nativeTaskConnections.js";
+import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { authenticatedHistory } from "./nativeTaskProjection.js";
+import type { NativeTaskActor, NativeTaskConfiguration, NativeTaskProvider } from "./nativeTaskTypes.js";
+
+interface Suggestion { provider: NativeTaskProvider; model: string; name: string; online: boolean; sentence: string }
+
+// Use the same fixed Studio endpoints as ACP. Constructing an envelope sends nothing.
+function destination(provider: NativeTaskProvider, model: string): string {
+  if (provider === "ondevice") return ON_DEVICE_ORIGIN + ON_DEVICE_PATH;
+  const { adapter, baseUrl } = provider === "chatgpt" ? { adapter: chatgptAdapter, baseUrl: "https://api.openai.com" }
+    : nativeRouteFor(provider, {}, model);
+  return adapter.envelope({ baseUrl, model, credential: null, body: Buffer.alloc(0), extraHeaders: {} }).url;
+}
+
+/** Recheck the original personal context before copying words. A finished answer can repeat a private line. */
+export function wordsDestination(workspace: string, chat: NativeTaskDescriptor, rows: readonly EvidenceEvent[],
+  provider: NativeTaskProvider, model: string): { online: boolean } | null {
+  try {
+    if (!chat.sessionId) return null;
+    const url = destination(provider, model);
+    if (managedModelRefusal(loadManagedState(), provider, model, url)) return null;
+    checkEgress({ workspace, channel: "provider", providerId: provider, url, agentId: chat.agentId },
+      provider === "ondevice" ? onDeviceTransport : undefined);
+    if (browserAboutYou({ workspace, sessionId: chat.sessionId, agentId: chat.agentId, principal: chat.principalId,
+      ais: [{ providerId: provider, baseUrl: url }] }).stops(rows)) return null;
+    return { online: provider !== "ondevice" && !credentialOptionalOrigin(url) };
+  } catch { return null; }
+}
+
+/** A suggestion for a recorded failure. This read never starts a chat, opens a model connection or sends a turn. */
+export function nextAi(workspace: string, chat: NativeTaskDescriptor, actor: NativeTaskActor, config: NativeTaskConfiguration): Suggestion | null {
+  // A rejected transport can leave pendingTurn set. Use the signed failure of this revision and a sealed turn.
+  const failure = aiView(chat).failure;
+  if (!failure || !["NO_CONTACT", "AI_BUSY", "KEY_REFUSED", "QUOTA", "PLAN_USED_UP", "SIGN_IN_AGAIN", "PLAN_NOT_ALLOWED"].includes(failure.code)
+      || !chat.sessionId || chat.continuedBy || chat.archivedAt
+      || (chat.tools === "workspace" && (!config.scope.ready || config.scope.digest !== chat.toolsDigest))) return null;
+  const person = browserPerson(chat.principalId);
+  if (!person) return null;
+  const prefs = readAboutYou(person);
+  if (prefs === "damaged" || !prefs.order.length) return null;
+  const rows = authenticatedHistory(workspace, chat.sessionId, chat.agentId).events;
+  const copy = prepareForkWords(workspace, rows, {});
+  if (copy.openTurn || !copy.messages) return null;
+  const current = prefs.order.findIndex(choice => choice.provider === chat.provider && choice.model === chat.model);
+  for (const choice of prefs.order.slice(current + 1)) {
+    const offered = config.providers.find(p => p.id === choice.provider), model = choice.model;
+    if (!offered || offered.id === "stub" || offered.credential?.configured === false || (chat.tools === "web" && !offered.web?.available)
+      || (offered.models && !offered.models.some(m => m.id === model)) || (offered.id === chat.provider && model === chat.model)) continue;
+    const provider = offered.id;
+    try {
+      assertChosenAi(actor, { provider, model, tools: chat.tools });
+      assertPersonal(actor, { provider, tools: chat.tools });
+    } catch { continue; }
+    const target = wordsDestination(workspace, chat, rows, provider, model);
+    if (!target) continue;
+    const sentence = "It gets your messages and the finished answers of this chat.";
+    return { provider, model, name: aiName(provider), online: target.online,
+      sentence: target.online ? sentence + " Your words will leave this computer." : sentence };
+  }
+  return null;
+}

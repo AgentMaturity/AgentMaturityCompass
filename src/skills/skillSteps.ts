@@ -1,3 +1,4 @@
+import { keptSkillFile } from "../console/assets/keptSkill.js";
 import { houseChanged } from "../org/houseEvents.js";
 import { join, sep } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
@@ -104,9 +105,7 @@ export function planKeptSkill(workspace: string, { name, about, text }: { readon
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name)) throw refuse(400, "SKILL_UNREADABLE", "A name can have up to 64 letters, digits, - and _, and no spaces. For example: weekly-letter.");
   if (!text.trim()) throw refuse(400, "SKILL_UNREADABLE", "Write the steps the skill should follow.");
   if (!about.trim() || /[\r\n\u0085\u2028\u2029]/u.test(about)) throw refuse(400, "SKILL_UNREADABLE", "Its description must be one line of text.");
-  // In a skill `$5` stands for the sixth word a person types after its name. In a text from a chat it is an amount.
-  const body = text.replace(/\$(?=\d{1,2}\b)/g, "\\$");
-  const file = Buffer.from(`---\nname: ${name}\ndescription: ${JSON.stringify(about)}\n---\n${body}\n`), digest = skillFilesDigest([{ path: "SKILL.md", bytes: file }]);
+  const file = Buffer.from(keptSkillFile({ name, about, text })), digest = skillFilesDigest([{ path: "SKILL.md", bytes: file }]);
   const home = realSkillPath(resolveAmcHome()), rel = `skills/${name}`, place = join(home, rel);
   const skill = judgeSkillFile(name, "skill", join(place, "SKILL.md"), file);
   if ("reason" in skill) throw refuse(400, "SKILL_UNREADABLE", sentence(skill.reason));

@@ -121,12 +121,40 @@ export async function handleNativeTasksRoute(
       apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
       return true;
     }
-    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|live))?$/);
+    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|live|draft|next))?$/);
     if (!match) { apiError(res, 404, "AMC could not find this chat. Open the chat list again."); return true; }
     const taskId = match[1]!;
     const action = match[2];
     assertQuery(params, action === undefined && method === "GET" ? ["agentId", "cursor", "pageCursor", "limit"] : ["agentId"]);
     const actor = actorFor(context.workspace, native, params.get("agentId"));
+    const readChat = async (offerNext: boolean): Promise<boolean> => {
+      const { directChatPerson, personalChat, chatDraft } = await import("../studio/chatDraft.js");
+      if (context.revalidateAuthority?.() === false) return true;
+      if (!directChatPerson(req, native)) { apiError(res, 403, "Sign in on this computer to use this chat.", "CHAT_PRIVATE"); return true; }
+      const next = offerNext ? await import("../studio/chatNext.js") : null;
+      try {
+        const config = next && native.executionAllowed() ? await native.service.configuration(actor) : null;
+        if (context.revalidateAuthority?.() === false) return true;
+        const chat = personalChat(context.workspace, taskId, actor);
+        if (!chat) { apiError(res, 404, "AMC could not find this chat.", "CHAT_UNKNOWN"); return true; }
+        if (next) {
+          apiSuccess(res, config && next.nextAi(context.workspace, chat, actor, config));
+          return true;
+        }
+        const draft = chatDraft(context.workspace, chat);
+        if (draft) { apiSuccess(res, draft); return true; }
+      } catch { if (next) { apiSuccess(res, null); return true; } }
+      apiError(res, 409, "AMC could not check a finished answer. Open the chat again.", "CHAT_UNREADABLE");
+      return true;
+    };
+    if (action === "draft") {
+      if (method !== "GET") { apiError(res, 405, "Open the chat again."); return true; }
+      return await readChat(false);
+    }
+    if (action === "next") {
+      if (method !== "GET") { apiError(res, 405, "Open the chat again."); return true; }
+      return await readChat(true);
+    }
     if (action === "timeline") {
       if (method !== "GET") { apiError(res, 405, "Timeline is read-only."); return true; }
       // Always authenticate the task descriptor through poll. Session IDs are never supplied by the caller.
@@ -193,6 +221,11 @@ export async function handleNativeTasksRoute(
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. AMC copied nothing. Ask the owner to check its signatures.");
       const current = await native.service.poll(actor, taskId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider ?? current.task.provider, tools: current.task.tools });
+      if (input.words && (input.replaces || (input.provider && input.provider !== current.task.provider))) {
+        const { directChatSession } = await import("../studio/chatDraft.js");
+        if (context.revalidateAuthority?.() === false) return true;
+        if (!directChatSession(req, native)) { apiError(res, 403, "Sign in on this computer to copy this chat.", "CHAT_PRIVATE"); return true; }
+      }
       apiSuccess(res, await native.service.fork(actor, taskId, input), 202);
       return true;
     }

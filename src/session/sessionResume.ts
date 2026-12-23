@@ -60,7 +60,7 @@ import { realpathSync } from "node:fs";
 import { canonicalize } from "../utils/json.js";
 import { loadCompleteSessionEventHistory, loadScopedSessionEventHistory, loadSessionEventHistory } from "./sessionEventHistory.js";
 import { sessionResumeNotice, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
-import { closedToolsRow, toolsClosedEarlier } from "../skills/skillEvidence.js";
+import { closedToolsRow, SKILL_TOOLS_CLOSED_AUDIT, toolsClosedEarlier } from "../skills/skillEvidence.js";
 import { assertSessionContinuationConfiguration, assertSessionContinuationControls, SessionContinuationControlRefused, type ContinuationControlRefusal } from "./sessionContinuationControls.js";
 
 export const SESSION_ENVELOPE_VERSION = 1;
@@ -231,8 +231,12 @@ function assertResumeAgent(rows: readonly EvidenceEvent[], agentId: string): voi
 }
 
 /** The tools a skill closed in these rows. Read before anything is written: a chat whose limits AMC cannot read does not go on. */
-function closedTools(workspace: string, rows: readonly EvidenceEvent[]): readonly string[] {
-  try { return toolsClosedEarlier(rows.map(row => evidenceWithOpenedMetadata(workspace, row))); }
+function closedTools(workspace: string, rows: readonly EvidenceEvent[], markersOnly = false): readonly string[] {
+  try {
+    const opened = rows.map(row => evidenceWithOpenedMetadata(workspace, row));
+    // The web restriction is always recorded in a closure marker. A fresh child takes no skill text.
+    return toolsClosedEarlier(markersOnly ? opened.filter(row => row.meta_json.includes(SKILL_TOOLS_CLOSED_AUDIT)) : opened);
+  }
   catch (error) { throw new SessionResumeRefused("SKILL_TOOLS_UNKNOWN", error instanceof Error ? error.message : String(error)); }
 }
 
@@ -425,7 +429,7 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         const carried = params.handoffNote !== undefined ? all : all.slice(0, all.findIndex(row => row.id === parts.at(-1)?.source.id) + 1);
         const closed = closedTools(workspace, carried);
         // Even a lineage-only fork or rewind cannot give a web chat new tools.
-        const web = !closed.includes("amc:web-only") && closedTools(workspace, all).includes("amc:web-only");
+        const web = !closed.includes("amc:web-only") && closedTools(workspace, all, carried.length === 0).includes("amc:web-only");
         return { parent, parts, tokenCounts, rewind, closed: web ? [...closed, "amc:web-only"] : closed };
       });
     } catch (error) {

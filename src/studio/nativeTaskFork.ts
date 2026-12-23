@@ -61,7 +61,7 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
   }
 
   /** Reads all that would be copied, so that a refusal leaves no new chat behind and the old one as it was. */
-  async function assertCopyable(old: Entry, sessionId: string, { upTo }: ForkWords): Promise<void> {
+  async function assertCopyable(old: Entry, sessionId: string, { upTo }: ForkWords, target: Pick<NativeTaskDescriptor, "provider" | "model">): Promise<void> {
     if (answering(old) && upTo === undefined) unfinished();
     const events = await recordOf(sessionId, old.descriptor.agentId);
     let copy: PreparedForkWords;
@@ -72,6 +72,13 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
     }
     // An answer whose process is gone is not written any more. The new chat then starts without it.
     if (copy.openTurn) try { assertSessionOwnerAvailable(events.at(-1)!); } catch { unfinished(); }
+    // When retrying the very first question the copied prefix is empty. Its destination must still be allowed.
+    const failed = old.descriptor.lastFailure?.revision === old.descriptor.revision;
+    if ((copy.messages || failed) && target.model && (target.provider !== old.descriptor.provider || target.model !== old.descriptor.model)) {
+      const { wordsDestination } = await import("./chatNext.js");
+      if (!wordsDestination(workspace, old.descriptor, failed ? events : copy.rows, target.provider, target.model))
+        throw new NativeTaskServiceError("DESTINATION_DENIED", 403, "The rules for this chat do not allow that AI to read it.");
+    }
     if (upTo === undefined || upTo <= copy.messages) return;
     if (answering(old)) unfinished();
     throw new NativeTaskServiceError("FORK_UP_TO", 400, `This chat has ${copy.messages} ${copy.messages === 1 ? "message" : "messages"}. Choose a number from 0 to ${copy.messages}.`);
@@ -112,7 +119,7 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
       if (replaces && answering(old)) unfinished();
       hooks.assertToolPin(parent);
       await hooks.assertOffered(actor, ai);
-      if (words) await assertCopyable(old, sessionId, words);
+      if (words) await assertCopyable(old, sessionId, words, ai);
       else await recordOf(sessionId, parent.agentId);
     }
     let admitted = false;

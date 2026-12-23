@@ -175,9 +175,10 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
   }
 
   // Skills, and bringing things from another program: the answers name folders of this computer and hold the text of its files.
-  if (isOwnerPath(pathname)) {
+  if (isOwnerPath(pathname) || matchesPrefix(pathname, "/api/v1/a4/examples")) {
     return { access: "owner", roles: [...OWNER_ROLES] };
   }
+  if (/^\/api\/v1\/native-tasks\/[^/]+\/(draft|next)$/.test(pathname)) return { access: "operate", roles: [...OPERATOR_ROLES] };
   if (matchesPrefix(pathname, "/api/v1/program-chats")) return { access: "operate", roles: [...OPERATOR_ROLES] };
 
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {

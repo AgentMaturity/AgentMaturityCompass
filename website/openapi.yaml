@@ -2422,6 +2422,122 @@ components:
         activation: { $ref: '#/components/schemas/OnboardingActivation' }
 
     # BEGIN GENERATED NATIVE TASK SCHEMAS
+    NativeTaskDraftResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - revision
+            - firstQuestion
+            - lastAnswer
+            - answerSha256
+            - folder
+            - skills
+          properties:
+            revision:
+              type: integer
+              minimum: 1
+              maximum: 100
+            firstQuestion:
+              type: string
+            lastAnswer:
+              type: string
+            answerSha256:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            folder:
+              type: object
+              additionalProperties: false
+              required:
+                - label
+                - toolsDigest
+              properties:
+                label:
+                  type: string
+                toolsDigest:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+              nullable: true
+            skills:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - name
+                  - digest
+                properties:
+                  name:
+                    type: string
+                  digest:
+                    type: string
+                    pattern: ^[a-f0-9]{64}$
+                  review:
+                    type: boolean
+                    enum:
+                      - true
+    NativeTaskNextResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - provider
+            - model
+            - name
+            - online
+            - sentence
+          properties:
+            provider:
+              type: string
+              enum:
+                - stub
+                - openai
+                - openai-responses
+                - anthropic
+                - deepseek
+                - gemini
+                - gemini-audio
+                - groq
+                - mistral
+                - xai
+                - openrouter
+                - together
+                - fireworks
+                - ollama
+                - lmstudio
+                - vllm
+                - llamacpp
+                - chatgpt
+                - ondevice
+            model:
+              type: string
+            name:
+              type: string
+            online:
+              type: boolean
+            sentence:
+              type: string
+          nullable: true
     NativeTaskError:
       type: object
       required:
@@ -6894,6 +7010,227 @@ components:
                   - checks
               - required:
                   - repeatOf
+    A4ClinicStart:
+      type: object
+      additionalProperties: false
+      required:
+        - starterId
+        - clientRequestId
+      properties:
+        starterId:
+          type: string
+          enum:
+            - north-clinic
+        clientRequestId:
+          type: string
+          format: uuid
+    A4ClinicContinue:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRevision
+        - clientRequestId
+        - reason
+      properties:
+        expectedRevision:
+          type: integer
+          minimum: 1
+        clientRequestId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: One line without secrets.
+    A4ClinicDecision:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+        - expectedRequestDigestSha256
+        - reason
+      properties:
+        decision:
+          type: string
+          enum:
+            - APPROVE_EXECUTE
+            - APPROVE_SIMULATE
+            - DENY
+        expectedRequestDigestSha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: One line without secrets.
+    A4ClinicRemove:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRevision
+      properties:
+        expectedRevision:
+          type: integer
+          minimum: 1
+    A4ClinicRemoved:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - removed
+          properties:
+            removed:
+              type: boolean
+              enum:
+                - true
+    A4ClinicResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - revision
+            - example
+            - message
+            - state
+            - taskId
+            - approvalRequestId
+            - killId
+            - incidentId
+            - reason
+          properties:
+            id:
+              type: string
+              format: uuid
+            revision:
+              type: integer
+              minimum: 1
+            example:
+              type: boolean
+              enum:
+                - true
+            message:
+              type: string
+              enum:
+                - Made-up data. No AI ran.
+            state:
+              type: string
+              enum:
+                - stopped
+                - waiting
+                - refused
+                - sealed
+                - failed
+            taskId:
+              type: string
+            approvalRequestId:
+              type: string
+              nullable: true
+            killId:
+              type: string
+            incidentId:
+              type: string
+            reason:
+              type: string
+            checkCode:
+              type: string
+    A4ClinicView:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - revision
+            - example
+            - message
+            - state
+            - taskId
+            - approvalRequestId
+            - killId
+            - incidentId
+            - reason
+            - requestDigestSha256
+            - path
+            - before
+            - after
+          properties:
+            id:
+              type: string
+              format: uuid
+            revision:
+              type: integer
+              minimum: 1
+            example:
+              type: boolean
+              enum:
+                - true
+            message:
+              type: string
+              enum:
+                - Made-up data. No AI ran.
+            state:
+              type: string
+              enum:
+                - stopped
+                - waiting
+                - refused
+                - sealed
+                - failed
+            taskId:
+              type: string
+            approvalRequestId:
+              type: string
+              nullable: true
+            killId:
+              type: string
+            incidentId:
+              type: string
+            reason:
+              type: string
+            requestDigestSha256:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            path:
+              type: string
+            before:
+              type: string
+              enum:
+                - null
+              nullable: true
+            after:
+              type: string
     A4CreateProject:
       type: object
       additionalProperties: false
@@ -6902,6 +7239,24 @@ components:
         - name
         - expertise
       properties:
+        fromChat:
+          type: object
+          additionalProperties: false
+          required:
+            - taskId
+            - revision
+            - answerSha256
+          properties:
+            taskId:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            revision:
+              type: integer
+              minimum: 1
+              maximum: 100
+            answerSha256:
+              type: string
+              pattern: ^[a-f0-9]{64}$
         clientRequestId:
           type: string
           pattern: ^[A-Za-z0-9_-]{8,128}$
@@ -16033,6 +16388,178 @@ paths:
         '200':
           description: Observe anomalies payload
   # BEGIN GENERATED NATIVE TASK PATHS
+  /v1/native-tasks/{taskId}/draft:
+    get:
+      summary: Read your verified question and last finished answer on this computer. CHAT_UNREADABLE if incomplete.
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: agentId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
+            and agent.
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskDraftResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/native-tasks/{taskId}/next:
+    get:
+      summary: Suggest the next permitted AI after a failure. Sends nothing. Null if unavailable.
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: agentId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
+            and agent.
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskNextResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
   /v1/triggers/{workflowId}:
     post:
       summary: Signal one approved Studio workflow
@@ -17000,7 +17527,8 @@ paths:
   /v1/native-tasks/{taskId}/fork:
     post:
       summary: Start a new chat that comes from this one, empty or with the words so far. Its signed record names
-        this one (P2-13).
+        this one (P2-13). Copying words to another AI company or replacing the chat requires a direct local
+        session.
       tags:
         - Studio
         - Native Tasks
@@ -20330,6 +20858,624 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/A4Error"
+  /v1/a4/examples:
+    post:
+      summary: Start North Clinic or reopen the same request
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4ClinicStart"
+      responses:
+        "200":
+          description: Recorded transition (or the recorded result of a retried request ID).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4ClinicResponse"
+        "201":
+          description: Stopped before writing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4ClinicResponse"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: EXAMPLE_PRIVATE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: EXAMPLE_CHANGED or NOT_SEALED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "503":
+          description: EXAMPLE_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+      description: Direct local owner only. Made-up data. No AI ran.
+  /v1/a4/examples/{id}:
+    get:
+      summary: Read progress
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Current A4 state; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4ClinicResponse"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: EXAMPLE_PRIVATE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: EXAMPLE_CHANGED or NOT_SEALED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "503":
+          description: EXAMPLE_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+      description: Direct local owner only. Made-up data. No AI ran.
+    delete:
+      summary: Remove verified example files
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4ClinicRemove"
+      responses:
+        "200":
+          description: Recorded transition (or the recorded result of a retried request ID).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4ClinicRemoved"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: EXAMPLE_PRIVATE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: EXAMPLE_CHANGED or NOT_SEALED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "503":
+          description: EXAMPLE_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+      description: Direct local owner only. Made-up data. No AI ran.
+  /v1/a4/examples/{id}/continue:
+    post:
+      summary: Release this stop and ask for the letter
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4ClinicContinue"
+      responses:
+        "200":
+          description: Recorded transition (or the recorded result of a retried request ID).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4ClinicResponse"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: EXAMPLE_PRIVATE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: EXAMPLE_CHANGED or NOT_SEALED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "503":
+          description: EXAMPLE_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+      description: Direct local owner only. Made-up data. No AI ran.
+  /v1/a4/examples/{id}/approvals/requests/{requestId}/view:
+    get:
+      summary: Review the letter
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Current A4 state; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4ClinicView"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: EXAMPLE_PRIVATE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: EXAMPLE_CHANGED or NOT_SEALED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "503":
+          description: EXAMPLE_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+      description: Direct local owner only. Made-up data. No AI ran.
+  /v1/a4/examples/{id}/approvals/requests/{requestId}/decide:
+    post:
+      summary: Decide on the reviewed letter
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4ClinicDecision"
+      responses:
+        "200":
+          description: Recorded transition (or the recorded result of a retried request ID).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4ClinicResponse"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: EXAMPLE_PRIVATE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: EXAMPLE_CHANGED or NOT_SEALED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "503":
+          description: EXAMPLE_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+      description: Direct local owner only. Made-up data. No AI ran.
+  /v1/a4/examples/{id}/file:
+    get:
+      summary: Download the sealed letter case. Get the check code separately from the sealed example.
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: North Clinic case file
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: EXAMPLE_PRIVATE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: EXAMPLE_CHANGED or NOT_SEALED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "503":
+          description: EXAMPLE_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+      description: Direct local owner only. Made-up data. No AI ran.
   /v1/a4/starters:
     get:
       summary: Editable fictional tasks and a separate directory of official sources, pack links, review dates and
@@ -20591,7 +21737,8 @@ paths:
         "409":
           description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
             RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
-            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).
+            CHAT_CHANGED if the selected chat or answer changed."
           content:
             application/json:
               schema:
@@ -20699,9 +21846,9 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/projects/{projectId}:
     get:
-      summary: Project head, members, revision, gates and readiness (amc.a4-project/v1). Optional gateRules list the
-        eight approval rules and any second request. safetyTest gives the latest qualifying test for this agent
-        or null.
+      summary: Project head, members, revision, gates and readiness (amc.a4-project/v1). Optional fromChat gives
+        taskId and answerSha256 from the signed creation. Optional gateRules list the eight approval rules and
+        any second request. safetyTest gives the latest qualifying test for this agent or null.
       tags:
         - Studio
         - A4 Forge

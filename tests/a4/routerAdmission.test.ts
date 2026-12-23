@@ -79,7 +79,9 @@ const SAMPLE: Record<string, string> = {
   projectId: `a4p_${"0".repeat(32)}`, releaseId: `a4r_${"0".repeat(32)}`, gateId: `a4gate_${"0".repeat(32)}`, revisionNo: "1",
   stage: "aspire", gate: "direction", hypothesisId: "a4h_fixture", executionId: "exec_fixture", approvalRequestId: "apr_fixture", effectId: "release"
 };
-const routes = Object.entries(a4Endpoints()).flatMap(([template, methods]) => Object.keys(methods).map((method) => ({
+// The North Clinic example has a handler of its own (src/studio/exampleRuns.ts); tests/clinicExample.test.ts holds what it refuses.
+const projectRoutes = Object.entries(a4Endpoints()).filter(([template]) => !template.startsWith("/api/v1/a4/examples"));
+const routes = projectRoutes.flatMap(([template, methods]) => Object.keys(methods).map((method) => ({
   method: method.toUpperCase(), path: template.replace(/\{(\w+)\}/g, (_all, name: string) => {
     const value = SAMPLE[name];
     if (value === undefined) throw new Error(`no sample for {${name}} in ${template}`);

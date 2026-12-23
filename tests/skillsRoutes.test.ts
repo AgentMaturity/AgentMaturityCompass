@@ -1,3 +1,4 @@
+import { keptSkillFile, skillFromChat } from "../src/console/assets/keptSkill.js";
 /**
  * The addresses of the skills page: what they answer, what they refuse and in which words, in which order a decision is
  * taken, and what stands in the record afterwards. The way there is in skillsAdmission.test.ts and, on a real server, in homeSkillsInChat.test.ts.
@@ -183,6 +184,18 @@ describe("a decision", () => {
 
 describe("a way of working from a chat", () => {
   const kept = { name: "weekly-letter", about: "Write the weekly letter.", text: "Start with what was done.", password: RIGHT };
+
+  it("stores exactly the reviewed text once, including markup and literal amounts", async () => {
+    const fields = skillFromChat({ firstQuestion: "Weekly letter!\nMore", lastAnswer: "<b>Pay $5 or $12.</b>" });
+    expect(fields.name).toBe("weekly-letter");
+    const file = keptSkillFile(fields);
+    expect(file).toBe('---\nname: weekly-letter\ndescription: "Weekly letter!"\n---\n<b>Pay \\$5 or \\$12.</b>\n');
+    const write = () => send("POST", "", { ...fields, password: RIGHT });
+    const replies = await Promise.all([write(), write()]);
+    expect(replies.map(r => r.status).sort()).toEqual([201, 409]);
+    const saved = replies.find(r => r.status === 201)!;
+    expect((await send("GET", "/weekly-letter")).data).toMatchObject({ text: file, skill: { digest: saved.data.digest } });
+  });
 
   it("is saved and accepted in one step, and says where it came from", async () => {
     const { status, data, text } = await send("POST", "", kept);

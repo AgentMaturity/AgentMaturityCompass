@@ -649,6 +649,7 @@ function createStore(workspace: string, ledger: Ledger, trust?: TrustContext, mi
      */
     createProject(input: { actor: A4Principal; agentId: string; name: string; hostedRouter: boolean; request?: A4RequestKey;
       profile?: { expertise: string; archetype: string | null; practice?: true;
+        fromChat?: { taskId: string; answerSha256: string };
         industryPack?: { id: string; stationId: string; version: string | null; digest: string } } }): A4TransitionResult {
       // A VIEWER, APPROVER or AUDITOR would otherwise become the owner of a project it may not build (live roles, not the caller's).
       if (!liveRolesFor(workspace, input.actor).some((role) => role === "OPERATOR" || role === "OWNER")) {

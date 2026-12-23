@@ -41,7 +41,7 @@ export function skillLoadRow(skill: GovernedSkill, sessionId: string): Record<st
     ...(closedTools.length === 0 ? {} : { closedTools }) };
 }
 
-const SKILL_TOOLS_CLOSED_AUDIT = "NATIVE_SKILL_TOOLS_CLOSED";
+export const SKILL_TOOLS_CLOSED_AUDIT = "NATIVE_SKILL_TOOLS_CLOSED";
 /** What a chat takes along when it goes on from another one's words: the tools a skill closed there (src/session/sessionResume.ts). */
 export function closedToolsRow(parentSessionId: string, sessionId: string, closedTools: readonly string[]): Record<string, unknown> {
   return { schemaVersion: "2026-12-23", auditType: SKILL_TOOLS_CLOSED_AUDIT, sessionId, parentSessionId, closedTools };

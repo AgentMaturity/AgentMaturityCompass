@@ -227,3 +227,52 @@ choices are in its strict body). Unknown or repeated query fields are rejected
 before service dispatch. Follow-up revisions must be integers from 1 through 100.
 Monitor-fingerprint verification means the configured pin matched; its independent
 origin must be established by the operator, not inferred from the rendered label.
+
+### Reuse an answer or ask another AI
+
+A signed-in owner or operator on this computer can read their own
+`GET /api/v1/native-tasks/{taskId}/draft?agentId=…`. It returns the revision,
+first question, last finished answer, its SHA-256 fingerprint, and folder and skill notes.
+A draft saves nothing. See [Skills](NATIVE_SKILLS.md) and [Agent projects](A4_FORGE.md).
+
+After a recorded AI connection, key or allowance failure, read `GET /api/v1/native-tasks/{taskId}/next?agentId=…`.
+It returns one choice from your order in About you, or null. This checks local settings
+and rules. It cannot tell whether a server will answer. No message goes out on this read.
+Show “Ask {name} instead” and the returned sentence. Add “, online” for an online destination.
+Only after the person chooses it, copy the words through the preceding message with
+`words: true`, `replaces: true`, `upTo: n - 1`, `provider` and `model` on the fork route.
+For the first question use zero. Send the failed question once to the new chat with
+the turn route. Never switch on reload. A finished answer may repeat private information.
+
+### Start a brief from a chat
+
+Read the private chat draft first. Use the person's first question for the editable job.
+Folder and skill suggestions are notes. They grant no permission. A skill marked
+`review: true` has changed or is unavailable. Check it again before use.
+
+On save, `POST /api/v1/a4/projects` accepts an optional `fromChat` with the original
+`taskId`, `revision` and `answerSha256`. A changed chat returns 409. Open the draft again.
+The signed creation record and project detail retain only the chat ID and the answer
+fingerprint from that reference. Save the edited job separately through the Aspire
+answers route with the returned `seq` as `expectedHeadSeq`. If that step fails, reopen
+the same project and retry the answer. All eight stages still apply.
+
+### Try the letters at North Clinic
+
+Made-up data. No AI ran. An owner signed in on this computer can try a letter
+in a separate example folder. The stop, decision and file change are real in that
+folder. Use the normal session, origin, intent and CSRF headers for changes.
+
+1. Send `POST /api/v1/a4/examples` with `starterId` set to `north-clinic` and a new
+   UUID as `clientRequestId`. Read the stop reason. Use the returned `id` under
+   `/api/v1/a4/examples/{id}` for all remaining steps. GET there shows progress.
+2. Send `POST /continue` with `expectedRevision`, a new `clientRequestId` and a
+   one-line `reason`. Check the letter at `GET /approvals/requests/{approvalRequestId}/view`.
+3. Send `POST /approvals/requests/{approvalRequestId}/decide` with the displayed
+   `requestDigestSha256` as `expectedRequestDigestSha256`, a `reason` and the
+   `decision`. Only `APPROVE_EXECUTE` writes the letter. `DENY` leaves it unwritten.
+4. Once sealed, download `GET /file` and keep the `checkCode` separately.
+   The offline checker can open the copy after removal.
+5. Before closing Studio, send `DELETE /api/v1/a4/examples/{id}` with the current
+   `expectedRevision`. Studio checks the signed file list first. A changed folder
+   stays in place. Restarting Studio ends the session that can manage the example.

@@ -324,3 +324,13 @@ Arguments after `/name` are substituted into the body in one pass, Claude Code's
 The attribution frame stays true after substitution: it names the file and its sha256, the operator-supplied arguments and their sha256, and the rendered text's sha256, and states that the substituted text is user data. When arguments were given but only `${AMC_SKILL_DIR}`, `${AMC_WORKSPACE}` or `\$` were replaced, it says no operator argument was inserted and still gives the rendered text's sha256. For a directory skill it also names the directory and lists the skill's other files (see "A skill's other files"); nothing but `SKILL.md` is read into the prompt.
 
 Intentional differences: no `` !`command` `` shell injection in prompt files (prompt text never runs commands), no `context: fork`, no `hooks` or `agent` fields, and `allowed-tools` never grants.
+
+### Review steps from a chat
+
+A signed-in owner can use the first question and the last finished answer from
+`GET /api/v1/native-tasks/{taskId}/draft?agentId=…` to prepare a skill. Opening the draft
+saves nothing. Read and edit the suggested steps. A future chat may send them to an AI.
+The editor can use `skillFromChat` and `keptSkillFile` in `console/assets/keptSkill.js`
+to show the exact file as plain text, including the backslash before amounts such as $5.
+Send the edited `name`, one-line `about`, `text` and owner `password` to `POST /api/v1/skills`
+once. Clear the password after each attempt. Saving accepts the skill without running it.

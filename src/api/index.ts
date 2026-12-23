@@ -61,6 +61,7 @@ import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasks
 import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
+import { handleExampleRoute } from '../studio/exampleRuns.js';
 import { handleA4Route } from '../a4/a4Router.js';
 import { handleSkillsRoute } from './skillsRouter.js';
 import { handleBringRoute } from './bringRouter.js';
@@ -195,6 +196,11 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleAboutYouRoute
+  },
+  {
+    id: 'clinic-example', description: 'Private North Clinic example with a real stop and decision',
+    prefixes: ['/api/v1/a4/examples'], methods: ['GET', 'POST', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleExampleRoute
   },
   {
     id: 'a4',

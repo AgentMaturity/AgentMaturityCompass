@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ACP_ERROR } from "../src/acp/acpErrors.js";
 import { AMCNativeRefusedError } from "../src/sdk/nativeAgentErrors.js";
-import { describeSkillRows, toolsClosedEarlier } from "../src/skills/skillEvidence.js";
+import { closedToolsRow, describeSkillRows, toolsClosedEarlier } from "../src/skills/skillEvidence.js";
 import { nativeUpdateStartupRefusal } from "../src/studio/nativeResidency.js";
 import { textStep } from "./helpers/agentLoopHarness.js";
 import { forkSkillChat, loadStep, skillChat, skillChatWorkspace, writeStep, type SkillChatWorkspace } from "./helpers/skillChat.js";
@@ -59,6 +59,16 @@ describe("a chat that was put away and goes on", () => {
     expect(answers).toEqual([expect.objectContaining({ ok: false }), expect.objectContaining({ ok: true })]);
     expect(rows.filter(row => row.meta.auditType === "NATIVE_SKILL_PERSON_LOAD")).toEqual([]);
     await isOpen(sessionId, "after-typo");
+  }, 60_000);
+
+  it("keeps the web restriction even when a new chat takes no messages or skills", async () => {
+    const { sessionId } = await skillChat(workspace, [textStep("Done.")], ["Hello."], { prepare: session => {
+      const meta = closedToolsRow("web-parent", "web-parent", ["amc:web-only"]);
+      session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(meta), meta });
+    } });
+    const child = forkSkillChat(workspace, sessionId, { inheritConversation: false });
+    await expect(skillChat(workspace, [textStep("Done.")], ["Hello."], { goesOn: child }))
+      .rejects.toThrow("This chat has read the web.");
   }, 60_000);
 
   it("does not go on when a row does not say which tools are closed", async () => {
