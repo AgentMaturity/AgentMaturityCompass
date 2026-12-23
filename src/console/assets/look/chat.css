@@ -406,6 +406,7 @@
 
 .c-meta > * + *::before {
   content: "·";
+  content: "·" / ""; /* seen, not read aloud: a link's name starts with its word */
   margin: 0 7px;
 }
 
