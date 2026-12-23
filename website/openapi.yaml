@@ -6903,6 +6903,17 @@ components:
           type: boolean
           enum:
             - true
+        checked:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+              - riskTier
+              - governance
+              - markets
+          description: Optional checks recorded together on the job summary. Leave markets unchecked when no country is named.
         expectedHeadSeq:
           type: integer
           minimum: 0
@@ -17757,7 +17768,9 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/projects/{projectId}:
     get:
-      summary: Project head, members, current revision summary, gates and readiness (amc.a4-project/v1)
+      summary: Project head, members, revision, gates and readiness (amc.a4-project/v1). Optional gateRules list the
+        eight approval rules and any second request. safetyTest gives the latest qualifying test for this agent
+        or null.
       tags:
         - Studio
         - A4 Forge
@@ -17828,7 +17841,9 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/projects/{projectId}/readiness:
     get:
-      summary: The one readiness evaluation for this principal (amc.a4-readiness/v1)
+      summary: Readiness for this person (amc.a4-readiness/v1). Optional deciders gives the remaining voter count
+        and sign-in names for the next or pending gate. The count is null when unknown. Only the requester,
+        eligible voters, auditors and owners see names.
       tags:
         - Studio
         - A4 Forge
@@ -17992,7 +18007,7 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/projects/{projectId}/revisions:
     get:
-      summary: Revision summaries
+      summary: Revision summaries with optional planNo counting proposals in that stage, null before its first proposal
       tags:
         - Studio
         - A4 Forge
@@ -21212,7 +21227,8 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/projects/{projectId}/stages/{stage}/gates/{gate}/request:
     post:
-      summary: Open the stage's direction or completion gate
+      summary: Request approval. Missing required tool, rule or context checks block the request. Deployment
+        sign-off needs a successful receipt and recorded contact. A 409 A4_NOT_READY lists missing items.
       tags:
         - Studio
         - A4 Forge
@@ -21536,7 +21552,8 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/projects/{projectId}/releases:
     get:
-      summary: This project's release records (amc.a4-release/v1 summaries) with the leases' live status
+      summary: Release summaries (amc.a4-release/v1) with live lease status and optional safetyTest. A test older
+        than the package gives null.
       tags:
         - Studio
         - A4 Forge
@@ -21705,14 +21722,15 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/projects/{projectId}/releases/{releaseId}:
     get:
-      summary: "One release record (amc.a4-release/v1): its A4_RECORD envelope checked now, the leases' live status,
-        the package's file list (when the manifest still hashes to the package digest), the eight-surface table
-        with a reason for each surface not evaluated, the prepared deployment plan (its steps only while its
-        signature verifies now and the verified package manifest lists its digest; plan null with the reason
-        otherwise) and update policy with their signatures checked now, the receipts in two columns (recorded by
-        the operator; checked by AMC), the rollbacks, rollbackTargetRolledBack (the record's rollback target was
-        rolled back since, so the plan's rollback steps are superseded by the rollback preview), the lifecycle
-        bridge outcomes and the production bridge rows as they stand now"
+      summary: One release record (amc.a4-release/v1) with optional safetyTest for the agent since packaging and its
+        A4_RECORD envelope checked now, the leases' live status, the package's file list (when the manifest
+        still hashes to the package digest), the eight-surface table with a reason for each surface not
+        evaluated, the prepared deployment plan (its steps only while its signature verifies now and the
+        verified package manifest lists its digest; plan null with the reason otherwise) and update policy with
+        their signatures checked now, the receipts in two columns (recorded by the operator; checked by AMC),
+        the rollbacks, rollbackTargetRolledBack (the record's rollback target was rolled back since, so the
+        plan's rollback steps are superseded by the rollback preview), the lifecycle bridge outcomes and the
+        production bridge rows as they stand now
       tags:
         - Studio
         - A4 Forge
