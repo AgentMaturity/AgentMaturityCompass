@@ -11,6 +11,7 @@ const labels = { yes: "You said yes.", no: "You said no.", change: "You asked fo
 const messages = {
   MEMORY_HIDDEN_TEXT: "AMC cannot show the whole note. Read the original in a terminal.",
   MEMORY_UNCONFIRMED: "Check the signed record before trying again.",
+  APPROVAL_CALL_INCOMPLETE: "AMC could not show all of this call, so it cannot take a yes here. Read it in the terminal, or say no.",
   APPROVAL_CHANGED: changed, MEMORY_CHANGED: changed, A4_GATE_STALE: changed, A4_STALE_HEAD: changed, A4_GATE_SEQ_MISMATCH: changed,
   NATIVE_CSRF_REQUIRED: "Your sign-in changed. Open the request again.", APPROVAL_NOT_PENDING: "This request is no longer waiting.",
   APPROVAL_INITIATOR: "You started this work. Someone else must say yes.", APPROVAL_DUPLICATE: "You already answered.",
