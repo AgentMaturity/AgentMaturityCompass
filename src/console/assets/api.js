@@ -6,7 +6,7 @@ import { renderNavSession, renderTopbar, reportNoAnswer, setNavBadge, showShellN
 import "./focusableScroll.js";
 import { reloadWhenRestored } from "./consoleRefresh.js";
 import { trackRequest } from "./actionFeedback.js";
-import { plainErrorText } from "./plainError.js";
+import { plainCode, plainErrorText } from "./plainError.js";
 import { showOwnerNotices } from "./ownerNotices.js";
 import { desktopPreview, windowsPreview } from "./a4Html.js";
 
@@ -141,9 +141,13 @@ export function getCurrentUser() {
 export function roleGateNoteText(me) {
   if (me?.userId === "local-demo" && desktopPreview() && !windowsPreview())
     return "View-only demo. Choose Studio → Open My Workspace to use your own agents.";
-  return me?.userId === "local-demo"
-    ? "View-only demo. To use this, start your own workspace: run amc up in a terminal."
-    : `Your role (${(me?.roles || []).join(", ")}) cannot use the greyed-out controls on this page.`;
+  if (me?.userId === "local-demo") return "View-only demo. To use this, start your own workspace: run amc up in a terminal.";
+  const roles = (me?.roles ?? []).map(role => {
+    const name = plainCode(role).toLowerCase();
+    return (/^[aeiou]/.test(name) ? "an " : "a ") + name;
+  });
+  const who = roles.length ? `You are signed in as ${new Intl.ListFormat("en").format(roles)}. ` : "";
+  return who + "The grey buttons need someone with a different role.";
 }
 
 /** Write controls carry data-roles; a signed-in user without one of them sees them disabled (H3), and one line above #app says why. */

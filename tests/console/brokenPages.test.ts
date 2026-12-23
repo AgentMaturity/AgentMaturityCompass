@@ -210,7 +210,9 @@ describe("the view-only line", () => {
     expect(roleGateNoteText({ userId: "local-demo", roles: ["VIEWER"] }))
       .toBe("View-only demo. To use this, start your own workspace: run amc up in a terminal.");
     expect(roleGateNoteText({ userId: "u1", roles: ["VIEWER", "AUDITOR"] }))
-      .toBe("Your role (VIEWER, AUDITOR) cannot use the greyed-out controls on this page.");
+      .toBe("You are signed in as a viewer and an auditor. The grey buttons need someone with a different role.");
+    expect(roleGateNoteText({ userId: "u2", roles: ["AUDITOR"] }))
+      .toBe("You are signed in as an auditor. The grey buttons need someone with a different role.");
   });
 
   test("local demo can submit a constrained native task while an ordinary operator control stays disabled", () => {
