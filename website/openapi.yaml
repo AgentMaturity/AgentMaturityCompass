@@ -2472,6 +2472,8 @@ components:
             - lmstudio
             - vllm
             - llamacpp
+            - chatgpt
+            - ondevice
         model:
           type: string
           minLength: 1
@@ -3257,6 +3259,34 @@ components:
           minimum: 0
         canResume:
           type: boolean
+        failure:
+          type: object
+          additionalProperties: false
+          required:
+            - code
+          properties:
+            code:
+              type: string
+              enum:
+                - PLAN_USED_UP
+                - PLAN_NOT_ALLOWED
+                - SIGN_IN_AGAIN
+                - AI_BUSY
+                - AI_CANNOT
+                - NO_CONTACT
+                - KEY_REFUSED
+                - QUOTA
+                - OLD_SPENDING_LIMIT
+                - DEVICE_LENGTH
+                - DEVICE_MARK
+                - THINKING_LIMIT
+            returnsAt:
+              type: integer
+              minimum: 0
+        leftOut:
+          type: integer
+          minimum: 1
+          description: Messages omitted from the latest request to the small AI.
         resumeBlockedReason:
           type: string
           nullable: true
@@ -3994,8 +4024,31 @@ components:
                   - lmstudio
                   - vllm
                   - llamacpp
+                  - chatgpt
+                  - ondevice
               local:
                 type: boolean
+              plan:
+                type: boolean
+                enum:
+                  - true
+              tools:
+                type: boolean
+                enum:
+                  - false
+              models:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required:
+                    - id
+                    - name
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
               model:
                 type: string
                 enum:
@@ -4700,19 +4753,94 @@ components:
               type: string
               pattern: ^[a-f0-9]{64}$
     A4ChatGPTConnection:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+          properties:
+            action:
+              type: string
+              enum:
+                - connect
+                - begin
+                - different
+            keep:
+              type: boolean
+              default: false
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+          properties:
+            action:
+              type: string
+              enum:
+                - status
+                - models
+                - disconnect
+    A4ChatGPTStatus:
       type: object
       additionalProperties: false
       required:
-        - action
+        - ok
+        - data
       properties:
-        action:
-          type: string
+        ok:
+          type: boolean
           enum:
-            - status
-            - begin
-            - different
-            - models
-            - disconnect
+            - true
+        data:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required:
+                - state
+                - expiresAt
+                - renews
+              properties:
+                state:
+                  type: string
+                  enum:
+                    - connected
+                expiresAt:
+                  type: integer
+                  minimum: 0
+                renews:
+                  type: boolean
+                notice:
+                  type: string
+                models:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - id
+                      - name
+                    properties:
+                      id:
+                        type: string
+                      name:
+                        type: string
+            - type: object
+              additionalProperties: false
+              required:
+                - state
+              properties:
+                state:
+                  type: string
+                  enum:
+                    - waiting
+                    - denied
+                    - expired
+                    - failed
+                    - unavailable
+                    - disconnected
+                authorizeUrl:
+                  type: string
+                revoked:
+                  type: boolean
     A4LocalModels:
       type: object
       additionalProperties: false
@@ -4763,6 +4891,9 @@ components:
               type: string
               maxLength: 16384
               description: Goes in and never comes out.
+            confirmed:
+              enum:
+                - true
         - type: object
           additionalProperties: false
           required:
@@ -4849,6 +4980,9 @@ components:
             provider:
               enum:
                 - openrouter
+            confirmed:
+              enum:
+                - true
             limitUsd:
               type: integer
               enum:
@@ -16610,8 +16744,8 @@ paths:
               $ref: "#/components/schemas/A4CompanyKeys"
       responses:
         "200":
-          description: Local owner only. The companies and whether a key is saved, a test result, the models, or the
-            page to open. No answer holds a key.
+          description: Local owner or first person before account setup. The companies and whether a key is saved, a
+            test result, the models, or the page to open. No answer holds a key.
           content:
             application/json:
               schema:
@@ -16646,7 +16780,8 @@ paths:
           description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
             RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
             BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).
-            A4_KEY_FROM_ENVIRONMENT, A4_KEY_MISSING, A4_KEY_STORE_UNUSABLE or A4_MODELS_UNAVAILABLE."
+            A4_KEY_REPLACE (confirm replacement), A4_KEY_FROM_ENVIRONMENT, A4_KEY_MISSING, A4_KEY_STORE_UNUSABLE
+            or A4_MODELS_UNAVAILABLE."
           content:
             application/json:
               schema:
@@ -17071,7 +17206,7 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/connections/chatgpt:
     post:
-      summary: Connect, list ChatGPT models or end the local Studio owner’s current ChatGPT session
+      summary: Connect, list ChatGPT models or end the current local ChatGPT session
       tags:
         - Studio
         - A4 Forge
@@ -17106,11 +17241,12 @@ paths:
               $ref: "#/components/schemas/A4ChatGPTConnection"
       responses:
         "200":
-          description: Local owner only. Sign-in status, authorization link or model choices.
+          description: Local owner or first person before account setup. Sign-in status, authorization link or model
+            choices.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/A4Response"
+                $ref: "#/components/schemas/A4ChatGPTStatus"
         "400":
           description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
             HYPOTHESIS_SOURCE_MISMATCH.
@@ -17140,7 +17276,8 @@ paths:
         "409":
           description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
             RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
-            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).
+            A4_CHATGPT_SIGN_IN or A4_CHATGPT_UNAVAILABLE."
           content:
             application/json:
               schema:
@@ -17157,9 +17294,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/A4Error"
+        "503":
+          description: A4_CHATGPT_LATER. Sign-in kept. Try again later.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
   /v1/a4/connections/local-models:
     post:
-      summary: List the selected fixed loopback server’s model IDs on the local owner’s request
+      summary: List the selected fixed loopback server’s model IDs on this computer
       tags:
         - Studio
         - A4 Forge
@@ -17194,7 +17337,7 @@ paths:
               $ref: "#/components/schemas/A4LocalModels"
       responses:
         "200":
-          description: Local owner only. The configured local model choices.
+          description: Local owner or first person before account setup. The configured local model choices.
           content:
             application/json:
               schema:
@@ -17311,7 +17454,7 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/inbox:
     get:
-      summary: This principal's non-READY mandatory readiness items across the projects it reads
+      summary: All visible projects with blockers, holds, gates and the actions available to the caller
       tags:
         - Studio
         - A4 Forge
@@ -19669,6 +19812,74 @@ paths:
       responses:
         "200":
           description: Creator only. The updated project sequence. Copies already seen cannot be recalled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+  /v1/a4/projects/{projectId}/trial/results:
+    get:
+      summary: Read example check results by version as a project approver or owner, without chat text
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^a4p_[0-9a-f]{32}$
+      responses:
+        "200":
+          description: Current A4 state; no-store.
           content:
             application/json:
               schema:
@@ -27094,6 +27305,92 @@ paths:
           description: The current identity does not have permission.
         "409":
           description: Busy, unable to sign, or unable to verify the saved record.
+  /v1/memory/review:
+    post:
+      summary: Accept or reject a pending memory item as a signed-in local owner
+      tags:
+        - Workspace policy
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                agentId:
+                  type: string
+                memoryId:
+                  type: string
+                itemSha256:
+                  type: string
+                  pattern: ^[0-9a-f]{64}$
+                decision:
+                  type: string
+                  enum:
+                    - accept
+                    - reject
+                password:
+                  type: string
+                  format: password
+                  writeOnly: true
+              required:
+                - agentId
+                - memoryId
+                - itemSha256
+                - decision
+                - password
+              additionalProperties: false
+      responses:
+        "200":
+          description: Accept or reject a pending memory item as a signed-in local owner
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      auditEventId:
+                        type: string
+                      memoryId:
+                        type: string
+                      decision:
+                        type: string
+        "400":
+          description: Check the required fields and their values.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Reopen the item and check the signed review.
+        "429":
+          description: Wait before retrying.
   /v1/policy/drift/init:
     post:
       summary: Review the first local drift rules
