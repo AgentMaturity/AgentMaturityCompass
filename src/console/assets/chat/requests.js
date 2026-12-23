@@ -30,7 +30,7 @@ export function permission(s, pointer, agent) {
 }
 
 const link = (agent, id) => html`<a class="c-act" href="./approvals?agent=${encodeURIComponent(agent)}&amp;approval=${encodeURIComponent(id)}"
-  target="_blank" rel="noopener">Open Approvals in a new tab</a> Close that tab to return here.`;
+  target="_blank" rel="noopener">Open Approvals in a new tab</a>`;
 
 // Only the folder label changes. Keep the original lines, request and binding for the decision.
 function namedCall(call) {
