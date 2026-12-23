@@ -581,8 +581,6 @@ describe("multi-workspace host mode", () => {
     try {
       const base = `http://127.0.0.1:${host.port}`;
       const openPath = "/host/api/workspaces/ws-b/open";
-      const script = await httpRaw({ url: base + "/host/console/assets/host.js", method: "GET" });
-      expect(script.body).toContain("link.href = '/host/api/workspaces/'");
       expect((await httpRaw({ url: base + openPath, method: "GET" })).status).toBe(401);
 
       for (const [username, password, role] of [

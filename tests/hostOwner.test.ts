@@ -205,11 +205,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each([false, true])("a com
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         if (process.env.AMC_TRIAL_SHOTS) await page.screenshot({ path: join(process.env.AMC_TRIAL_SHOTS, name + ".png"), fullPage: true });
       };
-      await page.locator("#u").waitFor();
+      await page.locator("#loginUser").waitFor();
       await shot("company-signin");
-      await page.locator("#u").fill("team");
-      await page.locator("#p").fill("company-owner-password");
-      await page.locator("#login").click();
+      await page.locator("#loginUser").fill("team");
+      await page.locator("#loginPass").fill("company-owner-password");
+      await page.locator("#loginBtn").click();
       await page.locator("#ownerCode").fill(ownerSetup);
       await page.locator("#ownerContinue").click();
       await page.locator("#ownerManual").click();
@@ -220,14 +220,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each([false, true])("a com
       await page.locator("#ownerConfirm").click();
       await page.getByText("School office").waitFor();
       await shot("company-home");
-      const href = await page.getByRole("link", { name: "Open", exact: true }).getAttribute("href");
-      expect(href).toBe("/host/api/workspaces/team-a/open");
-      await page.getByRole("link", { name: "Open", exact: true }).click();
+      const open = page.getByRole("link", { name: /School office/ });
+      expect(await open.getAttribute("href")).toBe("/host/api/workspaces/team-a/open");
+      await open.click();
       await page.waitForURL(url => url.pathname.startsWith("/w/team-a/console"));
       expect((await page.request.get(base + "/w/team-a/auth/me")).status()).toBe(200);
       await page.goto(base + "/host/console");
       await page.getByRole("button", { name: "Sign out" }).click();
-      await page.locator("#u").waitFor();
+      await page.locator("#loginUser").waitFor();
       expect((await page.request.get(base + "/w/team-a/auth/me")).status()).toBe(401);
     } finally { await browser.close(); }
   }, signed);

@@ -40,3 +40,16 @@ test("names, recovery codes and commands are text, and setup data appears only a
   expect(render("linkDone")).toContain("Type amc again.");
   expect(render("offline", { mac: true })).toContain("Open the app again.");
 });
+test("a company signs in without the ways of one computer, and gets its workspaces as text with a link each", () => {
+  const form = render("password", { host: true, team: true });
+  expect(form).toContain("Use the account your team gave you");
+  expect(form).not.toMatch(/pairCode|adminToken|amc studio lan/);
+  const row = (extra = {}) => ({ workspaceId: "ws/1", name: "<img src=x>", status: "ACTIVE", roles: ["OWNER", "VIEWER"], readiness: { ready: true }, ...extra });
+  const list = render("workspaces", { workspaces: [row(), row({ workspaceId: "ws-2", readiness: { ready: false } }), row({ workspaceId: "ws-3", status: "SUSPENDED" })] });
+  expect(list).not.toContain("<img");
+  expect([...list.matchAll(/href="([^"]+)"/g)].map(([, to]) => to)).toEqual(["/host/api/workspaces/ws%2F1/open", "/host/api/workspaces/ws-2/open"]);
+  expect(list).toContain("Owner, Viewer · ws/1");
+  expect(list.match(/AMC found a problem here/g)).toHaveLength(1);
+  expect(list).toContain("Paused");
+  expect(render("workspaces", { workspaces: [] })).toContain("Ask your administrator to give you access");
+});

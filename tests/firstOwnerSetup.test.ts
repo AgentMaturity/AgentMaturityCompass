@@ -287,14 +287,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the new owner signs in wi
       const me = await page.request.get(base + "/auth/me");
       expect((await me.json()).roles).toEqual(["OWNER"]);
       expect((await claim(base, code)).status).toBe(403);
-      const sample = page.locator("#homeStart .w-shelf a").first();
-      await page.locator("#homeRunTile").filter({ hasText: "See an agent at work" }).waitFor({ timeout: 12000 });
-      expect(await sample.getAttribute("id")).toBe("homeRunTile");
-      await sample.click();
-      await page.waitForFunction(() => (document.querySelector("#nativeTaskPrompt") as HTMLTextAreaElement | null)?.value,
-        undefined, { timeout: 12000 });
-      expect(await page.locator("#nativeTaskProvider").inputValue()).toBe("stub");
-      expect(await page.locator("#nativeTaskTools").inputValue()).toBe("none");
+      // The first step on Home is the made-up clinic. Nothing runs before the owner starts it.
+      await page.locator("#homeRunTile").filter({ hasText: "See an agent at work" }).click({ timeout: 12_000 });
+      await page.waitForURL(base + "/console/example");
+      await page.locator("main h1:not(.sr)").waitFor({ timeout: 12_000 });
+      expect(await page.locator("main").innerText()).toMatch(/made-up/i);
     } finally { await browser.close(); }
   });
 }, 60000);

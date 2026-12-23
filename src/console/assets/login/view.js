@@ -16,7 +16,7 @@ function lock(title, body, name = "", lit = 0) {
     <section class="w-lens">${face(name, 72)}<h1 tabindex="-1">${title}</h1>${body}</section></div>`;
 }
 
-function credentials(first, owner) {
+function credentials(first, owner, team) {
   return html`${first && (owner ? html`<input id="firstOwnerCode" name="setupCode" type="hidden" autocomplete="off">` :
     html`<div class="field-in"><label for="firstOwnerCode">Setup code</label>
     <input id="firstOwnerCode" name="setupCode" type="password" autocomplete="off" required>
@@ -30,7 +30,7 @@ function credentials(first, owner) {
         ${first && html`minlength="12" maxlength="1024" aria-describedby="w-len"`}>
       <button type="button" class="link" data-act="peek" aria-controls="loginPass">Show it</button>
       ${first && html`<small id="w-len" aria-live="polite">${remaining(0)}</small>`}</div>
-    ${!first && html`<details><summary>Advanced: pairing code</summary><div class="field-in">
+    ${!first && !team && html`<details><summary>Advanced: pairing code</summary><div class="field-in">
       <label for="pairCode">Pairing code from an owner (LAN mode only)</label>
       <input id="pairCode" name="pairingCode" autocomplete="off"></div></details>`}
     ${error}<button id="loginBtn" type="submit" class="btn go full">${first ? "Go on" : "Sign in"}</button>`;
@@ -46,7 +46,7 @@ const advanced = html`<details><summary>Emergency: use admin token</summary>
       Open this address on the other device and enter the pairing code.</p>
     <div id="pairQr"></div><p>Ask a signed-in owner to open their profile and choose Create pairing code.</p></details>`;
 
-function password({ step, host, demo }) {
+function password({ step, host, demo, team }) {
   const command = step === "command";
   return lock(command ? "Make your account" : "Welcome back.", html`
     ${command && html`<p>Keep AMC running. In another terminal in this workspace, type <code>amc account</code>.
@@ -55,8 +55,27 @@ function password({ step, host, demo }) {
       <code>amc user init --username owner</code>, choose a password and run <code>amc user protect owner</code>.
       Sign in below and use the setup code when asked.</p></details>`}
     ${demo && html`<p>The local demo signs you in on this computer. If this page stays open, reload it once.</p>`}
-    <form id="loginForm" method="post" data-act="login">${credentials(false)}</form>
-    <div class="w-help">${!command && !demo && loginHelp(host)}${advanced}</div>`);
+    ${team && html`<p>Use the account your team gave you to open a workspace.</p>`}
+    <form id="loginForm" method="post" data-act="login">${credentials(false, false, team)}</form>
+    <div class="w-help">${!command && !demo && loginHelp(host)}${!team && advanced}</div>`);
+}
+
+const roleWord = role => role[0] + role.slice(1).toLowerCase();
+
+function space({ workspaceId, name, status, roles, readiness }) {
+  const words = html`${face(name, 44)}<span><strong dir="auto">${name}</strong>
+    <small>${roles.map(roleWord).join(", ")} · ${workspaceId}</small>
+    ${readiness?.ready === false && status === "ACTIVE" && html`<small>AMC found a problem here. Tell your administrator.</small>`}</span>`;
+  return html`<li>${status === "ACTIVE" ? html`<a href="/host/api/workspaces/${encodeURIComponent(workspaceId)}/open">${words}<span class="btn">Open</span></a>` :
+    html`<div>${words}<span>${status === "SUSPENDED" ? "Paused" : "Closed"}</span></div>`}</li>`;
+}
+
+function spaces({ me, workspaces }) {
+  return html`<div class="w-spaces" data-lamp="1.3"><h1 tabindex="-1">${workspaces.length ? "Your workspaces" : "No workspace yet"}</h1>
+    <p>${workspaces.length ? "Each one has its own agents, people and records." :
+      "Ask your administrator to give you access to one. Then reload this page."}</p>
+    ${workspaces.length > 0 && html`<ul class="glass">${workspaces.map(space)}</ul>`}
+    <div class="w-me">${face(me.username, 28)}<span>${me.username}</span>${signOut}</div></div>`;
 }
 
 function second({ step, host, prompt }) {
@@ -120,6 +139,7 @@ function protect(data) {
 export function view(data) {
   const { step, me, mac, prompt } = data;
   switch (step) {
+    case "workspaces": return spaces(data);
     case "limited": case "loading": case "requestFailed": case "linkDone": case "offline": return startView(step, mac);
     case "password": case "command": return password(data);
     case "first": case "enroll": case "backup": return protect(data);

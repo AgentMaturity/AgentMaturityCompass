@@ -28,7 +28,7 @@ This is the go-live contract for AMC integration state.
 
 | Page | URL | Scope | What it shows |
 |---|---|---|---|
-| Host Portfolio | `/host/console` | Host | Workspace list, readiness, access links |
+| Company sign-in | `/host/console` | Host | The workspaces a person may open, with their roles and a link to each |
 | Main Console | `/w/:id/console` or `/console` | Workspace | RBAC app shell and live status |
 | Org | `/w/:id/console/org.html` | Workspace | Org tree, trust labels, scorecards |
 | Compare | `/w/:id/console/compare.html` | Workspace | Node-vs-node deltas and gap/win lists |

@@ -236,17 +236,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("which AI should answe
     expect(starts(chats)).toEqual([{ provider: "together", model: "maker/some-model", prompt: QUESTION }]);
   }, { role: "OPERATOR" }));
 
-  test("another person takes an AI that an owner has connected, and types no name", () => firstDay({ saved: ["anthropic"] }, async ({ page, chats }) => {
-    await page.keyboard.type(QUESTION);
-    await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "Choose one" }).click();
+  test("another person asks the AI that an owner has connected at once, and sees the others of that company", () => firstDay({ saved: ["anthropic"] }, async ({ page, chats }) => {
+    const choose = page.getByRole("button", { name: /^Which AI answers/ });
+    await choose.click();
     await page.getByRole("button", { name: "All AIs of Anthropic" }).click();
     await page.getByRole("dialog", { name: "Which AI of Anthropic?" }).getByText("Your words go to Anthropic").first().waitFor();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Choose one" }).click();
+    await choose.click();
     await page.getByRole("button", { name: /^Connect another AI/ }).click();
-    expect(await sheet(page).locator(".u-way strong").allInnerTexts()).toEqual(["Use Claude", "Use an AI on this computer", "Look first, with made-up answers"]);
-    await press(page, /^Use Claude/);
+    await expect.poll(() => sheet(page).locator(".u-way strong").allInnerTexts()).toEqual(["Use Claude", "Use an AI on this computer", "Look first, with made-up answers"]);
+    await page.keyboard.press("Escape");
+    await field(page).fill(QUESTION);
+    await page.keyboard.press("Enter");
     await answered(page);
     expect(starts(chats)).toEqual([{ provider: "anthropic", model: expect.stringMatching(/^claude-/), prompt: QUESTION }]);
   }, { role: "OPERATOR" }));

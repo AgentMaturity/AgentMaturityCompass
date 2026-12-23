@@ -1,5 +1,5 @@
 // The bare frame has no navigation, stop stream or signed-in page loader.
-import { checkOwner, firstOwnerStatus, whoami, withBase } from "./api.js";
+import { apiGet, checkOwner, firstOwnerStatus, whoami, withBase } from "./api.js";
 import { startReady, takeOwnerCode } from "./startCode.js";
 import { drawOwnerQr } from "./ownerCheck.js";
 import { BOXES, startBoxes } from "./look/boxes.js";
@@ -14,7 +14,8 @@ const main = document.getElementById("main");
 const status = document.getElementById("status");
 const host = /^\/(w|host)\//.test(location.pathname);
 const demo = /^\/w\/demo\//.test(location.pathname);
-let state = { mac: macApp(), host, demo };
+const team = location.pathname.startsWith("/host/"); // the sign-in of a company: it leads to its workspaces
+let state = { mac: macApp(), host, demo, team };
 let busy = false;
 
 function say(text) {
@@ -30,6 +31,7 @@ function draw(patch) {
   const address = document.getElementById("pairQr");
   if (address) address.textContent = location.origin + withBase("/console/login");
   const heading = main.querySelector("h1");
+  document.title = (state.step === "workspaces" ? "Workspaces" : "Sign in") + " · AMC";
   if (state.step === "unavailable") main.querySelector(".w-lock").classList.add("w-unavailable");
   heading.focus({ preventScroll: true });
   window.scrollTo(0, 0);
@@ -51,6 +53,7 @@ async function start() {
   const prompt = demo || full || code ? null : await checkOwner();
   const setup = demo || host || full || prompt?.step ? "closed" : await firstOwnerStatus();
   const owner = Boolean(code);
+  if (team && full) return draw({ step: "workspaces", me, workspaces: (await apiGet("/host/api/workspaces")).workspaces });
   const step = loginState({ setup, me, owner, prompt, mac: state.mac });
   draw({ step, me, prompt, owner, creating: step === "first" });
   if (owner && step === "first") document.getElementById("firstOwnerCode").value = code;

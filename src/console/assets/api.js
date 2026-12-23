@@ -217,6 +217,8 @@ export function withBase(path) {
   }
   const normalized = path.startsWith("/") ? path : `/${path}`;
   const prefix = runtimeBasePrefix();
+  // The sign-in of a company talks to the host, which keeps these addresses under its own API.
+  if (prefix === "/host" && normalized.startsWith("/auth/")) return "/host/api" + (normalized === "/auth/owner-check" ? "/owner-check" : normalized);
   return `${prefix}${normalized}`;
 }
 
@@ -401,7 +403,7 @@ export async function whoami() {
     allowAuthErrors: true
   });
   const body = typeof document === "undefined" ? null : document.body;
-  state.me = result.ok ? result.data : null;
+  state.me = result.ok ? result.data.user ?? result.data : null; // a host puts the person into "user"
   if (body && state.me?.userId === "local-demo" && state.me.a4Preview !== true) document.getElementById?.("a4NavLink")?.setAttribute("hidden", "");
   if (body && !result.ok && !getAdminToken()) body.dataset.session = "none";
   if (body && result.ok) delete body.dataset.session;
