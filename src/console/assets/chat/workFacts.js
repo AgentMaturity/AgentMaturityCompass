@@ -37,6 +37,27 @@ export function stepLine(step) {
   return `${text || "Tool update"} · ${Object.hasOwn(end, status) ? end[status] : "outcome unknown"}`;
 }
 
+// Use only the reviewed call. A result or an agent's description is never a command.
+export function requestTitle(tool, call) {
+  if (!call?.complete || call.withheld || call.unavailable || !Array.isArray(call.lines)) return tool;
+  const first = call.lines[0] ?? "";
+  const path = call.lines.find(line => line.startsWith("path: "))?.slice(6);
+  const file = /^(?:New file|Change to): (.+)$/.exec(first)?.[1];
+  switch (tool) {
+    case "ls": return "List the files in the folder " + (path && path !== "." ? path : call.folder);
+    case "fs.read": return "Read " + (path ? "the file " + path : "a file");
+    case "fs.write": return file ? "Write the file " + file : "Write a file";
+    case "fs.edit": return file ? "Edit the file " + file : "Edit a file";
+    case "apply_patch": return "Apply these changes to files";
+    case "bash": return first.startsWith("Command: ") && !call.lines[1]?.startsWith("         ")
+      ? "Run the command " + first.slice(9) : "Run the command shown below";
+    default: {
+      const words = Object.hasOwn(toolWords, tool) && toolWords[tool];
+      return words ? words[0][0].toUpperCase() + words[0].slice(1) : "Use " + tool + " with these arguments";
+    }
+  }
+}
+
 export function summary(steps) {
   const counts = new Map();
   for (const step of steps) {
