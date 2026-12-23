@@ -35,7 +35,7 @@ def run(*args, answer=b"y", code=0):
             if args[:1] == ("chat",) and b"you> " in data and not accepted:
                 accepted = True
                 os.write(fd, b"/exit\r")
-            if args == ("account",) and not accepted and b"vault passphrase AMC saved" in data:
+            if args == ("account",) and not accepted and b"AMC signs your account with" in data:
                 accepted = True
                 os.write(fd, answer + b"\r")
             if not skipped and b"empty to continue without" in data:

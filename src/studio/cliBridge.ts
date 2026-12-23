@@ -220,7 +220,7 @@ function fullRefusal(req: CliExecRequest): CliBridgeRefusal | null {
   // The command is the first word that is not the value of --agent, the one program option that takes a value. `amc me`
   // finds its person by the computer account, which is Studio's here and not the one of the person who signed in.
   if (argv.find((word, i) => !word.startsWith("-") && argv[i - 1] !== "--agent") === "me") {
-    return malformed("amc me belongs to the person at the terminal of this computer.");
+    return malformed("Only the person at the terminal of this computer can use amc me.");
   }
   // Only an actual revoke verb can make "protect" an operand here. Never discard option values to decide that.
   if (inOrder("credentials bind-search")) return malformed("Manage private tool credentials from the operator terminal.");

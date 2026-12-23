@@ -1,5 +1,5 @@
 import inquirer from "inquirer";
-import { canConfirmLocalPin, monitorPinStatus, pinMonitorKey, PinDeclined, PIN_MONITOR_VOUCHING } from "./trust/monitorPin.js";
+import { canConfirmLocalPin, monitorPinStatus, pinMonitorKey, PinDeclined } from "./trust/monitorPin.js";
 import type { Command } from "commander";
 import { homedir } from "node:os";
 import { relative } from "node:path";
@@ -114,16 +114,17 @@ export function registerAccountCommand(program: Command): void {
       return offerMonitorPin(workspace, false);
     try {
       const pinned = await pinMonitorKey(workspace, {accountConfirm: async fingerprint => {
-        say(PIN_MONITOR_VOUCHING);
-        say("Recorder key fingerprint: " + fingerprint);
+        say("One key signs all records of this folder. This is its fingerprint:");
+        say(fingerprint);
+        say("Keep a copy of it outside this folder. If the fingerprint is another one some day, the key was changed.");
         return (await inquirer.prompt<{answer:string}>([{ type:"input", name:"answer",
-          message:"Type yes to trust this recorder key on this computer, or press Enter to leave it for later." }])).answer;
+          message:"Type yes to trust this key on this computer. Press Enter to do it later." }])).answer;
       }});
-      say("Recorder key pinned. Run amc trust pin-monitor to renew it within a year.");
-      if (pinned.createdRootKey) say("Keep an offline copy of your private trust-list key at " + pinned.createdRootKey);
+      say("This computer trusts the key for one year. To renew it, type amc trust pin-monitor.");
+      if (pinned.createdRootKey) say("Copy this file to a safe place away from this computer. You need it to renew the trust: " + pinned.createdRootKey);
     } catch (error) {
       if (!(error instanceof PinDeclined)) throw error;
-      say("Recorder key left unpinned. Type amc account to confirm it later.");
+      say("You can trust the key later. Type amc account again.");
     }
   });
 }
