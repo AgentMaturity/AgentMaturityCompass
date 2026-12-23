@@ -186,7 +186,8 @@ session shortens that chain like any other cut.
 the store with that record. The store may have grown since; it may not be shorter, and it must still hold the same
 event at the recorded position. If it does not, verification fails with exit 1 and says so in a sentence: this
 machine recorded evidence up to position N; the store now ends at M, so evidence after M was removed or the store
-was replaced by an older copy. JSON output reports `headAnchor: { checked, position, status }`. The check follows this
+was replaced by an older copy. JSON output reports `headAnchor: { checked, position, status }`,
+and `newer` with the number of records after position N when there are any. The check follows this
 machine's records, not the workspace's own files: a store this machine recorded must still be present and verified,
 so deleting the evidence ledger or switching the workspace to another storage backend also fails.
 

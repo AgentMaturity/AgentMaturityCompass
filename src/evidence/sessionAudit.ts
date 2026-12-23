@@ -1,5 +1,6 @@
 import { lastChainCheck, rememberCheck, type ChainCheck } from "./chainCheck.js";
 import { callPaper } from "./callPaper.js";
+import { personAnswered } from "./recordStrength.js";
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 /**
  * What the console shows an auditor and an approver about native agent sessions (UX-04, UX-05): the sessions a CLI chat
@@ -128,8 +129,9 @@ function actionsOf(workspace: string, agentId: string | null, rows: readonly Evi
       const call = asked.get(m.approvalId as string);
       if (call === undefined) continue;
       details.set(call, { ...details.get(call)!, answeredAt: row.ts });
-      if (m.answer === "allow") answers.set(call, approverOf(workspace, agentId, text(m.approvalRequestId))
-        ?? (detailed ? null : text(m.answeredBy)) ?? "a person");
+      const approver = approverOf(workspace, agentId, text(m.approvalRequestId))
+        ?? (detailed ? (personAnswered(m) ? "a person" : null) : text(m.answeredBy) ?? "a person");
+      if (m.answer === "allow" && approver) answers.set(call, approver);
     }
   }
   const calls = new Map<string, SessionAction>();
@@ -183,12 +185,12 @@ function buildAuditSessions(workspace: string): readonly AuditSession[] {
   try {
     result = loadListableSessionHistory(workspace, (firstError, records) => { failure = { firstError, records }; });
   } catch (error) {
-    rememberCheck(workspace, { records: 0, ...failure, ok: error instanceof SessionHistoryRefused && error.code === "TAMPERED" ? false : null,
+    rememberCheck(workspace, { whole: false, records: 0, ...failure, ok: error instanceof SessionHistoryRefused && error.code === "TAMPERED" ? false : null,
       texts: "not-read" });
     throw error;
   }
   const { history, unreadable } = result;
-  if (history.backend === "sqlite") rememberCheck(workspace, { records: history.verification.checkedStoreEventCount,
+  if (history.backend === "sqlite") rememberCheck(workspace, { whole: false, records: history.verification.checkedStoreEventCount,
     ok: unreadable.length ? null : true, texts: history.verification.payloads });
 
   const rowsBy = new Map<string, EvidenceEvent[]>();

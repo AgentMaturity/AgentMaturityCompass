@@ -17,23 +17,24 @@ const nullableText = { type: ["string", "null"] };
 const marks = { enum: ["made", "said", "seen", "told", "checked"] };
 const kinds = { enum: ["chat", "decision", "action", "change", "other"] };
 const chain = { anyOf: [{ type: "null" }, object({ checkedAt: integer, ok: { type: ["boolean", "null"] }, records: integer,
-  texts: { enum: ["verified", "not-read"] }, keyPinned: flag,
+  texts: { enum: ["verified", "not-read"] }, end: { enum: ["fits", "not-checked"] }, newer: { type: ["integer", "null"] }, keyPinned: flag,
   problem: { anyOf: [{ type: "null" }, object({ recordId: nullableText, words: text })] } })] };
 const record = object({ id: text, at: integer, type: text, kind: kinds, sentence: text, who: nullableText, agentId: nullableText,
   agentName: nullableText, strength: marks, fingerprint: text, signed: flag, also: { type: "array", items: text }, front: flag,
   subject: { anyOf: [{ type: "null" }, object({ page: text, id: nullableText, agentId: nullableText })] } });
 const neighbour = { anyOf: [{ type: "null" }, object({ id: text, at: integer, sentence: text, strength: marks })] };
-const recordErrors = { "400": { description: "Invalid record selection." }, "404": { description: "No such record in this workspace." } };
+const recordErrors = { "400": { description: "Invalid record selection." }, "404": { description: "No such record in this workspace." },
+  "503": { description: "Another program uses the records, or AMC cannot read them." } };
 
 export function evidenceOperations(): Paths {
   return protectedEndpoints("Evidence", [
     { method: "GET", path: "/evidence/records", summary: "Read the newest records across agents",
-      description: "Times are inclusive milliseconds. Total counts stored rows before grouping or filtering. Continue with the same filters while nextCursor is present. A null chain means no check has run. A null chain.ok means a partial check.",
+      description: "Times are inclusive milliseconds. Total counts stored rows before grouping or filtering. Continue with the same filters while nextCursor is present. A null chain means no check has run. A null chain.ok means that the check came to no result or that a person must look. With chain.texts not-read, AMC did not read all stored texts. Only chain.ok true and chain.end fits mean that no record is missing. chain.newer counts the records after the last one that this computer noted.",
       query: { since: integer, until: integer, agentId: text, kind: kinds, q: { ...text, maxLength: 200 },
         limit: { ...integer, default: 50, minimum: 1, maximum: 200 }, cursor: text },
       data: object({ total: integer, firstAgentRecordAt: { type: ["integer", "null"] }, nextCursor: nullableText,
         searchedTo: { type: ["integer", "null"] }, chain, elsewhere: flag, records: { type: "array", items: record } }),
-      responses: { "400": { description: "Invalid search, range, limit or cursor." } } },
+      responses: { "400": { description: "Invalid search, range, limit or cursor." }, "503": recordErrors["503"] } },
     { method: "GET", path: "/evidence/records/{id}", summary: "Read one record and its neighbours",
       description: "Only owners and auditors may see stored text and metadata. Only owners may see account and sign-in details.",
       data: object({ record, facts: { type: "array", items: object({ name: text, value: text }) }, before: neighbour, after: neighbour,

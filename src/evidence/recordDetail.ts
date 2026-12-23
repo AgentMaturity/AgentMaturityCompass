@@ -6,7 +6,9 @@ import { readEventPayload } from "../session/eventPayload.js";
 import type { EvidenceEvent } from "../types.js";
 import { opened, type RecordReader } from "./recordList.js";
 import { name, object, accountEvent, type Fields } from "./recordWords.js";
-import { recordTrust } from "./recordCheck.js";
+import { verifyHexDigest } from "../crypto/keys.js";
+import { localLedgerRowKeys } from "../keys/operationalLedgerReader.js";
+import { sha256Hex } from "../utils/hash.js";
 
 export type StoredRow = EvidenceEvent & { rowid: number };
 export interface RecordWindow {
@@ -126,6 +128,14 @@ function factsFor(reader: RecordReader, row: StoredRow, record: Description, met
   return facts;
 }
 
+/** The fingerprint of the key that signed this record. Null when no key of this workspace did. */
+function signerOf(workspace: string, row: StoredRow): string | null {
+  try {
+    const signer = localLedgerRowKeys(workspace).find(key => verifyHexDigest(row.event_hash, row.writer_sig, key));
+    return signer === undefined ? null : sha256Hex(signer);
+  } catch { return null; }
+}
+
 export function describeRecord(reader: RecordReader, window: RecordWindow): RecordDetail {
   const { row } = window;
   const { id, ts, event_type, payload_sha256, prev_event_hash, event_hash, writer_sig } = row;
@@ -150,7 +160,7 @@ export function describeRecord(reader: RecordReader, window: RecordWindow): Reco
   const facts = factsFor(reader, row, record, meta, content);
   if (tooLong) facts.push({ name: "Text", value: "The text is too long to show here." });
   return { record, facts, before: neighbour(window.before), after: neighbour(window.after), signed: record.signed,
-    signingKey: recordTrust(reader.workspace).monitorFingerprint, text,
+    signingKey: signerOf(reader.workspace, row), text,
     stored: { id, ts, event_type, payload_sha256, prev_event_hash, event_hash, writer_sig },
     ...(allowed && words !== undefined ? { words } : {}), ...(allowed && meta.source !== "unreadable" ? { metadata: meta } : {}) };
 }

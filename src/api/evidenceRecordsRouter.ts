@@ -2,7 +2,7 @@ import { z } from "zod";
 import { describeRecord, recordWindow } from "../evidence/recordDetail.js";
 import { checkRecord } from "../evidence/recordCheck.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { apiError, apiSuccess } from "./apiHelpers.js";
+import { apiError, apiRequestError, apiSuccess } from "./apiHelpers.js";
 import { openLedger } from "../ledger/ledger.js";
 import { BadCursor, listRecords, recordQuery, RecordReader } from "../evidence/recordList.js";
 
@@ -14,8 +14,9 @@ export function handleRecordRead(path: string, req: IncomingMessage, res: Server
     apiError(res, 400, "Choose a valid time range and record kind. Use 1 to 200 records and up to 200 search characters.");
     return true;
   }
-  const ledger = openLedger(workspace, { readonly: true });
+  let ledger: ReturnType<typeof openLedger> | undefined;
   try {
+    ledger = openLedger(workspace, { readonly: true });
     ledger.db.pragma("busy_timeout = 100");
     const reader = new RecordReader(ledger, roles);
     if (path === "/api/v1/evidence/records") {
@@ -37,8 +38,13 @@ export function handleRecordRead(path: string, req: IncomingMessage, res: Server
     }
   } catch (error) {
     if (error instanceof BadCursor) apiError(res, 400, "This page does not match the search. Start again from the newest records.");
-    else throw error;
-  } finally { ledger.close(); }
+    else {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (typeof code !== "string" || !code.startsWith("SQLITE_")) throw error;
+      apiRequestError(res, error, /^SQLITE_(BUSY|LOCKED)/.test(code) ? "Another program is using the records. Try again in a moment."
+        : "AMC cannot read the records. Run amc verify in the workspace folder.", 503);
+    }
+  } finally { ledger?.close(); }
   return true;
 }
 

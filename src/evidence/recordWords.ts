@@ -1,4 +1,5 @@
-import { decisionTypes, type RecordStrength } from "./recordStrength.js";
+import { runSentences } from "./recordSentences.js";
+import { decisionTypes, personAnswered, type RecordStrength } from "./recordStrength.js";
 
 export type Fields = Record<string, unknown>;
 export type RecordKind = "chat" | "action" | "decision" | "change" | "other";
@@ -60,6 +61,8 @@ export function whoOf(type: string, meta: Fields, owner: boolean): string | null
 }
 
 export const sentences: Readonly<Record<string, string>> = {
+  ...runSentences,
+  context: "A message went to the AI.",
   APPROVAL_REQUEST_CREATED: "An agent asked for approval.",
   APPROVAL_REQUESTED: "An agent asked for approval.",
   APPROVAL_DECISION_RECORDED: "AMC recorded a decision.",
@@ -347,7 +350,11 @@ export const sentences: Readonly<Record<string, string>> = {
 
 export function sentenceFor(type: string, meta: Fields, who: string | null, strength: RecordStrength): string {
   let sentence = Object.hasOwn(sentences, type) ? sentences[type]! : "AMC recorded an event.";
-  if (decisionTypes.has(type) || type === "approval/answer") {
+  if (meta.source === "unreadable") return "AMC cannot open the details of this record.";
+  if (type === "approval/answer" && !personAnswered(meta)) {
+    sentence = meta.answer === "allow" ? "The request was allowed. No person was asked."
+      : meta.answer === "deny" ? "The request was refused. No person was asked." : "The request ended without an answer.";
+  } else if (decisionTypes.has(type) || type === "approval/answer") {
     const decision = meta.decision ?? meta.answer;
     if (decision === "DENY" || decision === "deny") sentence = (who ?? "A person") + " said no.";
     if (decision === "APPROVE_EXECUTE" || decision === "allow") sentence = (who ?? "A person") + " said yes.";
@@ -366,7 +373,8 @@ export function sentenceFor(type: string, meta: Fields, who: string | null, stre
   }
   if (type === "tool/call" && name(meta.toolName)) sentence = "An agent asked to use " + name(meta.toolName) + ".";
   if (type === "TOOL_CALL_DENIED" && name(meta.toolName)) sentence = "AMC refused a request to use " + name(meta.toolName) + ".";
-  if (strength === "told") return "Another program reported this. AMC did not see it itself.";
+  if (type === "ACTION_STATE" && meta.resolution === "operator") sentence = "A person stated how an action ended.";
+  if (strength === "told") sentence += " Another program reported this. AMC did not see it itself.";
   if (meta.reviewedExample === true || meta.caseExecution) sentence += " This was a test.";
   return sentence;
 }

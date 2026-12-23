@@ -57,6 +57,8 @@ export interface HeadAnchorReport {
   readonly checked: boolean;
   readonly position: number | null;
   readonly status: HeadAnchorStatus;
+  /** With status "matched": how many records of the checked store follow the marked one. Absent when none do. */
+  readonly newer?: number;
 }
 export interface HeadAnchorFinding extends HeadAnchorReport {
   readonly problem?: string;
@@ -425,7 +427,8 @@ function compare(position: number, sha256: string, backend: HeadAnchorBackend, h
     return { checked: true, position, status: "store-different", storeCount: history.eventCount, problem: `This machine recorded evidence up to position ${position} in the `
       + `${STORE_NAME[backend]}, but the store holds different evidence at that position: it was replaced or rewritten.${NEXT_STEP}` };
   }
-  return { checked: true, position, status: "matched", storeCount: history.eventCount };
+  const newer = history.eventCount - position;
+  return { checked: true, position, status: "matched", storeCount: history.eventCount, ...(newer > 0 ? { newer } : {}) };
 }
 
 /** Compare a verified store with the mark captured before it was read. */
@@ -626,8 +629,8 @@ export function workspaceHeadAnchor(marker: string | null, marks: ReturnType<typ
   const lost = marks.elsewhere.filter(entry => entry.lost).map(entry => entry.path);
   const reanchor = !marks.anchoredHere && marks.elsewhere.length > 0 && !copy ? { checked: false, position: null, status: "reanchor-needed" as const } : undefined;
   const copyStatus = copy ? { checked: false, position: null, status: "copy" as const } : undefined;
-  const primary = failed ?? reanchor ?? copyStatus ?? (marks.identityChanged || carriedUnproven ? { checked: true, position: null, status: "identity-changed" as const } : undefined) ?? (marker === "postgres" ? { checked: false, position: null, status: "unsupported-backend" as const }
+  const primary: HeadAnchorFinding = failed ?? reanchor ?? copyStatus ?? (marks.identityChanged || carriedUnproven ? { checked: true, position: null, status: "identity-changed" as const } : undefined) ?? (marker === "postgres" ? { checked: false, position: null, status: "unsupported-backend" as const }
     : marker === "jsonl" ? findings.jsonl : findings.sqlite) ?? { checked: false, position: null, status: "not-checked" as const };
-  return { report: { checked: primary.checked, position: primary.position, status: primary.status, ...(marks.elsewhere.length > 0 ? { otherPaths: marks.elsewhere.map(entry => entry.path) } : {}),
+  return { report: { checked: primary.checked, position: primary.position, status: primary.status, ...(primary.newer !== undefined ? { newer: primary.newer } : {}), ...(marks.elsewhere.length > 0 ? { otherPaths: marks.elsewhere.map(entry => entry.path) } : {}),
     ...(copyFacts !== undefined && primary.status === "copy" ? copyFacts : {}), ...(lost.length > 0 ? { anchorLost: lost } : {}) }, problems };
 }

@@ -5,17 +5,24 @@ import { execFile, type ChildProcess } from "node:child_process";
 import { constants, setPriority } from "node:os";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { lastChainCheck, recordCount, rememberCheck } from "../evidence/chainCheck.js";
+import { lastChainCheck, lastCheckWasWhole, recordCount, rememberCheck, storeAnswer } from "../evidence/chainCheck.js";
 import { bridgedCliChildEnv } from "../utils/providerKeys.js";
 
 const running = new Set<string>();
 const cli = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
 const result = z.object({
-  ok: z.boolean(), errors: z.array(z.string()), status: z.string().optional(), onlyMoved: z.boolean().optional(),
+  errors: z.array(z.string()), status: z.string().optional(), onlyMoved: z.boolean().optional(),
   chain: z.object({ ok: z.boolean(), errors: z.array(z.string()) }).strict(),
   trustRoot: z.object({ anchored: z.boolean(), monitorAdmission: z.object({ status: z.string() }).strip().optional() }).strip(),
-  payloadsNotEvaluated: z.array(z.string()).optional()
+  payloadsNotEvaluated: z.array(z.string()).optional(), quarantinedSessions: z.array(z.string()).optional(),
+  headAnchor: z.object({ status: z.string(), position: z.number().int().nullable().optional(), newer: z.number().int().optional() }).strip().optional()
 }).strip();
+
+/** What the answer of `amc verify --json` says about the whole store. The child cannot open the vault: locked texts stay unread. */
+export function readAnswer(stdout: string): ReturnType<typeof storeAnswer> {
+  const checked = result.parse(JSON.parse(stdout));
+  return storeAnswer({ ...checked, failed: checked.errors.length > 0 || !checked.chain.ok, firstError: checked.chain.errors[0] ?? checked.errors[0] });
+}
 
 /** A single low-priority child checks the signed store. Its exit code alone cannot distinguish an unpinned key. */
 export function scheduleRecordCheck(folder: string): () => void {
@@ -24,31 +31,26 @@ export function scheduleRecordCheck(folder: string): () => void {
   let stopped = false;
   const timer = setTimeout(() => {
     const previous = lastChainCheck(workspace);
-    if (running.has(workspace) || (previous && Date.now() - previous.checkedAt < 86_400_000)) return;
+    if (running.has(workspace) || (previous && lastCheckWasWhole(workspace) && Date.now() - previous.checkedAt < 86_400_000)) return;
     let words: string | undefined;
-    const incomplete = () => rememberCheck(workspace, { records: 0, ok: null, texts: "not-read", words });
+    let records = 0;
+    const incomplete = () => rememberCheck(workspace, { whole: false, records, ok: null, texts: "not-read", words });
     try {
-      const records = recordCount(workspace);
+      records = recordCount(workspace);
       running.add(workspace);
       child = execFile(process.execPath, [cli, "verify", "--json"], {
-        cwd: workspace, timeout: 300_000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, encoding: "utf8",
+        cwd: workspace, timeout: 300_000, killSignal: "SIGKILL", encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024, // The answer has a line for each locked text.
         env: { ...bridgedCliChildEnv(process.env), AMC_NON_INTERACTIVE: "1", NO_COLOR: "1", FORCE_COLOR: "0" }
       }, (error, stdout) => {
         running.delete(workspace);
         child = undefined;
-        if (stopped || lastChainCheck(workspace) !== previous) return;
+        // A newer whole check, or a failure found meanwhile, stays.
+        const latest = lastChainCheck(workspace);
+        if (stopped || (latest !== previous && (lastCheckWasWhole(workspace) || latest?.ok === false))) return;
         try {
           if (error && (error.killed || ![1, 2, 3].includes(Number(error.code)))) return incomplete();
-          const checked = result.parse(JSON.parse(stdout));
-          const admission = checked.trustRoot.monitorAdmission?.status;
-          const refused = admission && !["not-pinned", "admitted"].includes(admission);
-          const partial = checked.onlyMoved || checked.payloadsNotEvaluated?.length ||
-            (checked.status && ["verified-with-quarantine", "head-anchor-identity-changed", "head-anchor-reanchor-needed",
-              "seal-check-unavailable", "head-anchor-unavailable"].includes(checked.status));
-          const ok = refused ? false : partial ? null : checked.ok && checked.chain.ok;
-          rememberCheck(workspace, { records, ok, keyPinned: checked.trustRoot.anchored,
-            texts: checked.chain.ok && !partial ? "verified" : "not-read", firstError: checked.chain.errors[0] ?? checked.errors[0],
-            ...(checked.onlyMoved ? { words: "The workspace moved. Run amc verify in its new folder." } : {}) });
+          rememberCheck(workspace, { records, ...readAnswer(stdout) });
         } catch { incomplete(); }
       });
       if (child.pid) {

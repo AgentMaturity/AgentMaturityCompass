@@ -1,6 +1,8 @@
 import { createRequire } from "node:module";
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -150,19 +152,181 @@ it("checks the signed row, stored text and adjacent links separately", async () 
   expect(await data(path)).toMatchObject({ ok: false, seal: "broken", text: "fits" });
   alter("prev_event_hash='changed'", next);
   expect((await data(path)).after).toBe("broken");
+  expect(await data("records/" + next + "/check")).toMatchObject({ ok: false, before: "broken" });
 });
 
+it("does not call a removed or locked text checked", async () => {
+  const s = chat();
+  const locked = s.recordUserMessage("private-text").eventId;
+  finish(s);
+  const removed = add({ auditType: "MY_EVENT" }, "gone");
+  alter("payload_pruned=1, payload_inline=NULL", removed);
+  lockVault(workspace);
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  for (const id of [locked, removed]) expect(await data("records/" + id + "/check")).toMatchObject({ ok: false, text: "not-read" });
+  expect((await data("records/" + locked, "OWNER")).text).toBe("locked");
+});
+
+
+it("names the key that signed the record, and none for a record without a signature", async () => {
+  const id = add({ auditType: "MY_EVENT" });
+  const key = createHash("sha256").update(readFileSync(join(workspace, ".amc/keys/monitor_ed25519.pub"))).digest("hex");
+  expect(await data("records/" + id)).toMatchObject({ signed: true, signingKey: key });
+  alter("writer_sig='unsigned'", id);
+  expect(await data("records/" + id)).toMatchObject({ signed: false, signingKey: null });
+  expect(await data("records/" + id + "/check")).toMatchObject({ ok: false, seal: "none" });
+});
+
+it("says in words that the records are in use or cannot be read", async () => {
+  // A copy that no connection of this process holds open.
+  const copy = mkdtempSync(join(tmpdir(), "record-copy-"));
+  cpSync(workspace, copy, { recursive: true });
+  workspace = copy;
+  const file = join(workspace, ".amc/evidence.sqlite");
+  const other = new (built("better-sqlite3") as typeof import("better-sqlite3"))(file);
+  other.pragma("journal_mode = DELETE");
+  other.exec("BEGIN EXCLUSIVE");
+  const busy = await get();
+  expect([busy.status, (await busy.json()).error]).toEqual([503, "Another program is using the records. Try again in a moment."]);
+  other.exec("ROLLBACK");
+  other.close();
+  truncateSync(file, 4096 * 3);
+  const damaged = await get();
+  expect([damaged.status, (await damaged.json()).error]).toEqual([503, "AMC cannot read the records. Run amc verify in the workspace folder."]);
+});
 
 it("keeps the last check, including the first broken id after a failed session read", async () => {
   const id = add({ auditType: "EXAMPLE" });
   expect((await data()).chain).toBeNull();
   const sessions = await data("sessions");
-  expect(sessions.chain).toMatchObject({ records: 2, ok: true, texts: "not-read" });
+  expect(sessions.chain).toMatchObject({ records: 2, ok: true, texts: "not-read", end: "not-checked" });
   expect((await data()).chain).toEqual(sessions.chain);
   alter("meta_json='{}'", id);
   expect((await get("sessions")).status).toBe(409);
   expect((await data()).chain).toMatchObject({ ok: false, problem: { recordId: id } });
 });
+
+const checks = () => built("../dist/evidence/chainCheck.js") as typeof import("../src/evidence/chainCheck.js");
+const wholeCheck = () => {
+  const { verifyLedgerForIssuance } = built("../dist/ledger/issuanceVerification.js") as typeof import("../src/ledger/issuanceVerification.js");
+  return checks().checkForBinder(workspace, () => verifyLedgerForIssuance(workspace));
+};
+
+it("keeps a failed whole check when the list of sessions reads the seals alone", async () => {
+  const id = add({ auditType: "EXAMPLE" }, "initial");
+  await data("sessions");
+  alter("payload_inline='edited'", id);
+  wholeCheck();
+  const failed = (await data()).chain;
+  expect(failed).toMatchObject({ ok: false, problem: { recordId: id } });
+  add({ auditType: "EXAMPLE" });
+  expect((await data("sessions")).chain).toEqual(failed);
+  const remember = (ok: boolean | null, whole = false) => checks().rememberCheck(workspace, { whole, records: 3, ok, texts: whole ? "verified" : "not-read" });
+  for (const order of [[null, true], [false, true], [false, null, true]]) {
+    for (const ok of order) remember(ok);
+    expect((await data()).chain).toMatchObject({ ok: false });
+  }
+  alter("payload_inline='initial'", id);
+  wholeCheck();
+  expect((await data()).chain).toMatchObject({ ok: true, texts: "verified", problem: null });
+  remember(true);
+  expect((await data()).chain).toMatchObject({ ok: true, texts: "verified" });
+  remember(null);
+  expect((await data()).chain).toMatchObject({ ok: null, texts: "not-read" });
+  remember(true, true);
+  checks().rememberCheck(workspace, { whole: true, records: 3, ok: null, texts: "not-read" });
+  for (const ok of [true, null, true]) remember(ok);
+  expect((await data()).chain).toMatchObject({ ok: null });
+  remember(false);
+  expect((await data()).chain).toMatchObject({ ok: false });
+});
+
+it("needs a person for a changed identity or a set-aside chat, also when some texts are locked", () => {
+  const { readAnswer } = built("../dist/studio/recordChecks.js") as typeof import("../src/studio/recordChecks.js");
+  const answer = (more: object) => readAnswer(JSON.stringify({ ok: true, errors: [], chain: { ok: true, errors: [] },
+    trustRoot: { anchored: false }, headAnchor: { status: "matched", position: 3 }, ...more }));
+  const payloadsNotEvaluated = ["one locked text"];
+  expect(answer({})).toMatchObject({ ok: true, whole: true, texts: "verified", head: { position: 3, newer: 0 } });
+  for (const status of ["copy", "no-mark"]) expect(answer({ headAnchor: { status, position: null } }).head).toBeUndefined();
+  expect(answer({ payloadsNotEvaluated })).toMatchObject({ ok: true, whole: false, texts: "not-read" });
+  for (const status of ["identity-changed", "reanchor-needed"]) {
+    for (const locked of [{}, { payloadsNotEvaluated }]) {
+      expect(answer({ headAnchor: { status }, ...locked })).toMatchObject({ ok: null, whole: true, texts: "not-read" });
+      expect(answer({ headAnchor: { status }, errors: ["wrong"], ...locked })).toMatchObject({ ok: false });
+    }
+  }
+  expect(answer({ quarantinedSessions: ["s"], errors: ["wrong"] })).toMatchObject({ ok: false });
+  const moved = { onlyMoved: true, chain: { ok: false, errors: ["moved"] }, errors: ["moved"] };
+  expect(answer(moved)).toMatchObject({ ok: null, words: "The workspace moved. Run amc verify in its new folder." });
+  expect(answer({ ok: false, quarantinedSessions: ["s"], payloadsNotEvaluated })).toMatchObject({ ok: null });
+  expect(answer({ ok: false, chain: { ok: false, errors: ["Event e1 changed"] }, payloadsNotEvaluated })).toMatchObject({ ok: false, whole: false });
+});
+
+it("says that the end fits only when no record came after the noted one", async () => {
+  add({ auditType: "EXAMPLE" });
+  wholeCheck();
+  expect((await data()).chain).toMatchObject({ ok: true, end: "fits", newer: 0 });
+  const ledger = openLedger(workspace), sessionId = crypto.randomUUID();
+  try {
+    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc", binarySha256: "amc" });
+    for (const text of ["one", "two"]) ledger.appendEvidenceDetailed({ sessionId, runtime: "unknown", eventType: "audit", meta: { auditType: "EXAMPLE" }, payload: text, inline: true });
+  } finally { ledger.close(); }
+  wholeCheck();
+  expect((await data()).chain).toMatchObject({ ok: true, end: "not-checked", newer: 2 });
+  const db = openLedger(workspace);
+  try {
+    for (const name of db.db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").pluck().all() as string[]) db.db.exec(`DROP TRIGGER "${name}"`);
+    db.db.prepare("DELETE FROM evidence_events WHERE session_id=?").run(sessionId);
+    db.db.prepare("DELETE FROM sessions WHERE session_id=?").run(sessionId);
+  } finally { db.close(); }
+  wholeCheck();
+  expect((await data()).chain).toMatchObject({ end: "not-checked", newer: 2 });
+});
+
+it("does not take the note of a chat store outside the ledger for the end of the records", async () => {
+  vi.stubEnv("AMC_SESSION_STORE", "jsonl");
+  finish(chat());
+  wholeCheck();
+  expect(await data()).toMatchObject({ elsewhere: true, chain: { ok: true, end: "not-checked", newer: null } });
+});
+
+it("calls a refused signing key a failure, whatever else the check found", async () => {
+  const { readAnswer } = built("../dist/studio/recordChecks.js") as typeof import("../src/studio/recordChecks.js");
+  const { ledgerIssuanceVerdict } = built("../dist/ledger/ledgerIssuanceVerdict.js") as typeof import("../src/ledger/ledgerIssuanceVerdict.js");
+  const { verifyLedgerIntegrity } = built("../dist/ledger/ledgerVerification.js") as typeof import("../src/ledger/ledgerVerification.js");
+  const clean = verifyLedgerIntegrity(workspace);
+  const moved = { ok: false, onlyMoved: true as const, chain: { ok: false, errors: ["moved"] }, errors: ["moved"] };
+  const others = [{}, { payloadsNotEvaluated: ["one locked text"] }, { ok: false, quarantinedSessions: ["s"], status: "verified-with-quarantine" as const },
+    { headAnchor: { checked: false, position: null, status: "identity-changed" as const } }, moved];
+  for (const status of ["revoked", "distrusted", "expired", "not-yet-valid", "wrong-purpose"] as const) for (const other of others) {
+    const monitorAdmission = { signature: "key", purpose: "ledger-row" as const, keyId: null, status, source: null, listId: null, timeBasis: null, detail: null };
+    const found = { ...clean, ...other, trustRoot: { ...clean.trustRoot, monitorAdmission } };
+    const words = "AMC could not confirm the signing key. Check the trusted keys.";
+    checks().rememberCheck(workspace, { whole: true, records: 1, ok: true, texts: "verified" });
+    checks().checkForBinder(workspace, () => ledgerIssuanceVerdict(found));
+    expect((await data()).chain, JSON.stringify([status, other])).toMatchObject({ ok: false, problem: { words } });
+    expect(readAnswer(JSON.stringify(found))).toMatchObject({ ok: false, words });
+  }
+});
+
+it("checks the whole store one minute after the start, also when a page read the sessions before", async () => {
+  const { scheduleRecordCheck } = built("../dist/studio/recordChecks.js") as typeof import("../src/studio/recordChecks.js");
+  const id = add({ auditType: "EXAMPLE" }, "initial");
+  alter("payload_inline='edited'", id);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const stop = scheduleRecordCheck(workspace);
+  try {
+    checks().rememberCheck(workspace, { whole: false, records: 2, ok: true, texts: "not-read" });
+    vi.advanceTimersByTime(60_000);
+    checks().rememberCheck(workspace, { whole: false, records: 2, ok: true, texts: "not-read" });
+    vi.useRealTimers();
+    const children = execFileSync("ps", ["-axo", "ppid=,nice=,command="], { encoding: "utf8" }).split("\n")
+      .map(line => line.trim().split(/\s+/)).filter(([parent]) => parent === String(process.pid)).filter(line => line.includes("verify"));
+    expect(children.map(([, nice]) => nice)).toEqual(["19"]);
+    await vi.waitFor(() => expect(checks().lastChainCheck(workspace)).toMatchObject({ ok: false, records: 2, problem: { recordId: id } }),
+      { timeout: 200_000, interval: 250 });
+  } finally { vi.useRealTimers(); stop(); }
+}, 240_000);
 
 
 it("keeps an unpinned binder check separate from permission to issue", async () => {
@@ -220,8 +384,70 @@ it("returns all 30 actions and approval times for the requested agent only", asy
   expect((await data("sessions")).sessions[0].actions).toHaveLength(20);
 });
 
+it("names a person only for the answer that a person gave", async () => {
+  const s = chat();
+  const ask = (n: number, answer: "allow" | "deny" | "unavailable", answeredBy: string) => {
+    const toolCallId = "call-" + n, approvalId = "appr-" + n;
+    s.recordToolCall({ toolCallId, toolName: "fs.write", args: "{}", dispatch: "native", parentToken: null });
+    s.recordApproval({ phase: "request", approvalId, toolCallId, toolName: "fs.write", actionClass: "WRITE_LOW", question: "write?" });
+    const row = s.recordApproval({ phase: "answer", approvalId, answer, answeredBy, approvalRequestId: null, reason: "" });
+    s.recordToolResult({ toolCallId, outcome: "OK", exitCode: 0, timedOut: false, denied: false, content: "" });
+    return row.eventId;
+  };
+  const byPerson = ask(1, "allow", "approvals-engine"), byRule = ask(2, "allow", "answerer:rule"), expired = ask(3, "unavailable", "approvals-engine");
+  finish(s);
+  const { records } = await data("records?kind=decision");
+  const shown = (id: string) => records.find((record: { id: string }) => record.id === id);
+  expect(shown(byPerson)).toMatchObject({ strength: "said", sentence: "A person said yes." });
+  expect(shown(byRule)).toMatchObject({ strength: "seen", sentence: "The request was allowed. No person was asked." });
+  expect(shown(expired)).toMatchObject({ strength: "seen", sentence: "The request ended without an answer." });
+  const { actions } = await data("sessions/" + s.sessionId + "/actions?agentId=default");
+  expect(actions.map((action: { approvedBy: string | null }) => action.approvedBy)).toEqual(["a person", null, null]);
+});
+
+it("names a person only for a message that came in from outside the agent", async () => {
+  const typed = (writer: InstanceType<typeof SessionService>, text: string) => {
+    writer.recordLoopEvent({ kind: "inbox", op: "insert", target: "next-turn", start: 0, removedCount: 0, messageIds: [crypto.randomUUID()],
+      origin: "followup", text, wake: true, demotedFrom: null });
+    return writer.recordUserMessage(text).eventId;
+  };
+  const s = chat(), helper = chat();
+  s.recordLoopEvent({ kind: "delegation-started", childRunAs: "helper", childSessionId: helper.sessionId, governedAs: "default", depth: 1, packetId: "p" });
+  const person = typed(s, "hello"), context = s.recordUserMessage("what AMC adds").eventId, task = typed(helper, "do this");
+  finish(s); finish(helper);
+  const { records } = await data("records?kind=chat&limit=200");
+  const shown = (id: string) => records.find((record: { id: string }) => record.id === id);
+  expect(shown(person)).toMatchObject({ strength: "said", sentence: "A person sent a message." });
+  for (const id of [context, task]) expect(shown(id)).toMatchObject({ strength: "seen", sentence: "A message went to the AI." });
+});
+
+it("shows the refusal of a tool call, not only the wish", async () => {
+  const s = chat();
+  const toolCallId = "call-1", ownerStep = { sessionId: s.sessionId, turn: 1, step: 1, callId: toolCallId };
+  const call = s.recordToolCall({ toolCallId, toolName: "bash", args: "{}", dispatch: "native", parentToken: null }).eventId;
+  const refusal = s.recordProjectedEvidence({ eventType: "audit", payload: "{}",
+    meta: { trustTier: "OBSERVED", auditType: "TOOL_CALL_DENIED", toolName: "bash", callId: toolCallId, ownerStep } }).eventId;
+  const result = s.recordToolResult({ toolCallId, outcome: "DENIED", exitCode: null, timedOut: false, denied: true, content: "" }).eventId;
+  finish(s);
+  const { records } = await data("records?q=refused");
+  expect(records).toHaveLength(1);
+  expect(records[0]).toMatchObject({ id: refusal, also: [call, result], front: true, kind: "action", sentence: "AMC refused a request to use bash." });
+});
+
+it("finds a time and a name, and no words that the page does not show", async () => {
+  const id = add({ auditType: "OTHER_CUSTOM" });
+  const { at } = (await data("records/" + id)).record;
+  const clock = new Date(at).toString().slice(16, 21);
+  expect((await data("records?q=" + clock)).records.length).toBeGreaterThan(0);
+  for (const q of ["standard", "gmt", "time)"]) expect((await data("records?q=" + encodeURIComponent(q))).records).toEqual([]);
+  const stop = add({ auditType: "FLEET_AGENT_FROZEN", agentId: "a" }, JSON.stringify({ frozenBy: "Zoe" }));
+  expect((await data("records?q=zoe")).records).toMatchObject([{ id: stop, who: "Zoe" }]);
+});
+
 it("finds a quiet agent behind 5,000 newer records or discloses a partial read", async () => {
   const id = add({ agentId: "quiet" }, "", "metric");
+  await vi.waitFor(async () => expect((await (await get("../agents/quiet/timeline")).json()).data)
+    .toMatchObject({ complete: true, evidenceSeries: [{ eventId: id }] }), { timeout: 10_000 });
   const ledger = openLedger(workspace);
   try {
     ledger.db.exec(`WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<5000)

@@ -36,7 +36,7 @@ export function opened(workspace: string, row: Summary): Summary {
 }
 
 function typeOf(row: Summary): string {
-  return row.event_type === "audit" ? name(eventMeta(row).auditType) ?? "audit" : row.event_type;
+  return row.event_type === "audit" ? name(eventMeta(row).auditType) ?? name(eventMeta(row).kind) ?? "audit" : row.event_type;
 }
 
 function act(row: Summary): string | null {
@@ -102,6 +102,7 @@ export class RecordReader {
   private readonly agents = new Map<string, string>();
   private readonly sessions = new Map<string, Summary[]>();
   private readonly decisions = new Map<string, ReturnType<typeof listApprovalDecisions>>();
+  private helpers: Set<string | null> | undefined;
   private readonly reader;
   readonly workspace: string;
   readonly owner: boolean;
@@ -129,7 +130,7 @@ export class RecordReader {
     let rows = this.sessions.get(row.session_id);
     if (!rows) {
       rows = (this.ledger.db.prepare(`SELECT ${columns} FROM evidence_events WHERE session_id = ?
-        AND event_type IN ('session/open','request/header') ORDER BY rowid`).all(row.session_id) as Summary[])
+        AND event_type IN ('session/open','request/header','loop/inbox') ORDER BY rowid`).all(row.session_id) as Summary[])
         .map(item => opened(this.workspace, item));
       this.sessions.set(row.session_id, rows);
     }
@@ -139,7 +140,23 @@ export class RecordReader {
     return { agent: start ? agentOf(eventMeta(start)) : null, header: header ? eventMeta(header) : {} };
   }
 
-  describe(row: Summary, also: string[] = [], enrich = true): RecordDescription {
+  /**
+   * AMC adds messages of its own to a chat: what it knows about the folder, a summary, another try. A person's message
+   * first came in through the signed queue of the chat. In a helper chat the other agent wrote it.
+   */
+  private typed(row: Summary, meta: Fields): boolean {
+    this.helpers ??= new Set((this.ledger.db.prepare(`SELECT ${columns} FROM evidence_events
+      WHERE event_type='agent_delegation_started'`).all() as Summary[])
+      .map(item => name(eventMeta(opened(this.workspace, item)).childSessionId)));
+    return !this.helpers.has(row.session_id) && (this.sessions.get(row.session_id) ?? []).some(item => {
+      const queued = eventMeta(item);
+      return item.event_type === "loop/inbox" && queued.op === "insert" && (queued.origin === "followup" || queued.origin === "steer")
+        && (item.id === meta.sourceInputEventId || item.payload_sha256 === row.payload_sha256
+          || (Array.isArray(queued.messageIds) && queued.messageIds.includes(meta.sourceSteeringMessageId)));
+    });
+  }
+
+  describe(row: Summary, also: string[] = []): RecordDescription {
     const type = typeOf(row), raw = eventMeta(row);
     const session = this.session(row);
     // Project membership is not established by a workspace role. Only the two
@@ -147,11 +164,13 @@ export class RecordReader {
     const hiddenProject = type === "A4_STATE" && !this.canReadContent(type);
     const agentId = hiddenProject ? null : agentOf(raw) ?? session.agent;
     const agentName = this.agentName(agentId);
-    const strength = strengthOf(row, this.reader, name(session.header.providerId));
+    const typed = type !== "user/message" || this.typed(row, raw);
+    const mark = strengthOf(row, this.reader, name(session.header.providerId));
+    const strength = mark === "said" && !typed ? "seen" : mark;
     const kind = kindOf(type, raw);
     const meta = hiddenProject || (accountEvent(type) && !this.owner) ? {} : raw;
     let who = whoOf(type, meta, this.owner);
-    if (enrich && type === "FLEET_AGENT_FROZEN") {
+    if (type === "FLEET_AGENT_FROZEN") {
       const full = this.ledger.db.prepare("SELECT * FROM evidence_events WHERE id=?").get(row.id) as EvidenceEvent;
       const payload = readEventPayload(this.workspace, full, { maxBytes: 65536 });
       if (payload.status === "ok") {
@@ -175,10 +194,10 @@ export class RecordReader {
         && d.decision === meta.decision && (!meta.reason || d.reason === meta.reason));
       if (matches.length === 1) who = matches[0]!.username;
     }
-    return { id: row.id, at: row.ts, type, kind, sentence: sentenceFor(type, meta, who, strength), who, agentId, agentName,
+    return { id: row.id, at: row.ts, type, kind, sentence: sentenceFor(typed ? type : "context", meta, who, strength), who, agentId, agentName,
       strength, fingerprint: row.event_hash, signed: signed(row), subject: subjectOf(type, meta, agentId), also,
       front: kind === "decision" || kind === "change" || type.endsWith("_DENIED") || type.endsWith("_REFUSED")
-        || type === "ASSURANCE_RUN_COMPLETED" || type === "INCIDENT_CREATED" };
+        || type === "ASSURANCE_RUN_COMPLETED" };
   }
 }
 
@@ -231,25 +250,29 @@ export function listRecords(reader: RecordReader, query: Query): RecordsPage {
   }
   const records: RecordsPage["records"] = [];
   const needle = query.q?.toLowerCase();
+  const time = needle !== undefined && /\d/.test(needle);
   const oldest = rows.at(-1);
+  let searchedTo = oldest?.ts ?? null;
   let nextCursor = oldest && rows.length === windowSize && oldest.rowid > 1 ? `${oldest.rowid - 1}.${oldest.rowid - 1}.${tag}` : null;
   for (const group of grouped(rows)) {
     // Resume inside the same window so interleaved rows of a single act cannot appear on two pages.
     const position = group.at(-1)!.rowid;
     if (position > resume) continue;
-    const row = group[0]!;
+    // A refusal stands for its whole act. Without one, the first row does.
+    const row = group.find(item => typeOf(item).endsWith("_DENIED")) ?? group[0]!;
     if (query.kind && kindOf(typeOf(row), eventMeta(row)) !== query.kind) continue;
-    const also = group.slice(1).map(item => item.id);
-    const record = reader.describe(row, also, !needle);
+    const also = group.filter(item => item !== row).map(item => item.id);
+    const record = reader.describe(row, also);
     if (query.agentId && record.agentId !== query.agentId) continue;
     if (needle && ![record.sentence, record.who, record.agentName, record.agentId, record.id, ...also,
-      String(row.ts), new Date(row.ts).toString(), new Date(row.ts).toJSON()].some(field => field?.toLowerCase().includes(needle))) continue;
+      ...(time ? [new Date(row.ts).toString().slice(0, 24), new Date(row.ts).toJSON()] : [])].some(field => field?.toLowerCase().includes(needle))) continue;
     if (records.length === limit) {
+      searchedTo = records.at(-1)!.at;
       nextCursor = `${single ? position : rows[0]!.rowid}.${position}.${tag}`;
       break;
     }
-    records.push(needle ? reader.describe(row, also) : record);
+    records.push(record);
   }
-  return { total, firstAgentRecordAt: first ?? null, nextCursor, searchedTo: oldest?.ts ?? null,
+  return { total, firstAgentRecordAt: first ?? null, nextCursor, searchedTo,
     chain: lastChainCheck(reader.workspace), elsewhere: elsewhere(reader.workspace), records };
 }
