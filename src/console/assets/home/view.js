@@ -88,7 +88,7 @@ function headline(s, d) {
     <div class="actions">${btn(action[0], { to: action[1], go: true, cls: "big" })}
     ${btn(stopped ? "See what they did today" : "All requests", { to: stopped ? "./evidence" : "./approvals", quiet: true })}</div></div>
     ${stopped ? html`<div class="h-pic h-stop" data-lamp>${ico("stopped", 220)}</div>` : scene(step || q, s.now)}
-    <div class="h-rest">${others(stopped ? d.list : d.rest, s.now)}${!stopped && ask(s.me, false)}</div></div>`;
+    <div class="h-rest">${others(stopped ? d.list : d.rest, s.now)}${!stopped && chatRole(s.me)?.to !== "./approvals" && ask(s.me, false)}</div></div>`;
 }
 
 function money(u) {

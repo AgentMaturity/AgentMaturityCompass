@@ -70,8 +70,7 @@ ol.c-work { padding-inline-start: 0; }
   position: sticky;
   bottom: 0;
   z-index: 1;
-  padding-block: 8px;
-  background: var(--ground);
+  padding: 8px;
 }
 .c-open[data-waiting] small::before {
   content: "";

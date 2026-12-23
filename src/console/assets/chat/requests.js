@@ -103,7 +103,7 @@ function card(task, p, slot) {
     <p class="pro">${id} · ${p.actionClass} · ${p.riskTier} · ${p.requestDigestSha256}</p>
     ${why ? html`<p role="status">${why}</p>` : !facts ? html`<p>Reading the request…</p>` : slot.sending
       ? html`<p role="status">Recording your answer…</p>`
-      : html`<div class="actions c-vote">${["yes", "no"].map(step => html`<button type="button" class="btn"
+      : html`<div class="actions c-vote glass">${["yes", "no"].map(step => html`<button type="button" class="btn"
         data-act="decide" data-val="${step}" data-request="${id}" data-binding="${r.requestBindingDigestSha256}">${
         step === "yes" ? "Yes, once" : "No"}</button>`)}</div>`}
     <p>${link(task.agentId, id)}</p></article>`;
