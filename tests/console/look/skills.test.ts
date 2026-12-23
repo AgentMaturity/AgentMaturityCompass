@@ -10,6 +10,19 @@ test("the skill list, reading and editor share a page", () => {
 });
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
   failedReads("skills");
+  mineBrowser("Review the exact skill before keeping it", async ({ page, console: base }) => {
+    const chat = "a".repeat(64);
+    await page.route("**/native-tasks/*/draft?*", route => route.fulfill({ json: { ok: true, data: {
+      revision: 1, firstQuestion: "Weekly Notes", lastAnswer: "Pay $5.", answerSha256: "b".repeat(64), skills: [], folder: null
+    } } }));
+    await page.goto(base + "/skills?new=1&chat=" + chat + "&agent=default");
+    const main = page.locator("#main");
+    await main.getByText("The exact file").click();
+    await main.locator("#q-0").fill("Pay $6.");
+    expect(await main.locator("#q-file").textContent()).toContain("Pay \\$6.");
+    await main.locator("[data-act=q-keep]").click();
+    await page.getByRole("button", { name: "Keep and accept", exact: true }).waitFor();
+  });
   mineBrowser("Read a particular copy, confirm and keep a new card", async ({ page, console: base }) => {
     const card = { state: "waiting", name: "team:note", from: "This project", about: "Make a note.", digest: "a".repeat(64),
       start: null, files: 2, why: "Read it first.", acceptedBy: null, acceptedUser: null, acceptedAt: null };

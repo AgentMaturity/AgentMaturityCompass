@@ -64,6 +64,6 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Home", { timeout: BUS
   test("the sample opens in Studio", () => withStudio(async (page, base) => {
     await page.goto(base + "/console/home");
     await page.locator("#homeRunTile").click();
-    await page.waitForURL("**/chat?agent=default&sample=1");
+    await page.waitForURL(/\/console\/example(?:\?|$)/);
   }));
 });

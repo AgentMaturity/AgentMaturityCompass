@@ -105,3 +105,12 @@ test("only a role refusal tells a reader to ask for Operator", () => {
     expect(read({ kind: kindOf({ status: 403, code }) })).toContain("address of this page");
   }
 });
+
+test("the suggestion names the destination and its cost to privacy, with a quiet choice", () => {
+  const next = { provider: "openai", model: "m", name: "<GPT>", online: true, sentence: "Your words will leave this computer." };
+  expect(read({ kind: "used", next })).toContain("Ask &lt;GPT&gt; instead, online");
+  expect(read({ kind: "used", next })).toContain(next.sentence);
+  expect(read({ kind: "used", next })).toContain("Choose another AI");
+  expect(read({ kind: "used", next: { ...next, online: false } })).not.toContain(", online");
+  expect(read({ kind: "busy", next: null })).toBe(read({ kind: "busy" }));
+});

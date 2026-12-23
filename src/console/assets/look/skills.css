@@ -383,3 +383,6 @@ body[data-page=skills] main{overflow-wrap:anywhere}
 .q-pick .btn{margin-top:10px}
 .q-pick ul{margin-top:14px}
 #q-command:empty::before{content:"Give it a name." / "";color:var(--ink-2)}
+
+.q-draft summary { cursor: pointer; padding-block: 12px; }
+#q-file { white-space: pre-wrap; overflow-wrap: anywhere; }

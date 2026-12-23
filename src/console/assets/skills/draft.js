@@ -1,7 +1,13 @@
+import { skillFromChat } from "../keptSkill.js";
+
 export const slug = name => name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "");
 
 export function draftOf(source) {
+  if (source?.firstQuestion) {
+    const { name, about, text } = skillFromChat(source);
+    return { name, about, steps: text.split(/\r?\n/) };
+  }
   const about = (source?.you ?? "").replace(/\s+/g, " ").trim();
   return { name: (source?.title || about).slice(0, 64), about, steps: source ? source.say.split(/\r?\n/) : [""] };
 }

@@ -99,3 +99,20 @@ test("only an owner can keep a finished, numbered answer from a real AI as a ski
     expect(show(patch)).not.toContain("Keep this as a skill");
   }
 });
+
+import { acts } from "../../../src/console/assets/chat/answers.js";
+
+test("only a successful copy offers one editable agent brief for the open chat", async () => {
+  const chat = clinic().add(["Hello", "World"], { provider: "anthropic" });
+  const state = { chat: { task: chat.view, events: chat.events }, open: chat.view.taskId, times: [], used: [], canBuild: true };
+  let copied = false;
+  const api = { state, copy: () => copied, draw: (patch: object) => Object.assign(state, patch) };
+  const view = () => String(talk({ ...state, task: chat.view, turns: turnsOf(chat.events, chat.view), writer: chat.view }));
+  await acts.copy("0", {}, api);
+  expect(view()).not.toContain("Let an agent do this");
+  copied = true;
+  await acts.copy("0", {}, api);
+  await acts.copy("0", {}, api);
+  expect(view().match(/Let an agent do this/g)).toHaveLength(1);
+  expect(view()).toContain("./a4?new=1#chat=" + chat.view.taskId + "&amp;agent=default");
+});

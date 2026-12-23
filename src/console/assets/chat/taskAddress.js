@@ -1,5 +1,9 @@
 import { html } from "../look/html.js";
 
+export function agentBrief(taskId, agent = "default") {
+  return "./a4?new=1#" + new URLSearchParams({ chat: taskId, agent });
+}
+
 export function taskAddress(search) {
   const q = new URLSearchParams(search);
   const id = q.get("task");
@@ -24,7 +28,7 @@ export function chatLocation(id, folder = false) {
 }
 
 // This example has no server identity. It cannot dispatch a tool or supply a real vote.
-export function sample(id, agreed) {
+export function sample(id, agreed, owner = false) {
   return html`<section class="c-talk c-example"><header class="c-head"><h1>${agentLabel(id)}See an agent at work</h1></header>
     <div class="c-scroll"><div class="c-turns"><p>Made-up data. No AI ran. This example needs no key.</p>
       <div class="c-you"><p>Read report.md and save a short summary.</p></div>
@@ -35,6 +39,7 @@ export function sample(id, agreed) {
           <p>Nothing changed on this computer. This record lasts only until you leave this page.</p></article>`
         : html`<p>One yes finishes this example. No file will be written.</p>
           <button class="btn go" data-act="practice">Yes, once</button>`}
+        ${agreed && owner && html`<a class="btn quiet" href="./example">See a stop and a sealed file</a>`}
         <a class="btn quiet" href="./chat?agent=${encodeURIComponent(id)}&amp;chat=new">New chat</a>
       </div></div></div></section>`;
 }

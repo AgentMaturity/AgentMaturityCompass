@@ -96,7 +96,7 @@ test("the starter of a single-vote call needs both signed permission and a place
   expect(submission(s, "").body).toMatchObject({ expectedRequestDigestSha256: record.requestBindingDigestSha256 });
   const page = String(decisionView({ ...s, step: "", rules: { agentId, canSwitchOn: true,
     outcomes: [{ actionClass: "WRITE_LOW", peopleHere: 5, peopleNeeded: 2 }] } }));
-  for (const words of ["Small changes", "One yes is enough.", "Me can decide.", detail.sentence, "data-approve", "./agent-rules?agent=agent"])
+  for (const words of ["Small changes", "One yes is enough.", "You can decide.", detail.sentence, "data-approve", "./agent-rules?agent=agent"])
     expect(page).toContain(words);
   expect(page).not.toContain("Someone else must say yes");
   for (const patch of [{ q: { ...starter, canDecide: [] } }, { q: { ...starter, you: "only_no" } },

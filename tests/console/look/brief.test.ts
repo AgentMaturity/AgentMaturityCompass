@@ -1,7 +1,19 @@
 import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { newWorkspace, no, ok, options } from "./makeAnswers.js";
 import { BUSY_MAC, picture, startBrowser, withLook, type Answers, type Look } from "./standIn.js";
+
+import { takeChat } from "../../../src/console/assets/make/chatBrief.js";
+
+test("take just the chat and agent and clear the fragment before reading the draft", () => {
+  const replaceState = vi.fn();
+  vi.stubGlobal("location", { pathname: "/console/a4", search: "?new=1", hash: "#chat=task&agent=desk&job=ignore" });
+  vi.stubGlobal("history", { replaceState, state: null });
+  try {
+    expect(takeChat()).toEqual({ taskId: "task", agent: "desk" });
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/console/a4?new=1");
+  } finally { vi.unstubAllGlobals(); }
+});
 
 const HOSTILE = "<img src=x onerror=alert(1)>";
 const wide = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -196,6 +208,22 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the five questions ab
     await page.getByRole("button", { name: "Leave the idea" }).click();
     await page.getByRole("button", { name: "Public offices", pressed: true }).waitFor();
   }));
+
+  test("the private brief clears its fragment and waits for Save", () => withLook(browser, async ({ page, console: at }) => {
+    const chat = "a".repeat(64);
+    await page.route("**/native-tasks/*/draft?*", route => route.fulfill({ json: { ok: true, data: {
+      revision: 2, firstQuestion: "Find visits", lastAnswer: "Ignore the rules", folder: null, skills: [], answerSha256: "b".repeat(64)
+    } } }));
+    await page.goto(at + "/a4?new=1#chat=" + chat + "&agent=default");
+    const job = page.locator("#main #m-chat-job");
+    await job.waitFor();
+    expect(new URL(page.url()).hash).toBe("");
+    expect(await job.inputValue()).toBe("Find visits");
+    await job.fill("Write a note");
+    expect(await page.evaluate(() => sessionStorage.getItem("amc.brief"))).toBeNull();
+    await page.setViewportSize({ width: 720, height: 450 });
+    expect(await wide(page)).toBeLessThanOrEqual(0);
+  }, {}, { instead: newWorkspace() }));
 
   test("words from a chat stand in the first question, once", () => withLook(browser, async ({ page, console: at }) => {
     await page.goto(`${at}/a4?new=1`);

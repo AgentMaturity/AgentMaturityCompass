@@ -92,6 +92,13 @@ const belongs = task => task?.agentId === agent() && /^[a-zA-Z0-9_-]{8,128}$/.te
 export const chats = async (archived = false) =>
   (await apiNativeRequest(`${CHATS}?${AGENT}${archived ? "&includeArchived=true" : ""}`)).tasks.filter(belongs);
 
+export const nextAi = id => apiNativeRequest(`${CHATS}/${id}/next?${AGENT}`, { signal: AbortSignal.timeout(15000) });
+
+export function chatDraft(id, agentId = agent()) {
+  if (!/^[a-zA-Z0-9_-]{8,128}$/.test(id)) throw new Error("Open the chat again.");
+  return apiNativeRequest(`${CHATS}/${id}/draft?agentId=${encodeURIComponent(agentId)}`, { signal: AbortSignal.timeout(15000) });
+}
+
 /** One chat with its words. While an answer is written the record moves, and AMC then says: read again. */
 export async function read(id, tries = 0) {
   try {

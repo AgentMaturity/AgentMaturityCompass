@@ -11,7 +11,7 @@ import { again, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { helperGroup, scope } from "./programView.js";
-import { audio, checkWeb, folderOptions, folderRule, webAccess, workingRules } from "./setup.js";
+import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
 import { wordsOnly } from "./turns.js";
 
 /* ---- a box beside the button that opened it ---- */
@@ -192,7 +192,7 @@ function may(_, button, api) {
       text: "The AI gets this chat. AMC opens no folder for it." })}
     ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
     ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: locked || !ready,
-      text: ready ? folderRule : notReady(api.state) })}
+      text: ready ? "The AI reads the files of this workspace. It asks you before it changes one." : notReady(api.state) })}
     ${locked && btn("Start a new chat", { act: "new-access" })}
     ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);
 }

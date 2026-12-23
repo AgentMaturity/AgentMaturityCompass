@@ -67,3 +67,48 @@ test("a person without an account makes no request for skills or personal lines"
   expect(await used("chat-id", 1)).toEqual([]);
   expect(calls).toEqual(["/auth/me"]);
 });
+
+import { acts, suggest } from "../../../src/console/assets/chat/help.js";
+import { now } from "../../../src/console/assets/chat/flow.js";
+
+test("a browser guess appears only after the service has no suggestion", async () => {
+  tab();
+  const task = { taskId: "a".repeat(64), state: "failed", failure: { code: "QUOTA" }, revision: 2, provider: "anthropic" };
+  const other = { provider: "openai", model: "m" };
+  const state = { open: task.taskId, chat: { task, events: [{ kind: "user", text: "Hello" }] }, times: [], fail: { kind: "used", other } };
+  const set = (patch: object) => Object.assign(state, patch);
+  vi.stubGlobal("fetch", () => Response.json({ ok: true, data: null }));
+  expect(now(state).fail.other).toBeUndefined();
+  const checked = suggest({ state, draw: set, set });
+  expect(now(state).fail.other).toBeUndefined();
+  await checked;
+  expect(now(state).fail.other).toEqual(other);
+});
+
+test("a suggestion only reads until pressed and a lost reply keeps both request ids", async () => {
+  tab();
+  await whoami();
+  await options();
+  const task = { taskId: "a".repeat(64), state: "failed", failure: { code: "QUOTA" }, revision: 2, agentId: "default",
+    provider: "anthropic", history: { status: "authenticated" } };
+  const chat = { task, events: [{ kind: "user", text: "Write a note" }] };
+  const next = { provider: "openai", model: "m", name: "GPT", online: true, sentence: "It gets the messages." };
+  const state = { open: task.taskId, chat, times: [], fail: { kind: "used" } };
+  const set = (patch: object) => Object.assign(state, patch);
+  const api = { state, draw: set, set, toast: vi.fn() };
+  const sent: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method === "POST") sent.push(JSON.parse(String(init.body)));
+    if (url.includes("/turn?")) throw new Error("lost");
+    const data = url.includes("/next?") ? next : url.includes("/fork?") ? { taskId: "b".repeat(64), revision: 1, state: "idle" } : chat;
+    return Response.json({ ok: true, data });
+  });
+  await suggest(api);
+  expect(state.fail).toMatchObject({ next });
+  expect(sent).toHaveLength(0);
+  await acts["ask-next"]("", {}, api);
+  await acts["ask-next"]("", {}, api);
+  expect(sent[0]).toMatchObject({ words: true, upTo: 0, replaces: true, expectedRevision: 2, provider: "openai", model: "m" });
+  expect(sent[1]).toMatchObject({ expectedRevision: 1, prompt: "Write a note" });
+  expect(sent.slice(2)).toEqual(sent.slice(0, 2));
+});

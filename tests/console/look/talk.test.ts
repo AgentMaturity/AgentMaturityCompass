@@ -16,6 +16,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat", { timeout: B
   beforeAll(async () => { browser = await startBrowser(); });
   afterAll(() => browser.close());
 
+  test("a finished answer links to a private brief", () => withChat(browser, async ({ page }) => {
+    await last(page).locator("[data-act=more]").click();
+    expect(await page.getByRole("link", { name: "Let an agent do this" }).getAttribute("href"))
+      .toMatch(/^\.\/a4\?new=1#chat=[a-f0-9]{64}&agent=default$/);
+  }));
+
   for (const colorScheme of ["dark", "light"] as const) {
     test(`the last chat stands there with its last question at the top: ${colorScheme}`, () => withChat(browser, async ({ page, trouble }) => {
       await page.getByRole("heading", { level: 1, name: "Holiday opening hours" }).waitFor();

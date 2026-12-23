@@ -74,7 +74,7 @@ function pane(s, f) {
     <p class="soft">Asked ${when(f.created, s.now)}. ${f.end && html`Deadline ${when(f.end, s.now)}.`}</p>
     ${pending && f.end > f.created && html`<meter aria-label="Time left" max="${f.end - f.created}" value="${Math.max(0, f.end - s.now)}"></meter>`}</div>
     ${votes.map(v => html`<p class="d-seat">${face(v.username)}${v.username} said yes · ${when(v.ts ?? v.decisionTs, s.now)}</p>`)}
-    ${pending && html`<p>${remaining(f)} ${f.requirement} ${s.screen !== "call" && reviewers(s.q, f)}</p>
+    ${pending && html`<p>${remaining(f)} ${f.requirement} ${s.screen !== "call" && reviewers(s.q, f, s.me.username)}</p>
     <dl class="d-facts"><div><dt>If you say yes</dt><dd>${f.after}</dd></div>
     <div><dt>If you say no</dt><dd>${f.deny || "The request ends."}</dd></div>
     <div><dt>If you do nothing</dt><dd>${f.idle || "It can expire without your answer."}</dd></div></dl>`}

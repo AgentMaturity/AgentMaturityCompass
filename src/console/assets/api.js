@@ -301,8 +301,10 @@ async function requestOnce(path, options) {
         error: parsed.error || `HTTP ${response.status}`
       };
     }
-    throw new ConsoleApiError(typeof parsed.error === "string" ? parsed.error : `HTTP ${response.status}`,
+    const error = new ConsoleApiError(typeof parsed.error === "string" ? parsed.error : `HTTP ${response.status}`,
       response.status, typeof parsed.code === "string" ? parsed.code : "HTTP_ERROR", parsed);
+    if (response.status === 429) error.retryAfterSeconds = Number(response.headers.get("retry-after"));
+    throw error;
   }
   recordClaims(parsed, path);
   return {

@@ -1,3 +1,4 @@
+import { clinicOwner } from "../example/facts.js";
 import { emptyMonth } from "../look/parts/emptyMonth.js";
 import { installed, stops } from "./routes.js";
 import { html } from "../look/html.js";
@@ -10,7 +11,7 @@ import { blocked, jobDoor, notices, stopWords, summary, update } from "./common.
 const ask = main => html`<a class="pane h-ask" href="./chat">Ask any AI a question
   <span class="btn ${main ? "go" : "quiet"}">Open Chat ${ico("chat")}</span></a>`;
 const build = () => html`<a class="btn" id="homeBuildTile" href="./a4?new=1">${ico("plus")}Give an agent a job</a>`;
-const sample = s => `./chat?agent=${encodeURIComponent(s.id)}&sample=1`;
+const sample = s => clinicOwner(s.me) ? "./example" : `./chat?agent=${encodeURIComponent(s.id)}&sample=1`;
 
 function first(s, title) {
   return html`<div class="w-top w-day"><h1 id="homeGreeting">${title}</h1>

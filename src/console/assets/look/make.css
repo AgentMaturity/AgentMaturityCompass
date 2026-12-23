@@ -498,3 +498,8 @@ button.m-strip:hover b {
     color: CanvasText;
   }
 }
+
+.m-chat { max-width: 680px; margin: 32px auto; overflow-wrap: anywhere; }
+.m-chat .m-ask, .m-chat label { display: grid; gap: 12px; min-width: 0; }
+.m-chat .m-ask { margin-block: 20px; }
+.m-chat textarea { width: 100%; resize: vertical; }

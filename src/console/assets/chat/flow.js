@@ -32,8 +32,11 @@ export function now(state) {
     .filter((turn, index, every) => turn.helperId || turn.say || turn.steps.length > 0 || every[index + 1]?.you !== turn.you)
     .map((turn, index, every) => (busy && index === every.length - 1 && !turn.provider
       ? { ...turn, provider: writer.provider, model: writer.model } : turn));
+  const last = turns.at(-1);
+  const checkNext = fail && !fail.checked && !sent && !state.stale && !state.readOnly && task?.failure && !task.continuedBy
+    && !task.helperId && last?.n && last.you && !last.pictures.length && !last.files.length;
   return {
-    ...state, task, turns, waits, busy, writer,
+    ...state, task, turns, waits, busy, writer, checkNext, fail: checkNext ? { ...fail, other: undefined } : fail,
     notice: state.notice && state.notice === state.can?.scope?.message ? workingRules(state) || state.notice : state.notice,
     stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
     web: task ? task.tools === "web" : Boolean(state.web),
@@ -80,7 +83,7 @@ function badEnd(state, { task, events }, ai) {
 export function stateFor(state, chat) {
   const ai = chat ? known(chat.task) : aiFor(state.can), open = chat?.task.taskId ?? "new";
   return {
-    open, chat, ai, steering: false, changing: false, stale: false, pending: null, reviews: null,
+    open, chat, ai, offered: null, wishId: null, steering: false, changing: false, stale: false, pending: null, reviews: null,
     observed: Date.now(), settings: {}, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
@@ -238,6 +241,8 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
   const nobodySays = !task.helperId && sent && task.turnEndReason !== "cancelled";
   const fail = task.trial || task.queue ? null : badEnd(api.state, chat, ai) ?? (nobodySays ? failOf(api.state, "unknown", ai, { text: sent.text }) : null);
   leave();
-  api.draw({ chat, chats: all, sent, times: task.helperId ? reported : times, fresh: true, fail, stopping: false });
+  const wish = api.state.wishId && api.state.wishId === task.lastClientRequestId && !fail && task.turnEndReason === "complete";
+  const offered = api.state.offered ?? (wish ? turnsOf(chat.events, task).at(-1)?.n : null);
+  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail, stopping: false });
   await learnMore(api);
 }

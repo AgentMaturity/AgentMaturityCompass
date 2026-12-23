@@ -92,15 +92,19 @@ export function record(view) {
   if (!t || !(view.work || withWork(t))) return "";
   const unread = stale || t.approvalError || t.history?.status === "unavailable" ||
     t.approvals?.some(p => view.decisions?.[p.approvalRequestId]?.error);
+  const attention = unread || t.error || t.failure || t.state === "failed" || t.turnEndReason && t.turnEndReason !== "complete"
+    || ["failed", "anchored-prefix"].includes(t.verification) || ["pending", "failed", "unavailable"].includes(t.validation?.status)
+    || t.completion && !["checks-passed", "not-checkable"].includes(t.completion.status);
+  const quiet = !attention && !busy && !t.queue && !t.trial;
   return html`<div class="c-work" id="nativeTaskRecord" aria-busy="${String(Boolean(view.changing))}">
     ${t.trial && reviews(view.reviews)}
-    <strong id="nativeTaskState">${stale ? "Status unconfirmed" : taskStateLabel(t)}</strong>
+    <strong id="nativeTaskState"${quiet && html` class="pro"`}>${stale ? "Status unconfirmed" : taskStateLabel(t)}</strong>
     ${stale ? html`<p id="nativeTaskError">${view.notice}</p><p id="nativeTaskUsage">Current status is unconfirmed.</p>` : html`
       ${background(t)}${t.recovery && html`<p id="nativeTaskRecovery" data-native-recovery-state="${t.recovery.state}">${t.recovery.message}</p>`}
       ${t.resumeBlockedReason && html`<p>${t.resumeBlockedReason}</p>`}
       ${!view.turns.length && !t.trial && requests(view)}
-      ${!busy && html`<p id="nativeTaskOutcome">${t.turnEndReason === "complete" && completionWords(t)}
-        A record does not tell you whether the answer is correct.</p>${verdict(t)}`}${detail(t)}`}
+      ${!busy && html`<div class="${quiet ? "pro" : ""}"><p id="nativeTaskOutcome">${t.turnEndReason === "complete" && completionWords(t)}
+        A record does not tell you whether the answer is correct.</p>${verdict(t)}</div>`}${detail(t)}`}
     ${busy && html`<button class="c-act" type="button" data-act="latest">Jump to new activity</button>`}
     <div class="${unread ? "" : "pro"}">
       ${view.observed && html`<small>Last checked ${stamp(view.observed)}</small>`}

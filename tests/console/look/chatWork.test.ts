@@ -3,7 +3,9 @@ import type { Browser } from "@playwright/test";
 import { BUSY_MAC, OWNER, pageIsThere, startBrowser, withLook } from "./standIn.js";
 import { decide, permission, requests } from "../../../src/console/assets/chat/requests.js";
 import { checks, plans, steps } from "../../../src/console/assets/chat/workView.js";
-import { controls } from "../../../src/console/assets/chat/record.js";
+import { list } from "../../../src/console/assets/chat/list.js";
+import { stepLine } from "../../../src/console/assets/chat/workFacts.js";
+import { record, controls } from "../../../src/console/assets/chat/record.js";
 import { folderOptions, setupProblem } from "../../../src/console/assets/chat/setup.js";
 import { steer } from "../../../src/console/assets/chat/steer.js";
 import { afterEach, vi } from "vitest";
@@ -73,7 +75,7 @@ test("the request describes the action, names the folder and uses one local dead
   expect(write).toContain("Clinic");
   const run = shownRequest("bash", ["Command: echo hi", "Folder:  . (this workspace)"], { stops: Date.now() + 60000 });
   expect(run).toContain("Run the command echo hi");
-  expect(run).toContain("Chat stops");
+  expect(run).toContain("This chat waits until");
   expect(run.match(/\b\d{2}:\d{2}\b/g)).toHaveLength(1);
   const unknown = shownRequest("custom<tool>", ["target: <notes>"]);
   expect(unknown).toContain("custom&lt;tool&gt;");
@@ -283,6 +285,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
             && rect.left >= 0 && rect.right <= innerWidth;
         });
         await expect.poll(() => clear(".c-request .paper")).toBe(true);
+        await expect.poll(() => clear("#main .c-request [data-val=yes]")).toBe(true);
         await card.focus();
         // The lines of the call come first, so that the keyboard can scroll them before it answers.
         for (const name of [/^File report\.md/, /^Yes, once$/, /^No$/]) {
@@ -290,6 +293,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
           expect(await page.locator(":focus").innerText()).toMatch(name);
           await expect.poll(() => clear(":focus")).toBe(true);
         }
+        await card.locator(".approval-call-lines code").evaluate(code => { code.textContent = "One more line.\n".repeat(120); });
+        await card.evaluate(el => el.scrollIntoView({ block: "start" }));
+        await expect.poll(() => clear("#main .c-request [data-val=yes]")).toBe(true);
+        await expect.poll(() => clear("#main .c-request [data-val=no]")).toBe(true);
       }, { colorScheme: "dark" }));
 
   test("a failed check, then an ordinary chat", () => withLook(browser, async ({ page, answers, console: base }) => {
@@ -328,7 +335,14 @@ test("an eligible starter can review the bound small change while distinct or un
   const task = { agentId: "default", taskId: "t", revision: 1, approvals: [p] };
   const show = (s: object) => String(requests({ task, stale: false, decisions: { [screen.id]: { ...task, id: screen.id, screen: s } } }));
   expect(show(read)).toContain("Yes, once");
-  expect(show(read)).toContain(screen.me.username + " can decide.");
+  expect(show(read).match(/can decide\./g)).toHaveLength(1);
+  expect(show(read)).toContain("You can decide.");
+  expect(show(read)).toContain("A small change. It needs one yes.");
+  const paper = { kind: "file", path: "report.md", text: "summary" };
+  const preview = (complete: boolean) => show({ ...read, record: { ...record, call: { ...record.call, complete, paper } } });
+  expect(preview(true)).toMatch(/<details><summary>The exact call<\/summary>.*&lt;b&gt;summary.*<\/details>/s);
+  expect(preview(false)).not.toContain("The exact call");
+  expect(show({ ...read, record: { ...record, call: { ...record.call, paper: { kind: "file" } } } })).not.toContain("The exact call");
   expect(show({ ...read, q: { ...q, canDecide: ["someone else"] } })).not.toContain("Yes, once");
   expect(show({ ...read, record: { ...record, request: { ...record.request, requireDistinctUsers: true } } })).not.toContain("Yes, once");
   const high = request(2);
@@ -348,4 +362,24 @@ test("current eligibility wins over an old shortage and a stale file is visible 
   expect(enough).toMatch(/two people can decide/i);
   const result = String(steps([{ id: "one", text: "apply_patch", status: "failed", output: "The file changed. Ask again." }], true));
   expect(result).toMatch(/role="status">The file changed. Ask again\.<\/p>/);
+});
+
+test("the chat list and outcome call attention to pending requests and failures", () => {
+  const { p, screen } = request();
+  const task = { taskId: "t", agentId: "default", provider: "stub", revision: 1, tools: "workspace", history,
+    updatedAt: Date.now(), state: "idle", verification: "not-verified", turnEndReason: "complete" };
+  const row = (patch: object, decisions = {}) => String(list({ chats: [{ ...task, ...patch }], names: {}, decisions, open: "t", work: true, archived: false }));
+  expect(row({})).not.toContain("Ready for another turn");
+  expect(row({ state: "released" })).not.toContain("Ready to continue");
+  const waiting = { state: "running", approvals: [p] };
+  expect(row(waiting)).toContain("waits for a yes");
+  expect(row(waiting, { [screen.id]: { ...task, screen } })).toContain("waits for your yes");
+  const shown = (patch: object) => String(record({ task: { ...task, ...patch }, turns: [{}] }));
+  expect(shown({})).toMatch(/class="pro"[^>]*>[^<]*<p id="nativeTaskOutcome"/);
+  for (const issue of [{ verification: "failed" }, { validation: { status: "pending" } }, { state: "failed" }])
+    expect(shown(issue)).not.toMatch(/class="pro"[^>]*>[^<]*<p id="nativeTaskOutcome"/);
+  expect(stepLine({ text: "ls", status: "failed" })).toBe("List files · failed");
+  expect(stepLine({ text: "fs.read notes.txt", status: "failed" })).toBe("Read notes.txt · failed");
+  expect(stepLine({ text: "bash npm test", status: "cancelled" })).toBe("Run npm test · stopped");
+  expect(stepLine({ text: "foo_tool", status: "in_progress" })).toBe("Use foo_tool · in progress");
 });

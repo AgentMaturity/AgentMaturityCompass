@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v55";
+const CACHE_NAME = "amc-console-v56";
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -15,6 +15,11 @@ function staticAssets() {
   return [
     assetPath(""),
     assetPath("home"),
+    assetPath("example"),
+    assetPath("assets/example.js"),
+    assetPath("assets/example/clinic.js"),
+    assetPath("assets/example/facts.js"),
+    assetPath("assets/look/example.css"),
     assetPath("advisories"),
     assetPath("assets/benchCompare.js"),
     assetPath("assets/benchPortfolio.js"),
@@ -326,6 +331,7 @@ function staticAssets() {
     assetPath("assets/make/answers.js"),
     assetPath("assets/make/box.js"),
     assetPath("assets/make/brief.js"),
+    assetPath("assets/make/chatBrief.js"),
     assetPath("assets/make/briefView.js"),
     assetPath("assets/make/needs.js"),
     assetPath("assets/make/pics.js"),
@@ -347,6 +353,7 @@ function staticAssets() {
     assetPath("assets/chat/ais.js"),
     assetPath("assets/chat/answers.js"),
     assetPath("assets/chat/ask.js"),
+    assetPath("assets/chat/sources.js"),
     assetPath("assets/chat/bar.js"),
     assetPath("assets/chat/connect.js"),
     assetPath("assets/chat/fails.js"),
@@ -378,6 +385,7 @@ function staticAssets() {
     assetPath("assets/mine/facts.js"),
     assetPath("assets/mine/view.js"),
     assetPath("assets/skillForm.js"),
+    assetPath("assets/keptSkill.js"),
     assetPath("assets/skills/actions.js"),
     assetPath("assets/skills/draft.js"),
     assetPath("assets/skills/facts.js"),

@@ -6,6 +6,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, cmd, face } from "../look/kit.js";
 import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.js";
+import { originOf } from "./chatBrief.js";
 import { backTo, lead } from "./briefView.js";
 import { listed, named } from "./needs.js";
 import { QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, iWrote, landAnswers, lastClosed, marks, missing, nameOf, openGate, savedAs, placeName, pressOf, riskAnswers, tryAgain, whoCan } from "./planWords.js";
@@ -173,7 +174,7 @@ const quarters = ({ project, stage }) => {
 function planTop(ctx, pieces) {
   const state = checksOf(ctx), asking = checksOpen(ctx), now = asking ? openCheck(state) : null;
   const top = asking && now === null ? ["AMC understood you.", ctx.readiness?.selfApprovalAllowed === true ? "You may approve it yourself." : "Now somebody else reads it."] : headline(ctx, pieces.move);
-  return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./a4", "Your agents")}${lead(top[0], top[1])}<div class="m-bar">${quarters(ctx)}${slot("notices")}</div>
+  return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./a4", "Your agents")}${lead(top[0], top[1])}${originOf(ctx)}<div class="m-bar">${quarters(ctx)}${slot("notices")}</div>
     <div class="m-plan" data-lamp>${sheet(ctx, { live: asking, ok: asking ? state.ok : [true, true, Boolean(list(answerOf(ctx, "markets")).length)], now })}<i class="m-wire" aria-hidden="true" hidden></i>
       <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}</section></div>
     ${historyOf(ctx)}${proPart(ctx)}<div class="m-tools">${slot("tools")}${slot("example")}</div></div>`;

@@ -87,3 +87,16 @@ test("loading, restricted and long histories keep the page readable", () => {
   expect(page.match(/class="btn go\b/g)).toHaveLength(1);
   expect(page).not.toMatch(/undefined|null|NaN|\[object/);
 });
+
+test("only the person who started the project has a link back to the chat", () => {
+  const taskId = "a".repeat(64), answerSha256 = "b".repeat(64);
+  const project = { ...ctx.project, createdByKey: "LOCAL_USER:me", fromChat: { taskId, answerSha256 } };
+  for (const access of [{ isAdmin: true }, { sessionAuthSource: "SSO" }, { thisComputer: true }]) {
+    expect(draw({ project, me: { userId: "me", ...access } })).not.toContain("./chat?chat=" + taskId);
+  }
+  const mine = draw({ project, me: { userId: "me" } });
+  expect(mine).toContain("./chat?chat=" + taskId);
+  expect(mine).toContain("From a chat");
+  expect(mine).toContain(answerSha256);
+  expect(draw({ project, me: { userId: "someone" } })).not.toContain("./chat?chat=" + taskId);
+});

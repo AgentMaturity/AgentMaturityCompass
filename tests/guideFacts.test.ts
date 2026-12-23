@@ -36,6 +36,7 @@ test("the Python guide, guide menu and bare invocation avoid superseded claims",
 // The opt-in check reads each label from that view in an empty, authenticated local Studio.
 const views: [string, string, ...string[]][] = [
   ["home", "Home", "See an agent at work", "Check my agent", "Workspace setup and score"],
+  ["example", "North Clinic, an example", "Let it go on", "Remove the example"],
   ["chat", "Chat", "What do you need?", "Plan my week"],
   ["a4", "Build an agent", "Choose who approves actions", "Save these approval rules"],
   ["native-tasks", "Run a task", "What do you need?", "Task settings", "Check setup", "Choose folder access and limits"],

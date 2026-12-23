@@ -159,9 +159,13 @@ export function endedBadly(task, turn) {
 export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })[0];
 
 /** @param {{ kind: string, ai: object, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
- *  closed?: boolean }} fail */
+ *  closed?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail */
 export function failCard(fail) {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);
+  const next = fail.next;
+  if (next) return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2>
+    <div class="actions">${btn("Ask " + next.name + " instead" + (next.online ? ", online" : ""), { act: "ask-next", go: true })}
+      ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p></div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
     <div class="actions">${btn(help[0], { ...help[1], go: true })}</div></div></div>`;
 }

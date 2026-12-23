@@ -9,7 +9,7 @@ import { withStudio } from "./withStudio.js";
 
 // A new owner's next step must be in the page itself. A global help or menu link is insufficient.
 const firstSteps = new Map([
-  ["home", "a#homeRunTile[href^='./chat']"],
+  ["home", "a#homeRunTile[href='./example']"],
   ["chat", "textarea#c-in:enabled"],
   ["a4", "button[data-a4-q-next]:enabled"],
   ["agent", "button#agentRunScore:enabled"],

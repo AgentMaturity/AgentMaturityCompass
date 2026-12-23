@@ -1,8 +1,10 @@
 // What the one button under a failure does (fails.js names it). The question that got no answer goes out again: as it was,
 // to another AI, in a new chat, or changed by the person.
-import { again, ask, question } from "./ask.js";
+import { deliver } from "./send.js";
+import { nextAi } from "./server.js";
+import { again, ask, newNumber, question } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
-import { now, openChat } from "./flow.js";
+import { now, openChat, put } from "./flow.js";
 import { take } from "./menus.js";
 
 /** The question begins a new chat, with the same AI. */
@@ -22,7 +24,39 @@ function back(_, __, api) {
   field().focus();
 }
 
+// A read can suggest a destination. Only a press can copy the conversation.
+export async function suggest(api) {
+  const { fail, chat } = api.state;
+  if (!fail || fail.checked || fail.checking) return;
+  const { checkNext, turns } = now(api.state);
+  if (!checkNext) return;
+  const task = chat.task, turn = turns.at(-1);
+  const pending = { ...fail, checking: true };
+  api.set({ fail: pending });
+  const next = await nextAi(task.taskId).catch(() => null);
+  if (api.state.fail !== pending || api.state.chat?.task.revision !== task.revision) return;
+  const checked = { ...fail, checked: true };
+  if (!next?.provider || !next.model || !next.name || !next.sentence) return api.draw({ fail: checked });
+  api.draw({ fail: { ...checked, next, revision: task.revision, prompt: turn.you, upTo: turn.n - 1 } });
+}
+
+async function askNext(_, button, api) {
+  const { fail, chat, stale, changing, readOnly } = api.state;
+  if (!fail?.next || stale || changing || readOnly || button.isConnected === false || chat.task.revision !== fail.revision) return;
+  const attempt = fail.attempt ?? { id: newNumber(), copy: newNumber(), upTo: fail.upTo, ai: fail.next, words: { prompt: fail.prompt } };
+  api.set({ changing: true, fail: { ...fail, attempt } });
+  try {
+    const child = await deliver(attempt, chat.task);
+    if (api.state.open !== chat.task.taskId || api.state.signedOut) return;
+    api.set({ changing: false, chats: put(api.state.chats, child, chat.task.taskId) });
+    await openChat(api, child.taskId, "replaceState");
+  } catch {
+    api.toast("AMC could not confirm the answer. Try again.", { stay: true });
+  } finally { api.set({ changing: false }); }
+}
+
 export const acts = {
+  "ask-next": askNext,
   again: (_, __, api) => again(api),
   back,
   "ask-other": (_, __, api) => take(api, api.state.fail.other),

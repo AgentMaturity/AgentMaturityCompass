@@ -1,3 +1,4 @@
+import { html } from "../look/html.js";
 import { clock, deadline, demo, number, planUrl, request, stamp, workspaceStop } from "../home/facts.js";
 
 export const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -41,18 +42,24 @@ export function remaining(q) {
 export const starterListed = (q, me) => q?.kind === "call" && q.you === "decide" && q.askedBy?.you === true &&
   q.required === 1 && q.received === 0 && Array.isArray(q.canDecide) && q.canDecide.includes(me.username);
 
-export function reviewers(q, counts = q) {
+export function reviewers(q, counts = q, reader) {
   const names = q?.canDecide;
   const count = Array.isArray(names) ? names.length : names;
   if (!Number.isSafeInteger(count) || count < 0 || q.you === "unknown") return "";
-  const who = !count ? "Nobody here can decide." : Array.isArray(names) ? names.join(", ") + " can decide."
-    : number(count) + (count === 1 ? " person" : " people") + " can decide.";
   const short = q.kind === "call" && count < counts.required - counts.received && !counts.after?.includes("Too few people");
-  return short ? who + " Too few people here may say yes, so it cannot run yet. Invite someone." : who;
+  const note = short ? " Too few people here may say yes, so it cannot run yet. Invite someone." : "";
+  if (count && Array.isArray(names)) {
+    const people = names.filter(name => name !== reader).map(name => html`<bdi>${name}</bdi>`);
+    if (names.includes(reader)) people.unshift("You");
+    return html`${people.map((name, i) => html`${i ? i === people.length - 1 ? " and " : ", " : ""}${name}`)} can decide.${note}`;
+  }
+  const who = !count ? "Nobody here can decide."
+    : number(count) + (count === 1 ? " person" : " people") + " can decide.";
+  return who + note;
 }
 
 export const activation = q => q.toolName === "catalog.plan.activate" && q.kind !== "other";
-export function rowFacts(q, now, plans = {}) {
+export function rowFacts(q, now, plans = {}, reader) {
   const r = request(q);
   const id = encodeURIComponent(q.id);
   const name = q.projectName || q.agentName || q.agentId;
@@ -77,7 +84,7 @@ export function rowFacts(q, now, plans = {}) {
   return { ...r, title, to, button: end ? "Take a look" : button, left: end || deadline(q.expiresTs, now),
     times: times.filter(Boolean).join(" "), note: end ? "" : [q.askedBy?.you && q.kind !== "memory" && "You asked for this.",
       q.kind === "call" && q.you === "decide" && !q.stopped ? outcome(q) : r.note].filter(Boolean).join(" "),
-    people: end ? "" : [remaining(q), reviewers(q)].filter(Boolean).join(" ") };
+    people: end ? "" : html`${remaining(q)} ${reviewers(q, q, reader)}` };
 }
 
 const sources = { approvals: "approval requests", projects: "plans", evidence: "requests for evidence", memory: "notes" };
@@ -124,7 +131,7 @@ export function queue({ waiting, me, now, tab, plans = {}, kill = {}, agent = ""
   const current = Math.min(last, Math.max(0, group));
   const start = current * groupSize, end = Math.min(all.length, start + groupSize);
   const ordered = tab === "you" ? mine.concat(rest) : all;
-  const rows = ordered.slice(start, end).map(q => rowFacts(q, now, plans));
+  const rows = ordered.slice(start, end).map(q => rowFacts(q, now, plans, person ? me.username : undefined));
   const split = Math.max(0, n - start);
   return { mine: rows.slice(0, split), rest: rows.slice(split), all: rows, title, notes, stopped, personal: mine,
     group: current, last, range: (start + 1) + "–" + end + " of " + all.length };

@@ -15,7 +15,8 @@ test("day one opens the sample and permits a new job only in writable projects",
   expect(page.match(/class="w-stand"/g)).toHaveLength(3);
   expect(page).toContain('href="./chat"');
   expect(page).not.toMatch(/No calls counted|No work recorded today/);
-  expect(page).toContain('id="homeRunTile" href="./chat?agent=default&amp;sample=1"');
+  expect(page).toContain('id="homeRunTile" href="./example"');
+  expect(String(view({ ...base, me: { ...me, roles: ["OPERATOR"] } }))).toContain('id="homeRunTile" href="./chat?agent=default&amp;sample=1"');
   expect(page).toContain('id="homeBuildTile" href="./a4?new=1"');
   for (const roles of [["VIEWER"], ["AUDITOR"], ["APPROVER"]]) expect(String(view({ ...base, me: { ...me, roles } }))).not.toContain("homeBuildTile");
   expect(String(view({ ...base, options: null }))).not.toContain("homeBuildTile");

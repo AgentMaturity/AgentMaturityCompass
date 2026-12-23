@@ -28,6 +28,11 @@ function namedFrom(root: string, text: string): string {
   });
 }
 
+/** Tool failures can reach an AI before any HTTP response is built. */
+export function workspaceErrorText(workspace: string, text: string): string {
+  return workspaceRoots(workspace).reduce((left, root) => namedFrom(root, left), text);
+}
+
 /** The fields of an answer that name files or folders, one or a list of them. */
 const FILE_FIELD = /(?:path|file|dir|root|ref|snapshot|workspace)s?$/i;
 

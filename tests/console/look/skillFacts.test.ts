@@ -44,3 +44,18 @@ test("addresses, unreadable files and restrictions keep the limits of a review v
   expect(restrictions({ closedTools: ["edit"], onlyAfterFiles: ["*.md"], onlyWhenYouAsk: true, notInTheMenu: true }))
     .toEqual(["Closed for the rest of this chat, including helpers · edit", "Only after opening files that match *.md", "Only you can start it.", "It stays out of the menu."]);
 });
+
+import { newView } from "../../../src/console/assets/skillForm.js";
+import { password } from "../../../src/console/assets/skills/view.js";
+
+test("a verified chat suggests an editable skill and previews the actual file", () => {
+  const source = { firstQuestion: "Weekly Notes\nPrivate context", lastAnswer: "Read <img>.\nPay $5." };
+  const draft = draftOf(source);
+  expect(draft).toEqual({ name: "weekly-notes", about: "Weekly Notes", steps: ["Read <img>.", "Pay $5."] });
+  const view = String(newView({ draft, people: [], skills: [], source: { say: source.lastAnswer } }));
+  expect(view).toContain("Use this when");
+  expect(view).toContain("A future chat may send them to an AI.");
+  expect(view).toContain("<details><summary>The exact file</summary>");
+  expect(view).toContain('---\nname: weekly-notes\ndescription: &quot;Weekly Notes&quot;\n---\nRead &lt;img&gt;.\nPay \\$5.\n');
+  expect(String(password("keep", draft.name))).toContain("Keep and accept");
+});

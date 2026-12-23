@@ -116,7 +116,7 @@ export function paperView(s) {
 }
 
 export function password(decision, name, skipped = false) {
-  const label = decision === "remove" ? "Remove it" : decision === "keep" ? "Keep it" : "Accept it";
+  const label = decision === "remove" ? "Remove it" : decision === "keep" ? "Keep and accept" : "Accept it";
   return html`<h2 tabindex="-1">${label}</h2><p>${name}</p>
     <p>${decision === "remove" ? "This takes the skill out of use. AMC keeps its files." :
       "This lets your AIs use these instructions. The decision covers this version across workspaces on this computer."}</p>

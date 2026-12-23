@@ -8,12 +8,14 @@ import { apiGet, apiNativeRequest } from "../api.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { LAST, NOTHING, QUESTIONS, answersFromPlan, answersToSend, changedAnswers, emptyAnswers, fromIdea, nextOpen } from "./answers.js";
-import { allIdeas, fieldId, planAddress, renderBrief } from "./briefView.js";
+import { allIdeas, fieldId, planAddress, renderBrief as normalBrief } from "./briefView.js";
 import { inBox } from "./box.js";
 import { serverBox } from "./needs.js";
 import { refusal, surelyRefused } from "./words.js";
 
-export { renderBrief };
+import { chatForm, fromChat, saveChat } from "./chatBrief.js";
+
+export const renderBrief = state => state.view === "chat" ? chatForm(state) : normalBrief(state);
 const A4 = "/api/v1/a4";
 const DRAFT = "amc.brief", CHAT = "amc.brief.chat";
 const listOf = (data, key) => (Array.isArray(data?.[key]) ? data[key] : []);
@@ -43,7 +45,7 @@ const blank = { view: "brief", at: 0, answers: emptyAnswers(), name: "", field: 
   ideas: [], hint: "", sent: {}, busy: 0, stuck: null, project: null, mayChange: true };
 
 /** The state of the page, or null when a page of today has to answer: a storage stop, no approval rules yet, the preview off. */
-export async function loadBrief(me, params) {
+export async function loadBrief(me, params, source = null) {
   if (me.userId === "local-demo" || params.has("try")) return null;
   let options, projects;
   try {
@@ -54,11 +56,13 @@ export async function loadBrief(me, params) {
     throw error;
   }
   const workspace = options.workspace ?? {};
-  if (projects?.length || ["new", "repair"].includes(workspace.start?.approvalSetup)) return null;
+  const setup = ["new", "repair"].includes(workspace.start?.approvalSetup);
+  if (projects?.length || (setup && !source)) return null;
   const project = params.get("project");
   const first = { ...blank, workspace, me, user: me.userId };
   if (project) return { ...first, ...await savedAnswers(project) };
   if (!canCreate(me, options)) return { ...first, view: "no" };
+  if (source) return { ...await fromChat(source), setup };
   const chat = takeKept(CHAT), kept = takeKept(DRAFT, true);
   if (chat && typeof chat.text === "string") return { ...first, chat: String(chat.title ?? ""), answers: { ...emptyAnswers(), job: chat.text.slice(0, 2000) } };
   return kept?.user === me.userId && !params.has("pack") ? { ...first, ...kept } : { ...first, wanted: packIdOf(params.get("pack")) };
@@ -145,6 +149,7 @@ function readQuestion() {
 const loose = ({ sent: { projectId, seq } }) => ({ stuck: null, sent: projectId ? { projectId, seq } : {} });
 
 export const briefActs = {
+  "save-chat": saveChat,
   idea: (id, _button, api) => { api.shut(); return takeIdea(id, api); },
   noidea: (_id, _button, api) => change(api, { idea: null, rules: [], risk: "" }),
   ideas: (_value, _button, api) => inBox(api, "Ideas for an agent", allIdeas(api.state.ideas)),
@@ -282,6 +287,7 @@ async function saveChange(reason, api) {
 
 /** Enter in a field does what the button beside it does. Shift and Enter makes a new line. */
 export function mountBrief(main, api) {
+  if (api.state.view === "chat") return;
   const enter = (event) => {
     const act = event.target.dataset?.enter;
     if (!act || event.key !== "Enter" || event.shiftKey || event.isComposing) return;

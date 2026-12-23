@@ -3,9 +3,10 @@
 import { decisionActs, message } from "../approvals/actions.js";
 import { callPaper } from "../approvals/call.js";
 import { choices, factsFor } from "../approvals/decision.js";
-import { changed, digest, outcome, reviewers, when } from "../approvals/facts.js";
+import { changed, digest, outcome, when } from "../approvals/facts.js";
 import { loadScreen } from "../approvals/page.js";
 import { html } from "../look/html.js";
+import { number } from "../home/facts.js";
 import { workspaceName } from "../look/places.js";
 import { owner } from "../self/facts.js";
 import { actions } from "../self/policy.js";
@@ -45,8 +46,22 @@ function waiting(p, stop, now) {
   const end = deadline(p, stop);
   const roles = p.rolesAllowed?.map(role => role.toLowerCase()).join(" or ");
   const rule = Object.hasOwn(actions, p.actionClass) && actions[p.actionClass];
-  return html`<p>${rule && rule + " · "}${p.received} of ${p.required} ${p.required === 1 ? "approval" : "approvals"}${roles && " · " + roles}
-    · ${end < p.expiresTs ? "Chat stops and withdraws the request at" : "Until"} ${when(end, now)}</p>`;
+  const amount = n => number(n).toLowerCase();
+  const kind = p.actionClass === "WRITE_LOW" ? "A small change" : rule;
+  const needed = p.required === 1 ? "one yes" : amount(p.required) + " people";
+  const votes = p.received ? ", " + amount(p.received) + " said yes" : "";
+  return html`<p>${kind && kind + ". "}It needs ${needed}${votes}. This chat waits until ${when(end, now)}.
+    ${roles && html`<span class="pro">${roles}</span>`}</p>`;
+}
+
+export function waitingLine(task, decisions, stale) {
+  if (stale || task?.approvalError || !task?.approvals?.length) return "";
+  const mine = task.approvals.some(p => {
+    const slot = decisions?.[p.approvalRequestId];
+    return slot?.taskId === task.taskId && slot.revision === task.revision && slot.screen && !slot.result &&
+      permission(slot.screen, p, task.agentId).facts?.yes;
+  });
+  return mine ? "waits for your yes" : "waits for a yes";
 }
 
 function afterYes({ record: r, q, me }, facts, ended) {
@@ -57,9 +72,8 @@ function afterYes({ record: r, q, me }, facts, ended) {
   if (ended || r.status !== "PENDING" || !q || ["unknown", "blocked"].includes(q.you)) return html`<p>${sentence}</p>`;
   const needed = r.request.requireDistinctUsers === false ? 1 : facts.required - facts.received;
   const short = known ? count < needed : sentence.includes("Too few people here may say yes");
-  const people = known && html`<p>${count === 0 ? "No one here can decide." : reviewers(q)}</p>`;
   const note = sentence.replace("Too few people here may say yes, so it cannot run yet. Invite someone.", "").trim();
-  const context = html`${people}${note && html`<p>${note}</p>`}`;
+  const context = note && html`<p>${note}</p>`;
   if (!short) return context;
   const rule = Object.hasOwn(actions, r.request.actionClass) && actions[r.request.actionClass];
   const change = rule && facts.required > 1;
@@ -83,13 +97,13 @@ function card(task, p, slot) {
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
     <strong>${requestTitle(p.toolName, call)}</strong>
     ${waiting(facts ? { ...p, received: facts.received } : p, task.runtimeStopsAt, now)}
-    ${facts && html`${callPaper({ ...s, record: { ...r, call } }, facts)}
+    ${facts && html`${callPaper({ ...s, record: { ...r, call } }, facts, true)}
       ${facts.requirement && html`<p>${facts.requirement}</p>`}
       ${afterYes(s, facts, ended)}`}
     <p class="pro">${id} · ${p.actionClass} · ${p.riskTier} · ${p.requestDigestSha256}</p>
     ${why ? html`<p role="status">${why}</p>` : !facts ? html`<p>Reading the request…</p>` : slot.sending
       ? html`<p role="status">Recording your answer…</p>`
-      : html`<div class="actions">${["yes", "no"].map(step => html`<button type="button" class="btn"
+      : html`<div class="actions c-vote">${["yes", "no"].map(step => html`<button type="button" class="btn"
         data-act="decide" data-val="${step}" data-request="${id}" data-binding="${r.requestBindingDigestSha256}">${
         step === "yes" ? "Yes, once" : "No"}</button>`)}</div>`}
     <p>${link(task.agentId, id)}</p></article>`;

@@ -67,7 +67,7 @@ let last = null; // the question of this window that went out last: AMC gives it
  * @param {number} [upTo] how many questions of the chat go along when another AI goes on. Left out: all of them
  * @returns false when nothing went out. Then the words still stand in the field.
  */
-export async function ask(api, words, files = [], upTo) {
+export async function ask(api, words, files = [], upTo, wish = false) {
   const { state } = api, text = clean(words), { ai, open } = state;
   if (state.pending || state.steering || state.readOnly) return false;
   const why = hindrance(state, text, now(state)) || (!ai?.helperId && setupProblem(state));
@@ -82,7 +82,7 @@ export async function ask(api, words, files = [], upTo) {
   const typed = field()?.value ?? "", sending = clean(typed) === text;
   if (sending) write("");
   keepDraft(open, [text, !sending && typed].filter(Boolean).join("\n\n"));
-  api.draw({ sent, notice: "", typed: sending ? "" : typed, fail: null, files: sending ? [] : state.files,
+  api.draw({ sent, wishId: wish ? sent.id : null, notice: "", typed: sending ? "" : typed, fail: null, files: sending ? [] : state.files,
     fresh: false, used: [], ask: null, next: "", two: null });
   api.say(`${nameOf(ai)} is writing.`);
   await go(api, sent);

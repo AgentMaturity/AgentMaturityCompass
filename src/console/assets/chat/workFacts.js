@@ -34,7 +34,7 @@ export function stepLine(step) {
   if (status === "completed") return done + object + (name === "bash" ? ". It ended without an error." : "");
   if (status === "pending") return "Wants to " + verb + object;
   const end = { failed: "failed", cancelled: "stopped", canceled: "stopped", in_progress: "in progress" };
-  return `${text || "Tool update"} · ${Object.hasOwn(end, status) ? end[status] : "outcome unknown"}`;
+  return `${verb[0].toUpperCase() + verb.slice(1)}${object} · ${Object.hasOwn(end, status) ? end[status] : "outcome unknown"}`;
 }
 
 // Use only the reviewed call. A result or an agent's description is never a command.

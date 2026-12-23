@@ -79,10 +79,10 @@ export function callFacts(s) {
   const sign = no && !admin(me);
   const signed = q?.needsSignature || r.esignRequirement?.decisions?.includes("APPROVE_EXECUTE");
   const after = outcome(record.sentence || record.happened || record.afterYes !== undefined ? record : q);
-  const people = reviewers(q, { ...record.quorum, after });
+  const people = reviewers(q, { ...record.quorum, after }, me.username);
   return { title: call?.title || r.toolName || "One request", subject: q?.agentName || r.agentId,
-    requirement: [people, call?.paper?.kind === "message" || (Array.isArray(call?.paper) && call.paper[0]?.kind === "message")
-      ? "A sent message cannot be taken back." : ""].filter(Boolean).join(" "),
+    requirement: html`${people} ${call?.paper?.kind === "message" || (Array.isArray(call?.paper) && call.paper[0]?.kind === "message")
+      ? "A sent message cannot be taken back." : ""}`,
     question: "Allow this action?", warning: hold || note, missing, yes, no, sign, signed, link,
     cancel: !link && record.status === "PENDING" && q?.status === "PENDING" && q.id === s.id && !demo(me) && !me.thisComputer &&
       (admin(me) || canWithdraw) && (admin(me) || me.nativeCsrfToken && s.waiting?.person?.username === me.username),
@@ -91,34 +91,40 @@ export function callFacts(s) {
 }
 
 function paper(p, i, all) {
+  if (!p || !["message", "file", "change", "command", "web"].includes(p.kind)) return "";
   const head = {
     message: ["Message", p.to, p.subject], file: ["New file", p.path], change: ["Change to", p.path],
     command: ["Command", p.folder], web: [p.method, p.address]
   }[p.kind];
-  if (!head) return "";
+  if (!head.every(hasText)) return "";
+  if (p.kind === "change" ? ![p.removed, p.added].every(lines => Array.isArray(lines) && lines.every(visible))
+    : !hasText(p.line ?? p.text)) return "";
   return html`<article class="paper"><header class="d-to d-text"><span>${head[0]} ${i + 1} of ${all.length}</span>
     <strong>${head[1]}</strong>${head[2]}</header>
     ${p.kind === "change" ? html`<pre><del>${p.removed.join("\n")}</del></pre><pre><ins>${p.added.join("\n")}</ins></pre>`
       : html`<div class="d-text">${p.line ?? p.text}</div>`}</article>`;
 }
 
-export function callPaper(s, facts) {
+export function callPaper(s, facts, fold = false) {
   const { request: r, call } = s.record;
   const rules = s.rules?.agentId === r.agentId ? s.rules : null;
   const kind = Array.isArray(rules?.outcomes) && rules.outcomes.find(item => item?.actionClass === r.actionClass);
   const shown = call && !call.withheld && !call.unavailable && Array.isArray(call.lines);
   const papers = shown && call.paper ? [call.paper].flat() : [];
-  return html`<div class="approval-call d-letters">
-    ${papers.length > 1 && html`<p>Read all ${papers.length} parts before you answer.</p>`}
-    ${papers.map(paper)}
-    ${s.result?.step === "yes" && s.result.happened === "waiting" && s.record.status === "PENDING" && html`<p>Another reviewer needs to decide.</p>`}
-    <article class="paper"><header class="d-to"><h2>${r.toolName || "Requested action"}</h2>
+  const readablePapers = papers.map(paper);
+  const compact = fold && !facts.missing && call?.complete && readablePapers.length && readablePapers.every(Boolean);
+  const exact = html`<article class="paper"><header class="d-to"><h2>${r.toolName || "Requested action"}</h2>
       <span>${plainCode(r.actionClass)} · ${r.riskTier || "Unknown"} risk</span></header>
       ${shown && html`<p>Working folder <code class="approval-folder">${call.folder}</code></p>
         ${call.adjusted && html`<p>${call.adjusted}</p>`}
         <pre class="approval-call-lines"><code>${call.lines.join("\n")}</code></pre>`}
       ${facts.missing && html`<p>${facts.missing}</p>`}
-    </article>
+    </article>`;
+  return html`<div class="approval-call d-letters">
+    ${papers.length > 1 && html`<p>Read all ${papers.length} parts before you answer.</p>`}
+    ${readablePapers}
+    ${s.result?.step === "yes" && s.result.happened === "waiting" && s.record.status === "PENDING" && html`<p>Another reviewer needs to decide.</p>`}
+    ${compact ? html`<details><summary>The exact call</summary>${exact}</details>` : exact}
     ${Array.isArray(s.copy?.papers) && s.copy.requestDigestSha256 === s.record.requestBindingDigestSha256 && html`<article class="paper"><h2>Copy for sharing</h2>
       ${s.copy.papers.map(p => html`<pre>${JSON.stringify(p, null, 2)}</pre>`)}<p>Fingerprint ${s.copy.digest}</p></article>`}
     ${facts.link && btn(facts.link.button, { to: facts.link.to, go: true })}

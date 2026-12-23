@@ -1,5 +1,7 @@
 import { apiGet } from "./api.js";
-import { chats, read } from "./chat/server.js";
+import { keptSkillFile, reviewSkill } from "./keptSkill.js";
+import { chatDraft, chats, read } from "./chat/server.js";
+import { agentBrief } from "./chat/taskAddress.js";
 import { turnsOf } from "./chat/turns.js";
 import { when } from "./connections/facts.js";
 import { fill, html } from "./look/html.js";
@@ -17,11 +19,19 @@ export function keepFromChat(chat, turn, agent = "default") {
 }
 
 async function sourceOf(id, n) {
-  const { task, events } = await read(id);
-  const turns = turnsOf(events, task).filter(t => t.say && t.n != null);
-  const turn = n == null ? turns.at(-1) : turns.find(t => String(t.n) === n);
-  if (!turn) return null;
-  return { ...turn, title: task.title || turn.you, chat: id, agent: task.agentId, madeUp: task.provider === "stub" };
+  const draft = await chatDraft(id);
+  let say = draft.lastAnswer;
+  // Older numbered links still refer to that answer, even if the chat has moved on.
+  if (n !== null) {
+    const { task, events } = await read(id);
+    if (task.revision !== draft.revision || task.history?.status !== "authenticated") return null;
+    const turns = turnsOf(events, task);
+    const selected = turns.find(t => String(t.n) === n);
+    if (!selected?.say) return null;
+    if (selected !== turns.at(-1)) say = selected.say;
+  }
+  return { firstQuestion: draft.firstQuestion, lastAnswer: say, title: draft.firstQuestion, chat: id, say,
+    agent: new URLSearchParams(globalThis.location?.search).get("agent") || "default" };
 }
 
 export const loadForm = params => ({ me }) => loadMine(me, "skills", async () => {
@@ -72,13 +82,14 @@ const warn = (s, key) => html`<span class="q-spot" id="q-w-${key}" role="status"
 function card(s) {
   return html`<article class="q-big q-draft"><div class="q-tab"><span class="q-label">Name</span>
     ${field(s, "name", "Name", "For example: Weekly note")}${ico("edit", 18)}</div><div class="paper q-paper"><h2 class="sr">The new card</h2>
-    ${warn(s, "name")}<div class="q-field q-lead"><span class="q-label">What it does, in one sentence</span>
-      ${field(s, "about", "What it does, in one sentence", "For example: Writes my weekly note.")}${warn(s, "about")}</div>
+    ${warn(s, "name")}<div class="q-field q-lead"><span class="q-label">Use this when</span>
+      ${field(s, "about", "Use this when", "For example: Writes my weekly note.")}${warn(s, "about")}</div>
     <p class="q-label">What to do, step by step.</p><ol class="q-lines">
     ${s.draft.steps.map((_, i) => html`<li class="q-field">${field(s, String(i), "Step " + (i + 1), i ? "Then…" : "For example: Read the notes I paste.")}
       ${s.draft.steps.length > 1 && html`<button type="button" class="icon-btn" data-act="q-less" data-val="${i}"
         aria-label="Take step ${i + 1} out">${ico("close", 18)}</button>`}${warn(s, String(i))}</li>`)}</ol>
-    <button type="button" class="q-plus" data-act="q-more">${ico("plus")}Add a step</button></div></article>`;
+    <button type="button" class="q-plus" data-act="q-more">${ico("plus")}Add a step</button>
+    <details><summary>The exact file</summary><pre id="q-file">${keptSkillFile(bodyOf(s.draft))}</pre></details></div></article>`;
 }
 
 export function newView(s) {
@@ -87,10 +98,11 @@ export function newView(s) {
   if (s.readOnly) return html`${lede("A new card.")}${notice(s)}${back("./skills", "Skills")}`;
   if (s.kept) return html`${back("./skills", "Skills")}<section data-lamp>
     ${lede("Kept.", s.kept.start ? "Type " + s.kept.start + " in a chat." : s.kept.why)}
-    <div class="actions">${use(s.kept)}${btn("Read the skill", { to: skillLink(s.kept) })}</div></section>`;
+    <div class="actions">${use(s.kept)}${btn("Read the skill", { to: skillLink(s.kept) })}</div>
+    ${s.keptFrom && btn("Let an agent do this", { to: agentBrief(s.keptFrom.chat, s.keptFrom.agent), icon: "agents", quiet: true })}</section>`;
   return html`${s.source?.chat ? back("./chat?" + new URLSearchParams({ chat: s.source.chat, agent: s.source.agent || "default" }), "Back to the chat")
     : back("./skills", "Skills")}${notice(s)}
-    ${s.source ? lede("These are the words of your chat.", "Change them, then keep them.") :
+    ${s.source ? lede("These are the words of your chat.", reviewSkill) :
       lede("A new card.", "Write what an AI should do.", "One step on each line. Any of your AIs can follow it.")}
     ${s.noPeople && html`<p>AMC could not check names against the people here.</p>`}
     ${s.unchecked && html`<p>AMC will check the name when you save.</p>`}
@@ -99,7 +111,7 @@ export function newView(s) {
       <div class="q-tell"><strong id="q-command">${command(s.draft.name)}</strong>
       <span>Check names, addresses and numbers. AMC cannot see everything. Keeping a skill also accepts it.</span>
       ${s.draft.steps.some(step => /\$\d{1,2}\b/.test(step)) && html`<span>AMC adds a backslash before amounts like $5 so the number stays in the text.</span>`}</div>
-      ${btn("Keep it", { act: "q-keep", go: true })}</section></div>`;
+      ${btn("Review and keep", { act: "q-keep", go: true })}</section></div>`;
 }
 
 function update(api, patch, key) {
@@ -153,9 +165,14 @@ export const draftActs = {
         api.shut();
         return api.toast("It changed while you were reading. Open it again.");
       }
-      const kept = await change(api, "skills", { ...bodyOf(api.state.reviewed), password });
+      if (api.state.retryAt > Date.now()) return api.toast("Wait before trying again.");
+      const kept = await change(api, "skills", { ...bodyOf(api.state.reviewed), password }).catch(error => {
+        if (error.retryAfterSeconds > 0) api.set({ retryAt: Date.now() + error.retryAfterSeconds * 1000 });
+        throw error;
+      });
       api.shut();
-      api.draw({ kept, draft: null, reviewed: null, blank: null, source: null });
+      const source = api.state.source;
+      api.draw({ kept, keptFrom: source && { chat: source.chat, agent: source.agent }, draft: null, reviewed: null, blank: null, source: null });
     }
   })
 };
@@ -173,6 +190,7 @@ export function mountForm(main, api) {
       api.set({ draft: changed(draft, key, el.value), allowed: { ...allowed, [key]: [] } });
       el.previousElementSibling.textContent = el.value + "\u00a0";
       fill(document.getElementById("q-w-" + key), warning(api.state, key));
+      document.getElementById("q-file").textContent = keptSkillFile(bodyOf(api.state.draft));
       document.getElementById("q-command").textContent = command(api.state.draft.name);
       if (/^\d+$/.test(key) && el.value.includes("\n")) steps(api, Number(key), 1, el.value.split("\n"));
     };

@@ -260,7 +260,7 @@ describe("canonical navigation", () => {
   // Each page left out of the menu names that parent page's file, which must link to it.
   const PARENT_ONLY: Record<string, string> = {
     "agent-rules": "pages/governor.html", "agent-runs": "pages/runtime.html", tune: "pages/assurance.html",
-    "stop-all": "assets/look/menus.js", incident: "assets/run/stop.js",
+    "stop-all": "assets/look/menus.js", incident: "assets/run/stop.js", example: "assets/home/view.js",
     a4Project: "assets/a4ListPage.js", advisories: "pages/forecast.html", assuranceCert: "assets/assurance.js", assuranceRun: "assets/assurance.js",
     auditBinder: "assets/audit.js", auditRequests: "assets/audit.js", benchCompare: "pages/benchmarks.html", benchRegistry: "pages/benchmarks.html",
     benchPortfolio: "pages/benchmarks.html", connect: "assets/connections/board.js", contextGraph: "pages/compass.html", diagnosticView: "pages/score.html",
@@ -477,7 +477,8 @@ describe("studio-ui inherit slice: one name per page, one 'Signed in as', a true
   test("every PAGE_NAMES entry is the start of that page's <title>, so the top bar and More pages agree", () => {
     for (const [page, name] of Object.entries(PAGE_NAMES)) {
       expect(readFileSync(`src/console/pages/${page}.html`, "utf8"), page).toContain(`<title>${name} · AMC</title>`);
-      expect(name, page).toMatch(/^[A-Z][^A-Z]*( [A-Z][A-Za-z]*)?$|KPIs|Open Standard/);
+      if (page === "example") expect(name).toBe("North Clinic, an example");
+      else expect(name, page).toMatch(/^[A-Z][^A-Z]*( [A-Z][A-Za-z]*)?$|KPIs|Open Standard/);
     }
   });
 

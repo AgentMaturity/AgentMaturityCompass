@@ -3,6 +3,7 @@
 // This file loads the page, draws it and joins the presses. The parts stand in chat/: list.js the chats, talk.js the
 // conversation, bar.js the message bar, fails.js what went wrong. ask.js sends a question, flow.js follows its answer.
 // answers.js, two.js, menus.js, help.js and connect.js hold what the buttons do. Only server.js asks AMC.
+import { clinicOwner } from "./example/facts.js";
 import { acts as answerActs } from "./chat/answers.js";
 import { retryBox } from "./chat/admission.js";
 import { steer } from "./chat/steer.js";
@@ -10,7 +11,7 @@ import { admissionActs, ask, halt } from "./chat/ask.js";
 import { bar, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
 import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
-import { acts as helpActs } from "./chat/help.js";
+import { acts as helpActs, suggest } from "./chat/help.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
@@ -52,6 +53,7 @@ async function load() {
   const chats = tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
   const id = requested(chats), open = chats.find(task => task.taskId === id);
   const state = { agent: agent(), project: params.get("project"), score: params.get("tool") === "score",
+    canBuild: !person?.thisComputer && !person?.isAdmin && !can.demo && person?.roles?.some(r => ["OWNER", "OPERATOR"].includes(r)),
     readOnly: !can.demo && !person?.roles?.some(r => ["OWNER", "OPERATOR"].includes(r)) && !person?.thisComputer, can, chats, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
     ? programProblem(error) : error && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "" };
   if (!open && !["codex", "new"].includes(id) && !/^[a-zA-Z0-9_-]{8,128}$/.test(id)) {
@@ -120,7 +122,7 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
 
 let person = null;
 function render(state) {
-  if (state.example) return sample(state.agent, state.agreed);
+  if (state.example) return sample(state.agent, state.agreed, clinicOwner(person));
   const view = now(state), isNew = !view.task && view.turns.length === 0;
   return html`<div class="c-room${isNew && " is-new"}"><aside class="c-list" aria-label="Your chats">${list(state)}</aside>
     <section class="c-talk">${isNew ? fresh(view, person) : conversation(view, person)}</section></div>`;
@@ -157,6 +159,7 @@ function mount(main, api) {
   void loadReviews(api);
   bindSetup(api);
   readRequests(api);
+  void suggest(api);
   followOpen(api);
   twoAgain(state);
   if (!first) return;

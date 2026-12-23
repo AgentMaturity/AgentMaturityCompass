@@ -31,7 +31,8 @@ test("unknown sources and unknown identities cannot give an all-clear", () => {
   expect(queue({ ...state, waiting: { ...waiting, items: [] } }).title).toBe("Nothing waits for you.");
 });
 test("uses server time, known names and the server's account of an action", () => {
-  expect(rowFacts(call, now)).toMatchObject({ title: "<b> wants to use a tool", left: "12 minutes left", people: "One more person must say yes. Lena can decide." });
+  expect(rowFacts(call, now)).toMatchObject({ title: "<b> wants to use a tool", left: "12 minutes left" });
+  expect(String(rowFacts(call, now).people)).toBe("One more person must say yes. <bdi>Lena</bdi> can decide.");
   expect(when(now, now)).toBe("10:00 today");
   expect(when(now - 86400000, now)).toContain("22 Dec");
   expect(when(now + 86400000, now)).toContain("24 Dec");
@@ -49,10 +50,12 @@ test("the active list counts eligible starters and reports exactly who can still
   const result = queue({ ...state, waiting: { ...waiting, items: [own, needsTwo,
     { ...own, canDecide: [] }, { ...own, status: "unavailable" }] } });
   expect(result.mine).toHaveLength(1);
-  expect(result.mine[0]?.people).toContain("<b> can decide.");
-  expect(result.rest[0]?.people).toContain("Too few people");
+  expect(String(result.mine[0]?.people)).toContain("You can decide.");
+  const names = queue({ ...state, waiting: { ...waiting, items: [{ ...call, canDecide: ["<A>", me.username, "Ben"] }] } });
+  expect(String(names.all[0]?.people)).toContain("You, <bdi>&lt;A&gt;</bdi> and <bdi>Ben</bdi> can decide.");
+  expect(String(result.rest[0]?.people)).toContain("Too few people");
   expect(result.rest.at(-1)?.left).toBe("Unavailable.");
-  expect(rowFacts({ ...needsTwo, canDecide: 2 }, now).people).toContain("Two people can decide.");
-  expect(rowFacts({ ...needsTwo, canDecide: 0 }, now).people).toContain("Nobody");
-  expect(rowFacts({ ...needsTwo, canDecide: undefined }, now).people).not.toContain("Too few people");
+  expect(String(rowFacts({ ...needsTwo, canDecide: 2 }, now).people)).toContain("Two people can decide.");
+  expect(String(rowFacts({ ...needsTwo, canDecide: 0 }, now).people)).toContain("Nobody");
+  expect(String(rowFacts({ ...needsTwo, canDecide: undefined }, now).people)).not.toContain("Too few people");
 });

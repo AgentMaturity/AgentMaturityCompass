@@ -17,7 +17,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { outputDigestFor } from "../dataflow/tokenVault.js";
 import { argumentSchemaError, freezeToolArguments } from "./toolArguments.js";
 import {
-  denialOutcome, effectGuardDenial, effectVerdict, notDispatched, outcomeDigest, thrownOutcome, unboundFreezeDenial, waitingOnApproval,
+  denialOutcome, effectGuardDenial, effectVerdict, fileFailure, notDispatched, outcomeDigest, thrownOutcome, unboundFreezeDenial, waitingOnApproval,
   type DigestedOutcome
 } from "./toolOutcomes.js";
 import {
@@ -497,13 +497,14 @@ export class ToolPipeline {
 
   /** A thrown body's message after the same output filters: an error that quotes a secret (a confined shell's stderr) is redacted too. */
   private thrown(execution: ToolExecution, error: unknown): ToolOutcome {
-    const raw = thrownOutcome(error);
+    const raw = fileFailure(execution, thrownOutcome(error), error);
     const output = (this.init.filters ?? []).reduce((text, filter) => filter(text, execution), raw.output);
     return output === raw.output ? raw : { ...raw, output };
   }
 
   /** The body's result after the output filters. A filter may rewrite output and nothing else. */
-  private bodyOutcome(execution: ToolExecution, result: ToolBodyResult): ToolOutcome {
+  private bodyOutcome(execution: ToolExecution, body: ToolBodyResult): ToolOutcome {
+    const result = fileFailure(execution, body);
     // A body that states no result is a failed call, never a success by default (DXC-02).
     if (typeof result.ok !== "boolean") throw new Error(`tool "${execution.name}" returned no ok status; recorded as a failed call`);
     const output = (this.init.filters ?? []).reduce((text, filter) => filter(text, execution), result.output);

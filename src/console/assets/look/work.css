@@ -65,3 +65,20 @@ ol.c-work { padding-inline-start: 0; }
 .c-request .approval-call-lines code { white-space: pre-wrap; }
 .c-request .c-act { display: inline-block; }
 .c-request:focus-visible { outline-offset: -2px; }
+
+.c-request .c-vote {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-block: 8px;
+  background: var(--ground);
+}
+.c-open[data-waiting] small::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--wait-mark);
+}

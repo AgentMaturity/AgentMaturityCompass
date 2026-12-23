@@ -42,7 +42,7 @@ import { PLACES, workspaceName } from "./places.js";
 /** When a session ends, the frame empties every page. Decision pages handle their own cleanup. */
 const EMPTY_THEMSELVES = ["approvals", "memory"];
 /** What a person without an account may use. Every other page says what will stand there and how to get it. */
-const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations", "connect"];
+const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations", "connect", "example"];
 
 export async function start({ page, title, place = page, load = async () => ({}), render, acts = {}, mount, keep = false, subscribe = undefined }) {
   document.title = `${title} · AMC`;

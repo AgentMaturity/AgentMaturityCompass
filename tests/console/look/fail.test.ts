@@ -41,6 +41,22 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("when no answer comes"
     }, { chats });
   });
 
+  test("only a press sends the failed first question to the suggested AI", () => {
+    const next = { provider: "openai", model: GPT.model, name: "GPT", online: true, sentence: "Your words will leave this computer." };
+    const chats = clinic({ say: failing(1, { code: "QUOTA" }), instead: name => name === "next"
+      ? { status: 200, body: { ok: true, data: next } } : undefined });
+    return withChat(browser, async ({ page }) => {
+      await send(page, "A quick question");
+      const result = page.locator("#main .c-fail[data-result]");
+      await result.getByText(next.sentence).waitFor();
+      expect(chats.sent.some(r => r.path.endsWith("/fork"))).toBe(false);
+      await result.getByRole("button", { name: "Ask GPT instead, online" }).click();
+      await expect.poll(() => last(page).locator(".c-text").innerText()).toBe(SHORT);
+      expect(turns(chats)).toEqual(["A quick question"]);
+      expect(chats.sent.find(r => r.path.endsWith("/fork"))?.body).toMatchObject({ upTo: 0, words: true, replaces: true });
+    }, { chats, at: "?chat=new" });
+  });
+
   test("the account has nothing left: another AI gets the chat and answers the same question", () => {
     const chats = clinic({ say: (_, { provider }) => (provider === "anthropic" ? { text: "", end: "error", code: "QUOTA" } : { text: SHORT }) });
     return withChat(browser, async ({ page, trouble }) => {

@@ -13,7 +13,7 @@ import { menu } from "./menus.js";
 import { canAskBoth } from "./two.js";
 import { archive } from "./send.js";
 import { act, answerAsk, canForget, canMove, forgetLine, rename, signal } from "./server.js";
-import { GO_ON, WISHES, answerText, asWords } from "./talk.js";
+import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { clock, wordsOnly } from "./turns.js";
 
 const LANGUAGES = {
@@ -29,24 +29,28 @@ const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
 async function wish(api, words, name) {
   api.shut();
   const helper = api.state.ai?.helperId;
-  if (!(await ask(api, words)) || !name || helper) return;
+  if (!(await ask(api, words, [], undefined, name?.startsWith("answers."))) || !name || helper) return;
   const id = api.state.open, question = await signal(name, id);
   if (question && api.state.open === id) api.draw({ ask: question });
 }
 
 /** Copies the words with their form: a heading stays a heading in a letter, and plain programs get the same as text. */
-const copyAnswer = (index, button, api) => {
-  const { say } = turnAt(api, index);
-  return api.copy(say, { button, rich: api.state.ai?.helperId ? undefined : String(asWords(say)) });
+const copyAnswer = async (index, button, api) => {
+  const { say, n } = turnAt(api, index), id = api.state.open;
+  const copied = await api.copy(say, { button, rich: api.state.ai?.helperId ? undefined : String(asWords(say)) });
+  if (copied && n && api.state.open === id && !api.state.offered) api.draw({ offered: n });
+  return copied;
 };
 
 /** An AI can change only its last answer. An older one can be read, saved, and gone on from. */
 function more(index, button, api) {
   const view = now(api.state), last = Number(index) === view.turns.length - 1;
+  const brief = buildLink(view, view.turns[index], last);
   const from = !view.task.trial && !view.task.queue && canMove(view.task) && view.turns[index].n !== null && wordsOnly(view.turns.slice(0, Number(index) + 1));
   menu(api, button, "With this answer", html`${last && !view.task.trial && !view.task.queue && !view.task.archived && html`${line("globe", "In another language", { act: "language" })}
     ${line("retry", "Try again", { act: "wish", val: "again", text: "Another answer to the same question" })}
     ${canAskBoth(view) && line("agents", "Ask another AI", { act: "other", text: "Two answers side by side" })}`}
+    ${brief && line("agents", "Let an agent do this", { to: brief })}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
     ${from && line("chat", "Start a new chat from here", { act: "branch", val: index, text: "This one stays as it is" })}`);
 }

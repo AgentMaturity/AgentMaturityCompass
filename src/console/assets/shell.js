@@ -110,6 +110,7 @@ export const PAGE_NAMES = {
   contextGraph: "Context graph",
   diagnosticView: "Diagnostic",
   evidenceDrilldown: "Evidence drilldown",
+  example: "North Clinic, an example",
   forecastAgent: "Agent forecast",
   forecastNode: "Team forecast",
   mechanic: "Mechanic",

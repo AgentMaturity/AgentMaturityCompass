@@ -1,6 +1,7 @@
+import { agentBrief } from "./taskAddress.js";
 import { webAnswer } from "./sources.js";
 import { keepFromChat } from "../skillForm.js";
-import { requests } from "./requests.js";
+import { requests, waitingLine } from "./requests.js";
 import { checks, steps } from "./workView.js";
 // The conversation: the questions, the answers, and what stands under an answer.
 import { html } from "../look/html.js";
@@ -44,7 +45,15 @@ const question = ({ you, files, pictures, helperId }) => html`<div class="c-you 
         <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>`;
 
 /** Under an answer: what to do with it on the left; who, when and what it cost on the right. */
-function foot(turn, index, { task, turns, programs, can, fail }, last) {
+export function buildLink({ canBuild, task, fail }, turn, last) {
+  if (!canBuild || !turn?.say || !turn.n || !task || task.helperId || task.trial || task.queue || madeUp(task)
+    || madeUp(turn) || (last && (fail || task.failure || task.state === "failed" || task.turnEndReason !== "complete"))) return "";
+  return agentBrief(task.taskId, task.agentId);
+}
+
+function foot(turn, index, view, last) {
+  const { task, turns, programs, can, fail } = view;
+  const offer = view.offered === turn.n && buildLink(view, turn, last);
   const complete = !last || (!fail && task.state !== "failed" && !task.failure &&
     (task.helperId ? task.state === "ready" : task.turnEndReason === "complete"));
   const keep = can?.owner && complete && !task.queue && !task.trial && !madeUp(task) && !madeUp(turn)
@@ -54,11 +63,12 @@ function foot(turn, index, { task, turns, programs, can, fail }, last) {
     html`<button type="button" class="c-act" data-act="wish" data-val="${wish}">${label}</button>`)}
     <button type="button" class="c-act" data-act="copy" data-val="${index}" aria-label="Copy answer ${n}">${
     ico("copy", 18)}<span>Copy</span></button>
-    ${keep && btn("Keep this as a skill", { to: keepFromChat(task.taskId, turn.n, task.agentId) })}
+    ${keep && html`<a class="c-act" href="${keepFromChat(task.taskId, turn.n, task.agentId)}">${ico("edit", 18)}Keep this as a skill</a>`}
     <button type="button" class="c-act" data-act="more" data-val="${index}" aria-label="More for answer ${n}">${
     ico("more", 18)}<span>More</span></button></div>
     <p class="c-meta"><span>${modelOf(known(turn))}</span>${at && html`<span>${clock(at)}</span>`}${cost && html`<span>${cost}</span>`}${
       (task.helperId ? turn.record : task.history?.status === "authenticated") && html`<a href="${recordOf(turn, task.agentId)}">${ico("evidence", 16)}Recorded</a>`}</p></div>
+    ${offer && html`<a class="c-act" href="${offer}">${ico("agents", 18)}Let an agent do this</a>`}
     <p class="c-pro mono pro">${turn.helperId || turn.provider}${turn.model && ` · ${turn.model}`} · chat ${task.taskId.replace(/^program:/, "").slice(0, 12)}</p>
     ${task.helperId && html`<p class="c-note">${programs?.words?.answer || "AMC recorded the question and the answer."}</p>`}`;
 }
@@ -90,7 +100,8 @@ function writingNow(turn, view) {
   const { writer: ai, task, stopping } = view;
   const step = turn.steps.at(-1);
   const searching = task?.tools === "web" && step?.status === "in_progress" && step.text === "web_search";
-  const state = stopping ? "is stopping" : searching ? "Searching the web" : task ? "is writing" : "is getting ready";
+  const state = stopping ? "is stopping" : waitingLine(task, view.decisions, view.stale) ||
+    (searching ? "Searching the web" : task ? "is writing" : "is getting ready");
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
   return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>${
     state}</span>${madeUpNote(ai)}</p>${steps(turn.steps)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
