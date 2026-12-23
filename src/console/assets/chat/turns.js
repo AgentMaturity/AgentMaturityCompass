@@ -45,6 +45,10 @@ export function turnsOf(events, task) {
       }
       change(event.attachment ? { pictures: [...turns.at(-1).pictures, event.attachment] } : partsOf(event.text));
     } else if (turn && event.kind === "assistant") {
+      if (task.tools === "web" || event.web) {
+        (turn.blocks ??= []).push(event.text);
+        if (event.web) turn.web = event.web;
+      }
       change({
         say: [turn.say, event.text].filter(Boolean).join("\n\n"), at: event.at ?? null, record: event.recordId ?? null,
         provider: event.provider ?? task.provider, model: event.model ?? task.model, costUsd: event.costUsd ?? null

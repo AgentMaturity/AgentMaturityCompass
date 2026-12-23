@@ -782,3 +782,11 @@
   max-height: 50vh;
   overflow-y: auto;
 }
+
+/* Recorded search results. Never fetch a page or its icon to draw this list. */
+.c-sources { margin-top: 1em; color: var(--ink-2); font-size: 15px; overflow-wrap: anywhere; }
+.c-sources a { display: grid; min-height: 44px; padding: 6px 0; }
+.c-sources small { color: var(--ink-2); font-size: 14px; }
+.c-sources summary { cursor: pointer; padding-block: 10px; min-height: 44px; }
+.c-cited > p:has(+ sup), .c-cited > sup + p { display: inline; }
+.c-cited sup a { padding: 0 .25em; font-weight: 600; }

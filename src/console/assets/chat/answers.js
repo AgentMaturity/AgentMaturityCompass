@@ -13,7 +13,7 @@ import { menu } from "./menus.js";
 import { canAskBoth } from "./two.js";
 import { archive } from "./send.js";
 import { act, answerAsk, canForget, canMove, forgetLine, rename, signal } from "./server.js";
-import { GO_ON, WISHES, asWords } from "./talk.js";
+import { GO_ON, WISHES, answerText, asWords } from "./talk.js";
 import { clock, wordsOnly } from "./turns.js";
 
 const LANGUAGES = {
@@ -57,9 +57,9 @@ const language = (_, __, api) => api.show(html`<h2 class="menu-head" tabindex="-
 { label: "In which language?", look: "menu c-pop c-tongues" });
 
 function page(index, _, api) {
-  const { say, at } = turnAt(api, index);
+  const turn = turnAt(api, index), { say, at } = turn;
   const day = at && new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-  api.show(html`<article class="paper words c-page" tabindex="0" aria-label="The answer">${api.state.ai?.helperId ? html`<bdi class="c-plain">${say}</bdi>` : asWords(say)}
+  api.show(html`<article class="paper words c-page" tabindex="0" aria-label="The answer">${api.state.ai?.helperId ? html`<bdi class="c-plain">${say}</bdi>` : answerText(turn)}
     <p class="c-from-chat">${ico("file", 16)}<span>${nameNow(api)}${day && `, ${day}`}</span></p></article>
     <div class="actions">${btn("Print", { act: "print", icon: "file", go: true })}${
       btn("Copy the text", { act: "copy", val: index, icon: "copy" })}${
