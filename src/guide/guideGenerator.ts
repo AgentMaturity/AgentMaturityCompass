@@ -475,7 +475,7 @@ export function guideToHumanMarkdown(guide: Guide): string {
     lines.push("");
     lines.push("1. Read the **Priority Fixes** below — they're sorted by impact (biggest wins first)");
     lines.push("2. Run the **CLI commands** shown in each section — they do the heavy lifting");
-    lines.push("3. After fixing, run `amc quickscore` to see your new score");
+    lines.push("3. After fixing, run `amc quickscore --auto` to check the available records.");
     lines.push("4. Run `amc guide --diff` to see what improved");
     lines.push("");
     lines.push(`Start with \`${FIRST_RUN_COLLECT}\`: AMC levels a question only on evidence it observes.`);

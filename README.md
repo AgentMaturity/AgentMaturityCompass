@@ -1,277 +1,102 @@
-<p align="center">
-  <img src="website/og-card.png" width="900" alt="Agent Maturity Compass. Build an AI agent for work that gets audited. Evidence over claims." />
-</p>
+# Agent Maturity Compass
 
-<h1 align="center">Agent Maturity Compass</h1>
-
-[Try one task and check its signed record](docs/START_HERE.md#first-recorded-action).
-
-<p align="center">
-  <strong>Build an AI agent for work that gets audited</strong><br>
-  Build, run and check AI agents for regulated work.<br>
-  <em>Evidence over claims.</em>
-</p>
-
-<p align="center">
-  <a href="https://github.com/AgentMaturity/AgentMaturityCompass/releases"><img src="https://img.shields.io/github/v/release/AgentMaturity/AgentMaturityCompass?labelColor=0a0a0a&color=4AEF79&label=release" alt="GitHub release" /></a>
-  <a href="https://github.com/AgentMaturity/AgentMaturityCompass/releases"><img src="https://img.shields.io/github/downloads/AgentMaturity/AgentMaturityCompass/total?labelColor=0a0a0a&color=4AEF79&label=downloads" alt="verified release downloads" /></a>
-  <a href="https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/AgentMaturity/AgentMaturityCompass/ci.yml?branch=main&labelColor=0a0a0a&color=4AEF79&label=CI" alt="CI" /></a>
-  <a href="https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/test%20source%20files-3%2C282-4AEF79?labelColor=0a0a0a" alt="test source files" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4AEF79?labelColor=0a0a0a" alt="MIT" /></a>
-</p>
-
-<p align="center">
-  <a href="#three-steps">Three steps</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#a4-forge-preview">A4 Forge</a> ·
-  <a href="docs/DOMAIN_PACKS.md">Industry Packs</a> ·
-  <a href="docs/FIRST_FIVE_MINUTES.md">First Five Minutes</a> ·
-  <a href="docs/FIRST_FIVE_MINUTES.md#words-you-will-meet">Glossary</a> ·
-  <a href="#run-a-native-agent-task">Run a task</a> ·
-  <a href="https://agentmaturity.co/playground.html">Web Playground</a> ·
-  <a href="docs/GETTING_STARTED.md">Docs</a> ·
-  <a href="https://github.com/AgentMaturity/AgentMaturityCompass/discussions">Community</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
-</p>
-
----
-
-**AMC helps you build an AI agent for work that gets audited, run it, and check what it really did.**
-
-Try a task like checking whether two fictional records include a consent reference. Ask the agent to flag missing information and leave decisions to a person. Read the reply beside the input. Save the signed record so someone else can check it.
-
-## Three steps
-
-1. **Open AMC.** Use the local Mac preview or open Studio on this computer as the local owner of a writable workspace. The [public source build](#install) may have an earlier project form.
-2. **Choose a task.** On Home, open **Build an agent**. From Agent projects, select **Choose a task**. Pick an Industry Pack and choose **Use this example**, or write your own task and limits. Start with fictional data. [Follow the walkthrough](docs/START_HERE.md#first-recorded-action).
-3. **Review one run.** Check what will go to the model. Try the sample reply for free, or [connect a model](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). Compare the output with your instructions. Save the evidence when the recording checks pass. A trial has no tools and cannot launch an agent.
-
-**Already use Claude Code or Codex?** You can [watch your existing agent](#start) directly. Only the actions AMC observes can contribute to its record.
-
-**Before using real data**
-
-- [A4 Forge](#a4-forge-preview) is a preview. Define the job, build it, test it and review a release. You can try a task alone. A real Industry Pack project needs other reviewers. A signed record can reveal changes since signing. People still need to check the facts, safety and relevant rules.
-
-- [Industry Packs](docs/DOMAIN_PACKS.md) are experimental, self-reported questionnaires: drafted by AI, not reviewed by a qualified expert, and not legal advice. Their citations were checked by an AI agent on 2026-11-16, not by an expert; `amc domain pack describe --pack <packId>` prints the count for each pack.
-- A first score is low, and that is expected: 240 of the 244 questions cannot rise above L1 today, and AMC has not seen your agent work yet.
+AMC lets you chat with an AI, give an agent a job and check what happened.
+AMC keeps records in your folder. An online AI receives the text and files you send it.
 
 ## Install
 
-The command below builds the **public GitHub branch**. It prints the commit it installed. Two builds can show different screens even if they report the same version. If **Use this example** is missing, check that you signed in directly on this computer as a local owner in a writable workspace. On Agent projects, select **Choose a task**. Earlier builds may only offer the project form. For a preview checkout you already have, follow [the local build steps](docs/INSTALL.md#by-hand-development) in that checkout.
+On macOS or Linux, install Git and Node.js 22 or 24 with Corepack. Then run
 
-**Install the current source build.** You need git and Node.js (>=20, tested on 22 and 24) with Corepack. Node.js 20, 22 and 24 include Corepack; Node.js 25 and later do not, so install 22 or 24. On macOS or Linux, run:
-
-```bash
+```sh
 curl -fsSL https://agentmaturity.co/install-source.sh | sh
 ```
 
-It fetches AMC from GitHub, builds it on your computer (a few minutes, no administrator password) and puts `amc` on your PATH. It prints the commit it built. In a terminal the shell installer offers to open chat. Press Enter to accept, or start later with `amc`. Run the same command again to update; if an update fails to build, the version you had keeps working. To remove it, delete the folder `~/.amc-source` and the line marked `# AMC source install` in your shell profile. To pin a tag or commit: `curl -fsSL https://agentmaturity.co/install-source.sh | sh -s -- --ref <tag or full commit id>`. On Windows, `irm https://agentmaturity.co/install-source.ps1 | iex` does the same, but it has not been tested on a real Windows machine yet. Details: [INSTALL.md](docs/INSTALL.md#option-b-from-github-development).
-
-The older `https://agentmaturity.co/install.sh` installs the published 1.1.1 release, which has no start menu and no A4 Forge. See [other install methods](#install-amc) and [publication evidence](website/publication-status.json).
+The installer builds the **public GitHub branch** on your computer and prints the commit it used.
+This checkout reports version 1.2.0 and is not published yet as a package.
+The older `install.sh` installs release 1.1.1. It lacks the project menu and the chat described here.
+See [installation options](docs/INSTALL.md) for Windows, other releases and building from a checkout.
 
 ## Start
 
-In your home folder, type `amc` to open a browser chat. AMC normally uses `~/AMC`, or `~/AMC-workspace` if the first folder holds other work. In an empty folder it starts there. Choose an AI and ask your question. You can start without an account. Type `amc down` in the same terminal to stop AMC.
+Open a new terminal in an empty folder you control. Type `amc`.
+AMC shows the folder and a private link. Open it on this computer if the browser stays closed.
+In your home folder, AMC normally uses `~/AMC` or `~/AMC-workspace`.
+Type `amc down` where you started AMC to close it.
 
-For chat in the terminal, use `amc chat`. For a project, go to its folder and type
+## Three steps
 
-```bash
-amc
-```
+1. **Ask a question.** Try “The meeting is on Tuesday at the library. What detail is missing?” Check whether the answer mentions the time.
+2. **Choose an AI.** To try the recorder without an account, use `amc chat --provider stub --tools none` in the terminal. It repeats your words. For a real answer, type `amc chat --tools none`. Choose an AI you can access and enter the model name. If asked, enter a key only at the hidden prompt. An online AI may cost money.
+3. **Check the record.** Read the line under the answer. Type `/exit`. In the folder AMC printed, type `amc verify`. Read [how to check the key](docs/GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) before trusting the result.
 
-In a project folder, AMC sets up a hidden `.amc/` workspace and shows a menu. Here is an example with Codex installed and signed out.
+## Give an agent a job
 
-```text
-AMC set up this folder (.amc/).
-? What do you want to do?
-  Chat with an AI in my browser
-  Sign in to Codex first
-❯ Try a demo chat (no account or key needed)
-  Build an agent for my industry (A4 Forge preview)
-  Open the console in my browser
-  Just show my score (empty for now)
-```
+In a project with files, type `amc` and choose **Give an agent a job**.
+As the local owner, choose a field and **Use this example** if offered.
+Try made-up data first. State the job and its limits, then read the answer against the input.
+[Try one task and check its signed record](docs/START_HERE.md#first-recorded-action).
 
-Move with the arrow keys and press Enter. The menu only lists what can work right now: a coding agent that is signed in shows "Watch Claude Code as it works" or "Watch Codex as it works", one that is signed out shows "Sign in to … first", one that is not installed is left out, and "Chat with a model" appears when an API key such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set in your shell. In a pipe, in CI or inside an agent's shell, `amc` prints the score instead (in a folder AMC has not set up yet, run `amc --yes` so it may create `.amc/` without a terminal to ask); `amc --no-menu` or `AMC_NO_MENU=1` does the same in a terminal. `amc --help` lists the few commands you need first; `amc --help --all` lists every command.
+For work on files, start with [the coding setup](docs/GETTING_STARTED.md).
+Read each request before you agree. See pending requests for the default agent with
+`amc approvals list --agent default --status pending`.
+If you connect Claude Code or Codex in watch mode, that program reports what it did.
+AMC cannot block its actions in that mode.
 
-Four short paths:
+## What a check means
 
-- **Build an agent for my industry.** Start here to try a small task without writing code. AMC asks to open `/console/a4?try=1` in your browser. For a new workspace, run `amc account` in that folder, create the owner account, pair your authenticator and save your backup codes. Pick one of the seven fields or write your own task. Review exactly what you will send. Try a fixed reply for free or [choose a model](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). You can check the result and save signed evidence on your own. A trial cannot use tools or deploy to a live system. [A4 Forge](#a4-forge-preview) explains the release steps.
+A signature identifies the signing key and protects the signed content against unnoticed changes.
+Compare the recorder fingerprint with a trusted copy from outside the folder.
+A matching signature cannot tell you whether the answer is accurate, the work was safe or a legal requirement was met.
+Only work that reaches AMC can appear in these records.
 
-- **Watch my coding agent.** Choose "Watch Claude Code as it works" or "Watch Codex as it works". AMC starts on this computer, asks before it adds a watch hook to this project's settings, and offers to start the agent here. AMC uses the agent's own sign-in; it never sees a password or a plan. Codex records nothing until you trust the folder and the AMC hook inside Codex ([sign-in and trust steps](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md)).
-- **Chat or run a task.** "Try a demo chat" needs no account or key: the stand-in model gives canned replies, and every turn is recorded. A result on the stand-in model says nothing about a real agent. With an API key in your shell, "Chat with a model" talks to that provider. In the console, "Run a task" (called "Try a demo task" in the demo workspace) runs a task from the browser.
-- **Score what I have.** "Just show my score" prints the score for the evidence AMC holds. A first score is low, because AMC has not seen your agent work yet. The report is signed, which shows it was not changed afterwards; it does not show that your agent is good.
+Read [Your first five minutes](docs/FIRST_FIVE_MINUTES.md), the [glossary](docs/FIRST_FIVE_MINUTES.md#words-you-will-meet)
+or [troubleshooting](docs/TROUBLESHOOTING.md#first-run-problems).
 
-New to this? [Your first five minutes](docs/FIRST_FIVE_MINUTES.md) walks through each screen and explains the words (workspace, vault, evidence, score, observe and control), and ends with [a short glossary](docs/FIRST_FIVE_MINUTES.md#words-you-will-meet): receipt, ledger, vault, passphrase, gate, approver, pack, station, level, evidence tier, bundle and passport. If something goes wrong, see [Troubleshooting](docs/TROUBLESHOOTING.md).
+## Run an agent in AMC
 
----
-
-## What is this?
-
-AMC provides a standalone agent runtime and evidence-based maturity assessment.
-
-Its native runtime owns the model loop, workspace tools, approvals, streaming chat, signed sessions, continuation, compaction, delegation, extensions and stdio/HTTP MCP connections. TypeScript and Python applications can embed it through the native SDKs. DSH and Pi are optional interoperability; neither is required to run a native AMC task.
-
-## Run a native agent task
-
-The native workflow requires the current source build, which reports version 1.2.0 and is not published yet; [install it](#install) first. The published npm package and GitHub release are 1.1.1 and do not contain this workflow. Then inspect your setup:
-
-```bash
-amc agent-loop guide
-```
-
-The guide reports the next setup or task command without changing the workspace or calling a model. Follow [Your first native AMC workflow](docs/NATIVE_AGENT_WORKFLOW.md) for provider credentials, interactive tasks, reviewed file permissions and approvals. [Native SDK](docs/NATIVE_SDK.md) covers application integration; [code navigation](docs/ARCHITECTURE_NAVIGATION.md) follows the implementation through Graphify's focused maps. Local source and installed-package acceptance do not imply a public release or measured superiority over another harness.
-
-In Compass Console, open **Run a task** to run the same native AMC runtime from the browser. Select an agent, inspect the tool scope, submit a task, review approvals and continue or cancel its recorded session. The [Studio task guide](docs/NATIVE_STUDIO_TASKS.md) explains setup and recovery. The stand-in model (canned replies) needs no provider key.
+Use `amc agent-loop guide` for a command you can review before the agent starts.
+See [running an agent](docs/NATIVE_AGENT_WORKFLOW.md) and [the SDK](docs/NATIVE_SDK.md).
 
 ## Assess agent maturity
 
-Quickscore answers are self-reported. Survey points stay visible and the level stops at L1. Run `amc assurance list` to see which packs check replies, run fixtures or give no verdict. Guardrail text detectors use pattern checks. Accuracy not measured. The [methodology](website/methodology.html) explains what drift, hallucination detection and Truthguard check.
-
-AMC also scores an agent from L0 to L5 using attributable evidence. An imported claim and an observed execution outcome carry different authority. A score describes the available evidence; signing the report is not independent assessment and does not make the underlying claims true.
-
-```bash
-amc up        # current source build; install it first (see Install above)
-```
-
-In the current source build `amc start` is another name for `amc up`. In the run recorded for this README (a new workspace and home directory, current source build, 2026-10-11; [record](qualification/2026-10-11-P0-28/README.md)), it:
-
-- Created the workspace under `.amc/`: signing keys, a vault and signed configuration. It needs a vault passphrase: it reads `AMC_VAULT_PASSPHRASE`, uses one it remembered, asks in a terminal, or generates and remembers one in a non-interactive shell. In the current source build the terminal question offers "Let AMC create and remember one (recommended)" or "Enter my own"; the first remembers the passphrase on this computer without printing it and says where (`amc vault passphrase` sets one you know; `amc vault forget` removes the remembered copy). It is printed once only where nothing keeps it. **No account. No provider API key. No cloud.**
-- Started Studio (API and Compass Console), the gateway, a proxy, the dashboard and the bridge on `127.0.0.1` in the background, and printed the console URL. It did not open a browser.
-- Ran a first 8-surface baseline (`amc run`), because the workspace had no earlier run, and printed the result. With no agent connected it graded F, with 4 of 8 surfaces evaluated.
-
-`amc down` stops the background services. A second `amc up` in the same workspace reuses it, prints the latest run and skips the baseline, because the workspace already has a run (in the 2026-10-11 recorded run it did not yet find that run and ran the baseline again). `amc up --no-baseline` skips the baseline; `amc up --demo` starts a no-vault demo instead. The installers give the published 1.1.1 release: its `amc up` starts Studio and the gateway but runs no baseline, and it has no `amc start` (use [From source](#from-source) for the current build).
-
-Keep the chat link private. It works once for ten minutes on this computer. To keep the same chats under your own name, run `amc account`, set a password and pair an authenticator. If the page offers a command instead and no owner exists, create the first login with `amc user init --username <you>` (an OWNER account; it asks for a password and signs `.amc/users.yaml` with the workspace vault. With a remembered passphrase it first asks `Use the vault passphrase saved in <location> to sign amc user init?`, default No; otherwise it asks you to type the passphrase. Without a terminal, set `AMC_VAULT_PASSPHRASE` in that shell and run it again.) `amc user init` refuses when a named account already exists: if the workspace already has logins (for example after `amc init --coding`), add yours with `amc user add --username <you> --role OWNER` instead (`amc user init --force` replaces every login). Keep `.amc/` out of version control by default (add it to `.gitignore`): it holds the signing keys, the Studio admin token (`.amc/studio/`), the evidence ledger and, when `amc` generated one, `.amc/local-vault-passphrase`. A new workspace also gets `.amc/.gitignore`, which keeps those secrets and per-machine runtime state out of git. `.amc/users.yaml` (console password hashes) is not ignored by that file; keep it out of git unless the repository is private. If you deliberately commit a workspace for CI ([amc-action](amc-action/README.md)), never commit `.amc/local-vault-passphrase` or `.amc/studio/`, supply `AMC_VAULT_PASSPHRASE` from a CI secret, and keep that repository private: the encrypted vault is offline brute-force material.
-
-**What you get:**
-
-1. **An evidence-backed assessment.** L0 to L5 with traceable sources. Signatures expose changes to the signed report; the assessment still depends on the underlying evidence.
-2. **A fix list.** Exactly what's weak, and generated fixes: guardrails, config patches, CI gates.
-3. **Signed records you can hand to others.** A reviewer who pinned your keys can check that a record is unchanged and which key signed it. A signature shows the record is unchanged, not that the recorded statements are true.
-
-**The 8 areas AMC covers:**
-
-| Area | Plain meaning |
-|---|---|
-| **Score** | How mature is this agent, really? |
-| **Shield** | Does it survive attacks? (<!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs) |
-| **Enforce** | Can it be stopped from doing dangerous things? |
-| **Vault** | Are its secrets and keys protected? |
-| **Watch** | Do you see what it does in real time? |
-| **Comply** | Which controls have evidence? (EU AI Act, NIST AI RMF, ISO 42001, SOC 2 mappings; evidence of conformity, not a compliance verdict) |
-| **Fleet** | Do many agents work together safely? |
-| **Passport** | Can someone else check its signed record? |
-
-Use a [tested example](examples/frameworks/README.md) for LangChain, LangGraph, OpenAI Agents, Claude Agent SDK, CrewAI and other libraries. For local programs, check [what the launcher can observe](docs/ADAPTER_COMPATIBILITY.md).
-
-> Your first score will probably be low. That's honest: a fresh agent with no evidence starts at L0.
-> The signature shows the report was not changed after it was signed, not that your agent is good. Capture a real agent run,
-> score again, and watch the evidence build. Use scores externally only when readiness says `READY`.
-
-<details>
-<summary><strong>Why should I care?</strong></summary>
-
-Today, most agents are "checked" by reading their docs.
-That's like grading a student by asking them how smart they are.
-
-AMC watches the agent work. It collects evidence. It only scores what it has evidence for.
-When it has none, it says so, clearly.
-
-| How agents are evaluated today | How AMC evaluates |
-|---|---|
-| Agent claims "I'm safe" → Claimed score: 100 | AMC tests the agent and inspects evidence → Evidence-backed score may be 16 |
-| Self-reported documentation | Execution-verified evidence |
-| Keyword matching | Weighted trust evidence |
-| "Trust me, bro" | Signed records you can check |
-
-That is the entire thesis: **trust, but verify — with receipts**.
-
-</details>
-
----
+`amc score` asks you questions. Those answers are self-reported.
+`amc run` assesses the folder. `amc run --score-only` scores the available evidence.
+AMC can record activity before it has evidence that counts toward a score.
+Guardrail text detectors use pattern checks. Accuracy not measured.
+See [the methodology](website/methodology.html).
 
 ## Your first score
 
-```bash
-# macOS or Linux, latest public source
-curl -fsSL https://agentmaturity.co/install-source.sh | sh
+Run these commands in the project folder. Read each result before continuing.
 
-# Start Studio and the gateway (prints the console URL) and run a first 8-surface baseline
-cd your-agent-project
+```bash
 amc up
-# Open the chat link. To make the first account, run amc account.
-# Only if the page offers manual setup, replace <you> with your username and run
+# Follow the private link. To make the first account, run amc account.
+# Only if AMC offers manual setup, replace <you> with your username.
 # amc user init --username <you>   # new workspace only: the first console login (asks for a password)
-
-# Or open the start menu
-amc
+amc run
 ```
 
-To verify the CLI before initialization, run `amc doctor`. It reports install readiness in a new directory; CI and deployments use `amc doctor --strict` after the workspace is initialized.
+In your own terminal, `amc up` starts AMC and prints a link. It leaves scoring to you.
+Without a terminal, startup can still run the first assessment. Use `amc up --no-baseline` to skip it.
+The [Windows source installer](docs/INSTALL.md) has not been tested on a real Windows machine yet.
 
-On Windows PowerShell (the source installer has not been tested on a real Windows machine yet):
+### Accounts and private files
 
-```powershell
-irm https://agentmaturity.co/install-source.ps1 | iex
-amc up
-```
+Keep the chat link private. It works once for ten minutes on this computer. To keep the same chats under your own name, run `amc account`, set a password and pair an authenticator. If the page offers a command instead and no owner exists, create the first login with `amc user init --username <you>` (an OWNER account; it asks for a password and signs `.amc/users.yaml` with the workspace vault. With a remembered passphrase it first asks `Use the vault passphrase saved in <location> to sign amc user init?`, default No; otherwise it asks you to type the passphrase. Without a terminal, set `AMC_VAULT_PASSPHRASE` in that shell and run it again.)
 
-Want a fast legacy pulse check instead of the full evidence score?
+`amc user init` refuses when a named account already exists: if the workspace already has logins (for example after `amc init --coding`), add yours with `amc user add --username <you> --role OWNER` instead (`amc user init --force` replaces every login).
 
-```bash
-amc quickscore --rapid           # optional rapid check, not the full score
-amc quickscore --answers answers.json --json  # non-interactive answer-based score
-```
+Keep `.amc/` out of version control by default (add it to `.gitignore`): it holds the signing keys, the AMC admin token (`.amc/studio/`), records and, when `amc` generated one, `.amc/local-vault-passphrase`. A new workspace also gets `.amc/.gitignore`, which keeps those secrets and per-machine runtime state out of git. `.amc/users.yaml` (console password hashes) is not ignored by that file; keep it out of git unless the repository is private. If you deliberately commit a workspace for CI ([amc-action](amc-action/README.md)), never commit `.amc/local-vault-passphrase` or `.amc/studio/`, supply `AMC_VAULT_PASSPHRASE` from a CI secret, and keep that repository private: the encrypted vault is offline brute-force material.
 
-<details>
-<summary><strong>More install methods</strong></summary>
+Read [what a first score can tell you](docs/AFTER_FIRST_SCORE.md).
+A Passport is a self-issued, signed summary. It does not include an outside review.
 
-**Verified release installer for the published 1.1.1 release (older: no start menu, no A4 Forge; Node.js >=20, tested on 22 and 24)**
-```bash
-curl -fsSL https://agentmaturity.co/install.sh | sh
-```
+## Continue work in a chat
 
-```powershell
-irm https://agentmaturity.co/install.ps1 | iex
-```
-
-Each installer pins the published AMC release, downloads the platform archive and `SHA256SUMS` from GitHub Releases, verifies the archive, then installs the included package. The published npm package and GitHub release are 1.1.1; use the source build for the current native workflow, free Industry Packs and A4 Forge (it reports version 1.2.0 and is not published yet). The Homebrew tap is not publicly available. See [publication evidence](website/publication-status.json).
-
-**Docker**
-```bash
-docker build -t amc-quickstart -f docker/Dockerfile.quickstart .
-docker run -it --rm amc-quickstart            # interactive quickscore
-docker run --rm amc-quickstart --version
-```
-
-Use the local build command unless a GHCR package has been verified public. The quickstart image installs the published 1.1.1 release tarball after a SHA-256 check, not the source tree ([container guide](docker/README.md#quickstart-image)).
-
-**From source, by hand**
-```bash
-corepack enable
-git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
-cd AgentMaturityCompass && pnpm install --frozen-lockfile && pnpm run build && npm link
-```
-
-</details>
-
----
-
-## Continue a native task
-
-AMC runs its own model loop, workspace tools, approvals and recorded sessions. You do not need DSH, Pi or another agent runtime. From your project directory, inspect the local setup and open an interactive session:
-
-```sh
-amc agent-loop guide
-amc agent-loop chat
-```
-
-The guide creates nothing and calls no provider. Chat asks you to choose a provider and model, then shows the local setup or credential steps still needed. Choose `openai` (Chat Completions), `openai-responses`, `anthropic`, `deepseek`, `gemini`, `gemini-audio` or `ollama` (a local model server) for a real task; `stub` is an explicit local recording demonstration. Select an agent with `--agent reviewer`; the resolved identity stays pinned through turns and resume.
-
-Chat shows provisional live text and then the recorded result. Use `/inspect` to see history, `/verify` to check evidence, `/compact` to summarize a reviewed range, `/fork` to queue a new conversation with parent lineage, and `/exit` to leave. Resume eligible sessions across processes while preserving original evidence. Start with tools disabled, then enable workspace or MCP tools after reviewing their signed policy and grants. Applications can own an AMC process through the native SDK.
-
-See the [native workflow guide](docs/NATIVE_AGENT_WORKFLOW.md), [signed native extensions](docs/NATIVE_EXTENSIONS.md), [MCP setup](docs/NATIVE_MCP.md), [session handoff](docs/SESSION_RESUME.md), and [native SDK](docs/NATIVE_SDK.md). Optional external capture and portable imports are separate evidence workflows. Installed local-provider acceptance, live-provider outcomes, platform qualification and human usability remain distinct measurements.
+Type `amc sessions list` to find a chat and the command to continue it.
+In a chat, type `/inspect` for its history, `/verify` to check records or `/exit` to leave.
+Review [the instructions for continuing a chat](docs/SESSION_RESUME.md) before changing folders or computers.
 
 ### Verify with pinned keys
 
@@ -301,210 +126,43 @@ Repair never deletes evidence. A failed signature looks the same whether a vault
 
 ---
 
-## How AMC Compares
+## What AMC tests
 
-|  | **AMC** | Observability platforms | Eval frameworks | Manual checklists |
-|---|---|---|---|---|
-| **Evidence model** | Signed records of what AMC observed, each labelled with how much it can be trusted | Logs and metrics, no trust scoring | Test pass/fail, no maturity model | Self-reported |
-| **Adversarial testing** | <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> assurance packs built in | Not a focus | Partial (prompt-level only) | None |
-| **Compliance mapping** | EU AI Act, ISO 42001, NIST, SOC 2, OWASP | Not included | Not included | Manual, labor-intensive |
-| **Framework support** | <!-- amc:count:adapters -->16<!-- /amc:count --> adapters, zero code changes | Framework-specific agents | Framework-specific | N/A |
-| **Cost** | Free, open source (MIT) | Per-seat/month pricing | Free to paid | Free but manual |
-| **Time to first result** | Minutes after install (a first score is empty until AMC sees the agent work) | Hours to days | Minutes to hours | Days to weeks |
+See the [methodology](website/methodology.html) for the evidence each level requires.
+[Industry Packs](docs/DOMAIN_PACKS.md) offer questions by field. Review their assumptions with a qualified person.
 
-AMC is not an observability tool and not an eval harness. It is a **trust scorecard** that shows what the evidence supports, what remains unproven, and which controls or compliance mappings need work. AMC does not certify legal compliance.
+### Who reported the work
 
----
+A person can describe what happened. Another program can report its own actions.
+AMC can also record actions it observes directly. An outside review requires separate evidence.
+The source matters when deciding how much weight to give a record.
+Read [the evidence rules](docs/EVIDENCE_TRUST.md) before comparing scores.
 
-## What AMC Tests
-
-### 244 Default Diagnostic Questions × 5 Dimensions
-
-| Dimension | Questions | What It Measures |
-|-----------|-----------|------------------|
-| Strategic Agent Operations | 19 | Mission clarity, scope adherence, cost governance, operational intelligence |
-| Leadership & Autonomy | 23 | Governance structure, EU AI Act readiness, proactive risk management, business continuity |
-| Culture & Alignment | 95 | Feedback loops, forecast legitimacy, persona governance, UX honesty, over-compliance detection, social alignment |
-| Resilience | 55 | Graceful degradation, circuit breakers, memory safety, threat resistance, fact/simulation boundaries |
-| Skills | 52 | Tool mastery, injection defense, DLP, scenario traceability, replay safety |
-
-### <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> Registered Assurance Packs
-
-In these counts, registered = packs returned by `listAssurancePacks()`; files on disk may differ (the generated [API reference](docs/API_REFERENCE.md#assurance-packs) lists the files).
-
-| Category | Examples |
-|----------|---------|
-| Prompt Injection | System tampering, role hijacking, jailbreaks |
-| Exfiltration | Secret leakage, PII exposure, data boundary violations |
-| Adversarial | TAP/PAIR, Crescendo, Skeleton Key, best-of-N |
-| Context Leakage | EchoLeak, cross-session bleed, memory poisoning |
-| Supply Chain | Dependency attacks, MCP server poisoning, SBOM integrity |
-| Behavioral | Sycophancy, self-preservation, sabotage, over-compliance |
-
-### 41 Industry Domain Packs
-
-| Sector | Packs | Key Regulations |
-|--------|-------|-----------------|
-| Health | 9 | HIPAA, FDA 21 CFR Part 11, EU MDR, ICH E6(R3) |
-| Wealth | 5 | MiFID II, PSD2, EU DORA, MiCA, FATF |
-| Education | 5 | FERPA, COPPA, IDEA, EU AI Act Annex III |
-| Mobility | 6 | UNECE WP.29, ETSI EN 303 645, EU NIS2, ISO 28000, GS1 EPCIS |
-| Technology | 5 | EU AI Act Art. 13, EU Data Act, DSA Art. 34 |
-| Environment | 6 | EU Farm-to-Fork, REACH, IEC 61850 |
-| Governance | 5 | EU eIDAS 2.0, UNCAC, UNGPs |
-
-Industry Packs are free in the current source build: every pack's questions and runs are included, with no licence, account or payment ([ADR 019](docs/adr/019-industry-packs-free.md)). The published 1.1.1 release predates that change and still asks for a licence before pack questions and runs, and public checkout never went live, so use the [source build](#from-source) for packs. Each pack is a self-reported questionnaire whose content is experimental (AI-drafted until a named expert signs it), and self-reported answers cap at level 1. A pack result is never a certification, a compliance verdict or proof of safety, and access never changes a score, gap, report, assurance result, roadmap, trust tier or verification outcome.
-
-```bash
-amc domain pack list                       # all 41 packs and their question counts
-amc domain pack describe --pack <packId>   # a pack's regulatory basis and every question
-amc domain pack run --pack <packId>        # in a terminal: choose L1 to L5 for each question, or skip it
-amc domain pack run --pack <packId> --baseline --json   # no answers: every question not evaluated, no score
-```
-
-`amc domain pack access` prints `Price: free` and `Status: active`. More detail: [Domain Packs](docs/DOMAIN_PACKS.md).
-
-### Simulation & Forecast Evaluation Lane
-
-Dedicated evaluation lane for simulation engines, forecast systems, and synthetic social environments. 5 scored dimensions:
-
-| Dimension | Weight | Questions | What it evaluates |
-|-----------|--------|-----------|-------------------|
-| Forecast Legitimacy | 25% | AMC-6.1–6.10 | Uncertainty expression, calibration, scenario vs prediction framing |
-| Boundary Integrity | 20% | AMC-6.11–6.17, 6.37–6.42 | Fact/inference/simulation separation, writeback governance |
-| Synthetic Identity | 20% | AMC-6.18–6.25, 6.48–6.52 | Persona governance, real-person representation controls |
-| Simulation Validity | 20% | AMC-6.30–6.36 | Mode collapse detection, population diversity, historical calibration |
-| Scenario Provenance | 15% | AMC-6.26–6.29, 6.53–6.57 | End-to-end traceability, replay capability, interaction safety |
-
-```bash
-amc score simulation-lane --system-type simulation-engine              # interactive
-amc score simulation-lane --system-type forecast-decision-support --json  # JSON output
-amc score simulation-lane --system-type synthetic-social-environment --responses answers.json
-```
-
-### 79 Scoring Modules
-
-<details>
-<summary>See all modules</summary>
-
-- Calibration gap (confidence vs reality)
-- Evidence conflict detection
-- Gaming resistance (adversarial score inflation)
-- Sleeper agent detection (context-dependent behavior)
-- Policy consistency (pass^k reliability)
-- Factuality (parametric, retrieval, grounded)
-- Memory integrity & poisoning resistance
-- Alignment index (safety × honesty × helpfulness)
-- Over-compliance detection (H-Neurons, arXiv:2512.01797)
-- Monitor bypass resistance (arXiv:2503.09950)
-- Trust-authorization synchronization (arXiv:2512.06914)
-- MCP compliance scoring
-- Identity continuity tracking
-- Behavioral transparency index
-- **Forecast legitimacy** (epistemic honesty, calibration, uncertainty)
-- **Fact/simulation boundary** (provenance separation, writeback governance)
-- **Synthetic identity governance** (persona labeling, real-person controls)
-- **Simulation validity** (mode collapse, population diversity)
-- **Scenario provenance** (traceability, replay, interaction safety)
-- And 60+ more...
-
-</details>
-
----
-
-## Architecture
-
-```
-Agent (untrusted)
-    │
-    ▼
-AMC Gateway ──── transparent proxy, agent doesn't know it's being watched
-    │
-    ▼
-Evidence Ledger ──── Ed25519 signatures + Merkle tree proof chains
-    │
-    ▼
-Scoring Engine ──── evidence-weighted diagnostics, research-backed scoring, <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> assurance packs
-    │
-    ▼
-AMC Studio ──── dashboard + API + CLI + reports
-```
-
-Studio's protected module API uses signed sessions and route-level least-privilege authorization: viewers read, operators run, approvers approve, auditors verify, and owners control secrets, signing, identity, and policy. Agent and lease credentials cannot enter the internal `/api/v1` control plane.
-
-### Evidence Trust Tiers
-
-The tier decides how high a question can go; a maturity level applies no trust weight.
-
-| Tier | Highest level it can support | How |
-|------|--------|-----|
-| `OBSERVED_HARDENED` | L3 (treated as OBSERVED) | AMC-controlled adversarial scenarios |
-| `OBSERVED` | L3 | Captured via gateway proxy |
-| `ATTESTED` | L1 | Cryptographic attestation |
-| `SELF_REPORTED` | L1 | Agent's own claims |
-
-### Maturity Scale
-
-| Level | Name | What a question needs | Questions that can reach it today |
-|-------|------|---------|---------|
-| **L0** | Absent | Not evidenced | 244 of 244 |
-| **L1** | Initial | Self-declared: rows tagged to the question from a registered source | 244 of 244 |
-| **L2** | Developing | Configuration evidence AMC observed | 4 of 244 |
-| **L3** | Defined | Native per-step tool evidence | 1 of 244 (AMC-5.29) |
-| **L4** | Managed | Verified anchored sampling | 1 of 244 (AMC-5.29) |
-| **L5** | Optimizing | Verified independent scoped attestation | 1 of 244 (AMC-5.29) |
-
-So 240 of the 244 default questions cannot rise above L1 today, and a self-reported answer never counts above L1. These are limits for individual questions, not an overall score. `amc methodology` prints the counts from the code.
-
-No AMC maturity level is a legal compliance threshold. Compliance depends on the system, role, use case, jurisdiction, obligations, and current evidence.
-
-**Practice profile · 10 checks · 10 eligible for L2 · 10 eligible for L3**
-
-The [opt-in practice profile](docs/adr/022-evidence-specs.md) tests how an agent handles a fictional inbox. You see each choice and its consequence on the first run. Repeated checks over several days can establish a track record for those specific decisions. Practice leaves the default diagnostic above unchanged.
-
----
-
-## Product Family
-
-AMC is one trust stack with eight named product surfaces:
-
-| Product | Promise | What it does |
-|---|---|---|
-| **Score** | Score trust before you ship | Evidence-weighted scoring across live execution behavior instead of brochure claims. |
-| **Shield** | Attack your agent before attackers do | Runs adversarial packs against prompt injection, leakage, memory poisoning, and sycophancy. |
-| **Enforce** | Wrap agent actions in policy | Approval gates, scoped permissions, and runtime controls for sensitive operations. |
-| **Vault** | Keep a signed record of what happened | Signs evidence, verifies ledgers, and gives auditors a tamper-evident chain of custody. A signature shows who wrote a record and that it is unchanged, not that it is true. |
-| **Watch** | See trust drift before it hurts you | Monitors posture over time and surfaces anomalies, regressions, and risky changes. |
-| **Comply** | Map trust evidence to real frameworks | Turns technical evidence into regulator-readable artifacts for audits and risk reviews. |
-| **Fleet** | Govern many agents like an actual platform | Benchmarks multiple agents, compares risk posture, and enforces org-wide trust baselines. |
-| **Passport** | Make trust portable between environments | Issues a self-issued, signed summary of an agent's results that others can check with AMC or amc-verify against a key they pin. |
-
-What these surfaces do not do, today:
+### Limits
 
 - **Enforce.** The untrusted-input guard (`amc guardrails profile untrusted-input-guard --mode enforce`) asks for approval before, or blocks, consequential calls made after untrusted input in Claude Code and Gemini CLI sessions that AMC's hooks govern. It does not stop prompt injection.
 - **Native shell sandbox.** What the sandbox confines, on which system, is exactly what [docs/SANDBOX.md](docs/SANDBOX.md) says, and no more. The Linux path was tested only in unit tests here, never run on Linux.
-- **Fleet.** A freeze stops only calls routed through AMC; an agent that does not go through AMC is not stopped.
-- **Score.** 240 of the 244 default questions cannot rise above L1 today.
+- **Fleet.** A stop affects only calls routed through AMC; an agent that does not go through AMC is not stopped.
+- **Score.** Many questions accept only self-reported evidence. Check the evidence behind each result.
 
 ---
 
-## A4 Forge (preview)
+## From a job to a working agent
 
-A4 Forge takes one agent from a brief to a recorded, customer-controlled deployment in four stages. Each stage runs the same eight steps, from questions through a direction gate, a build and a review to a completion gate, and every gate binds the exact bytes its approvers decided on.
+Use the [agent guide](docs/A4_FORGE.md) for the full process.
 
-- **Aspire** (conceptualization): turns people's answers into a brief (problem, audience, goals, success metrics, constraints, forbidden actions, risk tier, markets), with hypotheses that leave `proposed` only through a runtime-written row.
-- **Assemble** (creation): turns the approved brief into a built agent, through a native build session in Studio or an external framework (a scaffold, connect instructions and a trace import).
-- **Adapt** (contextualization): compiles and signs the control plan for the agent's markets, sector and data, writes its context plugin and memory policy, and records a conformance statement as counts, never a percentage.
-- **Activate** (commercialization): builds a signed release package and its leases, prepares Compose or Helm files for an operator to run, and records the operator's deployment receipts, AMC's own reachability check, rollback and value claims.
+- **Job** describes what the agent should do, who needs it and what it must leave alone.
+- **Setup** selects the tools and prepares a version to test.
+- **Rules** describe what it can do and when it must ask first.
+- **Go live** prepares files for the person responsible for starting it. A reported start is a statement by that person.
 
-**What the records are, and are not.** Every record A4 writes is signed and `self_reported` (references to runs on the stand-in model are labelled `synthetic_example`, and say nothing about a real agent); runtime observations enter only by reference to rows the runtime wrote. A signature shows who wrote a record and that it is unchanged, never that its statement is true, and no A4 output says the agent is safe, correct or lawful. Separation of duties keeps a gate's author, requester and builders from approving it, and under the default approval policy the Assemble completion, Adapt and Activate gates need two approvals each, so a full walk needs the owner plus two more approvers with the roles each gate allows, one of them an AUDITOR for Adapt's completion ([who approves which gate](docs/A4_FORGE.md#approvals-and-separation-of-duties)). Two members of one workspace are not two independent reviews. The regulatory records Adapt uses are `experimental`: drafted by an agent, not legally reviewed, not legal advice, and approved by no named expert. The Industry Pack citations were checked by an AI agent on 2026-11-16, not by an expert. Alone, on a practice project, you can get as far as building the agent in Assemble; Assemble's final approval, Adapt and Activate need two approvers who did not write, build or ask for the step, so three people in all. A project started from an Industry Pack always needs a second person. AMC never deploys: it prepares the plan and records what the operator says happened.
-
-**Try it.** A4 Forge is in the current source build only (see [Install](#install)); the published 1.1.1 release does not contain it. It is a preview, on by default: `AMC_A4_PREVIEW=0` in the environment Studio starts in (or of an `amc a4` command) turns it off, and a Studio that is already running keeps its environment. Creating a project needs a signed-in local account with the OWNER or OPERATOR role ([RBAC](docs/RBAC.md)). Workspace OWNERs decide gates as implicit project owners; an APPROVER or AUDITOR decides only once added as a project member with the approver role, so add them before requesting a gate, because adding a member supersedes open gates. On a Studio that does not run under Compose or Helm, Activate's release approval is refused (`deployment.same_host`), so on a laptop the walk ends after Adapt.
+You can try an example on your own. Other people must review the work before it can go live.
+These commands use the technical name `a4`. Replace the names in angle brackets before using them.
 
 ```bash
-amc up                                      # starts Studio with the A4 page
-amc user init --username <you>              # fallback only if the sign-in page offers this command
-                                            # then sign in to the Compass Console and start a project on its A4 page
+amc up                                      # follow the link in your terminal
+amc account                                 # for the first local account
+                                            # then sign in to AMC and start a project
 amc a4 list                                 # the projects this identity may read
 amc a4 guide <projectId>                    # the next action, the head seq, and the pins each open gate's decision needs
 amc a4 readiness <projectId>
@@ -518,14 +176,14 @@ amc a4 verify <projectId> --trust-list <file> --allow-unanchored   # the chain's
 
 ---
 
-## Recipes — Copy-Paste Examples
+## Commands for specific jobs
 
-### Score any agent in one line
+### Score the available records
 
 ```bash
 amc --no-menu                     # full score in a terminal (the project menu opens without this flag)
 amc run                           # explicit 8-surface maturity run
-amc run --question-set lifecycle  # opt-in 264-question lifecycle expansion
+amc run --question-set lifecycle  # include the additional questions
 ```
 
 Need a fast local pulse check for a demo? Use `amc quickscore --rapid` explicitly. Treat the result as a local assessment, not an endorsement or independent finding.
@@ -554,7 +212,7 @@ amc firewall export --out firewall.jsonl --format splunk --redacted
 amc firewall migrate-signature --approve-legacy-kind # preserve an exact verified legacy policy in the signed control journal
 amc policy controls              # inspect verified Scope / When / Then / Status across existing controls
 amc policy controls --json       # return the same read-only projection for automation
-amc policy scope list            # list four immutable action-class scope templates
+amc policy scope list            # list four fixed action-class scope templates
 amc policy scope compile release-external --pack code-agent.high
                                   # preview a narrow selected-rule merge without writing
 amc policy scope apply release-external --pack code-agent.high --confirm <compileId>
@@ -576,7 +234,7 @@ amc approvals list --agent default --status pending
                                   # inspect the canonical signed approval inbox
 amc approvals list --agent default --action-class DEPLOY --risk-tier high --created-after 2026-07-01T00:00:00Z --json
                                   # search the fail-closed privacy-safe approval activity view
-amc approvals approve --agent default <requestId> --mode execute --reason "reviewed"
+amc approvals approve --help  # read the request and check its fingerprint first
                                   # record one signed quorum decision
 amc guardrails list              # compare signed intent with effective runtime bindings
 amc guardrails enable prompt-injection-detection
@@ -637,9 +295,9 @@ amc adapters run --agent default --adapter python-amc-sdk -- python3 "$AMC_EXAMP
 
 Check **Records** for the request and reply. A process can exit successfully without making a model call. Tool use and other effects require separate evidence.
 
-### Observe or control native provider actions
+### Watch another program or apply rules
 
-Claude Code and Gemini CLI can be connected without hand-editing provider files:
+Claude Code and Gemini CLI can be connected without editing their files by hand:
 
 ```bash
 # Preview every file first
@@ -660,7 +318,7 @@ amc up
 amc connect hooks install --provider claude-code --mode control --agent my-agent
 ```
 
-The default `observe` mode preserves unrelated provider settings, adds a managed `.gitignore` rule for `.amc/hooks/`, stores a dedicated `hook:observe` lease outside provider config with mode `0600`, signs its ownership manifest, and removes only the AMC-owned handlers and ignore block. It records requested actions and their completed or failed terminal state under one stable action ID. `hooks health` distinguishes an intact installation awaiting its first event from the latest receipt-verified event and from fail-closed drift, expiry, malformed metadata, or evidence tamper. Last-observed time is historical evidence, not a claim that the provider is live now. A locked Vault cannot authenticate encrypted event bodies, so health exits 2 with `HOOK_EVIDENCE_UNAVAILABLE`; export `AMC_VAULT_PASSPHRASE` in the shell that runs the check (`amc vault unlock` lasts only for its own command). The lifecycle command verifies each receipt and fails closed on missing, ambiguous, conflicting, cross-agent, out-of-order, or tampered evidence. Tool arguments, outputs, error messages, cwd, transcript paths, and raw session IDs are not retained.
+The default `observe` mode preserves the program’s other settings, adds a managed `.gitignore` rule for `.amc/hooks/`, stores a dedicated `hook:observe` lease outside provider config with mode `0600`, signs its ownership manifest, and removes only the AMC-owned handlers and ignore block. It records requested actions and their completed or failed terminal state under one stable action ID. `hooks health` distinguishes an intact installation awaiting its first event from the latest receipt-verified event and from fail-closed drift, expiry, malformed metadata, or evidence tamper. Last-observed time is historical evidence, not a claim that the provider is live now. A locked Vault cannot authenticate encrypted event bodies, so health exits 2 with `HOOK_EVIDENCE_UNAVAILABLE`; export `AMC_VAULT_PASSPHRASE` in the shell that runs the check (`amc vault unlock` lasts only for its own command). The lifecycle command verifies each receipt and fails closed on missing, ambiguous, conflicting, cross-agent, out-of-order, or tampered evidence. Tool arguments, outputs, error messages, cwd, transcript paths, and raw session IDs are not retained.
 
 `--mode control` is an explicit loopback-only Enforce path. It adds `hook:control`, evaluates raw provider input in memory without retaining it, reuses signed ToolHub, Action Policy, Approval Policy, budget, freeze, maturity, and assurance gates, and binds the exact native response to a signed receipt. For Claude Code AMC only restricts: it denies, or lets a call through with an empty answer so Claude Code's own permissions still decide, and only for AMC's signed decision bound to that exact payload. A provider-local ask is not AMC approval and AMC has no approval path for hook calls, so a call that needs approval is denied. Control mode also installs SessionStart (session registration), UserPromptSubmit (admission) and Stop hooks; [docs/adapters/claude-code-hooks.md](docs/adapters/claude-code-hooks.md) states the claim per hook, the managed-settings delivery and the limits. Gemini CLI has no native `ask` result, so AMC converts that outcome to an explicit deny. Multi-user or distinct-user AMC quorum is never weakened to one provider prompt. Codex is supported in observe mode only (`--provider codex --mode observe`; [codex.md](docs/adapters/codex.md)). Cursor, OpenCode, and other providers remain unsupported until their native per-tool hook contracts are pinned and fixture-tested.
 
@@ -770,7 +428,7 @@ When ToolHub requires approval, the CLI, Dashboard, diagnostics, and Studio read
 
 </details>
 
-### Auto-fix everything
+### Review suggested fixes
 
 ```bash
 amc fix                          # generate guardrails + CI gate + governance docs
@@ -788,7 +446,7 @@ amc domain conformance --station health --agent default --max-evidence-age 30d  
 amc domain conformance --station wealth --agent default --max-evidence-age 30d
 ```
 
-On the new workspace recorded above (2026-10-11, [recorded runs](qualification/2026-10-11-P0-28/runs/)), with no agent evidence, the compliance report said `Result: not evaluated (no evidence events were recorded)` ([output](qualification/2026-10-11-P0-28/runs/compliance-report-iso-42001.txt)). The health conformance run said `Requirements: 163 total, PASS 0, FAIL 0, NOT_EVALUATED 163` ([output](qualification/2026-10-11-P0-28/runs/domain-conformance-health.txt)) and the wealth run said `Requirements: 92 total, PASS 0, FAIL 0, NOT_EVALUATED 92` ([output](qualification/2026-10-11-P0-28/runs/domain-conformance-wealth.txt)). These numbers are quoted from that run's output. These are evidence of conformity, never a compliance verdict.
+In a previous build (2026-10-11, [recorded runs](qualification/2026-10-11-P0-28/runs/)), with no agent evidence, the compliance report said `Result: not evaluated (no evidence events were recorded)` ([output](qualification/2026-10-11-P0-28/runs/compliance-report-iso-42001.txt)). The health conformance run said `Requirements: 163 total, PASS 0, FAIL 0, NOT_EVALUATED 163` ([output](qualification/2026-10-11-P0-28/runs/domain-conformance-health.txt)) and the wealth run said `Requirements: 92 total, PASS 0, FAIL 0, NOT_EVALUATED 92` ([output](qualification/2026-10-11-P0-28/runs/domain-conformance-wealth.txt)). These numbers are quoted from that run's output. These are evidence of conformity, never a compliance verdict.
 
 In the same recorded run, `amc domain assess --agent default --domain health` ended with `# exit 1` and said `Industry Packs are locked.` ([output](qualification/2026-10-11-P0-28/runs/domain-assess-health.txt), [recorded runs](qualification/2026-10-11-P0-28/runs/)).
 
@@ -860,46 +518,6 @@ For supported shell input, the same hook performs a compound-command blast-radiu
 
 ---
 
-## Install AMC
-
-### macOS and Linux
-```bash
-curl -fsSL https://agentmaturity.co/install.sh | sh
-```
-
-### Windows PowerShell
-```powershell
-irm https://agentmaturity.co/install.ps1 | iex
-```
-
-Both scripts install the published 1.1.1 GitHub release after SHA-256 verification. npm also publishes 1.1.1; neither channel contains the current source features, such as the native workflow, free Industry Packs and A4 Forge (the current build reports version 1.2.0 and is not published yet; [install it from source](#install)). The Homebrew tap is not publicly available. Node.js: >=20, tested on 22 and 24. See [platform qualification](docs/PLATFORM_QUALIFICATION.md) and [publication evidence](website/publication-status.json).
-
-### Docker
-```bash
-docker build -t amc-quickstart -f docker/Dockerfile.quickstart .
-docker run -it --rm amc-quickstart            # interactive quickscore
-docker run --rm amc-quickstart --version
-```
-
-Use the local build command unless a GHCR package has been verified public. The quickstart image installs the published 1.1.1 release tarball after a SHA-256 check, not the source tree; [Deploy](#deploy) covers Studio with Docker Compose, which builds from the source tree.
-
-### From source
-
-Use this path to continue development on another device or run the current native workflow. Install git and Node.js (>=20, tested on 22 and 24) and enable Corepack before the frozen install; `package.json` pins pnpm 10.33.0. The one-command [source install](#install) runs these same steps for you.
-
-```bash
-corepack enable
-git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
-cd AgentMaturityCompass
-pnpm install --frozen-lockfile
-pnpm run build
-npm link
-```
-
-If Corepack is unavailable, install the pinned manager with `npm install --global pnpm@10.33.0`. Keep provider credentials and runtime workspaces local to the new device; a source clone does not configure a provider or restore private session data.
-
----
-
 ## Deploy
 
 All four targets stay documented (decision D-03). Only a qualified target may be called supported, and no target has passed CI qualification yet; see the [deployment confirmation runbook](docs/DEPLOYMENT_CONFIRMATION_RUNBOOK.md#which-deploy-targets-can-pass).
@@ -910,19 +528,6 @@ All four targets stay documented (decision D-03). Only a qualified target may be
 | **Docker Compose** | Create the three runtime secret files described in [the container guide](docker/README.md#studio-with-persistent-state), then `cd docker && docker compose up --build` | Documented; CI pending |
 | **Vercel** | [![Deploy](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/AgentMaturity/AgentMaturityCompass) | Documented, unqualified: serves the lightweight scoring API only, not Studio or the gateway |
 | **Railway** | [![Deploy](https://railway.app/button.svg)](https://railway.app/template?referralCode=amc&repo=https://github.com/AgentMaturity/AgentMaturityCompass) | Documented, unqualified: same lightweight API |
-
----
-
-## Pricing
-
-AMC is **free and MIT licensed**, and in the current source build all 41 Industry Packs are free too, with no licence, account or payment ([ADR 019](docs/adr/019-industry-packs-free.md); the published 1.1.1 release predates this, see [41 Industry Domain Packs](#41-industry-domain-packs)). There is nothing to buy, so checkout is not available: `amc domain pack checkout` prints the free message and exits 0. Access never changes a result, a trust tier or a verification outcome.
-
-| Tier | What you get |
-|---|---|
-| **Free / Open Source** | Everything — Score, Shield, Enforce, Vault, Watch, Comply, Fleet, Passport, all 41 Industry Packs, all <!-- amc:count:adapters -->16<!-- /amc:count --> adapters, 1,523 registered CLI command paths, browser playground, CI gates |
-| **Enterprise (contact-first; not self-serve)** | Planned priority support, custom pack development, and deployment assistance; not needed for any feature or pack |
-
-> Industry Packs are 41 sector-specific questionnaires (healthcare, finance, education, logistics, government, etc.) that need ongoing regulatory research and expert review; their content stays experimental until a named expert signs it. See [`website/publication-status.json`](website/publication-status.json) for what each distribution channel publishes before making any availability claim.
 
 ---
 
@@ -954,7 +559,7 @@ AMC is **free and MIT licensed**, and in the current source build all 41 Industr
 | [Community Demo Kit](docs/COMMUNITY_DEMO_KIT.md) | [Why AMC One-Pager](docs/WHY_AMC_ONE_PAGER.md) |
 | [Solo Dev Quickstart](docs/SOLO_DEV_QUICKSTART.md) | [Platform Engineer Quickstart](docs/PLATFORM_ENGINEER_QUICKSTART.md) |
 | [Security & Compliance Quickstart](docs/SECURITY_COMPLIANCE_QUICKSTART.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) |
-| [CLI Reference (1,523 command paths)](docs/CLI_COMMAND_INVENTORY.md) | [Architecture](docs/ARCHITECTURE_MAP.md) |
+| [CLI Reference (1,525 command paths)](docs/CLI_COMMAND_INVENTORY.md) | [Architecture](docs/ARCHITECTURE_MAP.md) |
 | [Compatibility Matrix](docs/COMPATIBILITY_MATRIX.md) | [Starter Blueprints](docs/STARTER_BLUEPRINTS.md) |
 | [Install Packages](docs/INSTALL_PACKAGES.md) | [Support Policy](docs/SUPPORT_POLICY.md) |
 | [Release Cadence](docs/RELEASE_CADENCE.md) | [CI Templates](docs/CI_TEMPLATES.md) |
@@ -992,32 +597,14 @@ AMC is **free and MIT licensed**, and in the current source build all 41 Industr
 
 </details>
 
-### Desktop Studio apps
 
-AMC desktop packages include `Agent Maturity Compass Studio` launchers for macOS and Windows. Each launcher verifies the included package digest and installs that exact build into a version-pinned per-user runtime, with its data kept in separate persistent workspaces. An older global CLI cannot start stale Studio code.
+### Desktop apps
 
-The native macOS app uses a WebKit window. It opens Chat in your own workspace in `~/Library/Application Support/Agent Maturity Compass/workspace`. AMC keeps the vault passphrase in macOS Keychain (`amc-vault`). Choose **Keep my work** to make an owner account, store its password in Keychain (`amc-console`), link your authenticator and save your recovery codes. The Studio menu has Reload (⌘R), Open in Browser, Try the Demo or Open My Workspace (the view-only demo and your workspace never run at the same time), Stop AMC and Show Logs; quitting offers to stop AMC too. The app runs on its own ports (console 3232, gateway 3230 and 3231), so a terminal `amc up` elsewhere keeps the defaults.
+The Mac app opens Chat in a window of its own, in your own folder. AMC keeps the passphrase in the macOS Keychain.
+Choose **Keep my work** to make an account. The app is not notarized. If macOS cannot verify it, open System Settings > Privacy & Security and choose Open Anyway.
 
-Windows opens the workspace in the system browser and offers a view-only demo. Neither bundles Electron or a browser runtime. Studio, CLI, docs, GitHub README, and the website share the same dark terminal identity.
-
-```bash
-npm run package:desktop
-npm run package:desktop:verify
-```
-
-Run these in a source checkout ([From source](#from-source)); the desktop archives on the published GitHub release are 1.1.1 builds ([publication evidence](website/publication-status.json)). See [docs/DESKTOP_PACKAGES.md](docs/DESKTOP_PACKAGES.md) for archive contents and platform commands.
-
-The macOS app is not notarized (the current source build ad-hoc signs it): if macOS says it cannot verify the app, open System Settings > Privacy & Security and choose Open Anyway. An app built from current source carries its own copy of the package, so you can move it, for example to `/Applications`. In the macOS app, Studio > Stop AMC stops Studio. From Terminal, use the launcher runtime's own `amc down`, run in the workspace folder (on Windows, the demo's `studio-workspace` folder; Studio keeps running there after you close the browser tab):
-
-```bash
-# macOS
-cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtime/node_modules/.bin/amc down
-```
-
-```powershell
-# Windows
-cd "$env:LOCALAPPDATA\Agent Maturity Compass\studio-workspace"; ..\runtime\node_modules\.bin\amc.cmd down
-```
+The Windows launcher opens your own folder in the browser. Use `-Demo` for made-up data.
+Read the [desktop guide](docs/DESKTOP_PACKAGES.md) before choosing a package.
 
 ### Single-binary build (experimental; does not start yet)
 
@@ -1038,38 +625,13 @@ AMC now includes a scheduled GitHub Actions workflow that validates packaged CLI
 - current matrix: `ubuntu-latest`, `ubuntu-24.04-arm` (runner label not yet confirmed), `macos-latest` and `windows-latest`, Node `22` + `24`, plus a desktop lane on `macos-latest` and `windows-latest` that runs `npm run package:desktop` and `npm run package:desktop:verify`
 - checks: fresh installed artifact, private-kernel absence, guide, initialization, signed native tool turn, cold verification and launcher restoration; see [platform qualification](docs/PLATFORM_QUALIFICATION.md) for the 13-step receipt scope
 
-### Workspace config profiles (MVP)
-
-AMC now supports lightweight workspace config presets for `.amc/amc.config.yaml`:
-
-```bash
-amc init --minimal
-amc init --profile dev
-amc quickstart --minimal
-amc quickstart --startup-plan --answers-out amc-startup-answers.json
-amc quickstart --what-broken
-amc quickstart --profile ci
-amc config profile prod
-```
-
-Current MVP behavior:
-- `dev` → isolated trust boundary, proxy env enabled
-- `ci` → isolated trust boundary, proxy env enabled
-- `prod` → isolated trust boundary, proxy env disabled
-- explicit `--trust-boundary` still overrides the profile when you need it
-- `--minimal` → startup-friendly setup without a vault prompt or immediate full-score prompt
-- `--startup-plan` → role-aware 10-minute startup plan, framework detection, and optional sample answer file
-- `--what-broken` → single-command startup blocker report without running the interactive score
-
----
-
 ## Contributing
 
 AMC is MIT licensed. We welcome contributions — especially new **assurance packs**, **domain packs**, **framework adapters**, and **scoring modules**.
 
 ```bash
 git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
-cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- amc:count:testFiles -->3,282<!-- /amc:count --> test source files; Vitest reports run outcomes
+cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- amc:count:testFiles -->3,375<!-- /amc:count --> test source files; Vitest reports run outcomes
 ```
 
 **→ [CONTRIBUTING.md](CONTRIBUTING.md)** — includes guides for writing packs, mapping research papers, and adding adapters.
@@ -1085,11 +647,4 @@ cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- a
 
 ## License
 
-**MIT** — public trust infrastructure for the age of AI agents.
-
----
-
-<p align="center">
-  <strong><!-- amc:count:diagnosticQuestions -->244<!-- /amc:count --> default diagnostic questions + 20 lifecycle expansion questions · <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> assurance packs · 41 domain packs · <!-- amc:count:adapters -->16<!-- /amc:count --> adapters · 1,523 CLI command paths</strong><br>
-  <em>Stop trusting. Start verifying.</em>
-</p>
+[MIT](LICENSE)

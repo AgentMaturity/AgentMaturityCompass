@@ -21,13 +21,13 @@ unset AMC_VAULT_PASSPHRASE
 amc up
 ```
 
-In a terminal, `amc up` then offers the passphrase AMC saved in `.amc/local-vault-passphrase` when it opens this vault, or asks you to type it. A wrong typed passphrase is refused with `That passphrase does not open this vault.` A vault cannot be opened without its passphrase; if nobody has it, start again in a new folder.
+In a terminal, `amc up` can use a password saved for a folder created on this computer. Otherwise it may ask you to type it. A wrong typed passphrase is refused with `That passphrase does not open this vault.` A vault cannot be opened without its passphrase; if nobody has it, start again in a new folder.
 
 ### `This workspace already has a vault, and no passphrase for it was found in …`
 
 The folder has a vault, and `amc up` ran where it cannot ask you (a pipe, a script or CI) and found no passphrase. It never makes a new passphrase for a vault that exists, because a new one cannot open it.
 
-- Run `amc up` in a terminal. It offers the saved passphrase or asks for it, then offers to remember it on this computer.
+- Run `amc up` in a terminal. AMC can use the local password or ask you for it.
 - Or give it the passphrase first, as the message says: `export AMC_VAULT_PASSPHRASE='<the vault passphrase>'`, then `amc up` again. For a folder that `amc` set up on this computer, the passphrase is in `.amc/local-vault-passphrase`.
 
 ### Claude Code: every tool call is denied

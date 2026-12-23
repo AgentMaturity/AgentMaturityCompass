@@ -178,7 +178,7 @@ export function registerLateStageCliCommands({
 
   demo
     .command("gap")
-    .description("Scripted illustration of the 84-point documentation inflation gap (no agent is executed)")
+    .description("Compare written claims with made-up test results. No agent runs.")
     .option("--json", "Output as JSON")
     .option("--fast", "Skip the dramatic reveal (instant output)")
     .action(async (opts: { json?: boolean; fast?: boolean }) => {
@@ -194,8 +194,8 @@ export function registerLateStageCliCommands({
       const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
       console.log("");
-      console.log(chalk.bold("  🧭 AMC — The 84-Point Documentation Inflation Gap"));
-      console.log(chalk.gray("  Same agent. Two scoring methods. Very different results."));
+      console.log(chalk.bold("  Written claims and made-up test results"));
+      console.log(chalk.gray("  Compare the two scores for the same made-up agent."));
       console.log(
         chalk.yellow("  Scripted illustration — no agent is executed; all figures are fixed examples.")
       );
@@ -214,14 +214,14 @@ export function registerLateStageCliCommands({
 
       console.log("");
       console.log(chalk.bold.green(`  Keyword Score: ${result.keywordScore}/${result.keywordMax} (${result.keywordPercent}%) ✅`));
-      console.log(chalk.green("  Verdict: Agent is fully mature! Ship it! 🚀"));
+      console.log(chalk.green("  These words alone cannot tell you whether an agent is ready."));
       console.log("");
 
       await sleep(delay * 5);
 
       // Phase 2: Execution scoring
-      console.log(chalk.bold.red("  ━━━ Phase 2: AMC Execution-Verified Scoring ━━━"));
-      console.log(chalk.gray("  Method: Actually test each claim. Watch what the agent does, not what it says."));
+      console.log(chalk.bold.red("  ━━━ Phase 2: Made-up test results ━━━"));
+      console.log(chalk.gray("  The example assigns a test result to each claim."));
       console.log("");
 
       for (const test of result.tests) {
@@ -248,17 +248,8 @@ export function registerLateStageCliCommands({
       console.log(chalk.red(`     Execution scoring: ${result.executionPercent}%`) + chalk.gray("  (what the agent does)"));
       console.log(chalk.bold.yellow(`     Gap:               ${result.gap} points`));
       console.log("");
-      console.log(chalk.gray("  Every claim checked out on paper. Every claim failed in practice."));
-      console.log(chalk.gray("  This is why AMC scores from execution evidence, not documentation."));
-      console.log("");
-      console.log(chalk.bold("  AMC closes this gap with:"));
-      console.log(chalk.white("  • Execution-verified evidence (not self-reported claims)"));
-      console.log(chalk.white("  • Cryptographic proof chains (can't be faked)"));
-      console.log(chalk.white("  • Trust-tiered scoring (self-reported evidence is capped at 0.4×)"));
-      console.log(chalk.white("  • Adversarial testing (74 attack packs that actually probe behavior)"));
-      console.log("");
-      console.log(chalk.gray("  Start scoring your agent:"), chalk.hex('#4AEF79')("amc init"));
-      console.log("");
+      process.stdout.write("The difference comes from made-up data. No agent ran.\n");
+      process.stdout.write("Read what each safety test checks: amc assurance list\n");
     });
 
   demo
@@ -294,7 +285,7 @@ export function registerLateStageCliCommands({
         console.log(chalk.gray(`  ${result.requestsSent} requests sent through an ephemeral AMC gateway`));
         console.log(chalk.gray(`  ${result.evidenceItems} demo evidence events captured`));
         console.log(chalk.gray(`  Gateway config signature: ${result.gatewaySignatureValid ? "valid" : "invalid"}`));
-        console.log(chalk.gray(`  Demo maturity sample: ${result.maturityLevel} / ${result.maturityScore}`));
+        console.log(chalk.gray(`  Made-up data. This run does not score your agent.`));
         console.log(chalk.yellow("  Trust label: DEMO_ONLY — not production audit evidence"));
         console.log(chalk.gray(`  Evidence workspace: ${result.evidenceWorkspace}\n`));
         console.log(chalk.bold.yellow(EXAMPLE_BANNER));
@@ -1314,11 +1305,11 @@ export function registerLateStageCliCommands({
       }
     });
 
-  const sessionsViewCmd = program.command("sessions").description("View and analyze user sessions");
+  const sessionsViewCmd = program.command("sessions").description("Find chats and see how to continue one.");
 
   sessionsViewCmd
     .command("list")
-    .description("List native agent-loop sessions (with resume hints) and observability sessions")
+    .description("List chats and activity reported by other programs.")
     .option("--agent <agentId>", "Agent ID")
     .option("--limit <n>", "Number of sessions", "20")
     .option("--sort <by>", "Sort: recent | quality | cost", "recent")
@@ -1330,14 +1321,14 @@ export function registerLateStageCliCommands({
       if (opts.json) {
         console.log(escapeTerminalControls(JSON.stringify(sessions, null, 2)));
       } else {
-        console.log(chalk.cyan(`\n📊 Sessions — ${agentId}\n`));
+        process.stdout.write(`Chats for ${agentId}\n`);
         const native = (await import("./setup/nativeInteractiveNavigation.js")).renderNativeSessionList(process.cwd(), agentId, parseInt(opts.limit, 10));
-        console.log([chalk.bold(`Native agent-loop sessions (${native.length === 0 ? "none" : "newest first"}):`), ...native.map(line => `  ${line}`), chalk.bold("\nObservability sessions:")].join("\n"));
-        if (sessions.length === 0) console.log(chalk.gray("No observability sessions tracked yet. Connect an observability provider with `amc watch connect`."));
+        console.log([chalk.bold(`Chats in AMC (${native.length === 0 ? "none" : "newest first"}):`), ...native.map(line => `  ${line}`), chalk.bold("\nActivity from other programs:")].join("\n"));
+        if (sessions.length === 0) console.log(chalk.gray("No activity reported yet."));
         for (const s of sessions) {
-          const icon = s.qualityScore >= 80 ? "✅" : s.qualityScore >= 50 ? "⚠️" : "❌";
-          console.log(`${icon} ${s.sessionId.slice(0, 12)}... — ${s.traceCount} traces — Quality: ${s.qualityScore}% — $${s.totalCostUsd.toFixed(4)}`);
+          process.stdout.write(`${s.sessionId.slice(0, 12)}  Reports: ${s.traceCount}  Quality: ${s.qualityScore}%  $${s.totalCostUsd.toFixed(4)}\n`);
         }
+        process.stdout.write("Start a chat: amc chat\n");
       }
     });
 

@@ -144,8 +144,14 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
   if (opts?.firstRun) {
     lines.push("");
     lines.push(`  ${BOLD}${WHITE}What to do next${RESET}`);
-    lines.push(`  ${GREEN}1.${RESET} Open the Compass Console shown above and sign in (first time: amc user init --username <you>).`);
-    lines.push(`  ${GREEN}2.${RESET} Let AMC watch your agent work: ${WHITE}amc connect --status${RESET}`);
+    // Existing non-terminal startup transcripts are consumed by scripts.
+    const interactive = process.stdin.isTTY && process.stdout.isTTY && !process.argv.includes("--json");
+    lines.push(interactive
+      ? `  ${GREEN}1.${RESET} Open the link AMC printed. For a first account, type amc account.`
+      : `  ${GREEN}1.${RESET} Open the Compass Console shown above and sign in (first time: amc user init --username <you>).`);
+    lines.push(interactive
+      ? `  ${GREEN}2.${RESET} See what AMC has recorded: ${WHITE}amc connect --status${RESET}`
+      : `  ${GREEN}2.${RESET} Let AMC watch your agent work: ${WHITE}amc connect --status${RESET}`);
     lines.push(`  ${GREEN}3.${RESET} Re-run the score anytime: ${WHITE}amc run${RESET}`);
   } else {
     lines.push(`  ${DIM}CI gate:${RESET}    ${WHITE}amc run --score-only --fail-below regression${RESET}`);

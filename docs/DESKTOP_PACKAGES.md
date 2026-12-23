@@ -2,7 +2,10 @@
 
 ## Starting from a terminal
 
-The source installer can offer to start a chat. In a terminal, `amc` from home uses a separate workspace and `amc account` creates its first owner. The packaged launchers below have their own setup and workspace.
+[Install the source build](INSTALL.md#option-b-from-github-development) for the current terminal commands.
+Type `amc` in an empty folder. It starts Chat on this computer.
+The private link works once. Type `amc account` to make the first account and `amc down` to close AMC.
+The packaged launchers below manage their own folders. Check the folder before looking for a record.
 
 ## Select your desktop
 
@@ -86,7 +89,7 @@ Each archive also contains a Studio launcher:
 
 Each launcher app verifies the included tarball digest, installs that exact AMC package into a version-pinned per-user runtime, and runs its private `amc` executable. It never falls back to an older global `amc` install. Studio binds only to loopback, on the app's own ports (below), and every launcher starts your own workspace by default, with A4 Forge on (it is on by default; only `AMC_A4_PREVIEW=0` turns it off) and the console's home page first.
 
-The native macOS build renders the Compass Console in a native WebKit window. It needs macOS 13.3 or later, because the pages use features that came with Safari 16.4 and the window has the web engine of its macOS. On an older Mac, macOS or the app itself says which version is needed, and nothing is installed. Each of the Windows and Linux launchers, and the macOS cross-build fallback, opens the same local Studio console in the system browser. The launcher app does not bundle Electron, Chromium, WebKit content, or another browser runtime.
+The native macOS build renders AMC in a native WebKit window. It needs macOS 13.3 or later, because the pages use features that came with Safari 16.4 and the window has the web engine of its macOS. On an older Mac, macOS or the app itself says which version is needed, and nothing is installed. Each of the Windows and Linux launchers, and the macOS cross-build fallback, opens the same local Studio console in the system browser. The launcher app does not bundle Electron, Chromium, WebKit content, or another browser runtime.
 
 **Node.js.** One rule everywhere: Node.js 20 or newer (`engines.node` in package.json; the launchers read it from there when they are built). Every launcher, and `install.sh` and `install.ps1`, says which `node` it picked, and refuses an older one with a message that names the version and the path it found.
 
@@ -110,7 +113,7 @@ Studio > Try the Demo switches to the view-only sample workspace. Studio > Open 
 - If the console refuses the password, the launcher leaves the account and Keychain unchanged. Open Keychain Access and update `amc-console` for that workspace with the current password, then click **Retry**.
 - After setup, each launch sends the owner password from Keychain to the local sign-in endpoint through the launcher. WebKit receives a temporary cookie for the authenticator step. During account creation, the local launcher can authorize initial pairing without displaying the setup credential. Pairing still requires a valid code. Only the local Studio address opens inside the app. When you click a web link to another site, it opens in the default browser.
 
-See [Protect an owner account](CONSOLE.md#protect-an-owner-account) for manual pairing and recovery. Never send the QR image, setup key or backup codes to support.
+See [Protect an owner account](CONSOLE.md#protect-an-owner-account) for manual pairing and recovery. Never send the QR image, setup key or recovery codes to support.
 
 Forgot the password? You need it only to sign in from a browser: it stands in Keychain Access under `amc-console`. If that entry is gone or wrong, set a new password with one of your saved recovery codes. Then write the same password into `amc-console` and click **Retry**:
 

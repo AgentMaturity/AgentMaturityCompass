@@ -109,10 +109,10 @@ describe("printTopGaps", () => {
 describe("scoreStep", () => {
   it("offers a first score before any run and scoring again after one", async () => {
     const ws = tempDir("amc-frg-step-");
-    expect(await scoreStep(ws)).toEqual({ cmd: "amc", desc: "Get your first full maturity score" });
+    expect(await scoreStep(ws)).toEqual({ cmd: "amc run --score-only", desc: "Score the records in this folder" });
     mkdirSync(join(ws, ".amc", "runs"), { recursive: true });
     writeFileSync(join(ws, ".amc", "runs", "run-1.json"), "{}\n");
-    expect(await scoreStep(ws)).toEqual({ cmd: "amc", desc: "Score again and see what changed" });
+    expect(await scoreStep(ws)).toEqual({ cmd: "amc run --score-only", desc: "Score again and see what changed" });
   });
 });
 

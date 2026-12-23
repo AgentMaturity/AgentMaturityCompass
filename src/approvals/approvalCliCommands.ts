@@ -93,7 +93,7 @@ async function recordReviewerDecision(approvalId: string, opts: ApprovalReviewer
 }
 
 export function registerApprovalCliCommands(program: Command): void {
-  const approvals = program.command("approvals").description("Signed approval inbox operations");
+  const approvals = program.command("approvals").description("Read requests and decide what an agent may do.");
 
   // The ASKING side of the same group. Registered here rather than from cli.ts
   // because src/cli.ts sits at its line-ratchet baseline, and because a question
@@ -103,7 +103,7 @@ export function registerApprovalCliCommands(program: Command): void {
   registerEsignCommands(program); // HP-40: `amc esign`, a sibling group registered here so src/cli.ts gains no line
 
   approvals
-    .command("list")
+    .command("list").description("See requests for one agent.")
     .requiredOption("--agent <agentId>", "agent ID")
     .option("--status <status>", "pending|quorum-met|approved|denied|consumed|expired|cancelled")
     .option("--query <requestId>", "case-insensitive approval request ID substring")
@@ -156,21 +156,24 @@ export function registerApprovalCliCommands(program: Command): void {
         return;
       }
       if (result.requests.length === 0) {
-        console.log("No approvals found.");
+        process.stdout.write("No requests match.\nNext: amc status\n");
         return;
       }
       for (const summary of result.requests) {
-        console.log(
-          `${summary.approvalRequestId} | ${summary.status} | ${summary.actionClass} | risk=${summary.riskTier} | quorum=${summary.quorum.received}/${summary.quorum.required}`
-        );
+        const state = summary.status === "PENDING" ? "Waiting for a decision" : summary.status.toLowerCase().replaceAll("_", " ");
+        process.stdout.write(escapeTerminalControls(`${state}  ${summary.approvalRequestId}\n  ${summary.actionClass}  Risk: ${summary.riskTier}  Approvals: ${summary.quorum.received} of ${summary.quorum.required}\n`));
       }
       if (result.truncated) {
         console.log(`Showing ${result.returned} of ${result.totalMatched} matching approvals.`);
       }
+      const first = result.requests[0]!;
+      if ([first.approvalRequestId, opts.agent].every(value => /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(value)))
+        process.stdout.write(`Read the request: amc approvals show ${first.approvalRequestId} --agent ${opts.agent}\n`);
+      else process.stdout.write("Next: amc approvals show --help\n");
     });
 
   approvals
-    .command("show")
+    .command("show").description("Read a request before deciding.")
     .requiredOption("--agent <agentId>", "agent ID")
     .option("--session-token-file <file>", "private reviewer session to see the report scope and destination")
     .argument("<approvalId>")
@@ -186,25 +189,26 @@ export function registerApprovalCliCommands(program: Command): void {
       const call = actor ? (await import("../evidence/sessionAudit.js")).approvalCallField(
         process.cwd(), approval.request, approval.status, { ...actor, isAdmin: false }).call : undefined;
       console.log(JSON.stringify({ ...approval, call, ...(signatures.length > 0 ? { signatures } : {}) }, null, 2));
+      if (process.stdout.isTTY) process.stderr.write("To say yes: amc approvals approve --help\nTo say no: amc approvals deny --help\n");
       for (const line of signatures) console.error(line);
       // HP-37: an evolve landing leads the reviewer to the persona (on stderr, so stdout stays one JSON document).
       const { evolveLanding } = await import("../cli-update-policy-commands.js");
       for (const line of (await evolveLanding(process.cwd(), opts.agent, approvalId))?.lines ?? []) console.error(escapeTerminalControls(line));
     });
 
-  reviewerOptions(approvals.command("approve"), true)
+  reviewerOptions(approvals.command("approve").description("Say yes and record your reason."), true)
     .argument("<approvalId>")
     .action(async (approvalId: string, opts: ApprovalReviewerOptions & { mode: string }) => {
       const { out, delivery } = await recordReviewerDecision(approvalId, opts, opts.mode);
-      console.log(chalk.green(`Approval decided: ${out.approval.approvalId}`));
-      console.log(`Lifecycle delivery: ${delivery.status}${delivery.eventName ? ` (${delivery.eventName})` : ""}`);
+      process.stdout.write(`AMC recorded your yes: ${out.approval.approvalId}\n`);
+      process.stdout.write(`Notification: ${delivery.status}${delivery.eventName ? ` (${delivery.eventName})` : ""}\nNext: amc verify\n`);
     });
 
-  reviewerOptions(approvals.command("deny"), false)
+  reviewerOptions(approvals.command("deny").description("Say no and record your reason."), false)
     .argument("<approvalId>")
     .action(async (approvalId: string, opts: ApprovalReviewerOptions) => {
       const { out, delivery } = await recordReviewerDecision(approvalId, opts, null);
-      console.log(chalk.green(`Approval denied: ${out.approval.approvalId}`));
-      console.log(`Lifecycle delivery: ${delivery.status}${delivery.eventName ? ` (${delivery.eventName})` : ""}`);
+      process.stdout.write(`AMC recorded your no: ${out.approval.approvalId}\n`);
+      process.stdout.write(`Notification: ${delivery.status}${delivery.eventName ? ` (${delivery.eventName})` : ""}\nNext: amc verify\n`);
     });
 }

@@ -32,16 +32,16 @@ describe("chat setup never dead-ends on provider, model or key", () => {
     expect(providerWithKeyInEnv({ ANTHROPIC_API_KEY: "  " })).toBeNull();
     const t = deps({ env: { ANTHROPIC_API_KEY: "x" }, answers: ["", "claude-test-model"] });
     const result = await resolveChatSetup({ workspace: "/ws" }, t.deps);
-    expect(t.asked[0]).toBe("Provider [anthropic, ANTHROPIC_API_KEY is set]: ");
+    expect(t.asked[0]).toBe("AI company or local AI [anthropic, ANTHROPIC_API_KEY is set]: ");
     expect(result?.provider).toBe("anthropic");
-    expect(t.asked[1]).toContain("this workspace expects claude-* for anthropic");
+    expect(t.asked[1]).toContain("this folder expects claude-* for anthropic");
     expect(result?.model).toBe("claude-test-model");
   });
 
   it("keeps the plain question when no key is set, and skips the model for stub", async () => {
     const t = deps({ answers: ["stub"] });
     const result = await resolveChatSetup({ workspace: "/ws" }, t.deps);
-    expect(t.asked).toEqual(["Provider (no default): "]);
+    expect(t.asked).toEqual(["AI company or local AI: "]);
     expect(result?.provider).toBe("stub");
   });
 

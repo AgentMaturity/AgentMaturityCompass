@@ -14,7 +14,7 @@ for listener in sockets:
 
 def run(*args, answer=b"y", code=0):
     fd, tty = pty.openpty()
-    fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("HHHH", 60, 220, 0, 0))
+    fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("HHHH", 60, 60 if os.environ.get("FIRST_UP") else 80, 0, 0))
     accepted = declined = skipped = False
     child = subprocess.Popen(sys.argv[1:] + list(args), stdin=tty, stdout=tty, stderr=tty, cwd=os.environ["HOME"])
     os.close(tty)
@@ -52,12 +52,20 @@ def run(*args, answer=b"y", code=0):
         os.close(fd)
 
 try:
-    started = run()
-    assert b"Folder: ~/AMC" in started and b"remote session" in started and b"amc down" in started
+    first_up = os.environ.get("FIRST_UP") == "1"
+    started = run("up") if first_up else run()
+    if first_up:
+        assert b"To score this folder: amc run" in started
+        assert b"AMC Full Assessment" not in started and b"Vault passphrase:" not in started
+    assert started.count(b"AMC starts on this computer.") == 1
+    assert b"Folder: ~/AMC" in started and (first_up or b"remote session" in started) and b"amc down" in started
     link = re.compile(rb"/console/chat#start=([a-zA-Z0-9_-]{32})")
     first = link.search(started)
     assert first and b"setup code" not in started
-    again = link.search(run("up"))
+    repeated = run("up")
+    assert b"To score this folder: amc run" in repeated
+    assert b"AMC Full Assessment" not in repeated
+    again = link.search(repeated)
     assert again and again[1] != first[1]
     assert b"you> " in run("chat", "--provider", "stub", "--tools", "none")
     assert b"Type amc account again. Then answer y" in run("account", answer=b"n", code=1)

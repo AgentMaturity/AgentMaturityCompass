@@ -42,9 +42,9 @@ export function chatUsageTotals(usage: unknown): ChatUsageTotals {
 
 /** Tokens and cost so far, in one phrase. Cost is a catalog estimate unless the provider reported it, so it says so. */
 function renderChatUsage(totals: ChatUsageTotals): string {
-  if (totals.standIn) return "stand-in model: no tokens used, no cost";
+  if (totals.standIn) return "no AI used, no cost";
   if (totals.requests === 0) return "no model requests yet";
-  const counted = totals.inputTokens === null && totals.outputTokens === null ? "tokens not reported by the provider"
+  const counted = totals.inputTokens === null && totals.outputTokens === null ? "AI did not report token use"
     : `${tokens(totals.inputTokens ?? 0)} tokens in, ${tokens(totals.outputTokens ?? 0)} out`;
   const cost = totals.costUsd === null ? "cost unknown" : `cost about $${totals.costUsd.toFixed(totals.costUsd < 0.01 ? 4 : 2)}${totals.costComplete ? "" : " or more"} (estimated)`;
   return `${counted} · ${cost}`;
@@ -60,7 +60,7 @@ export function renderTurnFooter(input: { readonly recorded: boolean; readonly t
   readonly usage: unknown; readonly context: ChatContextReading | null }): string {
   const parts = [input.recorded ? "reply recorded" : "no reply recorded",
     `turn ${input.turn ?? "?"} ${input.ending === "blocked" ? "ended by AMC before its next step (blocked)" : input.ending ?? "has no recorded ending"}`, renderChatUsage(chatUsageTotals(input.usage)), renderContext(input.context)];
-  return chalk.dim(`── ${parts.filter(part => part !== null).join(" · ")}`);
+  return chalk.dim(`${parts.filter(part => part !== null).join(" · ")}`);
 }
 
 /** At most six lines on leaving chat; the details are in /status. */
@@ -69,9 +69,9 @@ export function renderExitSummary(input: { readonly sessionId: string; readonly 
   const ending = input.summary?.endings.at(-1);
   const turns = input.summary?.endings.length ?? 0;
   return [
-    `Session ${input.sessionId} · ${turns} turn${turns === 1 ? "" : "s"}${ending === undefined ? "" : ` · last turn ${ending.reason}`}`,
+    `Chat ${input.sessionId} · ${turns} turn${turns === 1 ? "" : "s"}${ending === undefined ? "" : ` · last turn ${ending.reason}`}`,
     `Usage: ${renderChatUsage(chatUsageTotals(input.summary?.usage))}`,
-    `Resume in this workspace: ${input.resume}`,
+    `Continue in this folder: ${input.resume}`,
     `Check the record: ${input.verify}`,
     "Details: type /status during a chat, or run amc session show <session id>."
   ];
@@ -81,9 +81,9 @@ export function renderExitSummary(input: { readonly sessionId: string; readonly 
 export function renderCostLines(summary: NativeChatChildSummary | null): string[] {
   if (summary === null) return ["No task has run in this chat yet, so there is no usage to show."];
   const totals = chatUsageTotals(summary.usage);
-  if (totals.standIn || totals.requests === 0) return [`This session: ${renderChatUsage(totals)}.`];
-  return [`This session: ${renderChatUsage(totals)}.`, renderNativeCost(record(summary.usage)?.cost),
-    "Estimates use the model price list AMC ships with; your provider's bill is what counts."];
+  if (totals.standIn || totals.requests === 0) return [`This chat: ${renderChatUsage(totals)}.`];
+  return [`This chat: ${renderChatUsage(totals)}.`, renderNativeCost(record(summary.usage)?.cost),
+    "Estimates use the model price list AMC ships with; the AI company’s bill is what counts."];
 }
 
 /** /status: everything the exit summary and the per-turn lines leave out. */
@@ -97,7 +97,7 @@ export function renderStatusLines(input: { readonly scope: readonly string[]; re
     lines.push(renderNativeRunUsage(input.summary.usage, { requestWindow: "latest" }), renderNativeRunDiagnostics(input.summary.diagnostics),
       `Public task validation: ${input.summary.validation?.status ?? "unavailable"}. Passing the selected checks does not show the work is correct.`);
   }
-  if (input.resume !== null) lines.push(`Resume in this workspace: ${input.resume}`);
+  if (input.resume !== null) lines.push(`Continue in this folder: ${input.resume}`);
   if (input.verify !== null) lines.push(`Check the record: ${input.verify}`);
   return lines;
 }

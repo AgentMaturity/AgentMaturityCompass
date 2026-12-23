@@ -1,6 +1,6 @@
 # STUDIO
 
-AMC Studio is the local control plane for operating AMC as an always-on app.
+In your own terminal, `amc up` starts AMC and prints a private link or a sign-in address. Type `amc run` in that folder for the assessment. Scripts can still run a first assessment on startup.
 
 ## Start / Stop
 
@@ -24,6 +24,7 @@ Logs:
 - `.amc/studio/logs/*.log`
 
 Vault passphrase:
+- In a new folder, plain `amc up` in your own terminal can use the same local password file as `amc`. Keep the folder private.
 - After `amc up` remembers the vault passphrase, owner-mode commands in that workspace (`amc`, `amc verify`, `amc user init`, `amc user add`) use it only when an interactive operator runs them: stdin is a terminal, the workspace is not in agent mode and no agent marker is set; governance commands ask y/N first. `AMC_VAULT_PASSPHRASE` in the environment overrides it; agents started by AMC never receive it. See [VAULT.md](VAULT.md) for the full rule and its limits.
 
 ## Local API

@@ -263,7 +263,7 @@ AMC checks current results before granting staging or production access. A newer
 
 Use **Open full A4 Forge** for the remaining stages, approvals and release. A trial grants no deployment permission. For work that can affect health, money, rights or physical safety, keep real data, consequential decisions and equipment out of these examples.
 
-## Try it in ten minutes
+## Try the approval steps with other reviewers
 
 This walk was run against the current source build on 2026-11-14 in an empty workspace with three local users. The
 published 1.1.1 release does not contain A4: install [from source](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/README.md#from-source) first. On a laptop the walk

@@ -50,6 +50,9 @@ describe("first verify without a terminal", () => {
     const pinned = amc(["verify"], { AMC_EXPECTED_MONITOR_FINGERPRINT: fingerprint });
     expect(pinned.status, pinned.stdout + pinned.stderr).toBe(0);
     expect(pinned.stdout).toContain("Ledger verification PASSED");
+    const json = amc(["verify", "--json", "--expect-monitor", fingerprint]);
+    expect(json.status).toBe(0);
+    expect(JSON.parse(json.stdout)).toMatchObject({ ok: true, errors: [], trustRoot: { anchored: true } });
     expect(pinned.stdout).toContain(`Anchored to the pinned monitor key ${fingerprint}`);
   }, 120_000);
 });

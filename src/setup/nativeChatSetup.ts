@@ -56,15 +56,15 @@ export async function resolveChatSetup(options: NativeFirstUseOptions, deps: Cha
   let provider = options.provider;
   if (provider === undefined) {
     const keyed = providerWithKeyInEnv(deps.env);
-    deps.log(`Choose ${NATIVE_FIRST_USE_PROVIDER_LIST.replace(/, or stub$/, "")} for a real model task; choose stub for a local recording demonstration.`);
-    const answer = await deps.ask(keyed === null ? "Provider (no default): " : `Provider [${keyed.provider}, ${keyed.ref} is set]: `);
+    deps.log(`Choose ${NATIVE_FIRST_USE_PROVIDER_LIST.replace(/, or stub$/, "")} for a real answer. Type stub for made-up answers. No AI runs.`);
+    const answer = await deps.ask(keyed === null ? "AI company or local AI: " : `AI company or local AI [${keyed.provider}, ${keyed.ref} is set]: `);
     if (answer === null) return null;
     provider = answer.trim() || keyed?.provider || "";
   }
   let model = options.model;
   if (provider !== "stub" && !model?.trim()) {
     const families = deps.modelFamilies(options.workspace, provider);
-    const answer = await deps.ask(`Model ID you can access${families.length > 0 ? ` (this workspace expects ${families.join(" or ")} for ${provider})` : ""}: `);
+    const answer = await deps.ask(`Model name${families.length > 0 ? ` (this folder expects ${families.join(" or ")} for ${provider})` : ""}: `);
     if (answer === null) return null;
     model = answer.trim();
   }

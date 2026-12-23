@@ -40,7 +40,7 @@ function printPlan(result: OneClickFixResult, claim: ClaimEnvelope): void {
   console.log("");
 
   if (result.gaps.length === 0) {
-    console.log(chalk.hex(ACCENT)("  No gaps below target. Nothing to fix — verify with `amc` (full score)."));
+    console.log(chalk.hex(ACCENT)("  No gaps below target here. Check the records with amc verify."));
     console.log("");
     return;
   }
@@ -78,8 +78,8 @@ function printApplied(result: OneClickFixResult): void {
   console.log("");
   console.log(chalk.bold(`  ${appliedSummaryLine(result)}`));
   console.log("");
-  console.log(chalk.gray("  Prove it with real evidence:   ") + chalk.hex(ACCENT)("amc") + chalk.gray("        (full 244-question score)"));
-  console.log(chalk.gray("  Watch it live in your browser: ") + chalk.hex(ACCENT)("amc up"));
+  console.log(chalk.gray("  Score the available records:    ") + chalk.hex(ACCENT)("amc run --score-only"));
+  console.log(chalk.gray("  Get a link to AMC:             ") + chalk.hex(ACCENT)("amc up"));
   console.log(chalk.gray("  Re-run after changes:          ") + chalk.hex(ACCENT)("amc fix"));
   console.log("");
 }

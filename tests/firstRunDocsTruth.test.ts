@@ -105,7 +105,7 @@ describe("round-2 features are documented as the code behaves", () => {
     const supervisor = read("src/studio/studioSupervisor.ts");
     expect(supervisor).toContain('listenOnPolicyPort({ label: "Dashboard", port: params.dashboardPort ?? 4173, source: null');
     expect(read("src/studio/studioLifecycle.ts")).toContain("if (input.source !== null) throw portInUseError(input.port, input.source);");
-    expect(gettingStarted).toContain("The dashboard port is `AMC_DASHBOARD_PORT`, default 4173; when that port is busy, `amc up` falls back to a free port and prints the dashboard URL.");
+    expect(gettingStarted).toContain("The dashboard port is `AMC_DASHBOARD_PORT`, default 4173. If it is busy, AMC can use a free port. Type `amc status` for the address.");
   });
 
   test("STUDIO.md says which commands use the remembered passphrase, that the environment overrides it, and that agents never get it", () => {
@@ -162,9 +162,9 @@ describe("the first pages tell the current first-run story", () => {
     expect(read("src/console/assets/a4TrialView.js")).toContain("Use this example");
   });
 
-  test("the start menu shown is the real one and lists A4 Forge", () => {
-    expect(read("src/setup/frontDoor.ts")).toContain("Build an agent for my industry (A4 Forge preview)");
-    for (const text of [readme, gettingStarted, firstFive]) expect(text).toContain("Build an agent for my industry (A4 Forge preview)");
+  test("the start menu shown is the real one and offers a job", () => {
+    expect(read("src/setup/frontDoor.ts")).toContain("Give an agent a job");
+    for (const text of [readme, gettingStarted, firstFive]) expect(text).toContain("Give an agent a job");
   });
 
   test("the glossary explains the twelve words a newcomer meets", () => {

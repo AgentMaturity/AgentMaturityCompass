@@ -1,5 +1,9 @@
 # AMC Installation Guide
 
+For the chat and project menu, use [the source installer](#option-b-from-github-development).
+Open a new terminal in an empty folder and type `amc`. Read the private link on this computer.
+Type `amc down` where you started AMC to close it.
+
 **Windows users** can install AMC, but the native shell is unavailable on Windows.
 The unsafe flag cannot enable it. If your agent needs shell tools, try Linux
 with [Bubblewrap](NATIVE_SANDBOX_UBUNTU.md) under WSL 2. This setup is untested.
@@ -11,7 +15,7 @@ with [Bubblewrap](NATIVE_SANDBOX_UBUNTU.md) under WSL 2. This setup is untested.
 | Node.js | 22 or 24 LTS for production; package engine floor remains ≥ 20 |
 | RAM | 512 MB |
 | CPU (Compose stacks) | 2 vCPUs by default: Docker refuses a container whose CPU limit exceeds the host's CPUs, so on a 1-vCPU host set `AMC_STUDIO_CPUS=1` in `deploy/compose/.env` |
-| Disk | 100 MB + evidence storage |
+| Disk | Allow room for the build, its dependencies and your records |
 | OS | One line per platform, from run receipts: [Platform status](#platform-status) |
 
 ### Platform status
@@ -147,9 +151,12 @@ pnpm run build
 npm link            # makes `amc` available globally
 ```
 
-Then go to your project folder and type `amc`. In a terminal it shows the start menu (watch Claude Code or Codex, chat, open the console, or show the score); [Your first five minutes](FIRST_FIVE_MINUTES.md) walks through it.
+In a project folder with files, type `amc` to choose a job. In an empty folder AMC starts Chat.
+See [Your first five minutes](FIRST_FIVE_MINUTES.md) for a first question.
 
-The vault passphrase that protects AMC's signing keys needs no setup step. Bare `amc` keeps it in `.amc/local-vault-passphrase` in that folder. `amc up`, `amc init` and `amc init --minimal`, in your own terminal, create one and remember it on this computer (the macOS Keychain, service `amc-vault`, or `~/.config/amc/vault-credentials.json`) without printing it, and say where it is kept. `amc vault passphrase` sets one you know; `amc vault forget` removes the remembered copy. Only where nothing keeps it, for example with `AMC_VAULT_REMEMBER=0`, in CI, or `amc init --minimal` without a terminal, is it printed once, to save then.
+In your own terminal, `amc` and plain `amc up` can create and keep a password for new signing keys.
+Keep `.amc/` private. If you already chose a password, AMC may ask for it.
+Read [how to protect your keys](VAULT.md) before moving the folder.
 
 AMC is a pnpm workspace (`packageManager` pins the version). `npm ci` cannot resolve the `workspace:*`
 protocol the vendored `@amc/*` packages use, so it fails here by design.
@@ -157,7 +164,7 @@ protocol the vendored `@amc/*` packages use, so it fails here by design.
 their compiled `lib/` in the tree, so no separate vendor build is needed unless
 you edit them (`npm run build:vendor`).
 
-A fresh source clone restores committed development work, not private runtime state or credentials. Configure a real provider/model on the new device using [the native workflow guide](NATIVE_AGENT_WORKFLOW.md), or explicitly select `stub` for a local recording demonstration. Session recovery does not grant cross-host takeover; review the [session ownership limits](SESSION_RESUME.md) before attempting runtime continuation.
+A fresh source clone restores committed development work, not private runtime state or credentials. Choose an AI company and model on the new device using [the setup guide](NATIVE_AGENT_WORKFLOW.md), or explicitly select `stub` for a local recording demonstration. Session recovery does not grant cross-host takeover; review the [session ownership limits](SESSION_RESUME.md) before attempting runtime continuation.
 
 **Source runtime vs published release.** The native governed agent loop is
 built on the composition kernel `@amc/core` and the vendored `@amc/cordis`
@@ -168,7 +175,7 @@ packed tarball carries the runtime too: `npm run check:packed-install` packs as
 `@amc/core` is *not* resolvable there, and still completes a keyless native
 turn over a fully signed session. `npm run check:clean-source` runs the
 documented frozen install and build with an empty HOME/config and only OS/tool
-discovery settings inherited. It explicitly selects the keyless stub provider,
+discovery settings inherited. It explicitly selects the built-in stub that repeats your words,
 then requires structured signed-evidence verification and request reconstruction
 for a tool turn and a session resumed by a separate process. Its output reports
 the attempted source revision; successful execution qualifies only that checkout
@@ -190,7 +197,7 @@ npm run package:desktop
 npm run package:desktop:verify
 ```
 
-Archives are written to `dist/installers/archives/` and install AMC from the included AMC npm tarball. The macOS and Windows archives also include the `Agent Maturity Compass Studio` launcher app. It verifies the included package digest, installs that exact build into a version-pinned per-user runtime, and starts a loopback-only local Studio. The macOS app (native WebKit window) asks on first launch whether to set up your own workspace or try the demo. Your own workspace gets a vault passphrase and a console password kept in the macOS Keychain (services `amc-vault` and `amc-console`), and the app signs you in as its owner. It runs on its own ports (console 3232, gateway 3230 and 3231), so a terminal `amc up` keeps the defaults. The Windows launcher opens the view-only demo from a separate persistent `studio-workspace` directory in the system browser. Neither launcher falls back to a global `amc` installation or bundles a browser runtime. npm still needs access to AMC's public runtime dependencies unless they are already cached or mirrored.
+Archives are written to `dist/installers/archives/` and install AMC from the included AMC npm tarball. The macOS and Windows archives also include the `Agent Maturity Compass Studio` launcher app. It verifies the included package digest, installs that exact build into a version-pinned per-user runtime, and starts a loopback-only local Studio. The macOS app (native WebKit window) asks on first launch whether to set up your own workspace or try the demo. Your own workspace gets a vault passphrase and a console password kept in the macOS Keychain (services `amc-vault` and `amc-console`), and the app signs you in as its owner. It runs on its own ports (console 3232, gateway 3230 and 3231), so a terminal `amc up` keeps the defaults. The Windows launcher opens your own folder in the system browser. Use `-Demo` for made-up data. Neither launcher falls back to a global `amc` installation or bundles a browser runtime. npm still needs access to AMC's public runtime dependencies unless they are already cached or mirrored.
 
 Without root, the macOS and Linux archive installer takes the same `AMC_INSTALL_PREFIX`: `AMC_INSTALL_PREFIX="$HOME/.local" sh ./install.sh`, then `export PATH="$HOME/.local/bin:$PATH"`. It stops before npm runs when the global npm folder is not writable; `sudo sh ./install.sh` is the last resort, because it runs the package postinstall and the native build as root.
 

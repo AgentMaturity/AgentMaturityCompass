@@ -121,7 +121,7 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain("Public task validation: not-requested.");
     expect(result.output).toContain("WP30 measured recording task");
-    const sessionId = /Session ([A-Za-z0-9._-]+) · 1 turn · last turn complete/.exec(result.output)?.[1];
+    const sessionId = /Chat ([A-Za-z0-9._-]+) · 1 turn · last turn complete/.exec(result.output)?.[1];
     expect(sessionId, result.output).toBeDefined();
     const events = readNativeSessionEvents(root, sessionId!);
     expect(events.some(row => row.event_type === "turn/seal"), result.output).toBe(true);
@@ -140,7 +140,7 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
       { waitFor: "you> ", send: "/exit\r" }
     ]);
     // Chat wraps its prose at the terminal width, so the sentence is compared with line breaks folded.
-    expect(result.output.replace(/\s+/g, " ")).toContain("Approval mode: default. Before a gated call runs, this terminal shows what it would do");
+    expect(result.output.replace(/\s+/g, " ")).toContain("Approval mode: default. When a rule asks first, read the request here.");
     expect(result.output).not.toContain("requires an AMC parent with a dedicated IPC channel");
     expect(result.output).toContain("The agent wants to: Call the tool \"echo\"");
     expect(result.output).toContain("cancelling the turn (cause: user)");

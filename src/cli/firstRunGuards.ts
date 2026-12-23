@@ -48,7 +48,7 @@ export async function printTopGaps(scores: readonly QuestionScore[], applicabili
 /** The doctor's closing step: once this folder has a score, scoring again, not a "first" score (CLI-21). */
 export async function scoreStep(workspace: string): Promise<{ cmd: string; desc: string }> {
   const { hasAnyRun } = await import("../startup/startupGuidance.js");
-  return { cmd: "amc", desc: hasAnyRun(workspace) ? "Score again and see what changed" : "Get your first full maturity score" };
+  return { cmd: "amc run --score-only", desc: hasAnyRun(workspace) ? "Score again and see what changed" : "Score the records in this folder" };
 }
 
 /** `amc guide --go` without a terminal and with no agent instruction file: nothing is written unless one is named (CLI-18). */

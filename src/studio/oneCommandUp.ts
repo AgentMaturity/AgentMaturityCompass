@@ -6,6 +6,7 @@
  * prompt, or non-interactive generation — then run the first 8-surface
  * baseline when the workspace has no prior assessment.
  */
+import { ensureInstantVaultMode } from "../cli/instantVaultMode.js";
 import { peopleState } from "../auth/firstPerson.js";
 import { existsSync } from "node:fs";
 import chalk from "chalk";
@@ -24,7 +25,7 @@ import { newVaultPassphraseChoices, promptNewSecret, rememberOrShowOnce, shownOn
 import { offerMonitorPin, pinPromptAllowed } from "../cli-trust-pin-command.js";
 
 /** True when the person typed the passphrase in this command (amc up asks about the monitor pin by that, as amc init does). */
-export async function ensureUpVaultPassphrase(workspace: string, rememberRequested: boolean): Promise<boolean> {
+export async function ensureUpVaultPassphrase(workspace: string, rememberRequested: boolean, simple = false): Promise<boolean> {
   // LIVE-VAULT-03: AMC_VAULT_REMEMBER=0 turns the stores off, so nothing below reads, offers or writes one.
   const envOptOut = !rememberEnabled();
   const remember = rememberRequested && !envOptOut;
@@ -48,7 +49,7 @@ export async function ensureUpVaultPassphrase(workspace: string, rememberRequest
     if (stale) console.log(chalk.yellow(`The passphrase remembered in ${rememberedLocation(remembered.backend)} does not open this workspace's vault, so it is not used.`));
     if (remembered && !stale) {
       process.env.AMC_VAULT_PASSPHRASE = remembered.passphrase;
-      console.log(chalk.gray(`Vault passphrase loaded from ${rememberedLocation(remembered.backend)} (run \`amc vault forget\` to remove).`));
+      if (!simple) console.log(chalk.gray(`Vault passphrase loaded from ${rememberedLocation(remembered.backend)} (run \`amc vault forget\` to remove).`));
       return false;
     }
   }
@@ -56,6 +57,10 @@ export async function ensureUpVaultPassphrase(workspace: string, rememberRequest
     return false;
   }
   if (process.stdin.isTTY) {
+    // Use bare AMC's local setup only for the same trusted terminal. A locked vault still asks.
+    if (simple && remember && (!vaultExists(workspace) || pathExists(localVaultPassphrasePath(workspace)))) {
+      if (!ensureInstantVaultMode(workspace).noSign) return false;
+    }
     // A vault that exists opens only with its own passphrase: offering a new one here would fail the unlock and, once
     // remembered, replace nothing useful with a wrong entry.
     // A passphrase AMC created was remembered (or shown once) as it was chosen, so only an entered or existing one is asked about.

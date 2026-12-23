@@ -1,13 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 
 function runCli(args: string[]) {
+  const cwd = mkdtempSync(resolve(tmpdir(), "help-"));
   return spawnSync(process.execPath, [resolve(process.cwd(), "dist/cli.js"), ...args], {
-    cwd: process.cwd(),
+    cwd,
     env: {
-      ...process.env,
+      ...process.env, HOME: cwd, AMC_HOME: resolve(cwd, "store"), AMC_CREDENTIALS_FILE: resolve(cwd, "credentials"),
       NO_COLOR: "1"
     },
     encoding: "utf8"
@@ -93,4 +95,15 @@ describe("tiered top-level help", () => {
     expect(audit).toContain("amc --help --all");
     expect(audit).not.toContain("`--help` output grew from 357 to 409 lines");
   });
+});
+
+test.each([["chat"], ["agent-loop", "chat"]])("starts %s help with the AI choices", (...args) => {
+  const result = runCli([...args, "--help"]);
+  expect(result.status).toBe(0);
+  const [first, expert] = result.stdout.split("For experts");
+  expect(first).toMatch(/^Ask an AI a question/);
+  expect(first).toContain("--provider");
+  expect(first).toContain("--model");
+  expect(expert).toContain("--validation-config");
+  expect(expert).toContain("--unsafe-unconfined-shell");
 });

@@ -112,8 +112,8 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
 
   for (const parent of [group, program]) withLeaseFileOption(withContinuityChatOptions(withReasoningAndRouteOptions(parent
     .command("chat")
-    .option("--agent <id>", "agent identity; defaults to AMC_AGENT_ID, the current agent, then default")
-    .description("Interactive native tasks over the existing governed run/resume path for the selected agent")
+    .option("--agent <id>", "Choose which agent to use.")
+    .description("Ask an AI a question and continue the chat here.")
     .option("--validation-config <path>", "operator JSON containing named public checks")
     .option("--validation-config-sha256 <digest>", "pin exact reviewed validation config bytes").option("--validation-repair <json>", VALIDATION_REPAIR_HELP)
     .option("--validate <id>", "run this public check after each completed turn; repeat to select more", collectOption)
@@ -126,8 +126,8 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--max-delegation-depth <n>", "maximum native child depth").option("--max-active-children <n>", MAX_ACTIVE_CHILDREN_HELP)
     .option("--delegate-scope <classes>", "explicit comma-separated child action classes")
     .option("--delegate-stop <condition>", "repeatable child stop: max-turns:N (initial executor turn plus continuations) or timeout-ms:N (whole child lifetime including idle)", collectDelegateStop).option("--no-delegate-stop", NO_DELEGATE_STOP_HELP, resetDelegateStops)
-    .option("--provider <id>", "explicit provider; asks in a terminal when omitted")
-    .option("--model <model>", "your model ID; asks for a real provider when omitted")
+    .option("--provider <id>", "Choose an AI company or type stub for made-up answers.")
+    .option("--model <model>", "Name the AI to use. AMC can ask you here.")
     .option("--base-url <origin>", "explicit HTTP(S) provider origin; retained for every turn and resume command")
     .option("--credential <ref>", "credential reference name, never a key value")
     .option("--credentials-home <dir>", "same credential home as agent-loop run").option("--credentials-file <path>", "same explicit credential file as agent-loop run")

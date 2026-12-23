@@ -69,16 +69,16 @@ describe("menu options", () => {
   it("names the key it found for chat and pre-selects chat over the demo", () => {
     const s = state({ signIn: [report("claude", "signed-out"), report("codex", "not-installed")],
       providerKeys: [{ id: "openai", displayName: "OpenAI", apiKeyEnv: "OPENAI_API_KEY" }] });
-    expect(menuOptions(s)).toContainEqual({ value: "chat", name: "Chat with a model (OPENAI_API_KEY found)" });
+    expect(menuOptions(s)).toContainEqual({ value: "chat", name: "Chat with an AI (OPENAI_API_KEY found)" });
     expect(menuOptions(s)).toContainEqual({ value: "sign-in-claude", name: "Sign in to Claude Code first" });
     expect(defaultChoice(s)).toBe("chat");
   });
   it("says the score is empty until AMC has a run", () => {
-    expect(menuOptions(state()).at(-1)!.name).toBe("Just show my score (empty for now)");
-    expect(menuOptions(state({ hasRun: true })).at(-1)!.name).toBe("Just show my score");
+    expect(menuOptions(state()).at(-1)!.name).toBe("Score this folder (no score yet)");
+    expect(menuOptions(state({ hasRun: true })).at(-1)!.name).toBe("Score this folder");
   });
   it("says when AMC is already running", () => {
-    expect(menuOptions(state({ studioRunning: true }))).toContainEqual({ value: "console", name: "Open the console in my browser (AMC is running)" });
+    expect(menuOptions(state({ studioRunning: true }))).toContainEqual({ value: "console", name: "Open AMC in my browser (AMC is running)" });
   });
   it("pre-selects the last choice while it is still offered, else the best one", () => {
     expect(defaultChoice(state({ lastChoice: "score" }))).toBe("score");
@@ -97,11 +97,11 @@ describe("score next step", () => {
   it("names one next step from what was detected", () => {
     expect(scoreNextStep(state({ signIn: [report("claude", "signed-in"), report("codex", "signed-in")] }))).toBe("Next: run amc and choose Watch Claude Code.");
     expect(scoreNextStep(state({ signIn: [report("claude", "signed-out"), report("codex", "signed-in")] }))).toBe("Next: run amc and choose Watch Codex.");
-    expect(scoreNextStep(state({ providerKeys: [{ id: "openai", displayName: "OpenAI", apiKeyEnv: "OPENAI_API_KEY" }] }))).toBe("Next: run amc and choose Chat with a model.");
-    expect(scoreNextStep(state())).toBe("Next: run amc and choose Try a demo chat.");
+    expect(scoreNextStep(state({ providerKeys: [{ id: "openai", displayName: "OpenAI", apiKeyEnv: "OPENAI_API_KEY" }] }))).toBe("Next: run amc and choose Chat with an AI.");
+    expect(scoreNextStep(state())).toBe("Next: run amc and choose Try made-up answers.");
   });
   it("without detection (no terminal, --no-menu) points at the menu", () => {
-    expect(scoreNextStep(null)).toBe("Next: run amc in your terminal and pick what to do (watch Claude Code or Codex, chat, or open the console).");
+    expect(scoreNextStep(null)).toBe("Next: type amc to open AMC or choose a job.");
   });
 });
 
@@ -172,7 +172,7 @@ function fake(picks: FrontDoorChoice[], over: Partial<FrontDoorIo> & { states?: 
 describe("the coding setup in the menu (UX-01)", () => {
   it("offers the setup for a menu workspace, never pre-selected, and the coding chat once it is set up", () => {
     const fresh = state({ coding: "can-set-up" });
-    expect(menuOptions(fresh)).toContainEqual({ value: "coding-setup", name: "Set up an agent that edits files and runs commands here (asks you first)" });
+    expect(menuOptions(fresh)).toContainEqual({ value: "coding-setup", name: "Set up file edits and commands (asks you first)" });
     expect(defaultChoice(fresh)).toBe("demo-chat");
     expect(defaultChoice(state({ coding: "can-set-up", lastChoice: "coding-setup" })), "a remembered setup is not pre-selected").toBe("demo-chat");
     const ready = state({ coding: "ready" });
@@ -205,6 +205,15 @@ describe("runFrontDoor", () => {
     expect(no.lines.join("\n")).toContain("run amc down in the other folder");
   });
 
+
+  it("speaks before the sign-in checks", async () => {
+    const f = fake(["score"]);
+    const detect = f.io.detect;
+    await runFrontDoor({ ...f.io, detect: () => {
+      expect(f.lines[0]).toBe("AMC starts on this computer. This takes a few seconds.");
+      return detect();
+    } });
+  });
 
   it("build an agent: starts AMC (the A4 preview is on by default) and opens the guided trial; a running AMC is left as it is", async () => {
     const f = fake(["build"]);
@@ -265,7 +274,7 @@ describe("runFrontDoor", () => {
     const f = fake(["sign-in-claude", "score"], { states: [state({ signIn: [report("claude", "signed-out"), report("codex", "not-installed")] }), state()] });
     await runFrontDoor(f.io);
     expect(f.amc).toEqual([["login", "claude"]]);
-    expect(f.scores).toEqual(["Next: run amc and choose Try a demo chat."]);
+    expect(f.scores).toEqual(["Next: run amc and choose Try made-up answers."]);
     expect(f.saved).toEqual(["sign-in-claude", "score"]);
   });
   it("chat, demo chat and console run the existing commands", async () => {

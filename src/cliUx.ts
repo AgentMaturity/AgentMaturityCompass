@@ -1,4 +1,5 @@
-import type { Command } from "commander";
+import { Help, type Command } from "commander";
+import { fold, logo, success } from "./cliFormat.js";
 import surface from "./surface.json" with { type: "json" };
 
 type SupportTier = keyof typeof surface.commands;
@@ -302,32 +303,79 @@ export function renderCommandInventoryMarkdown(entries: CliCommandInventoryEntry
 
 /** The short task list `amc --help` and `amc help` print; each row only when its command is registered. */
 const START_ROWS: ReadonlyArray<[path: string, shown: string, description: string]> = [
-  ["", "", "Pick what to do: watch Claude Code or Codex, chat, or open the console"],
-  ["up", "up / amc down", "Start or stop AMC and its console in your browser"],
-  ["login status", "login status", "Show whether Claude Code and Codex are signed in"],
-  ["agent-loop chat", "agent-loop chat", "Chat with a model; every turn is recorded"],
-  ["connect", "connect", "Connect an existing agent"],
-  ["doctor", "doctor", "Check this folder and name each fix"],
-  ["domain pack list", "domain pack list", "List the free Industry Packs (self-reported questionnaires)"],
-  ["user init", "user init", "Create your console account (new workspace only; see amc user add)"]
+  ["", "", "Open AMC or choose a job."],
+  ["up", "up / amc down", "Start or close AMC."],
+  ["chat", "chat", "Ask an AI a question."],
+  ["agent-loop chat", "agent-loop chat", "Chat with an agent."],
+  ["login status", "login status", "Check helper sign-ins."],
+  ["connect", "connect", "Watch an agent."],
+  ["doctor", "doctor", "Check this folder."],
+  ["domain pack list", "domain pack list", "Find questions by field."],
+  ["user init", "user init", "Set up a first owner."]
 ];
 
 export function renderGroupedHelp(program: Command): string {
   const existing = commandPathSet(program);
-  const rows = START_ROWS.filter(([path]) => path === "" || (existing.has(path) && tiers.get(path) === "core"))
+  const rows = START_ROWS.filter(([path]) => path === "" || existing.has(path))
     .map(([, shown, description]) => formatHelpRow(shown, description));
   return [
-    "Agent Maturity Compass",
-    "",
-    "Usage: amc [command] [options]",
-    "",
-    "Start here:",
-    ...rows,
-    "",
-    "More:",
-    "  amc help <command>               Detailed help for any command",
-    "  amc --help --all                 Every command and option"
+    logo(["Agent Maturity Compass", "Chat with an AI or give an agent a job."]),
+    "", "Usage: amc [command] [options]", "", "Start here:", ...rows, "",
+    "More:", "  amc help <command>               Help for one command.",
+    "  amc --help --all                 All commands and options."
   ].join("\n");
+}
+
+/** Group help only. The parser and the order of options in commands --json stay intact. */
+export function guideTerminalCommands(program: Command): void {
+  const chat = ["--provider", "--model", "--agent"];
+  const guides: Record<string, [string[], string]> = {
+    chat: [chat, "amc chat --provider stub --tools none"],
+    "agent-loop chat": [chat, "amc agent-loop chat --provider stub --tools none"],
+    up: [["--demo", "--no-open"], "amc up"],
+    status: [[], "amc status"],
+    doctor: [["--json"], "amc doctor"],
+    approvals: [[], "amc approvals list --agent default"],
+    "approvals list": [["--agent", "--status"], "amc approvals list --agent default"],
+    sessions: [[], "amc sessions list"],
+    "sessions list": [["--agent", "--limit"], "amc sessions list"],
+    verify: [["--expect-monitor", "--repair", "--json"], "amc verify"],
+    score: [["--tier"], "amc score"],
+    freeze: [[], "amc freeze status"],
+    "freeze status": [["--agent"], "amc freeze status"],
+    "freeze lift": [["--agent", "--incident", "--reason"], "amc freeze status"],
+    connect: [["--agent", "--status"], "amc connect --status"]
+  };
+  const help = new Help();
+  for (const [path, [common, next]] of Object.entries(guides)) {
+    const cmd = path.split(" ").reduce<Command | undefined>((parent, name) =>
+      parent?.commands.find(child => child.name() === name), program);
+    if (!cmd) continue;
+    for (const option of cmd.options) {
+      if (!common.includes(option.long ?? "")) option.helpGroup("For experts");
+    }
+    cmd.configureHelp({
+      minWidthToWrap: 16,
+      commandDescription() { return ""; },
+      formatHelp(command, helper) {
+        return fold(command.description(), "") + "\n\n" + help.formatHelp(command, helper);
+      },
+      visibleOptions(command) {
+        const rank = (flag = "") => {
+          const index = common.indexOf(flag);
+          return index < 0 ? common.length : index;
+        };
+        return help.visibleOptions(command).sort((a, b) => rank(a.long) - rank(b.long));
+      },
+      formatItem(term, termWidth, description, helper) {
+        if (termWidth + 28 > (helper.helpWidth ?? 80)) {
+          return "  " + term + (description ? "\n" + fold(description, "    ") : "");
+        }
+        return fold(help.formatItem.call(helper, term, termWidth, description, helper), "");
+      }
+    });
+    cmd.addHelpText("after", () => success("\nNext: " + next));
+  }
 }
 
 const HELP_PROFILES = {

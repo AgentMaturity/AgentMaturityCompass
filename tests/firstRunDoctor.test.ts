@@ -102,7 +102,7 @@ describe("amc doctor names each first-run precondition and its fix", () => {
     const text = renderDoctorText(report);
     expect(text).toContain("[WARN] runtime-firewall-policy");
     expect(text).toContain("fix: Run: amc firewall enable");
-    expect(text).toMatch(/warning\(s\) name a precondition that is still missing/);
+    expect(text).toMatch(/Warnings with a fix: \d+/);
     expect(text).not.toContain("All critical checks pass");
   });
 

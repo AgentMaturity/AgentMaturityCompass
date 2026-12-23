@@ -141,7 +141,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     options = { ...options, ...profile.effectiveOptions };
     validation = resolveNativeValidationSelection(options);
   } catch (error) {
-    io.error(error instanceof Error ? error.message : "Native chat composition could not be resolved."); io.fail(); return;
+    io.error(error instanceof Error ? error.message : "AMC could not set up this chat. Type amc chat --help."); io.fail(); return;
   }
   const entry = process.argv[1];
   if (entry === undefined) { io.error("The AMC CLI entrypoint is unavailable."); io.fail(); return; }
@@ -427,34 +427,35 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let confinementShown = false;
     const say = (line: string) => { for (const part of wrapLine(line, process.stdout.columns ?? null)) io.log(part); };
     const showScope = () => {
-      say(`Native chat · agent ${guide.agentId} · provider ${provider} · model ${model}`);
-      if (guide.baseUrl !== null) say(`Provider origin: ${guide.baseUrl}`);
-      if (guide.credential !== null) say(`Credential reference: ${guide.credential.ref}; local source ${guide.credential.source ?? "unavailable"}. This setup snapshot is not remote authentication proof.`);
+      say(`Chat with ${provider === "stub" ? "made-up answers" : model + " (" + provider + ")"} · agent ${guide.agentId}`);
+      if (guide.baseUrl !== null) say(`AI address: ${guide.baseUrl}`);
+      if (guide.credential !== null) say(`Key name: ${guide.credential.ref}. Source: ${guide.credential.source ?? "unavailable"}. AMC has not checked access yet.`);
       if (profile.presetId !== null) say(`Signed native preset: ${profile.presetId}; changes require a new reviewed chat.`);
       if (options.delegate) say("Native in-process delegation enabled under the signed tool grant, configured scope and depth bound.");
-      say(provider === "stub" ? "Local demonstration: canned replies, no real model answer." : "Real provider: requests may incur charges; local setup does not prove authentication or model access.");
+      say(provider === "stub" ? "No AI runs. AMC repeats your words so you can check the record." : "Your words go to the selected AI. The AI company may charge you.");
       say(tools === "workspace"
-        ? `Workspace tools on${options.tools === undefined ? " (this workspace is set up for them; --tools none turns them off)" : ""}. The signed allowlist and Action Policy still decide what runs; ${gateActive ? "an approval gate is active." : "no approval gate is active, so a call the Action Policy allows runs without asking anyone."}`
-        : tools === "echo" ? "Echo demonstration tool only; no workspace editing tool is offered."
-          : "No tools offered; model replies cannot edit workspace files through this session.");
-      const asks = "Before a gated call runs, this terminal shows what it would do and asks you; where the approval policy lets one person decide, you type y or n and press Enter, otherwise a signed-in reviewer decides.";
+        ? `Tools for this folder are on${options.tools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
+        : tools === "echo" ? "The agent can repeat text. It cannot edit files here."
+          : "No tools. The AI cannot edit files through this chat.");
+      const asks = "When a rule asks first, read the request here. If you can decide alone, type y or n and press Enter. Otherwise a signed-in reviewer decides.";
       if (approvalMode !== undefined && approvalMode.ok) say(`Approval mode: ${approvalMode.mode}${modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
-      if (approvalClass !== undefined) say(`Tool approval gate: ${approvalClass}, risk ${approvalRisk}. ${asks}`);
+      if (approvalClass !== undefined) say(`Approval required: ${approvalClass}, risk ${approvalRisk}. ${asks}`);
       if (mcpArgs.length > 0) say("MCP tools use each reviewed catalog and pinned config. Each turn starts and disposes its own configured servers; a changed catalog or config refuses the run. /mcp shows each mount.");
       if (extensions.list().length > 0) say(`Signed native extensions: ${extensions.list().map(item => item.id).join(", ")}. /extensions lists their commands and reviewed digests.`);
       if (validation) say(`Public task checks: ${validation.checks.map(check => check.title).join(", ")}. Existing shell permissions and approvals still apply.`);
-      say(`Every turn writes AMC session evidence. Limit: ${maxSteps} model steps per turn, ${maxTokens} output tokens per request.`);
+      say(`Limits per question: ${maxSteps} steps. Each AI answer can use up to ${maxTokens} tokens.`);
       if (planMode) say(planStart.restored ? PLAN_MODE_RESTORED : PLAN_MODE_ON);
-      say(`Session: ${sessionId ?? "created on first task"}${forkFrom === null ? "" : `; next task forks ${forkFrom}`}`);
+      if (sessionId || forkFrom) say(`Chat: ${sessionId ?? "new"}${forkFrom === null ? "" : `. Continues from ${forkFrom}.`}`);
     };
     showScope();
-    if (forkFrom !== null) io.log("The fork copies the verified parent conversation into a new signed session; unsupported history refuses before creating a child.");
+    if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
     say(process.env.TERM === "dumb"
-      ? "Type a task. /help lists commands. Ctrl-C requests cancellation during a command or exits at the prompt."
-      : "Type a task. /help lists commands; Tab completes them. Up/Down recalls input in this terminal only. Ctrl-C requests cancellation during a command or exits at the prompt.");
-    say("Write @path to attach a file from this folder. Replies stream as they arrive; the line under each reply says whether it was recorded.");
-    if (saved !== null) say(`Resuming session ${sessionId} with the settings it was started with.`);
-    if (options.session !== undefined) io.log("The first reply also displays prior recorded assistant text from the resumed session.");
+      ? "Type /help for commands. Ctrl-C asks AMC to cancel or leaves an idle chat."
+      : "Type /help for commands. Tab completes them. Arrow keys recall your words here. Ctrl-C asks AMC to cancel or leaves an idle chat.");
+    say("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it.");
+    if (saved !== null) say(`Continuing chat ${sessionId} with its original settings.`);
+    if (options.session !== undefined) io.log("The first answer includes earlier answers from this chat.");
+    say("Ask a question, or type /exit to leave. Try: What is missing from a meeting invite with no time?");
     const handleBuiltin = async (text: string): Promise<boolean> => {
       if (text === "/exit") return true;
       if (text === "/help") {
@@ -743,7 +744,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const ending = freshEndings.at(-1);
       // HP-04: an unchecked or failed-check turn's status sits right under the reply, in plain words.
       for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row)) io.log(chalk.yellow(describeTurnCheck(row)));
-      io.log(renderTurnFooter({ recorded: shownLive || fresh.length > 0, turn: ending?.turn, ending: ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
+      say(`${provider === "stub" ? "Made-up answers" : model} · ` + renderTurnFooter({ recorded: shownLive || fresh.length > 0, turn: ending?.turn, ending: ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
       if (!(outcome.code === 0 && ending?.reason === "complete" && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
       if (tools === "workspace") for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
@@ -752,7 +753,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // session side effects did not settle, so it is named here from the code itself.
       const sideEffectsUnsettled = outcome.code === 6;
       if ((outcome.code !== 0 && !(outcome.code !== null && outcome.code >= 3 && outcome.code <= 6)) || outcome.truncated || summary.driverStatus === "failed") {
-        io.error("The turn failed or was interrupted. No successful task completion is claimed; /inspect and /verify show what was recorded.");
+        io.error("AMC could not finish. Type /inspect or /verify to check what AMC recorded.");
         io.fail();
       } else if (outcome.cancelRequested || ending?.reason !== "complete" || sideEffectsUnsettled) {
         const why = sideEffectsUnsettled && ending?.reason === "complete" ? "the session's side effects did not all settle (a refused, unknown or still-open receipt; exit code 6)" : ending?.reason ?? "no recorded turn ending";

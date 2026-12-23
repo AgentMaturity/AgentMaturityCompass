@@ -2,36 +2,46 @@
 
 ## First recorded action
 
+Start in a new, empty folder. Type `amc` to open Chat. [Get AMC](#install-options) if your terminal cannot find it.
+Keep the link private. Type `amc down` in the same terminal when you finish.
+
+Ask “My train leaves at noon. What else belongs on my ticket?” Use made-up data.
+An online AI receives your question and may charge you. Check the answer yourself.
+
+To try the recorder without connecting an AI, type `amc chat --provider stub --tools none`.
+It repeats your words. Type `/exit`, then `amc verify` in the folder AMC printed.
+A failed check needs investigation. Type `amc verify --repair` for an explanation.
+
 ### Try one task without writing code
 
 Use a fictional example first. You can check what AMC records before connecting an AI account.
 
-1. **Open your workspace.** If you have a trusted local build of [AMC Preview for Apple Silicon](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), open **AMC Preview.app** to start a chat. For this guided task, choose **Keep my work** and then **Make an account**. This is a development build. If you already have Studio, open it directly on this computer. The guided trial requires a local owner and a writable workspace. A shared website or a forwarded connection cannot run it.
+1. **Open your workspace.** If you have a trusted local build of [AMC Preview for Apple Silicon](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), open **AMC Preview.app** to start a chat. For this guided task, choose **Keep my work** and then **Make an account**. This is a development build. If you already have AMC, open it directly on this computer. The guided trial requires a local owner and a writable workspace. A shared website or a forwarded connection cannot run it.
 2. **Set up sign-in.** When **Protect your workspace** appears, scan the code with your authenticator app, enter the six digits and choose **Continue**. Save the recovery codes somewhere private. Confirm you saved them and choose **Open my workspace**.
 3. **Pick a job.** If you are on Home, choose **Build an agent**. On Agent projects, choose **Choose a task**. If the field picker is open, start there. Choose **Health** and **Digital Health Record**. The fictional handover lists a consent reference for record A and leaves it out for record B. Choose **Use this example**. Read the job and limits, then select **Save and choose a model**.
 4. **Try it.** Choose **Sample reply** and **Review this run**. Check the text and destination, then choose **Run sample**. The sample echoes your input so you can check the recording. For a real answer on a Mac with the bundled model, choose **Built into this Mac app**, review the text and select **Run on this Mac**.
 5. **Read the answer.** A useful model reply flags the missing reference on B and leaves any decision about consent to a person. If it invents a reference or makes a decision, stop. A signed record can contain a wrong answer.
-6. **Check the recording.** Look for ticks beside **Complete reply recorded**, **One turn with no tools** and **Signature checked**. If a check has a dash, open the record and read why. If AMC needs a trusted key, ask the workspace owner to [check the recorder fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace). Keep the result unverified until that succeeds.
+6. **Check the recording.** Look for ticks beside **Complete reply recorded**, **One turn with no tools** and **Signature checked**. If a check has a dash, open the record and read why. If AMC needs a trusted key and you own the folder, [check the recorder fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace). Otherwise ask the owner. Leave the result unverified until the check succeeds.
 7. **Check the saved copy.** Once those checks pass, choose **Save evidence**. Keep the **Run check code** separately. Choose **Download offline checker**. Open the checker in a browser, choose the saved JSON file, paste the separate code and choose **Check this run**. Look for **Signature and run match your code.** If you see a mismatch, stop and check the file and code with the person who saved them. This checks the signed run summary. It excludes your prompt and the reply text.
-8. **Check the words too.** If you need the reply, choose **Save reply as text** in Studio. After the signature checks out, open **Check a reply file** in the checker. Choose the original text file. A match shows the words stayed the same. You still need to check the facts.
+8. **Check the words too.** If you need the reply, choose **Save reply as text** in AMC. After the signature checks out, open **Check a reply file** in the checker. Choose the original text file. A match shows the words stayed the same. You still need to check the facts.
 
 **Using your own AI**
 
-[Connect an eligible ChatGPT account or use an API key](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) from local Studio. Check the provider, model and text before sending anything. A run can use plan allowance or cost money. For a Claude subscription, use the separate copy-and-compare option in Claude. AMC treats pasted replies as self-reported. For a recorded Claude run, use an Anthropic API key.
+[Connect an eligible ChatGPT account or use an API key](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) from AMC on this computer. Check the AI company, model and text before sending anything. A run can use plan allowance or cost money. For a Claude subscription, use the separate copy-and-compare option in Claude. AMC treats pasted replies as self-reported. For a recorded Claude run, use an Anthropic API key.
 
 **Before real work**
 
 A trial runs once without tools. It does not deploy an agent. Industry Packs are experimental starting points. Discuss the rules, data, approvals and stop conditions with the people responsible for your work. Use [A4 Forge](A4_FORGE.md) to define the job, assemble a version, test it and review a release.
 
-### Keep going in Studio
+### Keep going in AMC
 
 - **Try a second example.** Check a real model reply against the input. If the record verifies, any text checks pass and the answer meets your requirements, select **Meets my check**. Open **Save this task for another day**. Review who can see it, then choose **Save task for next time**. From Home, open **Build an agent** and then **Saved tasks**. From Agent projects, select **Choose a task** first. [Use fresh input](A4_FORGE.md#run-the-same-task-with-another-example).
 - **Check the limits.** [Try changing a permission](A4_FORGE.md#check-a-change-in-permission), then check whether the model stopped when you expected it to. [Ask another person to review the reply](A4_FORGE.md#ask-someone-to-check-one-reply) before relying on it.
-- **Prepare a release.** Each Industry Pack requires separate reviewers for real work. If you work alone and Studio offers **Just me, as practice**, you can approve your own initial work for learning. AMC records that choice. You still need two other people to finish the second stage and continue. [See who can approve each step](A4_FORGE.md#approvals-and-separation-of-duties).
+- **Prepare a release.** Each Industry Pack requires separate reviewers for real work. If you work alone and AMC offers **Just me, as practice**, you can approve your own initial work for learning. AMC records that choice. You still need two other people to finish the second stage and continue. [See who can approve each step](A4_FORGE.md#approvals-and-separation-of-duties).
 
 ### Use a terminal
 
-Run a local demonstration, then check its signed record. This uses the stand-in model and an echo tool. No provider account or paid request is needed. It checks recording and replay. It does not establish model quality or a maturity level.
+Run a local demonstration, then check its signed record. This uses made-up answers and an echo tool. No provider account or paid request is needed. It checks recording and replay. It does not establish model quality or a maturity level.
 
 **From the current source checkout**, use Node 22 and pnpm. Run `pnpm install --frozen-lockfile`, `pnpm run build` and `npm pack --ignore-scripts --offline` to create the development archive. This package is for testing. Set `AMC_ARCHIVE` to its absolute path and `AMC_INSTALL` to an empty private installation directory outside the workspace. Use a fresh workspace directory for the commands below. Set `AMC_VAULT_PASSPHRASE` through your private shell or CI secret store before starting.
 
@@ -51,7 +61,7 @@ amc agent-loop verify "$session" --json --expect-monitor "$pin"
 ```
 <!-- first-run:end -->
 
-**To open Studio**, run `amc up` in this workspace and keep Studio running. Follow the private link for chat. Use `amc account` for the first owner and follow the [account instructions](CONSOLE.md#accounts). On Home, choose **Try a sample task** or **Run a task**. Review the sample prompt, confirm that the local stand-in and no tools are selected, then press **Run task**.
+**To open AMC**, run `amc up` in this workspace and keep AMC running. Follow the private link for chat. Use `amc account` for the first owner and follow the [account instructions](CONSOLE.md#accounts). On Home, choose **Try a sample task** or **Run a task**. Review the sample prompt, confirm that the local stand-in and no tools are selected, then press **Run task**.
 
 ### Install options
 

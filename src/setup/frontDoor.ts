@@ -7,6 +7,7 @@
  * itself never runs without a terminal or under an agent marker (shouldShowFrontDoor); everything else keeps the old path.
  * Decisions are pure functions; terminal, process and file I/O come in through FrontDoorIo.
  */
+import { logo } from "../cliFormat.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -65,14 +66,14 @@ export function menuOptions(state: FrontDoorState): MenuOption[] {
   return [
     { value: "browser-chat", name: "Chat with an AI in my browser" },
     ...state.signIn.map(agentOption).filter((option): option is MenuOption => option !== null),
-    ...(state.coding === "ready" ? [{ value: "coding-chat" as const, name: "Work here with an agent that edits files and runs commands (asks you first)" }]
-      : state.coding === "can-set-up" ? [{ value: "coding-setup" as const, name: "Set up an agent that edits files and runs commands here (asks you first)" }]
-        : state.coding === "interrupted" ? [{ value: "coding-setup" as const, name: "Finish or undo the coding setup that was interrupted (asks you first)" }] : []),
-    ...(key === undefined ? [] : [{ value: "chat" as const, name: `Chat with a model (${key.apiKeyEnv} found)` }]),
-    { value: "demo-chat", name: "Try a demo chat (no account or key needed)" },
-    { value: "build", name: "Build an agent for my industry (A4 Forge preview)" },
-    { value: "console", name: state.studioRunning ? "Open the console in my browser (AMC is running)" : "Open the console in my browser" },
-    { value: "score", name: state.hasRun ? "Just show my score" : "Just show my score (empty for now)" }
+    ...(state.coding === "ready" ? [{ value: "coding-chat" as const, name: "Work here with an agent (asks before edits and commands)" }]
+      : state.coding === "can-set-up" ? [{ value: "coding-setup" as const, name: "Set up file edits and commands (asks you first)" }]
+        : state.coding === "interrupted" ? [{ value: "coding-setup" as const, name: "Finish or undo the interrupted setup (asks you first)" }] : []),
+    ...(key === undefined ? [] : [{ value: "chat" as const, name: `Chat with an AI (${key.apiKeyEnv} found)` }]),
+    { value: "demo-chat", name: "Try made-up answers (no account or key needed)" },
+    { value: "build", name: "Give an agent a job" },
+    { value: "console", name: state.studioRunning ? "Open AMC in my browser (AMC is running)" : "Open AMC in my browser" },
+    { value: "score", name: state.hasRun ? "Score this folder" : "Score this folder (no score yet)" }
   ];
 }
 
@@ -95,13 +96,13 @@ export function defaultChoice(state: FrontDoorState): FrontDoorChoice {
 }
 
 const NEXT_LABEL: Partial<Record<FrontDoorChoice, string>> = {
-  "watch-claude": "Watch Claude Code", "watch-codex": "Watch Codex", "coding-chat": "Work here with an agent", chat: "Chat with a model",
-  "demo-chat": "Try a demo chat"
+  "watch-claude": "Watch Claude Code", "watch-codex": "Watch Codex", "coding-chat": "Work here with an agent", chat: "Chat with an AI",
+  "demo-chat": "Try made-up answers"
 };
 
 /** One next step under the score: the best menu choice when AMC knows what is here, else the menu itself. */
 export function scoreNextStep(state: FrontDoorState | null): string {
-  if (state === null) return "Next: run amc in your terminal and pick what to do (watch Claude Code or Codex, chat, or open the console).";
+  if (state === null) return "Next: type amc to open AMC or choose a job.";
   const offered = new Set(menuOptions(state).map((option) => option.value));
   const best = BEST.find((choice) => offered.has(choice)) ?? "demo-chat";
   return `Next: run amc and choose ${NEXT_LABEL[best]}.`;
@@ -172,15 +173,15 @@ async function ensureStudio(io: FrontDoorIo, extraEnv: Readonly<Record<string, s
   if (running !== null) return running;
   const ownPorts = await io.portsIfDefaultBusy();
   if (ownPorts !== null) {
-    io.log("Another AMC folder is already running on this Mac and holds AMC's default ports.");
-    if (!(await io.confirm("Start AMC for this folder on its own ports? (Watching Claude Code or Codex and the console work the same.)"))) {
+    io.log("Another AMC folder is already running on this computer and holds AMC's default ports.");
+    if (!(await io.confirm("Start AMC for this folder on its own ports?"))) {
       io.log("Nothing was started. To use the default ports here, run amc down in the other folder first.");
       return null;
     }
     io.log(`This folder's AMC uses gateway port ${ownPorts.AMC_GATEWAY_PORT}. Commands that send model traffic through AMC's gateway from here need `
       + `AMC_GATEWAY_PORT=${ownPorts.AMC_GATEWAY_PORT} set; amc connect prints the right address.`);
   }
-  io.log("Starting AMC on this Mac...");
+  io.log("Starting AMC on this computer.");
   const origin = io.runAmc(["up", "--no-baseline"], true, { ...extraEnv, ...ownPorts }) === 0 ? io.studioOrigin() : null;
   if (origin === null) io.log("AMC did not start; the lines above say why. Fix that, then run amc again.");
   return origin;
@@ -189,7 +190,7 @@ async function ensureStudio(io: FrontDoorIo, extraEnv: Readonly<Record<string, s
 async function watchAgent(io: FrontDoorIo, agent: (typeof AGENTS)[keyof typeof AGENTS]): Promise<void> {
   const origin = await ensureStudio(io);
   if (origin === null) return;
-  if (!(await io.confirm(`Add AMC's watch hook to this project's ${agent.name} settings? It sends what ${agent.name} does to AMC on this Mac (${origin}).`))) {
+  if (!(await io.confirm(`Add AMC's watch hook to this project's ${agent.name} settings? It sends what ${agent.name} does to AMC on this computer (${origin}).`))) {
     io.log(`Nothing was changed. To add it later: amc connect hooks install --provider ${agent.provider} --mode observe --agent default`);
     return;
   }
@@ -201,7 +202,7 @@ async function watchAgent(io: FrontDoorIo, agent: (typeof AGENTS)[keyof typeof A
   }
   if (await io.confirm(`Start ${agent.name} here now?`)) io.runTool(agent.binary);
   else io.log(`Start ${agent.binary} in this folder when you are ready. Check the hook: amc connect hooks status --provider ${agent.provider}`);
-  io.log(`See what AMC recorded in the console: ${origin}/console`);
+  io.log(`See what the other program reported to AMC: ${origin}/console`);
 }
 
 /** A browser window is opened only on a yes; on a no, or when it cannot be opened, the address is printed instead. */
@@ -224,15 +225,16 @@ async function buildAgent(io: FrontDoorIo, wasRunning: boolean): Promise<void> {
   const origin = await ensureStudio(io);
   if (origin === null) return;
   await showInBrowser(io, `${origin}/console/a4?try=1`);
-  io.log("Sign in as the workspace owner. To make the first account, type amc account and link your authenticator.");
-  io.log("First, pick your industry or write a task. Try the example without a key. You can review the reply and save a signed record on your own.");
-  io.log("The trial cannot use tools or release an agent. Open the project when you are ready to set up approvals.");
+  io.log("Sign in as the owner. To make the first account, type amc account and link your authenticator.");
+  io.log("First, pick your industry or write a job. Try made-up data without a key. Check the answer.");
+  io.log("This test cannot use tools or put an agent to work. Check the recorder key before saving evidence.");
 
   if (wasRunning) io.log("AMC was already running. If the page says agent projects are turned off, it was started with AMC_A4_PREVIEW=0: run amc down, then choose this line again.");
 }
 
+export const STARTING = "AMC starts on this computer. This takes a few seconds.";
+
 export async function openChat(io: FrontDoorIo): Promise<void> {
-  io.log("AMC starts on this computer. This takes a few seconds.");
   const ports = io.studioOrigin() ? null : await io.portsIfDefaultBusy();
   if (io.runAmc(["up", "--no-baseline"], true, { ...ports, AMC_OPEN_CHAT: "1" }) !== 0)
     throw new Error("AMC did not start. Check the message above and type amc again.");
@@ -258,7 +260,9 @@ async function act(io: FrontDoorIo, choice: FrontDoorChoice, state: FrontDoorSta
 }
 
 /** The menu loop: a sign-in returns to the menu with fresh detection; every other choice ends it. */
-export async function runFrontDoor(io: FrontDoorIo): Promise<void> {
+export async function runFrontDoor(io: FrontDoorIo, announced = false): Promise<void> {
+  if (!announced) io.log(STARTING);
+  io.log(logo(["Welcome to AMC.", "Choose with the arrow keys.", "", "Press Enter to continue."]));
   for (;;) {
     const state = io.detect();
     const choice = await io.select("What do you want to do?", menuOptions(state), defaultChoice(state));

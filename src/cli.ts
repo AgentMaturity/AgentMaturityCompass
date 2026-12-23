@@ -52,7 +52,7 @@ import {
   buildCommandInventory,
   cliDiscoverabilityFooter,
   flattenCommandPaths,
-  helpProfileNames,
+  helpProfileNames, guideTerminalCommands,
   parseUnknownCommandToken,
   renderCommandInventoryMarkdown,
   renderGroupedHelp,
@@ -329,8 +329,9 @@ import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphras
 import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
 import { VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { homeFolder } from "./setup/homeFolder.js";
-import { chatAtTerminal, prepareFirstChat, registerAccountCommand } from "./cli-account-commands.js";
-import { openChat, runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo } from "./setup/frontDoor.js";
+import { success, fold, table } from "./cliFormat.js";
+import { chatAtTerminal, linkTerminal, prepareFirstChat, registerAccountCommand } from "./cli-account-commands.js";
+import { STARTING, openChat, runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo } from "./setup/frontDoor.js";
 import { ensureInstantVaultMode, type InstantVaultMode } from "./cli/instantVaultMode.js";
 import { generatedPassphraseForInit, generatedPassphraseRoute, newVaultPassphraseChoices, promptNewSecret, rememberInitPassphrase, rememberOrShowOnce, shownOncePassphraseLines, skipVaultPassphrase } from "./cli/initPassphrase.js";
 import { ensureUpVaultPassphrase, finishUp, runFirstBaselineIfNeeded } from "./studio/oneCommandUp.js";
@@ -1578,7 +1579,7 @@ async function renderInstantFullScore(
     return;
   }
   console.log("");
-  console.log(chalk.bold.hex('#4AEF79')("  AMC Full Score"));
+  process.stdout.write(report.evidenceCoverage === 0 ? "Not enough evidence to score this agent yet.\n" : "Score from records in this folder\n");
   console.log(chalk.gray(`  Agent: ${report.agentId} | Run: ${report.runId}`));
   console.log(chalk.gray(`  Generated in ${(elapsedMs / 1000).toFixed(1)}s | Questions: ${fullQuestionCount}`));
   console.log(chalk.gray(`  Artifact seal: ${report.ledgerUnpinnedOnly === true ? "UNPINNED" : report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}\n  ${publicAnchorLine(publicAnchorStatus(opts.workspace ?? process.cwd()))}`));
@@ -1597,9 +1598,7 @@ async function renderInstantFullScore(
   }
   console.log("");
   for (const layer of report.layerScores) {
-    const lv = Math.max(0, Math.min(5, Math.round(layer.avgFinalLevel)));
-    const bar = "█".repeat(lv) + "░".repeat(5 - lv);
-    console.log(`  ${layer.layerName.padEnd(28)} L${layer.avgFinalLevel.toFixed(2)} ${bar}`);
+    process.stdout.write(`  ${layer.layerName.padEnd(28)} L${layer.avgFinalLevel.toFixed(2)}\n`);
   }
   await printTopGaps(report.questionScores, report.questionApplicability);
   console.log("");
@@ -1615,10 +1614,10 @@ async function renderInstantFullScore(
   }
   // The artifact paths stay in the JSON output and under .amc/; the person reading this needs one next step.
   console.log(chalk.gray("  The full report is saved in .amc/. Read it with: amc report latest"));
-  if (opts.studioEvidenceUrl) console.log(chalk.gray(`  Evidence in the console: ${opts.studioEvidenceUrl}`));
+  if (opts.studioEvidenceUrl) process.stdout.write(`  Evidence in AMC: ${opts.studioEvidenceUrl}\n`);
   // CLI-01: once runs are recorded but none is scored, the menu's "try a demo chat" would be a loop; the readiness step says what counts.
   const loops = report.evidenceCoverage === 0 && recorded > 0;
-  if (!loops) console.log(chalk.bold(`  ${opts.nextStep ?? scoreNextStep(null)}`));
+  if (!loops) process.stdout.write(success(fold(opts.nextStep ?? scoreNextStep(null))) + "\n");
   console.log("");
 }
 
@@ -2347,7 +2346,7 @@ program
 
 program
   .command("doctor")
-  .description("Check runtime availability and wrap readiness")
+  .description("Check this folder and see what needs fixing.")
   .option("--json", "emit structured JSON output", false)
   .option("--strict", "require an initialized, healthy AMC workspace", false)
   .option("--live-probes", "explicitly allow notary signing and gateway model requests; provider charges may apply", false)
@@ -2375,8 +2374,7 @@ program
       process.exit(result.ok ? 0 : 1);
       return;
     }
-    console.log(result.text);
-    console.log("");
+    process.stdout.write(fold(result.text, "") + "\n\n");
     const fmt = await import("./cliFormat.js");
     // Every failing or warning check names its own fix; print those verbatim,
     // blocking ones first, so the operator copies rather than hunts. A warning
@@ -2387,15 +2385,15 @@ program
     if (!result.ok) {
       console.log(fmt.nextSteps(doctorNextSteps(result, [
         result.workspaceInitialized
-          ? { cmd: "amc doctor-fix", desc: "Auto-repair common workspace issues" }
-          : { cmd: "amc", desc: "Initialize this workspace and generate its first evidence result" },
+          ? { cmd: "amc doctor-fix", desc: "Fix common problems in this folder" }
+          : { cmd: "amc", desc: "Open AMC in this folder" },
         { cmd: "amc help", desc: "All available commands" },
       ])));
     } else if (fixCount > 0) {
-      console.log(fmt.warn(`${fixCount} precondition(s) still missing; each names its fix:`));
+      console.log(fmt.warn(`${fixCount} checks have a suggested fix.`));
       console.log(fmt.nextSteps(doctorNextSteps(result, [again])));
     } else {
-      console.log(fmt.pass(result.workspaceInitialized ? "The listed diagnostic checks passed; this does not qualify a governed task or a release." : "CLI install checks passed."));
+      console.log(fmt.pass(result.workspaceInitialized ? "The listed checks passed. Review the work before you use it." : "AMC passed the installation checks."));
       console.log(fmt.nextSteps([again]));
     }
     process.exit(result.ok ? 0 : 1);
@@ -3408,7 +3406,7 @@ program
       console.log("");
       console.log(chalk.bold.hex('#4AEF79')(`🧭 AMC Full Diagnostic — ${totalQuestions} questions across ${layers.length} layers`));
       console.log(chalk.gray("   Answer each question with your current maturity level (L0–L5)."));
-      console.log(chalk.gray("   Estimated time: ~1 minute for experienced practitioners.\n"));
+      console.log(chalk.gray("   Choose an answer for each question. For a shorter list, use amc quickscore --rapid.\n"));
 
       let globalIndex = 0;
 
@@ -3614,13 +3612,13 @@ program
 program
   .command("up")
   .alias("start")
-  .description("Start AMC and its console (Studio, gateway and bridge in one command)")
-  .option("--demo", "Start a no-vault local demo workspace for exploration", false)
-  .option("--read-only", "Legacy alias for --demo; demo data is local and mutable", false)
+  .description("Start AMC on this computer and show where to open it.")
+  .option("--demo", "Try AMC with made-up data.", false)
+  .option("--read-only", "Same as --demo. You can change the made-up data.", false)
   .option("--dry-run", "Print the startup plan without binding ports", false)
-  .option("--no-open", "Do not open the Compass Console browser after demo startup")
+  .option("--no-open", "With --demo, leave the browser closed.")
   .option("--no-remember", "Do not use or store a remembered vault passphrase")
-  .option("--no-baseline", "Skip the automatic first 8-surface baseline assessment")
+  .option("--no-baseline", "Skip the first assessment when running from a script.")
   .action(async (opts: { demo?: boolean; readOnly?: boolean; dryRun?: boolean; open?: boolean; remember?: boolean; baseline?: boolean }) => {
     const workspace = process.cwd();
     if (!opts.dryRun) assertStandaloneWorkspace(workspace);
@@ -3674,19 +3672,22 @@ program
       console.log("Command: amc up");
       return;
     }
+    const simple = opts.baseline !== false && !program.opts().json && linkTerminal(workspace);
+    if (simple) process.stdout.write(STARTING + "\n");
+    const next = () => process.stdout.write(success("To score this folder: amc run") + "\n");
     // CLI-10: a running AMC needs no passphrase from this command; say so before any vault question.
     const running = studioStatus(workspace);
     if (running.running && running.state) {
       if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopReentry(workspace, running.state);
       if (running.state.localDemoDigest) throw new Error("The local demo is running. Use amc up --demo to return or amc down to stop it before opening Studio.");
       if (running.state.catalogRecovery) return console.log(catalogRecoveryMessage(running.state));
-      if (await chatAtTerminal(workspace)) return;
+      if (await chatAtTerminal(workspace)) { if (simple) next(); return; }
       console.log(chalk.green("\u2713 AMC is already running in this folder.") + chalk.gray(` (agent: ${running.state.currentAgent})`));
       console.log(`\n  ${chalk.bold("Open your report card:")}  ${chalk.hex("#4AEF79").bold(`http://${running.state.host}:${running.state.apiPort}/console`)}`);
       console.log(chalk.gray("  To restart it: amc down, then amc up."));
       return offerMonitorPin(workspace, false); // prints the pin step only when the key is not pinned
     }
-    const typedPassphrase = await ensureUpVaultPassphrase(workspace, opts.remember !== false);
+    const typedPassphrase = await ensureUpVaultPassphrase(workspace, opts.remember !== false, simple);
     if (catalogRecoveryHead(workspace, "127.0.0.1", false)) {
       const listener = await startStudioDaemon(workspace);
       if (!listener.catalogRecovery) throw new Error("This workspace changed. Check Studio status before starting again.");
@@ -3779,6 +3780,11 @@ program
     await prepareFirstChat(workspace);
     const state = await startStudioDaemon(workspace);
     const linked = await chatAtTerminal(workspace);
+    if (simple) {
+      if (state.untrustedConfig) process.stderr.write("AMC could not check some signed settings. Type amc doctor.\n");
+      if (linked) next();
+      return;
+    }
     if (linked && process.env.AMC_OPEN_CHAT === "1") return;
     const latest = latestRunSummary(workspace, state.currentAgent);
     console.log(chalk.green("\n\u2713 AMC is running.") + chalk.gray(` (agent: ${state.currentAgent})`));
@@ -4005,7 +4011,7 @@ program
 
 program
   .command("status")
-  .description("Show AMC Studio and vault status")
+  .description("See whether AMC is running and where to open it.")
   .action(async () => {
     const workspace = process.cwd();
     if (!isWorkspaceInitialized(workspace)) {
@@ -4014,18 +4020,17 @@ program
     }
     const studio = studioStatus(workspace);
     const vault = vaultStatusNow(workspace);
-    console.log(`Studio running: ${studio.running ? "YES" : "NO"}`);
-    console.log(`Vault: exists=${vault.exists ? "yes" : "no"} unlocked=${vault.unlocked ? "yes" : "no"}`);
+    process.stdout.write((studio.running ? success("AMC is running.") : "AMC is not running.") + "\n");
+    process.stdout.write(`Signing keys: ${!vault.exists ? "not set up" : vault.unlocked ? "unlocked" : "locked"}\n`);
     if (studio.state) {
       if (studio.state.catalogRecovery) return console.log(catalogRecoveryMessage(studio.state));
-      console.log(`Agent: ${studio.state.currentAgent}`);
+      process.stdout.write(`Open AMC: http://${studio.state.host}:${studio.state.apiPort}/console\nAgent: ${studio.state.currentAgent}\n\nFor experts\n`);
       console.log(`Gateway: http://${studio.state.host}:${studio.state.gatewayPort}`);
       if (studio.state.proxyPort > 0) {
         console.log(`Proxy: http://${studio.state.host}:${studio.state.proxyPort}`);
       }
       console.log(`Dashboard: http://${studio.state.host}:${studio.state.dashboardPort}`);
       console.log(`Studio API: http://${studio.state.host}:${studio.state.apiPort}`);
-      console.log(`Compass Console: http://${studio.state.host}:${studio.state.apiPort}/console`);
       console.log(`Untrusted config: ${studio.state.untrustedConfig ? "yes" : "no"}`);
       try {
         const ready = await httpGetJson(`http://${studio.state.host}:${studio.state.apiPort}/readyz`);
@@ -4094,6 +4099,7 @@ program
     } catch (error) {
       console.log(`Backup status: unavailable (${String(error)})`);
     }
+    process.stdout.write(success(studio.running ? "Check this folder: amc doctor" : "Start AMC: amc up") + "\n");
   });
 
 const configCmd = program.command("config").description("Inspect resolved runtime configuration");
@@ -4401,13 +4407,13 @@ studioLan
 
 const connect = program
   .command("connect")
-  .description("Connect an agent runtime and track its first action, decision, and evidence")
+  .description("Choose an agent for AMC to watch.")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .option("--adapter <adapterId>", "adapter ID (e.g. claude-cli, gemini-cli, generic-cli)")
   .option("--token-file <path>", "lease token file (pair redeem output)")
   .option("--bridge-url <url>", "bridge base URL (e.g. http://127.0.0.1:3212)")
   .option("--mode <mode>", `supervise|sandbox (${CONNECT_MODE_HELP})`)
-  .option("--status", "show read-only activation outcomes without minting a lease", false)
+  .option("--status", "See what AMC has recorded so far.", false)
   .option("--json", "emit activation status as JSON (requires --status)", false)
   .option("--print-env", "print environment export lines", false)
   .option("--print-cmd", "print only command line", false)
@@ -4517,35 +4523,35 @@ const connect = program
         }
         return;
       }
-      console.log(chalk.hex('#4AEF79')(`Agent: ${output.agentId}`));
+      process.stdout.write(`AMC prepared a connection for ${output.agentId}.\n`);
       console.log(`Gateway route: ${output.routeUrl}`);
       console.log("");
       // The exports carry a live gateway lease: kept in a 0600 file, not in scrollback (--print-env prints them).
       const envFile = (await import("./studio/connectWatch.js")).writeConnectEnvFile(process.cwd(), output.agentId, output.envLines);
-      console.log(chalk.hex('#4AEF79')("Environment exports (with a 60-minute gateway lease), written to a private file (mode 0600):"));
+      process.stdout.write(fold("Run this in your terminal. The private file gives access for 60 minutes. Keep it private.") + "\n");
       console.log(envFile.sourceLine);
       console.log("");
-      console.log(chalk.hex('#4AEF79')("Recommended command:"));
+      process.stdout.write("Then start your agent:\n");
       console.log(output.command);
       if (output.adapterId) {
-        console.log(chalk.hex('#4AEF79')(`Adapter lease carrier:`));
+        process.stdout.write("How this connector receives access:\n");
         console.log(output.leaseCarrierHint);
       }
       if (output.hookObservation.installCommand) {
         console.log("");
-        console.log(chalk.hex('#4AEF79')("Observe native tool actions:"));
+        process.stdout.write("Watch calls to tools:\n");
         console.log(output.hookObservation.installCommand);
-        console.log("Observation only; this does not change provider allow or deny behavior.");
+        console.log("AMC watches these calls. The other program still decides what to allow.");
       }
       console.log("");
-      console.log(chalk.hex('#4AEF79')("Node snippet:"));
+      process.stdout.write("Node example:\n");
       console.log(output.nodeSnippet);
       console.log("");
-      console.log(chalk.hex('#4AEF79')("Python snippet:"));
+      process.stdout.write("Python example:\n");
       console.log(output.pythonSnippet);
       console.log("");
-      console.log(chalk.hex('#4AEF79')("Track activation:"));
-      console.log(`amc connect --status --agent ${output.agentId}`);
+      process.stdout.write("See what AMC recorded:\n");
+      process.stdout.write(success(`amc connect --status --agent ${output.agentId}`) + "\n");
     }
   );
 
@@ -6251,7 +6257,7 @@ program
     console.log(chalk.gray("• Run with --iterations 3 for more reliable results"));
   });
 
-const verifyCmd = program.command("verify").description("Verify integrity across AMC artifacts");
+const verifyCmd = program.command("verify").description("Check the signatures and order of the records in this folder.");
 
 /** P1-35: records 1.x results under legacy labels in .amc/migrations/; the originals are never written. */
 async function relabelLegacy(opts: { dryRun: boolean; path: string[] }, verified: Pick<RelabelOptions, "trust" | "ledgerCheck">): Promise<void> {
@@ -6297,15 +6303,20 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
     const seal = sealCheckVerdict(result, opts);
     if (opts.json && !opts.repair && !opts.relabelLegacy) { console.log(escapeTerminalControls(JSON.stringify({ ...result, ...seal }, null, 2))); process.exitCode = ledgerExitCode(result, trust, opts); return; }
     if (result.errors.length === 0) {
+      const code = ledgerExitCode(result, trust, opts);
+      const complete = code === 0 && result.ok && result.trustRoot.anchored && !seal.status && !result.quarantinedSessions?.length && !result.payloadsNotEvaluated?.length;
+      process.stdout.write((complete ? success("The records passed the check.") : "AMC could not confirm all the records.") + "\n");
+      process.stdout.write(fold("People still need to decide whether the work was right.") + "\n");
       console.log([renderLedgerVerdict({ ...result, ...seal }, trust.allowUnanchored), ...(result.sessions.orphanWarnings ?? []).map(warning => oneLineText(warning, 1024))].join("\n"));
       printArchivedStoreNote(process.cwd());
-      const code = ledgerExitCode(result, trust, opts);
       if (opts.relabelLegacy && (code === 1 || seal.status || !result.chain.ok)) console.log("Legacy relabel skipped: the integrity check did not pass. Nothing was written.");
       else if (opts.relabelLegacy) await relabelLegacy(opts, { trust, ledgerCheck: result });
+      if (!opts.relabelLegacy && !opts.repair) process.stdout.write(success(complete ? "Next: amc" : "See what to check: amc verify --repair") + "\n");
       if (code !== 0) process.exit(code);
       return;
     }
 
+    process.stdout.write("AMC could not verify the records and settings together.\n");
     if (result.onlyMoved) {
       console.log(chalk.red("Ledger verification NOT COMPLETE — this folder was moved or renamed"));
       console.log(chalk.gray("  No record failed its check; the signed settings cannot be checked at this path."));
@@ -16108,21 +16119,35 @@ drift
     if (report.outFile) console.log(chalk.green(`Saved: ${report.outFile}`));
   });
 
-const freeze = program.command("freeze").description("Execution freeze status and controls");
+const freeze = program.command("freeze").description("Check whether an agent must wait or let it work again.");
 
 freeze
-  .command("status")
+  .command("status").description("Check whether an agent can work.")
   .option("--agent <agentId>", "agent ID")
   .action((opts: { agent?: string }) => {
     const status = freezeStatusCli({
       workspace: process.cwd(),
       agentId: opts.agent ?? activeAgent(program)
     });
-    console.log(JSON.stringify(status, null, 2));
+    if (!process.stdout.isTTY || program.opts().json) {
+      process.stdout.write(JSON.stringify(status, null, 2) + "\n");
+      return;
+    }
+    const lines = [status.active ? "Some actions are on hold." : "No actions are on hold here."];
+    if (status.active) {
+      lines.push(fold("Actions: " + status.actionClasses.join(", ")), fold("IDs: " + status.incidentIds.map(id => oneLineText(id, 256)).join(", ")));
+      for (const incident of status.incidents) {
+        const who = incident.frozenBy ? " by " + incident.frozenBy : "";
+        lines.push(fold(oneLineText(incident.incidentId + who + " at " + new Date(incident.createdTs).toISOString() + ": " + incident.reason, 2048)));
+      }
+      for (const issue of status.integrityProblems) lines.push(fold("AMC could not check " + oneLineText(issue, 1024)));
+    }
+    lines.push(success(status.incidents.length ? "See how to lift a hold: amc freeze lift --help" : "Next: amc status"));
+    process.stdout.write(lines.join("\n") + "\n");
   });
 
 freeze
-  .command("lift")
+  .command("lift").description("Let the agent work again and give a reason.")
   .requiredOption("--agent <agentId>", "agent ID")
   .requiredOption("--incident <id>", "incident ID")
   .requiredOption("--reason <text>", "reason for lifting freeze")
@@ -16133,8 +16158,9 @@ freeze
       incidentId: opts.incident,
       reason: opts.reason
     });
-    console.log(chalk.green(`Freeze lifted: ${out.liftPath}`));
-    if (out.liftedIds.length > 1) console.log(`Every stop of this agent made by a person ended with it (${out.liftedIds.length}).`);
+    process.stdout.write(`AMC lifted this stop. Record: ${out.liftPath}\n`);
+    if (out.liftedIds.length > 1) process.stdout.write(`Every stop of this agent made by a person ended with it (${out.liftedIds.length}).\n`);
+    process.stdout.write(`Next: amc freeze status --agent ${opts.agent}\n`);
   });
 
 const alerts = program.command("alerts").description("Signed drift alert configuration and dispatch");
@@ -19539,6 +19565,7 @@ program.action(async (_opts, command: Command) => {
   else if (process.stdin.isTTY !== true && opts.yes !== true) return refuseNewFolderWithoutTerminal(workspace);
   try {
     if (opensFrontDoor(workspace)) {
+      process.stdout.write(STARTING + "\n");
       const operatorEnv = { ...process.env }; // before the workspace step can set AMC_VAULT_PASSPHRASE: children never inherit it
       const direct = inHomeFolder || (await import("node:fs")).readdirSync(workspace).length === 0;
       const created = ensureInstantWorkspace(workspace, agentId).createdWorkspace;
@@ -19546,7 +19573,7 @@ program.action(async (_opts, command: Command) => {
         showScore: (nextStep) => runInstantFullScoreForAgent({ workspace, agentId, nextStep }) });
       if (direct) { await openChat(io); return; }
       if (created) process.stdout.write("AMC set up this folder (.amc/).\n");
-      await runFrontDoor(io);
+      await runFrontDoor(io, true);
       return;
     }
     await runInstantFullScoreForAgent({ workspace, agentId, json: Boolean(opts.json) });
@@ -21673,7 +21700,7 @@ registerDomainApplyCommand(domainCmd);
 
 registerDomainProductCliCommands({ product, productGlossary, domainCmd });
 
-const score = program.command("score").description("Maturity scoring, adversarial testing, and evidence collection")
+const score = program.command("score").description("Answer questions to score your agent yourself.")
   .option("--tier <tier>", "tier: quick, standard, or deep", "quick")
   .action(async (opts: { tier?: string }) => {
     if (!opts.tier) return;
@@ -21684,7 +21711,7 @@ const score = program.command("score").description("Maturity scoring, adversaria
       return;
     }
     if (printIncompleteSurvey(surveyScope(process.cwd(), activeAgent(program)), false)) return;
-    const { getQuestionsForTier, computeQuickScore, renderAsciiRadar } = await import("./diagnostic/quickScore.js");
+    const { getQuestionsForTier, computeQuickScore } = await import("./diagnostic/quickScore.js");
     const questions = getQuestionsForTier(tier);
     const answers: Record<string, number> = {};
     if (process.stdin.isTTY) {
@@ -21700,13 +21727,14 @@ const score = program.command("score").description("Maturity scoring, adversaria
       }
     }
     const result = computeQuickScore(answers, tier);
-    console.log(chalk.bold.hex('#4AEF79')("\n📊  Assessment Result"));
+    process.stdout.write(Object.keys(answers).length ? "Your score comes from your answers.\n" : "No answers yet. Use amc score in a terminal.\n");
     printClaimResult(selfAnswerClaim("score:quickScore", Object.values(answers)), {});
     console.log(chalk.gray(`Tier: ${tier}`));
     console.log(chalk.gray(`Points: ${result.totalScore}/${result.maxScore} (${result.percentage}%), 0-5 per question; the level scale is L0-L5`));
-    console.log(renderAsciiRadar(result.layerScores));
+    process.stdout.write(table([{ header: "Area", width: 30 }, { header: "Level", width: 8, align: "right" }],
+      Object.entries(result.layerScores).map(([area, level]) => [area, level.avg.toFixed(1) + "/5"])) + "\n");
     if (result.totalScore === 0) {
-      console.log(chalk.yellow("\n💡 No evidence collected yet. Capture agent behavior first:"));
+      process.stdout.write("To collect records from an agent instead:\n");
       console.log(chalk.gray("  amc adapters run --agent <id> --adapter generic-cli -- <command>    # Capture evidence"));
       console.log(chalk.gray("  amc evidence collect               # Guided capture/import wizard"));
       console.log(chalk.gray("  amc ingest <fileOrDir> --type generic_json --agent <agentId>  # Import existing logs"));
@@ -21717,6 +21745,7 @@ const score = program.command("score").description("Maturity scoring, adversaria
         console.log(`  ${g.questionId}: ${g.title}`);
       }
     }
+    process.stdout.write(success("To score this folder from its records: amc run") + "\n");
   });
 
 score
@@ -23547,7 +23576,7 @@ program
       return;
     }
 
-    console.log(chalk.bold.hex('#4AEF79')("\n🚀  AMC Quick Start — Agent Maturity in 2 Minutes\n"));
+    console.log(chalk.bold.hex('#4AEF79')("\nSet up your agent and answer questions about its work.\n"));
     if (opts.minimal) {
       console.log(chalk.hex('#4AEF79')("Startup path: creating a minimal workspace without interactive prompts.\n"));
       await initializeMinimalStartupWorkspace({ profile: opts.profile });
@@ -23749,6 +23778,7 @@ registerModelsCommands(program);
 registerLoginCommands(program);
 registerA4Commands(program);
 registerAboutYouCommands(program);
+guideTerminalCommands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {
   const args = argv.slice(2);
   if (!args.some((arg) => arg === "--help" || arg === "-h")) {

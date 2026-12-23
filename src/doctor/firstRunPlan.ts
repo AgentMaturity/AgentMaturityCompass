@@ -40,8 +40,8 @@ export const PINNED_VERIFY_COMMAND = "amc agent-loop verify <session-id> --expec
  */
 export function firstRunActions(): readonly FirstRunAction[] {
   return [
-    { cmd: "amc", desc: "Start here: pick what to do (watch Claude Code or Codex, chat with a model, or open the console)." },
-    { cmd: "amc agent-loop chat --provider stub", desc: "Try a demo chat with no account or key. The replies are canned; every turn is recorded in a signed session log." },
+    { cmd: "amc", desc: "Open AMC or choose a job." },
+    { cmd: "amc agent-loop chat --provider stub", desc: "Try made-up answers without an account or key. Check the line under the answer for the record." },
     { cmd: "amc firewall enable", desc: "Before AMC's own agent may read or change files here, sign the policy for workspace tools. Until then those tool calls are refused." },
     {
       cmd: PINNED_VERIFY_COMMAND,
