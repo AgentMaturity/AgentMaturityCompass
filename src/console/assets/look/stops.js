@@ -1,8 +1,15 @@
-// Only verified facts supply names. These strings go into text nodes or through htmlEscape.
+import { fill, html } from "./html.js";
+import { ico } from "./icons.js";
+
+// Only verified facts supply names. These strings go through html`…` or htmlEscape.
 const unknown = "AMC could not check whether everything is stopped.";
 const unknownAgent = "AMC could not check whether this agent is stopped.";
-const when = ts => new Date(ts).toLocaleString();
-const notice = (what, person, ts, reason) => `${what}${person ? " by " + person : ""} at ${when(ts)}. ${reason}`;
+const when = ts => {
+  const day = new Date(ts), clock = { hour: "2-digit", minute: "2-digit" };
+  return day.toDateString() === new Date().toDateString() ? `at ${day.toLocaleTimeString([], clock)}`
+    : `on ${day.toLocaleString([], { day: "numeric", month: "long", ...clock })}`;
+};
+const notice = (what, person, ts, reason) => `${what}. ${person ? `${person} did this` : "This happened"} ${when(ts)}. Reason: ${reason}`;
 
 export function stopText(status) {
   if (!Array.isArray(status?.kills) || status.unverifiable !== 0) return unknown;
@@ -15,10 +22,10 @@ export function stopText(status) {
     const all = kill.mode === "stop_all";
     const { kind, id } = kill.scope;
     const what = {
-      workspace: all ? "All work through AMC stopped" : "Changes through AMC stopped",
-      agent: all ? `Agent ${id} stopped` : `Changes by ${id} stopped`,
-      tool_class: `Actions of kind ${id} stopped`,
-      provider: all ? `Questions to ${id} stopped` : `A limit on changes for ${id} set`
+      workspace: all ? "Everything that AMC controls is stopped" : "Everything that changes something is stopped",
+      agent: all ? `Agent ${id} is stopped` : `Everything that ${id} changes is stopped`,
+      tool_class: `Every action of the kind ${id} is stopped`,
+      provider: all ? `Questions to ${id} are stopped` : `Changes that ${id} asks for are stopped`
     }[kind];
     return typeof what === "string" ? notice(what, kill.issuedBy, kill.issuedTs, kill.reason) : unknown;
   }).join(" ");
@@ -27,7 +34,7 @@ export function stopText(status) {
 export function freezeText(status) {
   if (!Array.isArray(status?.incidents) || !Array.isArray(status.incidentIds) ||
       status.incidentIds.some(id => ["integrity", "kill-switch:unreadable", "kill-switch:unverifiable"].includes(id))) return unknownAgent;
-  return status.incidents.map(row => notice(`Agent ${status.agentId} stopped`, row.frozenBy, row.createdTs, row.reason)).join(" ");
+  return status.incidents.map(row => notice(`Agent ${status.agentId} is stopped`, row.frozenBy, row.createdTs, row.reason)).join(" ");
 }
 
 const changes = ["KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "FREEZE_APPLIED", "FREEZE_LIFTED", "INCIDENT_CREATED", "INCIDENT_UPDATED"];
@@ -39,11 +46,16 @@ export function observeStops(read, url, draw, agentId) {
     const request = new AbortController();
     current = request;
     const timeout = setTimeout(() => request.abort(), 10_000);
-    const get = path => read(path, { signal: request.signal }).then(result => result?.data).catch(() => null);
+    let signedOut = false;
+    const get = path => read(path, { signal: request.signal }).then(result => result?.data)
+      .catch(error => { signedOut ||= error?.status === 401; return null; });
     try {
       const [status, agent] = await Promise.all([get("/api/v1/runtime/kill-switch"),
         agentId && get("/api/v1/fleet/freeze/status?agentId=" + encodeURIComponent(agentId))]);
-      if (current === request) draw([stopText(status), agentId && freezeText(agent)].filter(Boolean).join(" "));
+      if (current !== request) return;
+      const all = stopText(status), one = agentId ? freezeText(agent) : "";
+      // "You are signed out" stands on the page already. A stop belongs to people who are signed in.
+      draw(signedOut ? "" : all === unknown && one === unknownAgent ? unknown : [all, one].filter(Boolean).join(" "));
     } finally { clearTimeout(timeout); }
   };
   try {
@@ -60,23 +72,26 @@ export function observeStops(read, url, draw, agentId) {
   };
 }
 
+/** The message above the page. It says nothing until the first answer is there, and says so when no answer comes. */
 export function startStopBand(main, apiGet, withBase) {
   const band = document.createElement("div");
   band.setAttribute("role", "status");
   band.className = "stop-band";
-  band.style.cssText = "padding: 1rem; overflow-wrap: anywhere; border: 2px solid currentColor; border-radius: 0.6rem; margin-bottom: 1rem";
-  const link = document.createElement("a");
-  link.href = "./stop-all";
-  link.textContent = "View stops";
+  band.hidden = true;
+  let last;
   const draw = text => {
+    if (text === last) return; // the same answer twice keeps the focus, and a screen reader stays silent
+    last = text;
+    const cut = text.indexOf(". ") + 1 || text.length;
     band.hidden = !text;
-    band.replaceChildren(text + " ", link);
+    band.classList.toggle("unsure", text.startsWith(unknown) || text.startsWith(unknownAgent));
+    fill(band, html`${ico("stopped", 24)}<span><strong>${text.slice(0, cut)}</strong>${text.slice(cut)}</span>
+      <a class="btn sm" href="./stop-all">See what is stopped</a>`);
   };
-  draw(unknown);
   main.prepend(band);
   const query = new URLSearchParams(location.search);
   const start = () => observeStops(apiGet, withBase("/events/org"), draw, query.get("agentId") || query.get("agent") || "default");
   let leave = start();
-  window.addEventListener("pagehide", () => { leave(); draw(unknown); });
+  window.addEventListener("pagehide", () => { leave(); band.hidden = true; last = undefined; });
   window.addEventListener("pageshow", event => { if (event.persisted) leave = start(); });
 }

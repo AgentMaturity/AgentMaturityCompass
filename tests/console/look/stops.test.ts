@@ -19,6 +19,28 @@ test("only a complete negative answer hides the band", () => {
   expect(freezeText({ incidentIds: ["integrity"], incidents: [] })).toContain("could not check");
 });
 
+test("the first sentence says what is stopped, then who did it, when and why", () => {
+  expect(stopText(stopped)).toMatch(/^Everything that AMC controls is stopped\. Ann did this at .+\. Reason: review <b>invoices<\/b>$/);
+  expect(stopText({ ...stopped, kills: [{ ...record, issuedTs: 0 }] })).toMatch(/Ann did this on /);
+  expect(freezeText({ agentId: "night-report", incidentIds: ["1"], incidents: [{ frozenBy: "Ann", createdTs: 0, reason: "wrong file" }] }))
+    .toMatch(/^Agent night-report is stopped\. Ann did this on .+\. Reason: wrong file$/);
+});
+
+test("signed out, the band is silent; without an answer it says once that AMC could not check", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("EventSource", class extends EventTarget { close() { /* nothing is open */ } });
+  const said = async (error: Error): Promise<unknown> => {
+    const draw = vi.fn();
+    const leave = observeStops(vi.fn().mockRejectedValue(error), "/events/org", draw, "default");
+    expect(draw).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    leave();
+    return draw.mock.lastCall?.[0];
+  };
+  expect(await said(Object.assign(new Error("signed out"), { status: 401 }))).toBe("");
+  expect(await said(new Error("offline"))).toBe(unknown);
+});
+
 test("an event beats a stale read, the timer checks at 30 seconds, and an outage never clears the band", async () => {
   vi.useFakeTimers();
   const events = new EventTarget(), close = vi.fn();

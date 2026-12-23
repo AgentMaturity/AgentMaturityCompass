@@ -426,6 +426,43 @@ button[aria-busy=true] {
   color: var(--ink);
 }
 
+/* ---- something is stopped, or AMC cannot tell ---- */
+
+.stop-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  width: min(100% - 32px, 1180px);
+  margin: 8px auto 0;
+  padding: 12px 12px 12px 20px;
+  border: 1.5px solid var(--stop);
+  border-radius: 18px;
+  background: var(--solid);
+  overflow-wrap: anywhere;
+}
+
+.stop-band[hidden] {
+  display: none;
+}
+
+.stop-band > .ico {
+  color: var(--stop);
+}
+
+.stop-band > span {
+  flex: 1;
+  min-width: 200px;
+}
+
+.stop-band.unsure {
+  border: 1px dashed var(--edge);
+}
+
+.stop-band.unsure > .ico {
+  color: var(--ink-2);
+}
+
 /* ---- wishes of the person ---- */
 
 @media (prefers-reduced-transparency: reduce) {
