@@ -1,3 +1,5 @@
+import { webAnswer } from "./sources.js";
+import { keepFromChat } from "../skillForm.js";
 import { requests } from "./requests.js";
 import { checks, steps } from "./workView.js";
 // The conversation: the questions, the answers, and what stands under an answer.
@@ -31,6 +33,8 @@ export function asWords(text) {
   return drawn.get(text);
 }
 
+export const answerText = turn => turn.web ? webAnswer(turn, asWords) : asWords(turn.say);
+
 const size = (bytes) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
 const question = ({ you, files, pictures, helperId }) => html`<div class="c-you native-task-event-user"><p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>${
@@ -40,12 +44,17 @@ const question = ({ you, files, pictures, helperId }) => html`<div class="c-you 
         <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>`;
 
 /** Under an answer: what to do with it on the left; who, when and what it cost on the right. */
-function foot(turn, index, { task, turns, programs }, last) {
+function foot(turn, index, { task, turns, programs, can, fail }, last) {
+  const complete = !last || (!fail && task.state !== "failed" && !task.failure &&
+    (task.helperId ? task.state === "ready" : task.turnEndReason === "complete"));
+  const keep = can?.owner && complete && !task.queue && !task.trial && !madeUp(task) && !madeUp(turn)
+    && Number.isSafeInteger(turn.n) && turn.n > 0;
   const { at } = turn, cost = !task.helperId && costOf(turn, task, turns.length), n = index + 1;
   return html`<div class="c-foot"><div class="c-do">${last && !task.trial && !task.queue && !task.archived && Object.entries(WISH_LABELS).map(([wish, label]) =>
     html`<button type="button" class="c-act" data-act="wish" data-val="${wish}">${label}</button>`)}
     <button type="button" class="c-act" data-act="copy" data-val="${index}" aria-label="Copy answer ${n}">${
     ico("copy", 18)}<span>Copy</span></button>
+    ${keep && btn("Keep this as a skill", { to: keepFromChat(task.taskId, turn.n, task.agentId) })}
     <button type="button" class="c-act" data-act="more" data-val="${index}" aria-label="More for answer ${n}">${
     ico("more", 18)}<span>More</span></button></div>
     <p class="c-meta"><span>${modelOf(known(turn))}</span>${at && html`<span>${clock(at)}</span>`}${cost && html`<span>${cost}</span>`}${
@@ -79,7 +88,9 @@ const madeUpNote = (ai) => madeUp(ai) && html`<span class="c-made-up">Made-up da
 /** The answer that is being written. Its words come into #c-live piece by piece (live.js), without drawing the page. */
 function writingNow(turn, view) {
   const { writer: ai, task, stopping } = view;
-  const state = stopping ? "is stopping" : task ? "is writing" : "is getting ready";
+  const step = turn.steps.at(-1);
+  const searching = task?.tools === "web" && step?.status === "in_progress" && step.text === "web_search";
+  const state = stopping ? "is stopping" : searching ? "Searching the web" : task ? "is writing" : "is getting ready";
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
   return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>${
     state}</span>${madeUpNote(ai)}</p>${steps(turn.steps)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
@@ -94,7 +105,7 @@ function answer(turn, index, now, last) {
   const end = !task.trial && !task.queue && last && !fail && cut(task, turn.say, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${steps(turn.steps, true)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${asWords(turn.say)}</div>`)}
+    madeUpNote(ai)}</p>${steps(turn.steps, true)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
@@ -109,7 +120,7 @@ const takes = (ai, which) => btn(`Take ${nameOf(ai)}'s answer`, { act: "take-one
 /** The same question to two AIs (two.js). Each answer is a paper of its own, and the person takes one. */
 function pair(turn, { task, turns, two: { ai, busy, say, fail, cost } }) {
   const first = known(turn), only = !busy && !say; // the second AI gave no answer
-  const one = html`<div class="words c-text">${asWords(turn.say)}</div>`;
+  const one = html`<div class="words c-text">${answerText(turn)}</div>`;
   const two = html`<div class="words c-text"${busy && html` id="c-other"`}>${say ? asWords(say) : html`<p>${fail}</p>`}</div>`;
   const head = only ? html`<strong>${nameOf(ai)} gave no answer</strong>`
     : html`<strong>Two answers</strong><span>${busy ? `${nameOf(ai)} is writing` : "Take the one you like"}</span>`;

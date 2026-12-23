@@ -87,6 +87,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
     finish(first);
     await complete(page);
     expect(await last(page).locator(".c-text").innerText()).toBe("Two words.");
+    expect(await last(page).getByRole("link", { name: "Keep this as a skill" }).getAttribute("href"))
+      .toContain("&turn=1&agent=default");
+    await page.locator('[data-act="may"]').click();
+    expect(await page.locator('[data-act="use"][data-val="web"]').isDisabled()).toBe(true);
+    await page.keyboard.press("Escape");
     const record = page.locator(".is-last .c-meta a");
     expect(await record.innerText()).toBe("Recorded");
     expect(await record.getAttribute("href")).toMatch(/^\.\/evidence\?agent=default&record=[0-9a-f-]+$/);
