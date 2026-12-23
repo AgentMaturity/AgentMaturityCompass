@@ -25,12 +25,11 @@ export async function runPublicTaskBrowser({ browser, expect, createFixture }) {
     const ui = new NativeTasksPage(page, expect, f.base, "default");
     try {
       await ui.open(f.identities.owner);
-      await page.locator("#nativeTaskProvider").selectOption("stub");
-      await page.locator("#nativeTaskTools").selectOption("workspace");
-      await page.locator("#nativeTaskSettingsMore > summary").click();
-      await page.locator("#nativeTaskValidationMore > summary").click();
-      await page.locator('[data-native-validation-id="public"]').check();
-      await page.locator("#nativeTaskPrompt").fill(`Automated public ${mode} validation task.`);
+      await ui.choose("workspace");
+      await page.locator('[data-act="folder-settings"]').click();
+      await page.locator("#check-public").check();
+      await page.locator("form.c-settings").getByRole("button", { name: "Use these settings" }).click();
+      await page.locator("#c-in").fill(`Automated public ${mode} validation task.`);
       const response = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/native-tasks");
       await page.locator("#nativeTaskSubmit").click();
       const admittedResponse = await response; assert.equal(admittedResponse.status(), 202);
@@ -43,11 +42,10 @@ export async function runPublicTaskBrowser({ browser, expect, createFixture }) {
       assert.equal(task.validation.checks[0].exitCode, mode === "success" ? 0 : mode === "nonzero" ? 7 : null);
       assert.equal(f.operator.effect(), mode === "success" || mode === "nonzero" ? "validation-outcome" : null);
       await expect(page.locator("#nativeTaskRefresh")).toBeEnabled(); await page.locator("#nativeTaskRefresh").click();
-      await expect(page.locator("#nativeTaskValidation")).toContainText(mode === "success" ? "Selected checks passed" : mode === "nonzero" ? "Selected checks failed" : "Validation unavailable");
-      // Checks sit under a closed "Checks" section since the studio-ui redesign.
-      await page.evaluate(() => { document.getElementById("nativeTaskChecksMore").open = true; });
-      await page.locator("#nativeTaskValidation summary").first().click();
-      await expect(page.locator("#nativeTaskValidation")).toContainText(mode === "budget" ? "daily tool budget exhausted" : mode === "denied" ? "not approved" : "validation-outcome");
+      const checks = page.getByRole("region", { name: "Checks" });
+      await expect(checks).toContainText(mode === "success" ? "Passed · Exit 0" : mode === "nonzero" ? "Failed · Exit 7" : "Unavailable");
+      await checks.locator("summary").first().click();
+      await expect(checks).toContainText(mode === "budget" ? "daily tool budget exhausted" : mode === "denied" ? "not approved" : "validation-outcome");
       const history = f.history(task.sessionId);
       assert.ok(history.events.some(row => row.id === task.validation.checks[0].outputEventId));
       // Since UX-28 (2026-11-18) the stand-in answers a plain sentence in text when no offered tool takes it, so the
@@ -67,15 +65,15 @@ export async function runPublicTaskBrowser({ browser, expect, createFixture }) {
           await route.abort("failed");
         }, { times: 1 });
         await expect(page.locator("#nativeTaskSubmit")).toBeEnabled();
-        await page.locator("#nativeTaskPrompt").fill("Admitted browser follow-up with lost ACK.");
+        await page.locator("#c-in").fill("Admitted browser follow-up with lost ACK.");
         await page.locator("#nativeTaskSubmit").click();
         await expect.poll(() => lost).toBe(true);
         await expect(page.locator("#nativeTaskNotice")).toContainText("Submission outcome unknown");
-        await page.locator("#nativeTaskPrompt").fill("Edited draft must remain unsent.");
+        await page.locator("#c-in").fill("Edited draft must remain unsent.");
         task = await f.settle(task.taskId);
         await page.locator("#nativeTaskRefresh").click();
         await expect(page.locator("#nativeTaskRetry")).toBeHidden();
-        await expect(page.locator("#nativeTaskPrompt")).toHaveValue("Edited draft must remain unsent.");
+        await expect(page.locator("#c-in")).toHaveValue("Edited draft must remain unsent.");
         const beforeReplay = f.history(task.sessionId).events;
         // One stand-in request per turn since UX-28 (it answers in text, no tool round); operator validation is not an
         // additional model request.
@@ -89,11 +87,10 @@ export async function runPublicTaskBrowser({ browser, expect, createFixture }) {
         const pollPattern = `**/api/v1/native-tasks/${task.taskId}?*`;
         await page.route(pollPattern, route => route.abort("failed"));
         await expect(page.locator("#nativeTaskRefresh")).toBeEnabled(); await page.locator("#nativeTaskRefresh").click();
-        await expect(page.locator("#nativeTaskVerification")).toContainText("Current status is unconfirmed");
+        await expect(page.locator("#nativeTaskUsage")).toContainText("Current status is unconfirmed");
         await expect(page.locator("#nativeTaskState")).toHaveText("Status unconfirmed");
         await expect(page.locator("#nativeTaskSubmit")).toBeDisabled();
-        await expect(page.locator("#nativeTaskVerify")).toBeDisabled();
-        await expect(page.locator("#nativeTaskTranscript .native-task-event")).toHaveCount(0);
+        await expect(page.locator("#nativeTaskVerification")).toHaveCount(0);
         await page.unroute(pollPattern);
         await page.locator("#nativeTaskRefresh").click();
         await expect(page.locator("#nativeTaskSubmit")).toBeEnabled();
@@ -124,11 +121,7 @@ export async function runPublicTaskBrowser({ browser, expect, createFixture }) {
     await ui.open(f.identities.owner); const admitted = await ui.create("JSONL browser history after restart.");
     let task = await f.settle(admitted.taskId);
     await expect(page.locator("#nativeTaskRefresh")).toBeEnabled(); await page.locator("#nativeTaskRefresh").click();
-    await expect(page.locator("#nativeTaskRelease")).toBeVisible();
     await ui.control("release"); await f.restart(); await page.reload();
-    await expect(page.locator("#nativeTaskIdentity")).toContainText("jsonl");
-    await expect(page.locator("#nativeTaskResume")).toBeEnabled();
-    await page.evaluate(() => { document.getElementById("nativeTaskDetailsMore").open = true; });
     await expect(page.locator('[data-native-recovery-state="ready"]')).toBeVisible();
     const before = f.jsonlBytes();
     const resumed = await ui.control("resume");
@@ -142,13 +135,14 @@ export async function runPublicTaskBrowser({ browser, expect, createFixture }) {
     restore = () => writeFileSync(path, original);
     writeFileSync(path, rows.join("\n") + "\n");
     await page.locator("#nativeTaskRefresh").click();
-    await expect(page.locator("#nativeTaskIdentity")).toContainText("unavailable");
-    await expect(page.locator("#nativeTaskState")).toHaveText("Evidence unavailable");
-    await expect(page.locator("#nativeTaskVerification")).toContainText("No previous verification verdict is current");
-    await expect(page.locator("#nativeTaskTranscript .native-task-event")).toHaveCount(0);
-    await expect(page.locator("#nativeTaskResume")).toBeHidden();
+    await expect(page.locator("#nativeTaskState")).toHaveText("Status unconfirmed");
+    await expect(page.locator("#nativeTaskError")).toContainText("AMC cannot check the record of this chat.");
+    await expect(page.locator("#nativeTaskResume")).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator("main")).toContainText("AMC cannot check the record of this chat.");
+    await expect(page.locator("main")).not.toContainText("JSONL browser history after restart.");
     restore(); restore = undefined;
-    await page.locator("#nativeTaskRefresh").click();
+    await page.reload();
     await expect(page.locator("#nativeTaskTranscript")).toContainText("JSONL browser history after restart.");
     assert.deepEqual(f.jsonlBytes(), original);
     receipt.checks.push({ name: "tampered-history-withdrawn-and-authentic-bytes-restored" });

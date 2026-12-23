@@ -39,8 +39,11 @@ screen("profile", ".y-badge", () => {
   await press(page, "Set my name for signatures");
   await page.getByText(/only once/).waitFor();
   await page.fill("#signatureName", "Jo Kay");
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("amc-house-changed", { detail: { type: "USERS_CHANGED" } })));
-  await page.getByText("This changed. Look again.").waitFor();
+  // For five seconds after its own save the page says nothing about a change.
+  await expect.poll(async () => {
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("amc-house-changed", { detail: { type: "USERS_CHANGED" } })));
+    return page.locator("#toast").innerText();
+  }, { timeout: 20_000, interval: 500 }).toContain("This changed. Look again.");
   expect(await page.inputValue("#signatureName")).toBe("Jo Kay");
   await press(page, "Save my name");
   await page.locator(".y-badge").getByText("Jo Kay").waitFor();
