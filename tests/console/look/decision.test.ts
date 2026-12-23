@@ -115,3 +115,18 @@ test("a receipt distinguishes a vote from execution and preserves the server's s
     expect(output.includes(String(ico("check", 28)))).toBe(happened === "ran");
   }
 });
+
+import { reviewedRecord } from "../../../src/console/assets/approvals/actions.js";
+
+test("a closed answer retains only the paper for the matching request", () => {
+  const closed = { ...record, status: "DENIED", call: { unavailable: "no longer pending" } };
+  const page = String(decisionView({ ...state, record: reviewedRecord(record, closed) }));
+  expect(page).toContain("<h1>agent wants to save a file</h1>");
+  expect(page).toContain("last line");
+  expect(page).toMatch(/The exact call[\s\S]*fs\.write/);
+  expect(page).toContain("This request is closed. The record shows what happened.");
+  expect(page).not.toMatch(/no longer pending|data-approve|data-deny/);
+  for (const patch of [{ requestBindingDigestSha256: "f".repeat(64) }, { requestIntegrity: { valid: false } },
+    { status: "PENDING" }, { call: { withheld: ["secret"] } }])
+    expect(reviewedRecord(record, { ...closed, ...patch }).call).not.toEqual(call);
+});

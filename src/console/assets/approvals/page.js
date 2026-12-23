@@ -1,7 +1,7 @@
 import { readMemory } from "./memory.js";
 import { readGate } from "./gate.js";
 import { getCurrentUser } from "../api.js";
-import { decisionActs, message, mountDecision, recorded } from "./actions.js";
+import { decisionActs, message, mountDecision, recorded, reviewedRecord } from "./actions.js";
 import { listView } from "./list.js";
 import { data, get, listActs, mountList, one, readQueue } from "./read.js";
 import { decisionView } from "./decision.js";
@@ -57,7 +57,7 @@ async function refresh(main, api, route) {
       if (record.request?.approvalRequestId !== s.id || record.requestBindingDigestSha256 !== s.record.requestBindingDigestSha256) return api.draw({ error: changed });
       if (s.result) {
         if (record.happened !== s.record.happened || record.sentence !== s.record.sentence || record.status !== s.record.status || record.decisions.length !== s.record.decisions.length)
-          api.draw({ record, result: recorded(s.result, record) });
+          api.draw({ record: reviewedRecord(s.record, record), result: recorded(s.result, record) });
         return;
       }
       const next = await readQueue(s.me);
@@ -67,8 +67,10 @@ async function refresh(main, api, route) {
       if (record.status !== s.record.status || record.decisions.length !== s.record.decisions.length ||
         q?.afterYes !== s.q?.afterYes || record.contextIntegrity?.valid !== s.record.contextIntegrity?.valid) {
         const updated = await loadScreen(s.me, route);
-        if (idle() && s.record === api.state.record)
-          api.draw(updated.record.requestBindingDigestSha256 === s.record.requestBindingDigestSha256 ? updated : { error: changed });
+        if (!idle() || s.record !== api.state.record) return;
+        if (updated.record.requestBindingDigestSha256 !== s.record.requestBindingDigestSha256) return api.draw({ error: changed });
+        const closed = updated.record.status !== "PENDING";
+        api.draw({ ...updated, record: reviewedRecord(s.record, updated.record), q: closed ? updated.q ?? s.q : updated.q });
       } else api.draw({ ...next, q, record: { ...s.record, ...record } });
     }
   } catch (error) {

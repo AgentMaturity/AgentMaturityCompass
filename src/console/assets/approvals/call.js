@@ -1,3 +1,4 @@
+import { callTitle } from "../chat/workFacts.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { plainCode } from "../plainError.js";
@@ -70,7 +71,7 @@ export function callFacts(s) {
     record.quorum?.required === 1 && record.quorum.received === 0;
   const canWithdraw = me.roles.includes("OWNER") || r.initiator === me.userId ||
     r.initiator?.endsWith(":" + me.userId) || (q?.askedBy?.you && r.initiator?.startsWith("sha256-16:"));
-  const missing = incomplete(call, s.copy, r, binding);
+  const missing = record.status !== "PENDING" && call?.unavailable ? "" : incomplete(call, s.copy, r, binding);
   const note = reasonText(q?.why) || (admin(me) ? "Sign in as a person to say yes." : mine && !starter ? "You started this work. Someone else must say yes."
     : q?.you === "decided" ? "You already answered. Another reviewer needs to decide."
     : q?.you !== "decide" ? "Someone else must say yes." : missing);
@@ -80,7 +81,8 @@ export function callFacts(s) {
   const signed = q?.needsSignature || r.esignRequirement?.decisions?.includes("APPROVE_EXECUTE");
   const after = outcome(record.sentence || record.happened || record.afterYes !== undefined ? record : q);
   const people = reviewers(q, { ...record.quorum, after }, me.username);
-  return { title: call?.title || r.toolName || "One request", subject: q?.agentName || r.agentId,
+  const agent = q?.agentName || r.agentId;
+  return { title: r.toolName ? callTitle(agent, r.toolName) : call?.title || "One request", subject: "",
     requirement: html`${people} ${call?.paper?.kind === "message" || (Array.isArray(call?.paper) && call.paper[0]?.kind === "message")
       ? "A sent message cannot be taken back." : ""}`,
     question: "Allow this action?", warning: hold || note, missing, yes, no, sign, signed, link,
@@ -113,7 +115,7 @@ export function callPaper(s, facts, fold = false) {
   const papers = shown && call.paper ? [call.paper].flat() : [];
   const readablePapers = papers.map(paper);
   const compact = fold && !facts.missing && call?.complete && readablePapers.length && readablePapers.every(Boolean);
-  const exact = html`<article class="paper"><header class="d-to"><h2>${r.toolName || "Requested action"}</h2>
+  const exact = html`<article class="paper"><header class="d-to"><h2>${!fold && shown && call.complete && !facts.missing && "The exact call · "}${r.toolName || "Requested action"}</h2>
       <span>${plainCode(r.actionClass)} · ${r.riskTier || "Unknown"} risk</span></header>
       ${shown && html`<p>Working folder <code class="approval-folder">${call.folder}</code></p>
         ${call.adjusted && html`<p>${call.adjusted}</p>`}
@@ -125,11 +127,12 @@ export function callPaper(s, facts, fold = false) {
     ${readablePapers}
     ${s.result?.step === "yes" && s.result.happened === "waiting" && s.record.status === "PENDING" && html`<p>Another reviewer needs to decide.</p>`}
     ${compact ? html`<details><summary>The exact call</summary>${exact}</details>` : exact}
+    ${s.record.status !== "PENDING" && html`<p>This request is closed. The record shows what happened.</p>`}
     ${Array.isArray(s.copy?.papers) && s.copy.requestDigestSha256 === s.record.requestBindingDigestSha256 && html`<article class="paper"><h2>Copy for sharing</h2>
       ${s.copy.papers.map(p => html`<pre>${JSON.stringify(p, null, 2)}</pre>`)}<p>Fingerprint ${s.copy.digest}</p></article>`}
     ${facts.link && btn(facts.link.button, { to: facts.link.to, go: true })}
     ${rules?.canSwitchOn === true && s.me.roles.includes("OWNER") && btn("Review workspace rules", { to: "./agent-rules?agent=" + encodeURIComponent(r.agentId) })}
-    <div class="pro"><p>${r.actionClass} · Approvals required for this request · ${facts.required ?? "unknown"}</p>
+    <div class="pro"><p>${r.toolName} · ${r.actionClass} · Approvals required for this request · ${facts.required ?? "unknown"}</p>
     ${Number.isInteger(kind?.peopleNeeded) && Number.isInteger(kind?.peopleHere) && html`<p>General rule for this kind of action · ${kind.peopleNeeded} needed · ${kind.peopleHere} with a matching role. This request can have different limits.</p>`}
     <p>Request fingerprint ${s.record.requestBindingDigestSha256 || "unavailable"}</p>
     ${call?.digest && html`<p>Arguments fingerprint ${call.digest}</p>`}

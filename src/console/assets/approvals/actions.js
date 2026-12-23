@@ -48,16 +48,26 @@ export function recorded(result, answer) {
   return { ...result, happened: answer.happened, detail: answer.sentence };
 }
 
+// Keep the reviewed bytes only on this page and only for a verified, closed copy of the same request.
+export function reviewedRecord(previous, next) {
+  if (next.status === "PENDING" || !next.call?.unavailable || next.call.withheld || !previous.call?.lines ||
+      !next.requestIntegrity?.valid || !next.chainIntegrity?.valid || !next.contextIntegrity?.valid ||
+      !previous.requestBindingDigestSha256 || previous.requestBindingDigestSha256 !== next.requestBindingDigestSha256 ||
+      previous.request.approvalRequestId !== next.request.approvalRequestId) return next;
+  return { ...next, call: previous.call };
+}
+
 async function completed(api, result) {
   if (!stillHere(api)) return;
   const s = api.state;
   draft(s, "");
+  window.dispatchEvent?.(new Event("amc-requests-changed"));
   api.draw({ busy: false, retry: null, error: "", result, step: "", reason: "", waiting: null });
   const [list, fresh] = await Promise.all([readQueue(s.me).catch(() => null),
     s.screen === "call" ? get(one(s.id)).catch(() => null) : null]);
   if (!stillHere(api) || api.state.result !== result) return;
   const matching = fresh?.request?.approvalRequestId === s.id && fresh.requestBindingDigestSha256 === s.record.requestBindingDigestSha256;
-  const record = matching ? fresh : s.record;
+  const record = matching ? reviewedRecord(s.record, fresh) : s.record;
   api.draw({ ...list, agent: s.agent, record, result: matching ? recorded(result, record) : result });
 }
 
