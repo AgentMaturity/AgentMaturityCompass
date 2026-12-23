@@ -103,7 +103,7 @@ const stayedHere = ({ turns }) => turns.every(({ provider }) => !provider || onT
 
 /** One honest sentence when a chat that no company got until now would go to one. Else nothing. */
 export function leavesNow({ turns }, ai) {
-  if (!stayedHere({ turns }) || (onThisComputer(ai) && !ai.leaves)) return "";
+  if (!stayedHere({ turns }) || stays(ai)) return "";
   return turns.every((turn) => !turn.provider || stays(known(turn))) ? "So far this chat never left this computer."
     : "So far no company got this chat from AMC.";
 }
@@ -115,10 +115,16 @@ export function leavesNow({ turns }, ai) {
 export async function take(api, ai) {
   const view = now(api.state), { task, fail } = view, was = task && known(task), bound = view.folder && noFolder(api.state, ai);
   const plain = wordsOnly(fail ? view.turns.slice(0, -1) : view.turns); // a question that failed is not copied but asked again
-  if (!task || same(ai, was)) return goOnWith(api, ai, "");
+  if ((!task && !fail) || same(ai, was ?? fail.ai)) return goOnWith(api, ai, "");
   offered = [ai];
+  if (fail && view.turns.length === 1) {
+    const source = was ?? fail.ai;
+    if (!onThisComputer(source) || stays(ai)) return goOnWith(api, ai, "");
+    return api.ask(`Your question goes to ${companyOf(ai)}`,
+      `If you continue, ${companyOf(ai)} gets your question and any files you added.`,
+      html`${btn(`Ask ${nameOf(ai)}`, { act: "take-all", val: 0 })}${btn("Not now", { act: "amc-shut", quiet: true })}`);
+  }
   const alone = btn(`Start a new chat with ${nameOf(ai)}`, { act: "take-new", val: 0 });
-  if (fail && view.turns.length === 1) return goOnWith(api, ai, ""); // nothing was said yet, only asked
   if (!canMove(task) || bound || !plain) {
     const why = bound ? `${nameOf(ai)} cannot use a folder. ` : plain ? "" : "AMC copies only words, and this chat holds more than words. ";
     return api.ask(`${nameOf(ai)} starts with a new chat`,
@@ -133,7 +139,7 @@ export async function take(api, ai) {
 }
 
 const moveOn = (api, ai) => goOnWith(api, ai, `From here ${nameOf(ai)} answers. ${
-  onThisComputer(ai) && !ai.leaves ? "The chat stays on this computer." : `${companyOf(ai)} gets the chat up to this point.`}`);
+  stays(ai) ? "The chat stays on this computer." : `${companyOf(ai)} gets the chat up to this point.`}`);
 
 /** The choice counts from the next question on. When the last one failed, the new AI answers that one at once. */
 async function goOnWith(api, ai, next) {
@@ -189,7 +195,10 @@ async function use(what, _, api) {
   if (api.state.chat) {
     keepDraft(api.state.open, "");
     await openChat(api, "new");
-    if (value) write(value);
+    if (value) {
+      write(value);
+      keepDraft("new", value);
+    }
   }
   api.draw({ folder });
   field().focus();
@@ -219,9 +228,10 @@ function pick(kind, _, api) {
 
 /** Reads the chosen files once. What stands beside the words is what goes out. */
 export async function takeFiles(api, files) {
-  const { can, ai } = api.state, input = pictures(api.state).length > 0 ? offerOf(can, ai).input : null;
+  const { can, ai, open } = api.state, input = pictures(api.state).length > 0 ? offerOf(can, ai).input : null;
   const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/")
     ? readNativeMediaAttachment(file, input) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
+  if (open !== api.state.open) return;
   const good = read.flatMap(({ value }) => value ?? []), bad = files.filter((__, index) => read[index].status === "rejected");
   if (good.length > 0) api.draw({ files: [...api.state.files, ...good] });
   if (bad.length > 0) {
@@ -240,7 +250,7 @@ function drop(index, _, api) {
 
 function skill(name, _, api) {
   api.shut();
-  const text = `/${name} `;
+  const text = `/${name} ${field().value.replace(/^\/\s*$/, "")}`;
   write(text);
   keepDraft(api.state.open, text);
   field().focus();

@@ -10,7 +10,7 @@ export const writing = (task) => WRITING.has(task?.state);
  * every few seconds in between: a stream can break, and then the page must still learn how the answer ended.
  * @param {string} id
  * @param {{ words: (text: string) => void, held: (yes: boolean) => void, seen: (chat: object) => void,
- *   lost: (error: Error) => void, broke?: () => void }} on
+ *   lost: (error: Error) => void, broke?: () => void, mismatch?: () => void }} on
  *   words: the whole answer so far. held: AMC keeps the rest back until the answer is complete.
  *   seen: the chat was read, complete or not. lost: AMC does not answer; it is asked again all the same.
  *   broke: the stream ended before the answer did.
@@ -47,12 +47,17 @@ export function follow(id, on) {
     on.held(false);
     on.words(text);
   });
-  listen("again", () => { text = ""; on.words(text); });
+  listen("again", () => { on.held(false); text = ""; on.words(text); });
   listen("held", () => on.held(true));
   // The last words are here, but the record can still be open for a moment.
-  listen("end", () => { soon = true; void look(); });
+  listen("end", ({ matches }) => {
+    if (text && matches === false) on.mismatch?.();
+    soon = true;
+    void look();
+  });
   listen("idle", look);
   stream.addEventListener("error", () => {
+    if (ended) return;
     on.broke?.();
     if (stream.readyState === EventSource.CLOSED) void look();
   });

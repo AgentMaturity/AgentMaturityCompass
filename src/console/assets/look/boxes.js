@@ -29,10 +29,12 @@ export function bookmark(control) {
 /* ---- the voice and the note ---- */
 
 /** Reads a short text aloud to a person with a screen reader. Nobody sees it. */
+let speech;
 export function say(text) {
+  clearTimeout(speech);
   part("live").textContent = "";
   // A text that follows an empty one is always read, also when it is the same as before.
-  setTimeout(() => { part("live").textContent = text; }, 60);
+  speech = setTimeout(() => { part("live").textContent = text; }, 60);
 }
 
 let hide = 0;
@@ -46,6 +48,16 @@ export function toast(text, { stay = false } = {}) {
   if (!stay) hide = setTimeout(quiet, NOTE_STAYS);
   say(text);
 }
+/** A signed-out page must also clear the dialog, the last notice and any pending announcement. */
+export function clearBoxes() {
+  shut();
+  fill(part("pop").querySelector(".pop-in"), html``);
+  quiet();
+  clearTimeout(speech);
+  part("live").textContent = "";
+  part("toast").textContent = "";
+}
+
 export function quiet() {
   part("toast").hidden = true;
 }

@@ -1,4 +1,5 @@
 // The message bar: the field, what goes along with the words, who answers, and one line that says where the words go.
+import { getCurrentUser } from "../api.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { goesTo, madeUp, modelOf, nameOf } from "./ais.js";
@@ -8,17 +9,25 @@ export const field = () => document.getElementById("c-in");
 
 /* ---- words that wait: they survive a new chat, a reload and a sign-in, in this window only ---- */
 
-const key = (open) => `amc-chat-draft:${open}`;
+function key(open) {
+  const me = getCurrentUser();
+  if (!me?.userId) return null;
+  const owner = me.thisComputer ? me.issuedTs : me.createdTs;
+  return JSON.stringify(["amc-chat-draft", location.pathname, me.userId, owner, open]);
+}
 export function draft(open) {
   try {
-    return sessionStorage.getItem(key(open)) ?? "";
+    const id = key(open);
+    return id ? sessionStorage.getItem(id) ?? "" : "";
   } catch {
     return ""; // no storage in this window
   }
 }
 export function keepDraft(open, text) {
   try {
-    if (text) sessionStorage.setItem(key(open), text); else sessionStorage.removeItem(key(open));
+    const id = key(open);
+    if (!id) return;
+    if (text) sessionStorage.setItem(id, text); else sessionStorage.removeItem(id);
   } catch {
     // The words still stand in the field.
   }

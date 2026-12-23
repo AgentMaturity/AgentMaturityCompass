@@ -78,6 +78,22 @@ describe("what a person reads when no answer came", () => {
   test("a refused request says which kind it is, and no answer at all means that AMC does not run", () => {
     const refused = (status: number, code?: string) => kindOf(Object.assign(new Error("x"), { status, code }));
     expect([refused(401), refused(403, "NATIVE_READ_ONLY"), refused(403, "ACCOUNT_NEEDED"), refused(409, "NATIVE_TURN_LIMIT"), refused(409, "NATIVE_TASK_CLOSED"), refused(500), refused(409, "SOMETHING_NEW"), kindOf(new TypeError("Failed to fetch"))])
-      .toEqual(["out", "reader", "account", "full", "closed", "amc", "unknown", "amc"]);
+      .toEqual(["out", "signatures", "account", "full", "closed", "amc", "unknown", "amc"]);
   });
+});
+
+test("the four spending refusals give the right next step", () => {
+  const card = (code: string) => read({ kind: endedBadly(view({ failure: { code } })) });
+  expect(card("DAY_LIMIT")).toMatch(/today.*review.*Open House rules/);
+  expect(card("MINUTE_LIMIT")).toMatch(/in a minute.*Try again/);
+  expect(card("SIZE_UNKNOWN")).toContain("accept the unknown usage in the terminal with amc budgets reset --agent default --accept-unknown");
+  expect(card("NO_PRICE")).toMatch(/no signed price.*review.*Open House rules/);
+  expect(read({ kind: kindOf({ status: 403, code: "NATIVE_READ_ONLY" }) })).toContain("workspace signatures");
+});
+
+test("only a role refusal tells a reader to ask for Operator", () => {
+  expect(kindOf({ status: 403, code: "HTTP_ERROR", data: { error: "requires role: OPERATOR|OWNER" } })).toBe("reader");
+  for (const code of ["NATIVE_ORIGIN_REQUIRED", "NATIVE_HOST_DENIED", "NATIVE_ORIGIN_DENIED"]) {
+    expect(read({ kind: kindOf({ status: 403, code }) })).toContain("address of this page");
+  }
 });

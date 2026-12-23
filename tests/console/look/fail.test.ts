@@ -187,4 +187,19 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("when no answer comes"
       expect(await page.locator(".c-open").count()).toBe(6);
     }, { chats });
   });
+
+  test("signing out clears chat, dialog and voice and keeps the writer's draft", () => withChat(browser, async ({ page }) => {
+    await field(page).fill("A question for later");
+    await page.getByRole("button", { name: "More for answer 2" }).click();
+    await page.getByText("Open as a page").click();
+    await page.locator(".c-page").waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("amc-session-ended")));
+    await page.getByText("You are signed out.").waitFor();
+    await expect.poll(() => page.locator(".c-room, .c-page, #pop[open]").count()).toBe(0);
+    expect(await page.locator("#live").textContent()).toBe("");
+    expect(await page.locator("#toast").textContent()).toBe("");
+    await page.reload();
+    await field(page).waitFor();
+    expect(await field(page).inputValue()).toBe("A question for later");
+  }));
 });

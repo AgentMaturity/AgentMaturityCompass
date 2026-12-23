@@ -263,11 +263,6 @@
   font-size: 15.5px;
 }
 
-.c-who strong {
-  color: var(--ink);
-  font-weight: 600;
-}
-
 .c-made-up {
   color: var(--wait);
   font-size: 14.5px;
@@ -358,12 +353,6 @@
   text-align: left;
 }
 
-.c-used:hover span {
-  color: var(--ink);
-  text-decoration: underline 1px;
-  text-underline-offset: 4px;
-}
-
 .c-foot {
   display: flex;
   flex-wrap: wrap;
@@ -429,6 +418,7 @@
   text-decoration: none;
 }
 
+.c-used:hover span,
 .c-meta a:hover {
   color: var(--ink);
   text-decoration: underline 1px;
@@ -600,6 +590,7 @@
   font-size: 15px;
 }
 
+.c-who strong,
 .c-from strong {
   color: var(--ink);
   font-weight: 600;

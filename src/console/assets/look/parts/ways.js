@@ -54,7 +54,7 @@ function change(api, patch) {
 
 /** Asks AMC something. `then` runs only when the person still waits for it: no other step, no closed sheet. */
 async function ask(work, then, otherwise) {
-  const { run } = sheet, waits = () => sheet?.run === run;
+  const { run } = sheet, waits = () => sheet?.run === run && (!run || isOpen());
   let answer;
   try {
     answer = await work;
@@ -160,19 +160,23 @@ function see(patch = {}) {
 }
 
 async function lockIn(replace, _, api) {
-  const key = field().value.trim(), { company } = whose(key);
+  if (sheet?.testing || !field()) return;
+  const input = field(), key = input.value.trim(), { company } = whose(key);
   if (document.querySelector("#u-do .btn.go").disabled) return field().focus();
+  input.readOnly = true;
   see({ testing: company.name });
   return ask(keys("save", { provider: company.id, key, ...(replace === "replace" && { confirmed: true }) }), ({ test, reason }) => {
+    input.value = "";
     // The same answer comes for a company without a test, and for one that AMC did not reach.
     if (test === "accepted" || !company.canList) return choose(api, company.id, test === "accepted" ? "" : reason);
     return show(api, { step: "untested", provider: company.id, said: reason });
   }, (words, error) => {
+    input.readOnly = false;
     see({ testing: "" });
     if (!error?.status) return api.toast(`${words} Your key is still in the field.`, { stay: true });
     if (error.code === "A4_KEY_REPLACE") { see({ question: words }); return document.querySelector("#u-do .btn.go").focus(); }
+    input.value = "";
     if (error.status === 423) return show(api, { locked: words });
-    field().value = "";
     see({ bad: words, whose: "" });
     return field().focus();
   });

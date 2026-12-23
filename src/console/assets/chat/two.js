@@ -30,7 +30,7 @@ const poured = pour((text, more) => {
 /** Called after every drawing: the words of the second answer stand there again. */
 export const twoAgain = ({ two }) => { if (two?.busy) poured.again(); };
 
-function stop() {
+export function stop() {
   following?.stop();
   following = null;
   poured.stop();
@@ -90,6 +90,7 @@ async function watch(api, task, change, ours) {
   if (!writing(task)) return ended(await read(task.taskId)); // it ended before AMC could say that it begins
   following = follow(task.taskId, {
     words: (text) => poured.to(text), held: () => undefined, lost: () => undefined,
+    mismatch: () => api.toast("AMC could not match the live words to the record. Check the finished answer.", { stay: true }),
     seen: (chat) => { if (!ours()) stop(); else if (!writing(chat.task)) ended(chat); }
   });
   return undefined;

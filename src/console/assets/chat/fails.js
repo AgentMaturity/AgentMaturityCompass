@@ -20,6 +20,9 @@ const FAILS = {
   amc: () => ["AMC does not answer.", `${KEPT} AMC may have stopped, or it is starting again.`, AGAIN],
   out: () => ["You are signed out.", `${KEPT} Sign in, and send them then.`,
     ["Sign in", { to: `./login?next=${encodeURIComponent(`chat${location.search}`)}` }]],
+  signatures: () => ["AMC cannot check the workspace signatures.", `${KEPT} Ask an owner to check the workspace.`, AGAIN],
+  origin: ({ text }) => ["AMC could not confirm the address of this page.",
+    "Open Chat from the workspace on this computer.", ["Copy my words", { act: "amc-copy", val: text }]],
   reader: ({ text }) => ["You can read chats here, but you cannot write.",
     "An owner of this workspace can give you the role Operator.", ["Copy my words", { act: "amc-copy", val: text }]],
   account: () => ["This needs an account, so that AMC knows who decided.",
@@ -40,7 +43,7 @@ const FAILS = {
   signin: () => ["OpenAI asks you to sign in again.", `${KEPT} They go out when you are signed in.`,
     ["Sign in to ChatGPT", { act: "ways", val: "chatgpt" }]],
   away: ({ ai, other: next }) => (next && onThisComputer(next)
-    ? [`AMC could not reach ${companyOf(ai)}.`, `${KEPT} The AI on this computer still works.`, other({ other: next })]
+    ? [`AMC could not reach ${companyOf(ai)}.`, `${KEPT} You can try another AI.`, other({ other: next })]
     : [`AMC could not reach ${companyOf(ai)}.`, `${KEPT} Check the internet connection of this computer.`, AGAIN]),
   off: ({ ai }) => [`${companyOf(ai)} does not answer.`, `${KEPT} Start ${companyOf(ai)} on this computer, then try again.`, AGAIN],
   fault: ({ ai, returnsAt }) => [`${nameOf(ai)} cannot answer right now.`,
@@ -49,12 +52,12 @@ const FAILS = {
     `${KEPT} ${at.pictures ? "The picture may be the reason. " : ""}Another AI can answer them.`, other(at)],
   limit: () => ["Your spending limit is older than this version of AMC.",
     html`${KEPT} Look at the limit and sign it again in the terminal: <code>amc budgets sign</code>`, AGAIN],
-  day: () => ["This workspace reached its limit for today.", `${KEPT} An owner can change the limit in House rules.`, HOUSE],
+  day: () => ["This workspace reached its limit for today.", `${KEPT} An owner can review the limits in House rules.`, HOUSE],
   minute: () => ["That was too much for one minute.", `${KEPT} Send them again in a minute.`, AGAIN],
   unsized: () => ["AMC cannot tell how much an earlier question used, so it stopped here.",
-    html`${KEPT} An owner can look at it and go on in the terminal: <code>amc budgets reset --agent default --accept-unknown</code>`, AGAIN],
+    html`${KEPT} After checking the earlier requests, an owner can accept the unknown usage in the terminal with <code>amc budgets reset --agent default --accept-unknown</code>`, AGAIN],
   unpriced: ({ ai }) => [`AMC has no signed price for ${nameOf(ai)}, and this workspace has a limit in dollars.`,
-    `${KEPT} An owner can change the limit in House rules.`, HOUSE],
+    `${KEPT} An owner can review the limits in House rules.`, HOUSE],
   toolong: () => ["That is too long for the small AI.", `${KEPT} Ask in fewer words, or let another AI answer.`, CHANGE],
   signs: () => ["The small AI cannot read the signs <|.", `${KEPT} Take them out, then send your words again.`, CHANGE],
   thinking: ({ ai }) => [`${nameOf(ai)} thought until its answer had no room left.`, `${KEPT} Ask for less at once.`, CHANGE],
@@ -87,7 +90,9 @@ const FAILS = {
 
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
-  NATIVE_READ_ONLY: "reader", ACCOUNT_NEEDED: "account", NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
+  NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
+  NATIVE_READ_ONLY: "signatures", NATIVE_EVIDENCE_UNAVAILABLE: "closed", ACCOUNT_NEEDED: "account",
+  NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
   NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_TASK_RECORD_FULL: "full",
   NATIVE_INPUT_TOO_LARGE: "long", NATIVE_TASK_HISTORY_LIMIT: "many", NATIVE_CAPACITY: "four", [MOVED_ON]: "window",
   NATIVE_TASK_CHANGED: "window", NATIVE_STALE_REVISION: "window", NATIVE_TURN_BUSY: "window", NATIVE_TOOLS_NOT_READY: "folder",

@@ -30,7 +30,7 @@ export function now(state) {
       ? { ...turn, provider: writer.provider, model: writer.model } : turn));
   return {
     ...state, task, turns, waits, busy, writer,
-    stopping: Boolean(waits && sent.stop) || task?.state === "cancel-requested",
+    stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
     folder: task ? task.tools === "workspace" : state.folder
   };
 }
@@ -73,7 +73,7 @@ function badEnd(state, { task, events }, ai) {
 export function stateFor(state, chat) {
   const ai = chat ? known(chat.task) : aiFor(state.can), open = chat?.task.taskId ?? "new";
   return {
-    open, chat, ai, typed: draft(open), sent: null, fail: chat && !writing(chat.task) ? badEnd(state, chat, ai) : null,
+    open, chat, ai, stopping: false, typed: draft(open), sent: null, fail: chat && !writing(chat.task) ? badEnd(state, chat, ai) : null,
     times: [], used: [], ask: null, files: [], fresh: false, next: "", folder: null, two: null, halted: null
   };
 }
@@ -82,6 +82,7 @@ export function stateFor(state, chat) {
 
 export const address = (id, how) => history[how](null, "", `?chat=${id}`);
 
+let opening = 0;
 let following = null; // { id, stop, look, broke }: the answer that this page follows. broke: its stream ended too early
 const poured = pour((text, more) => {
   const place = document.getElementById("c-live");
@@ -112,10 +113,13 @@ export async function learnMore(api) {
 
 /** @param {string} id of the chat, or "new" */
 export async function openChat(api, id, how = "pushState") {
+  const request = ++opening;
   const chat = id === "new" ? null : await read(id);
+  if (api.state.signedOut || request !== opening) return;
+  const next = stateFor(api.state, chat);
   leave();
   write(""); // else the frame would carry the words into the next chat
-  api.draw(stateFor(api.state, chat));
+  api.draw(next);
   address(id, how);
   await learnMore(api);
 }
@@ -123,6 +127,7 @@ export async function openChat(api, id, how = "pushState") {
 /** The list again, and the open chat when another window went on with it. */
 export async function refresh(api) {
   const all = (await chats()).filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
+  if (api.state.signedOut) return;
   const { open, chat } = api.state, seen = all.find(({ taskId }) => taskId === open);
   if (now(api.state).busy || !seen || seen.revision === chat?.task.revision) return api.draw({ chats: all });
   api.set({ chats: all });
@@ -144,12 +149,18 @@ export function followOpen(api) {
     held: (yes) => showNote("c-held", yes),
     seen: (next) => { showNote("c-lost", false); void seen(api, next); },
     broke: () => { following.broke = true; },
-    lost: (error) => (error?.status === 404 ? openChat(api, "new") : showNote("c-lost", true))
+    mismatch: () => api.toast("AMC could not match the live words to the record. Check the finished answer.", { stay: true }),
+    lost: (error) => {
+      if (error?.status === 404) return openChat(api, "new");
+      if (error?.code === "NATIVE_EVIDENCE_UNAVAILABLE") api.toast(error.message, { stay: true });
+      showNote("c-lost", true);
+    }
   }) };
 }
 
 async function seen(api, chat) {
   const { state } = api, before = state.chat;
+  if (state.open !== chat.task.taskId || !before || chat.task.revision < before.task.revision) return;
   const told = turnsOf(chat.events, chat.task).length;
   const patch = { chat, chats: put(state.chats, chat.task), sent: state.sent && told > state.sent.before ? null : state.sent };
   if (!writing(chat.task)) return settled(api, patch);

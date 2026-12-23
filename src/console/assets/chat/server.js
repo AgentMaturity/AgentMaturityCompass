@@ -1,5 +1,5 @@
 // Everything that the chat page asks AMC for. What AMC answers comes back as data, a refusal is thrown with its `code`.
-import { apiNativeRequest, getCurrentUser, withBase } from "../api.js";
+import { apiGet, apiNativeRequest, getCurrentUser, withBase } from "../api.js";
 import { PLAN } from "./ais.js";
 
 const CHATS = "/api/v1/native-tasks", ABOUT = "/api/v1/about-you", AGENT = "agentId=default";
@@ -9,8 +9,21 @@ let proof = "";
 /** What AMC can do now. With it comes the proof that every change from this page carries. */
 export async function options() {
   const data = await apiNativeRequest(`${CHATS}/options?${AGENT}`);
+  checkSession(data);
   proof = data.nativeCsrfToken;
   return data;
+}
+
+function checkSession(data) {
+  const me = getCurrentUser();
+  if (me && me.nativeCsrfToken === data.nativeCsrfToken && (!data.userId || data.userId === me.userId)) return;
+  window.dispatchEvent(new Event("amc-session-ended"));
+  throw Object.assign(new Error("Sign in again to continue."), { status: 401 });
+}
+
+/** A different person may have signed in while this tab slept. Leave the original identity pinned. */
+export async function checkVisit() {
+  checkSession(await apiGet("/auth/me"));
 }
 
 async function change(path, body = {}, method = "POST") {
@@ -19,7 +32,7 @@ async function change(path, body = {}, method = "POST") {
     return await send();
   } catch (error) {
     if (error?.code !== "NATIVE_CSRF_REQUIRED") throw error;
-    await options(); // AMC was started again, or the person signed in again: the old proof is worth nothing
+    await options(); // A new session must never receive the previous person’s request.
     return send();
   }
 }
@@ -31,7 +44,13 @@ export const chats = async () => (await apiNativeRequest(`${CHATS}?${AGENT}`)).t
 /** One chat with its words. While an answer is written the record moves, and AMC then says: read again. */
 export async function read(id, tries = 0) {
   try {
-    return await apiNativeRequest(`${CHATS}/${id}?${AGENT}&cursor=0`);
+    if (!/^[a-zA-Z0-9_-]{8,128}$/.test(id)) throw Object.assign(new Error("Unknown chat."), { status: 404 });
+    const chat = await apiNativeRequest(`${CHATS}/${id}?${AGENT}&cursor=0`, { signal: AbortSignal.timeout(15000) });
+    if (chat.task.history?.status === "unavailable") {
+      throw Object.assign(new Error("AMC cannot check the record of this chat. Open it again."),
+        { status: 409, code: "NATIVE_EVIDENCE_UNAVAILABLE" });
+    }
+    return chat;
   } catch (error) {
     if (error?.code !== "NATIVE_EVIDENCE_UNAVAILABLE" || tries >= TRIES) throw error;
     await new Promise((done) => setTimeout(done, FIRST_WAIT * 2 ** tries));

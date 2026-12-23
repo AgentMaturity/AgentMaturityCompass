@@ -7,14 +7,14 @@ import { acts as answerActs } from "./chat/answers.js";
 import { ask, halt } from "./chat/ask.js";
 import { bar, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
-import { followOpen, learnMore, now, openChat, refresh, stateFor } from "./chat/flow.js";
+import { followOpen, learnMore, leave, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs } from "./chat/help.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
-import { canMove, chats, options, read, skills } from "./chat/server.js";
+import { canMove, chats, checkVisit, options, read, skills } from "./chat/server.js";
 import { talk } from "./chat/talk.js";
 import { alive, turnsOf } from "./chat/turns.js";
-import { acts as twoActs, twoAgain } from "./chat/two.js";
+import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { start } from "./look/frame.js";
 import { html } from "./look/html.js";
 import { ico } from "./look/icons.js";
@@ -43,8 +43,10 @@ const firstName = ({ events, task }) => firstWords(turnsOf(events, task)[0]?.you
 /** Names for a server that gives none: the first words of each chat. They come one after the other, into the open list. */
 async function learnNames(api) {
   for (const task of api.state.chats.slice(0, NAMES_READ)) {
+    if (api.state.signedOut) return;
     if (canMove(task) || api.state.names[task.taskId]) continue;
     const name = await read(task.taskId).then(firstName).catch(() => "");
+    if (api.state.signedOut) return;
     if (!name) continue;
     api.set({ names: { ...api.state.names, [task.taskId]: name } });
     for (const place of document.querySelectorAll(`.c-open[data-val="${task.taskId}"] strong`)) place.textContent = name;
@@ -120,15 +122,26 @@ function mount(main, api) {
   void learnNames(api);
   // Skills belong to an account.
   if (!api.me?.thisComputer) void skills().then((ready) => { if (ready.length > 0) api.draw({ skilled: true }); });
-  addEventListener("popstate", () => { void openChat(api, new URLSearchParams(location.search).get("chat") ?? "new", "replaceState"); });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) void refresh(api).catch(() => undefined); });
-  document.addEventListener("input", ({ target }) => seek(target, api));
+  const visit = new AbortController();
+  const { signal } = visit;
+  addEventListener("amc-session-ended", () => {
+    visit.abort();
+    leave();
+    stopSecond();
+    person = null;
+  }, { once: true });
+  addEventListener("popstate", () => { void openChat(api, new URLSearchParams(location.search).get("chat") ?? "new", "replaceState"); }, { signal });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) void checkVisit().then(() => refresh(api)).catch(() => undefined);
+  }, { signal });
+  document.addEventListener("input", ({ target }) => seek(target, api), { signal });
 }
 
-function typed(box, { state }) {
+function typed(box, { state, set }) {
+  set({ typed: box.value });
   grow(box);
   // What waits for a reload: a question that did not arrive, and what stands in the field.
-  keepDraft(state.open, [state.fail && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
+  keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
   if (box.value === "/" && state.skilled) document.querySelector('[data-act="add"]').click();
 }
 
@@ -161,6 +174,7 @@ const acts = {
   },
   idea(text, button, api) {
     write(text);
+    keepDraft(api.state.open, text);
     return acts.send(undefined, button, api);
   },
   who: (_, button, api) => (api.state.ai ? menuActs.who(_, button, api) : connect(api)),

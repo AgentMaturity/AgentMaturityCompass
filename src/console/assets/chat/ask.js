@@ -2,7 +2,7 @@
 // the words that help, and it is kept for a reload and for a sign-in.
 import { composeNativeTaskInput } from "../nativeTaskSubmission.js";
 import { madeUp, nameOf, offerOf, remember, same, sees } from "./ais.js";
-import { keepDraft, write } from "./bar.js";
+import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
 import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } from "./flow.js";
 import { firstWords } from "./list.js";
@@ -71,10 +71,12 @@ export async function ask(api, words, files = [], upTo) {
   const told = turnsOf(state.chat?.events ?? [], {});
   const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, folder: state.folder,
     before: upTo ?? told.length };
-  last = sent;
-  write("");
-  keepDraft(open, "");
-  api.draw({ sent, typed: "", fail: null, files: [], fresh: false, used: [], ask: null, next: "", two: null });
+  // A wish under an answer can be pressed while another question is still in the field.
+  const typed = field()?.value ?? "", sending = clean(typed) === text;
+  if (sending) write("");
+  keepDraft(open, [text, !sending && typed].filter(Boolean).join("\n\n"));
+  api.draw({ sent, typed: sending ? "" : typed, fail: null, files: sending ? [] : state.files,
+    fresh: false, used: [], ask: null, next: "", two: null });
   api.say(`${nameOf(ai)} is writing.`);
   await go(api, sent);
   return true;
@@ -85,7 +87,17 @@ async function go(api, sent) {
   leave();
   try {
     const ai = await withModel(sent.ai);
-    await arrived(api, { ...sent, ai }, await deliver({ ...sent, words: sent.body, ai }, api.state.chat?.task ?? null));
+    if (!stillHere(api, sent)) return;
+    if (api.state.sent.stop) {
+      const typed = [sent.text, field()?.value].filter(Boolean).join("\n\n");
+      keepDraft(sent.open, typed);
+      write("");
+      api.draw({ typed, files: [...sent.files, ...api.state.files], sent: null });
+      api.say("Stopped before sending.");
+      return;
+    }
+    const task = await deliver({ ...sent, words: sent.body, ai }, api.state.chat?.task ?? null);
+    if (!api.state.signedOut) await arrived(api, { ...sent, ai }, task);
   } catch (error) {
     await failed(api, sent, kindOf(error, sent.ai), { why: error?.message && sentence(error) });
   }
@@ -95,11 +107,15 @@ const stillHere = ({ state }, sent) => state.sent?.id === sent.id && state.open 
 
 async function arrived(api, sent, task) {
   const all = put(api.state.chats, task, sent.open), written = !writing(task);
+  last = { ...sent, taskId: task.taskId };
   // The chat never began. AMC knows this number now, and would only say again that it failed: the next try gets another one.
   if (written && task.history?.status === "not-started") {
     return failed(api, sent, endedBadly(task) ?? "unknown", { why: task.error }, { ...sent, id: newNumber(), copy: newNumber() });
   }
-  if (!stillHere(api, sent)) return api.draw({ chats: all }); // the person reads another chat. This one stands in the list
+  const here = stillHere(api, sent), remaining = here ? field()?.value ?? "" : draft(sent.open);
+  if (here || remaining === sent.text) keepDraft(sent.open, here && task.taskId === sent.open ? remaining : "");
+  if (here && task.taskId !== sent.open) keepDraft(task.taskId, remaining);
+  if (!here) return api.draw({ chats: all }); // the person reads another chat. This one stands in the list
   const { chat, names, sent: { stop } } = api.state;
   api.draw({
     chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
@@ -112,10 +128,12 @@ async function arrived(api, sent, task) {
 }
 
 async function failed(api, sent, kind, more, next = sent) {
-  keepDraft(sent.open, sent.text); // for a reload, or when the person has to sign in first
+  if (api.state.signedOut) return; // the draft was kept before the request
   if (!stillHere(api, sent)) {
     return api.toast(`Your question “${firstWords(sent.text)}” did not arrive. Your words wait in that chat.`, { stay: true });
   }
+  const typed = field()?.value;
+  keepDraft(sent.open, [sent.text, typed].filter(Boolean).join("\n\n"));
   if (kind === "window") {
     api.set({ sent: null });
     await openChat(api, sent.open, "replaceState");
@@ -132,11 +150,17 @@ const sentence = ({ message }) => message.replace(/^[A-Z0-9_]+: /, "");
 export async function halt(api) {
   const { sent, chat } = api.state;
   if (now(api.state).waits && !sent.there) return api.draw({ sent: { ...sent, stop: true } });
+  if (api.state.stopping) return;
+  api.draw({ stopping: true });
   try {
     const task = await act(chat.task, "cancel");
+    if (api.state.open !== chat.task.taskId || api.state.chat.task.revision !== chat.task.revision
+      || !writing(api.state.chat.task)) return;
     api.draw({ chat: { ...api.state.chat, task }, halted: task.lastClientRequestId });
   } catch (error) {
     if (error?.status !== 409) throw error; // 409: the answer was complete in the same moment
+  } finally {
+    if (api.state.open === chat.task.taskId && api.state.stopping) api.draw({ stopping: false });
   }
   look();
 }
@@ -144,14 +168,15 @@ export async function halt(api) {
 /* ---- the same question once more ---- */
 
 /** The files of a question that is asked again. After a reload AMC knows only their names. Then the person adds them again. */
-function filesOf(turn) {
-  const files = last?.text === turn.you ? last.files : [];
+function filesOf(turn, task) {
+  const own = last && last.taskId === task?.taskId && last.id === task.lastClientRequestId;
+  const files = own && last.text === turn.you ? last.files : [];
   return files.length === turn.files.length + turn.pictures.length ? files : null;
 }
 
 /** The last question: { text, files }. lost: files went along, and this window does not have them any more. */
 export function question({ state }) {
-  const { waits, turns } = now(state), turn = turns.at(-1), files = waits ? state.sent.files : filesOf(turn);
+  const { waits, turns } = now(state), turn = turns.at(-1), files = waits ? state.sent.files : filesOf(turn, state.chat?.task);
   return { text: waits ? state.sent.text : turn.you, files: files ?? [], lost: files === null };
 }
 
@@ -159,7 +184,7 @@ export function question({ state }) {
 export async function again(api, ai = api.state.ai) {
   const { state } = api, { sent } = state, view = now(state);
   if (view.waits) return onceMore(api, sent, ai);
-  const turn = view.turns.at(-1), files = filesOf(turn), other = !same(ai, view.task);
+  const turn = view.turns.at(-1), files = filesOf(turn, view.task), other = !same(ai, view.task);
   if (!files) {
     api.draw({ ai, fail: null });
     write(turn.you);
@@ -175,7 +200,6 @@ async function onceMore(api, sent, ai) {
   const { body, no } = same(ai, sent.ai) ? sent : pack(api.state, sent.text, sent.files, ai);
   if (no) return refuse(api, no);
   const next = { ...sent, stop: false, ai, body, ...(!same(ai, sent.ai) && { id: newNumber(), copy: newNumber() }) };
-  last = next;
   api.draw({ sent: next, ai, fail: null });
   await go(api, next);
   return true;

@@ -30,7 +30,7 @@ import { startStopBand } from "./stops.js";
 import { apiGet, withBase, logout, pendingApprovalCount, whoami } from "../api.js";
 import { plainErrorText } from "../plainError.js";
 import { chooseTheme, showShellNotice, store } from "../shell.js";
-import { BOXES, ask, bookmark, copy, quiet, say, show, shut, startBoxes, toast } from "./boxes.js";
+import { BOXES, ask, bookmark, clearBoxes, copy, quiet, say, show, shut, startBoxes, toast } from "./boxes.js";
 import { openFind } from "./find.js";
 import { fill, html } from "./html.js";
 import { ico, word } from "./icons.js";
@@ -39,8 +39,8 @@ import { lightUp } from "./light.js";
 import { openMoreMenu, openPersonMenu } from "./menus.js";
 import { PLACES, workspaceName } from "./places.js";
 
-/** When a session ends, the frame empties every page. These see to it themselves: a chat keeps the draft of the same person. */
-const EMPTY_THEMSELVES = ["chat", "approvals", "memory"];
+/** When a session ends, the frame empties every page. Decision pages handle their own cleanup. */
+const EMPTY_THEMSELVES = ["approvals", "memory"];
 /** What a person without an account may use. Every other page says what will stand there and how to get it. */
 const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations", "connect"];
 
@@ -55,7 +55,7 @@ export async function start({ page, title, place = page, load = async () => ({})
   const api = {
     get state() { return state; },
     get me() { return state.signedOut ? null : me; },
-    set(patch) { state = Object.freeze({ ...state, ...patch }); },
+    set(patch) { if (!protectedPage || !state.signedOut) state = Object.freeze({ ...state, ...patch }); },
     draw(patch) {
       if (protectedPage && (state.signedOut || patch?.signedOut)) return endVisit();
       api.set(patch);
@@ -64,13 +64,15 @@ export async function start({ page, title, place = page, load = async () => ({})
       leave = mount?.(frame.main, api);
     },
     show: (...args) => { if (!state.signedOut) show(...args); },
-    ask: (...args) => { if (!state.signedOut) ask(...args); }, shut, toast, say, copy
+    ask: (...args) => { if (!state.signedOut) ask(...args); }, shut,
+    toast: (...args) => { if (!state.signedOut) toast(...args); },
+    say: text => { if (!state.signedOut) say(text); }, copy
   };
   function endVisit() {
     if (state.signedOut) return;
     leave?.();
     state = Object.freeze({ signedOut: true });
-    shut();
+    clearBoxes();
     frame.showPerson(null);
     document.getElementById("ownerNotices")?.remove();
     fill(frame.page, html`<h1 class="sr">${title}</h1>`);
@@ -245,6 +247,7 @@ function listen(acts, api) {
     try {
       await acts[control.dataset.act](control.dataset.val, control, api);
     } catch (error) {
+      if (api.state.signedOut) return;
       report(error);
       if (accountNeeded(error)) {
         const button = control.querySelector('button[type="submit"], button:not([type])') ?? control;

@@ -87,11 +87,11 @@ export function keyWords({ companies, bad, question, testing }, { size, company,
       String(id === company?.id)}">${name}</button>`)}</div>${company && html`<p>${testOf(company)}</p>`}`;
 }
 
-export function keyDoes({ question }, { size, company }) {
+export function keyDoes({ question, testing }, { size, company }) {
   if (question) return html`${btn("Replace it", { act: "way-in", val: "replace", go: true })}${
     btn("Use the old one", { act: "way-ready", val: company.id, quiet: true })}`;
   return html`${btn(company?.canList === false ? "Lock it in" : "Lock it in and test it",
-    { act: "way-in", go: true, off: size < SHORTEST || !company })}<p>You can take it out at any time.</p>`;
+    { act: "way-in", go: true, off: Boolean(testing) || size < SHORTEST || !company })}<p>You can take it out at any time.</p>`;
 }
 
 function closedStore({ locked }) {
@@ -104,7 +104,7 @@ function closedStore({ locked }) {
 function key(sheet) {
   if (sheet.locked) return closedStore(sheet);
   return html`${ALL}${box(keyThing("Your key"), html`<form data-act="way-in"><label class="u-field"><span>Your key</span>
-    <input type="password" id="u-key" name="key" maxlength="16384" autofocus placeholder="Paste it here" autocomplete="off" autocapitalize="off"
+    <input type="password" id="u-key" maxlength="16384" autofocus placeholder="Paste it here" autocomplete="off" autocapitalize="off"
       spellcheck="false" aria-describedby="u-say"></label></form>
     <div class="u-say" id="u-say" role="status">${keyWords(sheet, NOTHING)}</div>
     <div class="u-do" id="u-do">${keyDoes(sheet, NOTHING)}</div>

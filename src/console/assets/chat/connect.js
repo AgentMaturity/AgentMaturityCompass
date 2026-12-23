@@ -4,7 +4,6 @@ import { openWays } from "../look/parts/ways.js";
 import { remember } from "./ais.js";
 import { ask, question } from "./ask.js";
 import { field } from "./bar.js";
-import { aiFor } from "./flow.js";
 import { take } from "./menus.js";
 import { options } from "./server.js";
 
@@ -22,13 +21,16 @@ async function lookAgain(api) {
  *   field go out then. then: what the new AI is for, where it does not simply go on with the chat
  */
 export async function connect(api, { way, sends = false, then = take } = {}) {
-  const can = await lookAgain(api), waiting = api.state.fail ? question(api).text : sends ? field().value.trim() : "";
-  return openWays(api, { can, way, waiting, done: (ai) => goOn(api, ai, { sends, then }) });
+  const { open, fail } = api.state;
+  const waiting = fail ? question(api).text : sends ? field().value.trim() : "";
+  const can = await lookAgain(api);
+  if (api.state.open !== open || api.state.fail !== fail) return;
+  return openWays(api, { can, way, waiting, done: (ai) => goOn(api, ai, { sends, then, open, fail, waiting }) });
 }
 
-async function goOn(api, chosen, { sends, then }) {
+async function goOn(api, chosen, { sends, then, open, fail, waiting }) {
   await lookAgain(api);
-  const { fail } = api.state;
+  if (api.state.open !== open || api.state.fail !== fail || (sends && field()?.value.trim() !== waiting)) return;
   // After a new key for the same company the AI that was asked answers, and not the usual one of that company.
   const ai = fail?.ai.provider === chosen.provider && fail.ai.model ? fail.ai : remember(chosen);
   await then(api, ai);
@@ -37,8 +39,6 @@ async function goOn(api, chosen, { sends, then }) {
 
 /** Sends the words in the field in a page that knows no AI. */
 export async function firstSend(api) {
-  const ai = aiFor(await lookAgain(api));
-  if (!ai) return connect(api, { sends: true });
-  api.set({ ai });
-  return ask(api, field().value, api.state.files);
+  // No destination was shown beside these words, even if another window has just connected one.
+  return connect(api, { sends: true });
 }

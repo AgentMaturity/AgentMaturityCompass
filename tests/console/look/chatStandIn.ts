@@ -248,7 +248,7 @@ export class ChatStandIn {
       else if (path.includes("/connections/")) { const [status, value] = (path.endsWith("/keys") ? answerKeys : answerPlan)(this.keys, body as Json & { action: string }, this.role); give(status, value); }
       else if (path.endsWith("/options")) done(200, this.#options());
       else if (!task && method === "GET") done(200, { tasks: this.#list(url.searchParams.get("includeArchived") === "true") });
-      else if (method === "POST" && this.role === "VIEWER") refuse(403, "NATIVE_READ_ONLY");
+      else if (method === "POST" && this.role === "VIEWER") give(403, { error: "requires role: OPERATOR|OWNER" });
       else if (!task) await this.#start(body, done, refuse);
       else if (!chat || chat.gone) refuse(404, "NATIVE_TASK_NOT_FOUND");
       else if (method === "GET") this.#read(chat, action, url, request, response, done);
