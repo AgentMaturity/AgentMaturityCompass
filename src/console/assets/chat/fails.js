@@ -10,6 +10,7 @@ import { moment } from "./turns.js";
 const KEPT = "Your words are kept.";
 const AGAIN = ["Try again", { act: "again" }], CHANGE = ["Change my words", { act: "back" }];
 const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }];
+const PLAIN = ["Ask with Only this chat", { act: "ask-plain" }];
 const HOUSE = ["Open House rules", { to: "./house-rules" }];
 /** Another AI that can answer now, when this browser knows one. */
 const other = ({ other: ai }) => (ai ? [`Let ${nameOf(ai)} answer`, { act: "ask-other" }] : CHOOSE);
@@ -87,6 +88,9 @@ const FAILS = {
     html`${KEPT} Its settings may come from somebody else. Look at them and trust them in the terminal: <code>amc trust workspace</code>`,
     AGAIN],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
+  web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
+  webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],
+  webRefused: () => ["The AI company refused the web search.", "Check your key and search settings or ask without the web.", PLAIN],
   folder: () => ["The AI cannot use the folder right now.", `${KEPT} They can go without the folder.`,
     ["Ask without the folder", { act: "ask-plain" }]],
   unknown: ({ ai }) => [`No answer came from ${madeUp(ai) ? "AMC" : companyOf(ai)}.`, KEPT, AGAIN]
@@ -100,6 +104,7 @@ const KINDS = {
   NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_TASK_RECORD_FULL: "full",
   NATIVE_INPUT_TOO_LARGE: "long", NATIVE_TASK_HISTORY_LIMIT: "many", NATIVE_CAPACITY: "four", [MOVED_ON]: "window",
   NATIVE_TASK_CONTINUED: "window", NATIVE_TASK_CHANGED: "window", NATIVE_STALE_REVISION: "window", NATIVE_TURN_BUSY: "window", NATIVE_TOOLS_NOT_READY: "folder",
+  NATIVE_WEB_UNAVAILABLE: "web", NATIVE_WEB_BLOCKED: "webBlocked", WEB_REFUSED: "webRefused",
   NATIVE_SCOPE_CHANGED: "folder", NATIVE_WORKSPACE_NOT_TRUSTED: "folder", NATIVE_RESIDENCY_REFUSED: "rules",
   NATIVE_NOT_RESUMABLE: "closed", NATIVE_RECOVERY_REFUSED: "closed", NATIVE_RESUME_REFUSED: "closed", NATIVE_TASK_CLOSED: "closed",
   NATIVE_TASK_ARCHIVED: "closed", NATIVE_TASK_DESCRIPTOR_UNTRUSTED: "closed", NATIVE_ALREADY_ACTIVE: "window",

@@ -1,6 +1,7 @@
 import { apiNativeRequest, getAdminToken, getCurrentUser } from "../api.js";
 import { assertNativeTaskRequestSize, captureNativeSubmission, definiteNativeSubmissionRefusal,
   nativeSubmissionAcknowledged, nativeSubmissionScopeMatches } from "../nativeTaskSubmission.js";
+import { startOptions } from "./send.js";
 import { taskView } from "./poll.js";
 import { chats, options, read } from "./server.js";
 import { agent } from "./taskAddress.js";
@@ -13,7 +14,7 @@ const base = "/api/v1/native-tasks";
 export function capture(sent, ai, task) {
   const body = task ? { expectedRevision: task.revision, clientRequestId: sent.id, ...sent.body }
     : { agentId: agent(), provider: ai.provider, ...(ai.model && { model: ai.model }), clientRequestId: sent.id,
-      tools: sent.folder ? "workspace" : "none", ...(sent.folder && { toolsDigest: sent.folder }), ...sent.settings, ...sent.body };
+      ...startOptions(sent), ...sent.body };
   assertNativeTaskRequestSize(body);
   const url = task ? `${base}/${task.taskId}/turn?agentId=${encodeURIComponent(agent())}` : base;
   return captureNativeSubmission({ url, body, ...scope(), taskId: task?.taskId || null, draftPrompt: sent.text, attachments: sent.files });

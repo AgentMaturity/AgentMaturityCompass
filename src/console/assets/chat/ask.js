@@ -76,7 +76,7 @@ export async function ask(api, words, files = [], upTo) {
   const { body, no } = pack(state, text, files, ai);
   if (no) return refuse(api, no);
   const told = turnsOf(state.chat?.events ?? [], {});
-  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, folder: state.folder, settings: state.settings,
+  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings,
     before: upTo ?? told.length };
   // A wish under an answer can be pressed while another question is still in the field.
   const typed = field()?.value ?? "", sending = clean(typed) === text;
@@ -225,7 +225,7 @@ async function onceMore(api, sent, ai) {
 async function afresh(api, ai, { you }, files) {
   const { state } = api, { task } = state.chat;
   leave();
-  api.set({ ...stateFor(state, null), ai, folder: state.folder, settings: state.settings, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
+  api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, settings: state.settings, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
   const went = await ask(api, you, files);
   // When this fails the chat stands in the list again after a reload. Nothing is lost, so nobody has to hear about it.
   if (went) void archive(task).catch(() => undefined);

@@ -106,7 +106,7 @@ export async function read(id, tries = 0) {
         { status: 409, code: "NATIVE_EVIDENCE_UNAVAILABLE" });
     }
     if (chat.task.taskId !== id || (chat.task.agentId ?? "default") !== agent() || chat.task.userId && chat.task.userId !== getCurrentUser()?.userId) throw new Error("This chat does not match.");
-    if (chat.task.tools === "workspace" || chat.task.trial || chat.task.queue || chat.task.history?.backend) {
+    if (chat.task.tools === "workspace" || chat.task.tools === "web" || chat.task.trial || chat.task.queue || chat.task.history?.backend) {
       if (!belongs(chat.task)) throw new Error("This chat does not match.");
       return validateNativeTaskPoll(chat, { taskId: id, agentId: agent(), revision: 0 }, 0);
     }
@@ -139,7 +139,7 @@ export const plan = (action, more) => change("/api/v1/a4/connections/chatgpt", {
 
 /** The AIs of a company, of a program on this computer, or of the plan: { models: [{ id, name, … }], suggested }. */
 export async function modelsOf(provider) {
-  if (provider !== PLAN) return keys("models", { provider });
+  if (provider !== PLAN) return keys("models", { provider: provider === "openai-responses" ? "openai" : provider });
   const { models } = await plan("models");
   if (!models?.length) throw Object.assign(new Error("Sign in to ChatGPT first."), { status: 409, code: "A4_CHATGPT_SIGN_IN" });
   return { models, suggested: models[0].id };

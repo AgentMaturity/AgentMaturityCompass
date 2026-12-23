@@ -5,6 +5,7 @@ import { known } from "./ais.js";
 import { ask, newNumber } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
 import { address, leave, look, now, openChat, put } from "./flow.js";
+import { checkWeb } from "./setup.js";
 import { firstWords } from "./list.js";
 import { codex, programProblem, reviewSheet, scope } from "./programView.js";
 import { checkProgram, discover, programAction } from "./server.js";
@@ -17,6 +18,7 @@ async function choose(how, _, api) {
   api.shut();
   if (chat) await openChat(api, "new");
   if (api.state.open !== "new") return;
+  checkWeb(api, helper);
   api.draw({ ai: helper });
   history.replaceState(null, "", "?ai=codex");
   field().focus();

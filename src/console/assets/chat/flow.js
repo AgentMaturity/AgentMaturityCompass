@@ -36,6 +36,7 @@ export function now(state) {
     ...state, task, turns, waits, busy, writer,
     notice: state.notice && state.notice === state.can?.scope?.message ? workingRules(state) || state.notice : state.notice,
     stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
+    web: task ? task.tools === "web" : Boolean(state.web),
     folder: task ? task.tools === "workspace" : state.folder
   };
 }
@@ -83,7 +84,7 @@ export function stateFor(state, chat) {
     observed: Date.now(), settings: {}, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], used: [], ask: null, files: [], fresh: false, next: "", folder: null, two: null, halted: null
+    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null
   };
 }
 

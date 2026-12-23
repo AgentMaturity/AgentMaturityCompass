@@ -83,6 +83,7 @@ export class ChatStandIn {
   small = false;
   /** Tools for a folder are ready. */
   folder = false;
+  web: Record<string, { available: boolean; message: string; cost?: string }> = {};
   /** Milliseconds until a chat has started. The real server needs 3 to 15 seconds. */
   startTakes = 20;
   /** "FIRST": the person at this computer before there is an account. */
@@ -274,7 +275,7 @@ export class ChatStandIn {
     const input = { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
       maxTextBytes: 16_384, maxSerializedPartsBytes: 180_000, maxPromptFrameBytes: 262_144, modelSupport: "not-probed" };
     const provider = (name: string) => ({
-      id: name, local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input }),
+      id: name, web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input }),
       credential: LOCAL.includes(name) ? null : { ref: `${name.toUpperCase()}_API_KEY`, configured: this.keys.locked ? null : this.keys.saved.includes(name.replace("-responses", "").replace("-audio", "")), source: null }
     });
     const tools = [{ name: "fs.read", actionClass: "READ_ONLY", paths: ["./workspace/**"], deniedPaths: [], hosts: [], binaries: [], nativeSandbox: null }];
@@ -313,7 +314,7 @@ export class ChatStandIn {
     if (body.provider !== "stub" && !body.model) return refuse(400, "NATIVE_MODEL_REQUIRED");
     if (this.#active().length >= 4) return refuse(429, "NATIVE_CAPACITY");
     if (body.tools === "workspace" && !this.folder) return refuse(409, "NATIVE_TOOLS_NOT_READY");
-    const view = this.#view({ provider: body.provider as ChatView["provider"], model: (body.model as string | undefined) ?? null, tools: body.tools as "none", toolsDigest: body.toolsDigest as string ?? null, state: "starting",
+    const view = this.#view({ provider: body.provider as ChatView["provider"], model: (body.model as string | undefined) ?? null, tools: body.tools as ChatView["tools"], toolsDigest: body.toolsDigest as string ?? null, state: "starting",
       clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId! });
     const chat: Chat = { view, events: [], ends: [], words: "", held: false, readers: new Set() };
     this.chats.set(view.taskId, chat);
@@ -396,7 +397,7 @@ export class ChatStandIn {
     if (events.some(({ kind, attachment }) => attachment || !["user", "assistant"].includes(kind))) {
       return refuse(409, "NATIVE_FORK_UNSUPPORTED_FORMAT", "This chat holds more than words. AMC copies only words.");
     }
-    const view = this.#view({ provider, model, state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
+    const view = this.#view({ provider, model, tools: chat.view.tools, state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
     const next: Chat = { view, events: events.map((event) => ({ ...event })), ends: [], words: "", held: false, readers: new Set() };
     this.#set(next, {});
     this.chats.set(view.taskId, next);
