@@ -325,9 +325,9 @@ describe("AMC aggregate maturity taxonomy", () => {
 
     expect(validity).toContain('L4 = "Managed with known gaps"');
     expect(validity).not.toContain('L4 = "Optimized with known gaps"');
-    expect(demo).toContain("AMC-L3_Defined");
+    expect(demo).toContain("Show the actual output.");
+    expect(demo).not.toContain("img.shields.io/badge/AMC-");
     expect(demo).toContain("agentmaturity.co");
-    expect(demo).not.toContain("AMC-L3_Governed");
     expect(demo).not.toContain("agentmaturitycompass.com");
     expect(lite).toContain("L0 (Absent) to L5 (Optimizing)");
     expect(lite).not.toContain("L0 (dangerous) to L5 (trustworthy)");

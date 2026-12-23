@@ -24,7 +24,7 @@ describe("experiment ids cannot carry markup", () => {
     expect(app).not.toMatch(/data-(?:run|analyze|gate)="\$\{row\.experimentId\}"/);
     // The console-pages lane (f093c7918) moved the registry dump into pageKit's recordRows, whose raw record is the
     // escaped `<pre class="scroll">` of recordDetails: the dump must still go through it and it must still escape.
-    expect(app).toMatch(/card\("Experiment registry", recordRows\(listed\.experiments \|\| listed\)\)/);
+    expect(app).toMatch(/card\("Saved experiments", recordRows\(listed\.experiments \|\| listed\)\)/);
     const kit = readFileSync(join(process.cwd(), "src", "console", "assets", "pageKit.js"), "utf8");
     expect(kit).toMatch(/<pre class="scroll">\$\{esc\(jsonText\(value\)\)\}<\/pre>/);
     const hostile = 'x" onmouseover="alert(1)<img src=x onerror=alert(1)>';

@@ -181,7 +181,7 @@ describe("diagnostic evidence readiness", () => {
     delete env.AMC_NO_SIGN;
     const result = spawnSync(process.execPath, [resolve(process.cwd(), "dist/cli.js"), "--yes"], { cwd: dir, env, encoding: "utf8", timeout: 120_000 });
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-    expect(result.stdout).toContain("AMC Full Score");
+    expect(result.stdout).toContain("Not enough evidence to score this agent yet.");
     expect(result.stdout).toContain("  Public log anchor: none (unanchored): no public log is configured");
   });
 });

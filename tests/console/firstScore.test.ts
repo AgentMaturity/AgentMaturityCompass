@@ -12,6 +12,7 @@ import { awaitingEvidence, notYetScoredReason, confirmedAssessment } from "../..
 import { plainCodeHtml } from "../../src/console/assets/plainError.js";
 import * as dailyView from "../../src/console/assets/dailyView.js";
 import { emptyState, moreInfo } from "../../src/console/assets/pageKit.js";
+import { stamp } from "../../src/console/assets/home/facts.js";
 
 /** T-145: the agent page reads a run with no accepted evidence as "Not yet scored.", not as a 0.0 dial with a red line. */
 const roots: string[] = [];
@@ -33,7 +34,7 @@ async function renderAgentPage(report: unknown, latestRun: unknown, forecast: un
   const root = { innerHTML: "", querySelector: () => null };
   const apiGet = async (path: string) => path === "/agents/default/status?view=assessment" ? assessment
     : path.endsWith("/status") ? { agentId: "default", latestRun } : path.startsWith("/forecast/latest") ? forecast : report;
-  const context = vm.createContext({ ...dailyView, emptyState, moreInfo, awaitingEvidence, notYetScoredReason, confirmedAssessment, htmlEscape: escape, plainCodeHtml, root,
+  const context = vm.createContext({ ...dailyView, emptyState, moreInfo, stamp, awaitingEvidence, notYetScoredReason, confirmedAssessment, htmlEscape: escape, plainCodeHtml, root,
     currentAgent: () => "default", apiGet, renderBars: () => {}, bindFullScore: () => {}, agentStrip: null, refreshUnifiedBanner: async () => {}, document: { getElementById: () => null } });
   vm.runInContext([bodyOf("function apiPayload(envelope)"), bodyOf("function shortId(value"), bodyOf("function formatTime(value)"), bodyOf("const UNTRUSTED_SEAL_LABEL"),
     bodyOf("function runStateSummary(agentId, latestRun)"), bodyOf("function runStateWarning(latestRun)"),
