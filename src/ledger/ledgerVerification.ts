@@ -46,14 +46,14 @@ import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { legacyLedgerRowKeys, operationalLedgerProblems } from "../keys/operationalLedgerReader.js";
-import { workspaceMoved, type WorkspaceMovedError } from "../keys/keyRevocations.js";
+import { failsWithoutKey, workspaceMoved, type WorkspaceMovedError } from "../keys/keyRevocations.js";
 import { boundProviderKey } from "../keys/keyset.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
 import { receiptLedgerProblems } from "../keys/receiptSqlAuthority.js";
 import { GATEWAY_SESSION_STALE_AFTER_MS, type LiveLegacySession } from "./sessionLiveness.js";
 import { verifyEvents, verifySessions, type AuditCollector, type LiveScope, type SessionLifecycle } from "./ledgerEventChecks.js";
 import {
-  checkpointComparisonErrors, checkpointsWithoutLedger, compareLedgerWithCheckpoints, readCheckpointFilesForComparison, type CheckpointComparison
+  checkpointComparisonErrors, checkpointsWithoutLedger, checkpointWorkspaceIdMismatch, compareLedgerWithCheckpoints, readCheckpointFilesForComparison, type CheckpointComparison
 } from "./sealRefusals.js";
 import { evidenceEndSentence, publicAnchorStatus } from "../transparency/anchors/anchorStatus.js";
 
@@ -85,12 +85,13 @@ export interface VerifyResult extends Partial<QuarantineVerification>, Partial<S
    * Configuration and governance signatures: targets, fleet, action policy,
    * gateway config. A failure here means a config is unsigned or was edited,
    * not that recorded evidence was altered. In a moved folder (`movedFrom`)
-   * they cannot be checked, and the one error here says that.
+   * no key works: the first error says that, and each setting that differs from
+   * the fingerprint in its .sig file has its own error after it.
    */
   governance: { ok: boolean; errors: string[] };
   /** The workspace name the folder's own signed key list gives, when the path gives another one: it was moved or renamed. */
   movedFrom?: string;
-  /** The move is the only finding: no row failed, and signed checkpoints, if any, verify under the old name. */
+  /** The move is the only finding: `recordsHoldInMovedFolder`, and no signed setting differs from the fingerprint in its .sig file. */
   onlyMoved?: true;
   /**
    * What the verdict above actually rests on.
@@ -360,19 +361,21 @@ function verifyTargets(workspace: string, errors: string[]): void {
   }
 }
 
-function verifyFleetAndAgents(workspace: string, errors: string[]): void {
+function verifySettings(workspace: string, errors: string[], moved: boolean): void {
+  const failed = (checked: { valid: boolean; signatureExists: boolean; reason: string | null }): boolean =>
+    !checked.valid && (!moved || failsWithoutKey(checked));
   const fleetSig = verifyFleetConfigSignature(workspace);
-  if (fleetSig.signatureExists && !fleetSig.valid) {
+  if (fleetSig.signatureExists && failed(fleetSig)) {
     errors.push(`Fleet config signature invalid: ${fleetSig.reason ?? "unknown reason"}`);
   }
 
   const actionPolicySig = verifyActionPolicySignature(workspace);
-  if (actionPolicySig.signatureExists && !actionPolicySig.valid) {
+  if (actionPolicySig.signatureExists && failed(actionPolicySig)) {
     errors.push(`Action policy signature invalid: ${actionPolicySig.reason ?? "unknown reason"}`);
   }
 
   const toolsSig = verifyToolsConfigSignature(workspace);
-  if (toolsSig.signatureExists && !toolsSig.valid) {
+  if (toolsSig.signatureExists && failed(toolsSig)) {
     errors.push(`Tools config signature invalid: ${toolsSig.reason ?? "unknown reason"}`);
   }
 
@@ -382,17 +385,28 @@ function verifyFleetAndAgents(workspace: string, errors: string[]): void {
       continue;
     }
     const sig = verifyAgentConfigSignature(workspace, agent.id);
-    if (!sig.valid) {
+    if (failed(sig)) {
       errors.push(`Agent config signature invalid for ${agent.id}: ${sig.reason ?? "unknown reason"}`);
     }
 
     for (const row of listWorkOrders({ workspace, agentId: agent.id })) {
       const verify = verifyWorkOrder({ workspace, agentId: agent.id, workOrderId: row.workOrderId });
-      if (!verify.valid) {
+      if (failed(verify)) {
         errors.push(`Work order signature invalid for ${agent.id}/${row.workOrderId}: ${verify.reason ?? "unknown reason"}`);
       }
     }
   }
+
+  const gatewaySig = verifyGatewayConfigSignature(workspace);
+  if (gatewaySig.signatureExists && failed(gatewaySig)) {
+    errors.push(`Gateway config signature invalid: ${gatewaySig.reason ?? "unknown reason"}`);
+  }
+}
+
+/** The folder was moved and no record failed its check: the chain's only error, if any, is that its signed checkpoints name the old place. */
+export function recordsHoldInMovedFolder(result: { movedFrom?: string; chain: { errors: readonly string[] } }): boolean {
+  const { movedFrom } = result;
+  return movedFrom !== undefined && result.chain.errors.every(error => error === checkpointWorkspaceIdMismatch(movedFrom));
 }
 
 /**
@@ -556,16 +570,12 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     if (alternate.findings.length) sessionLifecycle.orphans = alternate.findings;
     if (jsonlBackend) sessionLifecycle.rollbackChecked = alternate.rollbackChecked;
     if (alternate.warnings.length) sessionLifecycle.orphanWarnings = alternate.warnings;
-    if (ledger || jsonlBackend) moved = workspaceMoved(workspacePath);
-    if (moved) governanceErrors.push(moved.message);
-    else if (ledger || jsonlBackend) {
+    if (ledger || jsonlBackend) {
+      moved = workspaceMoved(workspacePath);
+      if (moved) governanceErrors.push(moved.message);
       try {
-        verifyTargets(workspacePath, governanceErrors);
-        verifyFleetAndAgents(workspacePath, governanceErrors);
-        const gatewaySig = verifyGatewayConfigSignature(workspacePath);
-        if (gatewaySig.signatureExists && !gatewaySig.valid) {
-          governanceErrors.push(`Gateway config signature invalid: ${gatewaySig.reason ?? "unknown reason"}`);
-        }
+        if (!moved) verifyTargets(workspacePath, governanceErrors); // a target profile carries a signature and no fingerprint
+        verifySettings(workspacePath, governanceErrors, moved !== null);
       } catch (error) {
         governanceErrors.push(`Governance verification could not complete: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -592,6 +602,9 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   const subject = quarantined.find(finding => finding.sessionId === options.targetSessionId);
   if (subject) chainErrors.push(`Session ${oneLineText(subject.sessionId)} is quarantined because ${subject.reason}.`);
   const errors = [...chainErrors, ...governanceErrors];
+  const chain = { ok: chainErrors.length === 0, errors: chainErrors };
+  const movedFrom = moved?.movedFrom;
+  const onlyMoved = governanceErrors.length === 1 && recordsHoldInMovedFolder({ movedFrom, chain });
   const monitorAdmission = options.trust
     ? admitKey({ publicKeyPem: monitorPem, purpose: "ledger-row", signature: "ledger monitor key", context: options.trust })
     : undefined;
@@ -601,9 +614,9 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     ...(quarantined.length ? { quarantinedSessions: quarantined.map(finding => finding.sessionId), rollbackChecked: rollbackChecked === true } : {}),
     ...(errors.length === 0 && payloadsNotEvaluated.length === 0 && quarantined.length ? { status: VERIFIED_WITH_QUARANTINE } : {}),
     errors,
-    chain: { ok: chainErrors.length === 0, errors: chainErrors },
+    chain,
     governance: { ok: governanceErrors.length === 0, errors: governanceErrors },
-    ...(moved ? { movedFrom: moved.movedFrom, ...(chainErrors.length === (checkpoints?.movedFrom === moved.movedFrom ? 1 : 0) ? { onlyMoved: true as const } : {}) } : {}),
+    ...(movedFrom === undefined ? {} : { movedFrom, ...(onlyMoved ? { onlyMoved } : {}) }),
     trustRoot: {
       anchored: monitorAdmission
         ? monitorAdmission.status === "admitted" && monitorAdmission.source !== "workspace-self"

@@ -11,6 +11,7 @@ import { HOST_MODE_SCORE_REFUSAL, isHostModeRefusedPath } from "./cliBridge.js";
 import { spawnSync } from "node:child_process";
 import { parse as parseYaml } from "yaml";
 import { listAgents } from "../fleet/registry.js";
+import { chosenAgentId } from "../fleet/chosenAgent.js";
 import { getAgentPaths, normalizeAgentId, resolveAgentId } from "../fleet/paths.js";
 import { a4PreviewEnabled } from "../a4/a4Schema.js";
 import { fullScoreForApi, onboardingRunForApi, onboardingStatusForApi } from "./onboardingApi.js";
@@ -1350,8 +1351,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
       } else if (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE") {
-        // Telemetry, hooks and model calls of an agent count apart, so a busy agent cannot use up what a person at the same address may do.
-        const writes = (isOtlpPath(pathname) || pathname.startsWith("/bridge/") ? leaseWriteLimiter : writeLimiter)(`write:${clientIp}`);
+        // Telemetry, hooks, model calls and tool calls of an agent count apart, so a busy agent cannot use up what a person at the same address may do.
+        const byAgent = isOtlpPath(pathname) || pathname.startsWith("/bridge/")
+          || (pathname.startsWith("/toolhub/") && extractLeaseCarrier({ headers: req.headers }).leaseToken !== null);
+        const writes = (byAgent ? leaseWriteLimiter : writeLimiter)(`write:${clientIp}`);
         if (!writes.allowed) {
           res.setHeader("retry-after", String(writes.retryAfterSeconds));
           json(res, 429, { error: "too many write requests" });
@@ -5572,7 +5575,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         // Reading only: the answers of the latest recorded run. POST /diagnostic/run records a new run.
-        const out = autoAnswerFromLatestRun(options.workspace, url.searchParams.get("agentId") ?? undefined);
+        const out = autoAnswerFromLatestRun(options.workspace, chosenAgentId(options.workspace, url.searchParams.get("agentId") ?? undefined));
         if (out) json(res, 200, out);
         else answerEmpty({ status: 404, body: { error: "No score yet. Run a score first: amc run in the workspace folder, or the Score page.", code: "NO_RUN_YET" } });
         return;
@@ -5582,7 +5585,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["OPERATOR", "OWNER"])) {
           return;
         }
-        const agentId = resolveAgentId(options.workspace, url.searchParams.get("agentId") ?? undefined);
+        const agentId = chosenAgentId(options.workspace, url.searchParams.get("agentId") ?? undefined);
         const reportAuthority = captureReportSigningAuthority(options.workspace, signingAuthority(["OPERATOR", "OWNER"])); const orgSecondary = captureStudioOrgSecondary(options.workspace, currentOrgRunActor(req, options.workspace, () => options.token, auth), emitOrgEvent);
         const out = await runAutoAnswer({
           workspace: options.workspace,

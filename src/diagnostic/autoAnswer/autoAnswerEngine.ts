@@ -1,6 +1,7 @@
 import { captureRunHashAuthority, type RunHashPublicationOptions } from "../../ledger/runHashSignature.js";
 import { runReportFailure } from "../../ledger/runReportOutputs.js";
 import { runDiagnostic } from "../runner.js";
+import { chosenAgentId } from "../../fleet/chosenAgent.js";
 import { resolveAgentId } from "../../fleet/paths.js";
 import { createAgentTransformPlanForApi, createAgentTransformPlanForApiAsync } from "../../transformation/transformApi.js";
 import { deriveAutoAnswerResults } from "./autoAnswerEvidenceQueries.js";
@@ -38,7 +39,7 @@ export async function runAutoAnswer(params: {
 }, options: RunHashPublicationOptions = {}): Promise<AutoAnswerOutput> {
   params = { ...params }; options = { ...options }; const actor = options.beforePublish; actor?.();
   const compatibility = Boolean(options.synchronousSeal || process.env.AMC_NO_SIGN === "1"), fixed = captureRunHashAuthority(params.workspace, compatibility), beforePublish = () => { actor?.(); fixed(); };
-  const agentId = resolveAgentId(params.workspace, params.agentId);
+  const agentId = chosenAgentId(params.workspace, params.agentId);
   const report = await runDiagnostic({
     workspace: params.workspace,
     agentId,

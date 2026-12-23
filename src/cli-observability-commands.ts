@@ -6,7 +6,6 @@
 import type { Command } from "commander";
 import chalk from "chalk";
 import { chosenAgentId } from "./fleet/chosenAgent.js";
-import { resolveAgentId } from "./fleet/paths.js";
 import { aggregateClaim, emitClaimResult, runIdClaim } from "./cli/claimOutput.js";
 import { registerOtelPreviewCommand } from "./cli-observability-otel-commands.js";
 import { registerPredictionCohortCommands } from "./monitoring/predictionCohortCli.js";
@@ -150,7 +149,7 @@ export function registerCostCommands(program: Command): void {
     .option("--json", "Output as JSON")
     .action(async (opts: { agent?: string; window: string; json?: boolean }) => {
       const { createCostTracker } = await import("./observability/costTracker.js");
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
       const tracker = createCostTracker({ workspace: process.cwd(), agentId });
       const report = tracker.generateReport(parseInt(opts.window, 10));
       if (opts.json) {

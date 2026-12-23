@@ -86,9 +86,11 @@ function printPlan(plan: RepairPlan): void {
     printNotEvaluated(plan);
     return;
   }
-  if (plan.onlyMoved) {
+  if (plan.movedFrom !== undefined) {
     if (plan.checkpointsMovedFrom !== undefined) printMovedCheckpoints(plan.checkpointsMovedFrom);
-    console.log("Nothing here can be repaired or archived, and nothing needs it: the move is the only finding. Put the folder back, then run amc verify there.");
+    console.log(plan.onlyMoved
+      ? "Nothing here can be repaired or archived: the move is the only finding. Put the folder back, then run amc verify there. It checks who signed the settings, too. That is not possible at this path."
+      : "Nothing here can be repaired or archived. No record failed its check, but a signed setting did. Put the folder back first, then look at that setting there.");
     return;
   }
   if (plan.action === "none") {

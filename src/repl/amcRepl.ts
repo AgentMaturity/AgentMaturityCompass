@@ -43,7 +43,7 @@ async function execAmcCommand(command: string, ctx: ReplContext): Promise<{ outp
   const bin = process.argv[1] ?? "amc";
   const args = command.split(/\s+/);
   if (ctx.agentId !== "default" && !args.includes("--agent")) {
-    args.push("--agent", ctx.agentId);
+    args.unshift("--agent", ctx.agentId); // before the command: many commands take the name only there
   }
 
   const start = Date.now();

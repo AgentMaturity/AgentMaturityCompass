@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,6 +69,22 @@ describe("evidence bundles carry every payload a bundled row references", () => 
     expect(readFileSync(join(dir, "run.md"), "utf8")).toBe(stored.split("\n").filter(row => !row.startsWith("- Public log anchor")).join("\n"));
     const report = loadRunReport(workspace, run.runId, run.agentId);
     expect(reportMarkdownForSignedCopy(join(workspace, "..", "no-reports"), run.runId, report)).toBe(generateReport(report, "md"));
+  });
+
+  it("carries the newest experiment report, whatever the experiments are called", async () => {
+    const run = await runDiagnostic({ workspace, window: "14d", targetName: "default", claimMode: "auto" });
+    for (const [experiment, ts] of [["exp_f00000000001", 1_000], ["exp_a00000000002", 2_000], ["exp_c00000000003", 1_500]] as const) {
+      const runs = join(getAgentPaths(workspace, run.agentId).rootDir, "experiments", experiment, "runs");
+      mkdirSync(runs, { recursive: true });
+      writeFileSync(join(runs, "report.json"), JSON.stringify({ experimentId: experiment, ts }));
+      writeFileSync(join(runs, "report.md"), `# ${experiment}\n`);
+    }
+    const bundle = join(workspace, "..", "newest.amcbundle"), dir = join(workspace, "..", "extract-newest");
+    exportEvidenceBundle({ workspace, runId: run.runId, outFile: bundle });
+    mkdirSync(dir);
+    expect(spawnSync("tar", ["-xzf", bundle, "-C", dir]).status).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, "experiments", "report.json"), "utf8"))).toMatchObject({ experimentId: "exp_a00000000002" });
+    expect(readFileSync(join(dir, "experiments", "report.md"), "utf8")).toBe("# exp_a00000000002\n");
   });
 
   it("a bundle with one payload removed fails verification, naming that payload", async () => {

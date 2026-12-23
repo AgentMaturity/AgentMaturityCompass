@@ -12,6 +12,7 @@ import { registerTraceCaseCommands } from "./casebooks/traceCaseCommands.js";
 import { checkScopedEgress, EgressBlocked } from "./residency/checkEgress.js";
 import { isTraceQueryName, TRACE_QUERY_NAMES, traceQueryHelp } from "./observability/queryPack.js";
 import { chosenAgentId } from "./fleet/chosenAgent.js";
+import { normalizeAgentId } from "./fleet/paths.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 import type { Ledger } from "./ledger/ledger.js";
 
@@ -93,7 +94,8 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
     .option("--json", "JSON output")
     .action(async (opts: { agent?: string; since: string; json?: boolean }) => {
       try {
-        const agentId = opts.agent ?? activeAgent(program);
+        const named = opts.agent ?? program.opts<{ agent?: string }>().agent; // no name means every agent here
+        const agentId = named === undefined ? undefined : normalizeAgentId(named);
         const { openLedger } = await import("./ledger/ledger.js");
         const ledger = openLedger(process.cwd());
         const now = Date.now(), sinceTs = now - parseInt(opts.since, 10) * 3600_000;

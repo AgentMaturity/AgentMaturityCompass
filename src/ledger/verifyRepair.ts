@@ -41,7 +41,9 @@ export interface RepairPlan {
   sealRefused?: string[];
   /** Verified under this ID, with a matching checkpoint position. Still fails here. */
   checkpointsMovedFrom?: string;
-  /** The move of the folder is the only finding: there is nothing to repair, and the folder goes back. */
+  /** The folder was moved and no record failed its check: nothing is archived, and the folder goes back. */
+  movedFrom?: string;
+  /** The move is the only finding: no signed setting failed its check either. */
   onlyMoved?: true;
   /** CLI-03: payloads whose key a locked vault (or an unreachable key provider) holds; while any exist, nothing is proposed. */
   payloadsNotEvaluated?: number;
@@ -168,10 +170,10 @@ export function planVerifyRepair(workspace: string, options: { expectedMonitorFi
   if (contradictions.length > 0) errorCounts.checkpoint_contradiction = contradictions.length;
   const errors = [...contradictions, ...result.errors];
   const chainOk = result.chain.ok && contradictions.length === 0;
-  // A folder that was only moved: no key works at this path, so nothing could be archived here, and nothing needs it.
-  const onlyMoved = result.onlyMoved === true && (chainOk || movedFrom === result.movedFrom);
+  // A moved folder whose records hold: no key works at this path, so nothing could be archived here, and nothing needs it.
+  const recordsHold = result.movedFrom !== undefined && result.chain.ok && (chainOk || movedFrom === result.movedFrom);
   // Nothing to archive when the evidence verified (governance-only failures need configs re-signed) or is already gone.
-  const archive = !chainOk && !onlyMoved && !errorCounts.ledger_missing;
+  const archive = !chainOk && !recordsHold && !errorCounts.ledger_missing;
   const byHand: string[] = [];
   const files = archive ? evidenceStoreFiles(workspace, byHand) : [];
   return {
@@ -183,7 +185,7 @@ export function planVerifyRepair(workspace: string, options: { expectedMonitorFi
     files,
     ...(byHand.length ? { byHand: byHand.sort() } : {}),
     ...(interrupted ? { sealRefused: interrupted.refused } : {}),
-    ...(onlyMoved ? { onlyMoved } : {}),
+    ...(recordsHold ? { movedFrom: result.movedFrom, ...(result.onlyMoved ? { onlyMoved: true } : {}) } : {}),
     ...(movedFrom === undefined ? {} : { checkpointsMovedFrom: movedFrom })
   };
 }

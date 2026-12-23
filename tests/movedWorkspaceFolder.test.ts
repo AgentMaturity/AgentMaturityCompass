@@ -2,21 +2,25 @@
  * A folder kept at workspaces/<name> and then renamed: its key list and signed settings name the old place, so no key
  * works at the new one. AMC says that the folder was moved and where it belongs, and it judges no record by the move.
  */
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { workspaceVerificationHeadline } from "../src/cli-trust-flags.js";
 import { runVerifyRepair } from "../src/cli-verify-repair.js";
+import { getAgentPaths } from "../src/fleet/paths.js";
+import { buildAgentConfig, scaffoldAgent } from "../src/fleet/registry.js";
 import { readKeyRevocations, WorkspaceMovedError } from "../src/keys/keyRevocations.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { planVerifyRepair } from "../src/ledger/verifyRepair.js";
 import { inspectSignatures } from "../src/studio/signatures.js";
 import { lockVault } from "../src/vault/vault.js";
 import { verifyAll } from "../src/verify/verifyAll.js";
+import { trustConfigPath } from "../src/trust/trustConfig.js";
 import { loadTrustContext } from "../src/trust/trustContext.js";
-import { appendSession, checkpointWorkspace, freshHome } from "./helpers/checkpointWorkspace.js";
+import { appendSession, checkpointedWorkspace, checkpointWorkspace, freshHome } from "./helpers/checkpointWorkspace.js";
 
 vi.setConfig({ testTimeout: 60_000 });
 const roots: string[] = [];
@@ -31,19 +35,38 @@ afterEach(() => {
   for (const root of roots.splice(0)) { lockVault(root); rmSync(root, { recursive: true, force: true }); }
 });
 
-/** A workspace with one sealed session at <tmp>/<first>, moved to <tmp>/<second>. */
-function moved(first: string, second: string): { before: string; after: string } {
+interface Places { readonly before: string; readonly after: string }
+
+/** <tmp>/<first> and <tmp>/<second>, with nothing in them yet. */
+function places(first: string, second: string): Places {
   const base = mkdtempSync(join(tmpdir(), "amc-moved-folder-"));
   roots.push(base);
   const before = join(base, first), after = join(base, second);
   mkdirSync(join(before, ".."), { recursive: true });
   mkdirSync(join(after, ".."), { recursive: true });
-  checkpointWorkspace(roots, before);
-  appendSession(before, "work", ["one line"]);
+  return { before, after };
+}
+
+function move({ before, after }: Places): Places {
   expect(verifyLedgerIntegrity(before).errors).toEqual([]);
   lockVault(before);
   renameSync(before, after);
   return { before, after };
+}
+
+/** A workspace with one sealed session at <tmp>/<first>, moved to <tmp>/<second>. */
+function moved(first: string, second: string): Places {
+  const at = places(first, second);
+  checkpointWorkspace(roots, at.before);
+  appendSession(at.before, "work", ["one line"]);
+  return move(at);
+}
+
+/** The same with signed ledger checkpoints, which name the old place too. */
+async function movedWithCheckpoints(first: string, second: string): Promise<Places> {
+  const at = places(first, second);
+  await checkpointedWorkspace(roots, at.before);
+  return move(at);
 }
 
 async function repairText(root: string, apply = false): Promise<{ code: number; text: string }> {
@@ -107,14 +130,67 @@ test("a key list whose name was changed by hand is not called a move", () => {
   expect(verifyLedgerIntegrity(after).movedFrom).toBeUndefined();
 });
 
-test("a changed settings file is still named once the folder is back", () => {
-  const { before, after } = moved("workspaces/alpha", "workspaces/beta");
-  const policy = join(after, ".amc", "action-policy.yaml");
-  writeFileSync(policy, `${readFileSync(policy, "utf8")}\n# changed by hand\n`);
-  expect(verifyLedgerIntegrity(after).governance.errors[0]).toContain("Put it back");
+test.each([
+  ["without", async () => moved("workspaces/alpha", "workspaces/beta")],
+  ["with", async () => movedWithCheckpoints("workspaces/alpha", "workspaces/beta")]
+])("a setting that was changed by hand is named in a moved folder %s signed checkpoints, and again once it is back", async (_kind, prepare) => {
+  const { before, after } = await prepare();
+  const changed = "Action policy signature invalid: digest mismatch";
+  for (const file of [join(after, ".amc", "action-policy.yaml"), trustConfigPath(after)]) appendFileSync(file, "\n# changed by hand\n");
+
+  const result = verifyLedgerIntegrity(after);
+  expect(result).toMatchObject({ ok: false, movedFrom: "alpha" });
+  expect(result.governance.errors).toEqual([expect.stringContaining("This folder was moved or renamed."), changed]);
+  expect(result.onlyMoved).toBeUndefined();
+  const reasons = Object.fromEntries(inspectSignatures(after).statuses.map(row => [row.kind, row.reason]));
+  expect(reasons).toMatchObject({ "action-policy": "digest mismatch", gateway: "not checked: this folder was moved or renamed" });
+  const all = await verifyAll({ workspace: after, trust: loadTrustContext({}), sessionQuarantine: true });
+  expect(all.checks.find(check => check.id === "trust-config-signature")?.details).toEqual(["digest mismatch"]);
+
+  // The evidence is whole, so nothing is archived; and the settings are not signed again at a path where no key works.
+  const plan = planVerifyRepair(after);
+  expect(plan).toMatchObject({ verified: false, action: "none", files: [] });
+  expect(plan.onlyMoved).toBeUndefined();
+  const { code, text } = await repairText(after, true);
+  expect(code).toBe(1);
+  expect(text).toContain(changed);
+  expect(text).toContain("No record failed its check, but a signed setting did.");
+  expect(text).not.toMatch(/only finding|archive the evidence store|Re-sign those configs/);
+
   renameSync(after, before);
-  expect(verifyLedgerIntegrity(before).governance.errors.join(" ")).toMatch(/Action policy signature invalid: digest mismatch/);
+  expect(verifyLedgerIntegrity(before).governance.errors).toEqual([changed]);
 });
+
+test("an agent's signature file that was taken away in a moved folder is named, too", () => {
+  const at = places("workspaces/alpha", "workspaces/beta");
+  checkpointWorkspace(roots, at.before);
+  for (const agentId of ["whole", "unsigned"]) {
+    scaffoldAgent(at.before, buildAgentConfig({ agentId, agentName: agentId, role: "assistant", domain: "general", primaryTasks: ["fixture"],
+      stakeholders: ["owner"], riskTier: "low", templateId: "openai", baseUrl: "http://127.0.0.1:1", routePrefix: `/${agentId}`, auth: { type: "none" } }));
+  }
+  const { after } = move(at);
+  rmSync(`${getAgentPaths(after, "unsigned").agentConfig}.sig`);
+  expect(verifyLedgerIntegrity(after).governance.errors.slice(1)).toEqual(["Agent config signature invalid for unsigned: signature missing"]);
+});
+
+test("amc verify and amc status name the changed setting in a moved folder", () => {
+  const { after } = moved("workspaces/alpha", "workspaces/beta");
+  const amc = (...args: string[]): string => {
+    const done = spawnSync(process.execPath, [resolve("dist/cli.js"), ...args], { cwd: after, encoding: "utf8", timeout: 110_000,
+      env: { ...process.env, HOME: process.env.AMC_HOME, AMC_NO_AUTO_REBUILD: "1", NO_COLOR: "1" } });
+    return `${done.stdout}${done.stderr}`;
+  };
+  expect(amc("verify")).toContain("Ledger verification NOT COMPLETE");
+  expect(amc("status")).not.toMatch(/digest mismatch|signature verif/);
+  appendFileSync(join(after, ".amc", "gateway.yaml"), "\n# changed by hand\n");
+  const verified = amc("verify");
+  expect(verified).toContain("Ledger verification FAILED — this folder was moved or renamed, and a signed setting failed its check");
+  expect(verified).toContain("- Gateway config signature invalid: config digest mismatch");
+  const status = amc("status");
+  expect(status).toContain("This folder was moved or renamed.");
+  expect(status).toContain("Signature gateway: INVALID (config digest mismatch)");
+  expect(status).not.toContain("not checked:");
+}, 600_000);
 
 test("a copy at another name says the same and leaves the original alone", () => {
   const { before, after } = moved("workspaces/alpha", "workspaces/beta");

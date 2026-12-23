@@ -20,7 +20,7 @@ export function isWorkspaceId(input: string): boolean {
 export function movedFolderSentence(movedFrom: string, here: string): string {
   const back = movedFrom === DEFAULT_WORKSPACE_ID ? "at a path with no folder named workspaces in it" : `at a path that ends in workspaces/${movedFrom}`;
   return `This folder was moved or renamed. Its keys and its signed settings belong to the workspace name ${movedFrom}, and this path gives it the name ${here}, `
-    + `so AMC cannot use or check them here. That alone does not mean that a record was changed. Put it back ${back}, then run the command again there.`;
+    + `so AMC cannot use the keys here or check who signed the settings. That alone does not mean that a record was changed. Put it back ${back}, then run the command again there.`;
 }
 
 export function workspaceIdFromDirectory(path: string, fallback = DEFAULT_WORKSPACE_ID): string {

@@ -89,9 +89,11 @@ session.
   recipe, which delivers JSON. gRPC is not received. A JSON body that names something but not the list of its path
   (`resourceSpans`, `resourceLogs` or `resourceMetrics`, spelled so) is answered 400; an empty export is accepted.
 - Studio also limits the requests a minute from one client address: 600 for everything an agent's programs send with a
-  lease (these three paths and everything under `/bridge/`: hooks and model calls), and 180, counted apart, for every
-  other write, such as the buttons of the console. So a busy agent cannot make a person's button fail. Every client on
-  the same loopback address shares a count. Over it Studio answers 429 in JSON, with `retry-after`.
+  lease (these three paths, everything under `/bridge/`, that is hooks and model calls, and tool calls under `/toolhub/`),
+  and 180, counted apart, for every other write, such as the buttons of the console. So the work of a busy agent does not
+  make a person's button fail. Programs that call other routes, such as `POST /api/v1/score/session`, share the 180 with
+  the buttons. Every client on the same loopback address shares a count. Over it Studio answers 429 in JSON, with
+  `retry-after`.
 - What AMC refuses is not lost silently. Every request with a valid lease that is refused with 400, 413 or 415, and
   every request over the records per minute (below), leaves a signed row in the evidence ledger with the answer, its
   reason and how many records the request held (none when AMC refused it before it could count them). A lease over its

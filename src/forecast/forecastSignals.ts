@@ -447,8 +447,9 @@ function collectForecastSignalsAt(params: {
       const denialRate = ratioOrNull(run.toolHubUsage?.deniedActionCount ?? 0, run.toolHubUsage?.toolActionCount ?? 0);
 
       points.maturityOverall.push({ ts: run.ts, value: Number(overall.toFixed(6)), runId: run.runId, trustTier });
-      points.integrityIndex.push({ ts: run.ts, value: Number(run.integrityIndex.toFixed(6)), runId: run.runId, trustTier });
-      // A run with no receipted trace did not measure correlation; it adds no point rather than a 0.
+      // What a run did not measure adds no point rather than a 0: integrity without accepted evidence, correlation without a receipted trace.
+      const measured = measuredEvidence(run);
+      if (measured.integrityIndex !== null) points.integrityIndex.push({ ts: run.ts, value: Number(measured.integrityIndex.toFixed(6)), runId: run.runId, trustTier });
       if (run.correlationRatio !== null) points.correlationRatio.push({ ts: run.ts, value: Number(run.correlationRatio.toFixed(6)), runId: run.runId, trustTier });
       points.fourC.Concept.push({ ts: run.ts, value: fourC.Concept, runId: run.runId, trustTier });
       points.fourC.Culture.push({ ts: run.ts, value: fourC.Culture, runId: run.runId, trustTier });
@@ -480,8 +481,7 @@ function collectForecastSignalsAt(params: {
       if (denialRate !== null) points.operating.toolhub_denial_rate.push({ ts: run.ts, value: denialRate, runId: run.runId, trustTier });
 
       runRefs.push(run.runId);
-      // A run that accepted no evidence measured neither: its shares are not averaged and it is not an observed run, clean or not.
-      const measured = measuredEvidence(run);
+      // A run that accepted no evidence has no shares to average, and it is not an observed run, clean or not.
       if (measured.shares) {
         observedAccumulator += measured.shares.observed ?? 0;
         attestedAccumulator += measured.shares.attested ?? 0;

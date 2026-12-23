@@ -430,7 +430,7 @@ export async function handleScoreRoute(
       const ledger = openLedger(workspace);
       try {
         const recorded = ledger.listRuns();
-        const limited = runRowsOfAgent(workspace, recorded, agentId).slice(0, limit);
+        const limited = runRowsOfAgent(workspace, recorded, agentId, limit);
         const withoutReport = runIdsWithoutReport(workspace, recorded);
         apiSuccess(res, { agentId, runs: limited, total: limited.length, ...(withoutReport.length > 0 ? { withoutReport } : {}) });
       } finally {
@@ -446,7 +446,7 @@ export async function handleScoreRoute(
   if (pathname === '/api/v1/score/compare' && method === 'POST') {
     try {
       const body = await bodyJsonSchema(req, compareBodySchema);
-      const agentId = resolveAgentId(workspace, body.agentId);
+      const agentId = body.agentId; // the ids name the runs, so no agent has to be meant
       const { loadRunReport, compareRuns } = await import('../diagnostic/runner.js');
       const a = loadRunReport(workspace, body.runA, agentId);
       const b = loadRunReport(workspace, body.runB, agentId);
@@ -507,7 +507,7 @@ export async function handleScoreRoute(
   const runParams = pathParam(pathname, '/api/v1/score/run/:runId');
   if (runParams && method === 'GET') {
     try {
-      const agentId = resolveAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
+      const agentId = queryParam(req.url ?? '', 'agentId');
       const { loadRunReport } = await import('../diagnostic/runner.js');
       const run = loadRunReport(workspace, runParams.runId!, agentId);
       apiSuccess(res, run);
@@ -523,7 +523,7 @@ export async function handleScoreRoute(
     try {
       const runId = decodeURIComponent(drilldownParams.runId ?? '');
       const questionId = decodeURIComponent(drilldownParams.questionId ?? '');
-      const agentId = resolveAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
+      const agentId = queryParam(req.url ?? '', 'agentId');
       const { loadRunReport } = await import('../diagnostic/runner.js');
       const { buildScoreEvidenceDrilldown } = await import('../diagnostic/evidenceDrilldown.js');
       const report = loadRunReport(workspace, runId, agentId);
@@ -537,7 +537,7 @@ export async function handleScoreRoute(
   // GET /api/v1/score/compare — compare two runs
   if (pathname === '/api/v1/score/compare' && method === 'GET') {
     try {
-      const agentId = resolveAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
+      const agentId = queryParam(req.url ?? '', 'agentId');
       const runA = queryParam(req.url ?? '', 'runA');
       const runB = queryParam(req.url ?? '', 'runB');
       if (!runA || !runB) { apiError(res, 400, 'runA and runB query params required'); return true; }
@@ -556,7 +556,7 @@ export async function handleScoreRoute(
   const reportPathParams = pathParam(pathname, '/api/v1/score/report/:runId');
   if (reportPathParams && method === 'GET') {
     try {
-      const agentId = resolveAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
+      const agentId = queryParam(req.url ?? '', 'agentId');
       const format = (queryParam(req.url ?? '', 'format') ?? 'json') as 'json' | 'md';
       const { loadRunReport, generateReport } = await import('../diagnostic/runner.js');
       const report = loadRunReport(workspace, reportPathParams.runId!, agentId);
@@ -575,7 +575,7 @@ export async function handleScoreRoute(
   // GET /api/v1/score/report — generate report (query param version)
   if (pathname === '/api/v1/score/report' && method === 'GET') {
     try {
-      const agentId = resolveAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
+      const agentId = queryParam(req.url ?? '', 'agentId');
       const runId = queryParam(req.url ?? '', 'runId');
       const format = (queryParam(req.url ?? '', 'format') ?? 'json') as 'json' | 'md';
       if (!runId) { apiError(res, 400, 'runId query param required'); return true; }

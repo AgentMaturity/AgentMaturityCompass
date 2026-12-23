@@ -47,7 +47,7 @@ import { listPassportExportFiles, passportPolicySigPath, verifyPassportPolicySig
 import { verifyPassportWorkspace } from "../passport/passportVerifier.js";
 import { verifyStandardSchemas } from "../standard/standardGenerator.js";
 import { verifyA4Projects } from "../a4/a4Verify.js";
-import { workspaceMoved } from "../keys/keyRevocations.js";
+import { failsWithoutKey, workspaceMoved } from "../keys/keyRevocations.js";
 import { verdictsDigest } from "../eval/evaluatorRecord.js";
 import { recountRuns, type LedgerRun } from "../eval/resultsDerivation.js";
 
@@ -235,7 +235,7 @@ export async function verifyAll(params: {
   checks.push(
     trustSig.valid
       ? pass("trust-config-signature", true, [trustSig.path])
-      : fail("trust-config-signature", true, [workspaceMoved(workspace)?.message ?? trustSig.reason ?? "signature verification failed"])
+      : fail("trust-config-signature", true, [(failsWithoutKey(trustSig) ? null : workspaceMoved(workspace)?.message) ?? trustSig.reason ?? "signature verification failed"])
   );
 
   if (trustSig.valid) {

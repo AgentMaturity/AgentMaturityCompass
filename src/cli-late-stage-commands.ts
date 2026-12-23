@@ -1135,7 +1135,7 @@ export function registerLateStageCliCommands({
     .option("--agent <agentId>", "Agent ID to associate traces with")
     .action(async (opts: { provider: string; endpoint: string; apiKey?: string; apiKeyFile?: string; secretKeyFile?: string; pollInterval: string; project?: string; agent?: string }) => {
       const [{ createObservabilityBridge }, { watchApiKey, watchSecretHeaders }] = await Promise.all([import("./watch/observabilityBridge.js"), import("./cli/argvSecret.js")]);
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
       const bridge = createObservabilityBridge({
         workspace: process.cwd(),
         agentId,
@@ -1185,7 +1185,7 @@ export function registerLateStageCliCommands({
     .action(async (opts: { agent?: string; provider?: string; endpoint?: string; project?: string; apiKey?: string; apiKeyFile?: string; secretKeyFile?: string; budget: string; maxLatency: string; alertSeverity?: string }) => {
       const [{ createObservabilityBridge }, { watchApiKey, watchSecretHeaders }] = await Promise.all([import("./watch/observabilityBridge.js"), import("./cli/argvSecret.js")]);
       const { createRealtimeAssuranceEngine} = await import("./watch/realtimeAssurance.js");
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
 
       const bridge = createObservabilityBridge({
         workspace: process.cwd(),
@@ -1270,7 +1270,7 @@ export function registerLateStageCliCommands({
     .option("--agent <agentId>", "Agent ID")
     .action(async (traceId: string, opts: { score: string; tags?: string; comment?: string; agent?: string }) => {
       const { createQualitySignalStore} = await import("./outcomes/qualitySignals.js");
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
       const store = createQualitySignalStore({ workspace: process.cwd(), agentId });
       const tags = opts.tags ? opts.tags.split(",").map((t: string) => t.trim()) : [];
       const rating = store.rate(traceId, opts.score as any, tags, opts.comment);
@@ -1287,7 +1287,7 @@ export function registerLateStageCliCommands({
     .option("--json", "Output as JSON")
     .action(async (opts: { agent?: string; window: string; json?: boolean }) => {
       const { createQualitySignalStore } = await import("./outcomes/qualitySignals.js");
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
       const store = createQualitySignalStore({ workspace: process.cwd(), agentId });
       const report = store.generateReport(parseInt(opts.window, 10));
       if (opts.json) {
@@ -1316,7 +1316,7 @@ export function registerLateStageCliCommands({
     .option("--json", "Output as JSON")
     .action(async (opts: { agent?: string; limit: string; sort: string; json?: boolean }) => {
       const { createSessionCorrelator } = await import("./observability/sessionCorrelator.js");
-      const agentId = opts.agent ?? resolveAgentId(process.cwd());
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
       const sessions = createSessionCorrelator({ workspace: process.cwd(), agentId }).listSessions(parseInt(opts.limit, 10), opts.sort as "recent" | "quality" | "cost");
       if (opts.json) {
         console.log(escapeTerminalControls(JSON.stringify(sessions, null, 2)));

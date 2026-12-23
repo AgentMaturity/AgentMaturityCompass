@@ -1,5 +1,6 @@
 import { loadBinderCache } from "../audit/binderStore.js";
 import { benchComparisonLatestForApi, benchImportsForApi } from "../bench/benchApi.js";
+import { valueNow } from "../forecast/forecastReports.js";
 import { loadLatestForecastArtifact } from "../forecast/forecastStore.js";
 import type { WorkspaceManager } from "./workspaceManager.js";
 
@@ -37,10 +38,8 @@ export function summarizeWorkspaceForecast(manager: WorkspaceManager, workspaceI
           advisoryCount: 0
         };
       }
-      const maturityOverall =
-        latest.series.maturityOverall.points[latest.series.maturityOverall.points.length - 1]?.value ?? null;
-      const integrityIndex =
-        latest.series.integrityIndex.points[latest.series.integrityIndex.points.length - 1]?.value ?? null;
+      const maturityOverall = valueNow(latest, "maturityOverall");
+      const integrityIndex = valueNow(latest, "integrityIndex");
       const riskIds = [
         "EcosystemFocusRisk",
         "ClarityPathRisk",

@@ -179,7 +179,9 @@ Required request fields (per route family):
 
 **An `agentId` you leave out.** AMC then takes the agent in `AMC_AGENT_ID`, the one chosen for the folder, or the only
 one there is. When the folder holds several agents and none of these says which one you mean, the answer is 409 with
-`"code": "AGENT_NOT_NAMED"` and the names in `error`, and nothing is scored. `score/history` returns one agent's runs and
+`"code": "AGENT_NOT_NAMED"` and the names in `error`, and nothing is scored. Studio's own `GET /diagnostic/auto-answer` and
+`POST /diagnostic/run` answer the same way. A request that names a run by its id (`score/run/:runId`, `score/report`,
+`score/compare`, `score/evidence-drilldown`) needs no agent. `score/history` returns one agent's runs and
 names it: `{ "agentId": "…", "runs": [ … ], "total": 3 }`. When the report file of a run
 is gone, AMC cannot say whose run it was, and `withoutReport` lists its id. The order of the choice is in [Fleet Mode](FLEET.md#which-agent-a-command-means).
 

@@ -82,7 +82,7 @@ amc learn --agent my-claude --question AMC-2.5
 
 ```bash
 amc mechanic targets init --scope workspace
-amc mechanic plan create --scope workspace --from measured --to targets
+amc --agent my-claude mechanic plan create --from measured --to targets
 ```
 
 ### What-If Simulation

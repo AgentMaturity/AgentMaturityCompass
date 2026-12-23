@@ -38,11 +38,21 @@ in a request). When you name none, AMC takes, in this order:
 3. the only agent in the folder
 
 When the folder holds several agents and none of these says which one you mean, AMC scores nothing. It lists the agents
-and asks for the name (exit code 1; in a request the answer is 409 with the code `AGENT_NOT_NAMED`). Setup writes
-`default` into `.amc/current-agent` by itself, so that name counts as a choice only while `default` is the only agent.
+and asks for the name (exit code 1; in a request the answer is 409 with the code `AGENT_NOT_NAMED`). Two ways to answer:
 
-History, `latest` and the comparison of runs show the runs of one agent only. The latest run is the one with the newest
-time.
+```bash
+amc --agent salesbot history   # name the agent for one command, before the command
+amc agent use salesbot         # choose it for this folder; "amc agent use default" chooses the folder's own agent
+```
+
+Commands that record an agent at work (`amc wrap`, `amc supervise`, `amc connect`) do not ask. They use the folder's
+current agent, which is `default` until you choose one.
+
+Setup selects `default` by itself, and that alone is not your choice. A folder below `.amc/agents` counts as an agent only
+when it has an `agent.config.yaml`, so a mistyped name does not make AMC ask.
+
+History and `latest` show the runs of one agent only. The latest run is the newest one, also when that run failed. A run you
+name by its id is found whichever agent it belongs to. Name an agent as well, and AMC looks only among that agent's runs.
 
 ## Your agents at a glance
 

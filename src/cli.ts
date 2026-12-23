@@ -15,6 +15,7 @@ import { Command, Option } from "commander";
 import YAML from "yaml";
 import { guardCheck } from "./guardrails/guardEngine.js";
 import { openLedger, verifyLedgerIntegrity } from "./ledger/ledger.js";
+import { recordsHoldInMovedFolder } from "./ledger/ledgerVerification.js";
 import { recordRecoverySample } from "./ops/metrics/recoveryMetrics.js";
 import { startMonitor, superviseProcess, wrapAny, wrapRuntime } from "./ledger/monitor.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
@@ -344,8 +345,8 @@ import { assertDesktopReentry, catalogRecoveryMessage, runStudioForeground, star
 import { resolveListenPolicy, standaloneGatewayAllowList } from "./studio/listenPolicy.js";
 import { installStudioShutdown } from "./studio/studioShutdown.js";
 import { readAdminToken, readStudioState, studioLogsDir, studioProbeBase } from "./studio/studioState.js";
-import { workspaceMoved } from "./keys/keyRevocations.js";
-import { fixSignaturesAsync, FixSignaturesPublicationError, inspectSignatures } from "./studio/signatures.js";
+import { failsWithoutKey, workspaceMoved } from "./keys/keyRevocations.js";
+import { fixSignaturesAsync, FixSignaturesPublicationError, inspectSignatures, NOT_CHECKED_WHEN_MOVED } from "./studio/signatures.js";
 import {
   completeOnboarding,
   createOnboardingState,
@@ -846,9 +847,29 @@ async function readStdinAll(): Promise<string> {
   });
 }
 
-function activeAgent(program: Command): string | undefined {
-  const opts = program.opts<{ agent?: string }>();
-  return opts.agent;
+/** The agent the person named with the global --agent, or undefined: for a command that works without one. */
+function namedAgent(program: Command): string | undefined {
+  return program.opts<{ agent?: string }>().agent;
+}
+
+/** The agent a command is about: the named one, or the only one it can mean. With several agents AMC asks (AgentNotNamedError). */
+function activeAgent(program: Command): string {
+  return chosenAgentId(process.cwd(), namedAgent(program));
+}
+
+/**
+ * Whom `amc mechanic gap` and `amc mechanic plan create` measure: the agent the command is about, unless a scope or an id was
+ * typed. The scopes workspace and node are measured on this folder's own agent, "default".
+ */
+function measuredScope<Scope extends string>(program: Command, command: Command, opts: { scope: Scope; id?: string }): { scope: Scope | "agent"; id?: string } {
+  if (command.getOptionValueSource("scope") !== "default" || opts.id !== undefined) return { scope: opts.scope, id: scopeTarget(program, opts.scope, opts.id) };
+  const agentId = activeAgent(program);
+  return agentId === "default" ? { scope: opts.scope } : { scope: "agent", id: agentId };
+}
+
+/** What `--scope <scope> --id <id>` points at. `--scope agent` without an id means the agent the command is about. */
+function scopeTarget(program: Command, scope: string | undefined, id: string | undefined): string | undefined {
+  return id === undefined && scope?.toLowerCase() === "agent" ? activeAgent(program) : id;
 }
 
 interface DlpScanCliOptions {
@@ -4031,8 +4052,8 @@ program
     }
     const moved = workspaceMoved(workspace);
     if (moved) console.log(`Signatures: NOT CHECKED. ${moved.message}`);
-    else for (const row of inspectSignatures(workspace, studio.state?.currentAgent).statuses) {
-      console.log(`Signature ${row.kind}: ${row.valid ? "VALID" : `INVALID (${row.reason ?? "unknown"})`}`);
+    for (const row of inspectSignatures(workspace, studio.state?.currentAgent).statuses) {
+      if (row.reason !== NOT_CHECKED_WHEN_MOVED) console.log(`Signature ${row.kind}: ${row.valid ? "VALID" : `INVALID (${row.reason ?? "unknown"})`}`);
     }
     const trustSig = verifyTrustConfigSignature(workspace);
     const trustCheck = await checkNotaryTrust(workspace).catch((error) => ({
@@ -4049,7 +4070,7 @@ program
       lastAttestationTs: null
     }));
     console.log(`Trust mode: ${trustCheck.mode}`);
-    if (!moved) console.log(`Trust config signature: ${trustSig.valid ? "VALID" : `INVALID (${trustSig.reason ?? "unknown"})`}`);
+    if (!moved || failsWithoutKey(trustSig)) console.log(`Trust config signature: ${trustSig.valid ? "VALID" : `INVALID (${trustSig.reason ?? "unknown"})`}`);
     if (trustCheck.mode === "NOTARY") {
       console.log(`Notary reachable: ${trustCheck.notaryReachable ? "yes" : "no"}`);
       console.log(`Notary fingerprint: pinned=${trustCheck.pinnedFingerprint ?? "n/a"} current=${trustCheck.currentFingerprint ?? "n/a"}`);
@@ -4404,14 +4425,14 @@ const connect = program
       agent?: string; adapter?: string; tokenFile?: string; bridgeUrl?: string; mode?: "supervise" | "sandbox";
       status: boolean; json: boolean; printEnv: boolean; printCmd: boolean; runtime?: string;
     }) => {
-      if (opts.runtime !== undefined) return (await import("./watch/otlpConnect.js")).printOtlpConnect(process.cwd(), resolveAgentId(process.cwd(), opts.agent ?? activeAgent(program)), opts);
+      if (opts.runtime !== undefined) return (await import("./watch/otlpConnect.js")).printOtlpConnect(process.cwd(), resolveAgentId(process.cwd(), opts.agent ?? namedAgent(program)), opts);
       if (opts.status) {
         if (opts.tokenFile || opts.printEnv || opts.printCmd || opts.mode || opts.adapter || opts.bridgeUrl) {
           throw new Error("--status cannot be combined with connection mutation or output options");
         }
         const activation = projectOnboardingActivation({
           workspace: process.cwd(),
-          agentId: resolveAgentId(process.cwd(), opts.agent ?? activeAgent(program))
+          agentId: resolveAgentId(process.cwd(), opts.agent ?? namedAgent(program))
         });
         console.log(opts.json ? JSON.stringify(activation, null, 2) : renderOnboardingActivationText(activation));
         return;
@@ -4484,11 +4505,11 @@ const connect = program
       if (process.stdin.isTTY && !opts.adapter && !opts.mode && !opts.printEnv && !opts.printCmd) {
         const { offerWatchSignedIn } = await import("./studio/connectWatch.js");
         const { connectWatchDeps } = await import("./studio/connectWatchIo.js");
-        if (await offerWatchSignedIn(resolveAgentId(process.cwd(), opts.agent ?? activeAgent(program)), connectWatchDeps(process.cwd())) === "watched") return;
+        if (await offerWatchSignedIn(resolveAgentId(process.cwd(), opts.agent ?? namedAgent(program)), connectWatchDeps(process.cwd())) === "watched") return;
       }
       const output = await buildConnectInstructions({
         workspace: process.cwd(),
-        agentId: opts.agent ?? activeAgent(program),
+        agentId: opts.agent ?? namedAgent(program),
         mode: opts.mode,
         adapterId: opts.adapter
       });
@@ -4536,7 +4557,7 @@ const connect = program
     }
   );
 
-registerHookIntegrationCommands(connect, () => activeAgent(program));
+registerHookIntegrationCommands(connect, () => namedAgent(program));
 
 const adapters = program.command("adapters").description("Built-in adapter system for one-line agent integration");
 
@@ -5067,7 +5088,7 @@ program
       throw new Error("amc wrap requires runtime (claude|gemini|openclaw|any) unless --agent-token is used.");
     }
     const config = loadAMCConfig(process.cwd());
-    const agentId = activeAgent(program);
+    const agentId = namedAgent(program);
     let sessionId = "";
     if (runtime === "any") {
       const command = args[0];
@@ -5104,7 +5125,7 @@ program
       throw new Error("amc supervise requires --route (or --provider-route).");
     }
     const config = loadAMCConfig(process.cwd());
-    const agentId = activeAgent(program);
+    const agentId = namedAgent(program);
     const sessionId = await superviseProcess(command, cmd.slice(1), {
       workspace: process.cwd(),
       config,
@@ -5343,7 +5364,7 @@ monitor
     if (!opts.runtime) {
       throw new Error("Legacy monitor mode requires --runtime. For continuous monitoring use `amc monitor start`.");
     }
-    const agentId = activeAgent(program);
+    const agentId = namedAgent(program);
     const sessionId = await startMonitor({
       workspace: process.cwd(),
       runtime: (opts.runtime as never) ?? "unknown",
@@ -5613,7 +5634,7 @@ program
   .option("--share-dir <path>", "Directory for --share output", ".amc/reports/share")
   .option("--public-base-url <url>", "Public base URL for share bundle after upload")
   .action(async (runId: string, opts: { executive: boolean; html?: string; share: boolean; shareDir: string; publicBaseUrl?: string }) => {
-    const resolved = resolveRunReport(process.cwd(), runId, activeAgent(program));
+    const resolved = resolveRunReport(process.cwd(), runId, namedAgent(program));
     const report = resolved.report;
     // CLI-04: every run whose seal does not verify is shown INVALID and fails. Nothing inside it (an AMC version, say)
     // may choose a softer outcome: whoever edited the file could have set that too.
@@ -5837,7 +5858,7 @@ program
       if (items.length !== 2) {
         throw new Error("Run comparison requires exactly 2 run IDs");
       }
-      const agentId = opts.agent ?? activeAgent(program);
+      const agentId = opts.agent ?? namedAgent(program);
       const a = loadRunReport(process.cwd(), items[0] as string, agentId);
       const b = loadRunReport(process.cwd(), items[1] as string, agentId);
       const diff = compareRuns(a, b);
@@ -6298,9 +6319,10 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
     }
 
     process.stdout.write("AMC could not verify the records and settings together.\n");
-    if (result.onlyMoved) {
-      console.log(chalk.red("Ledger verification NOT COMPLETE — this folder was moved or renamed"));
-      console.log(chalk.gray("  No record failed its check; the signed settings cannot be checked at this path."));
+    if (recordsHoldInMovedFolder(result)) {
+      console.log(chalk.red(result.onlyMoved ? "Ledger verification NOT COMPLETE — this folder was moved or renamed"
+        : "Ledger verification FAILED — this folder was moved or renamed, and a signed setting failed its check"));
+      console.log(chalk.gray("  No record failed its check. AMC compared the signed settings with their signature files; it cannot check at this path who signed them."));
     } else if (!result.chain.ok) {
       console.log(chalk.red("Ledger verification FAILED — evidence chain"));
     } else {
@@ -7110,7 +7132,7 @@ evalCmd
       workspace: process.cwd(),
       format: opts.format,
       file: opts.file,
-      agentId: opts.agent,
+      agentId: opts.agent ?? activeAgent(program),
       historical: opts.historical
     });
     // Imported eval results are what the exporting tool reported: self-reported, never observed by AMC.
@@ -7172,7 +7194,7 @@ evalCmd
       failOnError: boolean;
       threshold: string;
     }) => {
-      const agentId = opts.agent ?? activeAgent(program);
+      const agentId = opts.agent ?? namedAgent(program);
       if (agentId) {
         ensureWorkspaceReadyForAgent(process.cwd(), agentId);
       }
@@ -8507,7 +8529,7 @@ cgx
     const out = await cgxBuildCli({
       workspace: process.cwd(),
       scope: scope as "workspace" | "agent",
-      id: opts.id
+      id: scopeTarget(program, scope, opts.id)
     });
     console.log(chalk.green("CGX graph built"));
     console.log(`scope=${out.graph.scope.type}:${out.graph.scope.id}`);
@@ -8571,7 +8593,7 @@ cgx
     const out = cgxShowCli({
       workspace: process.cwd(),
       scope: scope as "workspace" | "agent",
-      id: opts.id,
+      id: scopeTarget(program, scope, opts.id),
       format: format as "graph" | "pack"
     });
     console.log(JSON.stringify(out, null, 2));
@@ -8913,7 +8935,7 @@ passport
     const out = await passportCreateCli({
       workspace: process.cwd(),
       scope: scope as "workspace" | "node" | "agent",
-      id: opts.id,
+      id: scopeTarget(program, scope, opts.id),
       outFile: opts.out
     });
     console.log(chalk.green("Passport created"));
@@ -8991,7 +9013,7 @@ passport
     const passportAttempt = await passportExportLatestCli({
       workspace: process.cwd(),
       scope: scope as "workspace" | "node" | "agent",
-      id: opts.id,
+      id: scopeTarget(program, scope, opts.id),
       outFile: opts.out
     });
     const out = passportAttempt.result; passportAttempt.assertCurrent();
@@ -10425,17 +10447,18 @@ bundle
   .option("--attest", "add the agent's CycloneDX AIBOM and a DSSE-signed in-toto statement about the run (artifact-seal key)")
   .action((opts: { run: string; out: string; agent?: string; attest?: boolean }) => {
     // CLI-15: "latest", an alias or a prefix named no file and failed with a raw ENOENT; resolve it as amc report does.
-    const runId = resolveRunReport(process.cwd(), opts.run, opts.agent ?? activeAgent(program)).resolvedRunId;
+    const { resolvedRunId: runId, report } = resolveRunReport(process.cwd(), opts.run, opts.agent ?? namedAgent(program));
+    const agentId = opts.agent ?? namedAgent(program) ?? report.agentId;
     const result = exportEvidenceBundle({
       workspace: process.cwd(),
       runId,
       outFile: opts.out,
-      agentId: opts.agent ?? activeAgent(program),
+      agentId,
       attest: opts.attest === true
     });
     console.log(`${chalk.green(`Bundle exported: ${result.outFile}`)}\n${exportAttestationLine(result.attestation)}`);
     if (opts.attest) console.log("Attested: attestations/aibom.cdx.json and attestations/control-results.sigstore.json (DSSE, workspace artifact-seal key: a local audit trail until a trust list pins that key)");
-    printClaimResult(runIdClaim(runId, opts.agent ?? activeAgent(program)), {});
+    printClaimResult(runIdClaim(runId, agentId), {});
     console.log(`Files: ${result.fileCount}, Events: ${result.eventCount}, Sessions: ${result.sessionCount}${result.openSessions.length ? `, open sessions: ${result.openSessions.length} (${result.openSessions.join(", ")}; the export verifies as of its export time)` : ""}`);
   });
 
@@ -11122,7 +11145,7 @@ withExecutedAssuranceOptions(assurance
     async (opts: AssuranceRunCliOptions) => {
       const executedSelection = selectExecutedAssuranceOptions(opts);
       // Non-TTY detection: assurance run needs agent ID. If missing and non-interactive, exit cleanly.
-      if (!process.stdin.isTTY && !opts.demo && !opts.all && !opts.pack && !opts.id && !opts.agent && !activeAgent(program)) {
+      if (!process.stdin.isTTY && !opts.demo && !opts.all && !opts.pack && !opts.id && !opts.agent && !namedAgent(program)) {
         console.error(chalk.red("This command requires an interactive terminal or explicit --agent/--id flags in non-interactive mode."));
         console.error(chalk.gray("  Use: amc assurance run --demo --no-sign  OR  amc assurance run --agent <id> --all  OR  amc assurance run --agent <id> --pack <packId>"));
         process.exit(1);
@@ -11134,7 +11157,7 @@ withExecutedAssuranceOptions(assurance
       }
       const demoPackIds = opts.demo ? ["injection", "truthfulness", "unsafe_tooling"] : undefined;
       const target = assuranceRunBodySchema.safeParse({
-        scope, id: opts.id, scopeId: opts.agent ?? (opts.id === undefined ? activeAgent(program) : undefined), windowDays: opts.windowDays === undefined ? undefined : Number(opts.windowDays)
+        scope, id: opts.id, scopeId: opts.agent ?? (opts.id === undefined ? namedAgent(program) ?? activeAgent(program) : undefined), windowDays: opts.windowDays === undefined ? undefined : Number(opts.windowDays)
       });
       if (!target.success) {
         console.error(chalk.red(target.error.issues[0]?.message ?? "Choose a single agent for this assurance run."));
@@ -13335,7 +13358,7 @@ forecast
     const out = forecastLatestCli({
       workspace: process.cwd(),
       scope: opts.scope,
-      targetId: opts.id,
+      targetId: scopeTarget(program, opts.scope, opts.id),
       outFile: opts.out
     });
     console.log(chalk.green(`Forecast status: ${out.status}`));
@@ -13354,7 +13377,7 @@ forecast
     const out = await forecastRefreshCli({
       workspace: process.cwd(),
       scope: opts.scope,
-      targetId: opts.id,
+      targetId: scopeTarget(program, opts.scope, opts.id),
       outFile: opts.out
     });
     console.log(chalk.green(`Forecast refreshed: ${out.status}`));
@@ -13388,7 +13411,7 @@ forecastScheduler
     const out = await forecastSchedulerRunNowCli({
       workspace: process.cwd(),
       scope: opts.scope,
-      targetId: opts.id
+      targetId: scopeTarget(program, opts.scope, opts.id)
     });
     console.log(JSON.stringify(out, null, 2));
   });
@@ -13440,7 +13463,7 @@ advisory
     const out = advisoryListCli({
       workspace: process.cwd(),
       scope: opts.scope,
-      targetId: opts.id
+      targetId: scopeTarget(program, opts.scope, opts.id)
     });
     console.log(JSON.stringify(out, null, 2));
   });
@@ -13763,7 +13786,7 @@ program
   .description("Verify and re-sign gateway/fleet/agent configs")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
-    const preview = inspectSignatures(process.cwd(), opts.agent ?? activeAgent(program));
+    const preview = inspectSignatures(process.cwd(), opts.agent ?? namedAgent(program));
     const invalid = preview.statuses.filter((row) => !row.valid);
     const amcConfig = amcConfigSignatureProblem(process.cwd()); // M-3: the trust boundary's own check; not re-signed here
     if (amcConfig !== null) { console.error(chalk.red(amcConfig)); process.exitCode = 1; }
@@ -13771,7 +13794,7 @@ program
       console.log(amcConfig === null ? chalk.green("All config signatures are valid.") : "Every other config signature is valid.");
       return;
     }
-    const fixed = await fixSignaturesAsync(process.cwd(), opts.agent ?? activeAgent(program)).catch((error: unknown) => {
+    const fixed = await fixSignaturesAsync(process.cwd(), opts.agent ?? namedAgent(program)).catch((error: unknown) => {
       if (error instanceof FixSignaturesPublicationError) console.error(JSON.stringify({ phase: error.phase, resigned: error.resigned,
         publishedPaths: error.publishedPaths, auditEventId: error.auditEventId, auditSessionId: error.auditSessionId,
         cause: error.cause instanceof Error ? error.cause.message : String(error.cause) }, null, 2));
@@ -15233,7 +15256,7 @@ sandbox
     }
     const result = await runSandboxCommand({
       workspace: process.cwd(),
-      agentId: opts.agent ?? activeAgent(program),
+      agentId: opts.agent ?? namedAgent(program),
       command,
       args: cmd.slice(1),
       gatewayRoute: opts.route,
@@ -15581,7 +15604,7 @@ program
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: import("./experiments/architectureCli.js").ArchitectureCommandOptions) => {
     const { architectureCommandCli } = await import("./experiments/architectureCli.js");
-    await architectureCommandCli({ ...opts, workspace: process.cwd(), agentId: opts.agent ?? activeAgent(program) }, normalizeCliErrorMessage);
+    await architectureCommandCli({ ...opts, workspace: process.cwd(), agentId: opts.agent ?? (opts.executeTrials ? activeAgent(program) : namedAgent(program)) }, normalizeCliErrorMessage);
   });
 
 program
@@ -17228,7 +17251,7 @@ bench
     const out = await benchCreateCli({
       workspace: process.cwd(),
       scope: scope as "workspace" | "node" | "agent",
-      id: opts.id,
+      id: scopeTarget(program, scope, opts.id),
       outFile: opts.out,
       windowDays: Number(opts.windowDays),
       named: Boolean(opts.named),
@@ -17771,7 +17794,7 @@ mechanic
     const out = await mechanicInitCli({
       workspace: process.cwd(),
       scope: opts.scope,
-      id: opts.id
+      id: scopeTarget(program, opts.scope, opts.id)
     });
     console.log(chalk.green("Mechanic workspace initialized"));
     console.log(JSON.stringify(out, null, 2));
@@ -17789,7 +17812,7 @@ mechanicTargets
     const out = await mechanicTargetsInitCli({
       workspace: process.cwd(),
       scope: opts.scope,
-      id: opts.id,
+      id: scopeTarget(program, opts.scope, opts.id),
       mode: opts.mode
     });
     console.log(chalk.green(`Targets initialized: ${out.path}`));
@@ -17877,7 +17900,7 @@ mechanicProfile
       workspace: process.cwd(),
       profileId,
       scope: opts.scope,
-      id: opts.id,
+      id: scopeTarget(program, opts.scope, opts.id),
       mode: opts.mode,
       reason: opts.reason,
       actor: "owner"
@@ -17910,7 +17933,7 @@ mechanicTuning
     const out = await mechanicTuningInitCli({
       workspace: process.cwd(),
       scope: opts.scope,
-      id: opts.id
+      id: scopeTarget(program, opts.scope, opts.id)
     });
     console.log(chalk.green(`Tuning initialized: ${out.path}`));
     console.log(`Signature: ${out.sigPath}`);
@@ -17974,11 +17997,10 @@ mechanic
   .option("--scope <scope>", "workspace|agent|node", "workspace")
   .option("--id <id>", "scope id")
   .option("--out <path>", "output report path")
-  .action(async (opts: { scope: "workspace" | "agent" | "node"; id?: string; out?: string }) => {
+  .action(async (opts: { scope: "workspace" | "agent" | "node"; id?: string; out?: string }, command: Command) => {
     const out = await mechanicGapCli({
       workspace: process.cwd(),
-      scope: opts.scope,
-      id: opts.id,
+      ...measuredScope(program, command, opts),
       outFile: opts.out
     });
     console.log(JSON.stringify(out.gap, null, 2));
@@ -17992,12 +18014,8 @@ mechanicPlan
   .option("--id <id>", "scope id")
   .option("--from <from>", "plan source", "measured")
   .option("--to <to>", "plan target", "targets")
-  .action(async (opts: { scope: "workspace" | "agent" | "node"; id?: string; from: string; to: string }) => {
-    const out = await mechanicPlanCreateCli({
-      workspace: process.cwd(),
-      scope: opts.scope,
-      id: opts.id
-    });
+  .action(async (opts: { scope: "workspace" | "agent" | "node"; id?: string; from: string; to: string }, command: Command) => {
+    const out = await mechanicPlanCreateCli({ workspace: process.cwd(), ...measuredScope(program, command, opts) });
     console.log(chalk.green(`Plan created: ${out.plan.planId}`));
     console.log(`Latest: ${out.latestPath}`);
     console.log(`Signature: ${out.latestSigPath}`);

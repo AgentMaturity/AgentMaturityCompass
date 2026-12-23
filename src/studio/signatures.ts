@@ -7,7 +7,7 @@ import { ActionPolicyPublicationError } from "../governor/actionPolicyStore.js";
 import { ConfigSignaturePublicationError, captureConfigSignatureAuthority } from "../config/configSignaturePair.js";
 import { assertOrgPairsCurrent, captureOrgPairs, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { getAgentPaths } from "../fleet/paths.js";
-import { workspaceMoved } from "../keys/keyRevocations.js";
+import { failsWithoutKey, workspaceMoved } from "../keys/keyRevocations.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { verifyGatewayConfigSignature, signGatewayConfig } from "../gateway/config.js";
 import { signActionPolicy, verifyActionPolicySignature } from "../governor/actionPolicyEngine.js";
@@ -23,6 +23,9 @@ import {
 } from "../fleet/registry.js";
 import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
+
+/** The reason of a row that only a key could settle, in a folder where no key works. */
+export const NOT_CHECKED_WHEN_MOVED = "not checked: this folder was moved or renamed";
 
 export interface SignatureStatusRow {
   kind: "gateway" | "fleet" | "agent" | "action-policy" | "tools";
@@ -48,7 +51,7 @@ export function inspectSignatures(workspace: string, agentId?: string): FixSigna
   const agent = verifyAgentConfigSignature(workspace, resolvedAgentId);
   const moved = workspaceMoved(workspace) !== null;
   const said = (checked: { signatureExists: boolean; reason: string | null }): string | null =>
-    moved && checked.signatureExists ? "not checked: this folder was moved or renamed" : checked.reason;
+    moved && !failsWithoutKey(checked) ? NOT_CHECKED_WHEN_MOVED : checked.reason;
   return {
     agentId: resolvedAgentId,
     statuses: [

@@ -20,6 +20,7 @@ import {
   fleetAgentsDir,
   fleetConfigPath,
   fleetConfigSigPath,
+  fleetRoot,
   getAgentPaths,
   getCurrentAgent,
   normalizeAgentId,
@@ -442,11 +443,11 @@ export function removeAgent(workspace: string, agentId: string): void {
 
 export function useAgent(workspace: string, agentId: string): void {
   const id = normalizeAgentId(agentId);
-  const root = agentRoot(workspace, id);
-  if (!pathExists(root)) {
+  // This folder's own agent keeps its files in .amc itself, so it needs no folder of its own to be chosen.
+  if (!pathExists(id === "default" ? fleetRoot(workspace) : agentRoot(workspace, id))) {
     throw new Error(`Agent not found: ${id}`);
   }
-  setCurrentAgent(workspace, id);
+  setCurrentAgent(workspace, id, true);
 }
 
 function parseCsvList(value: string): string[] {

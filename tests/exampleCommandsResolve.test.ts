@@ -87,9 +87,9 @@ function unknownPart(tree: CommandNode, text: string): string | null {
   return null;
 }
 
-/** Every `amc …` in a code span or at the start of a code line of a guide, with its line number. */
+/** Every `amc …` in a code span or at the start of a code line or a comment line of a guide, with its line number. */
 function shownCommands(text: string): Array<{ line: number; words: string }> {
-  return [...text.matchAll(/(?:`|^[ \t>$-]*(?:run: )?)amc((?: +[^\s`|&;#)]+)+)/gm)]
+  return [...text.matchAll(/(?:`|^[ \t>$#-]*(?:run: )?)amc((?: +[^\s`|&;#)]+)+)/gm)]
     .map((match) => ({ line: text.slice(0, match.index).split("\n").length, words: match[1]! }));
 }
 
@@ -265,11 +265,13 @@ describe("documented commands resolve", () => {
     };
     /** Plans, history and drafts: not instructions for a person who uses this version. */
     const notAGuide = /^docs\/(?:archive|program|mandate[^/]*|releases|content|internal|research|source-reviews)\//;
-    const guides = ["docs", "integrations", "examples", "amc-action", "sdk", "vscode-extension"]
+    const guides = ["docs", "integrations", "examples", "amc-action", "sdk", "vscode-extension", "website"]
       .flatMap((dir) => walk(join(process.cwd(), dir))).map((path) => relative(process.cwd(), path))
-      .filter((file) => /\.(?:md|ya?ml)$/.test(file) && !notAGuide.test(file));
+      .filter((file) => (/\.(?:md|ya?ml)$/.test(file) || /^website\/.*\.(?:html|js)$/.test(file)) && !notAGuide.test(file));
     expect(guides.length).toBeGreaterThan(200);
-    const wrong = ["README.md", ...guides].flatMap((file) => shownCommands(readFileSync(file, "utf8"))
+    /** In a page and its scripts, a tag or a shown prompt stands where a guide has a back-tick. */
+    const read = (file: string): string => /\.(?:html|js)$/.test(file) ? readFileSync(file, "utf8").replace(/<[^<>\n]*>|'\$ /g, "`") : readFileSync(file, "utf8");
+    const wrong = ["README.md", ...guides].flatMap((file) => shownCommands(read(file))
       .filter(({ words }) => !saysSo[file]?.test(words.trim()))
       .map(({ line, words }) => ({ line, unknown: unknownPart(tree, words) }))
       .filter(({ unknown }) => unknown !== null).map(({ line, unknown }) => `${file}:${line}: no ${unknown}`));

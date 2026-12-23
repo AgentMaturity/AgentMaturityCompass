@@ -92,6 +92,14 @@ export function workspaceMoved(workspace: string): WorkspaceMovedError | null {
   try { readKeyRevocations(workspace, false); return null; } catch (error) { return error instanceof WorkspaceMovedError ? error : null; }
 }
 
+/**
+ * What a signed setting's check still finds in a moved folder, where no key works: the .sig file is missing, or the setting
+ * differs from the fingerprint written in it. Every other reason there comes from the move.
+ */
+export function failsWithoutKey(checked: { signatureExists: boolean; reason: string | null }): boolean {
+  return !checked.signatureExists || checked.reason?.endsWith("digest mismatch") === true;
+}
+
 /** A signing key the workspace key revocation list names: a caller tells it from a locked vault or an unreadable list by type. */
 export class KeyRevokedError extends Error {
   readonly code = "KEY_REVOKED";

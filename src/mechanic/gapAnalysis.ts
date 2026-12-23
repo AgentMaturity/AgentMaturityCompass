@@ -2,6 +2,7 @@ import { questionBank } from "../diagnostic/questionBank.js";
 import { notEvaluatedLevel } from "../diagnostic/levelSemantics.js";
 import type { AutoAnswerOutput } from "../diagnostic/autoAnswer/autoAnswerEngine.js";
 import { getForecastLatestForApi } from "../forecast/forecastApi.js";
+import { valueNow } from "../forecast/forecastReports.js";
 import type { MechanicTargets } from "./targetSchema.js";
 import { mechanicGapReportSchema, type MechanicGapReport } from "./mechanicSchema.js";
 
@@ -131,7 +132,7 @@ export function buildGapAnalysis(params: {
     }
   }
 
-  const readiness = summarizeReadiness(params.measured.integrityIndex, latestForecast.series.integrityIndex.points.at(-1)?.value ?? params.measured.evidenceTrustCoverage.observed, params.measured.trustLabel);
+  const readiness = summarizeReadiness(params.measured.integrityIndex, valueNow(latestForecast, "integrityIndex") ?? params.measured.evidenceTrustCoverage.observed, params.measured.trustLabel);
 
   return mechanicGapReportSchema.parse({
     v: 1,
@@ -143,7 +144,7 @@ export function buildGapAnalysis(params: {
     global: {
       upgradeReadiness: readiness,
       integrityIndex: Number(params.measured.integrityIndex.toFixed(6)),
-      correlationRatio: Number((latestForecast.series.integrityIndex.points.at(-1)?.value ?? 0).toFixed(6)),
+      correlationRatio: Number((valueNow(latestForecast, "integrityIndex") ?? 0).toFixed(6)),
       strategyFailureRisks,
       valueDimensions
     }

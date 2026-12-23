@@ -8,6 +8,7 @@ import type { BundleManifest, DiagnosticReport, EvidenceEvent } from "../types.j
 import { exportSessionSpills } from "../session/spill/spillLifecycle.js";
 import { restoreBundleSpills, trustTierByEventIdFromBundle } from "./bundleEvidence.js";
 import { copyA4Slice } from "./bundleA4.js";
+import { newestExperimentRunFile } from "../experiments/experimentHistory.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { pathExists, ensureDir, writeFileAtomic, readUtf8 } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -269,25 +270,10 @@ function findLatestOutcomeReport(agentRootDir: string): { json: string; md: stri
 }
 
 function findLatestExperimentReport(agentRootDir: string): { json: string; md: string | null } | null {
-  const experimentsDir = join(agentRootDir, "experiments");
-  if (!pathExists(experimentsDir)) {
+  const json = newestExperimentRunFile(join(agentRootDir, "experiments"));
+  if (!json) {
     return null;
   }
-  const candidates: string[] = [];
-  for (const dir of readdirSync(experimentsDir, { withFileTypes: true })) {
-    if (!dir.isDirectory()) {
-      continue;
-    }
-    const runsDir = join(experimentsDir, dir.name, "runs");
-    const latest = latestFileByExt(runsDir, ".json");
-    if (latest) {
-      candidates.push(latest);
-    }
-  }
-  if (candidates.length === 0) {
-    return null;
-  }
-  const json = candidates.sort((a, b) => a.localeCompare(b))[candidates.length - 1]!;
   const mdCandidate = json.slice(0, -5) + ".md";
   return {
     json,

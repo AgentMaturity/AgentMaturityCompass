@@ -2,12 +2,14 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { computeFailureRiskIndices, renderFailureRiskMarkdown } from "../../src/assurance/indices.js";
 import { evaluateGatePolicy } from "../../src/ci/gate.js";
 import { checkThresholds } from "../../src/config/amcConfigLoader.js";
 import { integrityText, measuredEvidence } from "../../src/diagnostic/evidenceReadiness.js";
 import { generateReport, runDiagnostic } from "../../src/diagnostic/runner.js";
 import { getAgentPaths } from "../../src/fleet/paths.js";
 import { calculateForecast } from "../../src/forecast/forecastEngine.js";
+import { renderForecastMarkdown } from "../../src/forecast/forecastReports.js";
 import { computeOrgScorecard } from "../../src/org/orgEngine.js";
 import { renderOrgNodeReportMarkdown } from "../../src/org/orgReports.js";
 import { assignAgentToNode, initOrgConfig } from "../../src/org/orgStore.js";
@@ -49,6 +51,7 @@ test("an empty run records that it measured neither value, keeps the recorded nu
   const markdown = generateReport(empty, "md") as string;
   expect(markdown).toContain("- IntegrityIndex: not measured (");
   expect(markdown).toContain("- Evidence Trust Coverage: not measured\n");
+  expect(renderFailureRiskMarkdown(computeFailureRiskIndices({ run: empty }))).toContain("- IntegrityIndex: not measured (");
 });
 
 test("a report written before the field reads the same, and a run with evidence keeps its numbers", () => {
@@ -76,6 +79,7 @@ test("the forecast, the organization, the passport and the transparency report c
   const cold = calculateForecast({ workspace, scope });
   expect(cold.forecast.evidenceCoverage).toMatchObject({ observedShare: 0, attestedShare: 0, selfReportedShare: 0 });
   expect(cold.forecast.reasons).toContain("INTEGRITY_NOT_MEASURED");
+  expect(renderForecastMarkdown(cold.forecast)).toContain("- Integrity (now): not measured\n");
   expect(cold.advisories.map(row => row.severity)).toEqual(["INFO"]);
   expect(collectPassportData({ workspace, scopeType: "AGENT", scopeId: "default", policy: defaultPassportPolicy() }).passport.trust)
     .toMatchObject({ integrityIndex: null, evidenceCoverage: null });
@@ -92,14 +96,19 @@ test("the forecast, the organization, the passport and the transparency report c
   expect(renderTransparencyReportMarkdown(report)).toContain("| Integrity Index | not measured |");
 });
 
-test("one empty run between two measured ones does not move the forecast's shares", () => {
+test("an empty run among measured ones moves neither the forecast's shares nor its integrity", () => {
   const now = Date.now();
-  const shares = { observed: 0.6, attested: 0.1, selfReported: 0.3 };
-  for (const [index, over] of [{ evidenceCoverage: 0.5, integrityIndex: 0.5, evidenceTrustCoverage: shares }, {},
-    { evidenceCoverage: 0.5, integrityIndex: 0.5, evidenceTrustCoverage: shares }].entries()) {
+  const measured = { evidenceCoverage: 0.5, integrityIndex: 0.5, evidenceTrustCoverage: { observed: 0.6, attested: 0.1, selfReported: 0.3 } };
+  const store = (index: number, over: Partial<DiagnosticReport>): void => {
     const ts = now + (index + 1) * 1_000;
     writeAnchoredRun(workspace, getAgentPaths(workspace, "default").runsDir, wholeReport({ ...over, runId: `run-${index}`, ts, windowEndTs: ts }));
-  }
-  const { forecast } = calculateForecast({ workspace, scope: { type: "AGENT", id: "default" } });
+  };
+  const forecastNow = () => calculateForecast({ workspace, scope: { type: "AGENT", id: "default" } }).forecast;
+  for (const [index, over] of [measured, {}, measured].entries()) store(index, over);
+  const forecast = forecastNow();
   expect(forecast.evidenceCoverage).toMatchObject({ observedShare: 0.6, attestedShare: 0.1, selfReportedShare: 0.3, observedRuns: 2 });
+  expect(forecast.series.integrityIndex.points.map((point) => point.value)).toEqual([0.5, 0.5]);
+  expect(renderForecastMarkdown(forecast)).toContain("- Integrity (now): 0.500\n");
+  store(3, {}); // now the newest run is an empty one, and the older value is not the value now
+  expect(renderForecastMarkdown(forecastNow())).toContain("- Integrity (now): not measured\n");
 });

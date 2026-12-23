@@ -108,6 +108,22 @@ describe("Studio remote trace admission", () => {
     } finally { await api.close(); }
   });
 
+  it("counts an agent's tool calls and model calls apart, too, and a tool call without a lease with everything else", async () => {
+    const button = async (url: string): Promise<number> => {
+      const answer = await fetch(`${url}/forecast/scheduler/disable`, { method: "POST", headers: { "x-amc-admin-token": "test-token" } });
+      await answer.arrayBuffer();
+      return answer.status;
+    };
+    for (const [path, credential, status] of [["/toolhub/intent", "not.valid", 200], ["/toolhub/execute", "not.valid", 200],
+      ["/bridge/openai/v1/chat/completions", "not.valid", 200], ["/toolhub/intent", "", 429]] as const) {
+      const api = await startStudioApiServer({ ...base, workspace });
+      try {
+        for (let sent = 0; sent < 180; sent += 45) await Promise.all(Array.from({ length: 45 }, () => post(api.url, {}, credential, path, "{}")));
+        expect(await button(api.url), `${path} ${credential}`).toBe(status);
+      } finally { await api.close(); }
+    }
+  });
+
   it("rejects forwarding claims on untrusted sockets but keeps direct loopback available", async () => {
     vi.stubEnv("AMC_OTLP_REMOTE_TRACES", "1");
     const api = await startStudioApiServer({ ...base, workspace });

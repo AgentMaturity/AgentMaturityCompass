@@ -16,7 +16,7 @@ AMC forecasting is a deterministic, evidence-gated planning system for workspace
 
 ## Evidence Gating
 
-Forecasts fail closed to `INSUFFICIENT_EVIDENCE` when policy thresholds are not met (for example low integrity index, low correlation ratio, too few observed runs, or high self-reported share). An observed run is a run that accepted evidence, most of it observed; a run that accepted no evidence never counts toward `evidenceGates.minObservedRuns`, whatever observed share its recorded events give it.
+Forecasts fail closed to `INSUFFICIENT_EVIDENCE` when policy thresholds are not met (for example low integrity index, low correlation ratio, too few observed runs, or high self-reported share). An observed run is a run that accepted evidence, most of it observed; a run that accepted no evidence never counts toward `evidenceGates.minObservedRuns`, whatever observed share its recorded events give it. Such a run adds no point to the integrity series, and the report says "not measured" for every value that the newest run did not measure.
 
 When evidence is insufficient:
 

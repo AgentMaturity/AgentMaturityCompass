@@ -69,7 +69,9 @@ A workspace gets its name from its path: the folder name directly after the last
 
 A link can also give one folder two names, for example a link at `workspaces/alpha` that leads to `~/data`. Studio and `amc backup create --workspace` take the name the keys were made for. Every other command uses the real path, so a workspace that was made through such a link reads as moved in a terminal. Make a workspace at its real path.
 
-AMC says this only when the folder's own key list verifies with the folder's own keys and names the other place. The verify commands still fail there: settings that were changed by hand are named once the folder is back.
+AMC says this only when the folder's own key list verifies with the folder's own keys and names the other place. The verify commands still fail there.
+
+In such a folder AMC still compares each signed setting with the fingerprint in its `.sig` file, and it names every setting that is different. That needs no key. It cannot check who signed the settings, and it does not check target profiles, because they carry a signature and no fingerprint. A person who changes a setting and writes the new fingerprint into the `.sig` file is found only when the folder is back.
 
 ## The limit, in one paragraph
 
