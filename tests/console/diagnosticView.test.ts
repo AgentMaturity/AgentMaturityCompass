@@ -90,7 +90,7 @@ test("Compass names each of the five dimensions from Studio's `id`, not \"Dimens
     apiGet: async (path: string) => (path.startsWith("/diagnostic/render") ? rendered : path.startsWith("/diagnostic/auto-answer") ? { measuredScores: { "AMC-2.1": 3 } } : {}),
     currentAgent: () => "default"
   });
-  const dimensions = root.innerHTML.slice(root.innerHTML.indexOf("Five Dimensions"), root.innerHTML.indexOf("Five Strategy-Failure Risks"));
+  const dimensions = root.innerHTML.slice(root.innerHTML.indexOf("Scores by area"), root.innerHTML.indexOf("Where the plan could fail"));
   expect(dimensions).toContain('<div class="muted">Skills</div><div class="tile-value">3.00</div>');
   expect(dimensions).not.toContain("Dimension 2");
 });

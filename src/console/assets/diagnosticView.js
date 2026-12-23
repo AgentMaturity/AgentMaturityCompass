@@ -99,7 +99,7 @@ export async function renderDiagnosticViewPage(params) {
           : filter === "risk"
             ? card.getAttribute("data-high-risk") === "true"
             : true;
-        card.style.display = show ? "" : "No score yet";
+        card.style.display = show ? "" : "none";
       });
       // A filter opens the areas that have a matching question and folds the rest; "All" folds every area again.
       params.root.querySelectorAll(".records-folds > details.more-info").forEach((area) => {
