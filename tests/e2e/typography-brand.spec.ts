@@ -159,3 +159,48 @@ test("a guide opens from search with the keyboard", async ({ page }) => {
   await expect(page.locator(".doc-article")).toBeVisible();
   await expect(input).toHaveAttribute("aria-expanded", "false");
 });
+
+test("glass, installer help, checker choices and inventory bars at desktop and zoom widths", async ({ page }) => {
+  for (const width of [720, 1024, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    await page.goto(baseUrl);
+    const appearance = page.locator("#o-theme");
+    const pane = page.locator(".o-hall .hall-pane");
+    for (const mode of ["auto", "dark", "light"]) {
+      await appearance.selectOption(mode);
+      if (mode === "dark") await expect(pane).toHaveCSS("color", "rgb(243, 247, 244)");
+      else {
+        await expect(pane).toHaveCSS("color", "rgb(10, 16, 12)");
+        await expect(pane).toHaveCSS("background-color", /rgba\(255, 255, 255, 0\.7[12]/);
+      }
+    }
+    await appearance.selectOption("auto");
+    await page.goto(baseUrl + "/get.html#mac");
+    await expect(page.locator("#mac")).toContainText("At the end it asks if AMC should start. Press Return.");
+    for (const id of ["mac", "win", "linux"]) {
+      await page.locator(`.seg a[href="#${id}"]`).click();
+      const panel = await page.locator("#" + id).boundingBox();
+      const help = await page.locator(".o-terminal-help").boundingBox();
+      expect(help!.x).toBeCloseTo(panel!.x, 0);
+      expect(help!.y - panel!.y - panel!.height).toBeCloseTo(18, 0);
+    }
+    await page.goto(baseUrl + "/verify.html");
+    await expect(page.locator("h1")).toHaveText("Was this file changed?");
+    await expect(page.locator("#bundle-form input[type=file]")).toHaveCount(2);
+    await expect(page.locator("#bundle-form button")).toHaveCount(1);
+    await page.goto(baseUrl + "/open.html");
+    const gaps = await page.locator(".o-comb p").evaluateAll(rows => rows.map(row => {
+      const bars = row.querySelector("i")!.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(row.querySelector("strong")!);
+      const number = range.getBoundingClientRect();
+      return { lines: range.getClientRects().length, gap: Math.max(bars.top - number.bottom, number.top - bars.bottom) };
+    }));
+    expect(gaps).toHaveLength(2);
+    for (const row of gaps) {
+      expect(row.lines).toBe(1);
+      expect(row.gap).toBeGreaterThanOrEqual(12);
+    }
+  }
+});

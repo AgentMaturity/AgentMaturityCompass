@@ -2,7 +2,7 @@
 "use strict";
 (() => {
   // packages/verifier/src/strictJson.ts
-  function parseJson(bytes) {
+  function parseJson(bytes, maxDepth = Infinity) {
     let text2;
     try {
       text2 = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -19,13 +19,14 @@
     } catch (error) {
       throw new Error(`not valid JSON (${error instanceof Error ? error.message : String(error)})`);
     }
-    assertNoDuplicateKeys(text2);
+    assertNoDuplicateKeys(text2, maxDepth);
     return value;
   }
-  function assertNoDuplicateKeys(text2) {
+  function assertNoDuplicateKeys(text2, maxDepth) {
     const open = [];
     for (let at = 0; at < text2.length; at += 1) {
       const char = text2[at];
+      if (open.length > maxDepth) throw new Error("JSON nesting limit exceeded");
       if (char === "{") open.push(/* @__PURE__ */ new Set());
       else if (char === "[") open.push(null);
       else if (char === "}" || char === "]") open.pop();
@@ -138,14 +139,124 @@
   };
   var manifestFiles = obj({ path: nonEmpty, sha256, size: int({ min: 0 }) });
 
+  // src/audit/caseArchive.ts
+  var caseLimit = 32 * 1024 * 1024;
+  var UnsupportedCase = class extends Error {
+  };
+  var decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  var bad = () => {
+    throw new Error("Invalid case archive");
+  };
+  function pathOf(raw, dir) {
+    const name = raw.replace(/^(\.\/)+/, "").replace(dir ? /\/$/ : /$^/, "");
+    if (dir && (!name || name === ".") && /^\.(\/\.)*\/?$/.test(raw)) return ".";
+    if (!name || name.length > 1024 || /[\\:\p{Cc}\p{Cf}]/u.test(name) || name.split("/").some((part) => !part || part === "." || part === ".." || part.trim() !== part))
+      bad();
+    return name;
+  }
+  function stringOf(data) {
+    const end = data.indexOf(0);
+    if (end !== -1 && data.subarray(end).some((b) => b !== 0)) bad();
+    return decoder.decode(end === -1 ? data : data.subarray(0, end));
+  }
+  function numberOf(data) {
+    const value = decoder.decode(data);
+    if (!/^ *[0-7]+[ \0]*$/.test(value)) bad();
+    return parseInt(value, 8);
+  }
+  function extended(data) {
+    let path = null;
+    for (let pos = 0; pos < data.length; ) {
+      const space = data.indexOf(32, pos);
+      if (space <= pos || space - pos > 8) bad();
+      const raw = decoder.decode(data.subarray(pos, space));
+      const end = pos + Number(raw);
+      if (!/^[1-9][0-9]*$/.test(raw) || end <= space + 3 || end > data.length || data[end - 1] !== 10) bad();
+      const entry = data.subarray(space + 1, end - 1);
+      const equals = entry.indexOf(61);
+      if (equals <= 0) bad();
+      const key2 = decoder.decode(entry.subarray(0, equals));
+      if (key2 !== "SCHILY.xattr.com.apple.provenance") {
+        const value = decoder.decode(entry.subarray(equals + 1));
+        if (key2 === "path" && path === null) path = value;
+        else if (!/^(?:atime|mtime|ctime|birthtime|LIBARCHIVE\.creationtime|LIBARCHIVE\.xattr\.com\.apple\.provenance|uid|gid|uname|gname)$/.test(
+          key2
+        ))
+          bad();
+      }
+      pos = end;
+    }
+    return path;
+  }
+  function readCaseTar(tar) {
+    if (tar.length > caseLimit) throw new UnsupportedCase();
+    if (tar.length % 512) bad();
+    const members = /* @__PURE__ */ new Map(), seen = /* @__PURE__ */ new Set();
+    let pending = null, extension = false, count = 0;
+    for (let at = 0; at + 512 <= tar.length; ) {
+      const h = tar.subarray(at, at + 512);
+      if (h.every((b) => b === 0)) {
+        if (extension || at + 1024 > tar.length || tar.subarray(at).some((b) => b !== 0)) bad();
+        const roots = [...members.keys()].filter((s) => /^(?:[^/]+\/)?binder\.json$/.test(s));
+        if (roots.length !== 1) bad();
+        const prefix2 = roots[0].slice(0, -11);
+        for (const key2 of seen) {
+          if (key2 !== "." && key2 !== prefix2.slice(0, -1) && !key2.startsWith(prefix2)) bad();
+          const parts = key2.split("/");
+          while (parts.length > 1) {
+            parts.pop();
+            if (members.has(parts.join("/"))) bad();
+          }
+        }
+        let appleDouble = 0;
+        for (const [name2, bytes] of members) {
+          const target = name2.replace(/(^|\/)\._([^/]+)$/, "$1$2");
+          if (name2 === target) continue;
+          if (!members.has(target) || bytes.length < 26 || new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0) !== 333319)
+            bad();
+          members.delete(name2);
+          appleDouble++;
+        }
+        return { members, appleDouble, headers: count };
+      }
+      if (++count > 2048) throw new UnsupportedCase();
+      const checksum = h.reduce((sum, b, i) => sum + (i >= 148 && i < 156 ? 32 : b), 0);
+      if (checksum !== numberOf(h.subarray(148, 156))) bad();
+      const size = numberOf(h.subarray(124, 136));
+      const type = String.fromCharCode(h[156]);
+      const start = at + 512, data = tar.subarray(start, start + size);
+      at = start + Math.ceil(size / 512) * 512;
+      if (at > tar.length || tar.subarray(start + size, at).some((b) => b !== 0)) bad();
+      const raw = stringOf(h.subarray(0, 100));
+      const prefix = stringOf(h.subarray(345, 500));
+      if (type === "x" || type === "L") {
+        if (extension || size > 65536 || !size) bad();
+        pathOf(raw, false);
+        pending = type === "x" ? extended(data) : stringOf(data);
+        extension = true;
+        continue;
+      }
+      const dir = type === "5";
+      if (dir && size || !dir && type !== "0" && type !== "\0") bad();
+      const fallback = pathOf(prefix ? prefix + "/" + raw : raw, dir);
+      const name = pending === null ? fallback : pathOf(pending, dir);
+      pending = null;
+      extension = false;
+      if (seen.has(name)) bad();
+      seen.add(name);
+      if (!dir) members.set(name, data);
+    }
+    return bad();
+  }
+
   // packages/verifier/src/tarMembers.ts
-  var decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  var decoder2 = new TextDecoder("utf-8", { ignoreBOM: true });
   var MiB = 1024 * 1024;
   var ARCHIVE_LIMITS = { expanded: 512 * MiB, members: 2e4 };
   function field(block, start, length) {
     const raw = block.subarray(start, start + length);
     const end = raw.indexOf(0);
-    return decoder.decode(raw.subarray(0, end === -1 ? raw.length : end));
+    return decoder2.decode(raw.subarray(0, end === -1 ? raw.length : end));
   }
   function octal(block, start, length) {
     const text2 = field(block, start, length).trim();
@@ -158,9 +269,9 @@
     while (at < data.length) {
       const space = data.indexOf(32, at);
       if (space === -1) break;
-      const length = Number(decoder.decode(data.subarray(at, space)));
+      const length = Number(decoder2.decode(data.subarray(at, space)));
       if (!Number.isSafeInteger(length) || length <= 0) throw new Error("a pax header is malformed");
-      const record = decoder.decode(data.subarray(space + 1, at + length - 1));
+      const record = decoder2.decode(data.subarray(space + 1, at + length - 1));
       if (record.startsWith("path=")) path = record.slice(5);
       at += length;
     }
@@ -171,7 +282,8 @@
     if (clean.startsWith("/") || clean.split("/").includes("..")) throw new Error(`the archive member ${JSON.stringify(name)} points outside the archive`);
     return clean;
   }
-  function readTarMembers(tar) {
+  function readTarMembers(tar, mode) {
+    if (mode === "binder") return readCaseTar(tar);
     const members = /* @__PURE__ */ new Map();
     let appleDouble = 0;
     let longName = null;

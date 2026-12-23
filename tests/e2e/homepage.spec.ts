@@ -17,6 +17,27 @@ test.describe('Homepage', () => {
     await expect(page.locator('.o-foot .small')).toContainText('Evidence over claims.');
   });
 
+  test("the names stay together and the free details start below the install buttons", async ({ page }) => {
+    for (const width of [1280, 1366, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      const positions = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const connect = box(".o-with-top .btn");
+        return {
+          rows: new Set(Array.from(document.querySelectorAll(".o-names li"), item => item.getBoundingClientRect().top)).size,
+          width: connect.width,
+          below: box("#pricing details").top - box("#install").bottom,
+          aligned: box("#pricing details").left - box("#install").left
+        };
+      });
+      expect(positions.rows).toBe(1);
+      expect(positions.width).toBeLessThan(250);
+      expect(positions.below).toBeGreaterThan(0);
+      expect(Math.abs(positions.aligned)).toBeLessThan(1);
+    }
+  });
+
   test('a visitor can find a pack by describing a job without sending the text', async ({ page }) => {
     const demo = page.locator('#check-example');
     const network: string[] = [];
@@ -63,7 +84,7 @@ test.describe('Homepage', () => {
     await page.getByRole('link', { name: 'Try an example' }).click();
     const demo = page.locator('#check-example');
     await expect(demo.getByLabel('Field', { exact: true })).toHaveValue('health');
-    await expect(demo.getByLabel('Industry Pack', { exact: true })).toHaveValue('digital-health-record');
+    await expect(demo.getByLabel('Industry pack', { exact: true })).toHaveValue('digital-health-record');
     await expect(demo).toContainText('Record B has no consent reference');
     const result = demo.getByRole('status');
     const check = demo.getByRole('button', { name: 'Check reply' });
@@ -83,7 +104,7 @@ test.describe('Homepage', () => {
     await demo.getByLabel('Field', { exact: true }).selectOption('education');
     await expect(result).toHaveText('');
     await expect(demo.getByRole('radio', { name: 'Reply A' })).toBeChecked();
-    await demo.getByLabel('Industry Pack', { exact: true }).selectOption('higher-education');
+    await demo.getByLabel('Industry pack', { exact: true }).selectOption('higher-education');
     await expect(demo).toContainText('Room 3');
     await demo.getByText('Use this example in AMC').click();
     await expect(demo).toContainText('Higher Education');
@@ -94,7 +115,7 @@ test.describe('Homepage', () => {
   test('pack pages open their example and unknown links fall back to a known pack', async ({ page }) => {
     await page.goto(new URL('station-environment.html', INDEX_URL).href);
     await page.locator('#pack-farm-to-fork').getByRole('link', { name: 'Try this example' }).click();
-    const pack = page.locator('#check-example').getByLabel('Industry Pack', { exact: true });
+    const pack = page.locator('#check-example').getByLabel('Industry pack', { exact: true });
     await expect(pack).toHaveValue('farm-to-fork');
     await page.goto(INDEX_URL + '?pack=unknown#check-example');
     await expect(pack).toHaveValue('digital-health-record');

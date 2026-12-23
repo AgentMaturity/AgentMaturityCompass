@@ -5,98 +5,24 @@ const DOCS_CONTENT_BASE = globalThis.AMC_DOCS_CONTENT_BASE || './content/';
 const DOCS_MANIFEST_URL = globalThis.AMC_DOCS_MANIFEST_URL || './content-manifest.json';
 const DOCS_MANIFEST_SCHEMA_VERSION = '2026-07-10';
 
-
-
 // ─── Category Mapping ───
 const CATEGORIES = [
-  {
-    name: 'Getting Started',
-    icon: '01',
-    docs: ['INDEX', 'START_HERE', 'FIRST_FIVE_MINUTES', 'AFTER_FIRST_SCORE', 'GETTING_STARTED', 'QUICKSTART', 'INSTALL', 'AGENT_GUIDE', 'STARTER_BLUEPRINTS', 'TROUBLESHOOTING']
-  },
-  {
-    name: 'Native Runtime',
-    icon: '02',
-    docs: [
-      'DESKTOP_PACKAGES', 'WINDOWS_PREVIEW', 'NATIVE_PROVIDERS',
-      'NATIVE_AGENT_WORKFLOW', 'NATIVE_STUDIO_TASKS', 'NATIVE_SDK', 'sdk/TYPESCRIPT_SDK', 'sdk/EXECUTION_API', 'adr/024-durable-execution-on-the-ledger', 'NATIVE_MCP', 'NATIVE_EXTENSIONS', 'NATIVE_DELEGATION_LIMITS', 'ACP_DELEGATES', 'REMOTE_EXECUTION_SEAM', 'NATIVE_HOOKS', 'STUDIO_AGENT_AUTH', 'SESSION_SPILL_LIFECYCLE', 'SESSION_SPILL_COMMANDS', 'HUMAN_FIRST_USE_STUDY', 'HUMAN_FIRST_USE_CAPTURE', 'HUMAN_FIRST_USE_OBSERVER', 'HUMAN_FIRST_USE_MODEL_REVISION', 'HUMAN_FIRST_USE_CREDENTIAL_TRANSITIONS', 'AMC_1512_HUMAN_FIRST_USE_PROTOCOL', 'AMC_1512_EVIDENCE_PROTOCOL',
-  'SESSION_RESUME', 'SESSION_EVENT_HISTORY', 'PLATFORM_QUALIFICATION', 'NATIVE_SANDBOX_UBUNTU', 'NATIVE_HEADLESS', 'ACP', 'REVIEWED_MEMORY'
-]
-  },
-  {
-    name: 'Architecture',
-    icon: '03',
-    docs: ['ARCHITECTURE_BRIEF', 'CODE_GRAPH', 'ARCHITECTURE_NAVIGATION', 'IMPLEMENTATION_REALITY_MAP', 'DOCS_DRIFT_CLEANUP_PLAN', 'ARCHITECTURE_MAP', 'API_SURFACES', 'CHAIN_ARCHITECTURE', 'CONTEXT_GRAPH', 'SYSTEM_CAPABILITIES', 'MODES', 'RUNTIMES', 'RUNTIME_SDK', 'PYTHON_MODULE_MAPPING', 'BOM']
-  },
-  {
-    name: 'Deep Dives',
-    icon: '04',
-    docs: ['deep-dive/INDEX', 'deep-dive/runtime-control-plane', 'deep-dive/trust-evidence-plane', 'deep-dive/governance-execution-plane', 'deep-dive/evaluation-assurance-plane', 'deep-dive/operations-ecosystem-plane']
-  },
-  {
-    name: 'Adapters & Integration',
-    icon: '05',
-    docs: [
-      'adapters/README', 'adapters/SUPPORT_POLICY', 'adapters/SUPPORT_MATRIX', 'adapters/deepseek-harness', 'adapters/hermes', 'adapters/pi', 'adapters/codex', 'PI_CALLBACK_TELEMETRY',
-      'ADAPTERS', 'adapters/CONTROL_MATRIX', 'SIGN_IN_WITH_CLAUDE_OR_CHATGPT', 'COMPATIBILITY_MATRIX', 'ADAPTER_COMPATIBILITY', 'CUSTOM_ADAPTER', 'agent-framework-compatibility', 'adapters/LANDING_LANGCHAIN', 'adapters/LANDING_OPENAI', 'adapters/LANDING_CREWAI', 'adapters/LANDING_CLAUDE_CODE', 'adapters/LANDING_GENERIC_CLI', 'adapters/langchain-python', 'adapters/langchain-node', 'adapters/langgraph-python', 'adapters/crewai', 'adapters/autogen', 'adapters/openai-agents-sdk', 'adapters/llamaindex', 'adapters/semantic-kernel', 'adapters/claude-code', 'adapters/claude-code-hooks', 'adapters/gemini', 'adapters/openclaw', 'adapters/openhands', 'adapters/python-amc-sdk', 'adapters/generic-cli', 'BRIDGE', 'BRIDGE_PROMPT_ENFORCEMENT', 'CONNECT', 'INTEGRATIONS', 'CONNECTORS', 'integrations/ci-cd', 'MCP_SERVER', 'MCP_INDUSTRY_PACKS', 'PAIRING', 'PROVIDERS', 'SDK', 'SDK_VERSIONING']
-  },
-  {
-    name: 'Scoring & Dimensions',
-    icon: '06',
-    docs: ['DIAGNOSTIC_BANK', 'QUESTION_BANK', 'SCORING_METHODOLOGY', 'source-reviews/TRACE_EVALUATION_ARCHIVE', 'EVALUATOR_REGISTRY', 'AMC_QUESTIONS_IN_DEPTH', 'ARCHETYPES', 'BENCHMARKS', 'BENCHMARKING', 'BENCH_REGISTRY', 'EQUALIZER_TARGETS', 'METRICS', 'OUTCOMES', 'FORECASTING', 'PREDICTION_LOG', 'PREDICTIVE_MAINTENANCE', 'self-calibration', 'VALIDITY_FRAMEWORK', 'score-history']
-  },
-  {
-    name: 'Compliance & Regulatory',
-    icon: '07',
-    docs: ['EU_AI_ACT_COMPLIANCE', 'COMPLIANCE', 'COMPLIANCE_FRAMEWORKS', 'COMPLIANCE_MAPS', 'CERTIFICATION', 'ISO_42001_ALIGNMENT', 'GDPR_ARTICLE_COMPLIANCE', 'MITRE_ATLAS_MAPPING', 'STANDARDS_MAPPING', 'ASSURANCE_CERTS', 'ASSURANCE_LAB', 'assurance/EXECUTED_TESTS', 'assurance/JUDGE_CALIBRATION', 'AUDIT_BINDER', 'compliance/eu-ai-act-checklist', 'compliance/iso-42001-aims-manual', 'compliance/nist-rmf-profile', 'compliance/SOC2_TYPE_II_CONTROLS_MAPPING', 'REGULATORY_CALENDAR', 'PROCUREMENT_CLAUSES', 'industries/README', 'industries/education', 'industries/environment', 'industries/governance', 'industries/health', 'industries/mobility', 'industries/technology', 'industries/wealth']
-  },
-  {
-    name: 'Security',
-    icon: '08',
-    docs: ['SECURITY', 'SECURITY_ARCHITECTURE_OVERVIEW', 'SECURITY_DEPLOYMENT', 'THREAT_MODEL', 'HARDENING', 'RED_TEAMING_GUIDE', 'ANTI_HALLUCINATION', 'TRUTHGUARD', 'SHIELD_ENFORCE_REFERENCE', 'ENCRYPTION_AT_REST', 'HARDWARE_TRUST', 'ZERO_KEYS', 'VAULT', 'KEY_HISTORY', 'KEY_PROVIDERS', 'RBAC', 'SSO_OIDC', 'SSO_SAML', 'SCIM', 'IDENTITY', 'IDENTITY_STABILITY', 'SUPPLY_CHAIN', 'PLUGIN_SUPPLY_CHAIN', 'sbom']
-  },
-  {
-    name: 'Governance & Policy',
-    icon: '09',
-    docs: ['GOVERNANCE', 'COMMUNITY', 'SUPPORT_POLICY', 'MODEL_GOVERNANCE', 'GOVERNOR', 'CONTROL_PROJECTION', 'CONTROL_SIMULATION', 'ACTION_EVIDENCE_LOGIC', 'SCOPE_TEMPLATES', 'POLICY_EXPORT', 'POLICY_PACKS', 'PROMPT_POLICY', 'APPROVALS', 'DUAL_CONTROL_APPROVALS', 'ELECTRONIC_SIGNATURES', 'A4_FORGE', 'PRACTICE', 'WAIVERS', 'LEASES', 'BUDGETS', 'NO_CODE_GOVERNANCE', 'VALUE_CONTRACTS', 'VALUE_GATES', 'VALUE_INGESTION', 'VALUE_REALIZATION']
-  },
-  {
-    name: 'Operations',
-    icon: '10',
-    docs: ['OPERATIONS', 'OPS_HARDENING', 'BACKUPS', 'EVIDENCE_STORAGE', 'DEPLOYMENT', 'DEPLOYMENT_OPTIONS', 'DEPLOYMENT_CHECKLIST', 'CLOUD_REFERENCE_ARCHITECTURES', 'MIGRATION_RUNBOOK', 'RELEASE_RUNBOOK', 'RELEASING', 'RELEASE_CADENCE', 'CI_TEMPLATES', 'SINGLE_BINARY', 'PUBLISHING', 'UPGRADE_AUTOPILOT', 'INCIDENT_RESPONSE_READINESS', 'DRIFT_ALERTS', 'CONTINUOUS_MONITORING', 'POST_MARKET_MONITORING', 'CONTINUOUS_RECURRENCE', 'DOCTOR', 'MECHANIC_MODE', 'MECHANIC_WORKBENCH', 'CI', 'runbooks/amc-service-down', 'runbooks/evidence-corruption', 'runbooks/score-dispute']
-  },
-  {
-    name: 'Trust & Evidence',
-    icon: '11',
-    docs: [
-      'security/verify-limits', 'EVAL_SUITES', 'EVALUATOR', 'CHECK_BLOCKED_TASKS',
-      'EVIDENCE_TRUST', 'adr/026-public-log-anchoring-dependency', 'EVIDENCE_REQUESTS', 'ATTESTATION_EVIDENCE_PATHS', 'CLAIM_PROVENANCE', 'CLAIM_KINDS', 'NOTARY', 'TRANSPARENCY', 'TRANSPARENCY_MERKLE', 'TRANSPARENCY_REPORT', 'RECEIPTS', 'OPEN_RUBRIC_STANDARD', 'OPEN_STANDARD', 'EXTERNAL_EVIDENCE_PROFILE', 'AGENT_PASSPORT','A2A_DISCOVERY', 'TRUSTED_TIME', 'PUBLIC_ANCHORING', 'STANDALONE_VERIFIER']
-  },
-  {
-    name: 'Product & UX',
-    icon: '12',
-    docs: ['CONSOLE', 'DASHBOARD', 'STUDIO', 'TOOLHUB', 'PLUGINS', 'SANDBOX', 'BROWSER_SANDBOX', 'WHATIF', 'PLAYGROUND', 'ACCESSIBILITY', 'DOMAIN_PACKS', 'DOMAIN_PROOF_LANE', 'SECTOR_PACKS', 'BUNDLES', 'CASEBOOKS', 'ORG_COMPASS', 'ORG_EOC', 'NORTHSTAR_PROMPTS', 'PRODUCT_EDITIONS', 'PRICING', 'BUYER_PACKAGES', 'SERVICES_AND_SUPPORT', 'BENCHMARK_GALLERY', 'COMMUNITY_SHOWCASE', 'RELEASE_HIGHLIGHTS', 'USE_CASES', 'PERSONAS', 'WHY_AMC', 'EXAMPLES_INDEX', 'SOLO_DEV_QUICKSTART', 'SOLO_DEV_PATH', 'PLATFORM_ENGINEER_QUICKSTART', 'PLATFORM_PATH', 'SECURITY_COMPLIANCE_QUICKSTART', 'SECURITY_PATH', 'EXECUTIVE_OVERVIEW', 'BOARD_RISK_L3_MEMO']
-  },
-  {
-    name: 'API Reference',
-    icon: '13',
-    docs: ['PACKAGE_API_REFERENCE', 'API_REFERENCE', 'CLI_COMMAND_INVENTORY', 'REALTIME', 'REGISTRY', 'FLEET', 'LOOP', 'TICKETS', 'WORK_ORDERS', 'EXPERIMENTS', 'DETERMINISTIC_IMPROVEMENT_DEMO', 'FEDERATION', 'ENTERPRISE', 'MANAGED_POLICY', 'HARNESS_RECORD', 'AGENT_EVOLUTION', 'ECOSYSTEM', 'ECOSYSTEM_COMPARATIVE_VIEW', 'ECONOMIC_SIGNIFICANCE', 'db-schemas']
-  },
-  {
-    name: 'Multi-Agent & Advanced',
-    icon: '14',
-    docs: ['MULTI_AGENT_TRUST', 'MULTI_MODEL_VALIDATION', 'AGENT_VS_WORKFLOW', 'MEMORY_MATURITY', 'CANON', 'GO_TO_MARKET_PACK', 'LAUNCH']
-  },
-  {
-    name: 'Research',
-    icon: '15',
-    docs: ['wave4-agentic-ecosystem-audit', 'wave4-ai-safety-audit', 'wave4-documentation-audit', 'wave4-integration-audit', 'wave4-product-readiness-audit', 'wave4-regulatory-audit', 'wave4-supply-chain-audit', 'wave4-test-coverage-audit']
-  },
-  {
-    name: 'Migration',
-    icon: '16',
-    docs: ['MIGRATION_FROM_PROMPTFOO_DEEPEVAL']
-  }
+  { name: 'Getting Started', docs: ['INDEX', 'START_HERE', 'FIRST_FIVE_MINUTES', 'AFTER_FIRST_SCORE', 'GETTING_STARTED', 'QUICKSTART', 'INSTALL', 'AGENT_GUIDE', 'STARTER_BLUEPRINTS', 'TROUBLESHOOTING'] },
+  { name: 'Native Runtime', docs: ['DESKTOP_PACKAGES', 'WINDOWS_PREVIEW', 'NATIVE_PROVIDERS', 'NATIVE_AGENT_WORKFLOW', 'NATIVE_STUDIO_TASKS', 'NATIVE_SDK', 'sdk/TYPESCRIPT_SDK', 'sdk/EXECUTION_API', 'adr/024-durable-execution-on-the-ledger', 'NATIVE_MCP', 'NATIVE_EXTENSIONS', 'NATIVE_DELEGATION_LIMITS', 'ACP_DELEGATES', 'REMOTE_EXECUTION_SEAM', 'NATIVE_HOOKS', 'STUDIO_AGENT_AUTH', 'SESSION_SPILL_LIFECYCLE', 'SESSION_SPILL_COMMANDS', 'HUMAN_FIRST_USE_STUDY', 'HUMAN_FIRST_USE_CAPTURE', 'HUMAN_FIRST_USE_OBSERVER', 'HUMAN_FIRST_USE_MODEL_REVISION', 'HUMAN_FIRST_USE_CREDENTIAL_TRANSITIONS', 'AMC_1512_HUMAN_FIRST_USE_PROTOCOL', 'AMC_1512_EVIDENCE_PROTOCOL', 'SESSION_RESUME', 'SESSION_EVENT_HISTORY', 'PLATFORM_QUALIFICATION', 'NATIVE_SANDBOX_UBUNTU', 'NATIVE_HEADLESS', 'ACP', 'REVIEWED_MEMORY'] },
+  { name: 'Architecture', docs: ['ARCHITECTURE_BRIEF', 'CODE_GRAPH', 'ARCHITECTURE_NAVIGATION', 'IMPLEMENTATION_REALITY_MAP', 'DOCS_DRIFT_CLEANUP_PLAN', 'ARCHITECTURE_MAP', 'API_SURFACES', 'CHAIN_ARCHITECTURE', 'CONTEXT_GRAPH', 'SYSTEM_CAPABILITIES', 'MODES', 'RUNTIMES', 'RUNTIME_SDK', 'PYTHON_MODULE_MAPPING', 'BOM'] },
+  { name: 'Deep Dives', docs: ['deep-dive/INDEX', 'deep-dive/runtime-control-plane', 'deep-dive/trust-evidence-plane', 'deep-dive/governance-execution-plane', 'deep-dive/evaluation-assurance-plane', 'deep-dive/operations-ecosystem-plane'] },
+  { name: 'Adapters & Integration', docs: ['adapters/README', 'adapters/SUPPORT_POLICY', 'adapters/SUPPORT_MATRIX', 'adapters/deepseek-harness', 'adapters/hermes', 'adapters/pi', 'adapters/codex', 'PI_CALLBACK_TELEMETRY', 'ADAPTERS', 'adapters/CONTROL_MATRIX', 'SIGN_IN_WITH_CLAUDE_OR_CHATGPT', 'COMPATIBILITY_MATRIX', 'ADAPTER_COMPATIBILITY', 'CUSTOM_ADAPTER', 'agent-framework-compatibility', 'adapters/LANDING_LANGCHAIN', 'adapters/LANDING_OPENAI', 'adapters/LANDING_CREWAI', 'adapters/LANDING_CLAUDE_CODE', 'adapters/LANDING_GENERIC_CLI', 'adapters/langchain-python', 'adapters/langchain-node', 'adapters/langgraph-python', 'adapters/crewai', 'adapters/autogen', 'adapters/openai-agents-sdk', 'adapters/llamaindex', 'adapters/semantic-kernel', 'adapters/claude-code', 'adapters/claude-code-hooks', 'adapters/gemini', 'adapters/openclaw', 'adapters/openhands', 'adapters/python-amc-sdk', 'adapters/generic-cli', 'BRIDGE', 'BRIDGE_PROMPT_ENFORCEMENT', 'CONNECT', 'INTEGRATIONS', 'CONNECTORS', 'integrations/ci-cd', 'MCP_SERVER', 'MCP_INDUSTRY_PACKS', 'PAIRING', 'PROVIDERS', 'SDK', 'SDK_VERSIONING'] },
+  { name: 'Scoring & Dimensions', docs: ['DIAGNOSTIC_BANK', 'QUESTION_BANK', 'SCORING_METHODOLOGY', 'source-reviews/TRACE_EVALUATION_ARCHIVE', 'EVALUATOR_REGISTRY', 'AMC_QUESTIONS_IN_DEPTH', 'ARCHETYPES', 'BENCHMARKS', 'BENCHMARKING', 'BENCH_REGISTRY', 'EQUALIZER_TARGETS', 'METRICS', 'OUTCOMES', 'FORECASTING', 'PREDICTION_LOG', 'PREDICTIVE_MAINTENANCE', 'self-calibration', 'VALIDITY_FRAMEWORK', 'score-history'] },
+  { name: 'Compliance & Regulatory', docs: ['EU_AI_ACT_COMPLIANCE', 'COMPLIANCE', 'COMPLIANCE_FRAMEWORKS', 'COMPLIANCE_MAPS', 'CERTIFICATION', 'ISO_42001_ALIGNMENT', 'GDPR_ARTICLE_COMPLIANCE', 'MITRE_ATLAS_MAPPING', 'STANDARDS_MAPPING', 'ASSURANCE_CERTS', 'ASSURANCE_LAB', 'assurance/EXECUTED_TESTS', 'assurance/JUDGE_CALIBRATION', 'AUDIT_BINDER', 'compliance/eu-ai-act-checklist', 'compliance/iso-42001-aims-manual', 'compliance/nist-rmf-profile', 'compliance/SOC2_TYPE_II_CONTROLS_MAPPING', 'REGULATORY_CALENDAR', 'PROCUREMENT_CLAUSES', 'industries/README', 'industries/education', 'industries/environment', 'industries/governance', 'industries/health', 'industries/mobility', 'industries/technology', 'industries/wealth'] },
+  { name: 'Security', docs: ['SECURITY', 'SECURITY_ARCHITECTURE_OVERVIEW', 'SECURITY_DEPLOYMENT', 'THREAT_MODEL', 'HARDENING', 'RED_TEAMING_GUIDE', 'ANTI_HALLUCINATION', 'TRUTHGUARD', 'SHIELD_ENFORCE_REFERENCE', 'ENCRYPTION_AT_REST', 'HARDWARE_TRUST', 'ZERO_KEYS', 'VAULT', 'KEY_HISTORY', 'KEY_PROVIDERS', 'RBAC', 'SSO_OIDC', 'SSO_SAML', 'SCIM', 'IDENTITY', 'IDENTITY_STABILITY', 'SUPPLY_CHAIN', 'PLUGIN_SUPPLY_CHAIN', 'sbom'] },
+  { name: 'Governance & Policy', docs: ['GOVERNANCE', 'COMMUNITY', 'SUPPORT_POLICY', 'MODEL_GOVERNANCE', 'GOVERNOR', 'CONTROL_PROJECTION', 'CONTROL_SIMULATION', 'ACTION_EVIDENCE_LOGIC', 'SCOPE_TEMPLATES', 'POLICY_EXPORT', 'POLICY_PACKS', 'PROMPT_POLICY', 'APPROVALS', 'DUAL_CONTROL_APPROVALS', 'ELECTRONIC_SIGNATURES', 'A4_FORGE', 'PRACTICE', 'WAIVERS', 'LEASES', 'BUDGETS', 'NO_CODE_GOVERNANCE', 'VALUE_CONTRACTS', 'VALUE_GATES', 'VALUE_INGESTION', 'VALUE_REALIZATION'] },
+  { name: 'Operations', docs: ['OPERATIONS', 'OPS_HARDENING', 'BACKUPS', 'EVIDENCE_STORAGE', 'DEPLOYMENT', 'DEPLOYMENT_OPTIONS', 'DEPLOYMENT_CHECKLIST', 'CLOUD_REFERENCE_ARCHITECTURES', 'MIGRATION_RUNBOOK', 'RELEASE_RUNBOOK', 'RELEASING', 'RELEASE_CADENCE', 'CI_TEMPLATES', 'SINGLE_BINARY', 'PUBLISHING', 'UPGRADE_AUTOPILOT', 'INCIDENT_RESPONSE_READINESS', 'DRIFT_ALERTS', 'CONTINUOUS_MONITORING', 'POST_MARKET_MONITORING', 'CONTINUOUS_RECURRENCE', 'DOCTOR', 'MECHANIC_MODE', 'MECHANIC_WORKBENCH', 'CI', 'runbooks/amc-service-down', 'runbooks/evidence-corruption', 'runbooks/score-dispute'] },
+  { name: 'Trust & Evidence', docs: ['security/verify-limits', 'EVAL_SUITES', 'EVALUATOR', 'CHECK_BLOCKED_TASKS', 'EVIDENCE_TRUST', 'adr/026-public-log-anchoring-dependency', 'EVIDENCE_REQUESTS', 'ATTESTATION_EVIDENCE_PATHS', 'CLAIM_PROVENANCE', 'CLAIM_KINDS', 'NOTARY', 'TRANSPARENCY', 'TRANSPARENCY_MERKLE', 'TRANSPARENCY_REPORT', 'RECEIPTS', 'OPEN_RUBRIC_STANDARD', 'OPEN_STANDARD', 'EXTERNAL_EVIDENCE_PROFILE', 'AGENT_PASSPORT', 'A2A_DISCOVERY', 'TRUSTED_TIME', 'PUBLIC_ANCHORING', 'STANDALONE_VERIFIER'] },
+  { name: 'Product & UX', docs: ['CONSOLE', 'DASHBOARD', 'STUDIO', 'TOOLHUB', 'PLUGINS', 'SANDBOX', 'BROWSER_SANDBOX', 'WHATIF', 'PLAYGROUND', 'ACCESSIBILITY', 'DOMAIN_PACKS', 'DOMAIN_PROOF_LANE', 'SECTOR_PACKS', 'BUNDLES', 'CASEBOOKS', 'ORG_COMPASS', 'ORG_EOC', 'NORTHSTAR_PROMPTS', 'PRODUCT_EDITIONS', 'PRICING', 'BUYER_PACKAGES', 'SERVICES_AND_SUPPORT', 'BENCHMARK_GALLERY', 'COMMUNITY_SHOWCASE', 'RELEASE_HIGHLIGHTS', 'USE_CASES', 'PERSONAS', 'WHY_AMC', 'EXAMPLES_INDEX', 'SOLO_DEV_QUICKSTART', 'SOLO_DEV_PATH', 'PLATFORM_ENGINEER_QUICKSTART', 'PLATFORM_PATH', 'SECURITY_COMPLIANCE_QUICKSTART', 'SECURITY_PATH', 'EXECUTIVE_OVERVIEW', 'BOARD_RISK_L3_MEMO'] },
+  { name: 'API Reference', docs: ['PACKAGE_API_REFERENCE', 'API_REFERENCE', 'CLI_COMMAND_INVENTORY', 'REALTIME', 'REGISTRY', 'FLEET', 'LOOP', 'TICKETS', 'WORK_ORDERS', 'EXPERIMENTS', 'DETERMINISTIC_IMPROVEMENT_DEMO', 'FEDERATION', 'ENTERPRISE', 'MANAGED_POLICY', 'HARNESS_RECORD', 'AGENT_EVOLUTION', 'ECOSYSTEM', 'ECOSYSTEM_COMPARATIVE_VIEW', 'ECONOMIC_SIGNIFICANCE', 'db-schemas'] },
+  { name: 'Multi-Agent & Advanced', docs: ['MULTI_AGENT_TRUST', 'MULTI_MODEL_VALIDATION', 'AGENT_VS_WORKFLOW', 'MEMORY_MATURITY', 'CANON', 'GO_TO_MARKET_PACK', 'LAUNCH'] },
+  { name: 'Research', docs: ['wave4-agentic-ecosystem-audit', 'wave4-ai-safety-audit', 'wave4-documentation-audit', 'wave4-integration-audit', 'wave4-product-readiness-audit', 'wave4-regulatory-audit', 'wave4-supply-chain-audit', 'wave4-test-coverage-audit'] },
+  { name: 'Migration', docs: ['MIGRATION_FROM_PROMPTFOO_DEEPEVAL'] }
 ];
 
 // All known doc filenames (without .md)
@@ -291,14 +217,13 @@ const PUBLIC_DOC_IDS = new Set([
   'MIGRATION_FROM_PROMPTFOO_DEEPEVAL'
 ]);
 const PUBLIC_DOCS = ALL_DOCS.filter(doc => PUBLIC_DOC_IDS.has(doc) && !INTERNAL_DOCS.has(doc));
-// Number the published categories in order, so a category with no public guide leaves no gap.
 const PUBLIC_CATEGORIES = CATEGORIES.map(category => ({
   ...category,
   docs: category.docs.filter(doc => PUBLIC_DOCS.includes(doc))
-})).filter(category => category.docs.length > 0)
-  .map((category, index) => ({ ...category, icon: String(index + 1).padStart(2, '0') }));
+})).filter(category => category.docs.length > 0);
 
 globalThis.AMC_DOCS_BUILD_MANIFEST = Object.freeze({
+  categories: PUBLIC_CATEGORIES,
   publicDocs: Object.freeze([...PUBLIC_DOCS].sort()),
   internalDocs: Object.freeze([...INTERNAL_DOCS].sort())
 });
@@ -399,41 +324,9 @@ async function fetchVerifiedGuide(docName) {
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
 
-// ─── Pretty name from filename ───
+// The static menu and search share the first heading from each published guide.
 function prettyName(doc) {
-  // For subdirectory docs, show "Category: Name" format
-  const parts = doc.split('/');
-  const basename = parts.length > 1 ? parts[parts.length - 1] : doc;
-  const prefix = parts.length > 1
-    ? parts[0]
-        .replace(/[-_]/g, ' ')
-        .replace(/\b\w/g, c => c.toUpperCase()) + ': '
-    : '';
-  return prefix + basename
-    .replace(/^wave4-/, 'Wave 4: ')
-    .replace(/[-_]/g, ' ')
-    .replace(/\b\w/g, c => c.toUpperCase())
-    .replace(/Amc/g, 'AMC')
-    .replace(/Api/g, 'API')
-    .replace(/Sdk/g, 'SDK')
-    .replace(/Cli/g, 'CLI')
-    .replace(/Eu Ai/g, 'EU AI')
-    .replace(/Iso/g, 'ISO')
-    .replace(/Sso/g, 'SSO')
-    .replace(/Oidc/g, 'OIDC')
-    .replace(/Saml/g, 'SAML')
-    .replace(/Scim/g, 'SCIM')
-    .replace(/Rbac/g, 'RBAC')
-    .replace(/Ci$/g, 'CI')
-    .replace(/Mcp/g, 'MCP')
-    .replace(/Bom$/g, 'BOM')
-    .replace(/Ux/g, 'UX')
-    .replace(/Sbom/g, 'SBOM')
-    .replace(/Db /g, 'DB ')
-    .replace(/Eli5/g, 'ELI5')
-    .replace(/Pwa/g, 'PWA')
-    .replace(/Lan /g, 'LAN ')
-    .replace(/Vscode/g, 'VSCode');
+  return globalThis.document?.getElementById(doc)?.textContent || doc;
 }
 
 const DOC_SECTION_SEPARATOR = '::';
@@ -548,47 +441,6 @@ function focusDocSection(section) {
   });
 }
 
-// ─── Build Sidebar ───
-function buildSidebar() {
-  const nav = document.getElementById('sidebar-nav');
-  const categorized = new Set();
-  PUBLIC_CATEGORIES.forEach(cat => cat.docs.forEach(d => categorized.add(d)));
-
-  // Find uncategorized
-  const uncategorized = PUBLIC_DOCS.filter(d => !categorized.has(d));
-
-  let html = '';
-
-  PUBLIC_CATEGORIES.forEach((cat, ci) => {
-    const count = cat.docs.length;
-    html += `<div class="sidebar-section">
-      <h4 onclick="toggleSection(this)" class="${ci === 0 ? 'expanded' : ''}">${cat.icon} ${cat.name} <span class="sidebar-count">${count}</span></h4>
-      <div class="items ${ci === 0 ? 'expanded' : ''}">`;
-    cat.docs.forEach(doc => {
-      html += `<a href="#${doc}" data-doc="${doc}" onclick="event.preventDefault();loadDoc('${doc}')">${prettyName(doc)}</a>`;
-    });
-    html += '</div></div>';
-  });
-
-  if (uncategorized.length > 0) {
-    html += `<div class="sidebar-section">
-      <h4 onclick="toggleSection(this)">Reference <span class="sidebar-count">${uncategorized.length}</span></h4>
-      <div class="items">`;
-    uncategorized.forEach(doc => {
-      html += `<a href="#${doc}" data-doc="${doc}" onclick="event.preventDefault();loadDoc('${doc}')">${prettyName(doc)}</a>`;
-    });
-    html += '</div></div>';
-  }
-
-  nav.innerHTML = html;
-}
-
-function toggleSection(el) {
-  el.classList.toggle('expanded');
-  const items = el.nextElementSibling;
-  items.classList.toggle('expanded');
-}
-
 // ─── Load Document ───
 async function loadDoc(docName, section = '') {
   if (!PUBLIC_DOCS.includes(docName)) {
@@ -601,33 +453,17 @@ async function loadDoc(docName, section = '') {
   const content = document.getElementById('doc-content');
   const breadcrumbs = document.getElementById('breadcrumbs');
 
-  // Find category
-  let catName = 'Docs';
-  for (const cat of PUBLIC_CATEGORIES) {
-    if (cat.docs.includes(docName)) { catName = cat.name; break; }
-  }
+  const catName = PUBLIC_CATEGORIES.find(cat => cat.docs.includes(docName))?.name ?? 'Docs';
 
-  breadcrumbs.innerHTML = `<a href="#" onclick="event.preventDefault();showWelcome()">Docs</a> <span>›</span> <a href="#">${catName}</a> <span>›</span> ${prettyName(docName)}`;
+  breadcrumbs.innerHTML = `<a href="#" onclick="event.preventDefault();showWelcome()">Docs</a> <span>›</span> <a href="#">${catName}</a> <span>›</span> ${escHtml(prettyName(docName))}`;
 
   // Update sidebar active
   document.querySelectorAll('.sidebar a').forEach(a => {
     a.classList.toggle('active', a.dataset.doc === docName);
   });
 
-  // Expand the right section
-  document.querySelectorAll('.sidebar-section').forEach(sec => {
-    const links = sec.querySelectorAll('a[data-doc]');
-    links.forEach(a => {
-      if (a.dataset.doc === docName) {
-        const h4 = sec.querySelector('h4');
-        const items = sec.querySelector('.items');
-        if (!h4.classList.contains('expanded')) {
-          h4.classList.add('expanded');
-          items.classList.add('expanded');
-        }
-      }
-    });
-  });
+  const group = document.getElementById(docName)?.closest('.sidebar-section');
+  if (group) group.open = true;
 
   // Close mobile sidebar
   document.getElementById('sidebar').classList.remove('open');
@@ -668,7 +504,7 @@ function renderDoc(md, docName, section = '') {
   });
   content.innerHTML = `
     <div class="doc-brandline" aria-label="AMC documentation trust contract">
-      <span class="doc-brandline-wordmark">amc<span class="brand-cursor">_</span> docs</span>
+      <span class="doc-brandline-wordmark">AMC docs</span>
       <span>Evidence over claims.</span>
       <span class="doc-brandline-status">A guide from the AMC source</span>
     </div>
@@ -781,7 +617,7 @@ function showWelcome() {
         <div class="stat-card"><div class="num">${PUBLIC_DOCS.length}</div><div class="label">Guides</div></div>
         <div class="stat-card"><div class="num">${PUBLIC_CATEGORIES.length}</div><div class="label">Categories</div></div>
         <div class="stat-card"><div class="num">244</div><div class="label">Score questions</div></div>
-        <div class="stat-card"><div class="num">1,523</div><div class="label">CLI Paths</div></div>
+        <div class="stat-card"><div class="num">1,529</div><div class="label">CLI Paths</div></div>
         <div class="stat-card"><div class="num">41</div><div class="label">Industry Packs</div></div>
         <div class="stat-card"><div class="num">16</div><div class="label">Framework Adapters</div></div>
       </div>
@@ -837,7 +673,7 @@ function showWelcome() {
       <h2>Browse by Category</h2>
       <div class="quick-links">
         ${PUBLIC_CATEGORIES.map(cat =>
-          `<a href="#" onclick="event.preventDefault();loadDoc('${cat.docs[0]}')">${cat.icon} ${cat.name} <span style="color:var(--muted);font-size:0.75rem">(${cat.docs.length} docs)</span></a>`
+          `<a href="#" onclick="event.preventDefault();loadDoc('${cat.docs[0]}')">${cat.name} <span style="color:var(--muted);font-size:0.75rem">(${cat.docs.length} docs)</span></a>`
         ).join('')}
       </div>
     </div>
@@ -943,7 +779,6 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') (function 
     marked.setOptions({ gfm: true, breaks: false });
   }
 
-  buildSidebar();
   initSearch();
 
   // Route

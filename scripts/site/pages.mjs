@@ -17,4 +17,4 @@ import { openPage } from "./open.mjs";
 save("open.html", await openPage());
 import { guideIndex } from "./guides.mjs";
 await import("../../website/docs/docs.js");
-save("docs/index.html", guideIndex(globalThis.AMC_DOCS_BUILD_MANIFEST.publicDocs));
+save("docs/index.html", guideIndex(globalThis.AMC_DOCS_BUILD_MANIFEST));

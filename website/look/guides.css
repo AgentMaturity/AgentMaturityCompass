@@ -8,19 +8,23 @@
 .o-article img{max-width:100%}
 .o-article a{color:var(--lit);text-underline-offset:.2em}
 .o-article .code-block{position:relative}
-.o-article button,.o-article summary,.o-list h4,.search-result{cursor:pointer;padding:10px;border:1px solid var(--edge);border-radius:12px}
+.o-article button,.o-article summary,.search-result{cursor:pointer;padding:10px;border:1px solid var(--edge);border-radius:12px}
 .o-world .o-list{max-height:calc(100vh - 160px);overflow:auto;overflow-wrap:anywhere}
 .o-list a,.o-side a{display:block;padding-block:9px;color:var(--ink-2)}
-.sidebar-section .items:not(.expanded),.search-results:not(.visible){display:none}
-.sidebar-section h4{margin-top:14px}
-.o-list a.active,.sidebar-count{font-weight:700;color:var(--ink)}
+.search-results:not(.visible){display:none}
+.o-list .sidebar-section>summary{display:list-item;cursor:pointer;min-height:44px;padding:12px 0;list-style:revert;color:var(--ink-2)}
+.sidebar-section h3{display:inline;font-size:17px;font-weight:600;color:var(--ink)}
+.sidebar-count{color:var(--ink-3);font-size:15px;font-weight:500;margin-left:6px}
+.o-list .sidebar-section>a{padding-left:18px;text-decoration:none}
+.o-list .sidebar-section>a:is(:hover,:focus-visible,.active){text-decoration:underline;text-underline-offset:4px}
+.o-list a.active{font-weight:700;color:var(--ink)}
 .search-results{background:var(--solid);padding:12px;position:absolute;top:100%;left:0;right:0;max-height:55vh;overflow:auto}
 .o-world #search-input{min-width:0;background:transparent;border:none}
 .o-world .o-steps h2{margin:0}
 @media(max-width:1080px){
   .o-world .o-docs{display:flex;flex-direction:column;align-items:stretch}
   .o-world .o-list,.o-world .o-side{position:static}
-  .o-world .o-list summary{display:list-item;cursor:pointer}
+  .o-world .o-list>summary{display:list-item;cursor:pointer}
 }
 @media print{.o-list,.o-side,.o-find{display:none}.o-docs{display:block}}
 .o-article .copy-btn{appearance:none;position:absolute;top:6px;right:6px;font:500 14px/1.5 var(--mono);background:white;border:1px solid var(--edge)}
@@ -28,3 +32,4 @@
 .o-article .welcome-command{white-space:pre-wrap;overflow-wrap:anywhere;font:500 16px/1.5 var(--mono)}
 @media(max-width:1080px){.o-docs .o-side{display:block}}
 .o-find .search-result[aria-selected=true]{outline:2px solid var(--focus);background:var(--hover)}
+@media(scripting:enabled){.o-list a.guide-section-link{display:none}}

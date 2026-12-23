@@ -326,6 +326,36 @@ describe("website phone navigation", () => {
 // LIVE-UX-13: two pages kept sub-AA grey literals (#555 on #111/#050505, #666 on #0a0a0a); both load only brand.css.
 describe("website colour contrast literals", () => {
   const website = join(process.cwd(), "website");
+  test("glass keeps text at 4.5:1 on the worst possible backdrop in Auto and both manual themes", () => {
+    const css = readFileSync(join(website, "look/tokens.css"), "utf8");
+    const themes = [...css.matchAll(/(?:\[data-theme=(dark|light)\]|:root:not\(\[data-theme\]\))\{([^}]+)\}/g)]
+      .filter(match => match[2]!.includes("--frost:"));
+    expect(themes.map(m => m[1])).toEqual(["dark", "light", undefined]);
+    for (const [,name,body] of themes) {
+      const token = (key: string): string => body!.match(new RegExp("--" + key + ":([^;}]+)"))![1]!;
+      const dark = name === "dark";
+      const backdrop = hexToRgb(dark ? "#ffffff" : "#000000");
+      const paint = (layer: string, under: [number, number, number]): [number, number, number] =>
+        blend(hexToRgb(layer), parseInt(layer.slice(7) || "ff", 16) / 255, under);
+      const layers = token("frost").match(/#[\da-f]{8}/gi)!;
+      const glass = paint(layers.pop()!, backdrop);
+      // Each channel of the white highlight is monotone between its endpoints.
+      for (const surface of [...(layers.length ? layers.map(color => paint(color, glass)) : [glass]), paint(token("bar"), backdrop)]) {
+        for (const ink of ["ink", "ink-2"]) {
+          expect(contrastRatio(hexToRgb(token(ink)), surface), (name ?? "auto") + ink).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const state of ["btn", "hover"]) {
+          expect(contrastRatio(hexToRgb(token("ink")), paint(token(state), surface))).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      expect(contrastRatio(hexToRgb(token("ink")), hexToRgb(token("ground")))).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const sheet of ["base", "outside", "site", "guides"]) {
+      const styles = readFileSync(join(website, "look", sheet + ".css"), "utf8");
+      expect(styles).not.toMatch(/--frost:(?!var\(--solid\))/);
+    }
+  });
+
   test("no page uses the #555 or #666 text colour; demo and methodology use brand.css's --amc-dim", () => {
     for (const file of readdirSync(website).filter((name) => name.endsWith(".html"))) {
       expect(readFileSync(join(website, file), "utf8"), file).not.toMatch(/color:\s*#(?:555|666)\b/i);

@@ -18,7 +18,8 @@
 .o-world .o-two{grid-template-columns:minmax(0,1.8fr) minmax(240px,1fr)}
 .o-world .o-hero,.o-band{overflow-wrap:anywhere}
 .o-foot{padding:0;text-align:left}
-.o-world .btn{white-space:normal}
+.o-world .btn{white-space:normal;width:fit-content;max-width:100%}
+.o-world .glass input::placeholder{color:var(--ink-2)}
 .o-world .o-foot,.o-world .o-top{font:500 16px/1.5 var(--font);text-transform:none;letter-spacing:normal}
 @media(max-width:860px){
   .o-world .o-two,.o-world .o-posters,.o-world .o-next ol,.o-world .o-three,.o-world .o-help,.o-world .o-proof,.o-world .o-private,.o-world .o-not-in{grid-template-columns:minmax(0,1fr)}
@@ -39,8 +40,9 @@
 .o-stop .paper{left:62%;top:20%;transform:rotate(-9deg)!important;height:auto;width:min(360px,35vw)}
 .o-stop .o-tag{left:60%;top:62%}
 .o-example{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;margin-bottom:48px;--sans:var(--font)}
-.o-example .sub,.pricing-buyer-link{padding-top:24px}
-.o-world .try-sheet{--paper:white;--ink:#0a100c;--pine:#0c6b30;--sunk:#eef3f0;--edge:#6b7871;align-self:start}
+.o-example .sub,.trust-stack-note{padding-top:24px}
+.o-intro .sub+.small,.o-proof-say p+.btn,#o-start .sub+#o-mode{margin-top:18px}
+.o-world .try-sheet{align-self:start}
 .o-world summary{cursor:pointer}
 .o-band details:not(.try-sheet details){border-top:1px solid var(--btn-edge);padding:16px 0}
 .o-band details>summary{font-weight:600;line-height:2}

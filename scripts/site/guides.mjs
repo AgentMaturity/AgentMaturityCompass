@@ -17,7 +17,24 @@ const jobs = [
 ];
 const pathOf = id => "read/" + id + ".html";
 const escape = value => value.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;").replaceAll(">","&gt;");
-export function guideIndex(publicDocs) {
+// Keep acronyms, product names and inline commands intact when converting title case.
+const names = new Set("Act AgentKit Claude Codex Forge Gemini Graphify Hermes Merkle Node Promptfoo Python Rekor Studio Ubuntu Windows".split(" "));
+function sentenceCase(text) {
+  if (/^[A-Z ]+$/.test(text)) {
+    text = text.replace(/\b[A-Z]{5,}\b/g, word => word[0] + word.slice(1).toLowerCase());
+  }
+  return text.replace(/`[^`]+`|Claude Code|\b[A-Z][a-z]+\b/g, (word, index) =>
+    index === 0 || word.startsWith("`") || word === "Claude Code" || names.has(word) ? word : word.toLowerCase()).replaceAll("`", "");
+}
+const markdown = new Marked();
+function guideTitle(id) {
+  const text = readFileSync(join("docs", id + ".md"), "utf8");
+  const heading = markdown.lexer(text).find(token => token.type === "heading");
+  if (!heading) throw new Error("Missing guide heading in " + id);
+  return sentenceCase(heading.text.replace(/^[\w-]+\.md\s+—\s+/, ""));
+}
+
+export function guideIndex({ publicDocs, categories }) {
   const link = id => {
     if (publicDocs.includes(id)) return pathOf(id);
     if (id.split("#")[0] === "NATIVE_SKILLS") return repo + "/blob/main/docs/" + id.replace("NATIVE_SKILLS","NATIVE_SKILLS.md");
@@ -26,7 +43,15 @@ export function guideIndex(publicDocs) {
   const tasks = jobs.map(([title,app,files],i) =>
     `<li><b aria-hidden="true">${i+1}</b><div><h2><a href="${link(app)}" data-app="${link(app)}" data-files="${link(files)}">${title}</a></h2></div></li>`).join("\n");
   const anchors = new Map([["START_HERE","first-recorded-action"], ["INSTALL","by-hand-development"]]);
-  const list = publicDocs.map(id=>`${anchors.has(id) ? `<a id="${id}::${anchors.get(id)}" href="${link(id)}#${anchors.get(id)}">${anchors.get(id).replaceAll("-"," ")}</a>` : ""}<a id="${id}" href="${link(id)}">${id.replaceAll("_"," ")}</a>`).join("\n");
+  const list = categories.map(({name, docs}, index) => {
+    const links = docs.map(id => {
+      const anchor = anchors.get(id);
+      const alias = anchor ? `<a id="${id}::${anchor}" href="${link(id)}#${anchor}" class="guide-section-link">${anchor[0].toUpperCase() + anchor.slice(1).replaceAll("-"," ")}</a>` : "";
+      return `${alias}<a id="${id}" data-doc="${id}" href="${link(id)}">${escape(guideTitle(id))}</a>`;
+    });
+    return `<details class="sidebar-section"${index ? "" : " open"}><summary><h3>${escape(sentenceCase(name))} <span class="sidebar-count">${docs.length}</span></h3></summary>
+${links.join("\n")}</details>`;
+  }).join("\n");
   const article = `<h1>What do you want to do?</h1><p class="sub">Choose a job. Follow it in the app or work with files and commands.</p>
 <button hidden class="btn" id="o-mode">Show the same in files</button>
 <ol class="o-steps">${tasks}</ol>
@@ -76,7 +101,7 @@ export function writeGuides(output, publicDocs, headings) {
       first = false;
       return tag;
     }));
-    const title = id.replaceAll("_"," ");
+    const title = escape(guideTitle(id));
     mkdirSync(dirname(target),{recursive:true});
     writeFileSync(target,page("docs/"+pathOf(id), title, "An AMC guide from the project source.", `
 <article class="o-article paper o-reader"><a href="${root}docs/">All documents</a> · <a href="${root}docs/#${id}">Search the guides</a>

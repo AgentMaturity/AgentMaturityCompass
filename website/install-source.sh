@@ -75,7 +75,7 @@ amc_source_install() {
   PATH="$(dirname "$node_found"):$PATH"; export PATH
 
   say ""
-  say "amc_ source install"
+  say "AMC, built from source"
   say "Fetching $repo ($ref)"
   mkdir -p "$prefix/builds"
   work="$prefix/builds/.partial-$$"

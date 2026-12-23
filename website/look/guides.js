@@ -15,7 +15,18 @@
   nav.addEventListener("click", event => {
     if (event.target.closest("a") && matchMedia("(max-width:1080px)").matches) nav.open = false;
   });
-  document.querySelector(".o-find").hidden = false;
+  document.addEventListener("DOMContentLoaded", () => {
+    if (typeof loadDoc !== "function") return;
+    document.querySelector(".o-find").hidden = false;
+    for (const link of document.querySelectorAll('#sidebar a[data-doc]')) {
+      link.href = '#' + link.dataset.doc;
+      link.addEventListener('click', event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        loadDoc(link.dataset.doc);
+      });
+    }
+  });
   const input = document.getElementById("search-input");
   const results = document.getElementById("search-results");
   input.setAttribute("role", "combobox");
@@ -66,17 +77,4 @@
     details.append(welcome);
     content.replaceChildren(intro, details);
   }).observe(content,{childList:true});
-  // The existing viewer uses clickable headings. Give them keyboard equivalents.
-  document.addEventListener("DOMContentLoaded", () => {
-    for (const heading of nav.querySelectorAll("h4")) {
-      heading.tabIndex = 0;
-      heading.setAttribute("role","button");
-      const state = () => heading.setAttribute("aria-expanded",String(heading.classList.contains("expanded")));
-      state();
-      heading.addEventListener("click",state);
-      heading.onkeydown = e => {
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); heading.click(); }
-      };
-    }
-  });
 })();

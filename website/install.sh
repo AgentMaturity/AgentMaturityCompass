@@ -60,7 +60,7 @@ detect_platform() {
 }
 
 printf '\n'
-printf 'amc_ install\n'
+printf 'AMC installer\n'
 printf 'Evidence over claims. Verified release %s.\n\n' "$AMC_RELEASE_VERSION"
 
 command -v curl >/dev/null 2>&1 || fail "curl is required"

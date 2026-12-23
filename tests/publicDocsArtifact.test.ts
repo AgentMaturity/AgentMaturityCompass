@@ -112,6 +112,13 @@ describe("public Docs Pages artifact", () => {
     const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
 
 
+    expect(html).toContain('href="read/INDEX.html">AMC documentation</a>');
+    expect(html).toContain('href="read/RUNTIME_SDK.html">Runtime SDK</a>');
+    expect(html).toContain('href="read/START_HERE.html">Start with AMC</a>');
+    expect(html).toContain('href="read/FIRST_FIVE_MINUTES.html">Your first five minutes with AMC</a>');
+    expect(html).toContain('<summary><h3>Getting started <span class="sidebar-count">');
+    expect([...html.matchAll(/<a id="[^"]+" data-doc="([^"]+)"/g)].map(m => m[1]).sort()).toEqual(publicDocs);
+    expect(html).not.toMatch(/>\w+\.md — |<summary><h3>\d\d /);
     expect(html).toContain('src="vendor/marked.min.js"');
     expect(html).toContain('src="docs.js?v=17"');
     expect(html).not.toContain("cdn.jsdelivr.net");

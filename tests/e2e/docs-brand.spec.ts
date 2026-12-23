@@ -20,6 +20,9 @@ test.describe("AMC Docs brand shell", () => {
 
     await expect(page.locator(".o-home .word")).toHaveAttribute("aria-label", "AMC");
     await expect(page.locator(".o-foot .small")).toContainText("Evidence over claims.");
+    await expect(page.locator("#sidebar-nav [data-doc='START_HERE']")).toHaveText("Start with AMC");
+    await expect(page.locator(".sidebar-section summary").first()).toHaveText(/^Getting started \d+$/);
+    await expect(page.locator(".sidebar-section summary").first()).toHaveCSS("border-top-width", "0px");
     await expect(page.locator("#o-start h1")).toHaveText("What do you want to do?");
     await page.locator("#doc-content > details > summary").click();
     await expect(page.getByRole("heading", { name: "Evidence & Receipts" })).toBeVisible();

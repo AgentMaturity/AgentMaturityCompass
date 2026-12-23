@@ -105,7 +105,7 @@ Just show my score (empty for now)</pre></div><h3>You write software.</h3><p>Kee
 <p class="sub">Try a sample reply. Check what it says, then decide whether it does the job.</p>
 <div class="try-links"><a class="btn" href="#check-example">Try an example</a><a class="btn" href="./docs/#START_HERE::first-recorded-action">Try one task in Studio</a></div></div>
         <noscript><p>Try a question on paper. A teacher asks for a reminder with the day and what to bring. “Come on Tuesday” gives the day and leaves out what to bring. A phrase match alone cannot tell you whether the job is done. <a href="station-education.html">See the education tasks</a>.</p></noscript>
-        <div id="check-example" class="try-sheet" role="region" aria-labelledby="try-title" tabindex="-1">
+        <div id="check-example" class="try-sheet paper" role="region" aria-labelledby="try-title" tabindex="-1">
           <div class="try-head">
             <h2 id="try-title">Check a sample reply</h2>
 
@@ -122,7 +122,7 @@ Just show my score (empty for now)</pre></div><h3>You write software.</h3><p>Kee
             </details>
             <div class="try-fields">
               <div><label for="try-field">Field</label><select id="try-field"></select></div>
-              <div><label for="try-pack">Industry Pack</label><select id="try-pack"></select></div>
+              <div><label for="try-pack">Industry pack</label><select id="try-pack"></select></div>
             </div>
             <p id="try-selected" hidden></p>
             <p id="try-task"></p>
@@ -137,7 +137,7 @@ Just show my score (empty for now)</pre></div><h3>You write software.</h3><p>Kee
               </div>
             </fieldset>
             <p id="try-answer" aria-live="polite"></p>
-            <button type="button" id="try-run" aria-controls="try-result">Check reply</button>
+            <button type="button" class="btn go" id="try-run" aria-controls="try-result">Check reply</button>
             <div role="status" aria-atomic="true" id="try-result"></div>
             <details id="try-handoff">
               <summary>Use this example in AMC</summary>
@@ -164,10 +164,10 @@ Just show my score (empty for now)</pre></div><h3>You write software.</h3><p>Kee
         <div class="stats-row">
           <div class="stat gs"><span class="stat-value">244</span><span class="stat-label">questions in the full score</span></div>
           <div class="stat gs"><span class="stat-value">264</span><span class="stat-label">questions in the longer set</span></div>
-          <div class="stat gs"><span class="stat-value">1,523</span><span class="stat-label">CLI commands</span></div>
+          <div class="stat gs"><span class="stat-value">1,529</span><span class="stat-label">CLI commands</span></div>
           <div class="stat gs"><span class="stat-value"><!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --></span><span class="stat-label">sets of attack tests</span></div>
           <div class="stat gs"><span class="stat-value">41</span><span class="stat-label">industry packs</span></div>
-          <div class="stat gs"><span class="stat-value">3,358</span><span class="stat-label">test source files</span></div>
+          <div class="stat gs"><span class="stat-value">3,434</span><span class="stat-label">test source files</span></div>
         </div>
       </div>
     </section>
@@ -198,7 +198,7 @@ Just show my score (empty for now)</pre></div><h3>You write software.</h3><p>Kee
             <button class="product-tab" data-idx="6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>Fleet</button>
             <button class="product-tab" data-idx="7"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 10h20"/><circle cx="7" cy="15" r="1.5"/></svg>Passport</button>
           </div>
-          <p class="pricing-buyer-link trust-stack-note">The screen below shows example output. Its numbers are illustrative, not a measured result.</p>
+          <p class="trust-stack-note">The screen below shows example output. Its numbers are illustrative, not a measured result.</p>
           <div class="product-terminal">
             <div class="terminal-bar"><div class="terminal-dot r"></div><div class="terminal-dot y"></div><div class="terminal-dot g"></div><div class="terminal-title" id="term-title">amc score</div></div>
             <div class="terminal-body" id="product-term"></div>
@@ -234,7 +234,7 @@ Just show my score (empty for now)</pre></div><h3>You write software.</h3><p>Kee
 <p>Industry Packs are free in the current source build. You answer the questions yourself. The examples are experimental. The published 1.1.1 release still locks the packs behind the earlier licence gate.</p>
 <a href="#domains">browse the packs →</a></div>
 <p>Nothing to buy. Online checkout is not available.</p><a href="https://github.com/AgentMaturity/AgentMaturityCompass/releases/tag/v1.1.1">Download 1.1.1 from GitHub Releases</a></details>
-<p class="pricing-buyer-link"><a href="./docs/#BUYER_PACKAGES">Compare buyer packages</a> · <a href="publication-status.json">Publication status</a></p></section>
+<p><a href="publication-status.json">Publication status</a></p></section>
 </main>
 <footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a><a href="open.html#o-safety">Report a security problem</a><a href="accessibility.html">Accessibility</a><a href="playground.html">Playground</a><a href="demo.html">Terminal demo</a><a href="a4.html">Build an agent</a><a href="methodology.html">Methodology</a><a href="executive.html">Executive overview</a><a href="compliance.html">Frameworks</a><a href="compare.html">Compare</a><a href="api.html">API</a><a href="changelog.html">Release notes</a><a href="blog/">Blog</a><a href="blog.html">Blog archive</a><a href="vs-promptfoo.html">AMC and Promptfoo</a><a href="spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
 <p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>

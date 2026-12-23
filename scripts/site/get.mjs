@@ -22,7 +22,7 @@ const systems = [
   const command = script.match(/^#\s+((?:curl -fsSL|irm) https:.*? \| (?:sh|iex))\s*$/m)?.[1];
   const prompt = win ? "Next step: open a new terminal, go to your project folder and type: amc"
     : "Start AMC now and open the chat in your browser? (Y/n)";
-  const first = "amc_ source install" + (win ? " (untested on Windows)" : "");
+  const first = "AMC, built from source";
   if (!command || !script.includes(prompt) || !script.includes(first)) throw new Error("Check " + file);
   return { id, title, paste, note, file, command, prompt, first, sign: win ? "PS&gt;" : "$" };
 });
@@ -39,7 +39,7 @@ const paste = ({ id, title, paste, command, file, prompt, note }) => `<div class
 <code class="install-command">${command}</code><button hidden class="btn big go" data-copy>Copy the line</button>
 <p class="small" role="status"></p>
 <p class="o-extra">${note} <a href="${file}">Read the installer</a></p>
-<p class="o-extra">${prompt}</p></div>`;
+<p class="o-extra">${id === "win" ? prompt : "At the end it asks if AMC should start. Press Return."}</p></div>`;
 export function getPage() {
   return page("get.html", "Get AMC", "Build AMC on a Mac, Windows PC or Linux computer.", `<section class="o-hero o-get-in" id="install">
 <div class="o-get-top"><h1 tabindex="-1"><span id="o-get-say">Get AMC.</span> <span>Paste one line.</span></h1>
@@ -47,8 +47,8 @@ export function getPage() {
 <nav class="seg" aria-label="Your computer">${systems.map(({id,title})=>`<a href="#${id}">${title}</a>`).join("")}</nav></div></div>
 <div class="o-desk" data-os="mac" data-lamp="1.8" aria-hidden="true">${systems.map(pc).join("\n")}</div>
 ${systems.map(paste).join("\n")}
-<ul class="o-needs"><li>Free. No sign-up.</li><li>Use git and Node.js 22 or 24 with Corepack.</li><li>No administrator password.</li><li>MIT licence.</li></ul>
-<p class="o-more">You do not know Terminal? Send this page to the person who looks after your computers.</p></section>
+<p class="o-terminal-help">You do not know Terminal? Send this page to the person who looks after your computers.</p>
+<ul class="o-needs"><li>Free. No sign-up.</li><li>Use git and Node.js 22 or 24 with Corepack.</li><li>No administrator password.</li><li>MIT licence.</li></ul></section>
 <section class="o-band on-paper o-next"><h2 class="o-h">What happens next.</h2><ol>
 <li><div class="o-step" aria-hidden="true"><b>1</b><pre class="o-shell">${systems[0].first}
 …

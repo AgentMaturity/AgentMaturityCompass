@@ -19,57 +19,72 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="style.css?v=14">
   <style id="receipt-style">
-    .plain-page{min-height:100vh;padding:clamp(6rem,10vw,8rem) 0 4rem}
-    .plain-page .label{margin-bottom:.75rem}
-    .plain-page h1{white-space:normal;margin-bottom:1.5rem}
-    .plain-page p,.plain-page li{max-width:760px;color:var(--text-muted);line-height:1.75}
-    .plain-page ul,.plain-page ol{margin:1rem 0 2rem 1.25rem}
-    .plain-page h2{font-size:1.15rem;text-transform:none;letter-spacing:0;color:var(--text);margin:2rem 0 .75rem}
-    .plain-page a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
-    .plain-page pre{max-width:760px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:1rem;overflow-x:auto;margin:0 0 1.5rem}
+    .plain-page{padding:clamp(2rem,4vw,4rem) 0}
+    .plain-page .container{width:100%;max-width:1320px;margin:auto;padding-inline:clamp(18px,4vw,64px)}
+    .plain-page .p-hello{text-align:center}
+    .plain-page .p-hello h1{font:500 clamp(38px,5vw,80px)/1.05 var(--font);letter-spacing:-.045em;margin:0}
+    .plain-page .p-hello .receipt-intro{font-size:clamp(17px,1.4vw,22px);margin:18px auto 0;text-wrap:balance}
+    .plain-page p,.plain-page li{max-width:760px;color:var(--ink-2);line-height:1.55}
+    .plain-page .container>p,.plain-page .container>h2,.plain-page pre{max-width:760px;margin:1em auto}
+    .plain-page h2{font-size:1.4rem;letter-spacing:-.02em;color:var(--ink)}
+    .plain-page a{color:var(--lit);text-decoration:underline;text-underline-offset:3px}
+    .plain-page pre{background:var(--sunk);border:1px solid var(--line-2);border-radius:var(--r-ctl);padding:1rem;overflow-x:auto}
     .plain-page code{font-size:.9rem;overflow-wrap:anywhere}
     .plain-page pre code{overflow-wrap:normal}
-    .receipt{color:var(--text);margin:1.5rem 0 2rem}
-    .receipt-intro{font-size:1.06rem;margin-bottom:1.3rem}
-    .receipt-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);border:1px solid #48524d;border-radius:16px;overflow:hidden;background:var(--bg-alt)}
-    #bundle-form,.receipt-check{padding:clamp(1.1rem,3.6vw,2.4rem);min-width:0}
-    #bundle-form{display:grid;gap:.75rem;align-content:start;grid-template-columns:minmax(0,1fr)}
-    #bundle-form fieldset{border:0;padding:0;min-width:0;margin:.55rem 0 0}
-    #bundle-form legend{margin-bottom:.3rem}
-    #bundle-form label,#bundle-form legend{font-weight:650;line-height:1.45}
-    .receipt-step{color:var(--accent);font:600 .87rem var(--mono);margin-right:.45rem}
-    #bundle-form input,#bundle-form textarea{display:block;min-width:0;width:100%;background:var(--bg);color:var(--text);padding:.68rem;border:1px solid #727a77;border-radius:8px;font-size:.94rem}
-    #bundle-form input::file-selector-button{font:inherit;cursor:pointer;background:#dde7e2;color:#101c16;border:0;border-radius:5px;margin-right:.6rem;padding:.66rem}
-    #bundle-form textarea{font:.82rem/1.5 var(--mono);resize:vertical;min-height:7rem;overflow-wrap:anywhere}
-    #bundle-form fieldset label,#bundle-form small,.receipt small{display:block;color:var(--text-muted);font-size:.91rem;font-weight:400;line-height:1.52}
-    #bundle-form fieldset label{margin:.72rem 0 .4rem}
-    #bundle-form button{font:600 1rem var(--sans);border:0;cursor:pointer;border-radius:8px;padding:1rem .8rem;color:#071d10;background:var(--accent);min-height:48px}
-    #bundle-form button:disabled{opacity:.7;cursor:progress}
-    .receipt :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
-    .receipt-check{border-left:1px solid #48524d;background:linear-gradient(155deg,#13231d,#101513 80%);overflow-wrap:anywhere}
+    .receipt{color:var(--ink);margin:28px 0 18px}
+    .p-meet{display:grid;grid-template-columns:minmax(0,1fr) 5% 23% 5% minmax(0,1fr);align-items:center}
+    .p-file,.p-key{position:relative;min-width:0;padding:clamp(18px,2vw,30px);min-height:330px}
+    .p-file{display:grid;align-content:center;gap:18px;transform:perspective(1300px) rotateY(13deg)}
+    .p-dash{position:absolute;inset:0;width:100%;height:100%;stroke:var(--edge);fill:none;pointer-events:none}
+    .p-wire{border-top:2px dashed var(--edge)}
+    .p-wait{display:block;width:100%;fill:var(--hover);stroke:var(--ink-2);stroke-width:1.15}
+    .p-key{margin:0;border:2px dashed var(--edge);border-radius:26px;transform:perspective(1300px) rotateY(-13deg)}
+    .p-hole{display:block;margin:0 auto 14px;width:46px;height:14px;border-radius:9px;border:2px dashed var(--edge)}
+    .p-file label,.p-key legend{font-size:clamp(20px,1.6vw,24px);font-weight:600;letter-spacing:-.02em}
+    .p-key legend{float:left;width:100%;padding:0;margin-bottom:10px}
+    .p-key .p-hole{position:absolute;top:20px;left:calc(50% - 23px)}
+    .p-code{padding-top:50px}
+    #bundle-form input,#bundle-form textarea{display:block;width:100%;min-width:0;font:inherit;color:var(--ink)}
+    #bundle-form input::file-selector-button{font:inherit;cursor:pointer;background:transparent;color:inherit;border:1px solid var(--edge);border-radius:99px;margin-right:.7em;padding:.65em 1em}
+    #bundle-form textarea{font:14px/1.5 var(--mono);background:var(--sunk);border:1px solid var(--edge);border-radius:var(--r-ctl);padding:10px;resize:vertical;overflow-wrap:anywhere}
+    #bundle-form fieldset label,#bundle-form small,.receipt small{display:block;clear:both;color:var(--ink-2);font-size:15px;line-height:1.45}
+    #bundle-form fieldset label{margin:12px 0 6px}
+    .p-then{display:flex;justify-content:center;margin:26px 0}
+    #check-bundle{width:fit-content;font:600 18px var(--font);border:0;cursor:pointer;border-radius:var(--r-pill);padding:0 30px;color:var(--on-lume);background:var(--lume);min-height:58px}
+    #check-bundle:hover{background:var(--lume-hi)}
+    #check-bundle:disabled{opacity:.7;cursor:progress}
+    .receipt :focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+    .receipt-check{max-width:760px;margin:auto;border-top:1px solid var(--edge);padding-top:24px;overflow-wrap:anywhere}
     .receipt-check h2,.receipt-check h3{color:var(--text);font-size:1.27rem;line-height:1.25;margin:0 0 .9rem}
     .receipt-check h3{font-size:1rem;margin:1.3rem 0 .5rem}
-    .receipt-check p,.receipt-check li{color:#c3d2ca;font-size:.94rem;line-height:1.6}
+    .receipt-check p,.receipt-check li{color:var(--ink-2);font-size:.94rem;line-height:1.6}
     .receipt-check p+p{margin-top:.7rem}
     .receipt-check ol{padding-left:1.25rem;margin:1rem 0 1.3rem}
     .receipt-check li{padding-left:.35rem;margin:.7rem 0}
     .receipt-check li::marker,.receipt-value{color:var(--accent)}
     #bundle-result{display:block;line-height:1.5;font-size:1rem;font-weight:600}
     #bundle-result:not(:empty){margin-bottom:1rem}
-    #bundle-result[data-state="failed"]{color:#ffbcad}
+    #bundle-result[data-state="failed"]{color:var(--stop)}
     .receipt-value{display:block;color:var(--text);font-weight:650;line-height:1.22;font-size:clamp(1.9rem,3.8vw,2.7rem);font-variant-numeric:tabular-nums;letter-spacing:-.03em;margin:.55rem 0}
-    .receipt-check .receipt-caution{color:#ffda93}
-    .receipt-count{font-size:.9rem;color:#c3d2ca}
-    .receipt-sources{border-top:1px solid #45564e;margin-top:1rem;padding-top:.8rem}
+    .receipt-check .receipt-caution{color:var(--wait)}
+    .receipt-count{font-size:.9rem;color:var(--ink-2)}
+    .receipt-sources{border-top:1px solid var(--line-2);margin-top:1rem;padding-top:.8rem}
     .receipt-check details{margin-top:1rem}
     .receipt summary{cursor:pointer;line-height:1.55;padding:.6rem 0;text-decoration:underline;text-underline-offset:.2em}
     .receipt-layer{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:1rem;align-items:center;margin:.6rem 0;font-size:.91rem}
     .receipt-layer strong{font:600 .93rem var(--mono)}
     .receipt-layer progress{display:block;grid-column:1/-1;width:100%;height:.52rem;margin:.18rem 0;accent-color:var(--accent)}
-    #bundle-limits{margin:.85rem 0;font-size:.9rem}
+    #bundle-limits{margin:.85rem auto;font-size:.9rem}
     .receipt-check [hidden]{display:none}
     .receipt-footer{font-size:.92rem;line-height:1.6}
-    @media(max-width:820px){.receipt-grid{grid-template-columns:minmax(0,1fr)}.receipt-check{border:0;border-top:1px solid #48524d}#bundle-form textarea{font-size:.87rem;min-height:9.5rem}.receipt-check h2{font-size:1.15rem}}
+    @media(max-width:860px){
+      .p-meet{grid-template-columns:minmax(0,1fr);gap:20px}
+      .p-big{order:-1;width:122px;justify-self:center}
+      .p-wire{display:none}
+      .p-file,.p-key{transform:none;min-height:0}
+      .p-file{padding-top:42px}
+      #bundle-form textarea{min-height:9.5rem}
+    }
 
   </style>
 <link rel="stylesheet" href="anatomy.css?v=2">
@@ -97,19 +112,24 @@
   <main class="plain-page">
     <div class="container">
       <!-- checker-start -->
-      <p class="label">AMC &nbsp; / &nbsp; Evidence</p>
-      <h1>Check an agent’s record</h1>
+      <div class="p-hello">
+      <h1>Was this file changed?</h1>
       <p class="receipt-intro">Find out if the signed files changed and whether the score adds up. Choose a record and the sender’s public key. Your files stay on this device.</p>
-      <!-- online-start -->
-      <p>To practice, save the <a href="verify/amc-sample-evidence.amcbundle" download>sample bundle</a> and choose it below. The sample key is filled in. This older example checks signatures only. You can also <a href="verify/score-check.html" download>save the checker for offline use</a>.</p>
-      <!-- online-end -->
+      </div>
       <section class="receipt" aria-label="Check evidence">
-        <div class="receipt-grid">
-          <form id="bundle-form">
-            <label for="bundle-file"><span class="receipt-step">01</span>Choose the evidence bundle</label>
-            <input id="bundle-file" type="file" required accept=".amcbundle,application/gzip" aria-describedby="bundle-limits">
-            <fieldset>
-              <legend><span class="receipt-step">02</span>Use a trusted public key</legend>
+        <form id="bundle-form">
+          <div class="p-meet">
+            <div class="p-file">
+              <svg class="p-dash" viewBox="0 0 260 262" preserveAspectRatio="none" aria-hidden="true"><path d="M2.5 21C2.5 11 11 2.5 21 2.5H92C112 2.5 116 30.5 138 30.5H239C249 30.5 257.5 39 257.5 49V241C257.5 251 249 259.5 239 259.5H21C11 259.5 2.5 251 2.5 241Z" stroke-width="2" stroke-dasharray="7 7"/></svg>
+              <label for="bundle-file">Choose the evidence bundle</label>
+              <input id="bundle-file" type="file" required accept=".amcbundle,application/gzip" aria-describedby="bundle-limits">
+            </div>
+            <i class="p-wire l" aria-hidden="true"></i>
+            <div class="p-big"><svg class="p-wait" viewBox="-6 -6 212 212" aria-hidden="true"><circle cx="100" cy="100" r="95" stroke-dasharray="4.6 4.68"/><circle cx="100" cy="100" r="66" stroke-dasharray="4 4.02"/><path d="M100 56 71 134 100 115.7 129 134Z" stroke-dasharray="3.6 3.6"/></svg></div>
+            <i class="p-wire r" aria-hidden="true"></i>
+            <fieldset class="p-key p-code">
+              <legend>Use a trusted public key</legend>
+              <span class="p-hole" aria-hidden="true"></span>
               <small id="key-advice">Get the auditor’s public key separately, for example from a known contact. A key inside the bundle cannot establish who sent it. Never use a private key here.</small>
               <label for="bundle-key-file">Open a public key file (.pub or .pem)</label>
               <input id="bundle-key-file" type="file" accept=".pub,.pem,text/plain" aria-describedby="key-advice">
@@ -118,26 +138,29 @@
 MCowBQYDK2VwAyEAiknpzbSC8obwQGVNQZXdMt3yFExL1xzvEoHCg2WA8+U=
 -----END PUBLIC KEY-----</textarea>
             </fieldset>
-            <button type="submit" id="check-bundle">Check on this device</button>
-          </form>
-          <section class="receipt-check" aria-labelledby="receipt-title">
-            <h2 id="receipt-title">What you can check</h2>
-            <output role="status" id="bundle-result" aria-live="polite" aria-atomic="true"></output>
-            <div id="bundle-intro">
-              <ol>
-                <li>Does the signature match the key you trust?</li>
-                <li>Do all the files match the signed list?</li>
-                <li>For supported reports, do the question scores add up to the reported result?</li>
-              </ol>
-              <p>The record can show a genuine signature and a low score. Look at what the recorder observed, what people reported and where evidence is missing.</p>
-              <p>A signature cannot tell you whether an agent made the right decision. Use a separate review for safety or compliance.</p>
-            </div>
-            <div id="bundle-analysis" hidden></div>
-          </section>
-        </div>
+          </div>
+          <div class="p-then"><button type="submit" id="check-bundle">Check on this device</button></div>
+        </form>
+        <section class="receipt-check" aria-labelledby="receipt-title">
+          <h2 id="receipt-title">What you can check</h2>
+          <output role="status" id="bundle-result" aria-live="polite" aria-atomic="true"></output>
+          <div id="bundle-intro">
+            <ol>
+              <li>Does the signature match the key you trust?</li>
+              <li>Do all the files match the signed list?</li>
+              <li>For supported reports, do the question scores add up to the reported result?</li>
+            </ol>
+            <p>The record can show a genuine signature and a low score. Look at what the recorder observed, what people reported and where evidence is missing.</p>
+            <p>A signature cannot tell you whether an agent made the right decision. Use a separate review for safety or compliance.</p>
+          </div>
+          <div id="bundle-analysis" hidden></div>
+        </section>
         <p id="bundle-limits">Choose a .amcbundle file up to 32 MiB before and after unpacking. This checker uses Ed25519 public keys. It does not check key ownership, revocation or individual ledger signatures.</p>
         <noscript>Enable JavaScript in this browser to run the checks on your device.</noscript>
       </section>
+      <!-- online-start -->
+      <p>To practice, save the <a href="verify/amc-sample-evidence.amcbundle" download>sample bundle</a> and choose it above. The sample key is filled in. This older example checks signatures only. You can also <a href="verify/score-check.html" download>save the checker for offline use</a>.</p>
+      <!-- online-end -->
       <!-- checker-end -->
 
       <h2>Check the sample’s ledger signatures too</h2>
