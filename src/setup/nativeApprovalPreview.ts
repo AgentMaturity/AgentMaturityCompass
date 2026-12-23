@@ -124,7 +124,7 @@ function fileChange(workspace: string, path: string, after: (before: string | nu
   const diff = shownDiff(rel, before ?? Buffer.alloc(0), Buffer.from(after(beforeText), "utf8"));
   if (diff.truncated || diff.text.includes("[AMC_REDACTED:") || diff.text.startsWith("Binary files ")) shown.complete = false;
   return [before === null ? `New file: ${field(rel, shown)}` : `Change to: ${field(rel, shown)}`,
-    ...(diff.text.length === 0 ? ["(no line would change)"] : shownLines(diff.text, shown))];
+    ...(diff.text.length === 0 ? [before === null ? "This file will be empty." : "This file already has these words."] : shownLines(diff.text, shown))];
 }
 
 function hostOf(url: string): string | null {

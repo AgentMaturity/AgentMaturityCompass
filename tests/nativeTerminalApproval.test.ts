@@ -189,6 +189,8 @@ describe("what the prompt shows", () => {
   it("shows an edit as a diff, a network call as its host, and never passes terminal controls through", () => {
     const workspace = mkdtempSync(join(tmpdir(), "amc-terminal-preview-")); roots.push(workspace);
     writeFileSync(join(workspace, "a.txt"), "one\ntwo\n");
+    const same = describeReportedCall(workspace, { toolName: "fs.write", arguments: { path: "a.txt", content: "one\ntwo\n" } });
+    expect(same.lines).toContain("This file already has these words.");
     const edit = describeReportedCall(workspace, { toolName: "fs.edit", rawArguments: JSON.stringify({ path: "a.txt", find: "two", replace: "2" }) });
     expect(edit.title).toBe("Edit a file");
     expect(edit.lines).toEqual(expect.arrayContaining(["Change to: a.txt", "-two", "+2"]));
