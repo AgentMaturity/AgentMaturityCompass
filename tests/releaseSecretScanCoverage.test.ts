@@ -173,7 +173,7 @@ describe("release secret scanner content coverage", () => {
     const root = fixture();
     for (let i = 0; i <= SECRET_SCAN_LIMITS.maxEntries; i += 1) writeFileSync(join(root, `empty-${i}.js`), "");
     expect(() => scanDirectoryForSecrets(root)).toThrowError(expect.objectContaining({ code: "ENTRY_LIMIT_EXCEEDED" }));
-  }, 15_000);
+  }, 60_000);
 
   it("refuses a file supplied as the scan directory", () => {
     const file = join(fixture(), "module.js");

@@ -11,11 +11,12 @@ import { extractValidatedTarGzipArchive, type TarArchiveLimits } from "../securi
  *
  * Raw `tar -xzf` on an archive from outside the workspace is a path-traversal
  * and zip-bomb risk: a member named ../../etc/x escapes the destination, and a
- * small archive can expand without bound. These bounds mirror the ones the
- * passport and plugin verifiers already use.
+ * small archive can expand without bound. The size bounds mirror the ones the
+ * passport and plugin verifiers already use. The entry bound is higher, because
+ * a release carries AMC's own package: about 10,000 files and folders.
  */
 const AMC_ARCHIVE_LIMITS: TarArchiveLimits = {
-  maxEntries: 10_000,
+  maxEntries: 20_000,
   maxCompressedBytes: 128 * 1024 * 1024,
   maxEntryBytes: 128 * 1024 * 1024,
   maxTotalBytes: 512 * 1024 * 1024,

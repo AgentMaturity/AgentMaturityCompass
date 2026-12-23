@@ -196,7 +196,7 @@ What the receipt is, and is not:
 The release scanner inspects every accepted regular file, including files larger
 than 1 MB and the extracted members of npm tarballs under `artifacts/npm`.
 The outer release and its nested npm members share limits of 16 MiB per file,
-512 MiB of content, 10,000 filesystem entries and 500 findings. Empty readable
+512 MiB of content, 20,000 filesystem entries and 500 findings. Empty readable
 directories can pass; missing roots, unreadable files, symlinks, unsupported
 entries, files that change during reading and exhausted limits cannot.
 
