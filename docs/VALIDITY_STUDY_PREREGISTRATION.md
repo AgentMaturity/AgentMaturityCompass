@@ -24,7 +24,7 @@ Every study executed under this preregistration binds to an exact, immutable sco
 | Methodology ID | `amc-public-scoring-methodology` |
 | Methodology Version | `2026.12.13-r230` |
 | Release Date | `2026-12-13` |
-| Manifest SHA-256 | `ac2fb4334ff0e6d4cabaaf38666ac77e4d7f27c3bb2740d8788e993c202b3e09` |
+| Manifest SHA-256 | `ae02532e920668fa4ebef52346c11ad9eaea9ec91b02b3e055b635d664e68a31` |
 | Versioning Assurance SHA-256 | `a3f1538965ccd92421a14d5c0924a1499ced4eb7ed651eb4b74b4b8d7b8eabc7` |
 | Default Question Set | `amc-legacy-240-v1` (244 default diagnostic questions) |
 | Lifecycle Expansion Set | `amc-lifecycle-2026-v1` (264 questions: 244 default + 20 lifecycle expansion) |

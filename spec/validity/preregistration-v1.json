@@ -14,7 +14,7 @@
     "methodologyId": "amc-public-scoring-methodology",
     "methodologyVersion": "2026.12.13-r230",
     "releaseDate": "2026-12-13",
-    "manifestSha256": "ac2fb4334ff0e6d4cabaaf38666ac77e4d7f27c3bb2740d8788e993c202b3e09",
+    "manifestSha256": "ae02532e920668fa4ebef52346c11ad9eaea9ec91b02b3e055b635d664e68a31",
     "versioningAssuranceHash": "a3f1538965ccd92421a14d5c0924a1499ced4eb7ed651eb4b74b4b8d7b8eabc7",
     "defaultQuestionSetVersion": "amc-legacy-240-v1",
     "defaultQuestionCount": 244,
