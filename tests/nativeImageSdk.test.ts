@@ -143,7 +143,7 @@ describe("public TypeScript native images (not executed)", () => {
         expect(body.messages.flatMap((item: { content?: unknown }) => Array.isArray(item.content) ? item.content : [])).toContainEqual({
           type: "image_url", image_url: { url: `data:image/png;base64,${IMAGE_PNG_BASE64}`, detail: "auto" }
         });
-        expect(body).toMatchObject({ stream: true, stream_options: { include_usage: true }, max_tokens: 64 });
+        expect(body).toMatchObject({ stream: true, stream_options: { include_usage: true }, max_completion_tokens: 64 });
         expect(body.input).toBeUndefined();
       }
     }

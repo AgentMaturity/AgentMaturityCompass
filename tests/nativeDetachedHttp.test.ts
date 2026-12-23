@@ -70,7 +70,7 @@ test.each([[false, false], [true, false], [false, true], [true, true]])(
     expect(f.history(result.sessionId!).events.filter(row => row.event_type === "turn/end")).toHaveLength(1);
   } finally { await f.close(); }
 }, 120_000);
-test("an interactive task checks a receipt after two approvals with only the selected read tool", async () => {
+test("an interactive task checks a receipt with only the selected read tool, and a read asks nobody", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, fileCheck: true });
   try {
     const body = { ...f.input("Review this fictional receipt.", true), toolNames: ["fs.read"] };
@@ -79,8 +79,7 @@ test("an interactive task checks a receipt after two approvals with only the sel
     const task = await f.settle(response.body.data.taskId);
     expect(task, task.error ?? "").toMatchObject({ state: "idle", toolNames: ["fs.read"],
       validation: { status: "passed", checks: [{ id: "public", status: "passed" }] } });
-    const reviews = f.observations.filter(row => String(row.path).includes("/approve?")).map(row => row.identity);
-    expect(reviews).toEqual(["ada", "grace"]);
+    expect(f.observations.filter(row => String(row.path).includes("/approve?"))).toEqual([]);
     const events = f.history(task.sessionId!).events;
     const checks = events.filter(row => row.event_type === "audit").map(row => JSON.parse(row.meta_json))
       .filter(meta => meta.kind === "native-validation" && meta.phase === "check-start");

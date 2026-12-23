@@ -118,6 +118,7 @@ amc run
 
 In your own terminal, `amc up` starts AMC and prints a link. It leaves scoring to you.
 Without a terminal, startup can still run the first assessment. Use `amc up --no-baseline` to skip it.
+For a script, `amc init --minimal` makes the workspace alone. It asks nothing and scores nothing.
 
 ### Accounts and private files
 

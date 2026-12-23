@@ -199,8 +199,10 @@ describe("HL-17: case-execution sessions out of usage", () => {
     expect(budgetUsageSnapshot(ws, "default").daily.llmPreparedRequests).toBe(1);
     expect(buildUsageReport({ workspace: ws, since: 0, until: Date.now() + 1_000, by: "day" }).excluded.requests).toBe(1);
     // The fleet page's per-agent spend reads the same fold with case executions counted, as budgets do, and says so.
+    // A test attempt alone is no work of the agent, so a chat puts it on the page first.
+    await runPlainStubSession(ws, "a chat");
     const fleet = await buildFleetInventory(ws);
-    expect(fleet.agents.find((agent) => agent.agentId === "default")?.cost?.calls).toBe(1);
+    expect(fleet.agents.find((agent) => agent.agentId === "default")?.cost?.calls).toBe(2);
     expect(renderFleetInventoryText(fleet)).toContain("Calls from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials) are included.");
   });
 });
