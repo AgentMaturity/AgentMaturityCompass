@@ -322,6 +322,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       await page.setViewportSize({ width: 1280, height: 860 });
       await page.goto(base + "/console/budgets");
       const field = page.getByLabel("Daily model requests", { exact: true });
+      const dollars = page.getByLabel("Daily spend in USD", { exact: true });
+      await dollars.fill("1");
+      await page.locator("#budgetPrice").waitFor();
+      expect(await page.locator("#budgetPrice").textContent()).toContain("none has a usable price");
+      await dollars.fill("");
+      expect(await page.locator("#budgetPrice").isVisible()).toBe(false);
       await field.fill("414");
       await page.locator("#applyBudgets").click();
       await page.locator("#budgetOut .status-ok").waitFor();
@@ -573,6 +579,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       }
       await page.goto(base + "/console/dashboard");
       expect(new URL(page.url()).pathname).toBe("/console/home");
+      await page.locator("#homeOptions > summary").click();
       const reviews = page.getByRole("link", { name: "My review assignments" });
       const traces = page.getByRole("link", { name: "Investigate project traces" });
       await reviews.waitFor();

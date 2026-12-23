@@ -39,7 +39,7 @@ export function today(workspace: string, since = localDayStart(Date.now()), now 
   const last: Today["last"] = [];
   for (const mark of marks) {
     const { ts, agentId, session } = mark;
-    if (mark.recordOnly || ts < since || ts > now) continue;
+    if (ts < since || ts > now) continue;
     const row: AgentDay = agents.get(agentId) ?? { agentId, spans: [], changes: 0, asked: 0, refused: 0, lastSeenTs: ts };
     row.lastSeenTs = ts;
     row.changes += Number(!!mark.change);

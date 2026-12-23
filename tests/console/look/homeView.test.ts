@@ -70,3 +70,21 @@ test("demo has one field chooser with a paper preview and no second notice or se
   expect(page).not.toMatch(/More ways to start|Workspace setup and score|roleGateNote|This is the example/);
   expect(String(view({ ...base, me: { ...me, a4Preview: false } }))).not.toContain("homeIndustry");
 });
+
+test("quiet owners see watched agents, a month without calls and one closed list", () => {
+  const agent = { agentId: "one", name: "<b>", watched: true, lastSeenTs: 1, watchedRuns: 1 };
+  const s = { ...base, agents: [agent], inventory: { ...base.inventory, agents: [agent] },
+    today: { complete: true, agents: [] }, usage: { known: true, total: { requests: 0 }, window: {}, day: [], company: [], model: [] } };
+  const page = String(view(s));
+  expect(page).toContain("Only watched. Last record");
+  expect(page).toContain("&lt;b&gt;");
+  expect(page.match(/class="h-bar"/g)).toHaveLength(1);
+  expect(page.match(/class="w-stand"/g)).toHaveLength(3);
+  expect(page.match(/class="next"/g)).toHaveLength(31);
+  expect(page).toContain("Nothing asked yet this month.");
+  expect(page).toContain('<details id="homeOptions" class="h-extra"><summary>More</summary>');
+  expect(page).toContain('id="homeTrial" href="./a4?try=1"');
+  expect(page).not.toMatch(/homeIndustry|homePreview|topbar-actions|More ways to start/);
+  expect(String(view({ ...s, agents: [], inventory: { ...base.inventory }, waiting: { ...waiting, items } }))).toContain("Nothing happened yet today.");
+  expect(String(view({ ...s, today: { complete: false, agents: [] } }))).not.toContain("Nothing happened yet today.");
+});

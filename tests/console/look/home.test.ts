@@ -31,10 +31,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Home", { timeout: BUS
         await page.locator("main .btn.go").press("Enter");
         await page.waitForURL("**/approvals?agent=notes&approval=req");
         f.waiting.items.length = 0;
-        f.inventory.agents.push({ ...f.agent, watchedRuns: 1 });
+        f.inventory.agents.push({ ...f.agent, watchedRuns: 1, hooks: [{ provider: "codex", state: "installed", controlVerified: false }] });
         await page.goto(base + "/home");
         await page.locator(".h-chat").waitFor();
         await page.getByText("Nothing needs you.", { exact: false }).first().waitFor();
+        await page.locator(".h-lane").first().waitFor();
+        expect(await page.locator(".h-lane").count()).toBe(2);
+        await page.getByText(/Only watched. Last record/).waitFor();
+        await page.locator(".h-cost .l-days").waitFor();
+        expect(await page.locator(".h-extra").getAttribute("open")).toBeNull();
+        expect(await page.locator("#homeIndustry,#a4FindButton").count()).toBe(0);
         await layout(page, "home-quiet-" + colorScheme);
         await page.locator(".h-chat").click();
         await page.waitForURL("**/native-tasks?agent=default&task=*");

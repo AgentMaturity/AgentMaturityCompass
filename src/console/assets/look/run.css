@@ -95,7 +95,7 @@ form textarea{resize:vertical}
 .r-list .btn:focus-visible{outline-offset:-4px}
 .r-inc .r-line{height:300px}
 
-.r-last{left:clamp(110px,calc(var(--x)*100%),100%)}
+.r-last{width:max-content;white-space:nowrap;left:clamp(126px,calc(var(--x)*100%),100%)}
 .r-flag{left:clamp(25px,calc(var(--x)*100%),100% - 95px);top:76px}
 .r-before .unknown{background:none;border:2px dashed var(--edge)}
 .r-sheets .page-paper{background:var(--solid);padding:22px;border:1px solid var(--edge);border-radius:var(--r-paper);box-shadow:var(--shadow-paper)}

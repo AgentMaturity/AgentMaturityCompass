@@ -42,3 +42,13 @@ test("the demo cannot read projects, but a real error still shows", () => {
   expect(String(view({ ...s, projectsError: 500 }))).toContain("could not read the projects");
   expect(String(view({ ...states()[0], projects: null, projectsError: 403 }))).toContain("Your role cannot see");
 });
+
+test("only watched agents have no workspace stop action or empty totals", () => {
+  const watched = { agentId: "notes", hooks: [{ provider: "codex", controlVerified: false, state: "installed" }] };
+  const s = { ...states()[0], inventory: { agents: [watched], unregistered: [] } };
+  const page = String(view(s));
+  expect(page).toContain("One agent is only watched. AMC cannot stop it.");
+  expect(page).not.toMatch(/Stop every agent|0 live|0 stopped|<h2>Stops/);
+  expect(String(view({ ...s, inventory: { agents: [watched, { ...watched, agentId: "two" }] } }))).toContain("Two agents are only watched");
+  expect(String(view({ ...s, inventory: { agents: [watched, { agentId: "two" }] } }))).toContain("Stop every agent");
+});

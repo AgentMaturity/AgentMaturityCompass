@@ -379,6 +379,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await submitFixtureLogin(page, f.identities.owner);
     await page.waitForURL(url => !url.pathname.endsWith("login"));
     await page.goto(f.base + "/console/home");
+    await page.locator("#homeOptions > summary").click();
     await page.locator("#homeTrial").click({ timeout: 15_000 });
     await check(page).toHaveURL(/a4\?try=1/);
     await check(page.locator("[data-trial-station]")).toHaveCount(8, { timeout: 10_000 });
@@ -930,6 +931,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
         await check(page.getByRole("link", { name: "Try this draft", exact: true })).toHaveCount(0);
       }
       await page.goto(f.base + "/console/home");
+      await page.locator("#homeOptions > summary").click();
       await page.locator("#homeTrial").click({ timeout: 15_000 });
       await page.locator("#trialDrafts summary").click({ timeout: 15_000 });
       await page.locator("#trialDrafts").getByRole("link", { name: "Health records desk", exact: true }).click();

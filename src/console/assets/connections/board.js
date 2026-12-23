@@ -1,3 +1,4 @@
+import { emptyMonth } from "../look/parts/emptyMonth.js";
 import { html } from "../look/html.js";
 import { btn, cmd, seg } from "../look/kit.js";
 import { needle } from "../look/icons.js";
@@ -42,7 +43,7 @@ function money({ usage, by = "company", now }) {
   const first = !Number.isFinite(since.getTime()) ? "" : `${since.getFullYear()}-${String(since.getMonth()+1).padStart(2, "0")}-01`;
   return html`<section class="l-money pane"><div class="l-sum"><h2>AI cost, day by day</h2>
     ${empty ? html`<p>Nothing asked yet this month.</p>` : html`<p class="l-big num">${amount(usage.total)}</p><p>This month${usage.window && ` through ${when(usage.window.until, now)}`}</p>`}</div>
-    ${empty ? html`<div class="l-days" aria-hidden="true">${Array.from({length:31},()=>html`<i class="next"></i>`)}</div>` : days.length > 0 && html`<div><div class="l-days" role="img" aria-label="${days.map(d => `${d.key} ${amount(d)}`).join(", ")}">
+    ${empty ? emptyMonth() : days.length > 0 && html`<div><div class="l-days" role="img" aria-label="${days.map(d => `${d.key} ${amount(d)}`).join(", ")}">
       ${days.map(d => html`<i class="${d.usd == null ? "unknown" : ""}" style="grid-column:${Number(d.key.slice(-2))};--v:${high && d.usd/high}"
         data-tip="${d.key} · ${amount(d)}"></i>`)}</div><div class="l-axis">${first}</div></div>`}
     <p class="l-foot soft">${usage.total.estimate && "Estimates use AMC’s price list. "}${usage.total.unknownRequests > 0 && "Some prices are missing. "}

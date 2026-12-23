@@ -86,5 +86,8 @@
 #app .d-time::before { bottom: 46px; }
 #app .d-slot .d-time { font-size: clamp(17px, 1.7vw, 26px); }
 #app .d-fields { min-width: 0; }
+#app.d-stack > a.btn { justify-self: start; }
+#app .d-fields[data-act="agent"] { grid-template-columns: minmax(0, 32rem) max-content; }
+#app .d-fields[data-act="agent"] .btn { white-space: nowrap; }
 #app .d-grid .cmd { grid-template-columns: minmax(0, 1fr) 44px; }
 #app .d-grid .cmd .tiny { grid-row: 2; }

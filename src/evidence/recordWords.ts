@@ -20,10 +20,24 @@ const changes = new Set(["POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONS
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
 
+export function recordType(event: string, meta: Fields): string {
+  return event === "audit" ? name(meta.auditType) ?? name(meta.kind) ?? "audit" : event;
+}
+
+/** A note about an agent is not a contact from it. Only work and requests advance its clock. */
+export function agentActivity(event: string, meta: Fields): RecordKind | null {
+  const type = recordType(event, meta);
+  if (meta.source === "ops" || type.startsWith("KILL_SWITCH")) return null;
+  const kind = kindOf(type, meta);
+  return kind === "action" || kind === "chat" || requests.has(type) ? kind : null;
+}
+
 export function kindOf(type: string, meta: Fields): RecordKind {
   if (decisionTypes.has(type) || requests.has(type) || type === "approval/answer" || type === "REASONING_MEMORY_REVIEW"
     || (type === "A4_STATE" && ["GATE_REQUESTED", "GATE_DECIDED", "CHANGES_REQUESTED"].includes(String(meta.a4Kind)))) return "decision";
   if (changes.has(type) || type === "A4_STATE" || type === "PASSWORD_RESET" || type === "USER_CHANGE") return "change";
+  if (meta.registration || meta.postExecutionSchemaVersion || meta.codexObservationSchemaVersion || meta.controlSchemaVersion
+    || meta.approvalControlSchemaVersion || meta.turnEndSchemaVersion) return "action";
   if (/^(tool[\/_]|TOOL_|agent_|ASSURANCE_|PRACTICE_|HOOK_|KILL_SWITCH_DENIED|ACTION_STATE|outcome$|NATIVE_STEP_TOOL_)/.test(type)) return "action";
   if (/^(session|turn|step|request|assistant|user|loop|system|sandbox)\//.test(type) || type.startsWith("llm_")) return "chat";
   return "other";

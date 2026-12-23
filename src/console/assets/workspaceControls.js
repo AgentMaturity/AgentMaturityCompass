@@ -1,3 +1,4 @@
+import { priceWarning } from "./houseRules/facts.js";
 import { esc } from "./pageKit.js";
 
 const limits = [
@@ -12,11 +13,20 @@ const limits = [
 export function bindBudgetFields(doc, agentId) {
   const draft = doc.getElementById("budgetsDraft");
   const fields = doc.getElementById("budgetFields");
-  const read = () => JSON.parse(draft.value)?.budgets?.perAgent?.[agentId];
+  const warning = doc.createElement("p");
+  warning.id = "budgetPrice";
+  warning.setAttribute("role", "status");
+  warning.style.color = "var(--warn)";
+  fields.after(warning);
+  function explain(policy) {
+    warning.textContent = priceWarning(policy?.daily?.maxCostUsd, policy, Date.now());
+    warning.hidden = !warning.textContent;
+  }
   function refresh() {
     let policy;
-    try { policy = read(); }
-    catch { fields.textContent = "Correct the JSON before editing individual limits."; return; }
+    try { policy = JSON.parse(draft.value)?.budgets?.perAgent?.[agentId]; }
+    catch { explain(null); fields.textContent = "Correct the JSON before editing individual limits."; return; }
+    explain(policy);
     if (!policy?.daily || !policy.perMinute) {
       fields.textContent = "No individual budget for " + agentId + ". An owner can add one in Edit as JSON.";
       return;
@@ -24,7 +34,7 @@ export function bindBudgetFields(doc, agentId) {
     fields.innerHTML = limits.map(([period, key, label], i) =>
       '<label>' + label + '<input type="number" data-limit="' + i + '" data-roles="OWNER" value="' +
       esc(String(policy[period][key] ?? "")) + '" ' +
-      (key === "maxCostUsd" ? 'step="any" placeholder="No dollar cap"' : 'required min="1" step="1"') + '></label>'
+      (key === "maxCostUsd" ? 'aria-describedby="budgetPrice" step="any" placeholder="No dollar cap"' : 'required min="1" step="1"') + '></label>'
     ).join("");
   }
   fields.addEventListener("input", event => {
@@ -36,6 +46,7 @@ export function bindBudgetFields(doc, agentId) {
     if (!input.validity.valid) return;
     parsed.budgets.perAgent[agentId][period][key] = input.value === "" ? null : value;
     draft.value = JSON.stringify(parsed, null, 2);
+    explain(parsed.budgets.perAgent[agentId]);
   });
   draft.addEventListener("input", refresh);
   refresh();

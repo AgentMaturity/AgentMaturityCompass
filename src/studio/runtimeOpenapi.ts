@@ -46,7 +46,7 @@ export function runtimeOperations(): Paths {
         data: object({ since: integer, sessions: integer, actions: integer, asked: integer, refused: integer, unknownEnds: integer, complete: flag }) },
       { method: "GET", path: "/agents/{id}/day", summary: "Read one agent's records between two times in milliseconds or ISO format",
         query: { from: text, to: text }, requiredQuery: ["from", "to"],
-        data: object({ marks: { type: "array", items: object({ ts: integer, kind: text }) }, first: { type: ["integer", "null"] },
+        data: object({ strengths: stringList, marks: { type: "array", items: object({ ts: integer, kind: text }) }, first: { type: ["integer", "null"] },
           last: { type: ["integer", "null"] }, count: integer, complete: flag }) },
       { method: "GET", path: "/runtime/kill-switch", summary: "Check active stops and unverifiable records",
         query: { ended: { ...integer, minimum: 1, maximum: 100 } },

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { change, limits, toolsText, lastSet, destinations, traffic } from "../../../src/console/assets/houseRules/facts.js";
+import { change, limits, priceWarning, toolsText, lastSet, destinations, traffic } from "../../../src/console/assets/houseRules/facts.js";
 import { view } from "../../../src/console/assets/houseRules/view.js";
 import { acts } from "../../../src/console/assets/houseRules/acts.js";
 import { checkView, person, states } from "./selfChecks.js";
@@ -70,4 +70,22 @@ test("preview spells out the time, votes and roles, with a required check per wa
   expect(text).toContain("30 minutes");
   expect(text).toContain("&lt;b&gt;");
   expect(text.match(/required type="checkbox"/g)).toHaveLength(2);
+});
+
+test("a dollar limit needs a signed price for the exact request", () => {
+  const now = Date.UTC(2026, 11, 23);
+  const bound = { providerId: "provider", model: "<b>", encoderId: "openai-chat", encoderVersion: 6,
+    endpoint: "https://example.invalid", expiresAt: new Date(now + 1).toISOString() };
+  expect(priceWarning(null, {}, now)).toBe("");
+  expect(priceWarning(1, null, now)).toContain("signed price");
+  expect(priceWarning(1, null, now)).not.toContain("none");
+  expect(priceWarning(1, {}, now)).toContain("none");
+  expect(priceWarning(1, { nativeUsdBounds: [bound] }, now + 1)).toContain("none");
+  expect(priceWarning(1, { nativeUsdBounds: [bound] }, now)).not.toMatch(/none|<b>/);
+  expect(priceWarning(1, { nativeUsdBounds: [bound, bound] }, now)).toContain("none");
+  const capped = { ...house, limits: { ...house.limits, everyAgent: { ...house.limits.everyAgent, dollarsPerDay: 1 } } };
+  const page = String(view({ me: person, house: capped, digest, config, open: "asks", at: now }));
+  expect(page).toContain("signed price");
+  expect(page.indexOf("signed price")).toBeLessThan(page.indexOf('data-act="limit"'));
+  expect(page).toContain('href="./budgets"');
 });

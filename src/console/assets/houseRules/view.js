@@ -6,7 +6,7 @@ import { owner } from "../self/facts.js";
 import { approvals } from "../self/policy.js";
 import { lead, waiting } from "../self/parts.js";
 import { locked } from "../self/reads.js";
-import { common, destinations, integrity, lastSet, limitRows, rules, toolsText, traffic } from "./facts.js";
+import { common, destinations, integrity, lastSet, limitRows, priceWarning, rules, toolsText, traffic } from "./facts.js";
 
 const edit = s => owner(s.me) && !s.readOnly;
 const number = n => n.toLocaleString("en-GB");
@@ -54,13 +54,16 @@ function numbers(s) {
   if (s.house?.limits?.state === "not signed") return html`<p>AMC cannot check the limits file. Ask an owner to check it.</p>`;
   const { asks, small, big } = daily(s);
   if (!Number.isFinite(asks)) return html`<p>AMC cannot read the limits now. Ask an owner to check them.</p>`;
+  const warning = priceWarning(common(s.house)?.dollarsPerDay, s.config?.budgets?.perAgent?.default, s.at);
   const exceptions = s.house.limits.ownNumbers ?? [];
   return html`<p class="y-about">For every agent without its own limits.</p>
     <p>An agent may ask an AI at most ${pill(s,"asks",asks)} ${asks === 1 ? "time" : "times"} a day.
     It may make ${pill(s,"small",small)} small ${small === 1 ? "change" : "changes"} and ${pill(s,"big",big)} bigger ${big === 1 ? "one" : "ones"}.
     At the limit, AMC refuses the next one.</p>
-    ${exceptions.length > 0 && html`<p class="y-about">${exceptions.map(id => html`<bdi>${id}</bdi> has its own limits. `)}
-    <a class="link" href="./budgets">Limits for one agent</a></p>`}`;
+    ${warning && html`<p class="y-price">${warning}</p>`}
+    ${(exceptions.length > 0 || edit(s)) && html`<p class="y-about">
+      ${exceptions.map(id => html`<bdi>${id}</bdi> has its own limits. `)}
+      <a class="link" href="./budgets">Limits for one agent</a></p>`}`;
 }
 
 function files(s) {

@@ -17,9 +17,9 @@ amc status
 
 Open the console address AMC prints. It listens on your computer by default and tries the last port, then 3212, then a free port. You can also run `amc dashboard open`. The [offline report](DASHBOARD.md) is available separately.
 
-On **Home**, choose **See an agent at work** for a sample task. An owner or operator can choose **Give an agent a job** to write instructions and set limits. Choose **Check my agent** to see the selected agent or **How AMC works** for a short tour.
+On **Home**, choose **See an agent at work** for a sample task. An owner or operator can choose **Give an agent a job** to write instructions and set limits. Open **More** and choose **Check my agent** to see the selected agent or **How AMC works** for a short tour.
 
-Choose **Watch an agent I already use** on Home for the terminal commands and follow [Connect](CONNECT.md). Check which actions pass through AMC before relying on its controls.
+On Home, open **More** and choose **Watch an agent I already use** for the terminal commands and follow [Connect](CONNECT.md). Check which actions pass through AMC before relying on its controls.
 
 ## Accounts
 
@@ -121,7 +121,7 @@ Five things to know:
 
 These names and controls are for a local workspace. What you can change depends on your role and the rules in force. **Claims on this page** explains the evidence behind a result. The hosted console directs you to the workspace terminal to run a score. The view-only demo disables changes.
 
-- **Home** shows what needs your decision and what is waiting for someone else. Choose **See an agent at work** for a sample or **Check my agent** for its next step. Open **Workspace setup and score** to check the baseline.
+- **Home** shows what needs your decision and what is waiting for someone else. Choose **See an agent at work** for a sample. Under **More**, choose **Check my agent** for its next step, **Try a guided example** for industry packs or **Workspace setup and score** to check the baseline.
 - **Chat** asks **What do you need?** Write, or take an idea such as **Plan my week**. The answer appears while the AI writes it. When no AI is connected yet, **Which AI should answer?** opens after you send. Paste a key, use an AI on this computer, connect OpenRouter, continue with ChatGPT where AMC offers it, or look first with made-up answers. AMC sends the waiting words as soon as an AI can answer. The line below the message bar says where your words go.
   - Under an answer stand the AI, the time, the cost when AMC knows it, and **Recorded**, which opens the record. **Shorter**, **Simpler** and **As steps** ask for the answer in another form. **More** asks a second AI and shows two answers side by side, opens the answer as a page to print or save, or starts a new chat from it.
   - Another AI can go on in the middle of a chat. AMC asks first when a chat that stayed on this computer would go to a company.
@@ -130,7 +130,7 @@ These names and controls are for a local workspace. What you can change depends 
 - **Sign in** opens the **Welcome back.** page. Use your workspace account here. Only use **Pair another device** if your operator has enabled local network access.
 - **Build an agent** opens A4 Forge. When **Choose who approves actions** appears, check which actions need another person. Use **Save these approval rules** to keep your choice. Follow the [A4 guide](A4_FORGE.md) to choose a pack, write instructions, test a draft and review a plan.
 - **Run a task** asks **What should your agent do?** Choose a model and the tools it can use, then select **Run task**. Find earlier requests under **Your tasks**. **Close and verify** checks the session record. Review the answer separately for mistakes.
-- **My agent** shows the selected agent and its next step. An owner or operator can choose **Run the full score**. Open **Score** for the questions, records and gaps behind the result. AMC withholds the level if it cannot check the records. **All agents** opens the list.
+- **My agent** shows the selected agent and its next step. An owner or operator can choose **Run the full score**. Open **Score** for the questions, records and gaps behind the result. AMC withholds the level if it cannot check the records. **What it did** shows the last 24 hours. AMC’s own notes stay in Evidence and do not change the last contact time. **All agents** opens the list. Choose **Pro** for downloads and shared work.
 - **Connections** shows your AIs, tools and **Messages to people**. Under **Programs AMC can watch**, compare the installed mode with what the program supports. A past record cannot show that the program is still running. [Check which tools AMC can observe or control](adapters/CONTROL_MATRIX.md).
 - **Connect something** asks **What do you want to connect?** Choose **An AI** to sign in with ChatGPT, paste a key, use a local model or try Chat with made-up answers.
 - **Target levels** explains **What the sliders change**. **Save target levels** sets the goal. Your score still depends on evidence.
@@ -146,7 +146,7 @@ These names and controls are for a local workspace. What you can change depends 
 - **People and roles** (Users) lets an owner **Invite someone** to approve work, **Add** an account, **Change role**, set a **New password** for somebody else or **Take out** a person. A password change needs the owner’s next six numbers. AMC tells the person and the other owners.
 - **Preferences** (Workspace settings) lets you choose the look in this browser and **Check this AMC**. It links to **People and roles**, **Trust**, **Connections**, **Maintenance**, **Budgets** and **Leases**.
 - **Leases** shows the revocation list signature. An owner can choose **Review access** after the list verifies. Check the address, model, duration and limits before [granting temporary text access](LEASES.md). Keep the ID for **Revoke lease**. Clearing the token from the page leaves the lease active.
-- **Budgets** shows the JSON configuration. An owner can edit daily and per-minute limits or choose **Edit as JSON**. Review the changes before selecting **Apply budgets**. Unknown usage does not mean zero.
+- **Budgets** shows the JSON configuration. An owner can edit daily and per-minute limits or choose **Edit as JSON**. A daily dollar limit blocks AI questions in AMC until a signed price covers the exact request. See [price limits](BUDGETS.md). Review the changes before selecting **Apply budgets**. Unknown usage does not mean zero.
 - **Drift** lets an owner or operator run a drift check with **Check for drift now**. An owner can choose **Review local rules** and then **Sign and save local rules** in a new workspace. These [starter rules](DRIFT_ALERTS.md) record incidents locally without sending alerts or freezing actions. AMC needs at least two full scores for the same agent. In a local workspace, use **Open My agent** and choose **Run the full score**. In host mode, run the score from a terminal in the workspace folder. Collect new evidence before scoring again. Check an alert against the drift record before acting on it. A result with no alert covers only the configured rules.
 - **Benchmarks** shows **Results saved here** and **Results from elsewhere**. Check what the file contains before using **Ask to publish**. Publication requires an owner.
 - **Transparency log** shows the **Merkle Root**, a fingerprint of the recorded entries, and **Last 100 Entries**. Compare the fingerprint with a trusted copy.

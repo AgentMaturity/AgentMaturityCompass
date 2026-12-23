@@ -1,3 +1,4 @@
+import { emptyMonth } from "../look/parts/emptyMonth.js";
 import { installed, stops } from "./routes.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
@@ -12,12 +13,16 @@ const build = () => html`<a class="btn" id="homeBuildTile" href="./a4?new=1">${i
 const sample = s => `./native-tasks?agent=${encodeURIComponent(s.id)}&sample=1`;
 
 function first(s, title) {
-  const packs = demo(s.me);
-  const bring = installed("bring") ? "./bring" : "./connect?what=bring";
   return html`<div class="w-top w-day"><h1 id="homeGreeting">${title}</h1>
     <p class="sub">Ask a question, or see how AMC checks an agent’s work.</p>
     <div class="w-bar" data-lamp="1.3">${ask(true)}${keepMyWork(s.me)}</div></div>
-    <nav class="w-shelf" aria-label="Ways to start"><i class="w-ledge" aria-hidden="true"></i>
+    ${shelf(s)}`;
+}
+
+function shelf(s) {
+  const packs = demo(s.me);
+  const bring = installed("bring") ? "./bring" : "./connect?what=bring";
+  return html`<nav class="w-shelf" aria-label="Ways to start"><i class="w-ledge" aria-hidden="true"></i>
     <a class="w-stand" id="homeRunTile" href="${sample(s)}">
       <span class="w-name"><strong>See an agent at work</strong><small>Start with a sample task</small></span>
       <span class="w-art" aria-hidden="true"><span class="w-lt"><span class="paper"><span>Example</span>
@@ -70,7 +75,7 @@ function headline(s, d) {
   if (d.kind === "first") return first(s, d.title);
   if (["quiet", "partial"].includes(d.kind)) return html`<div class="h-calm">
     <h1 id="homeGreeting"><span class="dim">${hello}</span> ${d.title}</h1>${notes}
-    ${chats(s)}<div class="actions">${builder(s) && build()}${btn("See all agents", { to: "./fleet" })}</div>
+    ${chats(s)}
     ${others(d.list, s.now)}</div>`;
   const stopped = d.kind === "stop", step = d.step, q = d.first;
   const action = stopped ? ["See what stopped", stops] : step ? ["Carry out the plan", planUrl(step)] : [q.button, q.to];
@@ -86,6 +91,8 @@ function headline(s, d) {
 
 function money(u) {
   if (u?.known !== true || !u.window || ![u.day, u.company, u.model].every(Array.isArray)) return html`<div class="h-cost"><h3>AI this month</h3><p>${u === undefined ? "Reading costs…" : u?.reason || "Cost is not known."}</p></div>`;
+  if (u.total?.requests === 0) return html`<div class="h-cost"><h3>AI this month</h3>${emptyMonth()}
+    <p>Nothing asked yet this month.</p><a href="./integrations">See what each AI costs</a></div>`;
   const top = Math.max(...u.day.map(b => b.usd ?? 0), 0.01);
   return html`<div class="h-cost"><h3>AI this month</h3><p class="h-big num">${cost(u.total)}</p>
     <span class="bars" aria-hidden="true">${u.day.map(b => html`<i style="--v:${(b.usd ?? 0) / top}"></i>`)}</span>
@@ -97,26 +104,34 @@ function money(u) {
 const at = ts => { const t = new Date(ts); return (t.getHours() * 60 + t.getMinutes()) / 14.4; };
 export function lanes(s, list) {
   return html`<div class="h-lanes" style="--now:${at(s.now)}"><p class="h-clock num"><b>${clock(s.now)}</b></p>
-    <ul>${list.map(a => html`<li><a class="h-row" href="${a.to || agentUrl(a.agentId)}">
+    <ul>${!list.length && s.today?.complete && html`<li class="h-row"><span class="h-who">Nothing happened yet today.</span>
+      <span class="h-lane"><span class="h-bar"></span></span></li>`}${list.map(a => html`<li><a class="h-row" href="${a.to || agentUrl(a.agentId)}">
       <span class="h-who"><strong>${a.name || a.agentId}</strong><span>${a.say || records(a.lastSeenTs, s.now)}</span></span>
       <span class="h-lane"><span class="h-bar" style="--h:${at(s.now)}">${(a.spans ?? []).map(span =>
         html`<i style="--a:${at(span.from)};--b:${at(span.to)}"><span class="sr">${clock(span.from)} to ${clock(span.to)}</span></i>`)}</span></span>
-      ${Number.isInteger(a.changes) && html`<span class="tiny">${a.changes} changes · ${a.asked} requests · ${a.refused} refused</span>`}</a></li>`)}</ul>
+      ${Number.isInteger(a.changes) && (a.changes + a.asked + a.refused > 0) && html`<span class="tiny">${a.changes} changes · ${a.asked} requests · ${a.refused} refused</span>`}</a></li>`)}</ul>
     <p class="h-hours num" aria-hidden="true">${["00", "04", "08", "12", "16", "20", "24"].map(h => html`<span>${h}:00</span>`)}</p></div>`;
 }
 
 function today(s) {
   const rows = new Map((s.agents ?? []).map(a => [a.agentId, a]));
-  const list = (s.today?.agents ?? []).map(a => ({ ...a, to: agentUrl(a.agentId), name: rows.get(a.agentId)?.name, say: rows.get(a.agentId)?.say }));
+  for (const work of s.today?.agents ?? []) rows.set(work.agentId, { ...rows.get(work.agentId), ...work });
+  const list = [...rows.values()].map(a => {
+    const last = s.inventory?.lastSeenKnown || a.spans?.length ? a.lastSeenTs : undefined;
+    const time = Number.isFinite(last) && last <= s.now && new Date(last).toDateString() === new Date(s.now).toDateString()
+      ? "Last record " + clock(last) : records(last, s.now);
+    const status = a.say === "Connection ended" || a.say === "Connection changed" ? a.say : "Only watched";
+    return a.watched ? { ...a, say: status + ". " + time + "." } : a;
+  });
   return html`<section class="h-today"><header><h2>Today</h2>${btn("All agents", { to: "./fleet" })}</header>
     ${projects(s).filter(p => p.hold).map(p => html`<a href="${planUrl(p)}">${p.name} is on hold. ${p.holdReason}</a>`)}
     ${[...rows.values()].filter(a => a.alert || a.stopped).map(a => html`<a class="h-more" href="${agentUrl(a.agentId)}">${a.name} · ${a.alert || a.say}</a>`)}
     ${s.reports?.incidents?.map(r => html`<a class="h-more" href="${installed("incident") ? "./incident?id=" + encodeURIComponent(r.incidentId) : "./monitoring?agent=" + encodeURIComponent(r.agentId)}">${r.title} · ${stamp(r.createdTs)}</a>`)}
     ${s.reports?.unsigned?.count > 0 && html`<p>AMC also found unsigned reports. Check them before relying on them.</p>`}
     ${s.reports === null && html`<p>AMC could not read the reports.</p>`}
-    <div class="h-work"><div>${s.today && lanes(s, list)}
-      <p class="soft">${s.today === undefined ? "Reading today’s records…" : !s.today?.complete ? "AMC could not check all of today’s records."
-        : !list.length ? "No work recorded today." : "Bars show the time from the first record to the last. There may be gaps."}</p>
+    <div class="h-work"><div>${s.today && (list.length > 0 || s.today.complete) && lanes(s, list)}
+      ${!s.today?.complete ? html`<p class="soft">${s.today === undefined ? "Reading today’s records…" : "AMC could not check all of today’s records."}</p>`
+        : list.some(a => a.spans?.length) && html`<p class="soft">Bars show the time from the first record to the last. There may be gaps.</p>`}
       <a href="./evidence">See everything that was recorded</a></div>${money(s.usage)}</div></section>`;
 }
 
@@ -165,28 +180,28 @@ function more(s, d) {
     <div><h2>Choose your field of work</h2><p>Pick a field to see a task an agent could do.</p>
       <div id="homeIndustry" aria-busy="true"></div></div>
     <div class="paper" id="homePreview" aria-live="polite"></div></section>`;
-  return html`<section class="h-extra"><h2>More ways to start</h2><div class="actions">
-    ${d.kind !== "first" && html`<a id="homeRunTile" href="${sample(s)}">See an agent at work</a>`}
-    ${!["first", "quiet", "partial"].includes(d.kind) && builder(s) && build()}
+  const doors = ["quiet", "partial"].includes(d.kind);
+  return html`${doors && shelf(s)}<details id="homeOptions" class="h-extra"><summary>More</summary><div class="h-links">
+    ${d.kind !== "first" && !doors && html`<a id="homeRunTile" href="${sample(s)}">See an agent at work</a>${builder(s) && build()}`}
     ${s.options && html`<a id="a4NavLink" href="./a4">View agent projects</a>`}
     ${builder(s) && owner(s.me) && html`<a id="homeTrial" href="./a4?try=1">Try a guided example</a>`}
-    <a href="${agentUrl(s.id)}">Check my agent</a><a id="guideOpenLink" href="./home?guide=1">How AMC works</a></div>
-    ${builder(s) && html`<div class="topbar-actions"></div><div id="homeIndustry" aria-busy="true"></div><div id="homePreview"></div>`}
-    ${!demo(s.me) && html`<div class="actions"><a href="../trace-reviews">My review assignments</a>
-      ${owner(s.me) && html`<a href="../trace-investigation?agent=${encodeURIComponent(s.id)}">Investigate project traces</a>`}</div>`}
-    ${!demo(s.me) && connections(s)}
+    ${builder(s) && html`<a href="./a4?new=1">Choose an industry pack</a>`}
+    <a href="${agentUrl(s.id)}">Check my agent</a><a id="guideOpenLink" href="./home?guide=1">How AMC works</a>
+    <a href="../trace-reviews">My review assignments</a>
+    ${owner(s.me) && html`<a href="../trace-investigation?agent=${encodeURIComponent(s.id)}">Investigate project traces</a>`}
+    ${connections(s)}
     <details id="homeMore"><summary>Workspace setup and score</summary>
       <div id="homeAssessment">${summary(s, 2)}<a href="${agentUrl(s.id)}">Open the agent</a></div>
       ${activation(s.setup, s.id)}
       ${s.setup?.state?.steps?.map(step => html`<p>${step.label || step.id} · ${step.status} ${step.summary}</p>`)}
       ${s.setup === null && html`<p>AMC could not read the setup steps.</p>`}
       ${!s.host && !s.offline && !demo(s.me) && s.me.roles.some(r => ["OWNER", "OPERATOR"].includes(r)) &&
-        html`<button class="btn" id="studioRunOnboarding" type="button" data-act="baseline">Run baseline</button>`}</details>
+        html`<button class="btn" id="studioRunOnboarding" type="button" data-act="baseline">Run baseline</button>`}</details></div>
     <div class="pro"><h2>Last records</h2>${s.today?.last?.map(r => html`<p>${clock(r.ts)} · ${r.agentId} · ${r.what} · ${r.by}</p>`)}
     ${d.list.length > 0 && html`<h2>Decisions</h2>${others(d.list, s.now)}`}
     ${apiExamples(s)}
     ${s.options && cmd("amc a4 list", "See your projects")}
-    ${cmd(`amc approvals list --agent ${s.id} --status pending`, "Open requests")}</div></section>`;
+    ${cmd(`amc approvals list --agent ${s.id} --status pending`, "Open requests")}</div></details>`;
 }
 
 export function view(s) {

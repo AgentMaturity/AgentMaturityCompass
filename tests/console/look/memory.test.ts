@@ -19,6 +19,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("memory uses a fresh passw
         ? { status: 200, body: { ok: true, data: path.endsWith("/waiting") ? waiting : path.endsWith("/held") ? held : { agentId: "default", items: [] } } }
         : path.endsWith("/review") ? { status: 409, body: { ok: false, code: "MEMORY_CHANGED", error: "Changed" } } : false;
       await page.goto(base + "/memory");
+      const show = page.locator('[data-act="agent"] button');
+      await show.waitFor();
+      expect(await show.evaluate(button => button.clientWidth < document.getElementById("agentPicker")!.clientWidth)).toBe(true);
+      expect(await page.locator("#app > a").first().evaluate(link => Math.abs(link.getBoundingClientRect().left -
+        document.querySelector("#app h1")!.getBoundingClientRect().left))).toBeLessThan(2);
       await page.getByText("Read the note").click();
       await page.locator(".d-big").waitFor();
       expect(await page.locator(".d-big").textContent()).toBe(item.summary);

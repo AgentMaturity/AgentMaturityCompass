@@ -1,5 +1,6 @@
 import { html, fill } from "../look/html.js";
 import { btn, cmd, seg } from "../look/kit.js";
+import { strengthName } from "../look/parts/strength.js";
 import { table } from "../look/parts/table.js";
 import { stamp, clock, planUrl } from "../home/facts.js";
 import { read } from "../home/read.js";
@@ -83,12 +84,17 @@ function history(s) {
 
 function pro(s,a) {
   const id = enc(s.id), rates = s.rates;
+  const records = s.records?.records?.filter(r => r.agentId === s.id && r.activity);
   return html`<section class="pro"><h2>Recorded work</h2>
+    ${a.watched && html`
+        ${s.health?.map(h => html`<p>${h.provider} · ${Number.isFinite(h.when) ? "Last verified record " + stamp(h.when) :
+          "AMC could not confirm the latest record."} ${Number.isFinite(h.until) && "Watch ends " + stamp(h.until)}</p>`)}
+    `}
     ${rates && html`<p>${rates.toolOutcomes?.total} tool results over 24 hours · ${rates.toolOutcomes?.failed} failed ·
       ${rates.toolOutcomes?.outcomeUnknown} unknown. ${rates.truncated && "Only part of the day was counted."}</p>`}
-    ${s.records?.records && table(["Time","What","Who","Fingerprint"],s.records.records.filter(r => r.agentId === s.id)
+    ${records?.length > 0 && table(["Time","What","Who","Fingerprint"],records
       .map(r => [stampOf(r),html`<a href="./evidence?record=${enc(r.id)}">${r.sentence || r.type}</a>`,
-        a.watched || r.strength === "told" ? "Another program said so" : r.who,r.fingerprint]))}
+        r.who || strengthName(r.strength),r.fingerprint]))}
     ${s.records?.nextCursor && html`<p>More records are available in Evidence.</p>`}
     <div class="actions">${btn("Runs from the terminal",{to:"./runtime?agent="+id})}
     ${role(s,"OWNER","AUDITOR","OPERATOR") && btn("Plan a rewind",{to:"./rewind?agent="+id})}
@@ -127,20 +133,19 @@ export function view(s) {
     const tasks = taskRows(s);
     const day = s.day, empty = day?.complete && day.count === 0 && day.marks?.length === 0;
     const start = !tasks.length && s.tasks && s.sessions?.sessions?.length === 0 && day?.complete;
-    const next = start && firstAction(s,a);
+    const codex = a.watched && a.hooks.some(h => h.provider?.toLowerCase() === "codex");
+    const first = empty && s.inventory?.lastSeenKnown && a.lastSeenTs === null;
+    const next = (a.watched ? first : start) && firstAction(s,a);
     const c = s.counts;
-    return html`<div class="r-lead"><header class="lede"><h1>${a.watched ? a.last : title}</h1>
+    return html`<div class="r-lead"><header class="lede"><h1>${title}</h1>
       ${a.project && !a.live && html`<p>It is not live yet.</p>`}
       ${c && html`<p>${c.sessions} sessions · ${c.actions} actions · ${c.asked} requests since the recorded launch.
         ${!c.complete && "Only part of the work was counted."}</p>`}</header>
       ${btn("Open Evidence",{to:"./evidence?agent="+enc(s.id),go:!next,quiet:!!next})}</div>
-      ${day !== undefined && line(day,a.watched,undefined,empty && html`<h2>Nothing recorded today</h2>
-        <p>Each mark on this line shows when AMC received a record.</p>${next}`)}
-      ${start && !empty && html`<div class="r-note"><span>There are records for this day, but no runs to open.</span>${next}</div>`}
-      ${a.watched && html`<p>AMC only watches ${a.name}. It cannot say whether the program is running.</p>
-        ${s.health?.map(h => html`<p>${h.provider} · ${Number.isFinite(h.when) ? "Last verified record " + stamp(h.when) :
-          "AMC could not confirm the latest record."} ${Number.isFinite(h.until) && "Watch ends " + stamp(h.until)}</p>`)}
-        ${a.hooks.some(h => h.provider?.toLowerCase() === "codex") && html`<p>For Codex, AMC keeps the tool and sometimes the program name, model, time and fingerprint. It does not keep your prompts or the rest of the command.</p>`}
+      ${day !== undefined && line(day,a.watched,undefined,empty && html`<h2>${first && codex ? "Nothing recorded yet from Codex. Ask it something in its folder." : "Nothing recorded today"}</h2>${next}`)}
+      ${start && !empty && !a.watched && html`<div class="r-note"><span>There are records for this day, but no runs to open.</span>${next}</div>`}
+      ${a.watched && html`<p>${codex ? "AMC keeps the tool, time and fingerprint and sometimes the program and model, without your prompts or the rest of the command." :
+        "AMC only watches this program and cannot tell whether it is running."}</p>
         ${btn("Write a report",{to:"./incident?agent="+enc(s.id)})}`}
       <div id="story">${story(s)}</div>
       ${runList(s,tasks)}

@@ -33,7 +33,7 @@ export function summary(s, digits = 1) {
   const a = s.assessment;
   const row = a?.state === "reported" && a.latest;
   const level = row && a.confirmed !== false ? reportedLevel(row) : null;
-  const labels = { setup: "Not measured yet. This agent is not set up for a score.", empty: "Not measured yet. Nobody has run the full score.",
+  const labels = { setup: "No score yet. Set up the agent and record its work before running a full score.", empty: "No score yet. Record the agent’s work, then run the full score.",
     untrusted: "AMC could not check the records behind this score.", reported: "No level yet." };
   const text = a === undefined ? "Reading the score…" : labels[a?.state] || "AMC could not read the score.";
   const claim = row && a.confirmed !== false && (level !== null || row.statusDimensions?.result === "not_evaluated") && row.claimKind;

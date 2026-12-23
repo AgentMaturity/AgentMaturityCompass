@@ -1,3 +1,7 @@
+import { openLedger } from "../../src/ledger/ledger.js";
+import { today } from "../../src/evidence/workToday.js";
+import { buildFleetInventory } from "../../src/fleet/inventory.js";
+import { ensureDefaultFleetAgent } from "../../src/fleet/registry.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as stores from "../../src/a4/a4Store.js";
@@ -40,3 +44,28 @@ it("bounds by agent and time before counting records and excludes pre-release wo
     since, sessions: 1, actions: 0, asked: 0, refused: 0, unknownEnds: 0
   } });
 }, 120_000);
+
+it("keeps AMC notes out of the day, Today and last contact even with the same agent id", async () => {
+  ensureDefaultFleetAgent(ws);
+  const now = Date.now();
+  const ledger = openLedger(ws);
+  try {
+    const records = [{ auditType: "AMC_STARTED" }, { auditType: "HOOK_SESSION_EVENT", contentTier: "SELF_REPORTED" },
+      { kind: "amc.codex-post-tool-use/v1", codexObservationSchemaVersion: 1, contentTier: "SELF_REPORTED" },
+      { auditType: "FLEET_AGENT_FROZEN" }, { auditType: "AMC_STARTED" }];
+    for (const [i, meta] of records.entries()) {
+      const sessionId = "contact-" + i;
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "watch", binarySha256: "0".repeat(64) });
+      ledger.appendEvidence({ sessionId, ts: now - 5 + i, runtime: "unknown", eventType: "audit", payload: "{}", inline: true,
+        meta: { agentId: "default", ...meta } });
+      ledger.sealSession(sessionId);
+    }
+  } finally { ledger.close(); }
+  expect(await read("day?from=" + (now - 2) + "&to=" + now)).toMatchObject({
+    status: 200, data: { complete: true, first: null, last: null, count: 0, marks: [], strengths: [] } });
+  expect(today(ws, now - 2, now).agents).toEqual([]);
+  expect(await read("day?from=" + (now - 5) + "&to=" + now)).toMatchObject({
+    status: 200, data: { complete: true, first: now - 4, last: now - 3, count: 2, marks: [{ kind: "action" }, { kind: "action" }], strengths: ["told"] } });
+  expect(today(ws, now - 5, now).last.map(m => m.ts)).toEqual([now - 3, now - 4]);
+  expect((await buildFleetInventory(ws, { light: true })).agents[0]?.lastSeenTs).toBe(now - 3);
+});

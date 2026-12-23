@@ -1,5 +1,5 @@
 import { QUARTERS } from "../look/parts/dial.js";
-import { carry, clock, connected, cost, hasWork, projects, records, request, workspaceStop } from "../home/facts.js";
+import { carry, clock, connected, cost, hasWork, number, projects, records, request, workspaceStop } from "../home/facts.js";
 
 const stages = ["aspire", "assemble", "adapt", "activate"];
 const steps = ["asked", "understood", "explained", "proposed", "direction_approved", "built", "reviewed", "completion_approved"];
@@ -101,4 +101,14 @@ export function agents(s) {
     const p = plans.get(id);
     return describe(s, rows.get(id), p, inbox.get(p?.projectId), requests.get(id));
   });
+}
+
+export function fleetSummary(list) {
+  const watched = list.filter(a => a.watched).length;
+  if (watched && watched === list.length) return watched === 1 ? "One agent is only watched. AMC cannot stop it."
+    : `${number(watched)} agents are only watched. AMC cannot stop them.`;
+  const totals = [[list.filter(a => a.live && !a.watched && !a.stopped).length, "live"],
+    [list.filter(a => a.stopped).length, "stopped"], [watched, "only watched"],
+    [list.filter(a => a.project && !a.live && !a.watched && !a.stopped).length, "on their way"]];
+  return totals.filter(([n]) => n).map(([n, label]) => n + " " + label).join(" · ") || "Agents you can see";
 }

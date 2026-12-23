@@ -109,6 +109,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an operator can run the f
     await submitFixtureLogin(page, credentials);
     await page.waitForURL(url => !url.pathname.endsWith("login"));
     await page.goto(f.base + "/console/home");
+    await page.locator("#homeOptions > summary").click();
     await page.getByRole("link", { name: "Check my agent", exact: true }).click({ timeout: 20_000 });
     const action = page.locator("#agentRunScore");
     await check(action).toBeEnabled({ timeout: 20_000 });

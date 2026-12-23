@@ -26,19 +26,20 @@ function seats(q) {
 }
 
 function gauge(a, s) {
-  const read = (what, text) => html`<p class="gauge-r"><strong>${what}</strong><span>${text}</span></p>`;
+  const read = (area, what, text) => html`<p class="gauge-r gauge-${area}"><strong>${what}</strong><span>${text}</span></p>`;
   const since = s.counts?.complete && a.live;
   const trials = s.trials?.items;
   const done = a.done !== null && !a.watched;
+  const cost = s.usage?.known && s.usage.agent?.find(b => b.key === a.agentId);
   return html`<div class="gauge">
-    ${done ? read(`${a.done} of 32`, "steps are done") : read(a.field, a.watched ? "Another program said so" : "Agent")}
-    ${since ? read(s.counts.sessions, "runs since the recorded launch") : a.watched && Number.isInteger(a.watchedRuns)
-      ? read(a.watchedRuns, "runs reported") : read(a.last, "Record time")}
+    ${done ? read("stage", `${a.done} of 32`, "steps are done") : read("stage", a.field, "Agent")}
+    ${since ? read("runs", s.counts.sessions, "runs since the recorded launch") : a.watched && a.watchedRuns > 0
+      ? read("runs", a.watchedRuns, a.watchedRuns === 1 ? "run reported" : "runs reported") : Number.isFinite(a.lastSeenTs) && read("runs", a.last, "Record time")}
     <div class="gauge-d" data-lamp="1.5">${done ? dial({ id: "gauge", done: a.done, wait: a.pending && a.done < 32 ? [a.done] : [],
       look: a.stopped ? "stopped" : "", labels: true, size: 420, title: `${a.done} of 32 steps done. ${a.say}` }) : ico(a.watched ? "eye" : "agents", 148)}</div>
-    ${trials?.length ? read(`${trials.filter(t => t.status === "passed").length} of ${trials.length}`, "recorded test runs passed")
-      : read(a.lastModel || "Unknown", "Last model")}
-    ${read(a.price, "AI this month · estimate")}</div>`;
+    ${trials?.length ? read("model", `${trials.filter(t => t.status === "passed").length} of ${trials.length}`, "recorded test runs passed")
+      : a.lastModel && read("model", a.lastModel, "Last model")}
+    ${cost?.requests > 0 && Number.isFinite(cost.usd) && read("cost", a.price, "AI this month · estimate")}</div>`;
 }
 
 function whole(a) {
@@ -92,7 +93,7 @@ function overview(a, s) {
     ${s.freeze === null && html`<p>AMC cannot check this agent’s stops. Look again before changing anything.</p>`}</section>
     ${gauge(a, s)}</div>
     ${a.watched ? html`<section><h2>${a.hooks.map(h => h.provider).join(", ")}</h2>
-      <p>Another program reported this. AMC did not see it itself. AMC cannot stop this program.</p>
+      <p>AMC cannot stop this program.</p>
       <p>AMC keeps the tool name and, for a command, the program name. It also keeps the time, a fingerprint and the model when reported. These records leave out your prompts, the rest of the command and your text.</p></section>` : whole(a)}
     ${today && html`<section><h2>Its day</h2>${lanes(s, [{ ...today, name: a.name, say: a.say, to: workLink("agent-runs", a.agentId) }])}</section>`}
     ${!a.watched && html`<section class="a-two">${rules(a, s)}${works(a, s)}</section>`}`;

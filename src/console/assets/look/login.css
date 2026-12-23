@@ -59,7 +59,8 @@
   grid-template-columns: repeat(6, 1fr);
   gap: 8px;
   width: min(292px, 100%);
-  overflow: hidden;
+  overflow: clip;
+  container-type: inline-size;
 }
 .w-six i { height: 58px; border: 1.5px solid var(--edge); border-radius: 12px; background: var(--btn); }
 .w-six:focus-within i { border: 2px solid var(--ink); }
@@ -67,13 +68,14 @@
   position: absolute;
   inset: 0;
   width: calc(100% + 48px);
+  max-width: none;
   height: 58px;
-  padding: 0 0 0 12px;
+  padding: 0 0 0 calc((100cqi - 40px) / 12 - .5ch);
   border: 0;
   outline: 0;
   background: none;
   font: 600 30px/1 var(--mono);
-  letter-spacing: calc(50px - 1ch);
+  letter-spacing: calc((100cqi + 8px) / 6 - 1ch);
 }
 .kept { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
 .kept input { width: 22px; height: 22px; accent-color: var(--mark-2); }

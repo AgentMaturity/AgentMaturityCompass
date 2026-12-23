@@ -12,7 +12,7 @@ import { readEventPayload } from "../session/eventPayload.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { decisionTypes, strengthOf } from "./recordStrength.js";
-import { accountEvent, kindOf, name, object, sentenceFor, subjectOf, whoOf, type Fields } from "./recordWords.js";
+import { accountEvent, agentActivity, kindOf, name, object, recordType, sentenceFor, subjectOf, whoOf, type Fields } from "./recordWords.js";
 
 const number = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().safe());
 export const recordQuery = z.object({
@@ -36,7 +36,7 @@ export function opened(workspace: string, row: Summary): Summary {
 }
 
 function typeOf(row: Summary): string {
-  return row.event_type === "audit" ? name(eventMeta(row).auditType) ?? name(eventMeta(row).kind) ?? "audit" : row.event_type;
+  return recordType(row.event_type, eventMeta(row));
 }
 
 function act(row: Summary): string | null {
@@ -95,6 +95,7 @@ interface RecordDescription {
   signed: boolean;
   subject: ReturnType<typeof subjectOf>;
   also: string[];
+  activity: boolean;
   front: boolean;
 }
 
@@ -197,6 +198,7 @@ export class RecordReader {
     }
     return { id: row.id, at: row.ts, type, kind, sentence: sentenceFor(typed ? type : "context", meta, who, strength), who, agentId, agentName,
       strength, fingerprint: row.event_hash, signed: signed(row), subject: subjectOf(type, meta, agentId), also,
+      activity: !!agentActivity(row.event_type, raw),
       front: kind === "decision" || kind === "change" || type.endsWith("_DENIED") || type.endsWith("_REFUSED")
         || type === "ASSURANCE_RUN_COMPLETED" };
   }

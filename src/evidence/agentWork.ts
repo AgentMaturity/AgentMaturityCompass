@@ -4,6 +4,7 @@ import { workSnapshot } from "./workSnapshot.js";
 
 interface Day {
   marks: { ts: number; kind: string }[];
+  strengths: string[];
   first: number | null;
   last: number | null;
   count: number;
@@ -13,14 +14,16 @@ interface Day {
 /** Filter by agent before imposing a response bound. Count and endpoints cover the entire interval. */
 export function agentDay(workspace: string, agentId: string, from: number, to: number): Day {
   const snapshot = workSnapshot(workspace);
-  const result: Day = { marks: [], first: null, last: null, count: 0, complete: !snapshot.problems.length };
-  for (const { agentId: id, ts, kind } of snapshot.marks) {
+  const result: Day = { marks: [], strengths: [], first: null, last: null, count: 0, complete: !snapshot.problems.length };
+  for (const { agentId: id, ts, kind, strength } of snapshot.marks) {
     if (id !== agentId || ts < from || ts > to) continue;
     result.first ??= ts;
     result.last = ts;
     result.count++;
-    if (result.marks.length < 20_000) result.marks.push({ ts, kind });
-    else result.complete = false;
+    if (result.marks.length < 20_000) {
+      result.marks.push({ ts, kind });
+      if (!result.strengths.includes(strength)) result.strengths.push(strength);
+    } else result.complete = false;
   }
   return result;
 }
@@ -58,7 +61,7 @@ export function countsSinceRelease(workspace: string, agentId: string, now = Dat
     const unknown = new Set<string>();
     let actions = 0, asked = 0, refused = 0;
     for (const mark of marks) {
-      if (mark.agentId !== agentId || mark.ts < since || mark.ts > now || mark.recordOnly) continue;
+      if (mark.agentId !== agentId || mark.ts < since || mark.ts > now) continue;
       if ((mark.by === "program" && !mark.controlOnly) || mark.kind === "session/open") runs.add(mark.session);
       if (mark.action) actions++;
       if (mark.asked) asked++;

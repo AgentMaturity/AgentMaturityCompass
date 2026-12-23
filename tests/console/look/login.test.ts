@@ -65,6 +65,11 @@ async function owner({ page, console: base, answers }: Look) {
   await page.locator("#ownerManual").click();
   await fits(page);
   await page.locator("#ownerCode").fill("123 456");
+  expect(await page.locator("#ownerCode").evaluate(input => input.scrollLeft + input.parentElement!.scrollLeft)).toBe(0);
+  expect(await page.locator('h1[tabindex="-1"]').evaluate(h => {
+    (h as HTMLElement).focus();
+    return getComputedStyle(h).outlineStyle;
+  })).toBe("none");
   await page.locator("#ownerContinue").click();
   await page.locator("#ownerBackup").waitFor();
   expect(await page.locator("#ownerBackup code").count()).toBe(8);

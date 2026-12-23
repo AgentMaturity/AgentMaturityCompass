@@ -741,7 +741,8 @@
 .l-page .l-teams>label,.l-page .l-teams>fieldset,.l-page .l-teams>.btn { display:block; margin-top:24px; }
 .l-page .l-teams>p,.l-page .l-teams>details { margin-top:14px; }
 .l-address { display:flex; align-items:center; gap:14px; margin-top:14px; }
-.l-address .l-input { min-width:0; margin:0; }
+.l-address .l-input { flex:1; min-width:0; margin:0; }
+.l-page .l-address .btn { flex:none; white-space:nowrap; }
 .l-page .l-teams fieldset { min-inline-size:0; padding:0; border:0; }
 .l-teams legend { font-weight:600; }
 .l-teams ol { padding-left:24px; }

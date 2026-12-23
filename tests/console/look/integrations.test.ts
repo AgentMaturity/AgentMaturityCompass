@@ -63,6 +63,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connections", { timeo
         });
         await page.goto(base+"/integrations?view=messages");
         await page.locator("#teams-name").fill("team");
+        expect(await page.locator(".l-address .btn").evaluate(button => getComputedStyle(button).whiteSpace)).toBe("nowrap");
         const address = page.locator("#teams-address");
         expect(await address.getAttribute("type")).toBe("password");
         await address.evaluate(el=>{

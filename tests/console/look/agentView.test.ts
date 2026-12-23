@@ -9,7 +9,8 @@ test("overview, role gates and partial inventory", () => {
   expect(String(view(states()[0]))).toContain('id="agentRunScore"');
   for (const i of [3, 4, 5]) expect(String(view(states()[i]))).not.toMatch(/data-act="(?:pause|runScore)"/);
   const page = String(view({ ...states()[0], inventory: { agents: [{ agentId: "agent0", hooks: [{ provider: "Codex", controlVerified: false }] }] } }));
-  expect(page).toContain("Another program reported this.");
+  expect(page).toContain("AMC cannot stop this program.");
+  expect(page).not.toContain("Another program reported this.");
   expect(page).not.toContain('data-act="pause"');
   expect(page).not.toContain(">Rules</a>");
 });
@@ -29,4 +30,18 @@ test("the default name stays and only the template job drops out", () => {
   expect(render("default", "support")).not.toContain(">support<");
   expect(render("default", "Write notes")).toContain("Write notes");
   expect(render("notes", "support")).toContain(">support<");
+});
+
+test("first day omits absent measures and distinguishes a failed check", () => {
+  const row = { agentId: "agent0", hooks: [{ provider: "codex" }], watchedRuns: 0, lastSeenTs: null };
+  const s = { ...states()[0], inventory: { agents: [row], lastSeenKnown: true }, usage: { known: true, agent: [] } };
+  for (const state of ["setup", "empty"]) {
+    const page = String(view({ ...s, assessment: { state } }));
+    expect(page).toContain("No score yet.");
+    expect(page).not.toMatch(/No calls counted|Last model|runs reported|No confirmed maturity|Another program said so/);
+  }
+  const failed = String(view({ ...s, assessment: { state: "untrusted", latest: null, sealFailed: true } }));
+  expect(failed).toContain("could not check the records");
+  expect(failed).toContain("does not pass its seal check");
+  expect(failed).not.toContain("No score yet.");
 });

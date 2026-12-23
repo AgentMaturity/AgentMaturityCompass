@@ -1,5 +1,8 @@
 import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { budgetMeta } from "../budgets/nativeBudgetUsage.js";
+import { readerTrustFor } from "../claims/evidenceProvenance.js";
+import { agentActivity, name } from "./recordWords.js";
+import { strengthOf, type RecordStrength } from "./recordStrength.js";
 import type { EvidenceEvent } from "../types.js";
 
 export interface Mark {
@@ -12,7 +15,7 @@ export interface Mark {
   change?: boolean;
   asked?: boolean;
   refused?: boolean;
-  recordOnly?: boolean;
+  strength: RecordStrength;
   controlOnly?: boolean;
   unknownEnd?: string;
 }
@@ -26,8 +29,10 @@ export function watchedRunId(meta: Record<string, unknown>, fallback?: string): 
 }
 
 /** Each record belongs to its own time window, even if the question and answer straddle midnight. */
-export function workMarks(rows: readonly EvidenceEvent[], runs: ReadonlyMap<string, { agentId: string; trial: boolean }>): Mark[] {
+export function workMarks(rows: readonly EvidenceEvent[], runs: ReadonlyMap<string, { agentId: string; trial: boolean; provider?: string }>, workspace?: string): Mark[] {
+  const reader = readerTrustFor(workspace);
   const marks: Mark[] = [];
+  const providers = new Map<string, string>();
   const changes = new Set<string>();
   const simulations = new Set<string>();
   const decisions = new Set<string>();
@@ -35,11 +40,14 @@ export function workMarks(rows: readonly EvidenceEvent[], runs: ReadonlyMap<stri
     const run = runs.get(row.session_id);
     if (run?.trial) continue;
     const meta = budgetMeta(row);
-    if (excludeFromLiveTraffic(row, meta)) continue;
+    const activity = agentActivity(row.event_type, meta);
+    if (!activity || excludeFromLiveTraffic(row, meta)) continue;
+    if (run && row.event_type === "request/header") providers.set(row.session_id, name(meta.providerId) ?? "");
     const kind = row.event_type;
     const agentId = run?.agentId ?? meta.agentId;
     if (typeof agentId !== "string" || !agentId || ["system", "workspace", "unknown", "any"].includes(agentId)) continue;
-    const mark: Mark = { kind, ts: row.ts, agentId, session: row.session_id, by: run ? "AMC" : "program" };
+    const strength = strengthOf(row, reader, providers.get(row.session_id) ?? run?.provider ?? null);
+    const mark: Mark = { kind: kind === "audit" ? activity : kind, strength, ts: row.ts, agentId, session: row.session_id, by: run ? "AMC" : "program" };
     if (run) {
       const step = kind === "audit" && meta.ownerStep && typeof meta.ownerStep === "object"
         ? meta.ownerStep as Record<string, unknown> : meta;
@@ -74,7 +82,6 @@ export function workMarks(rows: readonly EvidenceEvent[], runs: ReadonlyMap<stri
         mark.action = !decisions.has(call);
         decisions.add(call);
       } else if (kind === "llm_response") mark.refused = meta.refusal === true;
-      else if (kind !== "llm_request" && !meta.registration && !meta.turnEndSchemaVersion) mark.recordOnly = true;
     }
     marks.push(mark);
   }

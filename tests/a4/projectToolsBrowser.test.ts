@@ -94,8 +94,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     await check(page.locator("#homeRunTile")).toBeVisible();
     await check(page.locator("#homeBuildTile, #homePackStart, #a4FindButton")).toHaveCount(0);
     await go("home");
-    await page.locator("#homePack").selectOption("digital-health-record");
-    await page.locator("#homePackStart").click();
+    await page.locator("#homeOptions > summary").click();
+    await page.locator("#homeTrial").click();
+    await page.locator("#trialPack").selectOption("digital-health-record");
     const job = await page.locator("#trialJob").inputValue();
     await page.getByRole("button", { name: "Save and choose a model", exact: true }).click();
     await page.locator("#trialProvider").waitFor();

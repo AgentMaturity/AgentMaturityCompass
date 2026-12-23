@@ -1,7 +1,7 @@
-import { clock, stamp } from "../home/facts.js";
+import { clock } from "../home/facts.js";
 import { html } from "../look/html.js";
 import { get, enc } from "./common.js";
-import { gap } from "./facts.js";
+import { strengthName } from "../look/parts/strength.js";
 
 export async function dayOf(id, now) {
   const from = now - 86400000;
@@ -25,7 +25,6 @@ export function line(day, watched, opened, empty = "") {
     ${opened >= day.from && opened <= day.to && html`<div class="r-flag" style="--x:${x(opened)}"><p><strong>${clock(opened)}</strong>Opened</p></div>`}
     ${empty && html`<div class="r-empty-day">${empty}</div>`}</div>
     <p class="r-hours num">${[0,1,2,3,4,5,6].map(n => html`<span style="--x:${n/6}">${clock(day.from + n*14400000)}</span>`)}</p>
-    <p>${day.complete ? html`${day.count} ${day.count === 1 ? "mark" : "marks"} in 24 hours ending ${stamp(day.to)}.` :
-      "AMC could only read part of the day."} ${quiet && gap(last,day.to)}</p>
-    ${watched && html`<p>Another program said so. AMC did not see it itself.</p>`}</section>`;
+    ${!day.complete ? html`<p>AMC could only read part of the day.</p>` : day.count > 0 && html`<p>${day.count} ${day.count === 1 ? "record" : "records"} in the last 24 hours.${Number.isFinite(last) && " The last one at " + clock(last) + "."}</p>`}
+    ${marks.length > 0 && day.strengths?.length > 0 && html`<p>${day.strengths.map(strengthName).join(" · ")}.</p>`}</section>`;
 }

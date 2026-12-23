@@ -6,6 +6,8 @@
  * registered are listed apart: an observed name is outside text and never becomes a registered agent on its own.
  */
 import { quietStatus, type QuietStatus } from "./quiet.js";
+import { agentActivity } from "../evidence/recordWords.js";
+import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { watchedRunId } from "../evidence/workMarks.js";
 import { storeKey } from "../evidence/sessionAudit.js";
 import { limitSnapshot } from "./limitSnapshot.js";
@@ -116,16 +118,20 @@ type Seen = { model?: { name: string; ts: number }; watched: Set<string>; lastSe
 function observed(events: Iterable<InventoryEvent>): Map<string, Seen> {
   const seen = new Map<string, Seen>();
   const owners = new Map<string, string>();
+  const trials = new Set<string>();
   for (const event of events) {
     let meta: Record<string, unknown>;
     try { meta = JSON.parse(event.meta_json) as Record<string, unknown>; } catch { continue; }
     if (meta === null || typeof meta !== "object") continue;
     const agentId = (event.session_id && owners.get(event.session_id)) ?? meta.agentId;
     if (typeof agentId !== "string" || !agentId.trim() || NOT_AGENTS.has(agentId)) continue;
+    if (event.session_id && trials.has(event.session_id)) continue;
+    if (event.event_type && excludeFromLiveTraffic({ runtime: event.runtime, event_type: event.event_type }, meta)) {
+      if (event.event_type === "session/open" && event.session_id) trials.add(event.session_id);
+      continue;
+    }
     if (event.event_type === "session/open" && event.session_id) owners.set(event.session_id, agentId);
-    // AMC's own actions about an agent (a freeze, a kill switch) are not the agent being seen.
-    // ponytail: a short deny list; tag operator rows with a common source if more kinds appear.
-    if (meta.source === "ops" || meta.auditType === "INTEGRATION_DISPATCHED" || meta.auditType === "CONNECTION_CHANGED" || String(meta.auditType ?? "").startsWith("KILL_SWITCH")) continue;
+    if (event.event_type && !agentActivity(event.event_type, meta)) continue;
     const row: Seen = seen.get(agentId) ?? { watched: new Set<string>(), lastSeenTs: 0, runtimes: new Set<string>(), versions: new Map() };
     row.lastSeenTs = Math.max(row.lastSeenTs, event.ts);
     if (event.runtime !== "unknown" && event.runtime !== "any") row.runtimes.add(event.runtime);

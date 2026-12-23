@@ -72,3 +72,19 @@ export function limitRows(settings) {
 }
 
 export const integrity = status => ({ signed: "Signed", "not signed": "Cannot verify", missing: "Not set up" })[status] ?? "Not checked";
+
+// A bound is necessary, never a promise that the next request fits its endpoint and size limits.
+export function priceWarning(dollars, policy, now) {
+  if (!(dollars > 0)) return "";
+  const rule = "With this dollar limit, AMC answers only through AIs with a signed price for the request";
+  const bounds = policy?.nativeUsdBounds ?? [];
+  if (!policy || !Array.isArray(bounds) || !Number.isFinite(now)) return rule + ".";
+  const key = b => JSON.stringify([b.providerId, b.model, b.encoderId, b.encoderVersion, b.endpoint]);
+  const counts = new Map();
+  for (const b of bounds) {
+    if (!b?.expiresAt || !Number.isFinite(Date.parse(b.expiresAt))) return rule + ".";
+    counts.set(key(b), (counts.get(key(b)) ?? 0) + 1);
+  }
+  const any = bounds.some(b => counts.get(key(b)) === 1 && Date.parse(b.expiresAt) > now);
+  return rule + (any ? "." : ", and none has a usable price in these limits.");
+}

@@ -346,6 +346,7 @@ function staticAssets() {
     assetPath("assets/look/casefile.css"),
     assetPath("assets/look/parts/signs.js"),
     assetPath("assets/look/parts/strength.js"),
+    assetPath("assets/look/parts/emptyMonth.js"),
     assetPath("assets/look/parts/facts.css"),
     assetPath("assets/look/parts/facts.js"),
     assetPath("assets/evidence.js"),

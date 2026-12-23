@@ -440,7 +440,7 @@ form.y-find { grid-template-columns: auto minmax(0,1fr) auto; }
 .y-find input { width: 100%; }
 @media (max-height: 780px) { .y-book .y-parts { position: static; } }
 .y-book .y-names a { min-height: 44px; }
-.y-top h2:focus-visible { outline: 2px solid var(--focus); }
+.y-top h2:not([tabindex="-1"]):focus-visible { outline: 2px solid var(--focus); }
 .y-alone .y-set { --k: 1.3; }
 .y-alone .y-chair { cursor: pointer; }
 .y-scene > :is(.y-disc, .y-under, .y-leg, .y-floor) { pointer-events: none; }
@@ -535,3 +535,4 @@ form.y-find { grid-template-columns: auto minmax(0,1fr) auto; }
   .y-rules .y-seats { grid-column: 2; grid-row: 2; }
   .y-room .y-set { max-width: 420px; }
 }
+.y-text .y-price { color: var(--wait); }

@@ -5,7 +5,7 @@ import { QUARTERS, dial } from "../look/parts/dial.js";
 import { agentUrl, builder, demo, number, owner, workspaceStop } from "../home/facts.js";
 import { blocked, demoRefused, jobDoor, notices, update } from "../home/common.js";
 import { installed, stops } from "../home/routes.js";
-import { agents, prepared } from "./facts.js";
+import { agents, fleetSummary, prepared } from "./facts.js";
 
 function map(list) {
   return html`<div class="map simple-only" data-lamp=".9"><ol class="map-n">
@@ -39,15 +39,16 @@ function expert(list) {
 }
 
 function tools(s) {
-  return html`<section class="a-list"><h2>Inventory and shared work</h2>
+  const signed = s.kill?.kills?.filter(k => k.signature && k.signature !== "unsigned");
+  return html`<section class="a-list pro"><h2>Inventory and shared work</h2>
     <div class="actions">${["CSV", "JSON"].map(type => html`<button id="save${type}" class="btn" type="button" data-act="download" data-val="${type}">Download as ${type}</button>`)}
     ${btn("Firewall", { to: "./firewall" })}</div>
     <details id="team"><summary>Runs together and who hands work to whom</summary>
     ${s.team === undefined ? html`<button class="btn" id="readTeam" type="button" data-act="team">Read shared work</button>` :
       s.team.map(part => html`<details><summary>${part.title}</summary><pre>${part.text}</pre></details>`)}</details>
-    <div id="stops"><h2>Stops</h2>
+    ${(!installed("stop-all") || signed?.length > 0) && html`<div id="stops"><h2>Stops</h2>
     ${!installed("stop-all") && html`<p>Open an agent to check its stops. Workspace stops are shown above.</p>`}
-    ${s.kill?.kills?.filter(k => k.signature && k.signature !== "unsigned").map(k => html`<p>${k.scope.id} · ${k.reason}</p>`)}</div></section>`;
+    ${signed?.map(k => html`<p>${k.scope.id} · ${k.reason}</p>`)}</div>`}</section>`;
 }
 
 function empty(s) {
@@ -70,13 +71,12 @@ function heading(s, list) {
   const stopped = workspaceStop(s.kill);
   const count = list.length;
   const title = !s.inventory && !count ? "Agents" : `${number(count)} agent${count === 1 ? "" : "s"}.`;
-  const totals = [`${list.filter(a => a.live).length} live`, `${list.filter(a => a.stopped).length} stopped`,
-    `${list.filter(a => a.watched).length} watched`, `${list.filter(a => a.project && !a.live && !a.watched).length} on their way`];
-  return html`<div class="title-row"><div><h1>${title}</h1><p class="sub">${s.inventory && (s.projects || demoRefused(s)) ? `Visible to you · ${totals.join(", ")}.`
+  const canStop = stopped || list.some(a => !a.watched);
+  return html`<div class="title-row"><div><h1>${title}</h1><p class="sub">${s.inventory && (s.projects || demoRefused(s)) ? fleetSummary(list)
     : s.inventory === undefined ? "Reading the agent list…" : "Only the agents AMC could check are shown."}</p></div>
-    <div class="actions">${owner(s.me) && !s.offline && installed("stop-all") && s.kill ?
+    <div class="actions">${canStop && (owner(s.me) && !s.offline && installed("stop-all") && s.kill ?
       btn(stopped && stopped !== true ? "Open work again" : "Stop every agent", { to: stops, go: !!stopped, icon: "stopped" })
-      : !owner(s.me) && html`<span>Only an owner can stop every agent.</span>`}
+      : !owner(s.me) && html`<span>Only an owner can stop every agent.</span>`)}
     ${builder(s) ? btn("New agent", { go: !stopped || !installed("stop-all"), to: "./a4?new=1", icon: "plus" })
       : btn("See the records", { to: "./evidence", go: !stopped || !owner(s.me) || !installed("stop-all") })}</div></div>`;
 }
@@ -101,5 +101,5 @@ export function view(s) {
     ${s.inventory.unregistered.filter(a => !ids.has(a.agentId)).map(a =>
       html`<p>${a.agentId} · ${a.lastModel || "Model unknown"}</p>`)}</details>`}
     ${ready && html`<div class="pro"><h2>Prepared by AMC</h2><a href="${agentUrl(ready.agentId)}">${ready.name}</a></div>`}
-    ${list.length > 0 && expert(list)}${fresh ? html`<div class="pro">${tools(s)}</div>` : tools(s)}${update(s)}</div>`;
+    ${list.length > 0 && expert(list)}${tools(s)}${update(s)}</div>`;
 }
