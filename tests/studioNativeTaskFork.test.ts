@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import type { NativeTaskPoll, NativeTaskView } from "../src/studio/nativeTaskTypes.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { heardBy } from "./helpers/aiCompanies.js";
 import { lmStudioStandIn, type ModelRequest } from "./helpers/lmStudioStandIn.js";
 import { publicTaskHttpFixture, type PublicTaskFixture } from "./helpers/publicTaskHttpFixture.js";
 
 /** A chat goes on with another AI: the built Studio, each chat's own process, and a model server on this machine as the other AI. */
 let f: PublicTaskFixture, model: Awaited<ReturnType<typeof lmStudioStandIn>>;
-beforeAll(async () => { model = await lmStudioStandIn(); f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true }); }, 420_000);
+beforeAll(async () => { clearAgentMarkersForTest(); model = await lmStudioStandIn(); f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true }); }, 420_000);
 afterAll(async () => { try { await f?.close(); } finally { model?.close(); } }, 60_000);
 
 const lmStudio = { provider: "lmstudio", model: "fixture" };
@@ -113,7 +114,10 @@ describe("a chat goes on", () => {
     await refused({ provider: "openai", model: "fixture" }, 409, "NATIVE_CREDENTIAL_MISSING", "AMC has no key for this AI company. Add the key, then try again.");
     await refused({ provider: "lmstudio" }, 400, "NATIVE_MODEL_REQUIRED", "Choose a model for this AI, then try again.");
     await refused({ model: "fixture" }, 400, "NATIVE_STUB_MODEL_UNUSED", /has no other models/);
-    await refused({ provider: "chatgpt", model: "fixture" }, 403, "NATIVE_PERSON_ONLY", /personal chat/);
+    await refused({ provider: "chatgpt", model: "fixture" }, 409, "NATIVE_CHATGPT_SIGN_IN", "Sign in to ChatGPT again.");
+    vi.stubEnv("CLAUDECODE", "1"); // an AI that runs AMC never answers with a person's own sign-in
+    try { await refused({ provider: "chatgpt", model: "fixture" }, 403, "NATIVE_PERSON_ONLY", /personal chat/); }
+    finally { clearAgentMarkersForTest(); }
     for (const wrong of [{ words: true, provider: "nobody" }, { words: true, upTo: -1 }, { words: true, more: 1 }, { words: false }, { upTo: 0 }, lmStudio, { maxTokens: 64 }])
       expect((await fork(old, 1, wrong)).status, JSON.stringify(wrong)).toBe(400);
     expect((await fork(old, 1, { words: true }, "other")).status).toBe(404);

@@ -217,7 +217,7 @@ describe("native Studio authenticated API admission", () => {
     const response = await f.post("/api/v1/native-tasks", startBody);
     expect(response.status).toBe(202);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(f.service.start).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:stable-user-id", demo: false, agentId: "reviewer" }, startBody);
+    expect(f.service.start).toHaveBeenCalledWith({ principalId: "session:LOCAL_USER:stable-user-id", demo: false, agentId: "reviewer", pageChat: true }, startBody);
     expect(await response.json()).toMatchObject({ ok: true, data: { taskId } });
   });
 

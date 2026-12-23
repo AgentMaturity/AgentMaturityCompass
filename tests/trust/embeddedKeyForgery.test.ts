@@ -3,9 +3,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { Readable } from "node:stream";
 import Database from "better-sqlite3";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { initWorkspace } from "../../src/workspace.js";
 import { openLedger } from "../../src/ledger/ledger.js";
@@ -697,13 +697,20 @@ describe("API verify routes use the server's trust context and refuse request-su
     return { status, json: JSON.parse(text) as { ok: boolean; error?: string; data?: { ok: boolean; report?: { trusted: boolean; issuerAdmission: { status: string } } } } };
   }
 
+  /** A request over HTTP names files only inside its workspace, so the server's operator has put the file there. */
+  function inside(path: string, workspace = evidence.workspace): string {
+    const copy = join(workspace, "received", basename(path));
+    cpSync(path, copy, { recursive: true });
+    return copy;
+  }
+
   const cases: Array<[string, Handler, string, () => Record<string, unknown>, string]> = [
     ["POST /api/v1/bundle/verify", handleBomRoute as Handler, "/api/v1/bundle/verify", () => ({ file: evidence.bundle }), "publicKeyPath"],
     ["POST /api/v1/crypto/cert/verify", handleCryptoRoute as Handler, "/api/v1/crypto/cert/verify", () => ({ certFile: evidence.certificate }), "allowUnpinned"],
     ["POST /api/v1/crypto/cert/verify-revocation", handleCryptoRoute as Handler, "/api/v1/crypto/cert/verify-revocation", () => ({ file: evidence.revocation }), "trustList"],
-    ["POST /api/v1/assurance/cert/verify", handleAssuranceRoute as Handler, "/api/v1/assurance/cert/verify", () => ({ file: signed.assurance }), "pubkey"],
-    ["POST /api/v1/plugins/verify", handleToolsRoute as Handler, "/api/v1/plugins/verify", () => ({ file: plugin.file }), "pubkeyPath"],
-    ["POST /api/v1/plugins/registry/verify", handleToolsRoute as Handler, "/api/v1/plugins/registry/verify", () => ({ dir: plugin.registry }), "trustList"],
+    ["POST /api/v1/assurance/cert/verify", handleAssuranceRoute as Handler, "/api/v1/assurance/cert/verify", () => ({ file: inside(signed.assurance) }), "pubkey"],
+    ["POST /api/v1/plugins/verify", handleToolsRoute as Handler, "/api/v1/plugins/verify", () => ({ file: inside(plugin.file) }), "pubkeyPath"],
+    ["POST /api/v1/plugins/registry/verify", handleToolsRoute as Handler, "/api/v1/plugins/registry/verify", () => ({ dir: inside(plugin.registry) }), "trustList"],
     ["POST /api/v1/benchmarks/verify", handleBenchmarkRoute as Handler, "/api/v1/benchmarks/verify", () => ({ file: benchmark }), "trustRoot"]
   ];
   for (const [name, handler, pathname, body, field] of cases) {
@@ -728,7 +735,7 @@ describe("API verify routes use the server's trust context and refuse request-su
     const refused = await route(handleToolsRoute as Handler, "/api/v1/plugins/print", { file: plugin.file, pubkeyPath: plugin.publisherPub }, evidence.workspace);
     expect(refused.status).toBe(400);
     expect(refused.json.error).toContain('request field "pubkeyPath" is refused');
-    const out = await route(handleToolsRoute as Handler, "/api/v1/plugins/print", { file: plugin.file }, evidence.workspace);
+    const out = await route(handleToolsRoute as Handler, "/api/v1/plugins/print", { file: inside(plugin.file) }, evidence.workspace);
     const verification = (out.json.data as unknown as { verification: { ok: boolean; report: { issuerAdmission: { status: string; signatures: Array<{ status: string }> } } } }).verification;
     expect(verification.ok).toBe(false);
     expect(verification.report.issuerAdmission.signatures[0]?.status).toBe("not-pinned");
@@ -739,7 +746,8 @@ describe("API verify routes use the server's trust context and refuse request-su
     process.env.AMC_HOME = operatorTrustHome([{ publicKeyPem: readFileSync(evidence.auditorPub, "utf8"), purposes: ["artifact-seal"] }]);
     roots.push(process.env.AMC_HOME);
     try {
-      const out = await route(handleBenchmarkRoute as Handler, "/api/v1/benchmarks/import", { path: benchmark }, dir("amc-forgery-import-ws-"));
+      const workspace = dir("amc-forgery-import-ws-");
+      const out = await route(handleBenchmarkRoute as Handler, "/api/v1/benchmarks/import", { path: inside(benchmark, workspace) }, workspace);
       expect(out.status).toBe(200);
       const imported = (out.json.data as unknown as { imported: Array<{ report: { trusted: boolean } }> }).imported;
       expect(imported.map(row => row.report.trusted)).toEqual([true]);

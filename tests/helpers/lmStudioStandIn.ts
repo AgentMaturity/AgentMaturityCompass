@@ -20,6 +20,7 @@ export async function lmStudioStandIn() {
   const asked: ModelRequest[] = [];
   const frame = (res: ServerResponse, value: object): void => { res.write(`data: ${JSON.stringify({ model: "fixture", ...value })}\n\n`); };
   const server = createServer((req, res) => {
+    if (req.method !== "POST") { res.writeHead(404).end(); return; } // some program on this machine looks whether LM Studio runs
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk)).on("end", () => {
       res.writeHead(200, { "content-type": "text/event-stream" });
