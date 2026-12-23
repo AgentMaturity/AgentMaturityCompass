@@ -2,8 +2,8 @@
  * Connecting OpenRouter with one press. The person approves a key for AMC on OpenRouter's own page, the browser brings a
  * one-time code back to this computer, and the next `status` of the same signed-in owner swaps the code for the key.
  * OpenRouter's rules, read on 2026-12-23 (openrouter.ai/docs/use-cases/oauth-pkce.md): the only local return address it
- * names is `localhost`, on any port; `state` comes back unchanged; a key has no limit and no end unless they are asked
- * for, and the person can still change both on that page.
+ * names is `localhost`, on any port; `state` comes back unchanged with a code, and not at all when the person cancels; a
+ * key has no limit and no end unless they are asked for, and the person can still change both on that page.
  */
 import { z } from "zod";
 import { aiCompany } from "../llm/aiCompanies.js";
@@ -48,7 +48,8 @@ function drop(id: string): void {
 export async function beginOpenRouterSignIn(scope: OwnerScope, { limitUsd, days, confirmed }: KeyWish): Promise<{ readonly open: string; readonly expiresAt: number; readonly says: string }> {
   assertMayAsk(scope.workspace, "openrouter", APPROVE);
   const id = ownerKey(scope), verifier = generatePkceVerifier();
-  const back = await oneTimeReturn({ host: "localhost", path: "/callback", done: `Return to AMC to finish connecting ${NAME}. You may close this tab.`, accept: (code) => code });
+  const back = await oneTimeReturn({ host: "localhost", path: "/callback", cancelsWithoutState: true,
+    done: `Return to AMC to finish connecting ${NAME}. You may close this tab.`, accept: (code) => code });
   drop(id);
   signIns.set(id, { confirmed: confirmed === true, workspace: scope.workspace, verifier, back, end: null, forget: setTimeout(() => { drop(id); }, REMEMBERED_MS).unref() });
   const open = new URL(APPROVE);

@@ -1,13 +1,16 @@
 /**
  * Connecting OpenRouter with one press: `{"action":"begin"}`, the person's browser, and the next `{"action":"status"}`.
  * OpenRouter is a stand-in on this computer that keeps the rules of its page (openrouter.ai/docs/use-cases/oauth-pkce.md,
- * read 2026-12-23): it gives a one-time code to the return address and swaps it only for the matching PKCE verifier.
+ * read 2026-12-23): it gives a one-time code to the return address and swaps it only for the matching PKCE verifier. When
+ * the person cancels it sends the browser back without `state`; its page does not say what else comes back.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { request as rawRequest } from "node:http";
+import { createServer, request as rawRequest } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { handleA4Route } from "../../src/a4/a4Router.js";
 import { credentialRef } from "../../src/credentials/credentialRef.js";
 import { LocalCredentialsService } from "../../src/credentials/localCredentialsService.js";
 import { endSignIns } from "../../src/identity/endSignIns.js";
@@ -54,6 +57,12 @@ function approve(open: URL, over: Record<string, string> = {}): URL {
   for (const [name, value] of Object.entries({ code, state: open.searchParams.get("state")!, ...over })) back.searchParams.set(name, value);
   return back;
 }
+/** The person presses Cancel there: the browser comes back to the same address, without `state` and without a code. */
+function cancel(open: URL, says: Record<string, string> = { error: "access_denied" }): URL {
+  const back = new URL(open.searchParams.get("callback_url")!);
+  for (const [name, value] of Object.entries(says)) back.searchParams.set(name, value);
+  return back;
+}
 const visit = async (url: URL, init?: RequestInit) => { const reply = await companies.browser(url, init); return [reply.status, await reply.text()]; };
 async function stored(): Promise<string | null> {
   const store = new LocalCredentialsService({ watch: false, projectDir: null, includeDotenv: false });
@@ -66,7 +75,7 @@ test("begin opens OpenRouter's own page and asks for a limit and an end date", a
   const f = fixture(), before = Date.now(), { open, expiresAt, says } = await begin(f);
   expect(open.origin + open.pathname).toBe("https://openrouter.ai/auth");
   const { callback_url: back, code_challenge, state, ...rest } = Object.fromEntries(open.searchParams);
-  expect(back).toMatch(/^http:\/\/localhost:\d+\/callback$/u); // the only local name OpenRouter's page allows
+  expect(back).toMatch(/^http:\/\/localhost:\d+\/callback\/[\w-]{43}$/u); // the only local name OpenRouter's page allows
   expect(code_challenge).toMatch(/^[\w-]{43}$/u);
   expect(state).toMatch(/^[\w-]{43}$/u);
   expect(rest).toEqual({ code_challenge_method: "S256", key_label: "Agent Maturity Compass", limit: "10", expiration: "90-days" });
@@ -111,12 +120,43 @@ test("after the approval the next status keeps the key, and chats can use it at 
   expect(gone).not.toHaveProperty("signIn");
 });
 
+/** The same request over a real connection, which the person closes while OpenRouter still makes the key. Node knows no address of a closed one. */
+const leavingThePage: typeof handleA4Route = async (to, method, _req, _res, context) => {
+  let close = (): void => undefined, handled: Promise<boolean> | undefined;
+  const closed = new Promise<void>((done) => { close = done; });
+  const studio = createServer((req, res) => { req.socket.once("close", close); handled = handleA4Route(to, method, req, res, context); });
+  await new Promise<void>((done) => { studio.listen(0, "127.0.0.1", done); });
+  const { port } = studio.address() as AddressInfo, host = `127.0.0.1:${port}`;
+  const page = rawRequest({ host: "127.0.0.1", port, path: to, method, headers: { host, origin: `http://${host}`, "content-type": "application/json" } });
+  page.on("error", () => undefined); // nobody is left to read the answer
+  companies.answer = async (question) => {
+    if (question.origin + question.path === KEYS) { page.destroy(); await closed; }
+    return openRouter(question);
+  };
+  page.end(JSON.stringify({ action: "status" }));
+  await closed;
+  await handled;
+  studio.close();
+  return true;
+};
+
+test("the key is kept when the person leaves the page while OpenRouter still makes it", async () => {
+  const f = fixture(), { open } = await begin(f);
+  await visit(approve(open));
+  await a4(f.workspace, f.owner, "POST", path, undefined, { local: true, router: leavingThePage });
+  expect(asked()).toEqual([`POST ${KEYS}`, `GET ${CHECK}`]);
+  expect(await row(f)).toMatchObject({ saved: true, signIn: { state: "connected", reason: "OpenRouter accepts this key." } });
+  expect(await stored()).toBe(key);
+});
+
 test("a stranger's answer is refused, and the right one still works afterwards, once", async () => {
   const f = fixture({}), { open } = await begin(f), right = approve(open);
   const noState = new URL(right); noState.searchParams.delete("state");
   const twice = new URL(right); twice.searchParams.append("state", open.searchParams.get("state")!);
   const elsewhere = new URL(right); elsewhere.pathname = "/auth/callback";
-  for (const url of [approve(open, { state: randomBytes(32).toString("base64url") }), approve(open, { state: "" }), noState, twice, elsewhere]) expect(await visit(url), url.pathname).toEqual(refused);
+  // Without the word in the address nobody can cancel either.
+  const [stranger, guess] = ["/callback", `/callback/${randomBytes(32).toString("base64url")}`].map((path) => { const url = cancel(open); url.pathname = path; return url; });
+  for (const url of [approve(open, { state: randomBytes(32).toString("base64url") }), approve(open, { state: "" }), noState, twice, elsewhere, stranger!, guess!]) expect(await visit(url), url.pathname).toEqual(refused);
   expect(await visit(right, { method: "POST" })).toEqual(refused);
   // Another name or another port in the request is not the address AMC gave out.
   const { port } = right;
@@ -144,8 +184,10 @@ test("a code for another sign-in does not connect", async () => {
 
 test("no approval, no key: a cancelled, a late and a replaced sign-in end with a sentence", async () => {
   const f = fixture();
-  expect(await visit(approve((await begin(f)).open, { error: "access_denied" }))).toEqual([200, "Sign-in was cancelled. Return to AMC to choose another connection."]);
-  expect((await row(f)).signIn).toEqual({ state: "denied", reason: "The sign-in was cancelled on OpenRouter's page. Nothing was saved." });
+  for (const back of [(open: URL) => cancel(open), (open: URL) => cancel(open, {}), (open: URL) => approve(open, { error: "access_denied" })]) {
+    expect(await visit(back((await begin(f)).open))).toEqual([200, "Sign-in was cancelled. Return to AMC to choose another connection."]);
+    expect((await row(f)).signIn).toEqual({ state: "denied", reason: "The sign-in was cancelled on OpenRouter's page. Nothing was saved." });
+  }
   expect(await visit(approve((await begin(f)).open, { code: "" }))).toEqual(refused);
   expect((await row(f)).signIn).toEqual({ state: "failed", reason: "The answer from OpenRouter's page was not complete. Nothing was saved. Start the sign-in again." });
   const first = await begin(f), second = await begin(f);

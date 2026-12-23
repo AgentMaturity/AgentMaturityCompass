@@ -128,7 +128,7 @@ The operator store defaults to `$AMC_HOME/.credentials.yaml`. Its name stays the
 
 All your workspaces on this computer share one key store. One passphrase opens it: the one AMC had when it made the store, with your first key. Unless you chose another, that is the vault passphrase of the workspace you were in, and `amc up` gives each workspace a passphrase of its own. AMC started in a second workspace cannot open the store then. It says: "This workspace cannot open the keys saved on this computer." You can still chat there with the stand-in model, with a model server on this computer, or with a key from an environment variable.
 
-The short way is to open AMC in the workspace where you saved your first key.
+The short way is to open AMC in the workspace where you saved your first key. The Mac app always opens its own workspace. To reach keys that you saved in another one, start AMC there from the terminal with `amc up`.
 
 To use your keys in every workspace, give the key store a passphrase of its own:
 
@@ -137,6 +137,8 @@ To use your keys in every workspace, give the key store a passphrase of its own:
 3. Put the old key store aside: `mv ~/.config/amc/.credentials.yaml ~/.config/amc/.credentials.yaml.old` (with `AMC_HOME` set, the file is in that folder).
 4. Name the file to every AMC command: add the line `export AMC_CREDENTIALS_PASSPHRASE_FILE="$HOME/amc-keys-passphrase"` to the start file of your terminal (`~/.zshrc` on a Mac, usually `~/.bashrc` on Linux) and open a new terminal window.
 5. Start AMC as always and save your keys again. Every workspace that you start from such a window can use them.
+
+The Mac app does not read the setting of step 4, so it cannot open a key store made this way.
 
 If you know the old passphrase, write it into the file in step 2 and leave out step 3 and the saving in step 5. Keep the file: without it nobody can open the key store, and you would have to save your keys again. Anyone who can read both files can read your keys.
 

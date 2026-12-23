@@ -7,7 +7,8 @@ import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { patchCredentialsFile } from "../credentials/credentialsFileFormat.js";
-import { CredentialVaultLockedError, openCredentialDocument, writeCredentialDocument } from "../credentials/credentialsVault.js";
+import { CredentialsFilePermissionsError } from "../credentials/credentialsStoreErrors.js";
+import { keyStoreWords, openCredentialDocument, writeCredentialDocument } from "../credentials/credentialsVault.js";
 import { isCredentialValuePresent } from "../credentials/credentialValue.js";
 import { nativeTaskInputCapabilities } from "./nativeTaskInput.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
@@ -56,14 +57,11 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
   /** Read afresh each time, so a key saved a moment ago already counts. A store that stays closed never stops the page. */
   async function describeKeys(): Promise<NativeTaskKeys> {
     const env = keyEnvironment();
-    let store: LocalCredentialsService | null = null, closed: CredentialVaultLockedError | null = null;
+    let store: LocalCredentialsService | null = null, closed: NativeTaskKeys["closed"] = null;
     try {
       store = openKeyStore(env);
       store.assertPassphrase();
-    } catch (error) {
-      if (!(error instanceof CredentialVaultLockedError)) throw error;
-      closed = error;
-    }
+    } catch (error) { closed = { words: keyStoreWords(error), ...(error instanceof CredentialsFilePermissionsError ? { exposed: error } : {}) }; }
     try {
       return { closed, keys: STUDIO_KEY_PROVIDERS.map(id => {
         const ref = operatorRef(id)!, inEnvironment = isCredentialValuePresent(env[ref]);
@@ -80,8 +78,13 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
   }
   async function describeProviders(demo: boolean, plan?: import("./nativePlanChat.js").PersonalPlan) {
     const providers: NativeTaskConfiguration["providers"][number][] = [{ id: "stub", local: true, model: "fixed", credential: null, input: inputCapabilities("stub") }];
-    if (!demo) for (const { id, ref, configured, source } of (await describeKeys()).keys)
-      providers.push({ id, local: false, model: "required", input: inputCapabilities(id), credential: { ref, configured: configured === true, source } });
+    if (!demo) {
+      const { closed, keys } = await describeKeys();
+      // The keys count as exposed until the person puts the rights right: no chat starts, not even one that needs no key.
+      if (closed?.exposed) throw closed.exposed;
+      for (const { id, ref, configured, source } of keys)
+        providers.push({ id, local: false, model: "required", input: inputCapabilities(id), credential: { ref, configured: configured === true, source } });
+    }
     // A local model server on the Studio host: no credential, but the operator still names the model; nothing is probed here.
     if (!demo) for (const id of STUDIO_LOCAL_PROVIDERS) providers.push({ id, local: true, model: "required", credential: null, input: inputCapabilities(id) });
     const device = !demo && plan ? onDeviceModel() : null;

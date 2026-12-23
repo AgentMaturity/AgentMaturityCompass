@@ -9,7 +9,6 @@ import type { TrialLaunch } from "./nativeTrial.js";
 import type { TrialBinding } from "./nativeTrialBinding.js";
 import type { SteeringResult } from "../agent/steering.js";
 import type { LiveReader, LiveStream } from "./nativeTaskLive.js";
-import type { CredentialVaultLockedError } from "../credentials/credentialsVault.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 
 /** Browser-safe contract. Workspace, credentials, process and grant selection stay server-owned. */
@@ -191,9 +190,10 @@ export interface NativeTaskPoll {
   readonly task: NativeTaskView; readonly events: readonly NativeTaskEvent[]; readonly truncated: boolean;
   readonly page?: NativeTaskPage;
 }
-/** Where each AI company's key is, never the key. `configured` is null where a closed store hides the answer. */
+/** Where each AI company's key is, never the key. `closed` says why the store does not open; `configured` is null where that hides the answer.
+ * `exposed` is there when other people can read the store. */
 export interface NativeTaskKeys {
-  readonly closed: CredentialVaultLockedError | null;
+  readonly closed: { readonly words: string; readonly exposed?: Error } | null;
   readonly keys: readonly { readonly id: typeof STUDIO_KEY_PROVIDERS[number]; readonly ref: string; readonly configured: boolean | null; readonly source: "env" | "file" | null }[];
 }
 

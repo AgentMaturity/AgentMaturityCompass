@@ -7,8 +7,8 @@ import { sha256Hex } from "../utils/hash.js";
 import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { credentialRef } from "../credentials/credentialRef.js";
-import { CredentialsError, ShadowedWriteError } from "../credentials/credentialsErrors.js";
-import { CredentialVaultLockedError } from "../credentials/credentialsVault.js";
+import { ShadowedWriteError } from "../credentials/credentialsErrors.js";
+import { CredentialVaultLockedError, keyStoreWords } from "../credentials/credentialsVault.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { beginOpenRouterSignIn, KEY_DAYS, KEY_LIMITS_USD, openRouterSignIn } from "../identity/openRouterSignIn.js";
 import { AI_COMPANIES, AI_COMPANY_IDS, aiCompany, companyKeyName, type AiCompanyId } from "../llm/aiCompanies.js";
@@ -16,8 +16,9 @@ import { assertKeyCanBeKept, CompanyKeyRefused, keepCompanyKey, notAllowed, test
 import { companyListFor } from "../llm/companyModels.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
+import { A4StoreError } from "./a4Store.js";
 import { modelsOf } from "./modelChoices.js";
-import { localPerson, ownerScope } from "./trialRouter.js";
+import { localPerson, ownerScope, type KeptConnection } from "./trialRouter.js";
 
 const provider = z.enum(AI_COMPANY_IDS);
 const isCompany = (id: string): id is AiCompanyId => provider.safeParse(id).success;
@@ -34,21 +35,24 @@ function wipeKey(input: unknown): void {
   if (input !== null && typeof input === "object" && Object.hasOwn(input, "key")) (input as { key: unknown }).key = "";
 }
 
-/** What keeps AMC from using a key or the store, in plain words with what to do. Every other error stays as it is. */
-function inWords(error: unknown): unknown {
-  if (error instanceof CredentialVaultLockedError) return a4Fail(423, "A4_KEY_STORE_LOCKED", error.words);
+/** What keeps AMC from using a key or the store, in plain words with what to do. An answer of this route stays as it is. */
+function inWords(error: unknown): A4StoreError {
+  if (error instanceof A4StoreError) return error;
   if (error instanceof ShadowedWriteError) return a4Fail(409, "A4_KEY_FROM_ENVIRONMENT", `This key comes from the environment variable ${error.ref}, which AMC was started with. `
     + "It is used first and cannot be changed here. To change it, set or remove that variable where AMC is started, then start AMC again.");
   if (error instanceof CompanyKeyRefused) return a4Fail(error.status, error.code, error.message);
-  return error instanceof CredentialsError ? a4Fail(409, "A4_KEY_STORE_UNUSABLE", error.message) : error;
+  return error instanceof CredentialVaultLockedError ? a4Fail(423, "A4_KEY_STORE_LOCKED", error.words) : a4Fail(409, "A4_KEY_STORE_UNUSABLE", keyStoreWords(error));
 }
 
 async function withStore<T>(route: A4Route, work: (store: LocalCredentialsService) => T | Promise<T>): Promise<T> {
-  const store = localPerson(route).native.service.openKeyStore();
-  try { return await work(store); } finally { await store.close(); }
+  const { service } = localPerson(route).native;
+  try {
+    const store = service.openKeyStore();
+    try { return await work(store); } finally { await store.close(); }
+  } catch (error) { throw inWords(error); }
 }
 
-/** Every company and whether its key is saved; `saved` is null where a locked store hides the answer. It also ends a sign-in with OpenRouter. */
+/** Every company and whether its key is saved; `saved` is null where a store that does not open hides the answer. It also ends a sign-in with OpenRouter. */
 async function status(route: A4Route) {
   const signIn = await openRouterSignIn(ownerScope(route, localPerson(route)), (key, confirmed) => save(route, "openrouter", key, confirmed));
   const { closed, keys } = await localPerson(route).native.service.describeKeys();
@@ -78,7 +82,7 @@ const save = (route: A4Route, id: AiCompanyId, key: string, confirmed = false) =
   const ref = credentialRef(companyKeyName(id));
   assertKeyCanBeKept(store, id);
   change(route, id, store.resolve(ref), confirmed);
-  const tested = await keepCompanyKey(store, route.workspace, id, key, undefined, async value => {
+  const tested = await keepCompanyKey(store, route.workspace, id, key, async value => {
     const remember = await store.modify(ref, async current => ({ value, result: change(route, id, current, confirmed) }));
     remember(value);
   });
@@ -123,11 +127,14 @@ async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<u
   }
 }
 
-export async function handleKeys(route: A4Route): Promise<void> {
-  localPerson(route);
+export async function handleKeys(asked: A4Route): Promise<void> {
+  localPerson(asked);
+  // A closed connection has no address, and the person may leave the page while a company answers. The session, the role and the emergency stop are looked up again each time.
+  const { remoteAddress, localAddress, localPort } = asked.req.socket;
+  const route: A4Route & KeptConnection = { ...asked, connection: { remoteAddress, localAddress, localPort } };
   assertQuery(route.params, []);
   const { body } = await readJson(route, keyBody, wipeKey);
-  const result = await answer(route, body).catch((error: unknown) => { throw inWords(error); });
+  const result = await answer(route, body);
   localPerson(route);
   apiSuccess(route.res, result);
 }

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { registerCredentialsCommands } from "../src/cli-credentials-commands.js";
+import { registerModelsCommands } from "../src/cli-models-commands.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
 import { AI_COMPANIES, companyKeyName } from "../src/llm/aiCompanies.js";
@@ -75,6 +76,24 @@ test("a key under any other name is stored as it is, and nobody is asked about i
   expect(JSON.parse(said.out)).toEqual({ ref: "MY_GATEWAY_KEY", configured: true, source: "file", writable: true, stored: true });
   expect(companies.asked).toEqual([]);
   expect(await stored("MY_GATEWAY_KEY")).toBe(key);
+});
+
+// A wrapped paste or a two-line secret file. The network code's own error repeats the whole header, and a build server keeps that line.
+test.each([["xai", "XAI_API_KEY"], ["gemini", "GEMINI_API_KEY"]])("amc models list never prints a key that cannot be sent: %s", async (provider, name) => {
+  const said: string[] = [], program = new Command();
+  for (const way of ["log", "error"] as const) vi.spyOn(console, way).mockImplementation((...parts: unknown[]) => { said.push(parts.map(String).join(" ")); });
+  registerModelsCommands(program);
+  for (const inside of ["\n", "\r\n", " ", "\u4e2d"]) {
+    const first = madeUp(), second = madeUp();
+    vi.stubEnv(name, `${first}${inside}${second}`);
+    await program.parseAsync(["models", "list", "--provider", provider], { from: "user" });
+    expect([process.exitCode, said.length]).toEqual([1, 1]);
+    process.exitCode = undefined;
+    const line = said.pop()!;
+    for (const part of [first, second]) expect(line).not.toContain(part);
+    expect(line).toContain("This is not a whole key. A key is one long word without spaces or line breaks. Nothing was sent.");
+  }
+  expect(companies.asked).toEqual([]);
 });
 
 test("in a folder that holds AMC's own files the key is kept untested, and nothing is sent or written there", async () => {

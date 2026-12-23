@@ -10,7 +10,7 @@ import type { LocalCredentialsService } from "../credentials/localCredentialsSer
 import { ManagedModelRefused } from "../managed/managedFloor.js";
 import { EgressBlocked, isEgressRefusal } from "../residency/checkEgress.js";
 import { AI_COMPANY_IDS, aiCompany, companyKeyName, guessCompany, type AiCompanyId } from "./aiCompanies.js";
-import { askWithKey } from "./companyRequest.js";
+import { askWithKey, BrokenKeyError } from "./companyRequest.js";
 
 export interface KeyTest {
   readonly test: "accepted" | "refused" | "not-tested";
@@ -55,6 +55,7 @@ export async function testCompanyKey(workspace: string, id: AiCompanyId, key: st
   let answer: Awaited<ReturnType<typeof askWithKey>>;
   try { answer = await askWithKey(workspace, id, key); }
   catch (error) {
+    if (error instanceof BrokenKeyError) return { test: "refused", reason: error.message };
     // The error's own text stays out: a network error can quote the request.
     return { test: "not-tested", reason: notAllowed(error, name)?.words
       ?? `AMC could not reach ${name}, so the key is not tested yet. Check your internet connection, then test the key again.` };
@@ -62,9 +63,12 @@ export async function testCompanyKey(workspace: string, id: AiCompanyId, key: st
   if (answer === null) return { test: "not-tested", reason: `AMC has no test for a key from ${name}. Your first chat shows whether the key works.` };
   const { status, says } = answer;
   if (status >= 200 && status < 300) return { test: "accepted", reason: `${name} accepts this key.` };
+  if (status === 401 && id === "gemini") // Google's page, read on 2026-12-23 (aistudio.google.com/docs/api-key): up to a minute until a new key works
+    return { test: "refused", reason: `${name} did not accept this key. A new key can need a minute: wait, then try again. If the key is not new, copy it again from your ${name} account.` };
   if (status === 401 || (status === 400 && refusedWith400(id, says)))
     return { test: "refused", reason: `${name} did not accept this key. Copy it again from your ${name} account, or make a new one.` };
-  if (status === 403) return { test: "refused", reason: `${name} did not let this key in. It may be limited to some uses. Make a key without such limits in your ${name} account.` };
+  if (status === 403) return { test: "refused", reason: `${name} did not let this key in. ${name} may not serve your country or network: if you use a VPN, try without it. `
+    + `Or the key is limited to some uses: look at it in your ${name} account.` };
   if (status === 400 && id === "anthropic" && says.includes("anthropic-workspace-id"))
     return { test: "refused", reason: "This key belongs to a whole Anthropic organization. AMC needs a key for one workspace: make a new key in your Anthropic account and choose a workspace for it." };
   return { test: "not-tested", reason: `${name} could not check the key just now (its answer was ${status}). Test the key again in a few minutes.` };
@@ -81,10 +85,10 @@ export function assertKeyCanBeKept(store: LocalCredentialsService, id: AiCompany
 }
 
 /**
- * Tests a key and keeps it unless its company refuses it; an older key stays until then. `stillAllowed` runs after the
- * company answered and throws when the person signed out in the meantime.
+ * Tests a key and keeps it unless its company refuses it; an older key stays until then. `save` runs after the company
+ * answered: it looks up again whether this person may still do it.
  */
-export async function keepCompanyKey(store: LocalCredentialsService, workspace: string, id: AiCompanyId, typed: string, stillAllowed?: () => void,
+export async function keepCompanyKey(store: LocalCredentialsService, workspace: string, id: AiCompanyId, typed: string,
   save?: (key: string) => Promise<void>): Promise<KeyTest> {
   assertKeyCanBeKept(store, id);
   const { name } = aiCompany(id), ref = credentialRef(companyKeyName(id)), key = typed.trim(), before = store.describe(ref);
@@ -96,7 +100,6 @@ export async function keepCompanyKey(store: LocalCredentialsService, workspace: 
   }
   const tested = await testCompanyKey(workspace, id, key);
   if (tested.test === "refused") throw new CompanyKeyRefused(422, "A4_KEY_REFUSED", `${tested.reason} ${before.configured ? "The key you saved before is still in use." : "Nothing was saved."}`);
-  stillAllowed?.();
   if (save) await save(key); else await store.set(ref, key);
   return tested;
 }

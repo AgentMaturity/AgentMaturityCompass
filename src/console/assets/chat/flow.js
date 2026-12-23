@@ -65,7 +65,7 @@ const cutOff = ({ halted }, task) => task.turnEndReason === "cancelled" && follo
 function badEnd(state, { task, events }, ai) {
   const turn = turnsOf(events, task).at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
   return kind && failOf(state, kind, ai, {
-    text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, closed: task.state === "closed"
+    why: kind === "locked" ? task.error : undefined, text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, closed: task.state === "closed"
   });
 }
 

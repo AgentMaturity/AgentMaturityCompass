@@ -3,11 +3,15 @@
  * encrypted key store and a stand-in for the companies. Every key here is made up in the test and goes nowhere.
  */
 import { randomBytes } from "node:crypto";
-import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { handleA4Route } from "../../src/a4/a4Router.js";
+import { addUser } from "../../src/auth/authApi.js";
 import { credentialRef } from "../../src/credentials/credentialRef.js";
+import { CREDENTIALS_LOCK_NAME } from "../../src/credentials/credentialsVault.js";
 import { LocalCredentialsService } from "../../src/credentials/localCredentialsService.js";
+import { acquireControlFileLock } from "../../src/lifecycle/controlFileLock.js";
 import { AI_COMPANIES, companyKeyName, guessCompany, type AiCompanyId } from "../../src/llm/aiCompanies.js";
 import { activateKillSwitch } from "../../src/runtime/killSwitch.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
@@ -29,6 +33,8 @@ function a4Workspace(...args: Parameters<typeof fixture>) {
   return f;
 }
 const ask = (f: A4Workspace, body: object, who: Who = f.owner) => a4(f.workspace, who, "POST", path, body, { local: true });
+/** Whoever starts a chat in Studio. */
+const person = { principalId: "session:LOCAL_USER:x", agentId: "default", demo: false };
 /** A made-up key, new in every test, so finding it anywhere means that AMC put it there. */
 const madeUp = (starts = "") => `${starts}${randomBytes(24).toString("hex")}`;
 const save = (f: A4Workspace, provider: AiCompanyId, key: string) => ask(f, { action: "save", provider, key });
@@ -64,6 +70,9 @@ test("only the owner, signed in directly on this computer, reaches the keys, and
   const status = { action: "status" };
   expect(refusal(await a4(f.workspace, f.owner, "POST", path, status))).toEqual([403, "A4_LOCAL_OWNER_ONLY"]);
   for (const who of ["demo", "admin"] as const) expect((await ask(f, status, who)).status).toBe(403);
+  // Someone who may chat here but is no owner is refused by the list of roles, before the route looks at anything.
+  const operator = addUser({ workspace: f.workspace, username: "operator", roles: ["OPERATOR"], password: "p235-operator-password" });
+  expect(refusal(await ask(f, status, operator))).toEqual([403, "A4_LOCAL_OWNER_ONLY"]);
   expect((await a4(f.workspace, f.owner, "POST", path, status, { local: true, executionAllowed: false })).status).toBe(403);
   for (const body of [{}, { action: "list" }, { ...status, provider: "anthropic" }, { action: "test", provider: "azure-openai" },
     { action: "test", provider: "anthropic", baseUrl: "https://example.org" }, { action: "remove", provider: "anthropic" }, { action: "begin", provider: "anthropic" }])
@@ -74,7 +83,7 @@ test("only the owner, signed in directly on this computer, reaches the keys, and
 
 test("a key its company accepts is kept, encrypted, and counts for chats at once", async () => {
   const f = a4Workspace({ solo: true }), key = madeUp("sk-ant-");
-  const connected = async () => (await serviceFor(f.workspace).configuration({ principalId: "session:LOCAL_USER:x", agentId: "default", demo: false }))
+  const connected = async () => (await serviceFor(f.workspace).configuration(person))
     .providers.find((entry) => entry.id === "anthropic")!.credential;
   expect(await connected()).toEqual({ ref: "ANTHROPIC_API_KEY", configured: false, source: null });
   companies.answer = () => ({ body: { data: [], has_more: false } });
@@ -120,6 +129,31 @@ test.each<[AiCompanyId, unknown, string]>([
   expect(refusal(reply)).toEqual([422, "A4_KEY_REFUSED"]);
   expect(sentence(reply)).toContain(words);
   expect(await stored(provider)).toBeNull();
+});
+
+test("a Google key made a moment ago: AMC keeps nothing and says to wait, not to make another", async () => {
+  const f = a4Workspace({ solo: true }), key = madeUp("AQ.");
+  companies.answer = () => ({ status: 401, body: { error: { code: 401, status: "UNAUTHENTICATED" } } });
+  const young = await save(f, "gemini", key);
+  expect(refusal(young)).toEqual([422, "A4_KEY_REFUSED"]);
+  const wait = "Google did not accept this key. A new key can need a minute: wait, then try again. If the key is not new, copy it again from your Google account.";
+  expect(sentence(young)).toBe(`${wait} Nothing was saved.`);
+  expect(await stored("gemini")).toBeNull();
+  companies.answer = () => ({ body: { models: [] } });
+  expect((await save(f, "gemini", key)).body.data).toMatchObject({ saved: true, test: "accepted" });
+  // The same words where nothing is being saved.
+  companies.answer = () => ({ status: 401 });
+  expect((await ask(f, { action: "test", provider: "gemini" })).body.data).toEqual({ test: "refused", reason: wait });
+});
+
+test("a 403 can come from the country or the network, and AMC says so", async () => {
+  const f = a4Workspace({ solo: true });
+  companies.answer = () => ({ status: 403, body: { error: { code: "unsupported_country_region_territory" } } });
+  const reply = await save(f, "openai", madeUp());
+  expect(refusal(reply)).toEqual([422, "A4_KEY_REFUSED"]);
+  expect(sentence(reply)).toBe("OpenAI did not let this key in. OpenAI may not serve your country or network: if you use a VPN, try without it. "
+    + "Or the key is limited to some uses: look at it in your OpenAI account. Nothing was saved.");
+  expect(await stored("openai")).toBeNull();
 });
 
 test.each<[string, AiCompanyId, CompanyStandIn["answer"], RegExp, number]>([
@@ -170,6 +204,16 @@ test("a key in the environment wins: it is named, tested, and cannot be changed 
   expect(companies.asked[0]!.headers.authorization).toBe(`Bearer ${key}`);
 });
 
+test("a key in the environment that no request can carry is said to be broken, not the internet", async () => {
+  vi.stubEnv("OPENAI_API_KEY", `${madeUp("sk-proj-")}\n${madeUp()}`);
+  const f = a4Workspace({ solo: true }), broken = "This is not a whole key. A key is one long word without spaces or line breaks. Nothing was sent. Copy the key again from the company that gave it to you.";
+  expect((await ask(f, { action: "test", provider: "openai" })).body.data).toEqual({ test: "refused", reason: broken });
+  const models = await ask(f, { action: "models", provider: "openai" });
+  expect(refusal(models)).toEqual([422, "A4_KEY_REFUSED"]);
+  expect(sentence(models)).toBe(broken);
+  expect(companies.asked).toEqual([]);
+});
+
 test("a saved key can be tested again and removed", async () => {
   const f = a4Workspace({ solo: true });
   expect(refusal(await ask(f, { action: "test", provider: "deepseek" }))).toEqual([409, "A4_KEY_MISSING"]);
@@ -195,6 +239,24 @@ test("an emergency stop holds the test back, and the answer says so", async () =
   expect(companies.asked).toEqual([]);
 });
 
+test.each([["signs out", 401, "A4_AUTH_REQUIRED"], ["stops AMC's writing", 403, "A4_LOCAL_OWNER_ONLY"]] as const)(
+  "a person who %s while the company answers: nothing is kept and nothing is told", async (what, status, code) => {
+    const f = a4Workspace({ solo: true }), older = madeUp();
+    companies.answer = () => ({ body: { data: [] } });
+    await save(f, "groq", older);
+    let over = false;
+    const router: typeof handleA4Route = (to, method, req, res, context) => handleA4Route(to, method, req, res, { ...context,
+      revalidateAuthority: () => !over || what !== "signs out",
+      nativeTasks: { ...context.nativeTasks!, executionAllowed: () => !over || what === "signs out" } });
+    companies.answer = () => { over = true; return { body: { data: [{ id: "llama-9-70b", active: true }] } }; };
+    for (const body of [{ action: "save", provider: "groq", key: madeUp(), confirmed: true }, { action: "test", provider: "groq" }, { action: "models", provider: "groq" }]) {
+      over = false;
+      const reply = await a4(f.workspace, f.owner, "POST", path, body, { local: true, router });
+      expect([over, ...refusal(reply), reply.body.data], body.action).toEqual([true, status, code, undefined]);
+      expect(await stored("groq"), body.action).toBe(older);
+    }
+  });
+
 test("a store AMC cannot open is said in plain words, holds everything back, and never stops the page", async () => {
   const first = a4Workspace({ solo: true }), home = process.env.AMC_HOME!, key = madeUp();
   companies.answer = () => ({ body: { data: [] } });
@@ -208,7 +270,9 @@ test("a store AMC cannot open is said in plain words, holds everything back, and
     return f;
   };
   companies.asked.length = 0;
-  for (const [over, words] of [[{}, /^This workspace cannot open the keys saved on this computer\. .*Open AMC in that workspace\./u],
+  // An installed AMC has no docs folder, so the sentence gives the web address of the section. The address follows the heading.
+  expect(readFileSync(new URL("../../docs/VAULT.md", import.meta.url), "utf8")).toContain("\n### One key store, several workspaces\n");
+  for (const [over, words] of [[{}, /^This workspace cannot open the keys saved on this computer\. .*Open AMC in that workspace\. .*\(https:\/\/github\.com\/AgentMaturity\/AgentMaturityCompass\/blob\/main\/docs\/VAULT\.md#one-key-store-several-workspaces\)\.$/u],
     [{ AMC_VAULT_PASSPHRASE: undefined }, /started without its passphrase\. Stop AMC and start it again with: amc up$/u]] as const) {
     const f = second(over), status = (await ask(f, { action: "status" })).body.data!;
     expect(status).toMatchObject({ store: "locked", reason: expect.stringMatching(words) as string });
@@ -219,7 +283,7 @@ test("a store AMC cannot open is said in plain words, holds everything back, and
       expect(refusal(reply), body.action).toEqual([423, "A4_KEY_STORE_LOCKED"]);
       expect(sentence(reply)).toMatch(words);
     }
-    const { providers } = await serviceFor(f.workspace).configuration({ principalId: "session:LOCAL_USER:x", agentId: "default", demo: false });
+    const { providers } = await serviceFor(f.workspace).configuration(person);
     expect(providers.find((entry) => entry.id === "mistral")!.credential).toEqual({ ref: "MISTRAL_API_KEY", configured: false, source: null });
     expect(providers.find((entry) => entry.id === "groq")!.credential).toEqual({ ref: "GROQ_API_KEY", configured: true, source: "env" });
   }
@@ -235,13 +299,65 @@ test("a key file other people on this computer can read is not used until it is 
   companies.answer = () => ({ body: { data: [] } });
   await save(f, "groq", madeUp());
   chmodSync(file, 0o644);
-  for (const body of [{ action: "status" }, { action: "test", provider: "groq" }]) {
-    const reply = await ask(f, body);
-    expect(refusal(reply)).toEqual([409, "A4_KEY_STORE_UNUSABLE"]);
-    expect(sentence(reply)).toContain(`chmod 600 ${file}`);
-  }
+  expect((await ask(f, { action: "status" })).body.data).toMatchObject({ store: "locked", reason: expect.stringContaining(`chmod 600 ${file}`) as string });
+  const reply = await ask(f, { action: "test", provider: "groq" });
+  expect(refusal(reply)).toEqual([409, "A4_KEY_STORE_UNUSABLE"]);
+  expect(sentence(reply)).toContain(`chmod 600 ${file}`);
+  // Its keys count as exposed, so Studio offers no AI and starts no chat, not even one that needs no key.
+  await expect(serviceFor(f.workspace).configuration(person)).rejects.toMatchObject({ name: "CredentialsFilePermissionsError", kind: "file", mode: 0o644 });
   chmodSync(file, 0o600);
   expect(await row(f, "groq")).toMatchObject({ saved: true });
+  expect((await serviceFor(f.workspace).configuration(person)).providers.length).toBeGreaterThan(1);
+});
+
+test("whatever keeps the key store closed, the page still shows its list and says what to do", async () => {
+  const f = a4Workspace({ solo: true }), file = join(process.env.AMC_HOME!, ".credentials.yaml"), phrase = join(process.env.AMC_HOME!, "..", "keys-passphrase"), secret = madeUp();
+  const aside = (path: string) => { renameSync(path, `${path}.aside`); }, back = (path: string) => { rmSync(path, { force: true }); renameSync(`${path}.aside`, path); };
+  writeFileSync(phrase, secret, { mode: 0o600 });
+  vi.stubEnv("AMC_CREDENTIALS_PASSPHRASE_FILE", phrase);
+  companies.answer = () => ({ body: { data: [] } });
+  await save(f, "groq", madeUp());
+  const passphrase = `AMC cannot open its key store, because it cannot use the passphrase file ${phrase}. The file must be there, hold the passphrase and be readable by you alone. Put that right, then try again.`;
+  for (const [what, spoil, mend, words] of [
+    ["passphrase file gone", () => { aside(phrase); }, () => { back(phrase); }, passphrase],
+    ["passphrase file empty", () => { writeFileSync(phrase, ""); }, () => { writeFileSync(phrase, secret); }, passphrase],
+    ["passphrase file open to others", () => { chmodSync(phrase, 0o644); }, () => { chmodSync(phrase, 0o600); }, passphrase],
+    ["the store is a link", () => { aside(file); symlinkSync(`${file}.aside`, file); }, () => { back(file); }, `The key store ${file} must be a normal file without links. Put the file itself there, then try again.`]
+  ] as const) {
+    spoil();
+    const { status, body } = await ask(f, { action: "status" });
+    expect([status, body.data], what).toEqual([200, expect.objectContaining({ store: "locked", reason: words })]);
+    expect(await row(f, "groq"), what).toMatchObject({ saved: null, from: null });
+    for (const action of [{ action: "test" }, { action: "models" }, { action: "save", key: madeUp() }, { action: "remove", confirmed: true }]) {
+      const reply = await ask(f, { ...action, provider: "groq" });
+      expect(refusal(reply), `${what}, ${action.action}`).toEqual([409, "A4_KEY_STORE_UNUSABLE"]);
+      expect(sentence(reply)).toBe(words);
+    }
+    // The list of AIs loads too, without the saved keys.
+    const { providers } = await serviceFor(f.workspace).configuration(person);
+    expect(providers.find((entry) => entry.id === "groq")!.credential, what).toEqual({ ref: "GROQ_API_KEY", configured: false, source: null });
+    mend();
+    expect(await row(f, "groq"), what).toMatchObject({ saved: true, from: "file" });
+  }
+});
+
+test("a key store that another AMC holds or that cannot be written keeps the older key, and the person reads why", async () => {
+  const f = a4Workspace({ solo: true }), home = process.env.AMC_HOME!, older = madeUp();
+  companies.answer = () => ({ body: { data: [] } });
+  await save(f, "groq", older);
+  const release = acquireControlFileLock({ root: home, name: CREDENTIALS_LOCK_NAME });
+  const held = await ask(f, { action: "remove", provider: "groq", confirmed: true });
+  release();
+  expect(refusal(held)).toEqual([409, "A4_KEY_STORE_UNUSABLE"]);
+  expect(sentence(held)).toBe("Another AMC window or command is using the key store. Nothing was changed. Try again in a moment.");
+  // A file where AMC needs a folder: nothing can be written, for root too.
+  rmSync(join(home, ".credentials-locks"), { recursive: true });
+  writeFileSync(join(home, ".credentials-locks"), "");
+  for (const reply of [await ask(f, { action: "save", provider: "groq", key: madeUp(), confirmed: true }), await ask(f, { action: "remove", provider: "groq", confirmed: true })]) {
+    expect(refusal(reply)).toEqual([409, "A4_KEY_STORE_UNUSABLE"]);
+    expect(sentence(reply)).toBe("AMC could not open or write its key store on this computer. Nothing was changed. Check that the disk is not full and that you may write to its folder, then try again.");
+  }
+  expect(await stored("groq")).toBe(older);
 });
 
 test("a company that never answers does not hold the person up: ten seconds, then the key counts as untested", async () => {

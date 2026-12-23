@@ -38,23 +38,26 @@ const reviewBody = z.strictObject({
 const runBody = reviewBody.extend({ confirmed: z.literal(true), reviewDigest: z.string().regex(/^[a-f0-9]{64}$/),
   apiKey: z.string().regex(/^[!-~]{8,4096}$/).optional() });
 
+/** Where a request came from, kept while its connection was open: for a route whose work counts even after the person left the page. */
+export interface KeptConnection { readonly connection?: Pick<A4Route["req"]["socket"], "remoteAddress" | "localAddress" | "localPort"> }
+
 /** Kept narrower than ordinary A4 reads. No forwarding, remote workspace or admin token can start a trial or link an account. */
 export function localOwner(route: A4Route) {
   return localParticipant(route, "OWNER");
 }
 
-export function localPerson(route: A4Route) {
+export function localPerson(route: A4Route & KeptConnection) {
   if (!route.native?.admissionActor?.thisComputer) return localOwner(route);
   if (peopleState(route.workspace) !== "first") throw a4Fail(403, ACCOUNT_NEEDED.code, ACCOUNT_NEEDED.error);
   return localParticipant(route, "OPERATOR");
 }
 
-export function localParticipant(route: A4Route, role: "OWNER" | "APPROVER" | "OPERATOR") {
+export function localParticipant(route: A4Route & KeptConnection, role: "OWNER" | "APPROVER" | "OPERATOR") {
   route.assertAuthority?.();
   const principal = requirePrincipal(route);
   const { req, native } = route;
   if (!!native?.admissionActor?.thisComputer !== (role === "OPERATOR") || !route.assertAuthority || native?.principalId !== "session:" + principal.key ||
-      native.demo || native.executionAllowed() !== true || !isDirectPerson(req, principal, role)) {
+      native.demo || native.executionAllowed() !== true || !isDirectPerson(req, principal, role, route.connection ?? req.socket)) {
     if (role === "APPROVER") throw a4Fail(403, "A4_LOCAL_REVIEWER_ONLY", "Sign in directly on this computer as the assigned reviewer.");
     throw a4Fail(403, "A4_LOCAL_OWNER_ONLY", "Open Studio directly on this computer and sign in as the workspace owner.");
   }

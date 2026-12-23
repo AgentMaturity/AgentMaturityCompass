@@ -1,10 +1,11 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { withControlFileLock } from "../lifecycle/controlFileLock.js";
+import { ControlFileLockError, withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { vaultPassphraseFromEnv } from "../vault/passphraseFile.js";
 import { readSecretMountFile } from "../vault/secretMountFile.js";
 import { unlockedOperatorStoreKey } from "../vault/vault.js";
 import { operatorStoreKey, decryptVaultPayload, encryptVaultPayload, type VaultEnvelope, VAULT_ITERATIONS } from "../vault/vaultCrypto.js";
+import { CredentialsError } from "./credentialsErrors.js";
 import { parseCredentialsFile } from "./credentialsFileFormat.js";
 import { assertOwnerOnly } from "./credentialsFilePermissions.js";
 import { writeCredentialsFileAtomic } from "./credentialsFileWriter.js";
@@ -23,8 +24,27 @@ export class CredentialVaultLockedError extends Error {
     return this.passphrase === "missing"
       ? "AMC's key store is closed, because AMC was started without its passphrase. Stop AMC and start it again with: amc up"
       : "This workspace cannot open the keys saved on this computer. They are locked with the passphrase of the workspace where the first key was saved. "
-        + "Open AMC in that workspace. To use the keys here too, follow \"One key store, several workspaces\" in docs/VAULT.md.";
+        + "Open AMC in that workspace. To use the keys here too, follow \"One key store, several workspaces\" "
+        + "(https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/VAULT.md#one-key-store-several-workspaces).";
   }
+}
+
+/** The passphrase file cannot be used. The message keeps the exact reason for the terminal and the log, and it stops every caller. */
+class CredentialPassphraseFileError extends Error {
+  constructor(readonly file: string, cause: unknown) { super(cause instanceof Error ? cause.message : String(cause), { cause }); }
+}
+
+const unsuitable = (message: string): CredentialsError => new CredentialsError("AMC_CREDENTIAL_FILE_UNSUITABLE", message);
+
+/** Why the key store stays closed or takes no key, for a person on the page: what happened and what to do. Every error of the store has an answer. */
+export function keyStoreWords(error: unknown): string {
+  if (error instanceof CredentialVaultLockedError) return error.words;
+  if (error instanceof CredentialsError) return error.message;
+  if (error instanceof CredentialPassphraseFileError) return `AMC cannot open its key store, because it cannot use the passphrase file ${error.file}. `
+    + "The file must be there, hold the passphrase and be readable by you alone. Put that right, then try again.";
+  if (error instanceof ControlFileLockError) return "Another AMC window or command is using the key store. Nothing was changed. Try again in a moment.";
+  return "AMC could not open or write its key store on this computer. Nothing was changed. "
+    + "Check that the disk is not full and that you may write to its folder, then try again.";
 }
 
 function sameFile(path: string, other: string): boolean {
@@ -42,9 +62,11 @@ function sameFile(path: string, other: string): boolean {
 function password(env: NodeJS.ProcessEnv, paths: CredentialsPaths) {
   const mounted = env.AMC_CREDENTIALS_PASSPHRASE_FILE?.trim();
   for (const source of [mounted, env.AMC_VAULT_PASSPHRASE_FILE?.trim()]) {
-    if (source && sameFile(paths.file, source)) throw new Error("Use separate files for the credential vault and its passphrase.");
+    if (source && sameFile(paths.file, source)) throw unsuitable("The key store and its passphrase must be two separate files. Name another file for the passphrase, then start AMC again.");
   }
-  const phrase = mounted ? readSecretMountFile(mounted, "Credential vault passphrase") : vaultPassphraseFromEnv(env);
+  let phrase: string | null;
+  try { phrase = mounted ? readSecretMountFile(mounted, "Credential vault passphrase") : vaultPassphraseFromEnv(env); }
+  catch (error) { throw new CredentialPassphraseFileError(mounted || env.AMC_VAULT_PASSPHRASE_FILE!.trim(), error); }
   if (phrase !== null) return operatorStoreKey(phrase);
   return env === process.env ? unlockedOperatorStoreKey(process.cwd()) : null;
 }
@@ -53,7 +75,7 @@ function readPrivate(path: string): string | null {
   let fd: number | undefined;
   try {
     const info = lstatSync(path);
-    if (!info.isFile() || info.nlink !== 1) throw new Error("The credential vault requires a regular file with no links.");
+    if (!info.isFile() || info.nlink !== 1) throw unsuitable(`The key store ${path} must be a normal file without links. Put the file itself there, then try again.`);
     fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     const stats = fstatSync(fd);
     if (!stats.isFile() || stats.ino !== info.ino || stats.dev !== info.dev || stats.nlink !== 1)
@@ -101,7 +123,7 @@ export function openCredentialDocument(paths: CredentialsPaths, env: NodeJS.Proc
 /** With the credentials lock held, prove the encrypted file can be read back before replacing the original. */
 function seal(paths: CredentialsPaths, text: string, env: NodeJS.ProcessEnv, expected: string | null) {
   if (paths.fileName.toLowerCase() === ".env" || [paths.userEnvFile, paths.projectEnvFile].some(p => p && sameFile(paths.file, p)))
-    throw new Error("Use a separate credentials file. AMC will never encrypt your .env in place.");
+    throw unsuitable("AMC encrypts its key store, so it does not use a .env file for it. Choose another file with AMC_CREDENTIALS_FILE, then start AMC again.");
   const key = password(env, paths);
   if (!key) throw new CredentialVaultLockedError("missing");
   parseCredentialsFile(paths.file, text);

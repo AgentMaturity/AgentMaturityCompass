@@ -2,7 +2,7 @@ import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { aiCompany, type AiCompanyId } from "../llm/aiCompanies.js";
 import { notAllowed, testCompanyKey } from "../llm/companyKeys.js";
-import { CompanyAnswerError, companyOrigin, listCompanyModels, type CompanyModels } from "../llm/companyRequest.js";
+import { BrokenKeyError, CompanyAnswerError, companyOrigin, listCompanyModels, type CompanyModels } from "../llm/companyRequest.js";
 import { nativeTaskInputCapabilities } from "../studio/nativeTaskInput.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
@@ -25,7 +25,7 @@ export async function modelsOf(route: A4Route, provider: AiCompanyId | LocalServ
     if (rule !== null) throw a4Fail(403, rule.code, rule.words);
     if (isLocal(provider)) throw unavailable(`${name} does not answer on this computer at ${companyOrigin(provider)}. Start it and try again, or type the name of the model.`);
     // Only the key test knows what each company means with its answer: Google and xAI say 400 to a wrong key.
-    const tested = error instanceof CompanyAnswerError && key !== null ? await testCompanyKey(route.workspace, provider, key) : null;
+    const tested = (error instanceof CompanyAnswerError || error instanceof BrokenKeyError) && key !== null ? await testCompanyKey(route.workspace, provider, key) : null;
     if (tested?.test === "refused") throw a4Fail(422, "A4_KEY_REFUSED", tested.reason);
     throw unavailable(`AMC could not read the list of models from ${name}. Try again in a few minutes, or type the name of the model.`);
   }

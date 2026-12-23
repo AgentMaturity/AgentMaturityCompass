@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 const LIFETIME_MS = 5 * 60_000;
+const oneTimeWord = (): string => randomBytes(32).toString("base64url");
 
 type ReturnOutcome<Grant> = { readonly state: "waiting" | "denied" | "expired" | "failed" } | { readonly state: "received"; readonly grant: Grant };
 
@@ -25,12 +26,17 @@ export async function oneTimeReturn<Grant>(input: {
   /** The listener is always on 127.0.0.1. This is the name the company allows for it. */
   readonly host: "127.0.0.1" | "localhost";
   readonly path: string;
+  /**
+   * For a company that leaves `state` out when the person cancels. A second one-time word then ends the path, and it can
+   * only cancel: a code still needs the right `state`.
+   */
+  readonly cancelsWithoutState?: true;
   /** What the person reads in the browser when it worked. */
   readonly done: string;
   /** What to keep of a well-formed answer; null refuses it. */
   readonly accept: (code: string, query: URLSearchParams, address: string) => Grant | null;
 }): Promise<OneTimeReturn<Grant>> {
-  const state = randomBytes(32).toString("base64url"), expiresAt = Date.now() + LIFETIME_MS;
+  const state = oneTimeWord(), path = input.cancelsWithoutState ? `${input.path}/${oneTimeWord()}` : input.path, expiresAt = Date.now() + LIFETIME_MS;
   let outcome: ReturnOutcome<Grant> = { state: "waiting" };
   let address: URL;
   const server = createServer({ requestTimeout: 5_000, headersTimeout: 5_000, keepAliveTimeout: 1_000 }, (req, res) => {
@@ -42,15 +48,16 @@ export async function oneTimeReturn<Grant>(input: {
     res.setHeader("Connection", "close");
     const reject = () => { res.statusCode = 400; res.end("This sign-in link is invalid or expired. Return to AMC and try again."); };
     if (outcome.state !== "waiting" || Date.now() >= expiresAt || req.method !== "GET" || req.socket.remoteAddress !== "127.0.0.1" ||
-        req.headers.host !== address.host || !req.url?.startsWith(input.path + "?") || req.url.length > 8192) return reject();
-    const query = new URLSearchParams(req.url.slice(input.path.length + 1));
+        req.headers.host !== address.host || (req.url !== path && !req.url?.startsWith(path + "?")) || req.url.length > 8192) return reject();
+    const query = new URLSearchParams(req.url.slice(path.length + 1));
     const returned = Buffer.from(query.get("state") ?? "");
-    if (query.getAll("state").length !== 1 || returned.length !== state.length || !timingSafeEqual(Buffer.from(state), returned)) return reject();
-    // A matching state is consumed on success, provider denial or malformed response.
+    const cancelled = input.cancelsWithoutState === true && !query.has("state") && !query.has("code");
+    if (!cancelled && (query.getAll("state").length !== 1 || returned.length !== state.length || !timingSafeEqual(Buffer.from(state), returned))) return reject();
+    // From here on the sign-in is used up: by a success, a cancel or a malformed answer.
     outcome = { state: "failed" };
     server.close();
-    if (query.has("error")) {
-      if (query.get("error") === "access_denied") outcome = { state: "denied" };
+    if (cancelled || query.has("error")) {
+      if ((query.get("error") ?? "access_denied") === "access_denied") outcome = { state: "denied" };
       res.end("Sign-in was cancelled. Return to AMC to choose another connection.");
       return;
     }
@@ -66,7 +73,7 @@ export async function oneTimeReturn<Grant>(input: {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);
   });
-  address = new URL(`http://${input.host}:${(server.address() as AddressInfo).port}${input.path}`);
+  address = new URL(`http://${input.host}:${(server.address() as AddressInfo).port}${path}`);
   const close = () => {
     clearTimeout(timer);
     outcome = { state: "expired" };

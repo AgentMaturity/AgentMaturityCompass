@@ -28,6 +28,16 @@ export class CompanyAnswerError extends Error {
   constructor(readonly status: number) { super(`Model enumeration failed: HTTP ${status}`); }
 }
 
+/** One word of visible characters, which a header can carry. */
+const KEY_WORD = /^[!-~]+$/;
+
+/** A key that no company gave out like this. AMC says so itself: the error of the network code would repeat the whole header, and the key with it. */
+export class BrokenKeyError extends Error {
+  constructor() {
+    super("This is not a whole key. A key is one long word without spaces or line breaks. Nothing was sent. Copy the key again from the company that gave it to you.");
+  }
+}
+
 interface CompanyRequest {
   readonly workspace: string; readonly providerId: string; readonly origin: string; readonly list: CompanyList;
   /** Null for a model server on this computer. */
@@ -46,7 +56,8 @@ export async function askCompany(workspace: string, providerId: string, url: str
   return fetch(url, { ...init, redirect: "error" });
 }
 
-function ask({ workspace, providerId, origin, list, key, signal }: CompanyRequest, path: string, query: Readonly<Record<string, string>>): Promise<Response> {
+async function ask({ workspace, providerId, origin, list, key, signal }: CompanyRequest, path: string, query: Readonly<Record<string, string>>): Promise<Response> {
+  if (key !== null && !KEY_WORD.test(key)) throw new BrokenKeyError();
   const asked = new URLSearchParams(query).toString();
   return askCompany(workspace, providerId, `${origin}${path}${asked === "" ? "" : `?${asked}`}`,
     { method: "GET", headers: { accept: "application/json", ...(key === null ? {} : list.headers(key)) }, signal });
