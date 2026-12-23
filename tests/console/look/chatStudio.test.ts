@@ -174,7 +174,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
     };
     const ask = async (words: string): Promise<void> => { await field(page).fill(words); await field(page).press("Enter"); };
     await aboutYou("/lines", { method: "POST", body: { kind: "answers", text: "Answer in short sentences." } });
-    await answer(async () => { await ask("Explain gloves."); await takeLocal(page); });
+    await answer(() => ask("Explain gloves.")); // a new browser goes on with the AI of the newest chat
     await page.getByRole("button", { name: "Used: how you like answers" }).click();
     const box = page.getByRole("dialog", { name: "What the AI knew about you" });
     expect(await box.innerText()).toContain("Answer in short sentences.");

@@ -53,11 +53,11 @@ function available(can, ai) {
 
 export const usable = can => recall().filter(ai => available(can, ai));
 
-/** Keep this browser's choice ahead of the newest chat, then use a configured default. */
+/** This browser's choice first, then the AI of the newest chat, then a configured one. Made-up answers are always a choice. */
 export function aiFor(can, newest) {
   const company = can.providers.find(({ id, credential }) => credential?.configured && Object.hasOwn(COMPANIES, id));
   const ready = company?.id ?? offerOf(can, { provider: PLAN })?.id;
-  return usable(can)[0] ?? (newest && !newest.helperId && available(can, newest) ? known(newest) : null) ?? (ready ? known({ provider: ready }) : null);
+  return usable(can)[0] ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? known(newest) : null) ?? (ready ? known({ provider: ready }) : null);
 }
 
 /** Puts a chat into the list. `old`: the chat that it takes the place of. */
