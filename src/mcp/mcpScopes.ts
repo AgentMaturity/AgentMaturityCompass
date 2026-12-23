@@ -180,6 +180,9 @@ export function mergeScopedMcpSelection<T extends { readonly mcp?: readonly stri
  * behind and a `--force` add never replaces a valid file with an invalid one. The user-scope directory is created
  * owner-only and an existing one is tightened, because `assertPrivateFile` refuses a group-writable parent.
  */
+/** The text of a saved file, so its digest is known before it is written. */
+export const scopedMcpText = (config: NativeMcpConfiguration): string => `${JSON.stringify(config, null, 2)}\n`;
+
 /** Writes the file; with `checkOnly` it runs every check (id, existing file, other scope, schema) and writes nothing. */
 export function writeScopedMcpConfig(dirs: McpScopeDirs, scope: McpScope, config: NativeMcpConfiguration, force = false,
   checkOnly = false): { readonly path: string; readonly sha256: string } {
@@ -189,7 +192,7 @@ export function writeScopedMcpConfig(dirs: McpScopeDirs, scope: McpScope, config
   if (!force && existsSync(join(dirs[other], `${id}.json`))) return refuse(`${id} already exists in the ${other} scope (${join(dirs[other], `${id}.json`)}); use another id, or --force to create a collision that --mcp must then qualify.`);
   mkdirSync(dirs[scope], { recursive: true, mode: 0o700 });
   if (scope === "user") chmodSync(dirs[scope], 0o700); // a directory that already existed (an earlier add under umask 002 made it 0775) is tightened too
-  const bytes = `${JSON.stringify(config, null, 2)}\n`;
+  const bytes = scopedMcpText(config);
   const pending = join(dirs[scope], `.${id}.${randomBytes(6).toString("hex")}.pending`);
   writeFileAtomic(pending, bytes, 0o600);
   try { loadNativeMcpConfiguration(pending); }

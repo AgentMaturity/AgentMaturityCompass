@@ -22,7 +22,7 @@ test("every other Studio operation refuses the computer cookie before dispatch",
     const headers = await f.headers();
     const operations = dispatchNames(requestInventory());
     // A floor, not a count: a new route joins the walk by itself and must be refused like the others.
-    expect(operations.length).toBeGreaterThanOrEqual(974);
+    expect(operations.length).toBeGreaterThanOrEqual(1_027);
     for (const operation of [...operations, "GET /AUTH/me", "GET /auth//me", "GET /auth/me/", "GET /auth%2fme",
       "DELETE /auth/me", "GET " + chats + "//options", "POST " + chats + "/{}/steer", "POST /api/v1/a4/projects/{}/comments"]) {
       if (allowed.has(operation) || ["GET /console", "GET /console/", "GET /console/home", "GET /console/dashboard", "GET /console/dashboard.html", "GET /console/score", "GET /favicon.ico"].includes(operation)) continue;

@@ -18,7 +18,7 @@ import type { NativeToolCapability } from "./nativeToolCapabilities.js";
 import type { ExplicitShellOptIn } from "../sandbox/nativeShellGate.js";
 import type { NativeValidationPlan, NativeValidationResult } from "./nativeValidation.js";
 import { nativeFailureGuidance, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
-import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "./toolSeam.js";
+import { EMPTY_TOOL_SEAM, keepToolsClosed, type AgentToolSeam } from "./toolSeam.js";
 import type { AgentStatus, CompactionConfig, InboxReceipt } from "./loopTypes.js";
 import { resolveCompactionConfig } from "./compaction/promptPressure.js";
 import { readAgentRunSummary } from "./runReport.js";
@@ -42,6 +42,7 @@ import type { RecoveryClaimant } from "../session/sessionRecovery.js";
 import { admitNativeSessionAtOpen } from "../lifecycle/admitNativeUpdate.js";
 import { projectNativeResourceStatus, type NativeResourceStatus } from "../prompt/context/nativeResourceStatus.js";
 import type { CompositionSource } from "../prompt/context/compositionProvenance.js";
+import { recordSkillStart } from "../skills/skillEvidence.js";
 import { applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { activeSkillGuard } from "../skills/skillSessionGuard.js";
 import type { GovernedSkill } from "../skills/skillTiers.js";
@@ -439,6 +440,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         }
       });
       driver = composed.driver;
+      // After the admission above, so the record shows the chat's own tools; before any request, as the driver starts none.
+      if (resumed !== null) keepToolsClosed(toolset?.seam, resumed.closedTools);
       if (init.steeringOwner) driver.bindSteeringOwner(init.steeringOwner);
     } catch (error) {
       // composeNativeAgent settled the session (never as `completed`); before it ran, nothing was opened here.
@@ -467,12 +470,16 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       const guard = toolset?.skillGuard ?? activeSkillGuard(workspace);
       const prepared = prepareSkillTurn({ workspace, prompt: text, ...(guard === undefined ? {} : { guard }) });
       if (!prepared.ok) return prepared.reason;
-      if (prepared.loaded !== undefined) toolset?.recordSkillLoad?.(prepared.loaded as GovernedSkill);
       const refused = await promptRefusal(submitted, prepared.loaded?.name);
       if (refused !== undefined) return refused;
       // SH-EXT-05: the skill's disallowed-tools narrows this session's registry for the rest of the session.
       const restricted = toolset === undefined ? undefined : applySkillToolRestriction(toolset.registry, prepared, init.agentId);
       if (restricted !== undefined) return restricted;
+      // Written before the line that carries the skill's text: a chat that stops between the two still knows what is closed.
+      if (prepared.loaded !== undefined) {
+        const skill = prepared.loaded as GovernedSkill;
+        if (toolset?.recordSkillLoad === undefined) recordSkillStart(skill, session); else toolset.recordSkillLoad(skill, "now");
+      }
       activeSkill = prepared.contextPlugins[0];
       return enqueue(prepared.prompt);
     };

@@ -48,7 +48,7 @@ import type { AgentLoopConfig, AgentStatus, CancelOptions, InboxReceipt, LoopHoo
 import type { LoopRoute } from "../agent/stepRunner.js";
 import { RouteFailover, refuseForkOfMovedSession } from "../agent/routeFailover.js";
 import { resolveVerifyOnStop } from "../agent/verifyOnStop.js";
-import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "../agent/toolSeam.js";
+import { EMPTY_TOOL_SEAM, keepToolsClosed, type AgentToolSeam } from "../agent/toolSeam.js";
 import type { NativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import type { NativeValidationPlan, NativeValidationResult } from "../agent/nativeValidation.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
@@ -459,20 +459,16 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     policyDigest: policyDigestOf(options)
   };
   refuseRetired(options.workspace, options.agentId); // P2-23: before any session row
-  let session: SessionService;
+  let session: SessionService, closedTools: readonly string[] = [];
   let resumed: ResumeReport | null = null;
   let parent: SessionLineage | null = null;
   if (options.resume !== undefined) {
     if (options.sessionId === undefined) throw new Error("runComposedTurn: resume requires sessionId");
-    const opened = resumeSession({ workspace: options.workspace, sessionId: options.sessionId, ...options.resume, ...identity, legacyCompositionDigest: (skills) => compositionDigestOf(options, profile, skills) });
-    session = opened.service;
-    resumed = opened.report;
+    ({ service: session, report: resumed, closedTools } = resumeSession({ workspace: options.workspace, sessionId: options.sessionId, ...options.resume, ...identity, legacyCompositionDigest: (skills) => compositionDigestOf(options, profile, skills) }));
   } else if (options.forkFrom !== undefined) {
     refuseForkOfMovedSession(options.workspace, options.forkFrom.parentSessionId);
     const { parentSessionId, claimant, inheritConversation, handoffNote } = options.forkFrom;
-    const opened = forkSession({ workspace: options.workspace, parentSessionId, claimant, inheritConversation, handoffNote, leaseToken: options.leaseToken, ...identity });
-    session = opened.service;
-    parent = opened.parent;
+    ({ service: session, parent, closedTools } = forkSession({ workspace: options.workspace, parentSessionId, claimant, inheritConversation, handoffNote, leaseToken: options.leaseToken, ...identity }));
   } else {
     session = startNativeSessionService(options.workspace, { sessionId: options.sessionId ?? randomUUID(), ...identity, ...nativeLeaseFields(options.workspace, options.agentId, options.leaseToken) });
   }
@@ -500,6 +496,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       retainFileCheckpoint: (bytes, callId, cap) => session.retainFileCheckpoint(bytes, callId, cap), readEvents: () => session.readEvents(), retainOversizeInput: (what, bytes, cap, subject) => session.retainOversizeInput(what, bytes, cap, subject)
     };
     options.bindToolSession?.(toolSession);
+    keepToolsClosed(options.tools, closedTools); // what a skill closed on an earlier line of this chat
     // Smoke L-3: a keyless composition (no route names a credential) never reads, or permission-checks, the store.
     const credentialsFiber = ctx.plugin(credentialsServices, { projectEnvAdmitted, ...options.credentials, // HL-24: .env only in a trusted folder
       ...(options.routes.every(route => route.credentialRef === null) ? { lazy: true } : {}) });

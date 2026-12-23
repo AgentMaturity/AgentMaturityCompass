@@ -27,6 +27,9 @@ const CURSOR_CONFIG = {
   },
 };
 
+// The file `.vscode/mcp.json` keeps its servers under `servers` (github.com/microsoft/vscode-docs, mcp-configuration.md).
+const VSCODE_CONFIG = { servers: CURSOR_CONFIG.mcpServers };
+
 const GENERIC_CONFIG = {
   name: "amc",
   description: "Agent Maturity Compass — AI agent trust scoring and governance",
@@ -37,11 +40,12 @@ const GENERIC_CONFIG = {
 
 // Claude Code reads a project's MCP servers from `.mcp.json` in the project root (https://code.claude.com/docs/en/mcp,
 // read 2026-11-15); it does not read `.claude/mcp.json`. `claude mcp add --scope project` writes the same file.
-const IDE_CONFIGS: Record<string, { file: string; config: unknown; command?: string }> = {
+const IDE_CONFIGS: Record<string, { file: string; config: unknown; command?: string; note?: string }> = {
   "Claude Code": { file: ".mcp.json", config: CLAUDE_CODE_CONFIG, command: "claude mcp add --transport stdio --scope project amc -- amc mcp serve" },
   "Cursor": { file: ".cursor/mcp.json", config: CURSOR_CONFIG },
-  "Windsurf": { file: ".windsurf/mcp.json", config: CURSOR_CONFIG },
-  "VS Code Copilot": { file: ".vscode/mcp.json", config: CURSOR_CONFIG },
+  // docs.windsurf.com now opens docs.devin.ai, which names this file. The key inside it was not checked there.
+  "Windsurf": { file: ".devin/mcp_config.json", config: CURSOR_CONFIG, note: "Windsurf's documents now call it Devin Local." },
+  "VS Code Copilot": { file: ".vscode/mcp.json", config: VSCODE_CONFIG },
   "Kiro": { file: ".kiro/mcp.json", config: CURSOR_CONFIG },
   "Generic (OpenAI Agents SDK, etc.)": { file: "mcp.json", config: GENERIC_CONFIG },
 };
@@ -127,10 +131,11 @@ export function registerMcpCommands(program: Command): void {
         process.exit(1);
       }
 
-      for (const [name, { file, config, command }] of filtered) {
+      for (const [name, { file, config, command, note }] of filtered) {
         console.log(chalk.bold.green(`── ${name}`));
         console.log(chalk.gray(`   File: ${file}${file.includes("/") ? "" : " (in the project's top folder)"}`));
         console.log(chalk.white(JSON.stringify(config, null, 2)));
+        if (note) console.log(chalk.gray(`   ${note}`));
         if (command) console.log(chalk.gray(`   Or let ${name} write that file for you: `) + chalk.cyan(command));
         console.log();
       }

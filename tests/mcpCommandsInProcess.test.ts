@@ -88,6 +88,16 @@ describe("amc mcp config and list-tools", () => {
     expect(Object.keys(configs)).toEqual(expect.arrayContaining(["Cursor", "Windsurf", "VS Code Copilot", "Kiro"]));
   });
 
+  it("config names the file and the key that Windsurf and VS Code read", async () => {
+    const configs = JSON.parse((await amc("config", "--json")).out);
+    const server = { command: "amc", args: ["mcp", "serve"] };
+    expect(configs.Windsurf).toMatchObject({ file: ".devin/mcp_config.json", config: { mcpServers: { amc: server } } });
+    expect(configs["VS Code Copilot"]).toEqual({ file: ".vscode/mcp.json", config: { servers: { amc: server } } });
+    const windsurf = (await amc("config", "--ide", "windsurf")).out;
+    expect(windsurf).toContain("File: .devin/mcp_config.json");
+    expect(windsurf).toContain("Windsurf's documents now call it Devin Local.");
+  });
+
   it("config prints all snippets with the quick start, or only the named IDE", async () => {
     const all = await amc("config");
     expect(all.out).toContain("── Claude Code");

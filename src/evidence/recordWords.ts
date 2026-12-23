@@ -16,7 +16,8 @@ export function accountEvent(type: string): boolean {
   return type === "USER_CHANGE" || type === "PASSWORD_RESET" || type.startsWith("HUMAN_LOGIN_");
 }
 
-const changes = new Set(["POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
+const skillChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE"]);
+const changes = new Set([...skillChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
   "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
@@ -62,6 +63,7 @@ export function subjectOf(type: string, meta: Fields, agentId: string | null): {
 }
 
 export function whoOf(type: string, meta: Fields, owner: boolean): string | null {
+  if (skillChanges.has(type)) return owner ? name(meta.username) : null;
   if (accountEvent(type)) {
     if (!owner) return null;
     const actor = object(meta.actor);
@@ -103,6 +105,13 @@ export const sentences: Readonly<Record<string, string>> = {
   KILL_SWITCH_DENIED: "AMC refused work because of a stop.",
   "tool/call": "An agent asked to use a tool.",
   "tool/result": "AMC recorded the result of a tool call.",
+  OWNER_REAUTH_FAILED: "The password for a decision was wrong.",
+  NATIVE_SKILL_TOOLS_CLOSED: "The tools that a skill closed stay closed in a chat that goes on.",
+  SKILL_DECIDED: "An owner decided about a skill.",
+  SKILL_DECISION_FAILED: "AMC could not carry out a decision about a skill.",
+  BRING_APPLIED: "An owner chose things to copy from another program.",
+  BRING_UNDONE: "An owner chose to take a copy back.",
+  BRING_INCOMPLETE: "AMC could not copy or take back everything.",
   USER_CHANGE: "An owner changed who may work here.",
   PASSWORD_RESET: "AMC recorded a password reset request.",
   HUMAN_LOGIN_SUCCESS: "A person signed in.",

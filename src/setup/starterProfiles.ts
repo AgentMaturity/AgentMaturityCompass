@@ -35,6 +35,7 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { savePresets, preparePresetsAsync } from "../presets/agentPresets.js";
 import { captureOrgFiles, assertOrgPairsCurrent, captureOrgPairsAuthority, type OrgPairsOptions } from "../org/preparedOrgPairs.js";
 import { loadRuntimeFirewallPolicy, writeRuntimeFirewallPolicy, type RuntimeFirewallMode } from "../runtime/firewall.js";
+import { SECRET_PATHS } from "../toolhub/closedPaths.js";
 import { signToolsConfig, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import { defaultToolsConfig, toolsConfigSchema, type ToolDefinition } from "../toolhub/toolsSchema.js";
 import { originForEntry } from "../tools/builtin/nativeToolBreadth/originPolicy.js";

@@ -60,7 +60,7 @@ File: `.cursor/mcp.json`
 ```
 
 ### Windsurf
-File: `.windsurf/mcp.json`
+Windsurf's documents call it Devin Local and name `.devin/mcp_config.json`. AMC does not check whether your version expects the key `mcpServers` inside that file.
 ```json
 {
   "mcpServers": {
@@ -73,10 +73,10 @@ File: `.windsurf/mcp.json`
 ```
 
 ### VS Code (Copilot)
-File: `.vscode/mcp.json`
+File: `.vscode/mcp.json`. VS Code keeps the servers of this file under `servers`.
 ```json
 {
-  "mcpServers": {
+  "servers": {
     "amc": {
       "command": "amc",
       "args": ["mcp", "serve"]

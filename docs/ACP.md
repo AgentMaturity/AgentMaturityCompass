@@ -44,7 +44,7 @@ The response is `consumed` with `turn` and `requestEventId` once AMC records a s
 | `tool_call` | the committed `tool/call` row: `title` (tool name), `kind` (`fs.read` → `read`, `fs.edit`/`fs.write` → `edit`, `bash` → `execute`, `glob`/`grep`/`tool_search` → `search`, `web_fetch`/`web_search` → `fetch`, `todo` → `think`, anything else `other`), `locations` for fs tools from the frozen `path` argument, resolved to an absolute path inside the session workspace (an argument that escapes it is not announced), `status: "pending"`. No `rawInput`: complete arguments can exceed a frame and the row's digest already binds them |
 | `tool_call_update` | the committed result: `completed` or `failed`, the recorded text as content. `fs.edit`/`fs.write` results carry the recorded, bounded, secret-redacted unified diff as text. No `{type: "diff"}` block: ACP's Diff needs the file's full new text, which the ledger never records |
 | `plan` | the signed current plan (`todo`), only for clients that negotiated `currentPlanUpdates` |
-| `available_commands_update` | after `session/new`, `session/load` and `session/fork`: the workspace skills (`/name`), from the same roots an ACP prompt resolves (the workspace's; `--credentials-home` skills are not offered or resolvable under ACP). Skills only: `amc acp` loads no native extensions |
+| `available_commands_update` | after `session/new`, `session/load` and `session/fork`: the skills a prompt can call (`/name`), from the same roots an ACP prompt resolves: those accepted in AMC's own home and the workspace's (a `--credentials-home` other than AMC's home is not read for skills under ACP). Skills only: `amc acp` loads no native extensions |
 
 ## Permission requests
 

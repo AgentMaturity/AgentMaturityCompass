@@ -10,6 +10,7 @@ import { EGRESS_CHANNELS, type EgressChannel } from "../residency/types.js";
 import { AMCNativeRefusedError, AMCNativeUnresponsiveError } from "../sdk/nativeAgentErrors.js";
 import { NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError } from "./nativeTaskTypes.js";
 import { TRUST_LIST_NEXT_STEP } from "../session/startRefusal.js";
+import { SKILL_TOOLS_UNKNOWN } from "../skills/skillEvidence.js";
 
 /**
  * The check SessionService.open runs, asked first, so a refused start uses no task slot and names its reason in words
@@ -31,6 +32,10 @@ export function nativeUpdateStartupRefusal(error: unknown): unknown {
   const trustList = error instanceof AMCNativeRefusedError ? (error.data as { code?: unknown } | null | undefined)?.code : undefined;
   if (typeof trustList === "string" && /^(TRUST_LIST_[A-Z_]{1,40}|ROLLBACK_DETECTED|FORK_DETECTED)$/.test(trustList)) {
     return new NativeTaskServiceError(trustList, 409, `${trustList}: The AMC home trust list on this machine cannot be used, so the session did not start. Next: ${TRUST_LIST_NEXT_STEP}`);
+  }
+  // The chat cannot go on, because AMC cannot read which tools a skill closed in it (src/session/sessionResume.ts).
+  if (error instanceof AMCNativeRefusedError && (error.data as { reason?: unknown } | null | undefined)?.reason === "SKILL_TOOLS_UNKNOWN") {
+    return new NativeTaskServiceError("SKILL_TOOLS_UNKNOWN", 409, SKILL_TOOLS_UNKNOWN);
   }
   if (!(error instanceof AMCNativeRefusedError) || error.code !== ACP_ERROR.startupRefused) return error;
   if ((error.data as { reason?: unknown } | null)?.reason !== UPDATE_POLICY_REFUSED) return error;

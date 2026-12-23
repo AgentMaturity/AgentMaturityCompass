@@ -55,6 +55,7 @@ import { NativeMcpConfigError, reviewedNativeMcpApprovalOptions, type ReviewedNa
 import { DEFAULT_MAX_DELEGATION_DEPTH } from "./agent/delegationIdentity.js";
 import { parseDelegationScope } from "./agent/delegationScope.js";
 import { parseSubagentStopConditions } from "./agent/subagentStopConditions.js";
+import { recordSkillStart } from "./skills/skillEvidence.js";
 import { admitLoadedSkill, applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from "./skills/skillTurn.js";
 import { governedSkillCatalog, type GovernedSkill } from "./skills/skillTiers.js";
 import { loadNativeExtensions, type NativeExtensionManager, type NativeExtensionTurn } from "./extensions/nativeExtensionRuntime.js";
@@ -85,7 +86,6 @@ import type { ActionClass } from "./types.js";
 import { loadNativeImageFiles } from "./attachments/nativeImageFiles.js";
 import { loadNativeAudioManifest } from "./attachments/nativeAudioFiles.js";
 import type { NativeAudioPart } from "./attachments/nativeAudioInput.js";
-
 import {
   activeChildLimitOption, admitWorkspaceTrust, approvalGateFor, armTurnSignals, collectDelegateStop, collectOption, compactionOption, defaultAgentLoopIo, importRunner, integerOption, liveTextPreviewPrinter, paramsFor, parsedApprovalMode, piAiRouteSelection, renderNotification, resetDelegateStops, routeFor, withReasoningAndRouteOptions,
   type AgentLoopCliIo, type RunOptions
@@ -634,6 +634,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       } else if (toolMode === "echo") {
         toolSeam = echoToolSeam();
       }
+      if (workspaceToolset === null && skillTurn.loaded !== undefined) bindToolSession = session => recordSkillStart(skillTurn.loaded as GovernedSkill, session);
       const timers: NodeJS.Timeout[] = [];
       let disarmSignals = (): void => undefined, disarmSteer = (): void => undefined;
       const mcpSampling = mcpServers.length ? nativeMcpSamplingRun(opts.interactiveApprovals === true, message => io.error(escapeTerminalControls(message))) : undefined;

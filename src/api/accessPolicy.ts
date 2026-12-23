@@ -1,4 +1,5 @@
 import type { UserRole } from "../auth/roles.js";
+import { isOwnerPath } from "../studio/nativeAdmission.js";
 
 export type ApiAccessClass = "read" | "analyze" | "verify" | "attest" | "approve" | "operate" | "owner";
 
@@ -173,6 +174,10 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     return { access: "owner", roles: [...OWNER_ROLES] };
   }
 
+  // Skills, and bringing things from another program: the answers name folders of this computer and hold the text of its files.
+  if (isOwnerPath(pathname)) {
+    return { access: "owner", roles: [...OWNER_ROLES] };
+  }
   if (matchesPrefix(pathname, "/api/v1/program-chats")) return { access: "operate", roles: [...OPERATOR_ROLES] };
 
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {

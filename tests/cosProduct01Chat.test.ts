@@ -149,7 +149,10 @@ vi.mock("../src/setup/nativeInteractiveWithdraw.js", () => ({
   }
 }));
 vi.mock("../src/skills/skillTurn.js", () => ({ workspaceSkillRoots: () => [], prepareSkillTurn: () => ({ ok: false, reason: "No synthetic skill" }) }));
-vi.mock("../src/skills/skillCatalog.js", () => ({ buildSkillCatalog: () => ({ skills: [], problems: [] }) }));
+vi.mock("../src/skills/skillTiers.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/skills/skillTiers.js")>(),
+  governedSkillCatalog: () => ({ skills: [], held: [], problems: [] })
+}));
 
 const summary = (extra: Partial<NativeChatChildSummary> = {}): NativeChatChildSummary => ({
   sessionId: "known-session", driverStatus: "idle", assistantText: ["Earlier reply"],
@@ -271,7 +274,7 @@ describe("P01 connected native chat behavior", () => {
   it("keeps plain terminal help honest about unsupported completion and history keys", async () => {
     vi.stubEnv("TERM", "dumb"); seam.answers = ["/exit"];
     await run();
-    expect(logs.join("\n")).toContain("/help lists commands");
+    expect(logs.join("\n")).toContain("Type /help for commands");
     expect(logs.join("\n")).not.toContain("Tab completes");
     expect(logs.join("\n")).not.toContain("Up/Down");
   });
@@ -476,7 +479,7 @@ describe("P01 connected native chat behavior", () => {
     expect(seam.abortedAtKill).toBe(true);
     expect(logs.join("\n")).toContain("turn 1 cancelled");
     expect(logs.join("\n")).toContain("Task completion is not established: cancelled; cancellation was requested");
-    expect(logs.find(line => line.startsWith("Resume in this workspace:"))).toContain("--session known-session");
+    expect(logs.find(line => line.startsWith("Continue in this folder:"))).toContain("--session known-session");
   });
 
   it("keeps steering input out of an active approval's question", async () => {
@@ -535,7 +538,7 @@ describe("P01 connected native chat behavior", () => {
     expect(seam.commands).toHaveLength(1);
     expect(seam.commands[0]!.join(" ")).toContain(" agent-loop run ");
     expect(flags(seam.commands[0]!)).toBe(expected);
-    const resume = logs.find(line => line.startsWith("Resume in this workspace:"));
+    const resume = logs.find(line => line.startsWith("Continue in this folder:"));
     expect(resume).toContain("amc agent-loop chat");
     expect(flags(resume!.split(/\s+/))).toBe(expected);
     expect(fail).not.toHaveBeenCalled();
@@ -625,13 +628,13 @@ describe("P01 connected native chat behavior", () => {
     await run();
     expect(seam.commands).toHaveLength(2);
     expect(errors.join("\n")).not.toContain("No synthetic skill");
-    expect(logs.join("\n")).toContain("Resume in this workspace:");
-    expect(logs.join("\n")).toContain("This session: no model requests yet.");
+    expect(logs.join("\n")).toContain("Continue in this folder:");
+    expect(logs.join("\n")).toContain("This chat: no model requests yet.");
     expect(logs.join("\n")).toContain("the stand-in model. It has no other models");
     expect(logs.join("\n")).toContain("Cleared. Your next task starts a new conversation. The earlier session is kept: known-session");
     expect(seam.commands[1]).not.toContain("--session");
     expect(seam.commands[1]).not.toContain("--fork-from");
-    expect(logs.filter(line => line.startsWith("Session second-session · 1 turn"))).toHaveLength(1);
+    expect(logs.filter(line => line.startsWith("Chat second-session · 1 turn"))).toHaveLength(1);
     expect(fail).not.toHaveBeenCalled();
   });
 
@@ -650,7 +653,7 @@ describe("P01 connected native chat behavior", () => {
       expect(fail).not.toHaveBeenCalled();
       expect(seam.commands.map(argv => argv.includes("--plan"))).toEqual([true, false, true]);
       // L2: the printed resume line keeps plan mode when it is on at exit.
-      expect(logs.join("\n")).toMatch(/Resume in this workspace: .*--plan .*--session/);
+      expect(logs.join("\n")).toMatch(/Continue in this folder: .*--plan .*--session/);
       expect(logs.join("\n")).toContain("Plan mode is off.");
       expect(logs.join("\n")).toContain("Plan mode is on.");
       fail.mockReset(); errors = []; seam.commands = []; seam.answers = ["task", "/exit"];
@@ -674,7 +677,7 @@ describe("P01 connected native chat behavior", () => {
       expect(option(seam.commands[0]!, "--tools")).toBe("none");
       expect(option(seam.commands[0]!, "--max-tokens")).toBe("99");
       expect(option(seam.commands[0]!, "--session")).toBe("known-session");
-      expect(logs.join("\n")).toContain("Resuming session known-session with the settings it was started with.");
+      expect(logs.join("\n")).toContain("Continuing chat known-session with its original settings.");
     } finally { rmSync(workspace, { recursive: true, force: true }); }
   });
 
@@ -749,7 +752,7 @@ describe("P01 connected native chat behavior", () => {
       // The confinement notice comes from chat's own readiness check, once.
       expect(streams.filter(chunk => chunk.includes("File tools are limited by AMC's signed policy"))).toHaveLength(1);
       expect(pairs(seam.commands[0]!)).toEqual([[f.paths[0], f.pins[0]], [f.paths[1], f.pins[1]]]);
-      expect(pairs(logs.find(line => line.startsWith("Resume in this workspace:"))!.split(/\s+/))).toEqual(pairs(seam.commands[0]!));
+      expect(pairs(logs.find(line => line.startsWith("Continue in this folder:"))!.split(/\s+/))).toEqual(pairs(seam.commands[0]!));
     });
 
     it.each([

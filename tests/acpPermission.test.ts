@@ -20,6 +20,7 @@ import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initWorkspace } from "../src/workspace.js";
+import { acceptSkillForTest } from "./helpers/homeSkill.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 import { recordFolderConsent } from "../src/security/workspaceTrust.js";
 
@@ -444,21 +445,22 @@ describe("amc acp against a regulated workspace (real gate, real skills)", () =>
   }, 180_000);
 
   it("advertises only the skills an ACP prompt can resolve, and every advertised command runs", async () => {
-    // `--credentials-home` skills are not resolvable by an ACP session (agentSession.prepareSkillTurn takes no home), so they are not offered.
-    const acp = regulatedAcp({ skills: { workspace: ["wsskill"], home: ["homeskill"] } });
+    // AMC's own home counts in an editor session too: a skill the person accepted there is offered and runs, one nobody accepted is neither.
+    const acp = regulatedAcp({ skills: { workspace: ["wsskill"], home: ["homeskill", "waitingskill"] } });
+    acceptSkillForTest(acp.regulated, join(process.env.AMC_HOME!, "skills", "homeskill"));
     try {
       await acp.call("initialize", { protocolVersion: 1, clientCapabilities: {} });
       const sessionId = (await acp.call("session/new", { cwd: acp.regulated, mcpServers: [] })).result!.sessionId as string;
       await vi.waitFor(() => expect(acp.frames.find(frame => frame.params?.update?.sessionUpdate === "available_commands_update")).toBeDefined(), { timeout: 60_000, interval: 20 });
       const commands = acp.frames.find(frame => frame.params?.update?.sessionUpdate === "available_commands_update")!.params!.update!.availableCommands!.map(command => command.name);
-      expect(commands).toEqual(["wsskill"]);
+      expect(commands).toEqual(["homeskill", "wsskill"]);
       for (const name of commands) {
         const answered = await acp.call("session/prompt", { sessionId, prompt: [{ type: "text", text: `/${name} please` }] });
         expect(answered.error, name).toBeUndefined();
         expect(answered.result).toMatchObject({ stopReason: "end_turn" });
       }
-      const refused = await acp.call("session/prompt", { sessionId, prompt: [{ type: "text", text: "/homeskill please" }] });
-      expect(JSON.stringify(refused.error)).toContain("no skill named");
+      const refused = await acp.call("session/prompt", { sessionId, prompt: [{ type: "text", text: "/waitingskill please" }] });
+      expect(JSON.stringify(refused.error)).toContain("nobody has reviewed it on this machine");
     } finally { await acp.close(); }
   }, 180_000);
 });

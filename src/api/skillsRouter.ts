@@ -1,0 +1,94 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { listSkillsForPage, showSkill, type SkillCard } from "../skills/skillDesk.js";
+import { planKeptSkill, planSkillDecision, type SkillStep } from "../skills/skillSteps.js";
+import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
+import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
+import { apiSuccess, pathParam } from "./apiHelpers.js";
+import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
+
+/**
+ * The skills of this computer in the browser (docs/NATIVE_SKILLS.md): which work, which wait and why, one of them to read,
+ * the decision about it, and a way of working kept from a chat. The password is read from the body, checked once and
+ * blanked; it stands in no answer, log or row.
+ */
+const digest = z.string().regex(/^[a-f0-9]{64}$/), password = z.string().min(1).max(1_024);
+const decisionBody = z.strictObject({ decision: z.enum(["accept", "remove"]), digest, password });
+const keptBody = z.strictObject({ name: z.string(), about: z.string(), text: z.string(), password });
+
+const NOTHING_CHANGED = "Nothing was changed.", NOTHING_SAVED = "Nothing was saved.";
+
+/** A command file in a folder is called `team:note`, so a name can arrive encoded. */
+function nameIn(part: string): string {
+  try { return decodeURIComponent(part); } catch { throw notUnderstood(); }
+}
+
+/** Which version is meant: two places can hold a skill of one name. */
+function versionIn(req: IncomingMessage): string | undefined {
+  const query = new URL(req.url ?? "/", "http://studio.invalid").searchParams;
+  if ([...query.keys()].length === 0) return undefined;
+  const asked = digest.safeParse(query.get("digest"));
+  if ([...query.keys()].length !== 1 || !asked.success) throw notUnderstood();
+  return asked.data;
+}
+
+/** What the signed rows say about a decision: never the text, never the password. */
+interface Decision { readonly step: SkillStep; readonly skill: string; readonly decision: "accept" | "remove" | "keep" }
+
+/**
+ * One decision of the owner. It is planned first, so what stands in its way costs no try. Then the password, then the
+ * signed row, then the change itself: no change without a row, and a row of its own when the change did not work out.
+ */
+async function decide(context: OwnerRouteContext, owner: LocalOwner, { step, skill, decision }: Decision, given: string, nothing: string): Promise<SkillCard | null> {
+  await owner.confirm(given, { about: `skill ${skill}`, nothing });
+  if (context.revalidateAuthority?.() === false) return null;
+  const record = (auditType: string, more: Record<string, unknown> = {}): Promise<unknown> => writeStudioAuditEventAsync({ workspace: context.workspace, auditType, severity: "MEDIUM",
+    payload: { by: "page", user: owner.userId, username: owner.username, skill, decision, treeSha256: step.digest, places: step.places, ...more } });
+  await record("SKILL_DECIDED");
+  try { return step.run(owner); } catch (error) {
+    const refused = error instanceof StepRefusal;
+    await record("SKILL_DECISION_FAILED", { reason: refused ? error.code : (error as NodeJS.ErrnoException).code ?? "UNKNOWN" });
+    throw refused ? error : new StepRefusal(409, "SKILL_NOT_SAVED", "AMC could not finish this in its own folder. Open the list again and look at its state.");
+  }
+}
+
+export async function handleSkillsRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
+  res.setHeader("cache-control", "no-store");
+  /** Reads the body, plans, decides and answers with the skill as it is then. */
+  const answer = async <T extends { password: string }>(schema: z.ZodType<T>, nothing: string, status: 200 | 201, plan: (input: T) => Decision): Promise<true> => {
+    const owner = ownerOf(context), input = await ownerInput(req, context, schema, nothing);
+    try {
+      const card = await decide(context, owner, plan(input), input.password, nothing);
+      if (card !== null) apiSuccess(res, card, status);
+    } finally { input.password = ""; }
+    return true;
+  };
+  try {
+    ownerOf(context); // before anything is read, the folder's name included
+    const { workspace } = context;
+    if (pathname === "/api/v1/skills" && method === "GET") {
+      const list = await listSkillsForPage(workspace);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, list);
+      return true;
+    }
+    if (pathname === "/api/v1/skills" && method === "POST") {
+      return await answer(keptBody, NOTHING_SAVED, 201, ({ name, about, text }) => ({ step: planKeptSkill(workspace, { name, about, text }), skill: name, decision: "keep" }));
+    }
+    const one = pathParam(pathname, "/api/v1/skills/:name");
+    if (one && method === "GET") {
+      const paper = showSkill(workspace, nameIn(one.name!), versionIn(req));
+      if (paper === null) throw new StepRefusal(404, "SKILL_UNKNOWN", "AMC has no skill with this name. Open the list again.");
+      apiSuccess(res, paper);
+      return true;
+    }
+    const decided = pathParam(pathname, "/api/v1/skills/:name/decision");
+    if (decided && method === "POST") {
+      const skill = nameIn(decided.name!);
+      return await answer(decisionBody, NOTHING_CHANGED, 200, input => ({ step: planSkillDecision(workspace, skill, input.digest, input.decision), skill, decision: input.decision }));
+    }
+    return false;
+  } catch (error) {
+    answerRefusal(res, error);
+    return true;
+  }
+}

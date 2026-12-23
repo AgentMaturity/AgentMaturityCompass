@@ -11,6 +11,11 @@ export const stringList = { type: "array", items: text };
 export const object = (properties: Record<string, object>, required: string[] = []) => ({
   type: "object", properties, ...(required.length ? { required } : {})
 });
+/** An object that always has every one of these fields. */
+export const full = (properties: Record<string, object>) => object(properties, Object.keys(properties));
+/** A request that is refused with another field, or without one of these. */
+export const only = (properties: Record<string, object>) => ({ ...full(properties), additionalProperties: false });
+export const list = (items: object) => ({ type: "array", items });
 export const jsonContent = (schema: object) => ({ "application/json": { schema } });
 
 export interface Endpoint {

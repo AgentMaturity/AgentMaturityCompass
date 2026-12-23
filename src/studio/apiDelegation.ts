@@ -1,12 +1,13 @@
 import { apiError } from "../api/apiHelpers.js";
+import { ipAllowedByCidrs, LOOPBACK_CIDRS } from "./clientAddress.js";
 import { localPlan } from "./nativePlanChat.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { handleApiRoute, isPublicApiRoute } from "../api/index.js";
 import { resolveApiRolePolicy } from "../api/accessPolicy.js";
 import type { NativeTaskApiContext } from "../api/nativeTasksRouter.js";
 import type { NativeTaskService } from "./nativeTaskTypes.js";
-import { projectSigner, type StudioSigningOptions } from "./studioEsignRoutes.js";
-import { assertNativeBrowserAdmission, isOwnerSetupWrite, isSignedObservation, isNativeStudioPath, NativeAdmissionError } from "./nativeAdmission.js";
+import { localOwner, projectSigner, type StudioSigningOptions } from "./studioEsignRoutes.js";
+import { assertNativeBrowserAdmission, isOwnerPath, isOwnerSetupWrite, isSignedObservation, isNativeStudioPath, NativeAdmissionError } from "./nativeAdmission.js";
 import { ADMIN_TOKEN_REFUSED_CODE, ADMIN_TOKEN_STATEMENT_REFUSED } from "../approvals/adminTokenApproval.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 
@@ -219,14 +220,20 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
         const plan = service && params.pathname.startsWith("/api/v1/native-tasks") && params.nativeExecutionAllowed
           ? localPlan(params.req, params.workspace, principalId, service.openKeyStore, () => params.authenticate(params.req, params.workspace, params.token),
             params.nativeExecutionAllowed) : undefined;
+        const signing = params.signing && !params.catalogRecoveryOnly
+          ? { ...params.signing, auth: apiAuth, req: params.req, workspace: params.workspace, clientIp: params.clientIp } : null;
+        if (isOwnerPath(params.pathname) && !ipAllowedByCidrs(params.clientIp, LOOPBACK_CIDRS)) {
+          apiError(params.res, 403, "Open AMC on the computer where it runs and sign in as an owner.", "ACCOUNT_NEEDED");
+          return true;
+        }
+        const owner = signing && isOwnerPath(params.pathname) ? localOwner(signing) : null;
         nativeTasks = { currentAuth: () => params.authenticate(params.req, params.workspace, params.token), ...(plan ? { plan } : {}), get service() {
           if (!service) throw new Error("Native execution is unavailable while reviewing a catalog change.");
           return service;
         }, principalId, demo: actor.userId === "local-demo",
           nativeCsrfToken: actor.nativeCsrfToken, admissionActor: actor,
-          ...(params.signing && !params.catalogRecoveryOnly && params.pathname.startsWith("/api/v1/a4/projects/")
-            ? { projectSigner: projectSigner({ ...params.signing, auth: apiAuth, req: params.req, workspace: params.workspace, clientIp: params.clientIp }) }
-            : {}),
+          ...(signing && params.pathname.startsWith("/api/v1/a4/projects/") ? { projectSigner: projectSigner(signing) } : {}),
+          ...(owner ? { owner } : {}),
           executionAllowed: params.nativeExecutionAllowed ?? (() => false) };
       }
     }

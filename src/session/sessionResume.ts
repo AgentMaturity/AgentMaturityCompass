@@ -60,13 +60,14 @@ import { realpathSync } from "node:fs";
 import { canonicalize } from "../utils/json.js";
 import { loadCompleteSessionEventHistory, loadScopedSessionEventHistory, loadSessionEventHistory } from "./sessionEventHistory.js";
 import { sessionResumeNotice, type SessionResumeNotice } from "./sessionOrphanDisposition.js";
+import { closedToolsRow, toolsClosedEarlier } from "../skills/skillEvidence.js";
 import { assertSessionContinuationConfiguration, assertSessionContinuationControls, SessionContinuationControlRefused, type ContinuationControlRefusal } from "./sessionContinuationControls.js";
 
 export const SESSION_ENVELOPE_VERSION = 1;
 const DEFAULT_STALE_AFTER_MS = 60_000;
 
 export type ResumeRefusal = "MISSING" | "SEALED" | "UNSUPPORTED_FORMAT" | "TAMPERED" | "ROLLBACK_DETECTED" | "FORK_DETECTED" | "AGENT_MISMATCH"
-  | "LIVE_WRITER" | "UNRECOVERED" | ContinuationControlRefusal;
+  | "LIVE_WRITER" | "UNRECOVERED" | "SKILL_TOOLS_UNKNOWN" | ContinuationControlRefusal;
 
 export class SessionResumeRefused extends Error {
   constructor(readonly code: ResumeRefusal, message: string, readonly details: readonly string[] = []) {
@@ -229,13 +230,19 @@ function assertResumeAgent(rows: readonly EvidenceEvent[], agentId: string): voi
   }
 }
 
+/** The tools a skill closed in these rows. Read before anything is written: a chat whose limits AMC cannot read does not go on. */
+function closedTools(workspace: string, rows: readonly EvidenceEvent[]): readonly string[] {
+  try { return toolsClosedEarlier(rows.map(row => evidenceWithOpenedMetadata(workspace, row))); }
+  catch (error) { throw new SessionResumeRefused("SKILL_TOOLS_UNKNOWN", error instanceof Error ? error.message : String(error)); }
+}
+
 /** Refuse a different signed identity before a caller starts an external MCP server. */
 export function assertSessionResumeAgent(params: { workspace: string; sessionId: string; agentId: string }): void {
   withReadOnlyStore(params, store => assertResumeAgent(verifiedRows({ ...params, store }, false), params.agentId));
 }
 
 export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrphans = true }: { readonly allowUnrelatedOrphans?: boolean } = {}):
-  { service: SessionService; report: ResumeReport } {
+  { service: SessionService; report: ResumeReport; closedTools: readonly string[] } {
   const staleAfterMs = params.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
   let recovery: RecoveryReport | null = null;
   let jsonl: AuthenticatedJsonlContinuation | null = null;
@@ -253,6 +260,7 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
   // Check identity before ownership takeover or crash recovery can append rows.
   assertResumeAgent(rows, params.agentId);
   assertJournalCurrent(params, rows);
+  const closed = closedTools(params.workspace, rows);
   if (!jsonl) {
     // SQLite's chain verifier alone does not pin the replacement composition or
     // reconstruct a missing parent controller. Authenticate the full original
@@ -337,6 +345,7 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
     const interruptedCompactions = settleInterruptedCompactions(service);
     return {
       service,
+      closedTools: closed,
       report: {
         verdict: "RESUMED",
         sessionId: params.sessionId,
@@ -355,7 +364,7 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
 }
 
 /** A fresh signed conversation snapshot at a verified parent prefix. Parent rows are never written. */
-export function forkSession(params: ForkSessionParams): { service: SessionService; parent: SessionLineage } {
+export function forkSession(params: ForkSessionParams): { service: SessionService; parent: SessionLineage; closedTools: readonly string[] } {
   const prepared = (() => {
     try {
       return withReadOnlyStore(params, store => {
@@ -412,7 +421,9 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
         // PXA-12: the parent's measured counts at the fork point travel with the inherited conversation. They count another
         // AI's request, so a copy of the words starts without any.
         const tokenCounts = params.inheritConversation === false || copied !== null ? null : sessionTokenCounts(selected.rows);
-        return { parent, parts, tokenCounts, rewind };
+        // The words keep the skill's text, so its limits go along: up to the last copied word, or all of them with a note.
+        const carried = params.handoffNote !== undefined ? all : all.slice(0, all.findIndex(row => row.id === parts.at(-1)?.source.id) + 1);
+        return { parent, parts, tokenCounts, rewind, closed: closedTools(workspace, carried) };
       });
     } catch (error) {
       if (error instanceof SessionHistoryRefused) throw new SessionResumeRefused(
@@ -428,6 +439,10 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
   try {
     if (params.store !== undefined) service.open(opening);
     if (prepared.rewind !== null) recordForkAfterRewind(service, prepared.rewind);
+    if (prepared.closed.length > 0) { // before the words that carry the skill's text
+      const row = closedToolsRow(prepared.parent.sessionId, opening.sessionId, prepared.closed);
+      service.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row });
+    }
     copyForkConversation(redactingSessionFor(service), prepared.parts);
     if (params.handoffNote !== undefined) {
       if (params.inheritConversation !== false) throw new SessionResumeRefused("UNSUPPORTED_FORMAT", "a handoff note opens a lineage-only child; no conversation is copied with it");
@@ -437,7 +452,7 @@ export function forkSession(params: ForkSessionParams): { service: SessionServic
       const inherited = { auditType: FORK_TOKEN_COUNTS_AUDIT, version: 1, parentSessionId: prepared.parent.sessionId, counts: prepared.tokenCounts };
       service.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(inherited), meta: inherited });
     }
-    return { service, parent: prepared.parent };
+    return { service, parent: prepared.parent, closedTools: prepared.closed };
   } catch (error) {
     // Retain failed child evidence without returning a partially copied context.
     try { service.close({ reason: "fork_failed" }); } catch { service.disposeWithoutClosing(); }

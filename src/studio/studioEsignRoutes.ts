@@ -22,6 +22,7 @@ import { approvalDecisionRecord, ESIGN_LIMITS, manifestationLine } from "../esig
 import { draftEsignature, failureReason, finishEsignature, type EsignDraft } from "../esign/esignSign.js";
 import { getMode } from "../mode/mode.js";
 import { sha256Hex } from "../utils/hash.js";
+import { StepRefusal, type LocalOwner } from "./localOwner.js";
 import type { SigningThrottle } from "./loginThrottle.js";
 import { writeStudioAuditEvent, writeStudioAuditEventAsync } from "./studioAudit.js";
 import type { AuthContext } from "./toolhubIntentAuthority.js";
@@ -76,6 +77,31 @@ export function withDecisionCode(res: ServerResponse, status: number, payload: u
   if (status < 400 || res.req?.method !== "POST" || !DECIDE_ROUTE.test((res.req.url ?? "").split("?")[0]!)) return payload;
   if (!payload || typeof payload !== "object" || "code" in payload) return payload;
   return { ...payload, code: approvalRefusalCode(status) };
+}
+
+/** The owner behind this request; null for every other role, the admin token, the demo, an agent and a session of the workspace router. */
+export function localOwner(ctx: SigningRequest): LocalOwner | null {
+  const signer = sessionSigner(ctx), { workspace } = ctx;
+  if (!signer?.roles.includes("OWNER") || signer.userId === "local-demo") return null;
+  const { userId, username } = signer;
+  return { userId, username, confirm: async (password, { about, nothing }) => {
+    if (transportRefusal(ctx) !== null) throw new StepRefusal(403, "PASSWORD_NOT_PRIVATE", `Others in your network could read your password here. Open AMC on the computer where it runs, or through HTTPS. ${nothing}`);
+    const checked = checkStudioPassword(ctx, signer, password, about);
+    if ("gate" in checked) {
+      const { gate } = checked, minutes = Math.ceil(gate.retryAfterSeconds / 60);
+      if (gate.firstRefusal) await writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_THROTTLED", severity: "MEDIUM",
+        payload: { username, clientIp: ctx.clientIp, purpose: "owner-step" } });
+      throw new StepRefusal(429, "TOO_MANY_TRIES", `Too many wrong passwords. Wait ${minutes === 1 ? "a minute" : `${minutes} minutes`}, then try again. ${nothing}`, gate.retryAfterSeconds);
+    }
+    // 403, not 401: the console treats any 401 as an ended session and signs the user out.
+    if ("result" in checked) {
+      await writeStudioAuditEventAsync({ workspace, auditType: "OWNER_REAUTH_FAILED", severity: "MEDIUM",
+        payload: { username, about, attempt: checked.attempt, reason: failureReason(checked.result, userId) } });
+      throw new StepRefusal(403, "PASSWORD_WRONG", `That is not your password. ${nothing}`);
+    }
+    // The session can be older than a change of the account's role.
+    if (!checked.roles.includes("OWNER")) throw new StepRefusal(403, "ACCOUNT_NEEDED", `Your account may not decide this any more. Ask an owner of this workspace. ${nothing}`);
+  } };
 }
 
 /** The statement for one decision, from the one builder the CLI uses (draftEsignature, signingStatement). */

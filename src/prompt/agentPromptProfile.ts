@@ -208,7 +208,9 @@ function defaultContextPlugins(options: AgentPromptProfileOptions): readonly Con
     }), options.chatWithoutTools)]),
     // HP-20: skills skill.load withholds (their text was flagged) are recorded in the session evidence. Registered only
     // when one is withheld, so a session with none composes exactly as before this lane (its digest and resume unchanged).
-    ...(withheldSkills(() => workspaceSkillRoots(options.workspace)).length === 0 ? [] : [withheldSkillsContextPlugin(() => workspaceSkillRoots(options.workspace))]),
+    // Without AMC's home, for the same reason: a flagged skill accepted there must not stop the chats opened before it.
+    // The session's skill discovery row says it is withheld instead (src/skills/skillEvidence.ts).
+    ...(withheldSkills(() => workspaceSkillRoots(options.workspace, "")).length === 0 ? [] : [withheldSkillsContextPlugin(() => workspaceSkillRoots(options.workspace, ""))]),
     createPlanModeContextPlugin(options.planMode === true),
     createTimeContextPlugin({
       ...(options.now === undefined ? {} : { now: options.now }),

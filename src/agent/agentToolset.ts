@@ -32,7 +32,7 @@ import { planTool } from "../tools/builtin/planTool.js";
 import { fileCheckpoints, type FileCheckpointWriter } from "../tools/builtin/fileCheckpoint.js";
 import { fullCaptures, type FullCaptureWriter } from "../tools/builtin/fullCapture.js";
 import { planExitTool } from "../tools/builtin/planExitTool.js";
-import { workspaceSkillRoots } from "../skills/skillTurn.js";
+import { applySkillToolRestriction, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { composeToolsetSkills } from "./toolsetSkills.js";
 import type { SkillSessionGuard } from "../skills/skillSessionGuard.js";
 import type { GovernedSkill } from "../skills/skillTiers.js";
@@ -73,7 +73,7 @@ import { pipelineToolSeam } from "./pipelineToolSeam.js";
 import type { AgentToolSeam } from "./toolSeam.js";
 import { managedSkippedWorkspaceHooks, workspaceNativeHooks, type NativeHookRuntime } from "../extensions/nativeHookRuntime.js";
 import { hookedSubagentCapability, permissionHookDenial } from "./commandHookEvents.js";
-import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools, type NativeToolCapability } from "./nativeToolCapabilities.js";
+import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools, toolsClosedWith, type NativeToolCapability } from "./nativeToolCapabilities.js";
 import { matchesToolSelection, toolNamesSchema } from "./nativeToolSelection.js";
 import { checkToolsetReadiness, type ToolsetReadiness } from "./toolsetReadiness.js";
 export { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "./toolsetReadiness.js";
@@ -230,8 +230,8 @@ export interface AgentToolset {
   readonly recordAudit?: (receipt: Record<string, unknown>) => string | null;
   /** HP-29: the session's skill guard; every load path checks a skill against it at use. */
   readonly skillGuard?: SkillSessionGuard;
-  /** HP-29: record a person's `/name` load (written with the next model request). */
-  recordSkillLoad?(skill: GovernedSkill): void;
+  /** HP-29: record a person's `/name` load (written with the next model request, or at once with `now`). */
+  recordSkillLoad?(skill: GovernedSkill, now?: "now"): void;
   /** The composed `ask_user` answerer and the current session; absent when no human is reachable. MCP elicitation asks through it. */
   readonly humanQuestion?: { readonly answerer: AskUserAnswerer; sessionId(): string };
 }
@@ -315,6 +315,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // file-tool write marks (a write under a skill root marks that skill for a person's review first).
   const skills = composeToolsetSkills({ workspace, sessionId: () => options.sessionId, skillRoots: options.skillRoots ?? workspaceSkillRoots(workspace),
     delegated: options.delegation !== undefined, record: (execution, receipt) => recordNative(execution, receipt), touched: { workspace, paths: () => ledger.touchedPaths() },
+    narrow: skill => applySkillToolRestriction(registry, { ok: true, prompt: "", contextPlugins: [], loaded: skill, disallowedTools: skill.disallowedTools ?? [] }, agentId),
     ...(options.skillAllow === undefined ? {} : { allow: options.skillAllow }), events: () => options.recorder?.readEvents?.() ?? [] });
   // HP-35: the skill roots, offered skills and shell decision the harness record names, and its per-step re-check.
   const harness = composeToolsetHarness({ workspace, sessionId: () => options.sessionId, skillRoots: options.skillRoots ?? workspaceSkillRoots(workspace),
@@ -719,7 +720,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       return shellConfirmed && done.every(Boolean);
     });
   return {
-    seam: { ...seam, extensionHooks, shutdown, hasOwnedWork, harness,
+    seam: { ...seam, extensionHooks, shutdown, hasOwnedWork, harness, withhold: closed => { registry.restrict({ deny: new Set(toolsClosedWith(closed)) }); },
       prepareStep: async context => {
         const dispose = await seam.prepareStep!(context);
         const scope = { turn: context.turn, step: context.step, signal: context.signal };
@@ -770,7 +771,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     planModeWithheld,
     recordAudit,
     get skillGuard() { return skills.guard; },
-    recordSkillLoad: skills.recordSkillLoad,
+    recordSkillLoad: (skill, now) => { skills.recordSkillLoad(skill); if (now !== undefined) skills.writeWaiting(row => recordAudit(row)); },
     ...(options.askUser ? { humanQuestion: { answerer: options.askUser, sessionId: currentSessionId } } : {}),
     hasOwnedWork,
     shutdown,

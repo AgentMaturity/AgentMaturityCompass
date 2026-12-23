@@ -4,14 +4,15 @@ import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { buildSkillCatalog } from "./skillCatalog.js";
 import { skillTreeDigest } from "./skillTree.js";
 import { readSkillTrust, realSkillPath } from "./skillTrustStore.js";
-import { defaultClaudeHome } from "./skillTiers.js";
+import { defaultClaudeHome, sharedAgentsFolder } from "./skillTiers.js";
 import { pluginSkillLayers } from "./claudePlugins.js";
 
 /**
  * HP-29 review M3: every skill root a session must watch, not only the ones it loads. A bounded walk of the workspace
  * tree finds each `.amc`, `.agents` or `.claude` folder (any letter case) holding `skills` or `commands`, and each
  * `.claude-plugin` folder (its parent's `skills`); it never follows a link and skips `node_modules`, `.git` and common
- * build output. The home roots are added: AMC's home, a `--credentials-home` folder, `~/.claude`, and added plugins.
+ * build output. The home roots are added: AMC's home, a `--credentials-home` folder, `~/.agents`, `~/.claude`, and added
+ * plugins.
  * Limits: depth 8, 4,000 folders, 2,048 skills; past one the walk stops and says so (`capped`).
  */
 const WALK = Object.freeze({ depth: 8, dirs: 4000, skills: 2048 });
@@ -68,7 +69,9 @@ function homeRoots(credentialsHome: string | undefined, env: NodeJS.ProcessEnv):
   const store = readSkillTrust({ env });
   const plugins = store === "corrupt" ? [] : pluginSkillLayers(store.plugins);
   const homes = [resolveAmcHome({ env }), ...(credentialsHome === undefined ? [] : [credentialsHome])];
-  return [...homes.map(home => ({ path: join(home, "skills"), commands: true })), { path: join(defaultClaudeHome(env), "skills"), commands: false },
+  // By real path, as `workspaceSkillRoots` names a home: one reached through a link would otherwise look new in every session.
+  return [...homes.map(home => ({ path: join(realSkillPath(home), "skills"), commands: true })),
+    { path: sharedAgentsFolder("skills"), commands: false }, { path: join(defaultClaudeHome(env), "skills"), commands: false },
     ...plugins.map(layer => ({ path: layer.root, commands: false }))];
 }
 

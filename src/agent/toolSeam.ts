@@ -99,6 +99,8 @@ export interface AgentToolSeam {
   /** The entered step owns this admission through completion, failure and cancellation. */
   prepareStep?(context: { readonly turn: number; readonly step: number; readonly signal: AbortSignal }): Promise<() => void>;
   recordUnofferedCall?(request: ToolCallRequest): void;
+  /** Close these tools, and the ways around them, for the rest of the session (`keepToolsClosed`). */
+  withhold?(closed: readonly string[]): void;
   /**
    * The tools to offer the model, or null for a request that offers none.
    *
@@ -137,6 +139,16 @@ export interface AgentToolSeam {
    */
   coerceArguments?(request: ToolCallRequest): { readonly rawArguments: string; readonly coercions: readonly ArgumentCoercion[] }
     | { readonly refusal: string } | null;
+}
+
+/**
+ * Close in this process what a skill closed earlier in the same conversation, before its next request. Tools that are
+ * offered here and cannot be closed stop the chat: it never goes on with more than the skill left it.
+ */
+export function keepToolsClosed(tools: AgentToolSeam | undefined, closed: readonly string[]): void {
+  if (tools === undefined || closed.length === 0) return;
+  if (tools.withhold !== undefined) return tools.withhold(closed);
+  if (tools.schemas()?.some(tool => closed.includes(tool.name)) === true) throw new Error("AMC cannot close here what a skill closed earlier in this chat. Start a new chat.");
 }
 
 /**

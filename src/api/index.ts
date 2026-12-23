@@ -62,6 +62,8 @@ import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
 import { handleA4Route } from '../a4/a4Router.js';
+import { handleSkillsRoute } from './skillsRouter.js';
+import { handleBringRoute } from './bringRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
 export type ApiAuthPolicy = 'public' | 'protected';
@@ -166,6 +168,24 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleNativeTasksRoute
+  },
+  {
+    id: 'skills',
+    description: "The owner's skills: which work, which wait and why, one of them to read, and the decision about it (docs/NATIVE_SKILLS.md)",
+    prefixes: ['/api/v1/skills'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleSkillsRoute
+  },
+  {
+    id: 'bring',
+    description: 'Bringing things over from Claude Code and Codex on this computer: what is there, what a copy would bring, the copy, and taking it back (docs/NATIVE_SKILLS.md)',
+    prefixes: ['/api/v1/bring'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleBringRoute
   },
   {
     id: 'about-you',

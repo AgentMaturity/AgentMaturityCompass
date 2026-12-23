@@ -60,12 +60,19 @@ export function nativeAllowedBrowserOrigins(host: string, port: number, extra: r
   return Object.freeze([...new Set(origins.filter((value): value is string => value !== null))]);
 }
 
-/** Native task routes, since P1-56 A4 Forge routes, and a person's own page: all carry a human principal through native admission. */
+/** Native task routes, since P1-56 A4 Forge routes, a person's own page, and what only an owner does: all carry a human principal through native admission. */
 export function isNativeStudioPath(pathname: string): boolean {
   return pathname === "/api/v1/program-chats" || pathname.startsWith("/api/v1/program-chats/")
     || pathname === "/api/v1/mcp/servers" || pathname === "/api/v1/native-tasks" || pathname.startsWith("/api/v1/native-tasks/")
     || pathname === "/api/v1/a4" || pathname.startsWith("/api/v1/a4/")
-    || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/");
+    || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/")
+    || isOwnerPath(pathname);
+}
+
+/** The skills of this computer, and bringing things from another program: Studio hands these routers the owner who signed in. */
+export function isOwnerPath(pathname: string): boolean {
+  return pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
+    || pathname === "/api/v1/bring" || pathname.startsWith("/api/v1/bring/");
 }
 
 /** Where an `a4_comment` session credential is admitted: every A4 read, and posting a comment. Nothing else. */

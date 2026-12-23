@@ -7,7 +7,8 @@ import { collapseStars, PATH_GLOB_LIMITS, pathGlobProblem } from "./skillPathGlo
  * `disallowed-tools` that silently restricts nothing is worse than none.
  *
  * Fields follow Claude Code's names. `allowed-tools`, `model` and `effort` are parsed and shown but never applied:
- * workspace text cannot widen a signed tool policy or pick a route. `disallowed-tools` only narrows.
+ * workspace text cannot widen a signed tool policy or pick a route. So `allowed-tools` may name anything, as other programs
+ * write it (`Bash(git diff:*)`). `disallowed-tools` only narrows, and is obeyed, so every item must be a tool's name.
  */
 export interface SkillFields {
   readonly name?: string;
@@ -27,6 +28,29 @@ export interface SkillFields {
   /** Reported only. */
   readonly model?: string;
   readonly effort?: string;
+}
+
+/** The fields that narrow what a skill may do. One that is written but not read would be lost without a word. */
+const NARROWING: readonly string[] = ["disallowed-tools", "disable-model-invocation", "user-invocable", "paths"];
+/** A line that begins with one of them, in any case and with or without quotes. */
+const NARROWING_LINE = new RegExp(`^\\s*["']?(?:${NARROWING.join("|")})["']?\\s*:`, "i");
+const visible = (raw: string): string => raw.replace(/\p{Cf}/gu, "");
+/** A field's name by its letters alone, so one of the four is known however it is written: `Disallowed Tools`, `disallowed_tools`, a quote too few. */
+const letters = (key: string): string => visible(key).normalize("NFKC").toLowerCase().replace(/[^a-z]/g, "");
+const NARROWING_BY_LETTERS: ReadonlyMap<string, string> = new Map(NARROWING.map(name => [letters(name), name]));
+/** Latin letters and letters of another script in one name: a Cyrillic a in `disallowed-tools` looks like the real one. */
+const MIXED = /^(?=.*\p{Script=Latin}).*(?!\p{Script=Latin})\p{L}/su;
+
+/**
+ * Text that has no readable block at its top, but that a person would read as having one: its first line is a `---` line
+ * (behind blank lines, HTML comments or invisible characters too), or a line in it begins with a narrowing field. Read as
+ * plain text, its limit would be lost without a word.
+ */
+export function hidesFrontmatter(raw: string): boolean {
+  const shown = visible(raw);
+  let top = shown.trimStart();
+  while (top.startsWith("<!--") && top.includes("-->")) top = top.slice(top.indexOf("-->") + 3).trimStart();
+  return top.startsWith("---") || shown.split(/[\r\n\u2028\u2029]/).some(line => NARROWING_LINE.test(line));
 }
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
@@ -69,6 +93,29 @@ function list(fields: Record<string, unknown>, key: string, pattern: RegExp, wha
   return Object.freeze(out);
 }
 
+const isText = (value: unknown): value is string | string[] =>
+  typeof value === "string" || (Array.isArray(value) && value.every(item => typeof item === "string"));
+
+/** Cut at commas and spaces, never inside brackets: `Bash(git diff:*), Read` is two items. */
+function outsideBrackets(text: string): string[] {
+  const items = [""];
+  let depth = 0;
+  for (const char of text) {
+    if (char === "(") depth += 1;
+    else if (char === ")" && depth > 0) depth -= 1;
+    if (depth === 0 && /[\s,]/.test(char)) items.push("");
+    else items[items.length - 1] += char;
+  }
+  return items.filter(item => item.length > 0);
+}
+
+/** `allowed-tools` as written, for showing only. What YAML reads as something else (`- Bash(git log: x)`) is taken from the lines. */
+function reportedTools(value: unknown, written: unknown): readonly string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  const tools = isText(value) ? value : isText(written) && written.length > 0 ? written : fail("allowed-tools must be a list or a string");
+  return Object.freeze(typeof tools === "string" ? outsideBrackets(tools.replace(/^\[(.*)\]$/, "$1")) : [...tools]);
+}
+
 /** HP-29 `paths`: relative globs, at most 16, each within the matcher's limits (runs of `*` collapsed first). */
 function pathGlobs(fields: Record<string, unknown>): readonly string[] | undefined {
   const globs = list(fields, "paths", PATH_GLOB, "relative path glob");
@@ -95,7 +142,7 @@ function lineFields(front: string): Record<string, unknown> | null {
     open = undefined;
     const at = line.indexOf(":");
     if (at <= 0) continue;
-    const key = line.slice(0, at).trim(), value = line.slice(at + 1).trim();
+    const key = unquote(line.slice(0, at).trim()), value = line.slice(at + 1).trim();
     if (Object.hasOwn(fields, key)) return null;
     if (value.length > 0) fields[key] = value;
     else { open = []; fields[key] = open; }
@@ -131,8 +178,14 @@ export function parseSkillFrontmatter(front: string): { fields: SkillFields } | 
     }
   }
   try {
+    for (const key of Object.keys(fields)) {
+      const meant = NARROWING_BY_LETTERS.get(letters(key));
+      if (meant !== undefined && key !== meant) fail(`it has a setting that looks like ${meant} but is written in another way`);
+      if (MIXED.test(visible(key).normalize("NFKC"))) fail("a field name mixes two alphabets");
+    }
     const disable = flag(fields, "disable-model-invocation");
     const invocable = flag(fields, "user-invocable");
+    const allowedTools = reportedTools(fields["allowed-tools"], lines?.["allowed-tools"]);
     return { fields: {
       ...(text(fields, "name") === undefined ? {} : { name: text(fields, "name")! }),
       ...(text(fields, "description") === undefined ? {} : { description: text(fields, "description")! }),
@@ -141,7 +194,7 @@ export function parseSkillFrontmatter(front: string): { fields: SkillFields } | 
       ...(text(fields, "argument-hint") === undefined ? {} : { argumentHint: text(fields, "argument-hint")! }),
       ...(text(fields, "when_to_use") === undefined ? {} : { whenToUse: text(fields, "when_to_use")! }),
       ...(list(fields, "arguments", NAME, "argument name") === undefined ? {} : { argumentNames: list(fields, "arguments", NAME, "argument name")! }),
-      ...(list(fields, "allowed-tools", TOOL, "tool name") === undefined ? {} : { allowedTools: list(fields, "allowed-tools", TOOL, "tool name")! }),
+      ...(allowedTools === undefined ? {} : { allowedTools }),
       ...(list(fields, "disallowed-tools", TOOL, "tool name") === undefined ? {} : { disallowedTools: list(fields, "disallowed-tools", TOOL, "tool name")! }),
       ...(pathGlobs(fields) === undefined ? {} : { paths: pathGlobs(fields)! }),
       ...(text(fields, "model") === undefined ? {} : { model: text(fields, "model")! }),

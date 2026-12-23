@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import { z } from "zod";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import { controlNoteFields } from "../governor/controlNote.js";
-import { protectedPathGlobs } from "./protectedPaths.js";
+import { PROTECTED_DENY_GLOBS } from "./closedPaths.js";
 import { collapseStars, pathGlobProblem } from "../skills/skillPathGlob.js";
 import { validCheckFix } from "../agent/nativeValidation.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
@@ -278,16 +278,6 @@ export const toolsConfigSchema = z.object({
 export type ToolDefinition = z.infer<typeof toolDefinitionSchema>;
 export type EffectDeclaration = NonNullable<ToolDefinition["effects"]>;
 export type ToolsConfig = z.infer<typeof toolsConfigSchema>;
-
-/**
- * Deny globs every filesystem entry carries.
- *
- * These name the protected paths in the file an operator actually reads.
- * Deleting them from a signed config changes nothing — `pathAllowedByPatterns`
- * refuses these locations before any list is consulted — but a policy nobody
- * can see is a policy nobody can audit, and this is the file they audit.
- */
-const PROTECTED_DENY_GLOBS = [...protectedPathGlobs(), "**/.git/**"];
 
 export function defaultToolsConfig(): ToolsConfig {
   return toolsConfigSchema.parse({

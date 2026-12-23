@@ -4,6 +4,7 @@ import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskService } from "../studio/nativeTaskTypes.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError, type NativeAdmissionActor } from "../studio/nativeAdmission.js";
+import type { LocalOwner } from "../studio/localOwner.js";
 import { apiError, apiSuccess, isRequestBodyError } from "./apiHelpers.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { streamLiveWords } from "./nativeTaskLiveStream.js";
@@ -14,6 +15,8 @@ export interface NativeTaskApiContext {
   readonly plan?: NativeTaskActor["plan"];
   readonly service: NativeTaskService;
   readonly projectSigner?: ReturnType<typeof import("../studio/studioEsignRoutes.js").projectSigner>;
+  /** Only for the addresses of isOwnerPath, and only when an owner signed in at this computer. */
+  readonly owner?: LocalOwner;
   readonly principalId: string;
   readonly demo: boolean;
   readonly nativeCsrfToken: string | null;

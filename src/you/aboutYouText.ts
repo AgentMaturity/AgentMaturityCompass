@@ -25,11 +25,25 @@ const PASSWORD = String.raw`(?<!\p{L})(?:password|passcode|passphrase|passwort|k
   + String.raw`|\u0643\u0644\u0645\u0629 \u0627\u0644(?:\u0645\u0631\u0648\u0631|\u0633\u0631)|\u092a\u093e\u0938\u0935\u0930\u094d\u0921)|\u5bc6\u7801|\u53e3\u4ee4`;
 const PIN = String.raw`(?<!\p{L})(?:pin(?![a-z])|geheimzahl|\u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0633\u0631\u064a|\u092a\u093f\u0928)`;
 const IS = String.raw`(?:(?:is|ist|lautet|est|es|è|é|\u0647\u064a)(?!\p{L})|\u662f|\u4e3a|[:=])`;
+/** Up to four words can stand between such a word and what it stands for: "the password for the shop is ...". */
+const OF = String.raw`(?:\s+(?:for|of|to|on|at|für|von|vom|zum|zur|pour|du|de|para|da|do|per|di|del|della)(?:\s+[^\s:=]{1,40}){1,4}?)?`;
+const KEY = String.raw`(?<!\p{L})(?:key|token|secret|schlüssel|clé|clave|chave|chiave|anahtarı?m?)s?(?!\p{L})`;
+/** A word with letters and digits, as keys are. Shortcuts such as Ctrl+F5 are none. */
+const mixed = (signs: string, least: number): string => String.raw`(?=${signs}{0,80}\d)(?=${signs}{0,80}\p{L})${signs}{${least},}`;
+const MIXED = mixed(String.raw`[^\s+]`, 6);
 /**
  * The shared detector reads passwords in code and settings. A person writes "my password is ..." or "my password ...": then
- * the next word counts only with a digit in it, so "password rules" may be kept. A PIN has four digits or more.
+ * the next word counts only with a digit in it, so "password rules" may be kept. A PIN has four digits or more. Beside
+ * "key", "token" or "secret" only a word with letters and digits counts, so "the token limit is 4096" may be kept.
  */
-const SPOKEN_SECRET = new RegExp(String.raw`(?:${PASSWORD})\s*(?:${IS}\s*\S|\S*\d)|${PIN}\D{0,20}\d{4}`, "iu");
+const SPOKEN_SECRET = new RegExp([
+  String.raw`(?:${PASSWORD})(?:${OF}\s*${IS}\s*\S|\s*\S{0,80}\d)`,
+  String.raw`${PIN}\D{0,20}\d{4}`,
+  String.raw`${KEY}(?:${OF}\s*${IS}\s*${MIXED}|\s+${mixed(String.raw`[\p{L}\d]`, 12)})`,
+  String.raw`(?<!\p{L})(?:api|licen[cs]e|product|activation)[ -]?key${OF}\s+${MIXED}`,
+  String.raw`(?<!\p{L})(?:access|door|entry|gate|alarm|security)[ -]?code${OF}\s*(?:${IS}\s*)?\d{4}`,
+  String.raw`(?<!\p{L})log-?in\s*${IS}\s*(?!https?:)\S{1,80}\s*[/|]\s*\S{0,80}\d`
+].join("|"), "iu");
 
 /** A digit of any script as 0 to 9. The ten digits of a script stand next to each other, the zero first. */
 function asciiDigit(digit: string): string {

@@ -1,3 +1,4 @@
+import { houseChanged } from "./org/houseEvents.js";
 import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { writeContained } from "./utils/containedFs.js";
 import { resolve } from "node:path";
@@ -122,6 +123,7 @@ async function sign(name: string, opts: { key: string; pubkey: string }, person:
   // and renamed over a regular file only (writeContained), so a planted link can never redirect the write.
   if (lstatSync(skill.directory).isSymbolicLink() || realpathSync(skill.directory) !== resolve(skill.directory)) throw new Error("The skill folder is not a plain folder at its own path; nothing was written.");
   writeContained(skill.directory, SKILL_SIGNATURE_FILE, skillSignatureText(entry.governance.treeSha256, readFileSync(opts.key, "utf8"), readFileSync(opts.pubkey, "utf8")), 0o644);
+  houseChanged(resolveAmcHome(), "SKILLS_CHANGED");
   console.log(`Wrote ${SKILL_SIGNATURE_FILE} for ${clean(name)}. It counts only on machines whose trust list admits the key for the release purpose.`);
 }
 

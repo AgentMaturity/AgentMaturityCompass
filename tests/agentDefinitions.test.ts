@@ -1,10 +1,10 @@
 import { mkdtempSync, mkdirSync, rmSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  agentDefinitionRoots, agentDefinitionsDigest, applyAgentDefinition, readAgentDefinitions, renderAgentDefinitionPreface,
-  resolveAgentDefinition, type AgentDefinition
+  agentDefinitionRoots, agentDefinitionsDigest, applyAgentDefinition, readAgentDefinitions, readWorkspaceAgentDefinitions,
+  renderAgentDefinitionPreface, resolveAgentDefinition, type AgentDefinition
 } from "../src/agent/agentDefinitions.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
@@ -18,6 +18,7 @@ import { trustFolderForTest } from "./helpers/trustFolder.js";
  */
 const dirs: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (dirs.length > 0) {
     const dir = dirs.pop();
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -183,5 +184,17 @@ describe("where definitions are looked for", () => {
     expect(agentDefinitionRoots(dir, home)).toEqual([join(home, "agents")]);
     trustFolderForTest(dir);
     expect(agentDefinitionRoots(dir, home)).toEqual([join(home, "agents"), join(dir, ".amc", "agents")]);
+  });
+
+  it("leaves AMC's own home out unless the caller names it: a skill there waits for a person, a definition has no such step", () => {
+    const dir = layer({}), home = layer({});
+    mkdirSync(join(dir, ".git"));
+    mkdirSync(join(home, "agents"));
+    writeFileSync(join(home, "agents", "reviewer.md"), "---\nname: reviewer\ndescription: Reviews.\n---\nReview.\n");
+    vi.stubEnv("AMC_HOME", home);
+    trustFolderForTest(dir);
+    expect(agentDefinitionRoots(dir)).toEqual([join(dir, ".amc", "agents")]);
+    expect([...readWorkspaceAgentDefinitions(dir).definitions.keys()]).toEqual([]);
+    expect(readWorkspaceAgentDefinitions(dir, home).definitions.get("reviewer")?.origin).toBe("home");
   });
 });

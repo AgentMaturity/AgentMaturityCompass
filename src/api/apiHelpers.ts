@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ZodError, type ZodType } from "zod";
 import type { ClaimFields } from "../claims/eligibility/index.js";
 import { RunReportReadError } from "../diagnostic/runReportReadError.js";
+import { PASTED_MESSAGE } from "../importers/bringTypes.js";
 import { AgentNotNamedError } from "../fleet/chosenAgent.js";
 import { ensureRequestContext, logApiError, requestContextOf } from "./requestContext.js";
 
@@ -185,9 +186,10 @@ function writeError(res: ServerResponse, status: number, message: string, detail
   const req = requestOf.get(res);
   const oversized = req !== undefined && oversizedBodies.has(req);
   const code = oversized ? 413 : status;
-  const error = oversized ? BODY_TOO_LARGE : code === 500 ? INTERNAL_SERVER_ERROR : message;
+  const paste = code === 413 && req?.method === "POST" && req.url?.split("?")[0] === "/api/v1/bring/pasted";
+  const error = paste ? PASTED_MESSAGE : oversized ? BODY_TOO_LARGE : code === 500 ? INTERNAL_SERVER_ERROR : message;
   res.writeHead(code, { 'Content-Type': 'application/json', 'X-Request-Id': requestId });
-  res.end(JSON.stringify({ ok: false, error, ...(errorCode === undefined || code !== status ? {} : { code: errorCode }), requestId }));
+  res.end(JSON.stringify({ ok: false, error, ...(paste ? { code: "PASTED_TOO_LONG" } : errorCode === undefined || code !== status ? {} : { code: errorCode }), requestId }));
   logApiError(res, code, error, code === 500 || detail !== message ? detail : undefined);
 }
 

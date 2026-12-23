@@ -94,8 +94,12 @@ const MAX_BODY_BYTES = 16 * 1024;
 const MAX_DESCRIPTION_CHARS = 512;
 const MAX_AGENT_DEFINITION_STEPS = 256;
 
-/** Beside the skill layers: `<home>/agents` and every `.amc/agents` on the repository chain. */
-export function agentDefinitionRoots(workspace: string, amcHome?: string): string[] {
+/**
+ * Beside the skill layers: `<home>/agents`, only for a home the caller names, and every `.amc/agents` on the repository
+ * chain. AMC's own home is never the default here, as it is for skills: a skill there waits for a person's yes, and a
+ * definition has no such step.
+ */
+export function agentDefinitionRoots(workspace: string, amcHome = ""): string[] {
   return workspaceSkillRoots(workspace, amcHome)
     .filter(root => basename(root) === "skills" && basename(dirname(root)) !== ".agents")
     .map(root => join(dirname(root), "agents"));
