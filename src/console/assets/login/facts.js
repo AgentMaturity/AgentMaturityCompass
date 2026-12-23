@@ -53,3 +53,5 @@ export function problem(step, error, help = true) {
   if (error?.message === "membership required") return "Ask the host administrator for access to this workspace.";
   return "AMC could not sign you in. Check your details and try again.";
 }
+
+export const recoveryCode = "A recovery code is one of the eight codes you saved when you linked your phone. You can use it once.";

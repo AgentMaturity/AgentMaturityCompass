@@ -1,10 +1,11 @@
+import { canName, askName, signature } from "../self/signature.js";
 import { apiGet, apiNativeRequest, apiPost } from "../api.js";
 import { btn } from "../look/kit.js";
 import { fill, html } from "../look/html.js";
 import { passwordSavedText } from "../ownerNotices.js";
 import { owner, rolesOf } from "../self/facts.js";
 import { close } from "../self/parts.js";
-import { issue, policy, stale, stillHere, workspace } from "../self/reads.js";
+import { issue, houseRules, stale, stillHere, workspace } from "../self/reads.js";
 import { password, signInName } from "./facts.js";
 import { editRoles, instructions, invite, reset, ticket } from "./forms.js";
 
@@ -12,12 +13,12 @@ const show = (api, label, content) => api.show(content, { label, look: "ask" });
 const person = (api, name) => api.state.users.find(p => p.username === name);
 const tried = new WeakMap();
 
-export async function refresh(api) {
+export async function refresh(api, me = api.state.me, safe = () => true) {
   const see = api.me.roles.includes("OWNER");
   const [response, settings, report] = await Promise.all([
-    see ? apiGet("/users").catch(error => ({ status: error.status })) : null, workspace(), policy()
+    see ? apiGet("/users").catch(error => ({ status: error.status })) : null, workspace(), houseRules()
   ]);
-  if (api.state.signedOut) return;
+  if (api.state.signedOut || !safe()) return;
   if ([401, 403].includes(response?.status)) {
     api.shut();
     return api.draw({ users: null, loading: false, readOnly: true, signedOut: response.status === 401,
@@ -26,12 +27,13 @@ export async function refresh(api) {
   const valid = Array.isArray(response?.users) && response.users.every(p => typeof p?.username === "string" &&
     Array.isArray(p.roles) && ["ACTIVE", "REVOKED"].includes(p.status));
   if (see && !valid && api.state.users) return api.draw({ stale: stale(api.state.at), readOnly: true, problem: "Open this page again before making changes." });
-  api.draw({ loading: false, at: Date.now(), users: valid ? response.users : null, count: settings?.start?.people,
-    disabled: settings?.unavailable, policy: report, readOnly: Boolean(settings?.readOnly || settings?.denied),
+  api.draw({ me, loading: false, at: Date.now(), users: valid ? response.users : null, count: settings?.start?.people,
+    disabled: settings?.unavailable, policy: report?.approvals, readOnly: Boolean(settings?.readOnly || settings?.denied),
     problem: settings?.denied ? "AMC cannot check your access. Open this page again." : "", stale: "" });
 }
 
 function explain(error) {
+  if (error.code === "NAME_TAKEN") return "That name is taken. Choose another name.";
   if (error.code === "A4_USER_DISABLED") return "This name was used before and cannot be used again. Choose another one.";
   if (error.code === "INPUT_INVALID") return "Use 2 to 64 letters, digits, dots, dashes or underscores. Start with a letter or digit.";
   if (/no active OWNER/.test(error.message)) return "This is the last owner. Make another owner first.";
@@ -46,13 +48,15 @@ async function create(_, form, api) {
   const username = fields.get("username").trim();
   if (!username) return api.toast("Type the name first.");
   if (!/^[a-z0-9][a-z0-9._-]{1,63}$/i.test(username)) return api.toast(explain({ code: "INPUT_INVALID" }));
-  const workspaceRoles = fields.get("role") === "both" ? ["APPROVER","AUDITOR"] : ["APPROVER"];
-  const signature = JSON.stringify([username, workspaceRoles]);
+  const fullName = fields.get("display").trim() || undefined;
+  const workspaceRoles = fields.get("role") === "both" ? ["APPROVER","AUDITOR"] :
+    fields.get("role") === "audit" ? ["AUDITOR"] : ["APPROVER"];
+  const signature = JSON.stringify([username, fullName, workspaceRoles]);
   const again = tried.get(form)?.signature === signature;
   const clientRequestId = again ? tried.get(form).clientRequestId : crypto.getRandomValues(new Uint8Array(16)).join("-");
   tried.set(form, { signature, clientRequestId });
   const result = await apiNativeRequest("/api/v1/a4/people", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken,
-    body: { username, workspaceRoles, clientRequestId } });
+    body: { username, fullName, workspaceRoles, clientRequestId } });
   if (api.state.signedOut) return;
   if (!result.firstPassword) {
     await refresh(api);
@@ -94,14 +98,15 @@ async function saveRoles(name, form, api) {
   if (!/^[\p{L}\p{N}._@-]{1,64}$/u.test(username)) return api.toast("Use 1 to 64 letters, digits, dots, dashes, underscores or @.");
   if (!roles.length) return api.toast("Choose at least one role.");
   if (!name && api.state.users.some(row => row.username.toLowerCase() === username.toLowerCase())) return api.toast("That name is taken. Choose another.");
-  const key = JSON.stringify([username, roles]);
+  const fullName = fields.get("fullName")?.trim() || undefined;
+  const key = JSON.stringify([username, fullName, roles]);
   if (form.dataset.review !== key) {
     form.dataset.review = key;
-    form.querySelector('[type="submit"]').textContent = `${name ? "Replace roles for" : "Add"} ${username} with ${rolesOf(roles)}${name ? " and end all their sign-ins" : ""}`;
+    form.querySelector('[type="submit"]').textContent = `${name ? "Replace roles for" : "Add"} ${fullName ? `${fullName} (${username})` : username} with ${rolesOf(roles)}${name ? " and end all their sign-ins" : ""}`;
     api.say(form.querySelector('[type="submit"]').textContent);
     return;
   }
-  const body = name ? { username, roles } : { username, roles, password: fields.get("password") };
+  const body = name ? { username, roles } : { username, fullName, roles, password: fields.get("password") };
   if (!name) form.querySelector("#addPass").value = "";
   await apiPost(name ? "/users/roles" : "/users/add", body);
   api.shut();
@@ -129,7 +134,15 @@ export const acts = {
     api.draw({ selected: name, message: "" });
     api.say(`${name}. ${rolesOf(person(api, name).roles)}`);
   },
+  ...signature,
+  saveName(next, form, api) {
+    return signature.saveName(next, form, api, () => acts.openInvite(null, null, api));
+  },
   invite(_, button, api) {
+    if (canName(api.state.me) && api.state.users.filter(row => row.status === "ACTIVE").length === 1) return askName(api, true);
+    acts.openInvite(null, button, api);
+  },
+  openInvite(_, button, api) {
     show(api, "Invite someone", invite());
     const login = document.getElementById("yLogin");
     let edited = false;
@@ -141,7 +154,7 @@ export const acts = {
   },
   create: write(create),
   add: (_, button, api) => show(api, "Add a person", editRoles()),
-  roles: (name, _, api) => show(api, "Set roles", editRoles(person(api, name))),
+  roles: (name, _, api) => show(api, "Change role", editRoles(person(api, name))),
   saveRoles: write(saveRoles),
   reset(name, _, api) {
     show(api, "New password", reset(name));

@@ -1,8 +1,9 @@
-import { apiGet, apiNativeRequest } from "../api.js";
+import { showOwnerNotices } from "../ownerNotices.js";
+import { apiGet, apiPost, apiNativeRequest } from "../api.js";
 import { readApi } from "../hpKit.js";
 import { clock } from "./facts.js";
 
-export const policy = () => readApi("/api/v1/policy/controls").catch(() => null);
+export const houseRules = () => readApi("/api/v1/console/house-rules").catch(() => null);
 export const workspace = () => apiNativeRequest("/api/v1/a4/options").then(
   v => typeof v?.workspace?.readOnly === "boolean" ? v.workspace : { denied: true },
   error => error.code === "A4_PREVIEW_DISABLED" ? { unavailable: true } : { denied: true });
@@ -41,30 +42,53 @@ export function issue(error) {
 export const locked = "AMC cannot check its own settings, so it changes nothing. Run amc doctor on the computer where AMC runs.";
 
 // Keep names and permissions tied to the person who opened the page.
-export function onReturn(api, refresh) {
+export function onReturn(api, refresh, types = []) {
   if (api.state.signedOut) return;
-  let hidden;
-  const check = async () => {
-    if (document.hidden) { hidden = Date.now(); return; }
-    if (!hidden || Date.now() - hidden < 300000 || document.querySelector("dialog[open], .y-drawer")) return;
-    hidden = 0;
+  let hidden, generation = 0, active = true;
+  const check = async event => {
+    const live = event.type === "amc-house-changed";
+    if (live) {
+      if (!types.includes(event.detail?.type)) return;
+    } else {
+      if (document.hidden) { hidden = Date.now(); return; }
+      if (!hidden || Date.now() - hidden < 300000) return;
+      hidden = 0;
+    }
+    const version = ++generation;
+    const safe = () => {
+      if (!active || version !== generation || api.state.signedOut) return false;
+      if (api.state.saving || api.state.busy || document.querySelector("dialog[open], .y-drawer, main :is(input,textarea,select,[contenteditable]):focus")) {
+        if (live) api.toast("This changed. Look again.", { stay: true });
+        return false;
+      }
+      return true;
+    };
+    if (!safe()) return;
     let me;
     try {
       me = await apiGet("/auth/me");
     } catch (error) {
+      if (!safe()) return;
       if (error.status === 401) return api.draw({ signedOut: true });
       api.toast(stale(api.state.at), { stay: true });
       return api.draw({ readOnly: true, problem: "Open the page again before making changes." });
     }
+    if (!safe()) return;
     if (!sameSession(me, api.me)) {
       api.draw({ signedOut: true });
       if (me) api.toast("The account changed. Open this page again.", { stay: true });
       return;
     }
-    await refresh(me);
+    if (types.length) showOwnerNotices(me, seen => apiPost("/users/notices/read", { seen }));
+    await refresh(me, safe);
   };
   document.addEventListener("visibilitychange", check);
-  return () => document.removeEventListener("visibilitychange", check);
+  if (types.length) window.addEventListener("amc-house-changed", check);
+  return () => {
+    active = false;
+    document.removeEventListener("visibilitychange", check);
+    window.removeEventListener("amc-house-changed", check);
+  };
 }
 
 export const stale = at => `AMC could not read the latest changes. Showing information as of ${clock(at)}.`;

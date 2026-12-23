@@ -1,10 +1,15 @@
+import { time } from "../self/facts.js";
+
 export const rules = {
   asks: { title: "Questions to an AI in one day", question: "How often may one agent ask an AI in one day?", choices: [100,250,500,1000] },
   small: { title: "Small changes in one day", question: "How many small changes may one agent make in one day?", choices: [20,50,100] },
   big: { title: "Bigger changes in one day", question: "How many bigger changes may one agent make in one day?", choices: [2,5,10] }
 };
 
-export const permitted = me => me.roles.some(role => ["OWNER","OPERATOR","VIEWER","AUDITOR"].includes(role));
+export function common(house) {
+  const entry = house?.limits;
+  return entry?.state === "signed" ? entry.everyAgent : null;
+}
 
 export function limits(config) {
   const daily = config?.budgets?.perAgent?.default?.daily;
@@ -24,13 +29,24 @@ export function change(config, key, value) {
 }
 
 export function toolsText(tools) {
-  if (tools?.integrity?.status === "untrusted") return "AMC cannot check the list of tools. Until it is signed again, no tool works.";
-  if (tools?.integrity?.status !== "trusted" || !Number.isInteger(tools.total)) return "AMC cannot read the list of tools now.";
-  return `An agent works only with tools on the signed list. It holds ${tools.total} tool${tools.total === 1 ? "" : "s"}.`;
+  if (tools?.state === "not signed") return "AMC cannot check the list of tools. Until it is signed again, no tool works.";
+  if (tools?.state !== "signed" || !Number.isInteger(tools.count)) return "AMC cannot read the list of tools now.";
+  return `An agent works only with tools on the signed list. It holds ${tools.count} tool${tools.count === 1 ? "" : "s"}.`;
 }
 
-export const history = entries => entries.filter(row => row.type === "POLICY_PACK_APPLIED" && row.artifact?.id)
-  .sort((a,b) => b.ts - a.ts)[0];
+export function destinations(places) {
+  if (!places || places.state === "not signed") return "AMC cannot check where data may go.";
+  const limit = places.limited ? "Rules limit where data may go." : "There is no limit on destinations in these rules.";
+  return places.state === "signed" && places.hosts.length
+    ? `${limit} AMC lists ${places.hosts.join(", ")}. A listing alone does not give access.` : limit;
+}
+
+export function traffic(filter) {
+  if (filter?.state === "missing") return "The traffic filter has not been set up.";
+  if (filter?.state !== "signed") return "AMC cannot check the traffic filter.";
+  return ({ observe: "The filter only watches.", warn: "The filter warns about risky traffic.",
+    block: "The filter blocks traffic that breaks its rules.", disabled: "The traffic filter is off." })[filter.mode] ?? "AMC cannot tell how the filter works.";
+}
 
 export function validDiff(diff) {
   return Array.isArray(diff?.files) && diff.files.length > 0 &&
@@ -38,25 +54,21 @@ export function validDiff(diff) {
     (diff.targetDiff === undefined || (Array.isArray(diff.targetDiff) && diff.targetDiff.every(row => Number.isFinite(row?.delta))));
 }
 
-export function summarize(diff) {
-  if (!validDiff(diff)) return "AMC cannot compare this set with the files now.";
-  const files = diff.files.filter(file => file.changed).map(file => file.path.split(/[\\/]/).pop());
-  if (diff.targetDiff?.some(row => row.delta !== 0)) files.push("target levels");
-  return files.length ? `Different now — ${files.join(", ")}.` : "The files checked match this set.";
+export function lastSet(set) {
+  if (!set) return "AMC cannot identify a previous rule set.";
+  const changes = set.changedSince.map(path => path.split(/[\\/]/).pop());
+  return `Last rule set for ${set.agentId} — ${set.name} on ${time(set.at)}. ${changes.length ? `Different now — ${changes.join(", ")}.` : "The files checked match this set."}`;
 }
 
-export function limitRows(config) {
-  const settings = config?.budgets?.perAgent?.default;
-  if (!settings?.daily) return [];
-  const { daily, perMinute } = settings;
+export function limitRows(settings) {
+  if (!settings) return [];
   const num = value => Number.isFinite(value) ? value.toLocaleString("en-GB", { maximumFractionDigits: 12 }) : "Not known";
   const names = { READ_ONLY: "Reading", WRITE_LOW: "Small changes", WRITE_HIGH: "Bigger changes", DEPLOY: "Going live",
     NETWORK_EXTERNAL: "Messages to the outside", DATA_EXPORT: "Files sent out", SECURITY: "Security", FINANCIAL: "Money", IDENTITY: "Identity" };
-  return [["Questions to an AI", num(daily.maxLlmRequests), num(perMinute?.maxLlmRequests)],
-    ["Tokens", num(daily.maxLlmTokens), num(perMinute?.maxLlmTokens)],
-    ["Dollars", daily.maxCostUsd === null ? "Off. Needs a signed price list." : num(daily.maxCostUsd), "None"],
-    ...Object.entries(daily.maxToolExecutes ?? {}).map(([key,n]) => [names[key] ?? key, num(n), "None"])];
+  return [["Questions to an AI", num(settings.questionsPerDay), num(settings.questionsPerMinute)],
+    ["Tokens", num(settings.tokensPerDay), num(settings.tokensPerMinute)],
+    ["Dollars", settings.dollarsPerDay === null ? "Off. Needs a signed price list." : num(settings.dollarsPerDay), "None"],
+    ...Object.entries(settings.actionsPerDay ?? {}).map(([key,n]) => [names[key] ?? key, num(n), "None"])];
 }
 
-export const integrity = status => ({ trusted: "Signed", invalid: "Cannot verify", untrusted: "Cannot verify",
-  uninitialized: "Not set up" })[status] ?? "Not checked";
+export const integrity = status => ({ signed: "Signed", "not signed": "Cannot verify", missing: "Not set up" })[status] ?? "Not checked";

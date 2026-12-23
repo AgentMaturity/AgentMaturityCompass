@@ -4,7 +4,7 @@ import { seal } from "../look/parts/seal.js";
 import { dial, startView } from "../look/parts/start.js";
 import { loginHelp } from "../loginView.js";
 import { codesAdvice } from "../ownerCheck.js";
-import { accountName, remaining, setupCommand } from "./facts.js";
+import { accountName, recoveryCode, remaining, setupCommand } from "./facts.js";
 
 const error = html`<p id="ownerError" role="alert" hidden></p>`;
 const retry = btn("Reload", { act: "reload", go: true });
@@ -66,7 +66,7 @@ function second({ step, host, prompt }) {
     ${link && html`<p>Ask the person who runs this workspace for a private setup code. It expires in ten minutes.</p>
       <details><summary>I run this workspace</summary><p>Run this in the workspace folder and enter the code it gives you.</p>
       <code id="ownerLinkCommand">${setupCommand(prompt.username, host)}</code></details>`}
-    ${recovery && html`<p>Enter one saved recovery code. Replacing your authenticator signs out your other sessions and turns off your old authenticator.</p>`}
+    ${recovery && html`<p>${recoveryCode} Enter one saved recovery code. Replacing your authenticator signs out your other sessions and turns off your old authenticator.</p>`}
     <div class="field-in"><label for="ownerCode">${label}</label>
       ${link || recovery ? html`<input id="ownerCode" name="ownerCode" type="password" autocomplete="off" maxlength="256" required>` :
       html`<span class="w-six">${Array.from({ length: 6 }, () => html`<i></i>`)}

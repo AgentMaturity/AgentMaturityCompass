@@ -1,4 +1,4 @@
-import { commandName } from "./login/facts.js";
+import { commandName, recoveryCode } from "./login/facts.js";
 
 /**
  * What somebody else did to an account (src/auth/ownerNotices.ts), at the top of every page until this person has read
@@ -26,9 +26,9 @@ function whatToDo({ kind, username, by, codesLeft }, { mine, owner }) {
     ? 'After that sign in, choose "Use a recovery code" at the second step and link your phone again. You get eight new codes. Then set' : "After that set"} a new password: amc user password ${commandName(username)}.`;
   if (kind === "new-password" && codesLeft !== undefined) return `Did ${username} not do this? Then somebody has the spare codes of ${username} and can open the vault on that computer. First ${closeTheVault} `
     + `After that open Users, press New password beside ${username} and tell ${username} the new one in person. ${codesLeft > 0
-    ? `The other spare codes of ${username} still work. So ${username} signs in, chooses "Use a recovery code" at the second step and links the phone again. ` : ""}You cannot reach ${username}? Revoke switches the account off for good.`;
+    ? `The other spare codes of ${username} still work. So ${username} signs in, chooses "Use a recovery code" at the second step and links the phone again. ` : ""}You cannot reach ${username}? Take out switches the account off for good.`;
   if (kind === "new-password") return `You did not expect this? Ask ${username} in person. ${by} knows the new password until ${username} changes it.`;
-  if (kind === "new-owner") return "An owner can approve, sign and change every account. You did not expect this? Open Users: Set roles takes the owner role away, Revoke switches the account off for good. Whoever did this can open the vault on that computer. So " + closeTheVault;
+  if (kind === "new-owner") return "An owner can approve, sign and change every account. You did not expect this? Open Users: Change role takes the owner role away, Take out switches the account off for good. Whoever did this can open the vault on that computer. So " + closeTheVault;
   if (kind === "owner-gone") return "You did not expect this? Open Users and look at who the owners are.";
   return "Open Users and look at this account.";
 }
@@ -49,7 +49,7 @@ export function noticeWords(notice, me) {
 
 /** What the owner reads after setting a new password for somebody else on the Users page. */
 export const passwordSavedText = (name, isOwner) => `New password saved for ${name}. Every sign-in of ${name} has ended. Tell ${name} the password in person. You know it too until ${name} changes it.${isOwner
-  ? ` Does somebody else have the spare codes of ${name}? They still work until ${name} signs in, chooses "Use a recovery code" at the second step and links the phone again.` : ""}`;
+  ? ` Does somebody else have the spare codes of ${name}? They still work until ${name} signs in, chooses "Use a recovery code" at the second step and links the phone again. ${recoveryCode}` : ""}`;
 
 /** Every notice this person has not read, newest first, with one button. `read(times)` tells AMC which ones stood here. */
 export function showOwnerNotices(me, read, doc = document) {

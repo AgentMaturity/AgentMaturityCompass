@@ -50,7 +50,7 @@ export function screen(path: string, ready: string, setup: () => Partial<Answers
       for (const act of ["invite", "add", "roles", "reset", "revoke", "limit", "setup", "measure"])
         expect(await page.locator(`main [data-act="${act}"]`).count()).toBe(0);
       if (path === "users") await page.getByText("An owner can see who is here.").waitFor();
-      if (path === "house-rules") await page.getByText(/Your role does not include the limits/).waitFor();
+      if (path === "house-rules") await page.locator('.y-pill[data-val="asks"]').waitFor();
     }, {}, { ...setup(), me: { userId: "reader", username: "reader", roles: ["APPROVER"] } }));
   });
   test(`${path} in Studio`, { timeout: BUSY_MAC }, async () => {

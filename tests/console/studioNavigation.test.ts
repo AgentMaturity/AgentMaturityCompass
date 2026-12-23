@@ -564,7 +564,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       await page.goto(base + "/console/users");
       const row = page.locator("#userRows tr").first();
       await row.waitFor();
-      for (const action of ["Set roles", "Revoke"]) {
+      for (const action of ["Change role", "Take out"]) {
         const button = row.getByRole("button", { name: action });
         const box = (await button.boundingBox())!;
         expect(box.x).toBeGreaterThanOrEqual(0);

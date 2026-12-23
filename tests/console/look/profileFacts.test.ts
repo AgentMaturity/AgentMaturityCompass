@@ -34,3 +34,22 @@ test("the badge, role links and sign-in help use account data", () => {
   expect(String(view({ me: { ...person, roles: ["OPERATOR"] }, ais: [] }))).not.toContain("phone");
   expect(String(view({ me: person, ais: null }))).toContain("cannot read");
 });
+
+test("a signature name does not become a terminal username and all sessions can be ended", () => {
+  const me = { ...person, username: "jo", fullName: "<b>Jo Kay", createdTs: 1000 };
+  const sessions = Array.from({ length: 100 }, (_, i) => ({ id: String(i), since: i, until: i + 1000, here: i === 0 }));
+  const page = checkView(view({ me, sessions, about: { lines: [{}] }, used: [{ chat: "one&two", at: 100, kinds: ["work"] }] }), "profile", acts);
+  expect(page).toContain("&lt;b&gt;Jo Kay");
+  expect(page).toContain("amc user password jo");
+  expect(page.match(/data-act="endSession"/g)).toHaveLength(100);
+  expect(page).toContain("End all the others");
+  expect(page).toContain("./connect?what=ai");
+  expect(page).toContain("1 line");
+  expect(page).toContain("./chat?chat=one%26two");
+  expect(page).not.toContain('data-act="name"');
+  const empty = String(view({ me: { ...person, createdTs: 1 }, sessions: [], about: { lines: [] }, used: [] }));
+  expect(empty).toContain('data-act="name"');
+  expect(empty).not.toContain("End all the others");
+  expect(empty).toContain("No saved lines");
+  expect(String(view({ me, sessions: null, about: null, used: null }))).toContain("cannot read your sign-ins");
+});

@@ -69,6 +69,11 @@ export function observeStops(read, url, draw, agentId) {
     else {
       stream = new EventSource(url, { withCredentials: true });
       for (const name of changes) stream.addEventListener(name, check);
+      for (const type of ["USERS_CHANGED", "HOUSE_RULES_CHANGED", "SKILLS_CHANGED"]) {
+        stream.addEventListener(type, () => {
+          if (current) window.dispatchEvent(new CustomEvent("amc-house-changed", { detail: { type } }));
+        });
+      }
       // The decision pages share the frame's stream. No event payload leaves this listener.
       if (["approvals", "memory"].includes(globalThis.document?.body?.dataset?.page)) {
         const refresh = () => window.dispatchEvent(new Event("amc-requests-changed"));

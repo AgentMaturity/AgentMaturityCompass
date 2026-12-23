@@ -76,3 +76,42 @@ test("an event beats a stale read, the timer checks at 30 seconds, and an outage
   await vi.advanceTimersByTimeAsync(30_000);
   expect(read).toHaveBeenCalledTimes(4);
 });
+
+test("the frame passes on only the three change types, never account data", () => {
+  const events = new EventTarget(), target = new EventTarget(), heard: unknown[] = [];
+  vi.stubGlobal("window", target);
+  vi.stubGlobal("EventSource", class { constructor() { return Object.assign(events, { close: vi.fn() }); } });
+  target.addEventListener("amc-house-changed", event => heard.push((event as CustomEvent).detail));
+  const leave = observeStops(vi.fn().mockResolvedValue({ data: clear }), "/events/org", vi.fn());
+  const types = ["USERS_CHANGED", "HOUSE_RULES_CHANGED", "SKILLS_CHANGED"];
+  for (const type of [...types, "OTHER"]) events.dispatchEvent(new MessageEvent(type, { data: "private" }));
+  leave();
+  events.dispatchEvent(new Event("USERS_CHANGED"));
+  expect(heard).toEqual(types.map(type => ({ type })));
+});
+
+import { onReturn } from "../../../src/console/assets/self/reads.js";
+
+test("a form opening during the account read prevents a refresh and a closed page stops listening", async () => {
+  const target = Object.assign(new EventTarget(), { location: { pathname: "/console/users" } });
+  let editing = false;
+  const doc = Object.assign(new EventTarget(), { querySelector: () => editing, getElementById: () => null });
+  vi.stubGlobal("window", target);
+  vi.stubGlobal("document", doc);
+  const me = { userId: "one", roles: ["OWNER"], issuedTs: 1 };
+  const request = vi.fn().mockImplementation(async () => Response.json(me));
+  vi.stubGlobal("fetch", request);
+  const toast = vi.fn(), refresh = vi.fn();
+  const leave = onReturn({ me, state: {}, toast }, refresh, ["USERS_CHANGED"]);
+  const change = () => target.dispatchEvent(new CustomEvent("amc-house-changed", { detail: { type: "USERS_CHANGED" } }));
+  change();
+  editing = true;
+  await vi.waitFor(() => expect(toast).toHaveBeenCalledWith("This changed. Look again.", { stay: true }));
+  expect(refresh).not.toHaveBeenCalled();
+  editing = false;
+  change();
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  leave?.();
+  change();
+  expect(request).toHaveBeenCalledTimes(2);
+});

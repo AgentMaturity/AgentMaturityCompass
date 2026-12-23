@@ -1,4 +1,4 @@
-import { apiNativeRequest } from "./api.js";
+import { apiGet, apiNativeRequest } from "./api.js";
 import { start } from "./look/frame.js";
 import { workspaceName } from "./look/places.js";
 import { account } from "./self/facts.js";
@@ -8,11 +8,19 @@ import { acts, view } from "./profile/view.js";
 
 const providers = () => apiNativeRequest("/api/v1/native-tasks/options").then(configured, () => null);
 
+async function load({ me }) {
+  const base = { me, at: Date.now(), workspace: workspaceName() };
+  if (!account(me)) return base;
+  const [ais, sessions, about, used] = await Promise.all([
+    providers(), apiGet("/auth/sessions").catch(() => null),
+    apiNativeRequest("/api/v1/about-you").catch(() => null),
+    apiNativeRequest("/api/v1/about-you/used").then(value => value.chats, () => null)
+  ]);
+  return { ...base, ais, sessions, about, used };
+}
+
 function mount(main, api) {
   if (api.state.signedOut) return;
-  if (api.state.ais === undefined && account(api.me)) {
-    void providers().then(ais => api.draw({ ais }));
-  }
   const badge = main.querySelector(".y-badge");
   const turn = (event) => {
     if (document.documentElement.hasAttribute("data-calm") || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -20,15 +28,16 @@ function mount(main, api) {
     badge.style.setProperty("--ty", ((.5 - event.clientY / innerHeight) * 6).toFixed(1));
   };
   addEventListener("pointermove", turn, { passive: true });
-  const leave = onReturn(api, async me => {
-    const ais = account(me) ? await providers() : null;
-    if (!ais && api.state.ais) return api.toast(stale(api.state.at), { stay: true });
-    api.draw({ me, ais, at: Date.now() });
-  });
+  const leave = onReturn(api, async (me, safe) => {
+    const next = await load({ me });
+    if (!safe()) return;
+    if (!next.sessions && api.state.sessions) return api.toast(stale(api.state.at), { stay: true });
+    api.draw(next);
+  }, ["USERS_CHANGED", "SKILLS_CHANGED"]);
   return () => {
     leave();
     removeEventListener("pointermove", turn);
   };
 }
 
-void start({ page: "profile", title: "Your profile", place: "", load: ({ me }) => ({ me, at: Date.now(), workspace: workspaceName() }), render: view, acts, mount });
+void start({ page: "profile", title: "Your profile", place: "", load, render: view, acts, mount });

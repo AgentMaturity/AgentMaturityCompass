@@ -1,54 +1,53 @@
 import { apiGet, apiNativeRequest, apiPost } from "../api.js";
-import { readApi } from "../hpKit.js";
+
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
-import { clock, owner, time } from "../self/facts.js";
+import { clock, owner } from "../self/facts.js";
+import { actions, editor, review } from "../self/policy.js";
 import { close } from "../self/parts.js";
-import { issue, policy, stillHere, workspace } from "../self/reads.js";
-import { change, history, limits, permitted, rules, summarize, validDiff } from "./facts.js";
+import { issue, houseRules, stillHere, workspace } from "../self/reads.js";
+import { change, limits, rules, validDiff } from "./facts.js";
 
-const budgets = () => apiGet("/budgets?agentId=default").then(result => result.config);
+
 const compare = (id, agentId = "default") => apiPost(`/policy-packs/${encodeURIComponent(id)}/diff`, { agentId })
   .then(result => result.diff);
 const changed = "It changed while you were reading. Open it again.";
 
 export async function load({ me }) {
-  const [config, tools, report, settings] = await Promise.all([
-    permitted(me) ? budgets().catch(() => null) : null, readApi("/api/v1/tools/list").catch(() => null),
-    policy(), workspace()
+  const [house, file, settings] = await Promise.all([
+    houseRules(), owner(me) ? apiGet("/budgets?agentId=default").catch(() => null) : null, workspace()
   ]);
-  return { me, config, tools, policy: report, readOnly: Boolean(settings?.readOnly || settings?.denied),
-    problem: settings?.denied ? "AMC cannot check your access. Open this page again." : "", history: undefined,
-    open: "", undo: null, message: "", at: Date.now() };
-}
-
-export async function lastSet() {
-  const response = await apiGet("/transparency/tail?n=100").catch(() => null);
-  if (!Array.isArray(response?.entries)) return "AMC cannot read the last rule set now.";
-  const entry = history(response.entries);
-  if (!entry) return "AMC finds no rule set in its last 100 seals.";
-  const id = entry.artifact.id;
-  const diff = await compare(id, entry.agentId).catch(() => null);
-  return `Last rule set for ${entry.agentId} — ${id}${time(entry.ts) ? ` on ${time(entry.ts)}` : ""}. ${summarize(diff)}`;
+  const digest = house?.limits?.state === "signed" && file?.digest && file.digest === house.limits.digest ? file.digest : null;
+  return { me, house, digest, config: digest ? file.config : null, readOnly: Boolean(settings?.readOnly || settings?.denied),
+    problem: settings?.denied ? "AMC cannot check your access. Open this page again." : "",
+    open: "", undo: null, draft: null, message: "", review: null, at: Date.now() };
 }
 
 async function save(api, key, value, back) {
-  const original = api.state.config;
-  const fresh = await budgets();
-  if (JSON.stringify(original) !== JSON.stringify(fresh)) {
-    return api.draw({ config: fresh, message: changed, open: "", undo: null });
-  }
-  const before = limits(fresh)[key];
+  const { config: original, digest: expectedDigest, house } = api.state;
+  if (!expectedDigest || !original || house?.limits?.digest !== expectedDigest) return;
+  const before = limits(original)[key];
   if (before === value) return api.draw({ open: "" });
-  const config = change(fresh, key, value);
-  const at = clock(Date.now());
-  await apiPost("/budgets/apply", { config });
-  const saved = await budgets();
-  const current = limits(saved)[key];
-  const same = current === value;
-  api.draw({ config: saved, open: "", history: undefined,
-    message: !same ? changed : back ? `It is ${value} again.` : `${rules[key].title} changed from ${before} to ${value} at ${at}.`,
-    undo: same && !back ? { key, value: before } : null });
+  const config = change(original, key, value);
+  api.set({ draft: value, open: key });
+  let digest;
+  try {
+    ({ digest } = await apiPost("/budgets/apply", { config, expectedDigest }));
+  } catch (error) {
+    if (error.status !== 409) throw error;
+  }
+  if (!digest) return api.draw({ digest: null, message: changed, undo: null });
+  const everyAgent = { ...house.limits.everyAgent };
+  if (key === "asks") everyAgent.questionsPerDay = value;
+  else everyAgent.actionsPerDay = config.budgets.perAgent.default.daily.maxToolExecutes;
+  const updated = { ...house, limits: { ...house.limits, everyAgent, digest } };
+  if (house.ruleSet) {
+    const latest = await houseRules();
+    updated.ruleSet = latest?.ruleSet ?? null;
+  }
+  api.draw({ config, digest, house: updated, open: "", draft: null,
+    message: back ? `It is ${value} again.` : `${rules[key].title} changed from ${before} to ${value} at ${clock(Date.now())}.`,
+    undo: back ? null : { key, value: before } });
 }
 
 async function preview(id, _, api) {
@@ -66,15 +65,19 @@ async function preview(id, _, api) {
     ${owner(api.me) && !api.state.readOnly && btn("Use it", { act: "apply", val: id })}${close("Keep the rules I have")}`);
 }
 
-const write = action => async (value, _, api) => {
+const write = action => async (value, control, api) => {
   if (api.state.signedOut || api.state.busy || api.state.readOnly || !owner(api.me)) return;
   api.set({ busy: true });
   try {
-    if (await stillHere(api)) await action(value, api);
+    if (await stillHere(api) && control?.isConnected !== false) await action(value, api, control);
   } catch (error) {
-    api.shut();
     if (api.state.signedOut) return;
-    const message = error.status === 400 ? "This number does not work here." :
+    if (error.code === "APPROVAL_FLOOR" || (action === previewRule && error.status === 400))
+      return api.toast(error.message, { stay: true });
+    api.shut();
+    const message = error.code === "SAVE_INCOMPLETE" ? error.message :
+      error.code === "RULES_CHANGED" ? changed :
+      error.status === 400 ? "This number does not work here." :
       action === apply && (!error.status || error.status >= 500) ? "AMC may have changed part of the rules. Check the files before trying again." :
       error.code === "APPROVAL_SETUP_CONFLICT" ? "There are approval rules already." : issue(error);
     api.draw({ ...await load(api), message });
@@ -93,10 +96,46 @@ async function apply(id, api) {
   api.draw({ ...await load(api), message: `Rule set changed at ${clock(Date.now())}.` });
 }
 
+const edit = (api, body) => apiNativeRequest("/api/v1/policy/approval/edit", {
+  method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body
+});
+
+async function previewRule(key, api, form) {
+  const fields = new FormData(form);
+  const request = { actionClass: key, requiredApprovals: Number(fields.get("votes")), ttlMinutes: Number(fields.get("minutes")),
+    rolesAllowed: fields.getAll("roles"), expectedDigest: api.state.house.approvals.digest };
+  if (!request.rolesAllowed.length) return api.toast("Choose who may say yes.");
+  const result = await edit(api, request);
+  if (!form.isConnected) return;
+  if (result.applied !== false || !result.previewDigest || result.actionClass !== key || result.expectedDigest !== request.expectedDigest)
+    return api.toast(changed, { stay: true });
+  api.set({ review: { request, result } });
+  api.show(review(result), { label: "Review this change", look: "ask" });
+}
+
+async function saveRule(_, api, form) {
+  const { request, result } = api.state.review;
+  const agreed = new FormData(form).getAll("weaker");
+  if (!result.weaker.every((_, i) => agreed.includes(String(i)))) return api.toast("Confirm each warning first.");
+  api.set({ review: null });
+  const response = await edit(api, { ...request, confirmDigest: result.previewDigest,
+    ...(result.weaker.length ? { confirmWeaker: true } : {}) });
+  api.shut();
+  api.draw({ ...await load(api), message: response.applied ? "AMC saved the approval rule." : changed });
+}
+
 export const acts = {
+  editRule(key, _, api) {
+    if (!owner(api.me) || api.state.readOnly || api.state.busy) return;
+    api.set({ review: null });
+    api.show(editor(key, api.state.house.approvals.kinds[key]), { label: actions[key], look: "ask" });
+  },
+  previewRule: write(previewRule),
+  saveRule: write(saveRule),
   async pill(key, _, api) {
     if (api.state.busy) return;
     const open = api.state.open === key ? "" : key;
+    if (api.state.draft != null) return api.draw(await load(api));
     api.draw({ open });
     document.querySelector(`.y-pill[data-val="${key}"]`)?.focus({ preventScroll: true });
     if (open) api.say(rules[key]?.question ?? "Start again from another rule set?");
@@ -106,6 +145,7 @@ export const acts = {
     }
   },
   limit: write((value, api) => save(api, api.state.open, Number(value), false)),
+  customLimit: write((_, api, form) => save(api, api.state.open, Number(new FormData(form).get("number")), false)),
   undo: write((_, api) => save(api, api.state.undo.key, api.state.undo.value, true)),
   compare: preview,
   apply: write(apply),

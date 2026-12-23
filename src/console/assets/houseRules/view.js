@@ -3,10 +3,10 @@ import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
 import { owner } from "../self/facts.js";
-import { family, approvals } from "../self/policy.js";
+import { approvals } from "../self/policy.js";
 import { lead, waiting } from "../self/parts.js";
 import { locked } from "../self/reads.js";
-import { integrity, limits, limitRows, permitted, rules, toolsText } from "./facts.js";
+import { common, destinations, integrity, lastSet, limitRows, rules, toolsText, traffic } from "./facts.js";
 
 const edit = s => owner(s.me) && !s.readOnly;
 const number = n => n.toLocaleString("en-GB");
@@ -17,15 +17,24 @@ function pill(s, key, text) {
     aria-controls="drawer"><span>${rules[key] && html`<span class="sr">${rules[key].title} — </span>`}${number(text)}</span></button>`;
 }
 
+function daily(s) {
+  const numbers = common(s.house);
+  return { asks: numbers?.questionsPerDay, small: numbers?.actionsPerDay?.WRITE_LOW, big: numbers?.actionsPerDay?.WRITE_HIGH };
+}
+
 function choices(s) {
-  const rule = rules[s.open], current = limits(s.config)[s.open];
+  const rule = rules[s.open], current = daily(s)[s.open];
   if (!rule || !Number.isFinite(current)) return "";
   const values = [...new Set([...rule.choices, current])].sort((a,b) => a - b);
   return html`<div class="y-scale" style="--v:${current / values.at(-1)}" aria-hidden="true"><i></i><i></i></div>
     <p>${s.open === "small" && "One saved page is a small change. "}At the limit AMC refuses the next one until midnight. It asks nobody. An owner can raise the limit.</p>
-    ${edit(s) ? html`<p>Choosing another number saves and signs the whole limits file. Review the limits first.</p>
+    ${s.draft != null ? html`<label>Your number <input id="attempt" name="attempt" readonly value="${s.draft}"></label>
+      ${btn("Open it again", { act: "pill", val: s.open })}` : edit(s) && s.digest ? html`<p>Choosing another number saves and signs the whole limits file. Review the limits first.</p>
       <div class="pills y-answers">${values.map(v => html`<button type="button" class="pill" data-act="limit" data-val="${v}"
-      aria-pressed="${String(current === v)}">${number(v)}</button>`)}</div>` : html`<p>Only an owner can change these numbers.</p>`}`;
+      aria-pressed="${String(current === v)}">${number(v)}</button>`)}</div>
+      <form data-act="customLimit" class="actions"><label>Another number <input type="number" required min="${s.open === "asks" ? 1 : 0}"
+      id="dailyNumber" name="number" value="${current}"></label><button type="submit" class="btn">Save limit</button></form>` :
+      html`<p>${edit(s) ? "AMC cannot check the limits file. Open this page again." : "Only an owner can change these numbers."}</p>`}`;
 }
 
 function sets(s) {
@@ -36,17 +45,17 @@ function sets(s) {
 }
 
 function drawer(s) {
-  if (!s.open || (s.open !== "sets" && !permitted(s.me))) return html`<div id="drawer" hidden></div>`;
+  if (!s.open) return html`<div id="drawer" hidden></div>`;
   return html`<section id="drawer" class="pane y-drawer"><div class="head"><h2>${rules[s.open]?.question ?? "Start again from another rule set?"}</h2>
     ${btn("Close", { act: "pill", val: s.open })}</div>${s.open === "sets" ? sets(s) : choices(s)}</section>`;
 }
 
 function numbers(s) {
-  if (!permitted(s.me)) return html`<p>Your role does not include the limits. An owner can show them to you.</p>`;
-  const { asks, small, big } = limits(s.config);
+  if (s.house?.limits?.state === "not signed") return html`<p>AMC cannot check the limits file. Ask an owner to check it.</p>`;
+  const { asks, small, big } = daily(s);
   if (!Number.isFinite(asks)) return html`<p>AMC cannot read the limits now. Ask an owner to check them.</p>`;
-  const exceptions = Object.keys(s.config.budgets.perAgent).filter(id => id !== "default");
-  return html`<p class="y-about">For every agent without its own limits. These are the numbers in the file. This page cannot check its signature.</p>
+  const exceptions = s.house.limits.ownNumbers ?? [];
+  return html`<p class="y-about">For every agent without its own limits.</p>
     <p>An agent may ask an AI at most ${pill(s,"asks",asks)} ${asks === 1 ? "time" : "times"} a day.
     It may make ${pill(s,"small",small)} small ${small === 1 ? "change" : "changes"} and ${pill(s,"big",big)} bigger ${big === 1 ? "one" : "ones"}.
     At the limit, AMC refuses the next one.</p>
@@ -55,34 +64,32 @@ function numbers(s) {
 }
 
 function files(s) {
-  const rows = [["budgets.yaml","Not checked"], ["tools.yaml",integrity(s.tools?.integrity?.status)],
-    ["action-policy.yaml",integrity(family(s.policy,"action-policy")?.integrity)],
-    ["approval-policy.yaml",integrity(family(s.policy,"approval-policy")?.integrity)]];
-  return html`<div class="card list y-files">${rows.map(([name, state]) => html`<div class="row">
-    <code>.amc/${name}</code><span>${state}</span>
-    <button type="button" class="icon-btn" data-act="amc-copy" data-val=".amc/${name}" aria-label="Copy the path .amc/${name}">${ico("copy")}</button></div>`)}</div>`;
+  if (!s.house?.files?.length) return html`<p>AMC cannot read the file list now.</p>`;
+  return html`<div class="card list y-files">${s.house.files.map(({path, state, signWith}) => html`<div class="row">
+    <code>${path}</code><span>${integrity(state)}${signWith && html`<br><code>${signWith}</code>`}</span>
+    <button type="button" class="icon-btn" data-act="amc-copy" data-val="${path}" aria-label="Copy the path ${path}">${ico("copy")}</button></div>`)}</div>`;
 }
 
 export function view(s) {
   const pending = waiting(s, "House rules");
   if (pending) return pending;
-  const rows = permitted(s.me) ? limitRows(s.config) : [];
-  const newRules = family(s.policy,"approval-policy")?.integrity === "uninitialized";
+  const rows = limitRows(common(s.house));
+  const policy = s.house?.approvals, canEdit = edit(s) && s.me.nativeCsrfToken;
   return html`${lead("House rules.", "AMC checks actions that pass through it.", "An agent can have its own numbers. AMC cannot stop an agent it only watches.")}
     ${s.readOnly && html`<p role="alert">${s.problem || locked}</p>`}
     <div class="y-text" data-lamp>${numbers(s)}
     ${s.open !== "sets" && drawer(s)}
     ${s.message && html`<div class="y-said" data-result><p>${s.message}</p>
     ${s.undo && edit(s) && btn("Put it back", { act: "undo" })}</div>`}
-    <p>${toolsText(s.tools)} <a class="link" href="./toolhub">See tools</a></p>
-    <p>AMC hides the keys and passwords it recognises. It can miss a name. <a class="link" href="./firewall">Traffic filter</a></p>
+    <p>${toolsText(s.house?.tools)} <a class="link" href="./toolhub">See tools</a></p>
+    <p>${destinations(s.house?.places)} ${traffic(s.house?.filter)} AMC hides the keys and passwords it recognises. It can miss a name. <a class="link" href="./firewall">Traffic filter</a></p>
     <p>A chat can use AI accounts connected in AMC.</p>
-    <p>${s.history ?? "Looking for the last rule set…"} ${pill(s,"sets","See rule sets")}</p>
+    <p>${lastSet(s.house?.ruleSet)} ${pill(s,"sets","See rule sets")}</p>
     ${s.open === "sets" && drawer(s)}</div>
     <div class="actions">${btn("See who decides what", { to: "./users", go: true })}${btn("See all agents", { to: "./fleet" })}
     ${btn("Policy packs", { to: "./policypacks" })}</div>
-    <section class="block"><h2>Who must say yes</h2>${approvals(s.policy)}
-      ${edit(s) && newRules && s.me.nativeCsrfToken && btn("Set up approval rules", { act: "setup" })}</section>
+    <section class="block"><h2>Who must say yes</h2>${approvals(policy, canEdit)}
+      ${canEdit && policy?.state === "missing" && btn("Set up approval rules", { act: "setup" })}</section>
     <section class="pro block">${rows.length > 0 && html`<h2>Every limit for one agent</h2>
     <div class="card">${table(["Limit","A day","A minute"],rows)}</div>`}<h2>Files</h2>${files(s)}</section>
     ${cmd("amc policy controls","Rules for actions, approvals and text checks.")}

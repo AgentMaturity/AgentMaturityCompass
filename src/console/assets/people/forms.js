@@ -11,11 +11,13 @@ export function invite() {
   return html`<form class="y-invite" data-act="create">
     <h2>Invite someone</h2><label>First and last name (optional)
     <input id="yName" name="display" autocomplete="off" maxlength="128" autofocus></label>
-    <small>AMC uses this to suggest a sign-in name. Only the sign-in name is saved.</small>
+    <small>AMC saves this name for signatures. Leave it blank to let them set it once.</small>
     <label>Name for signing in<input id="yLogin" name="username" autocomplete="off" maxlength="64"></label>
     <fieldset><legend>What may this person do?</legend>
     <label class="y-pick"><input type="radio" id="approver" name="role" value="one" checked><span><strong>Approver</strong>
     <small>Says yes or no to plans and changes.</small></span></label>
+    <label class="y-pick"><input type="radio" id="auditor" name="role" value="audit"><span><strong>Auditor</strong>
+    <small>Reads records and checks the rules.</small></span></label>
     <label class="y-pick"><input type="radio" id="both" name="role" value="both"><span><strong>Approver and auditor</strong>
     <small>Can also check the rules.</small></span></label></fieldset>${warning}
     ${submit("Make the first password")}</form>`;
@@ -38,7 +40,7 @@ export function ticket(result, host, address) {
 
 export function reset(name) {
   return html`<form class="y-invite" data-act="savePassword" data-val="${name}">
-    <h2>A new password for ${name}?</h2><p>The old one stops working at once. AMC signs ${name} out everywhere.</p>
+    <h2>A new password for ${name}?</h2><p>The old one stops working at once. AMC signs ${name} out everywhere. AMC tells ${name} and the other owners who set the new password.</p>
     <label>New password for ${name} (at least 12 characters)
     <input id="newPassword" name="password" type="password" autocomplete="new-password" minlength="12" required autofocus></label>
     <p>AMC has suggested a password. Copy it now or type another one. Give it in person once it is saved.</p>
@@ -50,8 +52,9 @@ export function reset(name) {
 
 export function editRoles(user) {
   return html`<form class="y-invite" data-act="saveRoles" data-val="${user?.username ?? ""}">
-    <h2>${user ? `Set roles for ${user.username}` : "Add a person"}</h2>
+    <h2>${user ? `Change role for ${user.username}` : "Add a person"}</h2>
     ${!user && html`<label>Name for signing in<input id="addName" name="username" maxlength="64" required autocomplete="off"></label>
+    <label>Name for signatures (optional)<input id="addFullName" name="fullName" maxlength="256" autocomplete="off"></label>
     <label>Password (at least 12 characters)<input id="addPass" name="password" type="password" required minlength="12" autocomplete="new-password"></label>${warning}`}
     <fieldset><legend>Choose all the roles this person will have</legend>
     ${["OWNER","OPERATOR","APPROVER","AUDITOR","VIEWER"].map(role => html`<label class="y-pick">

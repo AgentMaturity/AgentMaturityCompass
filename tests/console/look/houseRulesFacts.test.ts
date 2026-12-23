@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { change, history, limits, toolsText, summarize } from "../../../src/console/assets/houseRules/facts.js";
+import { change, limits, toolsText, lastSet, destinations, traffic } from "../../../src/console/assets/houseRules/facts.js";
 import { view } from "../../../src/console/assets/houseRules/view.js";
 import { acts } from "../../../src/console/assets/houseRules/acts.js";
 import { checkView, person, states } from "./selfChecks.js";
@@ -15,32 +15,59 @@ test("show the stored number, including zero, without claiming the signature was
   expect(updated.budgets.perAgent["<b>"]).toEqual({ daily });
   expect(limits(config).small).toBe(0);
   expect(() => change(config, "asks", 0)).toThrow();
-  expect(toolsText({ integrity: { status: "untrusted" }, total: 0 })).toContain("Until it is signed again");
-  expect(toolsText({ integrity: { status: "trusted" }, total: 1 })).toContain("1 tool.");
-  expect(toolsText({ integrity: { status: "trusted" }, total: 100 })).toContain("100 tools.");
+  expect(toolsText({ state: "not signed", count: 0 })).toContain("Until it is signed again");
+  expect(toolsText({ state: "signed", count: 1 })).toContain("1 tool.");
+  expect(toolsText({ state: "signed", count: 100 })).toContain("100 tools.");
   expect(toolsText(null)).toContain("cannot read");
 });
 test("the last rule set may differ from the rules now", () => {
-  expect(history([])).toBeUndefined();
-  const entry = { type: "POLICY_PACK_APPLIED", artifact: { id: "example" }, agentId: "default", ts: 100 };
-  expect(history([entry, { ...entry, ts: 50 }])).toEqual(entry);
-  expect(summarize({ files: [{ changed: true, path: "/private/name/budgets.yaml" }] })).toBe("Different now — budgets.yaml.");
-  expect(summarize(null)).toContain("cannot compare");
+  expect(lastSet(null)).toContain("cannot identify");
+  expect(lastSet({ name: "Example", at: 100, agentId: "default", changedSince: ["budgets.yaml"] })).toContain("Different now — budgets.yaml.");
+  expect(destinations({ state: "signed", hosts: ["a.b"], limited: true })).toContain("a.b");
+  expect(destinations({ state: "missing", limited: false })).toContain("no limit");
+  expect(traffic({ state: "signed", mode: "warn" })).toContain("warns");
+});
+const digest = "a".repeat(64);
+const approval = { votes: 2, minutes: 15, roles: ["OWNER","APPROVER"], twoPeople: true };
+const house = { limits: { state: "signed", digest, everyAgent: { questionsPerDay: 301, actionsPerDay: daily.maxToolExecutes }, ownNumbers: ["<b>"] },
+  approvals: { state: "signed", digest, kinds: { WRITE_HIGH: approval } }, files: [{ path: ".amc/tools.yaml", state: "signed" }] };
+test("all roles can read verified rules, owners can review each weakening separately", () => {
+  const page = checkView(view({ me: { ...person, nativeCsrfToken: "proof" }, house }), "house-rules", acts);
+  expect(page).toContain("Make a change that is hard to undo");
+  expect(page).toContain("waits 15 minutes");
+  expect(page).toContain('data-act="editRule"');
+  const unsigned = String(view({ me: person, house: { ...house, limits: { ...house.limits, state: "not signed" } } }));
+  expect(unsigned).not.toContain("301");
+  expect(unsigned).toContain("cannot check");
 });
 test("framed limits open for readers but only owners can choose another number", () => {
-  for (const state of states) checkView(view({ me: person, config, ...state }), "house-rules", acts);
-  const page = checkView(view({ me: person, config, open: "asks" }), "house-rules", acts);
+  for (const state of states) checkView(view({ me: person, house, digest, config, ...state }), "house-rules", acts);
+  const page = checkView(view({ me: person, house, digest, config, open: "asks" }), "house-rules", acts);
   expect(page).toContain("301");
   expect(page).toContain("&lt;b&gt;");
-  expect(page).toContain("Not checked");
+  expect(page).toContain("Signed");
   expect(page).toContain('data-act="limit"');
   for (const roles of [["VIEWER"],["APPROVER"],["AUDITOR"],["OPERATOR"]]) {
-    const text = String(view({ me: { roles }, config, open: "asks" }));
+    const text = String(view({ me: { roles }, house, digest, config, open: "asks" }));
     expect(text).not.toContain('data-act="limit"');
-    if (roles.includes("APPROVER")) expect(text).not.toContain("301");
+    expect(text).toContain("301");
   }
   const packs = Array.from({ length: 100 }, (_, id) => ({ id: String(id), name: "<b>", riskTier: "high" }));
-  checkView(view({ me: person, config, open: "sets", packs }), "house-rules", acts);
+  checkView(view({ me: person, house, digest, config, open: "sets", packs }), "house-rules", acts);
   expect(String(view({ me: person, config: null }))).toContain("cannot read");
-  expect(String(view({ me: person, config, readOnly: true, open: "small" }))).not.toContain('data-act="limit"');
+  expect(String(view({ me: person, house, digest, config, readOnly: true, open: "small" }))).not.toContain('data-act="limit"');
+});
+
+import { editor, review, who } from "../../../src/console/assets/self/policy.js";
+test("preview spells out the time, votes and roles, with a required check per warning", () => {
+  expect(who({ ...approval, votes: 1 })).toBe("one owner or approver");
+  expect(who({ ...approval, votes: 0 })).toBe("No one has to say yes");
+  expect(who(approval)).toContain("two different people");
+  expect(String(editor("WRITE_HIGH", approval))).toContain('value="15"');
+  const before = { requiredApprovals: 2, rolesAllowed: ["OWNER"], ttlMinutes: 15, requireDistinctUsers: true };
+  const text = String(review({ before, after: { ...before, ttlMinutes: 30 }, actionClass: "WRITE_HIGH", weaker: ["<b>", "More time"] }));
+  expect(text).toContain("15 minutes");
+  expect(text).toContain("30 minutes");
+  expect(text).toContain("&lt;b&gt;");
+  expect(text.match(/required type="checkbox"/g)).toHaveLength(2);
 });

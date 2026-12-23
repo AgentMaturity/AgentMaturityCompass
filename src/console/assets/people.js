@@ -10,6 +10,6 @@ void start({ page: "users", title: "People and roles", place: "", render: view, 
     if (api.state.loading) { void refresh(api); return; }
     const rows = main.querySelector("#userRows");
     if (rows) pageRows(rows);
-    return onReturn(api, () => refresh(api));
+    return onReturn(api, (me, safe) => refresh(api, me, safe), ["USERS_CHANGED", "HOUSE_RULES_CHANGED"]);
   }
 });

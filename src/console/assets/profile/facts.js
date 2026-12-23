@@ -27,3 +27,14 @@ export function configured(options) {
   }
   return [...seen.values()];
 }
+
+export function note(about) {
+  if (!Array.isArray(about?.lines) || about.damaged) return "AMC cannot read your saved lines now.";
+  const count = about.lines.length;
+  const status = about.allowed === false ? " These lines are off in this workspace." : about.on === false ? " You paused them." : "";
+  return (count ? `${count} line${count === 1 ? "" : "s"} saved.` : "No saved lines yet.") + status;
+}
+
+export const chatUse = kinds => (kinds ?? []).map(kind => ({
+  name: "your name", answers: "how you like answers", language: "your language", work: "your work", tools: "which AI to use"
+})[kind]).filter(Boolean).join(", ");

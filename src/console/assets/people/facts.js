@@ -25,3 +25,29 @@ export function password() {
   }
   return result.match(/.{5}/g).join("-");
 }
+
+export function biggerChanges(policy) {
+  const rule = policy?.state === "signed" && policy.kinds?.WRITE_HIGH;
+  if (!rule) return "Check who can approve bigger changes.";
+  if (!rule.votes) return "Bigger changes need no approval.";
+  if (rule.votes === 1) return "One person says yes to bigger changes.";
+  if (!rule.twoPeople) return `Bigger changes need ${rule.votes} approvals. One person may answer more than once.`;
+  return `${rule.votes === 2 ? "Two" : rule.votes} people say yes to bigger changes.`;
+}
+
+export function tables(policy, active) {
+  if (policy?.state !== "signed") return [];
+  const kinds = policy.kinds;
+  const money = kinds.FINANCIAL, security = kinds.SECURITY;
+  const same = money && security && money.minutes === security.minutes && money.votes === security.votes &&
+    money.twoPeople === security.twoPeople && money.roles.length === security.roles.length &&
+    money.roles.every(role => security.roles.includes(role));
+  const group = (title, rule) => ({ title, rule,
+    members: rule?.votes ? active.filter(p => p.roles.some(role => rule.roles.includes(role))) : [] });
+  return [
+    { title: "Plans and sign-offs", members: [], project: true },
+    group("Small changes", kinds.WRITE_LOW), group("Bigger changes", kinds.WRITE_HIGH),
+    group(same ? "Money and security" : "Money", money),
+    ...(!same && security ? [group("Security", security)] : [])
+  ];
+}

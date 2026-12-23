@@ -1,11 +1,15 @@
-import { commandName } from "../login/facts.js";
+import { apiGet, apiPost, logout } from "../api.js";
+import { PAGE_NAMES, CANONICAL_NAV } from "../shell.js";
+import { issue, stillHere } from "../self/reads.js";
+import { canName, signature } from "../self/signature.js";
+import { commandName, recoveryCode } from "../login/facts.js";
 import { html } from "../look/html.js";
 import { ico, word } from "../look/icons.js";
 import { btn, cmd, initials } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
-import { account, owner } from "../self/facts.js";
+import { account, owner, time } from "../self/facts.js";
 import { lead, command, close, waiting } from "../self/parts.js";
-import { identity } from "./facts.js";
+import { identity, note, chatUse } from "./facts.js";
 
 function badge(person, workspace, personal) {
   return html`<div class="y-hang" data-lamp="1.2"><i class="y-strap"></i><i class="y-strap"></i><i class="y-clip"></i>
@@ -18,7 +22,7 @@ function badge(person, workspace, personal) {
 function ways(isOwner) {
   const rows = [["pass", 12, "Your password", "At least 12 characters. Change it in the terminal.", "How to change it"]];
   if (isOwner) rows.push(["phone", 6, "Six numbers from your phone", "An app on your phone shows them. An owner needs them at sign-in.", "How to use another phone"],
-    ["codes", 8, "Eight spare codes", "An unused code can link a new phone if you lose yours. AMC then makes eight new codes."]);
+    ["codes", 8, "Eight recovery codes", recoveryCode]);
   return html`<div><h2>How you sign in</h2><ul class="y-ways">${rows.map(([key, n, title, text, how]) => html`
     <li><span class="y-${key}" aria-hidden="true">${Array.from({ length: n }, () => html`<i>${key === "phone" ? "•" : ""}</i>`)}</span>
     <div><h3>${title}</h3><p>${text}</p>${how && btn(how, { act: "how", val: key })}</div></li>`)}</ul></div>`;
@@ -29,36 +33,84 @@ const plates = (ais) => ais === undefined ? "Looking for your AIs…" : ais === 
 
 const password = name => `amc user password ${commandName(name)}`;
 
+const aboutLink = PAGE_NAMES["about-you"] || CANONICAL_NAV.some(link => link.href === "./about-you");
+
+function aboutYou({ about, used }) {
+  return html`<section class="block"><h2>What AMC knows about you</h2><p>${note(about)}</p>
+    ${aboutLink && btn("About you", { to: "./about-you" })}
+    ${!Array.isArray(used) ? html`<p>AMC cannot check which chats used these lines.</p>` :
+      used.length ? html`<h3>Last chats that used your lines</h3><ul class="card">${used.map(chat => html`<li class="y-session">
+        <a class="link" href="./chat?chat=${encodeURIComponent(chat.chat)}">Chat on ${time(chat.at)}</a>
+        <span>${chatUse(chat.kinds)}</span></li>`)}</ul>` :
+      html`<p>Chats that use your lines will appear here.</p>${btn("Start a chat", { to: "./chat?chat=new" })}`}
+  </section>`;
+}
+
+function signIns({ sessions }, person) {
+  const rows = Array.isArray(sessions) ? sessions : [];
+  return html`<section class="y-in block"><div class="head"><h2>Where you are signed in</h2>
+    ${rows.some(row => !row.here) && btn("End all the others", { act: "endOthers" })}</div>
+    ${rows.length ? html`<ul class="card">${rows.map(row => html`<li class="y-session">
+      <div><strong>${row.here ? "This window" : "Another sign-in"}</strong>
+      <p>Since ${time(row.since)}. Ends by itself on ${time(row.until)}.</p></div>
+      ${btn("End it", { act: "endSession", val: row.id })}</li>`)}</ul>` :
+      html`<div class="card y-session"><div><strong>This window</strong><p>${person.window}</p>
+      <p>AMC cannot read your sign-ins now.</p></div>${btn("End it", { act: "amc-out" })}</div>`}
+  </section>`;
+}
+
 export function view(state) {
   const pending = waiting(state, "Your profile");
   if (pending) return pending;
-  const { me, workspace, ais } = state;
+  const { me, workspace = "Local workspace", ais } = state;
   const person = identity(me), personal = account(me), isOwner = owner(me);
-  const rows = [["Name for signing in", person.name], ["Role in the files", me.roles.join(", ")], ["A sign-in lasts", person.length]];
-  if (isOwner) rows.push(["Phone code", "Six numbers, new every 30 seconds"], ["Spare codes", "AMC keeps only their hashes."]);
-  return html`<div class="y-me"><div>${lead("This is you in AMC.", personal ? "Your name stands beside every decision you make." : "This is not a personal account.")}
+  const rows = [["Name for signing in", me.username || person.name], ["Role in the files", me.roles.join(", ")], ["A sign-in lasts", person.length]];
+  if (isOwner) rows.push(["Phone code", "Six numbers, new every 30 seconds"], ["Recovery codes", "AMC keeps only their hashes."]);
+  return html`<div class="y-me"><div>${lead(isOwner ? "You are the owner." : "This is you in AMC.", personal ? "Your name stands beside every decision you make." : "This is not a personal account.")}
     <div class="y-may"><div><h2>You may</h2><ul>
     ${person.may.map(([text, path]) => html`<li>${ico("check")}<a class="link" href="${path}">${text}</a></li>`)}
     <li>${ico("check")}<a class="link" href="./evidence">read the records</a></li></ul></div>
     <div><h2>Nobody may</h2><ul><li class="no">${ico("close")}<span>approve their own plan in a regulated job</span></li></ul></div></div>
-    <div class="actions">${personal ? btn("Preferences", { go: true, to: "./settings" }) : btn("Sign in", { go: true, to: "./login" })}</div></div>
-    ${badge(person, workspace, personal)}</div>
+    <div class="actions">${personal ? btn("Preferences", { go: true, to: "./settings" }) : btn("Sign in", { go: true, to: "./login" })}${canName(me) && btn("Set my name for signatures", { act: "name" })}</div></div>
+    ${badge({ ...person, name: me.fullName || person.name }, me.createdTs ? `${workspace}, since ${time(me.createdTs).split(",")[0]}` : workspace, personal)}</div>
     ${personal && html`<div class="y-two">${ways(isOwner)}
     <section class="paper y-last"><h2>Your AIs</h2><div class="y-plates">${plates(ais)}</div>
-    ${btn("Open Run a task", { to: "./native-tasks" })}</section></div>
-    <section class="y-in block"><h2>Where you are signed in</h2><div class="card y-session"><div><strong>This window</strong>
-    <p>${person.window}</p></div>${btn("Sign this one out", { act: "amc-out" })}</div></section>
+    ${btn("Connect an AI", { to: "./connect?what=ai" })}</section></div>
+    ${aboutYou(state)}${signIns(state, person)}
+    ${state.message && html`<p data-result>${state.message}</p>`}
     <section class="block pro"><h2>What AMC keeps about you</h2><div class="card">${table(["What", "Value"], rows)}</div></section>
     ${cmd(password(person.name), "Sets a new password. AMC signs you out everywhere.")}`}`;
 }
 
+async function end(api, id) {
+  if (api.state.saving || !account(api.me)) return;
+  const selected = api.state.sessions.find(row => row.id === id);
+  if (id !== undefined && !selected) return;
+  api.set({ saving: true });
+  try {
+    if (!await stillHere(api)) return;
+    if (selected?.here) {
+      await logout();
+      return location.assign("./login");
+    }
+    await apiPost("/auth/logout", selected ? { id } : { everywhere: true });
+    const sessions = await apiGet("/auth/sessions").catch(() => null);
+    api.draw({ sessions, message: selected ? "This sign-in has ended." : "All other sign-ins have ended." });
+  } catch (error) {
+    api.toast(error.status === 404 ? "That sign-in has already ended." : issue(error), { stay: true });
+  } finally { api.set({ saving: false }); }
+}
+
 export const acts = {
+  ...signature,
+  endSession: (id, _, api) => end(api, id),
+  endOthers: (_, button, api) => end(api),
   how(value, _, { ask, me }) {
     if (value === "pass") return ask("Change your password",
       "This works only in the terminal, on the computer where AMC runs. AMC then signs you out everywhere.",
       html`${command(password(me.username), "Enter the passwords in the terminal.")}
-      ${owner(me) && command(`${password(me.username)} --spare-code`, "If you forgot your password, use one unused spare code.")}${close()}`);
-    ask("Use another phone", "Sign out, then sign in again with your password. Press “Use a recovery code” and type one spare code. The old phone stops working and all sign-ins end immediately. Finish linking your new phone and keep the eight new codes.",
+      ${owner(me) && command(`${password(me.username)} --spare-code`, "If you forgot your password, use one unused recovery code.")}${close()}`);
+    ask("Use another phone", recoveryCode + " Sign out, then sign in again with your password. Press “Use a recovery code” and type one recovery code. The old phone stops working and all sign-ins end immediately. Finish linking your new phone and keep the eight new codes.",
       html`${btn("Sign out now", { act: "amc-out" })}${close()}`);
   }
 };

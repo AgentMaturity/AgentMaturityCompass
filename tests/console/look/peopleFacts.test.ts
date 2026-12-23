@@ -29,10 +29,10 @@ test("people, including withdrawn accounts, cannot add markup or acquire actions
   expect(solo).not.toContain("New password");
   for (const roles of [["VIEWER"], ["APPROVER"], ["AUDITOR"], ["OPERATOR"]]) {
     const text = String(view({ me: { ...person, roles }, users }));
-    expect(text).not.toMatch(/person99|Set roles|Revoke|Invite someone/);
+    expect(text).not.toMatch(/person99|Change role|Take out|Invite someone/);
     expect(text).toContain("An owner can see who is here.");
   }
-  expect(String(view({ me: person, readOnly: true, users }))).not.toMatch(/Set roles|Revoke|Invite someone/);
+  expect(String(view({ me: person, readOnly: true, users }))).not.toMatch(/Change role|Take out|Invite someone/);
   expect(String(view({ me: person, users: null }))).toContain("cannot read");
   expect(String(view({ me: person, users: [{ ...person, status: "REVOKED" }] }))).toContain("Taken out");
 });
@@ -56,4 +56,16 @@ test("only a reachable host offers the address, including when the address check
   expect(String(instructions(null, address))).not.toContain(address);
   expect(String(instructions("::1", address))).not.toContain(address);
   expect(String(instructions("0.0.0.0", address))).toContain(address);
+});
+
+test("only signed rules describe the bigger changes and a name for signatures is escaped", () => {
+  const two = { state: "signed", kinds: { WRITE_HIGH: { votes: 2, roles: ["OWNER"], twoPeople: true, minutes: 15 } } };
+  const pair = users.slice(0,2).map(user => ({ ...user, fullName: "<b>A</b>" }));
+  const text = checkView(view({ me: person, users: pair, policy: two }), "users", acts);
+  expect(text).toContain("Two people say yes to bigger changes.");
+  expect(text).toContain("&lt;b&gt;A");
+  expect(text).not.toContain("Rules in AMC’s own words");
+  expect(text).toContain("Change role");
+  expect(text).toContain("Take out");
+  expect(String(view({ me: person, users: pair, policy: { ...two, state: "missing" } }))).not.toContain("Two people say yes");
 });

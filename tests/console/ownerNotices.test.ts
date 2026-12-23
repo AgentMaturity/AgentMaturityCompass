@@ -21,7 +21,7 @@ describe("the words of a notice", () => {
     const others = noticeWords(code, bob);
     expect(others.title).toBe("A new password was set for ada");
     expect(others.line).toBe(`${when}, with a spare code, in a terminal on the computer that keeps this workspace (computer account: maria). Spare codes left: 7.`);
-    expect(others.todo).toMatch(/^Did ada not do this\? .*amc vault passphrase.*amc down, amc up.*New password beside ada.*The other spare codes of ada still work.*"Use a recovery code".*links the phone again.*Revoke switches the account off for good\.$/);
+    expect(others.todo).toMatch(/^Did ada not do this\? .*amc vault passphrase.*amc down, amc up.*New password beside ada.*The other spare codes of ada still work.*"Use a recovery code".*links the phone again.*Take out switches the account off for good\.$/);
     const self = noticeWords(code, ada);
     expect(self.title).toBe("A new password was set for you");
     expect(self.todo).toMatch(/^Was that not you\? .*amc vault passphrase.*amc down, amc up.*"Use a recovery code".*link your phone again.*amc user password ada\.$/);
@@ -46,7 +46,7 @@ describe("the words of a notice", () => {
   test("a new owner, an owner who is none any more, and a kind that this version does not know", () => {
     const eve = noticeWords({ kind: "new-owner", ts, username: "eve", osUser: "maria" }, bob);
     expect([eve.title, eve.line]).toEqual(["eve is an owner now", terminal]);
-    for (const part of ["approve, sign and change every account", "Set roles", "Revoke", "amc vault passphrase", "amc down, amc up"]) expect(eve.todo).toContain(part);
+    for (const part of ["approve, sign and change every account", "Change role", "Take out", "amc vault passphrase", "amc down, amc up"]) expect(eve.todo).toContain(part);
     const gone = { kind: "owner-gone", ts, username: "ada", osUser: "maria" };
     expect(noticeWords(gone, bob)).toMatchObject({ title: "ada is not an owner any more", line: terminal });
     expect(noticeWords(gone, { ...ada, roles: ["VIEWER"] })).toMatchObject({ title: "You are not an owner here any more", todo: "You did not expect this? Talk to an owner in person." });
