@@ -100,7 +100,7 @@ function called(name) {
 /** The way to the other chats, where the window has no room for their column. */
 const toChats = html`<button type="button" class="c-act c-all" data-act="chats">${ico("list", 20)}<span>Chats</span></button>`;
 
-const roleNote = role => html`<div class="pane" data-lamp><p>${role.text}</p>
+const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}</p>
   ${btn(role.label, { to: role.to, go: true })}
   <p class="small">An owner can give you the role Operator. Then you can chat here.</p></div>`;
 

@@ -53,7 +53,7 @@ function form(s, f) {
 function receipt(s) {
   const next = s.waiting && queue({ ...s, tab: "you" }).mine.find(q => q.id !== s.id);
   const mark = ["no", "reject", "cancel"].includes(s.result.step) || s.result.happened === "ended" ? "close"
-    : s.screen !== "call" || s.result.happened === "ran" ? "check" : "unknown";
+    : s.screen === "call" && ["unclear", undefined].includes(s.result.happened) ? "unknown" : "check";
   return html`<div class="d-stack" data-result><p class="d-mark">${ico(mark, 28)}</p>
     <h2>${s.result.title}</h2><p>${s.result.detail}</p>
     ${s.result.reason && html`<blockquote>${s.result.reason}</blockquote>`}

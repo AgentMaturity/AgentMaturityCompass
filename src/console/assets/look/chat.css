@@ -538,6 +538,14 @@
   text-align: center;
 }
 
+.c-role {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: clamp(22px, 2.2vw, 36px);
+  text-align: center;
+}
+
 .c-start .c-bar {
   padding: 20px 20px 12px;
 }

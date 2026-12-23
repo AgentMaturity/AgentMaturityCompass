@@ -116,8 +116,8 @@ export function callPaper(s, facts, fold = false) {
   const readablePapers = papers.map(paper);
   const compact = fold && !facts.missing && call?.complete && readablePapers.length && readablePapers.every(Boolean);
   const exact = html`<article class="paper"><header class="d-to"><h2>${!fold && shown && call.complete && !facts.missing && "The exact call · "}${r.toolName || "Requested action"}</h2>
-      <span>${plainCode(r.actionClass)} · ${r.riskTier || "Unknown"} risk</span></header>
-      ${shown && html`<p>Working folder <code class="approval-folder">${call.folder}</code></p>
+      <span>${plainCode(r.actionClass)}</span><span class="pro">Approval risk · ${r.riskTier || "unknown"}</span></header>
+      ${shown && html`<p>${call.folder === "." ? "It works in the folder of this workspace." : html`Working folder <code class="approval-folder">${call.folder}</code>`}</p>
         ${call.adjusted && html`<p>${call.adjusted}</p>`}
         <pre class="approval-call-lines"><code>${call.lines.join("\n")}</code></pre>`}
       ${facts.missing && html`<p>${facts.missing}</p>`}
