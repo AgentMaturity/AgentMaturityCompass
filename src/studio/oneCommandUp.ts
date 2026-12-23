@@ -188,7 +188,7 @@ function nonInteractivePassphraseError(lead?: string): Error {
 }
 
 /**
- * The Compass Console signs people in with users.yaml accounts; until the first exists, `amc up` ends by saying how to make
+ * AMC in the browser signs people in with users.yaml accounts; until the first exists, `amc up` ends by saying how to make
  * it. Without a terminal the remembered passphrase is not used (operatorContext.ts), so that shell needs the passphrase too.
  */
 export function printConsoleSignInStep(workspace: string, consoleUrl: string, linked = false): void {
@@ -197,7 +197,7 @@ export function printConsoleSignInStep(workspace: string, consoleUrl: string, li
     try { if (peopleState(workspace) !== "first") return; }
     catch { return; }
   }
-  console.log(`\n  ${chalk.bold("Sign in to the Compass Console")} (${consoleUrl}): create your owner account once with `
+  console.log(`\n  ${chalk.bold("Sign in to AMC")} (${consoleUrl}): create your owner account once with `
     + `${chalk.bold("amc user init --username <you>")}; it asks for the password you will sign in with. Without a terminal, export `
     + "AMC_VAULT_PASSPHRASE (or set AMC_VAULT_PASSPHRASE_FILE) first, then run amc user init --username <you> --password-file <file>.");
 }

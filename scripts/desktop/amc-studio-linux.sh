@@ -1,6 +1,6 @@
 #!/bin/sh
 # Agent Maturity Compass Studio for Linux: sh amc-studio.sh [--demo | --stop | --add-to-menu]
-# Starts AMC Studio in your own workspace (or the view-only demo), then opens the Compass Console in your browser.
+# Starts AMC Studio in your own workspace (or the view-only demo), then opens AMC in your browser.
 # --add-to-menu adds Agent Maturity Compass Studio, with its icon, to your applications menu.
 # Built and unit-tested on macOS only; not yet run on a Linux desktop (docs/DESKTOP_PACKAGES.md).
 set -eu

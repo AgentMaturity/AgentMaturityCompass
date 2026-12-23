@@ -34,10 +34,10 @@ describe("dashboard open browser launch", () => {
       child.stderr.on("data", data => { output += data; });
       const exit = once(child, "exit");
       try {
-        await vi.waitFor(() => expect(output).toContain("Compass Console: http://127.0.0.1:"), { timeout: 30000, interval: 200 });
+        await vi.waitFor(() => expect(output).toContain("AMC: http://127.0.0.1:"), { timeout: 30000, interval: 200 });
         const url = output.match(/http:\/\/127\.0\.0\.1:\d+\/console\/home\?agent=default/)?.[0];
         expect(url).toBeTruthy();
-        expect(await (await fetch(url!)).text()).toContain("Home · Compass Console");
+        expect(await (await fetch(url!)).text()).toContain("Home · AMC");
         expect(output).toContain("Auto-open disabled");
         expect(output).not.toContain(process.env.AMC_VAULT_PASSPHRASE);
       } finally {

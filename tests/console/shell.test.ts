@@ -325,7 +325,7 @@ describe("topbarHtml", () => {
   test("names the page, escaped, and repeats nothing the rail has", () => {
     const html = topbar({ title: "<Approvals>", demoMode: false, me: { username: "a" } });
     expect(html).toContain('<h2 class="topbar-title">&lt;Approvals&gt;</h2>');
-    expect(topbar({})).toContain('<h2 class="topbar-title">Compass Console</h2>');
+    expect(topbar({})).toContain('<h2 class="topbar-title">AMC</h2>');
     for (const gone of ["Sign out", 'href="./evidence"', "Run a task", "topbarPrimaryAction", "Open Standard"]) expect(html).not.toContain(gone);
     expect(html).toContain('<button type="button" id="topbarStatus" class="status-pill" aria-controls="ucBanner" aria-expanded="false" hidden>');
     expect(html).toMatch(/id="guideOpenLink" href="\.\/home\?guide=1" title="How AMC works"><svg [\s\S]*?<\/svg><span class="visually-hidden">How AMC works<\/span><\/a>/);
@@ -467,7 +467,7 @@ describe("renderTopbar", () => {
 describe("studio-ui inherit slice: one name per page, one 'Signed in as', a true notice", () => {
   test("every PAGE_NAMES entry is the start of that page's <title>, so the top bar and More pages agree", () => {
     for (const [page, name] of Object.entries(PAGE_NAMES)) {
-      expect(readFileSync(`src/console/pages/${page}.html`, "utf8"), page).toContain(`<title>${name} · Compass Console</title>`);
+      expect(readFileSync(`src/console/pages/${page}.html`, "utf8"), page).toContain(`<title>${name} · AMC</title>`);
       expect(name, page).toMatch(/^[A-Z][^A-Z]*( [A-Z][A-Za-z]*)?$|KPIs|Open Standard/);
     }
   });

@@ -50,7 +50,7 @@ describe("the seven HP-47 pages", () => {
         for (const other of Object.keys(PAGES)) expect(menu).toContain('"' + other + '"');
         continue;
       }
-      expect(html).toContain(`<title>${title} · Compass Console</title>`);
+      expect(html).toContain(`<title>${title} · AMC</title>`);
       expect(html).toContain(`<h2>${title}</h2>`);
       expect(html).toContain(`<script type="module" src="./assets/${page}.js?v=`);
       for (const other of Object.keys(PAGES)) expect(html).toContain(`<a href="./${other}" title=`);

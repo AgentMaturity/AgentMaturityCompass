@@ -148,7 +148,7 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
     const interactive = process.stdin.isTTY && process.stdout.isTTY && !process.argv.includes("--json");
     lines.push(interactive
       ? `  ${GREEN}1.${RESET} Open the link AMC printed. For a first account, type amc account.`
-      : `  ${GREEN}1.${RESET} Open the Compass Console shown above and sign in (first time: amc user init --username <you>).`);
+      : `  ${GREEN}1.${RESET} Open the address above and sign in (first time: amc user init --username <you>).`);
     lines.push(interactive
       ? `  ${GREEN}2.${RESET} See what AMC has recorded: ${WHITE}amc connect --status${RESET}`
       : `  ${GREEN}2.${RESET} Let AMC watch your agent work: ${WHITE}amc connect --status${RESET}`);

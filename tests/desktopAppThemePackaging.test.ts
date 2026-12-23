@@ -147,7 +147,7 @@ describe("desktop app packaging and visual identity", () => {
     expect(dashboard).toContain('data-page="home"');
     expect(dashboard).toContain('<script type="module" src="./assets/app.js?v=20261126a"></script>');
     expect(dashboard).not.toContain("<style>body{font-family:system-ui");
-    expect(home).toContain("<title>Home · Compass Console</title>");
+    expect(home).toContain("<title>Home · AMC</title>");
     // studio-ui redesign: two themes; the dark theme keeps the brand green, the older names are aliases of the new tokens.
     expect(styles).toContain("--accent: var(--compass-dark-accent)");
     expect(styles).toContain("--bg-terminal: var(--surface-2)");

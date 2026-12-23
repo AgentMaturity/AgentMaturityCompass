@@ -3,7 +3,7 @@ import { experimentalPages } from "../pageTiers.js";
 import { toolboxPages } from "../toolboxPages.js";
 
 // Written by scripts/gen-counts.mjs from the command inventory, which leaves out hidden commands.
-export const commands = 1525;
+export const commands = 1529;
 export const catalog = toolboxPages.map(([page, name, group, text, more, old]) =>
   ({ page, name, group, text, old, words: `${old} ${more} ${page}`, tried: experimentalPages.has(page), to: page === "score" ? "./score.html" : `./${page}` }));
 export const groups = [...new Set(catalog.map(entry => entry.group))];

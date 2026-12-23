@@ -4354,7 +4354,7 @@ studio
     process.exit(1);
   });
 
-const studioLan = studio.command("lan").description("LAN mode controls for Compass Console");
+const studioLan = studio.command("lan").description("Let other devices in your network open AMC");
 
 studioLan
   .command("enable")
@@ -6976,7 +6976,7 @@ assurance
   });
 
 const cert = program.command("cert").description("Certificate operations");
-const dashboard = program.command("dashboard").description("Compass Console and legacy offline reports");
+const dashboard = program.command("dashboard").description("AMC in the browser, and older offline reports");
 const vault = program.command("vault").description("Encrypted key vault operations");
 
 vault
@@ -23441,7 +23441,7 @@ playground
 
 dashboard
   .command("open")
-  .description("Open the Compass Console on loopback")
+  .description("Open AMC in the browser on this computer")
   .option("--agent <agentId>", "agent ID")
   .option("--port <port>", "foreground console port (defaults to 3210)")
   .option("--view <view>", "legacy view preference, ignored by the console")
@@ -23458,10 +23458,10 @@ dashboard
     const { startStudioApiServer } = await import("./studio/studioServer.js");
     const handle = reuse ? null : await startStudioApiServer({ workspace, host: "127.0.0.1", port, token: randomUUID() });
     const url = `http://127.0.0.1:${handle?.port ?? current.state!.apiPort}/console/home?agent=${encodeURIComponent(agentId)}`;
-    console.log(`Compass Console: ${url}`);
+    console.log(`AMC: ${url}`);
     (await import("./studio/oneCommandUp.js")).printConsoleSignInStep(workspace, url);
     if (opts.open !== false) {
-      console.log(openExternalUrl(url) ? "Opening Compass Console in browser." : "Open the Compass Console URL above.");
+      console.log(openExternalUrl(url) ? "AMC opens in your browser." : "Open the address above in your browser.");
     } else console.log("Auto-open disabled (--no-open).");
     if (!handle) return;
     console.log("Press Ctrl+C to stop the foreground console.");

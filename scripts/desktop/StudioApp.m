@@ -16,7 +16,7 @@ static BOOL AMCVerifiedBundle(void) {
 }
 #endif
 
-// The window shows the Compass Console that launch-studio.sh starts. The script prints KEY=value lines (see its header);
+// The window shows AMC, which launch-studio.sh starts. The script prints KEY=value lines (see its header);
 // this app loads only a loopback console URL, and sets the owner session cookie it was handed as a session-only cookie.
 #ifdef AMC_PREVIEW
 static NSString * const AMCAppName = @"AMC Preview";

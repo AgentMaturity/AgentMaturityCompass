@@ -619,10 +619,10 @@ sign_in() {
   STATUS=0
   SESSION=$(console_session "$1") || STATUS=$?
   if [ "$STATUS" = 3 ]; then
-    fail "AMC started, but could not sign you in to the Compass Console. Your password is unchanged. In Keychain Access, update amc-console for this workspace with your current console password, then click Retry."
+    fail "AMC started, but could not sign you in. Your password is unchanged. In Keychain Access, update amc-console for this workspace with your current console password, then click Retry."
   fi
   if [ "$STATUS" != 0 ] || [ -z "$SESSION" ]; then
-    fail "AMC started, but could not sign you in to the Compass Console. Unlock your login keychain if macOS asks, then click Retry. Details are in $LOG_FILE."
+    fail "AMC started, but could not sign you in. Unlock your login keychain if macOS asks, then click Retry. Details are in $LOG_FILE."
   fi
   say "AMC_SESSION=$SESSION"
 }

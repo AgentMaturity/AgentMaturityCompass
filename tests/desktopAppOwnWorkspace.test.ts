@@ -199,7 +199,7 @@ test.skipIf(process.platform === "win32")("a refused password leaves the account
   const stuck = await box.run("workspace", { CONSOLE_PORT: String(refusedServer.port) });
   expect(stuck.status).toBe(1);
   expect(stuck.lines.some((line) => line.startsWith("AMC_STUDIO_URL="))).toBe(false);
-  expect(stuck.lines.at(-1)).toMatch(/^AMC_ERROR=AMC started, but could not sign you in to the Compass Console\./);
+  expect(stuck.lines.at(-1)).toMatch(/^AMC_ERROR=AMC started, but could not sign you in\./);
 
   // Setup interrupted after the vault was made, and the Keychain entry is gone: the launcher stops instead of generating
   // a passphrase that could never open that vault.

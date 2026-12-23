@@ -374,7 +374,7 @@ function writePackageReadme(targetDir, platform, tarballName, appLaunchers) {
     "macos-universal": {
       command: `open "${studioMacAppBundleName}"`,
       about: macRuntime === "native-webkit"
-        ? `The ${studioAppName} app shows the Compass Console in its own window. The first launch opens a chat. Choose Keep my work to make an owner account, save its password in Keychain, link your authenticator and save your recovery codes. Closing the window leaves AMC in the menu bar. Studio > Try the Demo shows a view-only sample workspace. It does not bundle Electron, Chromium, or a browser runtime.
+        ? `The ${studioAppName} app shows AMC in its own window. The first launch opens a chat. Choose Keep my work to make an owner account, save its password in Keychain, link your authenticator and save your recovery codes. Closing the window leaves AMC in the menu bar. Studio > Try the Demo shows a view-only sample workspace. It does not bundle Electron, Chromium, or a browser runtime.
 
 The app is not notarized. If macOS says it cannot verify the app, open System Settings > Privacy & Security and choose Open Anyway.
 

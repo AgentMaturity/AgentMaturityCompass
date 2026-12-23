@@ -224,7 +224,7 @@ export function renderNavSession(doc, me, onSignOut) {
   link.innerHTML = signedIn
     ? `<span class="nav-avatar" aria-hidden="true">${esc(name.slice(0, 1).toUpperCase() || "?")}</span><span class="nav-label">Sign out</span><small class="nav-desc">Signed in as ${esc(name)}${viewOnly}</small>`
     : `${icon("sign-in")}<span class="nav-label">Sign in</span>`;
-  link.title = signedIn ? `Signed in as ${name}. Sign out of the Compass Console.` : "Sign in";
+  link.title = signedIn ? `Signed in as ${name}. Sign out of AMC.` : "Sign in";
   link.onclick = signedIn ? (event) => { event.preventDefault(); onSignOut?.(); } : null;
 }
 
@@ -251,7 +251,7 @@ export const primaryActionHref = (agent = "default") => `./native-tasks?agent=${
  */
 export function topbarHtml({ workspace = "local", demoMode = false, agent = "default", title = "" } = {}) {
   return `
-    <h2 class="topbar-title">${esc(title || "Compass Console")}</h2>
+    <h2 class="topbar-title">${esc(title || "AMC")}</h2>
     <div class="topbar-actions">
       ${demoMode ? '<span class="pill">local demo session</span>' : ""}
       <span class="topbar-workspace muted">${workspace === "local" ? "Local workspace" : `${esc(workspace)} workspace`}</span>
@@ -262,7 +262,7 @@ export function topbarHtml({ workspace = "local", demoMode = false, agent = "def
   `;
 }
 
-/** The page's own name, from its title ("Approvals · Compass Console" reads "Approvals"). */
+/** The page's own name, from its title ("Approvals · AMC" reads "Approvals"). */
 const pageTitle = (doc) => String(doc?.title || "").split(" · ")[0].trim();
 
 /**

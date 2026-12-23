@@ -1,5 +1,5 @@
 # Agent Maturity Compass Studio for Windows: starts AMC Studio in your own workspace (or the view-only demo with -Demo),
-# then opens the Compass Console in your browser. -Stop stops it. The first run adds a Start menu shortcut with the AMC
+# then opens AMC in your browser. -Stop stops it. The first run adds a Start menu shortcut with the AMC
 # icon (-NoShortcut skips that). Built and unit-tested on macOS only; not yet run on Windows (docs/DESKTOP_PACKAGES.md).
 # The packager fills the __AMC_...__ values (scripts/desktop/files.mjs).
 param([switch]$Demo, [switch]$Stop, [switch]$NoShortcut)
@@ -204,7 +204,7 @@ try {
     $Url = "http://127.0.0.1:$(Get-StudioPort $WorkspaceDir $env:AMC_STUDIO_PORT)/console/"
   }
   Add-StartMenuShortcut
-  Write-Host "The Compass Console is at $Url"
+  Write-Host "AMC is at $Url"
   Write-Host "AMC keeps running after you close this window. To stop it, run Agent Maturity Compass Studio.cmd -Stop from this folder."
   Start-Process $Url
 } catch {

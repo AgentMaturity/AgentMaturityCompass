@@ -97,7 +97,7 @@ describe("the end of amc up", () => {
     Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true, writable: true });
     await finishUp(root, "http://127.0.0.1:1/console", true);
     expect(seam.events.length).toBe(2);
-    expect(seam.events[0]).toContain("Sign in to the Compass Console");
+    expect(seam.events[0]).toContain("Sign in to AMC");
     expect(seam.events[1]).toBe(`offer ${root} true`);
     seam.events = [];
     await finishUp(root, "http://127.0.0.1:1/console", false);
