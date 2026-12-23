@@ -1,5 +1,26 @@
 #import <Cocoa/Cocoa.h>
 
+// The launcher waits on its private stdin until the owner decides in this window.
+static void AMCReviewUpdate(NSWindow *window, NSString *value, NSPipe *answer) {
+  NSArray<NSString *> *fields = [value componentsSeparatedByString:@"|"];
+  if (fields.count != 2) { [answer.fileHandleForWriting closeFile]; return; }
+  NSAlert *question = [[NSAlert alloc] init];
+  question.messageText = fields[0];
+  question.informativeText = @"Use the earlier AMC in your workspace to make the copy.";
+  NSTextField *command = [NSTextField wrappingLabelWithString:fields[1]];
+  command.selectable = YES;
+  command.font = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular];
+  command.frame = NSMakeRect(0, 0, 420, 56);
+  question.accessoryView = command;
+  [question addButtonWithTitle:@"Back"];
+  [question addButtonWithTitle:@"Go on"];
+  [question beginSheetModalForWindow:window completionHandler:^(NSModalResponse choice) {
+    NSData *reply = [(choice == NSAlertSecondButtonReturn ? @"Go on\n" : @"Back\n") dataUsingEncoding:NSUTF8StringEncoding];
+    [answer.fileHandleForWriting writeData:reply error:nil];
+    [answer.fileHandleForWriting closeFile];
+  }];
+}
+
 // day-one.js lights the 32 marks at five milestones. Never advance on elapsed time.
 static NSInteger AMCTicks(NSString *step) {
   NSArray *steps = @[@"Checking AMC on this computer", @"Making your workspace", @"Preparing your seal",

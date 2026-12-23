@@ -1,3 +1,4 @@
+import { beforeServiceUpdate } from "../setup/updateNotice.js";
 import { reviewedPost, sendCase, sendReview, visibleInventory, visibleVerification } from "./caseRoutes.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -1090,6 +1091,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
 }> {
   const { options, active: bootstrapAuthority } = studioAdminAuthority(input);
   if (!options.routerSecret) assertStandaloneWorkspace(options.workspace);
+  beforeServiceUpdate(options.workspace);
   const recoveryHead = catalogRecoveryHead(options.workspace, options.host, options.routerSecret !== undefined);
   if (options.expectedCatalogRecoveryHead && recoveryHead !== options.expectedCatalogRecoveryHead) throw new Error("The recovery plan changed before startup.");
   let setupOwner: ReturnType<typeof firstOwnerSetup> | undefined;

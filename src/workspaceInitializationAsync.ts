@@ -1,3 +1,4 @@
+import { beforeServiceUpdate } from "./setup/updateNotice.js";
 import { readdirSync } from "node:fs";
 import { acquireWorkspaceSetup } from "./lifecycle/restoreLock.js";
 import { resolve } from "node:path";
@@ -27,6 +28,7 @@ export async function initWorkspaceAsync(input: InitWorkspaceOptions = {}, conse
   const options: InitWorkspaceOptions = { startingRules: true, ...structuredClone(input) }, workspace = options.workspacePath ?? process.cwd();
   options.workspacePath = workspace;
   const matureWorkspace = resolve(workspace), startedEmpty = folderStartedEmpty(workspace);
+  beforeServiceUpdate(workspace, false);
   const release = acquireWorkspaceSetup(workspace);
   let initialized: ReturnType<typeof initWorkspace>;
   try {

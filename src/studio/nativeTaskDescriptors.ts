@@ -1,3 +1,4 @@
+import { withUpdateNotice } from "../setup/updateNotice.js";
 import { lstatSync, readFileSync, opendirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -171,6 +172,6 @@ export class NativeTaskDescriptors {
     const record = JSON.stringify({ descriptor: checked, signature });
     // `read` refuses a longer file, which would lock the chat for good. The record before this one stays in place.
     if (Buffer.byteLength(record) > MAX_RECORD_BYTES) throw new NativeTaskServiceError("TASK_RECORD_FULL", 409, "This chat's record is full. Start a new chat to go on.");
-    writeFileAtomic(this.path(checked.taskId), record, 0o600);
+    withUpdateNotice(this.workspace, true, () => writeFileAtomic(this.path(checked.taskId), record, 0o600));
   }
 }

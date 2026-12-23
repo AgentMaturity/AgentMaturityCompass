@@ -129,7 +129,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       task.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
       task.arguments = @[script, mode];
       task.environment = env;
-      task.standardInput = [NSFileHandle fileHandleWithNullDevice];
+      NSPipe *answer = [NSPipe pipe];
+      task.standardInput = answer;
       task.standardOutput = pipe;
       BOOL starts = [mode isEqual:@"account"] || [mode isEqualToString:@"workspace"] || [mode isEqualToString:@"demo"];
       __block BOOL launched = NO;
@@ -152,7 +153,10 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       NSData *chunk;
       while ((chunk = [reader availableData]).length > 0) {
         [buffer appendData:chunk];
-        [self drainLines:buffer into:onLine];
+        [self drainLines:buffer into:^(NSString *key, NSString *value) {
+          if ([key isEqual:@"AMC_UPDATE"]) AMCReviewUpdate(self.window, value, answer);
+          else onLine(key, value);
+        }];
       }
       [task waitUntilExit];
       int status = task.terminationStatus;
@@ -210,6 +214,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     else out[key] = value;
   } done:^(int status) {
     if (self.terminating) return;
+    if (status == 42) { self.busy = NO; [NSApp terminate:nil]; return; }
     if (out[@"AMC_STARTED"]) {
       NSString *instance = out[@"AMC_INSTANCE"] ? [self.mode stringByAppendingFormat:@":%@",out[@"AMC_INSTANCE"]] : nil;
       self.startedStudio = instance && ([out[@"AMC_STARTED"] isEqual:@"1"] || [instance isEqual:self.startedInstance]);

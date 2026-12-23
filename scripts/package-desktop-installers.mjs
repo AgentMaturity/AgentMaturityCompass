@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { buildSync } from "esbuild";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -240,6 +241,11 @@ ${studioMacBrowserOpenCommand}
   return "system-browser";
 }
 
+function writeUpdateCheck(directory) {
+  buildSync({ entryPoints: [join(root, "scripts/desktop/update.mjs")], outfile: join(directory, "update.mjs"),
+    platform: "node", target: "node20", format: "esm", bundle: true });
+}
+
 function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   const appRoot = join(targetDir, studioMacAppBundleName);
   const contentsDir = join(appRoot, "Contents");
@@ -247,6 +253,7 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   const resourcesDir = join(contentsDir, "Resources");
   mkdirSync(macosDir, { recursive: true });
   mkdirSync(resourcesDir, { recursive: true });
+  writeUpdateCheck(resourcesDir);
   // The app carries its own copy so it still starts after it is moved out of the extracted folder.
   if (!preview) cpSync(join(targetDir, tarballName), join(resourcesDir, tarballName));
   for (const file of ["menu.js", "startLink.mjs"]) {
@@ -319,6 +326,7 @@ It needs macOS ${MACOS_MINIMUM} or later. It does not bundle Electron, Chromium,
 }
 
 function writeWindowsStudioApp(targetDir, tarballName, tarballDigest) {
+  writeUpdateCheck(targetDir);
   const ps1Name = studioWindowsPs1Name;
   const cmdName = studioWindowsCmdName;
   const ps1 = desktopFile("studio-windows.ps1", { PACKAGE_NAME: tarballName, PACKAGE_SHA256: tarballDigest, NODE_MIN_MAJOR: nodeMajor });
@@ -345,6 +353,7 @@ function writeWindowsStudioApp(targetDir, tarballName, tarballDigest) {
 // Linux: the shared launcher, a terminal front end that opens the browser, and menu icons (--add-to-menu installs them
 // with a .desktop file).
 function writeLinuxStudioApp(targetDir, tarballName, tarballDigest) {
+  writeUpdateCheck(targetDir);
   writeFileSync(join(targetDir, "launch-studio.sh"), launchStudioScript("linux", tarballName, tarballDigest), { mode: 0o755 });
   writeFileSync(join(targetDir, "amc-studio.sh"), desktopFile("amc-studio-linux.sh", {}), { mode: 0o755 });
   for (const [size, source] of [[48, "amc-studio-48.png"], [128, "amc-studio-128.png"], [256, "amc-studio-256.png"], [512, "amc-studio.png"]]) {

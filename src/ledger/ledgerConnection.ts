@@ -1,3 +1,4 @@
+import { withUpdateNotice } from "../setup/updateNotice.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import Database from "better-sqlite3";
 import { dirname, join, resolve } from "node:path";
@@ -76,7 +77,8 @@ export function openLedgerConnection(
 
   assertNoRestore(workspace);
   assertStorageAdmission(workspace);
-  return withWriterAdmission(workspace, () => openWriter(workspace, dbPath, options));
+  const open = () => openWriter(workspace, dbPath, options);
+  return withWriterAdmission(workspace, () => options.store || options.existingOnly ? open() : withUpdateNotice(workspace, false, open));
 }
 
 function openWriter(workspace: string, dbPath: string, options: LedgerOpenOptions & { unsignedSignatures: boolean }) {

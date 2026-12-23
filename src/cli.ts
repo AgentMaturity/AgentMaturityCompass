@@ -2,6 +2,7 @@
 import { readFileBounded } from "./utils/boundedRead.js";
 import { assertNoDuplicateJsonKeys } from "./utils/json.js";
 import "./storage/nativeGuard.js";
+import { beforeCommandUpdate } from "./setup/updateNotice.js";
 import { registerEvalOnlineCommands } from "./cli-eval-online-commands.js";
 import { withWorkspaceScope } from "./enforce/evidenceEmitter.js";
 import { randomUUID } from "node:crypto";
@@ -2177,6 +2178,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     await liveWorkspace(explicit);
   }
   if (path.length > 0) assertOwnerMode(commandRoot, path);
+  await beforeCommandUpdate(path, actionCommand, !path && opensFrontDoor(commandRoot));
   if (path === "chat" && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot))
     ensureInstantWorkspace(commandRoot, "default");
   if (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined) return;

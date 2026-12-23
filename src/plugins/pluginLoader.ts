@@ -122,7 +122,7 @@ function canUseId(params: {
 }
 
 export function loadInstalledPluginAssets(workspace: string): PluginLoadResult {
-  const integrity = verifyInstalledPluginsIntegrity(workspace);
+  const integrity = verifyInstalledPluginsIntegrity(workspace, { readonly: true });
   const lock = loadInstalledPluginsLock(workspace);
   const overridesSig = verifyPluginOverrides(workspace);
   const overrides = overridesSig.valid

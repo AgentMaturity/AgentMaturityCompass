@@ -182,6 +182,17 @@ try {
     Write-Host "AMC is stopped. Your records stay on this computer."
     exit 0
   }
+  $env:AMC_UPDATE_REVIEW = $null
+  if (-not $Demo -and (Test-Path -LiteralPath (Join-Path $WorkspaceDir ".amc"))) {
+    try { $Review = & node (Join-Path $PSScriptRoot "update.mjs") $WorkspaceDir $RuntimeDir 2>$null }
+    catch { $Review = $null }
+    if ($Review) {
+      $Digest, $Message, $Copy = $Review.Split('|')
+      [Console]::Error.WriteLine($Message)
+      [Console]::Error.WriteLine($Copy)
+      $env:AMC_UPDATE_REVIEW = $Digest
+    }
+  }
   Install-Runtime
   if ($Demo) {
     Stop-Studio $WorkspaceDir

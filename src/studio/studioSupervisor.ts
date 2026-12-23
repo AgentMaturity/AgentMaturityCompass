@@ -1,3 +1,4 @@
+import { beforeServiceUpdate, studioUpdateEnv } from "../setup/updateNotice.js";
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, openSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
@@ -389,6 +390,7 @@ export async function runStudioForeground(params: FirstOwnerChannel & {
   }
 
   const workspace = params.workspace;
+  beforeServiceUpdate(workspace);
   const recoveryHead = catalogRecoveryHead(workspace, "127.0.0.1", false);
   if (recoveryHead) return startCatalogListener(params, recoveryHead);
   const desktop = params.env?.AMC_STUDIO_DESKTOP === "1" || !!params.consumeFirstOwnerPermit;
@@ -603,6 +605,7 @@ async function assertDemoListener(state: StudioState, options: StartStudioDaemon
 export async function startStudioDaemon(workspace: string, options: StartStudioDaemonOptions = {}): Promise<StudioState> {
   assertStandaloneWorkspace(workspace);
   if (options.hostDir) assertStandaloneWorkspace(options.hostDir);
+  else beforeServiceUpdate(workspace);
   const recovery = !options.hostDir && catalogRecoveryHead(workspace, "127.0.0.1", false);
   if (!options.hostDir && !recovery) {
     if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopSettings(workspace, "existing");
@@ -644,7 +647,7 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
   const child = spawn(process.execPath, args, {
     detached: true,
     stdio: ["ignore", outFd, errFd],
-    env: process.env
+    env: studioUpdateEnv(workspace)
   });
   // P0-62: a daemon that dies during startup is reported at once with its exit, and a live one is given
   // STUDIO_DAEMON_START_MS, not a fixed 6 s that a loaded host can outlast while the daemon is still booting.

@@ -11,6 +11,9 @@ Keep a private, offline copy of the entire stopped folder, including hidden file
 Keep your existing AMC home, checkpoints, trusted public keys and passwords available separately.
 Never reset the computer's record of the latest evidence to make a copy pass.
 
+When AMC warns that the earlier version cannot open the updated folder, choose **Back**, run the displayed backup command with the earlier AMC in that folder, then return and choose **Go on**.
+Services, containers, scripts without a terminal, CI and `--yes` print the warning and command to standard error and continue, so make the copy before starting them.
+
 AMC updates the ledger on its first writable open. The session index keeps original events, times and signatures.
 Plan time and disk space for it. Updating key history also changes what the earlier program can read.
 Use the earlier AMC only with the pre-update copy. Once you save a new kind of chat, the earlier AMC

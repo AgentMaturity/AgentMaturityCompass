@@ -107,7 +107,20 @@ refuse_link "$SUPPORT_DIR" "$LOG_DIR" "$LOG_FILE" "$LOCK" "$USER_FILE" "$PENDING
 for ROOT in "$WORKSPACE_DIR" "$DEMO_DIR"; do
   refuse_link "$ROOT" "$ROOT/.amc" "$ROOT/.amc/studio" "$ROOT/.amc/studio/state.json" "$ROOT/.amc/users.yaml" "$ROOT/.amc/users.yaml.sig"
 done
-if { [ -e "$LOG_FILE" ] && [ ! -f "$LOG_FILE" ]; } || ! mkdir -p "$LOG_DIR" || ! printf '%s\n' "Starting the AMC launcher." >>"$LOG_FILE"; then
+unset AMC_UPDATE_REVIEW
+if { [ "$MODE" = workspace ] || [ "$MODE" = account ]; } && { [ -e "$WORKSPACE_DIR/.amc/evidence.sqlite" ] || [ -d "$WORKSPACE_DIR/.amc/keys" ] || [ -d "$WORKSPACE_DIR/.amc/studio-native-tasks" ]; }; then
+  REVIEW=$(node "$APP_RESOURCES_DIR/update.mjs" "$WORKSPACE_DIR" "$RUNTIME_DIR" 2>/dev/null) || REVIEW=""
+  if [ -n "$REVIEW" ]; then
+    WORDS=${REVIEW#*|}
+    if [ "$STUDIO_OS" = mac ]; then
+      printf 'AMC_UPDATE=%s\n' "$WORDS"
+      IFS= read -r ANSWER && [ "$ANSWER" = "Go on" ] || exit 42
+    else printf '%s\n%s\n' "${WORDS%%|*}" "${WORDS#*|}" >&2
+    fi
+    export AMC_UPDATE_REVIEW="${REVIEW%%|*}"
+  fi
+fi
+if { [ -e "$LOG_FILE" ] && [ ! -f "$LOG_FILE" ]; } || ! mkdir -p "$LOG_DIR" "$SUPPORT_DIR" || ! printf '%s\n' "Starting the AMC launcher." >>"$LOG_FILE"; then
   echo "AMC_ERROR=AMC cannot write to your home folder. Check free space and folder permissions."
   exit 1
 fi

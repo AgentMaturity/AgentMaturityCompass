@@ -1,3 +1,4 @@
+import { beforeServiceUpdate } from "./setup/updateNotice.js";
 import { spawnSync } from "node:child_process";
 import { folderAlreadyInitialised, noteFolderInitialisedWithoutConsent } from "./security/workspaceTrust.js";
 import { join } from "node:path";
@@ -262,6 +263,7 @@ export function defaultWorkspaceArtifactBodies(paths: Pick<WorkspacePaths, "guar
 
 export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath: string; contextGraphHash: string } {
   const workspace = opts.workspacePath ?? process.cwd();
+  beforeServiceUpdate(workspace, false);
   return withWriterAdmission(workspace, () => initialize(workspace, opts));
 }
 
