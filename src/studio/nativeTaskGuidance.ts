@@ -1,5 +1,5 @@
 import { loadApprovalPolicy, verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
-import { cancelApprovalRequestForIntent } from "../approvals/approvalEngine.js";
+import { approvalStatusPayload, cancelApprovalRequestForIntent } from "../approvals/approvalEngine.js";
 import { verifyBudgetsConfigSignature } from "../budgets/budgets.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { requireWorkspaceTrust, suppliedTrustConsent } from "../security/workspaceTrust.js";
@@ -130,8 +130,43 @@ export function endedTurnState(task: TaskRef, reason: string): { readonly withdr
 }
 
 /** Review M1-1: Studio options whose client pauses only for a notice `sessionWaitJustified` confirms for this task. */
-export const bindTaskWaitCheck = (options: AMCNativeClientOptions, task: () => TaskRef): AMCNativeClientOptions =>
-  bindStudioPersonWaitCheck(options, (noticeSession, wait) => { const ref = task(); return sessionWaitJustified(ref.workspace, ref.sessionId, ref.agentId, noticeSession, wait); });
+export const bindTaskWaitCheck = (options: AMCNativeClientOptions, task: () => TaskRef, raised?: (id: string) => void): AMCNativeClientOptions =>
+  bindStudioPersonWaitCheck(options, (noticeSession, wait) => {
+    const ref = task();
+    if (!sessionWaitJustified(ref.workspace, ref.sessionId, ref.agentId, noticeSession, wait)) return false;
+    raised?.(wait.approvalRequestId);
+    return true;
+  });
+
+export type ApprovalNotice = (type: "APPROVAL_REQUEST_CREATED" | "APPROVAL_CANCELLED" | "APPROVAL_EXPIRED" | "APPROVAL_CONSUMED", agentId: string) => void;
+
+/** Heartbeats repeat. Announce each verified wait once, and check for withdrawals made inside the child at turn end. */
+export function approvalUpdates(workspace: string, notify?: ApprovalNotice): {
+  raised(task: NativeTaskDescriptor, id: string): void;
+  settled(task: NativeTaskDescriptor): void;
+} {
+  const waiting = new Map<string, Set<string>>();
+  return {
+    raised({ taskId, agentId }, id) {
+      if (!notify) return;
+      const ids = waiting.get(taskId) ?? new Set<string>();
+      if (ids.has(id)) return;
+      ids.add(id);
+      waiting.set(taskId, ids);
+      notify("APPROVAL_REQUEST_CREATED", agentId);
+    },
+    settled({ taskId, agentId }) {
+      const ids = waiting.get(taskId);
+      waiting.delete(taskId);
+      for (const approvalId of ids ?? []) {
+        try {
+          const { status } = approvalStatusPayload({ workspace, agentId, approvalId });
+          if (status === "CANCELLED" || status === "EXPIRED" || status === "CONSUMED") notify?.(`APPROVAL_${status}`, agentId);
+        } catch { /* A missing record cannot confirm a change. */ }
+      }
+    }
+  };
+}
 
 /**
  * Review M1-4, a stop during a turn (the runtime is gone): withdraw what is still pending, joined with what the failed turn

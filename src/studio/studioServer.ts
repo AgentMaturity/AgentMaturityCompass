@@ -1114,7 +1114,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     if (!found) toolhub?.commandReviews.onUnavailableRequest(approvalId);
     return found;
   }
-  const nativeTaskService = recoveryHead ? undefined : createNativeTaskService({ workspace: options.workspace });
+  const nativeTaskService = recoveryHead ? undefined : createNativeTaskService({ workspace: options.workspace, onApproval: (type, agentId) => emitOrgEvent(type, orgNodeIdsForAgent(agentId)) });
   const orgSse = new OrgSseHub();
   const orgStreams = createStreamCap(64, 4); // LIVE-RUNTIME-13, SR-8: per hub and principal, counted at the route (src/org is not edited)
   const remoteTraces = process.env.AMC_OTLP_REMOTE_TRACES === "1";

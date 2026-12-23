@@ -6,7 +6,7 @@ import { superviseNativeTasks, type InternalTaskService } from "./nativeTaskSupe
 import { assertChosenAi, taskConnections, operatorRef } from "./nativeTaskConnections.js";
 import { nativeTaskFork } from "./nativeTaskFork.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
-import { answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, planPassStopWords, restingError,
+import { approvalUpdates, type ApprovalNotice, answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, planPassStopWords, restingError,
   stopOutcomeWords, workspaceToolBlockers } from "./nativeTaskGuidance.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
 import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput,
@@ -54,9 +54,9 @@ const SWEEP_MS = 10_000;
 const PAGE_READ_ATTEMPTS = 5;
 export interface NativeTaskServiceOptions {
   readonly workspace: string;
+  readonly onApproval?: ApprovalNotice;
   /** Operator configuration only. Never populated from HTTP input. */
-  readonly validationConfig?: string;
-  readonly credentialsHome?: string; readonly credentialsFile?: string;
+  readonly validationConfig?: string; readonly credentialsHome?: string; readonly credentialsFile?: string;
   readonly environment?: NodeJS.ProcessEnv;
 }
 /** One native ACP client per task. This is a fixed AMC protocol binding, not a command bridge. */
@@ -64,7 +64,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const workspace = resolve(options.workspace), descriptors = new NativeTaskDescriptors(workspace);
   const { taskLeaseIds, runtimeLease, delegationView, retireLease, revokeSuperseded, revokeForArchive,
     pendingRetirement, endProvisionalLease } = nativeTaskLeases(workspace, LIMITS.lifetimeMs, descriptors);
-  const environment = { ...(options.environment ?? process.env) };
+  const approvals = approvalUpdates(workspace, options.onApproval), environment = { ...(options.environment ?? process.env) };
   // The credentials directory controls key-file permissions and locks. Moving
   // that file must not change the operator's trust roots or workspace consent.
   const amcHome = resolveAmcHome({ env: environment, ...(options.credentialsHome ? { homeDir: options.credentialsHome } : {}) });
@@ -339,7 +339,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             entry.state = "cancel-requested";
             entry.turn.cancel();
             entry.error = "The answer took longer than ten minutes, so AMC stopped it. What was written stays. Send a message to go on.";
-          } }) }), () => ({ workspace, ...entry.descriptor })));
+          } }) }), () => ({ workspace, ...entry.descriptor }), id => approvals.raised(d, id)));
     checkStart(entry);
     if (input) assertNativeTaskInputCapability(entry.client.capabilities, input);
     // Once the writer is opening, wait for its handle. Closing its pipe here could seal a resumable chat.
@@ -480,6 +480,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           if (!(kept instanceof NativeTaskServiceError && kept.code === "NATIVE_TASK_CHANGED")) entry.error += " These words could not be kept for after a Studio restart."; }
       }
       finally {
+        approvals.settled(entry.descriptor);
         entry.turn = undefined; entry.touchedAt = Date.now(); entry.projectionAt = 0;
         if (!entry.descriptor.trial && entry.descriptor.provider === "chatgpt" && entry.state === "failed" && !entry.finishing) queueMicrotask(() => { void stop(entry); });
         // A one-use connection has no follow-up. Seal even if the owner's browser closed during inference.
