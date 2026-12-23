@@ -39,19 +39,12 @@ export interface ExecutionStatus {
 }
 
 /** A `completed` head whose evidence is marked incomplete, and a receipt chain that failed verification. */
-export const EVIDENCE_INCOMPLETE = "evidence_incomplete";
+const EVIDENCE_INCOMPLETE = "evidence_incomplete";
 /** A journal can record that an effect occurred before its recorder failed. */
 export function receiptStateForDisplay(receipt: { state: string; evidenceComplete: boolean }): string {
   return receipt.state === "completed" && !receipt.evidenceComplete ? EVIDENCE_INCOMPLETE : receipt.state;
 }
 export const INTEGRITY_FAILED = "integrity_failed";
-
-/** Personal Studio chats have no tool approval, agent or CLI execution surface. */
-export const PROGRAM_CHAT_ROUTES = {
-  start: "POST /api/v1/program-chats", turn: "POST /api/v1/program-chats/{taskId}/turn",
-  stream: "GET /api/v1/program-chats/{taskId}/live", cancel: "POST /api/v1/program-chats/{taskId}/stop",
-  resume: "POST /api/v1/program-chats/{taskId}/resume", dispose: "POST /api/v1/program-chats/{taskId}/close"
-} as const;
 
 /** Where each verb lives on each surface. Documentation and the parity test read this one table. */
 export const EXECUTION_SURFACES = {
