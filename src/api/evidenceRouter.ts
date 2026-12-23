@@ -19,8 +19,15 @@ export async function handleEvidenceRoute(
   res: ServerResponse,
   workspace = process.cwd(),
   revalidateAuthority?: () => boolean,
+  roles: ReadonlySet<string> = new Set(),
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/evidence')) return false;
+
+  if (method === 'GET' && (pathname === "/api/v1/evidence/records" ||
+    /^\/api\/v1\/evidence\/records\/[^/]+(\/check)?$/.test(pathname))) {
+    const { handleRecordRead } = await import('./evidenceRecordsRouter.js');
+    return handleRecordRead(pathname, req, res, workspace, roles);
+  }
 
   // GET /api/v1/evidence/status
   if (pathname === '/api/v1/evidence/status' && method === 'GET') {
@@ -394,6 +401,10 @@ export async function handleEvidenceRoute(
       else apiError(res, 500, err instanceof Error ? err.message : 'Sessions could not be read');
     }
     return true;
+  }
+  if (method === "GET" && /^\/api\/v1\/evidence\/sessions\/[^/]+\/actions$/.test(pathname)) {
+    const { handleActionRead } = await import("./evidenceRecordsRouter.js");
+    return handleActionRead(pathname, req, res, workspace);
   }
   const sessionExport = pathname.match(/^\/api\/v1\/evidence\/sessions\/([^/]+)\/export$/);
   if (sessionExport && method === 'GET') {

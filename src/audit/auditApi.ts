@@ -40,7 +40,7 @@ import {
 import {
   createAuditBinderArtifact,
   defaultAuditPublicationPath,
-  listExportedAuditBinders
+  binderInventory
 } from "./binderArtifact.js";
 import { verifyAuditBinderFile, verifyAuditWorkspace } from "./binderVerifier.js";
 import { unreadableAuditResult, verifyIndustryPackAuditFile } from "../domains/industryPackAudit.js";
@@ -371,13 +371,13 @@ export async function auditBinderExportExecuteForApi(params: {
 }
 
 export function auditBindersForApi(workspace: string) {
-  const exports = listExportedAuditBinders(workspace);
+  const inventory = binderInventory(workspace);
   try {
     const copy = loadBinderCache({ workspace, scopeType: "WORKSPACE", scopeId: "workspace" });
-    return { exports, cache: { workspace: copy, status: copy ? "VERIFIED" as const : "MISSING" as const } };
+    return { ...inventory, cache: { workspace: copy, status: copy ? "VERIFIED" as const : "MISSING" as const } };
   } catch (error) {
     if (!(error instanceof UnverifiedRecordError) || error.code !== "BINDER_UNVERIFIED") throw error;
-    return { exports, cache: { workspace: null, status: "HELD" as const } };
+    return { ...inventory, cache: { workspace: null, status: "HELD" as const } };
   }
 }
 

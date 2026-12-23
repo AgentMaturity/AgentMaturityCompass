@@ -95,16 +95,23 @@ export function inspectAuditBinder(file: string): {
   }
 }
 
-export function listExportedAuditBinders(workspace: string): Array<{
-  file: string;
-  scopeType: "WORKSPACE" | "NODE" | "AGENT";
-  scopeId: string;
-  binderId: string;
-  generatedTs: number;
-  sha256: string;
-}> {
+export function listExportedAuditBinders(workspace: string): ReturnType<typeof binderInventory>["exports"] {
+  return binderInventory(workspace).exports;
+}
+
+export function binderInventory(workspace: string): {
+  unreadable: ReturnType<typeof listBinderExports>;
+  exports: Array<{
+    file: string;
+    scopeType: "WORKSPACE" | "NODE" | "AGENT";
+    scopeId: string;
+    binderId: string;
+    generatedTs: number;
+    sha256: string;
+  }>;
+} {
   const rows = listBinderExports(workspace);
-  return rows
+  const exports = rows
     .map((row) => {
       try {
         // Metadata is for navigation. Verification reads a fresh confined snapshot before showing results.
@@ -136,6 +143,8 @@ export function listExportedAuditBinders(workspace: string): Array<{
       sha256: string;
     } => row !== null)
     .sort((a, b) => b.generatedTs - a.generatedTs || a.file.localeCompare(b.file));
+  const opened = new Set(exports.map(row => row.file));
+  return { exports, unreadable: rows.filter(row => !opened.has(row.file)) };
 }
 
 export function defaultAuditExportPath(params: {

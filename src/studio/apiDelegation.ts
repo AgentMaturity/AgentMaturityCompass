@@ -113,6 +113,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
   let nativeTasks: NativeTaskApiContext | undefined;
   let revalidateAuthority: (() => boolean) | undefined;
   let adminToken = false;
+  let roles: ReadonlySet<string> | undefined;
   if (!isPublicApiRoute(params.pathname)) {
     const apiAuth = params.authenticate(params.req, params.workspace, params.token);
     if (!apiAuth) {
@@ -138,6 +139,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     }
     principal = principalFromAuth(apiAuth) ?? undefined;
     adminToken = apiAuth.isAdmin;
+    roles = apiAuth.roles;
     const identity = JSON.stringify([apiAuth.isAdmin, apiAuth.userId ?? null, apiAuth.username, apiAuth.agentId, apiAuth.sessionAuthSource ?? null]);
     const signedObservation = isSignedObservation(params.pathname, params.method);
     const ownerSetup = isOwnerSetupWrite(params.pathname, params.method);
@@ -211,6 +213,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     nativeTasks,
     revalidateAuthority,
     adminToken,
-    browserOwnerId
+    browserOwnerId,
+    roles
   );
 }

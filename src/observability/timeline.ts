@@ -2,6 +2,7 @@ import { mean } from "../experiments/stats.js";
 import { readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
+import { openedMetadataJson } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger } from "../ledger/ledger.js";
 import type { EvidenceEvent, EvidenceEventType, TrustTier } from "../types.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
@@ -69,6 +70,7 @@ export interface TimelineEvent {
 }
 
 export interface AgentTimelineData {
+  complete: boolean;
   agentId: string;
   generatedTs: number;
   scoreSeries: TimelineScorePoint[];
@@ -211,45 +213,30 @@ function readEvidenceForAgent(
   workspace: string,
   agentId: string,
   maxEvidenceEvents: number
-): TimelineEvidencePoint[] {
-  const ledger = openLedger(workspace);
+): { evidenceSeries: TimelineEvidencePoint[]; complete: boolean } {
+  const ledger = openLedger(workspace, { readonly: true });
+  const evidenceSeries: TimelineEvidencePoint[] = [];
+  const normalizedAgent = agentId.trim().toLowerCase();
+  let complete = true;
   try {
-    const rows = ledger.db
-      .prepare(
-        `SELECT rowid as row_id, id, ts, event_type, meta_json
-         FROM evidence_events
-         ORDER BY ts DESC
-         LIMIT ?`
-      )
-      .all(maxEvidenceEvents * 4) as EvidenceTimelineRow[];
-
-    const normalizedAgent = agentId.trim().toLowerCase();
-    const filtered = rows
-      .map((row) => {
-        const meta = parseMeta(row.meta_json);
-        const eventAgent = normalizeAgent(meta)?.toLowerCase() ?? "unknown";
-        const matchesAgent = eventAgent === normalizedAgent || (normalizedAgent === "default" && eventAgent === "unknown");
-        if (!matchesAgent) return null;
-        return {
-          ts: row.ts,
-          eventId: row.id,
-          eventType: row.event_type,
-          trustTier: normalizeTrustTier(meta, row.event_type),
-          severity: normalizeSeverity(meta, row.event_type),
-          questionId: getString(meta, ["questionId", "question_id"]),
-          dimension: getString(meta, ["dimension", "dimensionId", "dimension_id"])
-        } as TimelineEvidencePoint;
-      })
-      .filter((row): row is TimelineEvidencePoint => row !== null)
-      .sort((a, b) => a.ts - b.ts);
-
-    if (filtered.length > maxEvidenceEvents) {
-      return filtered.slice(filtered.length - maxEvidenceEvents);
+    const deadline = performance.now() + 100;
+    const rows = ledger.db.prepare(`SELECT rowid as row_id, id, ts, event_type, meta_json
+      FROM evidence_events ORDER BY ts DESC, rowid DESC`).iterate();
+    for (const raw of rows) {
+      if (performance.now() >= deadline) { complete = false; break; }
+      const row = raw as EvidenceTimelineRow;
+      let meta: Record<string, unknown>;
+      try { meta = parseMeta(openedMetadataJson(workspace, row, true)); }
+      catch { complete = false; continue; }
+      const agent = normalizeAgent(meta)?.toLowerCase() ?? "unknown";
+      if (agent !== normalizedAgent && !(normalizedAgent === "default" && agent === "unknown")) continue;
+      if (evidenceSeries.length >= maxEvidenceEvents) { complete = false; break; }
+      evidenceSeries.push({ ts: row.ts, eventId: row.id, eventType: row.event_type,
+        trustTier: normalizeTrustTier(meta, row.event_type), severity: normalizeSeverity(meta, row.event_type),
+        questionId: getString(meta, ["questionId", "question_id"]), dimension: getString(meta, ["dimension", "dimensionId", "dimension_id"]) });
     }
-    return filtered;
-  } finally {
-    ledger.close();
-  }
+    return { evidenceSeries: evidenceSeries.reverse(), complete };
+  } finally { ledger.close(); }
 }
 
 function buildScoreSeries(runs: RunReportLike[], evidenceLookup: Set<string>): TimelineScorePoint[] {
@@ -307,7 +294,7 @@ export function buildAgentTimelineData(options: BuildAgentTimelineOptions): Agen
   const maxRuns = options.maxRuns ?? 200;
   const maxEvidenceEvents = options.maxEvidenceEvents ?? 1000;
   const runs = readRunsForAgent(options.workspace, options.agentId, maxRuns);
-  const evidenceSeries = readEvidenceForAgent(options.workspace, options.agentId, maxEvidenceEvents);
+  const { evidenceSeries, complete } = readEvidenceForAgent(options.workspace, options.agentId, maxEvidenceEvents);
   const evidenceLookup = new Set(evidenceSeries.map((row) => row.eventId));
   const scoreSeries = buildScoreSeries(runs, evidenceLookup);
   const timeline = mergeTimeline(scoreSeries, evidenceSeries);
@@ -331,6 +318,7 @@ export function buildAgentTimelineData(options: BuildAgentTimelineOptions): Agen
   return {
     agentId: options.agentId,
     generatedTs: Date.now(),
+    complete,
     scoreSeries,
     evidenceSeries,
     timeline,

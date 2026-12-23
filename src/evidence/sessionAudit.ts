@@ -1,3 +1,4 @@
+import { lastChainCheck, rememberCheck, type ChainCheck } from "./chainCheck.js";
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 /**
  * What the console shows an auditor and an approver about native agent sessions (UX-04, UX-05): the sessions a CLI chat
@@ -22,7 +23,7 @@ import { projectHookRuns, type HookRunView } from "../extensions/nativeCommandHo
 import { buildSessionExport } from "../observability/sessionExport.js";
 import { renderSessionExportHtml } from "../observability/sessionExportHtml.js";
 import { readEventPayload } from "../session/eventPayload.js";
-import { loadCompleteSessionEventHistory, loadListableSessionHistory, SessionHistoryRefused, type SessionHistoryRefusal } from "../session/sessionEventHistory.js";
+import { loadSessionEventHistory, loadCompleteSessionEventHistory, loadListableSessionHistory, SessionHistoryRefused, type SessionHistoryRefusal } from "../session/sessionEventHistory.js";
 import { summarizeNativeSessions } from "../session/latestSession.js";
 import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { callMatchesRequest, describeReportedCall } from "../setup/nativeApprovalPreview.js";
@@ -45,6 +46,14 @@ export interface AuditAction {
   readonly simulated?: true;
   readonly approvedBy: string | null;
   readonly at: number;
+}
+
+export interface SessionAction extends Omit<AuditAction, "simulated"> {
+  readonly simulated: boolean;
+  readonly index: number;
+  readonly actionClass: string | null;
+  readonly askedAt?: number;
+  readonly answeredAt?: number;
 }
 
 export interface AuditSession {
@@ -88,8 +97,10 @@ function approverOf(workspace: string, agentId: string | null, approvalRequestId
 }
 
 /** Each tool call of one session, in order, with its recorded outcome and who approved it (when a person did). */
-function actionsOf(workspace: string, agentId: string | null, rows: readonly EvidenceEvent[]): AuditAction[] {
+function actionsOf(workspace: string, agentId: string | null, rows: readonly EvidenceEvent[], detailed = false): SessionAction[] {
   const answers = new Map<string, string>();
+  const details = new Map<string, { actionClass: string | null; askedAt?: number; answeredAt?: number }>();
+  const key = (m: Record<string, unknown>, id: string) => JSON.stringify([m.turn, m.step, id]);
   const asked = new Map<string, string>();
   const simulated = new Set<string>();
   for (const row of rows) {
@@ -101,26 +112,50 @@ function actionsOf(workspace: string, agentId: string | null, rows: readonly Evi
         simulated.add(JSON.stringify([owner.turn, owner.step, owner.callId, m.toolName]));
       }
     }
-    if (row.event_type === "approval/request" && text(m.approvalId) && text(m.toolCallId)) asked.set(m.approvalId as string, m.toolCallId as string);
-    if (row.event_type === "approval/answer" && m.answer === "allow" && text(m.approvalId)) {
+    if (row.event_type === "audit" && text(m.callId) && text(m.actionClass)) {
+      const owner = m.ownerStep as Record<string, unknown> | undefined;
+      const call = key(owner ?? m, m.callId as string);
+      details.set(call, { ...details.get(call), actionClass: text(m.actionClass) });
+    }
+    if (row.event_type === "approval/request" && text(m.approvalId) && text(m.toolCallId)) {
+      const call = key(m, m.toolCallId as string);
+      asked.set(m.approvalId as string, call);
+      details.set(call, { actionClass: text(m.actionClass), askedAt: row.ts });
+    }
+    if (row.event_type === "approval/answer" && text(m.approvalId)) {
       const call = asked.get(m.approvalId as string);
-      if (call !== undefined) answers.set(call, approverOf(workspace, agentId, text(m.approvalRequestId)) ?? text(m.answeredBy) ?? "a person");
+      if (call === undefined) continue;
+      details.set(call, { ...details.get(call)!, answeredAt: row.ts });
+      if (m.answer === "allow") answers.set(call, approverOf(workspace, agentId, text(m.approvalRequestId))
+        ?? (detailed ? null : text(m.answeredBy)) ?? "a person");
     }
   }
-  const calls = new Map<string, AuditAction>();
+  const calls = new Map<string, SessionAction>();
   for (const row of rows) {
     const m = meta(row);
     const id = text(m.toolCallId);
     if (id === null) continue;
-    if (row.event_type === "tool/call") calls.set(id, { tool: text(m.toolName) ?? "a tool", outcome: "no result recorded", approvedBy: null, at: row.ts });
-    const call = calls.get(id);
+    const identity = key(m, id);
+    if (row.event_type === "tool/call") calls.set(identity, { index: calls.size + 1, simulated: false, actionClass: text(m.actionClass), ...details.get(identity),
+      tool: text(m.toolName) ?? "a tool", outcome: "no result recorded", approvedBy: answers.get(identity) ?? null, at: row.ts });
+    const call = calls.get(identity);
     if (row.event_type === "tool/result" && call !== undefined) {
       const outcome = text(m.outcome) ?? "unknown";
-      calls.set(id, { ...call, outcome, approvedBy: answers.get(id) ?? null,
+      calls.set(identity, { ...call, outcome,
         ...(outcome === "OK" && simulated.has(JSON.stringify([m.turn, m.step, id, call.tool])) ? { simulated: true } : {}) });
     }
   }
   return [...calls.values()];
+}
+
+export function sessionActions(workspace: string, agentId: string, sessionId: string): SessionAction[] | null {
+  try {
+    const history = loadSessionEventHistory({ workspace, agentId, sessionId });
+    return actionsOf(workspace, agentId, history.events, true);
+  } catch (error) {
+    if (error instanceof SessionHistoryRefused && (error.code === "MISSING" || error.code === "IDENTITY_MISMATCH")) return null;
+    throw error;
+  }
 }
 
 /** The store's files: when none changed, the verified list built from them is reused instead of loading the history again. */
@@ -137,7 +172,19 @@ const built = new Map<string, { readonly key: string; readonly sessions: readonl
  * in one pass. A session whose own record cannot be read is a row of its own (`unreadable`), never dropped.
  */
 function buildAuditSessions(workspace: string): readonly AuditSession[] {
-  const { history, unreadable } = loadListableSessionHistory(workspace);
+  let failure: { firstError?: string; records: number } | undefined;
+  let result: ReturnType<typeof loadListableSessionHistory>;
+  try {
+    result = loadListableSessionHistory(workspace, (firstError, records) => { failure = { firstError, records }; });
+  } catch (error) {
+    rememberCheck(workspace, { records: 0, ...failure, ok: error instanceof SessionHistoryRefused && error.code === "TAMPERED" ? false : null,
+      texts: "not-read" });
+    throw error;
+  }
+  const { history, unreadable } = result;
+  if (history.backend === "sqlite") rememberCheck(workspace, { records: history.verification.checkedStoreEventCount,
+    ok: unreadable.length ? null : true, texts: history.verification.payloads });
+
   const rowsBy = new Map<string, EvidenceEvent[]>();
   for (const row of history.events) {
     const rows = rowsBy.get(row.session_id);
@@ -150,7 +197,9 @@ function buildAuditSessions(workspace: string): readonly AuditSession[] {
     const actions = actionsOf(workspace, summary.agentId, rows);
     const hooks = projectHookRuns(rows);
     return { sessionId: summary.sessionId, agentId: summary.agentId, sealed: summary.state === "sealed", startedAt: rows[0]?.ts ?? summary.updatedAt,
-      updatedAt: summary.updatedAt, turns: summary.turns, actions: actions.slice(-MAX_ACTIONS), moreActions: Math.max(0, actions.length - MAX_ACTIONS),
+      updatedAt: summary.updatedAt, turns: summary.turns, actions: actions.slice(-MAX_ACTIONS).map(({ index: _i, askedAt: _a, answeredAt: _b, actionClass: _c, simulated, ...action }) =>
+        simulated ? { ...action, simulated: true as const } : action),
+      moreActions: Math.max(0, actions.length - MAX_ACTIONS),
       hooks: hooks.slice(-MAX_HOOKS), moreHooks: Math.max(0, hooks.length - MAX_HOOKS) };
   });
   // Broken sessions first: they are what an auditor must see, and their own times cannot be trusted for ordering.
@@ -166,7 +215,7 @@ function buildAuditSessions(workspace: string): readonly AuditSession[] {
  * change; a GET that finds them unchanged reads nothing.
  */
 export function listAuditSessions(workspace: string, agentId = "default", page: { readonly limit?: number; readonly cursor?: string | null } = {}):
-  { readonly sessions: readonly AuditSession[]; readonly total: number; readonly nextCursor: string | null } {
+  { readonly sessions: readonly AuditSession[]; readonly total: number; readonly nextCursor: string | null; readonly chain: ChainCheck | null } {
   const key = storeKey(workspace);
   let cached = built.get(workspace);
   if (cached === undefined || cached.key !== key) {
@@ -177,7 +226,7 @@ export function listAuditSessions(workspace: string, agentId = "default", page: 
   const limit = Math.min(MAX_SESSIONS, Math.max(1, Math.trunc(page.limit ?? 20) || 20));
   const start = page.cursor !== undefined && page.cursor !== null && /^[0-9]{1,6}$/.test(page.cursor) ? Number(page.cursor) : 0;
   const sessions = mine.slice(start, start + limit);
-  return { sessions, total: mine.length, nextCursor: start + limit < mine.length ? String(start + limit) : null };
+  return { sessions, chain: lastChainCheck(workspace), total: mine.length, nextCursor: start + limit < mine.length ? String(start + limit) : null };
 }
 
 /**

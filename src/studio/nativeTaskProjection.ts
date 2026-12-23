@@ -43,7 +43,7 @@ function contentText(value: unknown): string {
   if (Array.isArray(value)) return value.map(item => object(item) ? contentText(item.content) : "").join("\n");
   return "";
 }
-export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number): NativeTaskEvent | null {
+export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number, recordId?: string): NativeTaskEvent | null {
   const kind = update.sessionUpdate === "agent_message_chunk" ? "assistant" : update.sessionUpdate === "user_message_chunk" ? "user"
     : update.sessionUpdate === "tool_call" ? "tool" : update.sessionUpdate === "tool_call_update" ? "tool-update" : null;
   if (kind === null) return null;
@@ -62,6 +62,7 @@ export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number
   const unknownOutcome = kind === "tool-update" && object(meta) && (meta.outcome === "TOOL_OUTCOME_UNKNOWN" || meta.outcome === "unknown");
   const status = unknownOutcome ? "unknown" : update.status;
   return { cursor, kind, text, evidence: "committed",
+    ...(kind === "assistant" && recordId ? { recordId } : {}),
     ...(typeof update.toolCallId === "string" ? { toolCallId: `call_${sha256Hex(update.toolCallId)}` } : {}),
     ...(typeof status === "string" ? { status } : {}) };
 }
@@ -163,9 +164,9 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     }
     if (row.event_type === "session/close") closed = true;
   }
-  const collectUpdate = (update: AcpSessionUpdate): void => {
+  const collectUpdate = (update: AcpSessionUpdate, eventId: string): void => {
     if (update.sessionUpdate === "plan") { const plan = standingPlan(update); if (plan) plans.push(plan); else plans.length = 0; return; }
-    const event = projectNativeTaskUpdate(update, ++cursor);
+    const event = projectNativeTaskUpdate(update, ++cursor, history.backend === "sqlite" ? eventId : undefined);
     if (!event) { cursor--; return; }
     const size = Buffer.byteLength(JSON.stringify(event));
     // Oversized individual blocks are withheld, never silently shortened into an apparently exact quote.

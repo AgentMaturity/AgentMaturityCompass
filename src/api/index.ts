@@ -64,6 +64,7 @@ export interface ApiRouteContext {
   workspace: string;
   /** Set only after a Studio owner session passes browser admission for this action. */
   browserOwnerId?: string;
+  roles?: ReadonlySet<string>;
   apiToken?: string;
   /**
    * Identity of the authenticated caller, supplied by the auth layer.
@@ -187,7 +188,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: (pathname, method, req, res, context) => handleEvidenceRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority)
+    handler: (pathname, method, req, res, context) => handleEvidenceRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority, context.roles)
   },
   {
     id: 'fixer',
@@ -574,7 +575,8 @@ export async function handleApiRoute(
   nativeTasks?: NativeTaskApiContext,
   revalidateAuthority?: () => boolean,
   adminToken = false,
-  browserOwnerId?: string
+  browserOwnerId?: string,
+  roles?: ReadonlySet<string>
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/')) return false;
   // Studio binds first (it may trust a forwarder's id); every other caller gets a server-generated one.
@@ -589,7 +591,7 @@ export async function handleApiRoute(
     if (resultRoute) labelResultsOn(res, (data) => labelResult(resultRoute, data, workspace));
     if (route) {
       const handled = await route.handler(pathname, method, req, res, {
-        workspace, apiToken, principal, adminToken, browserOwnerId, ...(nativeTasks ? { nativeTasks } : {}), ...(revalidateAuthority ? { revalidateAuthority } : {})
+        workspace, apiToken, principal, adminToken, browserOwnerId, roles, ...(nativeTasks ? { nativeTasks } : {}), ...(revalidateAuthority ? { revalidateAuthority } : {})
       });
       if (handled) {
         return true;

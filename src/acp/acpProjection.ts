@@ -76,14 +76,14 @@ export function projectSessionUpdates(
     /** Committed `thinking` blocks as `agent_thought_chunk` (only for clients that negotiated it; SH-UI-04). */
     readonly includeThoughts?: boolean;
     /** Local bounded collection only: no replay array is retained. Discard collected state if projection throws or returns unsigned rows. */
-    readonly collectUpdate?: (update: AcpSessionUpdate) => void } = {}
+    readonly collectUpdate?: (update: AcpSessionUpdate, eventId: string) => void } = {}
 ): ProjectedUpdates {
   const to = options.to ?? events.length;
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from || to > events.length) {
     throw new AcpFailure(ACP_ERROR.invalidParams, "Invalid committed projection range.");
   }
   if (options.collectUpdate && (!options.includeUser || options.includeEventIdentity)) {
-    throw new AcpFailure(ACP_ERROR.invalidParams, "A local collector requires faithful user replay and cannot retain event identities.");
+    throw new AcpFailure(ACP_ERROR.invalidParams, "A local collector requires faithful user replay and cannot request a second replay array.");
   }
   const updates: AcpSessionUpdate[] = [];
   const entries: AcpProjectedUpdate[] = [];
@@ -132,7 +132,7 @@ export function projectSessionUpdates(
         }
         historyBytes += bytes;
       }
-      if (options.collectUpdate) options.collectUpdate(update);
+      if (options.collectUpdate) options.collectUpdate(update, event.id);
       else updates.push(update);
       if (options.includeEventIdentity) {
         const envelope = extractEnvelope(event.meta_json);

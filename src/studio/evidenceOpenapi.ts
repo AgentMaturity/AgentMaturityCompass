@@ -13,8 +13,43 @@ function evidenceRecords(name: string, plural: string, singular: string, limit =
   ];
 }
 
+const nullableText = { type: ["string", "null"] };
+const marks = { enum: ["made", "said", "seen", "told", "checked"] };
+const kinds = { enum: ["chat", "decision", "action", "change", "other"] };
+const chain = { anyOf: [{ type: "null" }, object({ checkedAt: integer, ok: { type: ["boolean", "null"] }, records: integer,
+  texts: { enum: ["verified", "not-read"] }, keyPinned: flag,
+  problem: { anyOf: [{ type: "null" }, object({ recordId: nullableText, words: text })] } })] };
+const record = object({ id: text, at: integer, type: text, kind: kinds, sentence: text, who: nullableText, agentId: nullableText,
+  agentName: nullableText, strength: marks, fingerprint: text, signed: flag, also: { type: "array", items: text }, front: flag,
+  subject: { anyOf: [{ type: "null" }, object({ page: text, id: nullableText, agentId: nullableText })] } });
+const neighbour = { anyOf: [{ type: "null" }, object({ id: text, at: integer, sentence: text, strength: marks })] };
+const recordErrors = { "400": { description: "Invalid record selection." }, "404": { description: "No such record in this workspace." } };
+
 export function evidenceOperations(): Paths {
   return protectedEndpoints("Evidence", [
+    { method: "GET", path: "/evidence/records", summary: "Read the newest records across agents",
+      description: "Times are inclusive milliseconds. Total counts stored rows before grouping or filtering. Continue with the same filters while nextCursor is present. A null chain means no check has run. A null chain.ok means a partial check.",
+      query: { since: integer, until: integer, agentId: text, kind: kinds, q: { ...text, maxLength: 200 },
+        limit: { ...integer, default: 50, minimum: 1, maximum: 200 }, cursor: text },
+      data: object({ total: integer, firstAgentRecordAt: { type: ["integer", "null"] }, nextCursor: nullableText,
+        searchedTo: { type: ["integer", "null"] }, chain, elsewhere: flag, records: { type: "array", items: record } }),
+      responses: { "400": { description: "Invalid search, range, limit or cursor." } } },
+    { method: "GET", path: "/evidence/records/{id}", summary: "Read one record and its neighbours",
+      description: "Only owners and auditors may see stored text and metadata. Only owners may see account and sign-in details.",
+      data: object({ record, facts: { type: "array", items: object({ name: text, value: text }) }, before: neighbour, after: neighbour,
+        stored: object({ id: text, ts: integer, event_type: text, payload_sha256: text, prev_event_hash: text, event_hash: text, writer_sig: text }),
+        signed: flag, signingKey: nullableText, text: { enum: ["kept", "removed", "locked", "missing", "changed"] },
+        words: text, metadata: { type: "object" } }), responses: recordErrors },
+    { method: "GET", path: "/evidence/records/{id}/check", summary: "Check one record and both links",
+      description: "This does not check the full history or detect a cut at the end. A missing text check cannot give a positive result.",
+      data: object({ checkedAt: integer, ok: flag, keyPinned: flag, seal: { enum: ["fits", "broken", "none"] },
+        text: { enum: ["fits", "changed", "not-read"] }, before: { enum: ["fits", "broken", "first"] },
+        after: { enum: ["fits", "broken", "last"] } }), responses: recordErrors },
+    { method: "GET", path: "/evidence/sessions/{sessionId}/actions", summary: "Read all actions of one chat in order",
+      query: { agentId }, data: object({ actions: { type: "array", items: object({ index: integer, tool: text,
+        actionClass: nullableText, outcome: text, simulated: flag, askedAt: integer, answeredAt: integer, approvedBy: nullableText, at: integer }) } }),
+      responses: { "400": { description: "Invalid selection." }, "404": { description: "No matching chat." },
+        "409": { description: "AMC could not check the history." } } },
     ...evidenceRecords("episodes", "agent episodes", "an episode"),
     ...evidenceRecords("decisions", "decision receipts", "a decision receipt"),
     ...evidenceRecords("observability", "observability records", "an observability record"),
@@ -27,6 +62,7 @@ export function evidenceOperations(): Paths {
         ["runId", "scannedCount", "updatedCount", "updatedReceipts"]) },
     { method: "GET", path: "/evidence/sessions", summary: "List agent sessions after checking the workspace history",
       query: { agentId, limit: { ...integer, default: 20 }, cursor: text },
+      data: object({ sessions: { type: "array", items: { type: "object" } }, total: integer, nextCursor: nullableText, chain }),
       responses: { "409": { description: "History verification failed. No session is listed." } } },
     { method: "GET", path: "/evidence/sessions/{sessionId}/export", summary: "Download a session for audit",
       description: "The attachment includes signed metadata which may contain private content. Choose JSON for independent verification or HTML to read the record. Review any X-AMC-Workspace-Notice before sharing. Keep a trusted key or digest separately for verification.",

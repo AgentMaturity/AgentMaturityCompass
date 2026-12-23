@@ -242,7 +242,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       verification: { type: "object" }, state: { type: "object" } }),
       description: "Shared verified-session snapshot metadata. Sequences are zero-based raw session rows, including rows without visible updates. nextSeq is exclusive. nextCursor null means this snapshot is exhausted. The complete success response, including current task state and page, is bounded to 2 MiB; oversized state refuses with 409 instead of truncating fields. The same-store page state carries validation, recorded usage, approvals, ending and unknown tool outcomes. Verification reads the complete selected store before slicing; it does not grant payload access or a writer." },
     NativeTaskEvent: object({ cursor: { ...integer, description: "Raw source sequence in page mode; legacy projected-update position otherwise. Read page.nextSeq to advance over source rows without visible updates." }, kind: { type: "string", enum: ["user", "assistant", "tool", "tool-update", "plan"] },
-      text: string, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
+      text: string, recordId: string, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
       attachment: object({ type: { type: "string", enum: ["image", "audio"] }, mimeType: string, byteLength: integer, sha256: digest })
     }, ["cursor", "kind", "text", "evidence"]),
     NativeTaskInputCapabilities: { ...object({ formats: { type: "array", items: { type: "string", enum: ["text", "amc-image-input@2", "amc-audio-input@1"] } },

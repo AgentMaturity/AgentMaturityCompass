@@ -18,6 +18,7 @@ import { latestTrustedRun } from "../governor/actionPolicyEngine.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { scopedAuditActivity } from "./binderActivity.js";
 import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
+import { checkForBinder } from "../evidence/chainCheck.js";
 import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
 import { loadMechanicTuning } from "../mechanic/tuningStore.js";
 import { loadOpsPolicy, opsPolicyPath, verifyOpsPolicySignature } from "../ops/policy.js";
@@ -380,14 +381,13 @@ export type AuditBinderCollectionInput = {
   request?: EvidenceRequest | null;
   trust?: import("../trust/trustContext.js").TrustContext;
 };
-
 /** Local observation only; the maintained publisher selects readonly, non-initializing readers. */
 export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, readOnly = false) {
   const nowTs = Number.isFinite(Number(params.nowTs)) ? Number(params.nowTs) : Date.now();
   const scope = scopeFromInput(params.workspace, params.scope);
   const windowStartTs = nowTs - parseWindowToMs("30d");
   const window: AuditWindow = { workspace: params.workspace, scope, start: windowStartTs, through: nowTs };
-  const ledgerVerify = verifyLedgerForIssuance(params.workspace);
+  const ledgerVerify = checkForBinder(params.workspace, () => verifyLedgerForIssuance(params.workspace));
   const { tlogVerify, transparencyEntries, selectedWindowEvents, auditTypeRefs, truthguardCount, toolDeniedCount,
     providerAllowlistEvents, membershipKnown, promptScans, organization } = scopedAuditActivity(window, readOnly, ledgerVerify.ok);
   const eventsByType = eventRefsByType(transparencyEntries);

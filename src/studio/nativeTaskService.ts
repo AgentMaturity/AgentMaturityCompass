@@ -568,7 +568,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           if (task.history.status !== "authenticated") throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, entry.changedSince !== undefined
             ? "The task's history kept changing while it was read. No partial event page was returned; read it again."
             : "Committed task state could not be authenticated. No partial event page was returned.");
-          const events = updates.flatMap(item => { const event = projectNativeTaskUpdate(item.update, item.seq); return event ? [event] : []; });
+          const events = updates.flatMap(item => { const event = projectNativeTaskUpdate(item.update, item.seq, task.history.backend === "sqlite" ? item.eventId : undefined); return event ? [event] : []; });
           const response = { task, events, truncated: false, page };
           if (Buffer.byteLength(JSON.stringify({ ok: true, data: response }), "utf8") > LIMITS.maxEventBytes) {
             throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, "Native task state exceeds the page response bound. No partial event page or shortened task state was returned.");

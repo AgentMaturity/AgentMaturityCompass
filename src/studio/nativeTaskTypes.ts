@@ -110,6 +110,7 @@ export interface NativeTaskApproval {
 export interface NativeTaskEvent {
   /** Raw source sequence when NativeTaskPoll.page is present; legacy projected-update position otherwise. */
   readonly cursor: number; readonly kind: "user" | "assistant" | "tool" | "tool-update" | "plan";
+  readonly recordId?: string;
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
   /** Metadata derived from authenticated original payload bytes, not a draft or an upload receipt. */
   readonly attachment?: { readonly type: "image" | "audio"; readonly mimeType: string; readonly byteLength: number; readonly sha256: string };

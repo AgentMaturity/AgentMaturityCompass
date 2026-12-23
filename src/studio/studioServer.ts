@@ -268,6 +268,7 @@ import { renderOrgCompareMarkdown, renderOrgNodeReportMarkdown, renderOrgSystemi
 import { generateOrgEocAsync, recomputeOrgScorecardsApiAsync } from "../org/orgApi.js";
 import { prepareOrgConfigUpdateLog } from "../org/orgPublication.js";
 import { listOrgRuns, loadOrgRun, orgRunRoleDefinitions, orgRunSummaryForUi, parseOrgRoleList, runOrg } from "../org/orgRun.js";
+import { scheduleRecordCheck, watchRecords } from "./recordChecks.js";
 import { OrgSseHub } from "../org/orgSse.js";
 import {
   applyTransformMapForApiAsync,
@@ -8392,7 +8393,6 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   });
 
   server.on("connection", (socket: Socket) => {
-
     openSockets.add(socket);
     socket.on("close", () => {
       openSockets.delete(socket);
@@ -8401,7 +8401,6 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       socket.end();
     }
   });
-
   let schedulerTimer: NodeJS.Timeout | undefined, shutdown: Promise<void> | undefined;
   let started = false;
   const stop = async () => {
@@ -8440,7 +8439,6 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
 
     if (nativeCleanupError) throw nativeCleanupError;
   };
-
   // A rejected start never joins the host's registry. Finish teardown before it
   // can retry or archive, and only admit scheduled writes after a successful bind.
   try {
@@ -8455,6 +8453,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     if (!recoveryHead) {
       drainIntegrationQueue();
       schedulerTimer = setInterval(scheduledWork, 60_000);
+      server.once("close", scheduleRecordCheck(options.workspace));
+      server.once("close", watchRecords(options.workspace, orgSse));
     }
     started = true;
     return { server, host, port, url: `http://${host}:${port}`, close: () => shutdown ??= stop() };

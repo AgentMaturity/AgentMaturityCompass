@@ -3759,6 +3759,8 @@ components:
             - plan
         text:
           type: string
+        recordId:
+          type: string
         toolCallId:
           type: string
         status:
