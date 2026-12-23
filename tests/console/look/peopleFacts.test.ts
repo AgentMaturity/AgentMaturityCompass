@@ -6,6 +6,12 @@ import { acts } from "../../../src/console/assets/people/acts.js";
 import { invite, ticket, reset, editRoles, instructions } from "../../../src/console/assets/people/forms.js";
 
 const users = Array.from({ length: 100 }, (_, i) => ({ ...person, username: "person" + i, status: "ACTIVE" }));
+test("the invitation offers an operator a chat, not a second vote", () => {
+  expect(String(invite())).toContain('id="operator"');
+  expect(String(invite())).toContain("Chats with AIs and gives agents work.");
+  expect(String(ticket({ user: { username: "ines", workspaceRoles: ["OPERATOR"] } }, null, ""))).toContain("Open Chat");
+});
+
 test("count active accounts only, and never infer zero from missing data", () => {
   expect(population(null, null)).toBe("AMC cannot say how many people can sign in.");
   expect(population(null, 2)).toBe("Two people.");

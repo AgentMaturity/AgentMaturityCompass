@@ -50,7 +50,7 @@ async function create(_, form, api) {
   if (!/^[a-z0-9][a-z0-9._-]{1,63}$/i.test(username)) return api.toast(explain({ code: "INPUT_INVALID" }));
   const fullName = fields.get("display").trim() || undefined;
   const workspaceRoles = fields.get("role") === "both" ? ["APPROVER","AUDITOR"] :
-    fields.get("role") === "audit" ? ["AUDITOR"] : ["APPROVER"];
+    fields.get("role") === "operator" ? ["OPERATOR"] : fields.get("role") === "audit" ? ["AUDITOR"] : ["APPROVER"];
   const signature = JSON.stringify([username, fullName, workspaceRoles]);
   const again = tried.get(form)?.signature === signature;
   const clientRequestId = again ? tried.get(form).clientRequestId : crypto.getRandomValues(new Uint8Array(16)).join("-");
@@ -70,7 +70,8 @@ async function create(_, form, api) {
     if (locationBox?.isConnected) fill(locationBox, instructions(host, address));
   });
   const name = result.user.fullName || username;
-  api.set({ selected: username, message: `${name} is invited. Add ${name} to a job for plans and sign-offs.` });
+  const next = workspaceRoles.includes("OPERATOR") ? "They can sign in and open Chat." : `Add ${name} to a job for plans and sign-offs.`;
+  api.set({ selected: username, message: `${name} is invited. ${next}` });
   await refresh(api);
 }
 

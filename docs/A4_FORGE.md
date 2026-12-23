@@ -579,9 +579,9 @@ project for real work. Self-approval counts once, so with the default policy one
 Assemble (Aspire's two approvals and Assemble's direction approval): Assemble's completion and every later gate need two
 approvers, and the panel beside the plan then says how many people the approval needs and offers Add a person right there.
 
-**Adding the second person.** A signed-in workspace OWNER adds a person in one call: `POST /api/v1/a4/people`
-(`{ username, workspaceRoles: ["APPROVER"] or ["APPROVER", "AUDITOR"] }`) creates the account with a first password AMC
-shows once, and `POST …/projects/{id}/members/invite` also adds them to the project as an approver. An existing ACTIVE
+**Adding the second person.** A signed-in workspace OWNER can use `POST /api/v1/a4/people` with a `clientRequestId`,
+a `username`, an optional `fullName` and `workspaceRoles`. Choose `["OPERATOR"]` for chat and agent work, or `["APPROVER"]`, `["AUDITOR"]` or both for reviews. AMC shows the first password once.
+The separate `POST …/projects/{id}/members/invite` adds a project approver and accepts only review roles. An existing ACTIVE
 account keeps its permissions. New accounts default to APPROVER only. The Add a person form and the Members card use these routes.
 
 ### Acknowledged items

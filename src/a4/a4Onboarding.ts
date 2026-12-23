@@ -89,12 +89,13 @@ export function approvalsNote(facts: A4StartFacts, practice: boolean): { kind: "
 
 const inviteFields = {
   username: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/, "A username is 2 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit."),
-  // Never OWNER: an invitation hands out the right to approve (and, for Adapt's completion, the auditor's vote), nothing more.
+  // A project invitation adds an approver. Only the workspace form can invite an operator.
   workspaceRoles: z.array(z.enum(["APPROVER", "AUDITOR"])).min(1).max(2).default(["APPROVER"]),
   clientRequestId: clientRequestIdSchema
 };
 const inviteSchema = z.strictObject({ ...inviteFields, expectedHeadSeq: headSeqSchema });
-const peopleSchema = z.strictObject({ ...inviteFields, fullName: z.string().max(256).optional() });
+const peopleSchema = z.strictObject({ ...inviteFields, fullName: z.string().max(256).optional(),
+  workspaceRoles: z.union([z.tuple([z.literal("OPERATOR")]), inviteFields.workspaceRoles]).default(["APPROVER"]) });
 
 /** Five groups of four from an alphabet without look-alikes: about 100 bits, easy to read out. Shown once, never stored in clear. */
 function firstPassword(): string {
@@ -148,14 +149,14 @@ export async function inviteMember(route: A4Route, projectId: string | null): Pr
       + "one-way hash. They sign in to this Studio with it; a workspace owner can set a new one on the Users page (New password)."
       : `${user.username} already had an account, so its password and workspace roles (${user.roles.join(", ")}) were left as they are. If they no longer `
         + `have their password, a workspace owner opens Users, presses New password beside ${user.username} and tells them the new one.`,
-    ...(canApprove ? [] : [`${user.username} cannot approve yet. An owner can review their current roles in Users. Keep any access they still need when choosing Set roles.`]),
+    ...(canApprove || projectId === null ? [] : [`${user.username} cannot approve yet. An owner can review their current roles in Users. Keep any access they still need when choosing Set roles.`]),
     "Adding a person ends self-approval on this workspace's projects for good, and open approval requests are asked for again.",
     SECOND_PERSON_NOT_INDEPENDENT
   ];
   if (projectId === null) {
     // The workspace-wide form (the projects page's "Add a person"): the account alone; projects add them on their Members card.
     apiSuccess(route.res, { memberAdded: false, user: { ...account, fullName: user.fullName }, auditEventId, firstPassword: password,
-      notes: [...notes, `Add ${user.username} to a project on its Members card, or start the project and add them there.`] }, existing === undefined ? 201 : 200);
+      notes: [...notes, !canApprove ? "An operator can chat with AIs and give agents work." : `Add ${user.username} to a project on its Members card, or start the project and add them there.`] }, existing === undefined ? 201 : 200);
     return true;
   }
   try {

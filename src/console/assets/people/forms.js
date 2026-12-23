@@ -16,6 +16,8 @@ export function invite() {
     <fieldset><legend>What may this person do?</legend>
     <label class="y-pick"><input type="radio" id="approver" name="role" value="one" checked><span><strong>Approver</strong>
     <small>Says yes or no to plans and changes.</small></span></label>
+    <label class="y-pick"><input type="radio" id="operator" name="role" value="operator"><span><strong>Operator</strong>
+    <small>Chats with AIs and gives agents work.</small></span></label>
     <label class="y-pick"><input type="radio" id="auditor" name="role" value="audit"><span><strong>Auditor</strong>
     <small>Reads records and checks the rules.</small></span></label>
     <label class="y-pick"><input type="radio" id="both" name="role" value="both"><span><strong>Approver and auditor</strong>
@@ -35,7 +37,9 @@ export function ticket(result, host, address) {
     <strong>${login}</strong><small>First password</small><strong class="mono">${result.firstPassword}</strong></div>
     <p>Tell them the first password yourself. Do not put it in a mail. AMC shows it only now. You can set a new one on this page.</p>
     <h3>Where ${name} signs in</h3><div id="inviteAddress" role="status">${instructions(host, address)}</div>
-    <h3>What to do next</h3><p>Add ${name} to a job. Then two people decide there. That is not an independent review.</p>
+    <h3>What to do next</h3><p>${result.user.workspaceRoles?.includes("OPERATOR")
+      ? "Tell them to sign in and choose Open Chat to ask an AI a question."
+      : `Add ${name} to a job. Then two people decide there. That is not an independent review.`}</p>
     <div class="actions">${btn("I wrote it down", { act: "amc-shut", go: true })}</div></div>`;
 }
 

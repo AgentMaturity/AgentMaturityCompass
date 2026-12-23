@@ -133,6 +133,19 @@ describe("inviting the second approver", () => {
     expect(refused.body.error).toContain("Only a workspace owner");
   });
 
+  test("only an owner can invite an operator who signs in with the first password", async () => {
+    const { workspace, owner } = a4Workspace({ solo: true });
+    const invite = (who: { userId: string }, username: string, workspaceRoles = ["OPERATOR"]) =>
+      a4(workspace, who, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username, workspaceRoles });
+    const invited = await invite(owner, "ines");
+    expect(invited.status).toBe(201);
+    const data = invited.body.data as { firstPassword: string; user: { userId: string; workspaceRoles: string[] } };
+    expect(data.user.workspaceRoles).toEqual(["OPERATOR"]);
+    expect(authenticateUser({ workspace, username: "ines", password: data.firstPassword }).ok).toBe(true);
+    expect((await invite(data.user, "second")).status).toBe(403);
+    expect((await invite(owner, "another", ["OWNER"])).status).toBe(400);
+  });
+
   test("the projects page's Add a person: one call makes the account and shows the first password once", async () => {
     const { workspace, owner } = a4Workspace({ solo: true });
     const added = await a4(workspace, owner, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username: "dev", fullName: "Dev Rao", workspaceRoles: ["APPROVER"] });
