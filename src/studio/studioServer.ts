@@ -192,7 +192,7 @@ import { driftCheckForStudio } from "../drift/studioDriftCheck.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import YAML from "yaml";
 import {
-  addUserAsync, revokeUserAsync, setUserRolesAsync, createUsersMutationGuard, publicUsersMutationRecord, respondUsersMutationError, sessionActor,
+  addUserAsync, revokeUserAsync, setUserRolesAsync, createUsersMutationGuard, ownerNoticesFor, publicUsersMutationRecord, readOwnerNoticesAsync, respondUsersMutationError, sessionActor,
   clearSessionCookie,
   listUsers as listHumanUsers,
   revokeSessionByToken,
@@ -200,6 +200,8 @@ import {
   verifyUsersConfigSignature, verifyTrackedSessionToken
 } from "../auth/authApi.js";
 import { parseCookieHeader } from "../auth/sessionTokens.js";
+import { noticesReadSchema } from "../auth/ownerNotices.js";
+import { passwordFromOwnerSchema, PasswordRefusedError, setPasswordAsOwner } from "../auth/passwordFromOwner.js";
 import { enforceRoleOrAdmin, hasAnyRole, type AccessContext } from "../auth/rbac.js";
 import type { UserRole } from "../auth/roles.js";
 import { parseUserRoles } from "../auth/roles.js";
@@ -1714,6 +1716,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json(res, 401, { error: session.error ?? "not authenticated" });
           return;
         }
+        const ownerNotices = ownerNoticesFor(options.workspace, session.payload.userId);
         json(res, 200, {
           userId: session.payload.userId,
           nativeCsrfToken: nativeCsrfTokenForSession(session.payload),
@@ -1721,7 +1724,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           roles: session.payload.userId === "local-demo" ? ["VIEWER"] : session.payload.roles,
           ...(session.payload.userId === "local-demo" ? { a4Preview: a4PreviewEnabled() } : {}),
           issuedTs: session.payload.issuedTs,
-          expiresTs: session.payload.expiresTs
+          expiresTs: session.payload.expiresTs,
+          ...(ownerNotices.length > 0 && { ownerNotices })
         });
         return;
       }
@@ -1852,8 +1856,9 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return { warning: { code: CONSOLE_SNAPSHOT_UNAVAILABLE } };
         }
       };
-      const assertUsersMutationAuthorized = createUsersMutationGuard({ workspace: options.workspace, expected: auth,
+      const usersMutationGuard = (requiredAny?: UserRole[]) => createUsersMutationGuard({ workspace: options.workspace, expected: auth, ...(requiredAny && { requiredAny }),
         authenticate: () => authenticate(req, options.workspace, options.token), access: accessContext, readOnly: () => requiresReadOnlyMode(options.workspace) });
+      const assertUsersMutationAuthorized = usersMutationGuard();
       const humanAuditAuthority = (requested: UserRole[], needsVault = false) => {
         const roles = [...requested], expected = { isAdmin: auth.isAdmin, userId: auth.userId, agentId: auth.agentId };
         return () => {
@@ -5152,6 +5157,49 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           roles: parseUserRoles(parsed.roles)
         }, { assertAuthorized: assertUsersMutationAuthorized, actor: sessionActor(auth) });
         json(res, 200, { user: publicUsersMutationRecord(user) });
+        return;
+      }
+
+      if (pathname === "/users/password" && req.method === "POST") {
+        if (!requireRouteRoles(["OWNER"])) {
+          return;
+        }
+        if (requiresReadOnlyMode(options.workspace)) {
+          json(res, 403, { error: "users signature invalid; write operations blocked" });
+          return;
+        }
+        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
+        const parsed = passwordFromOwnerSchema.safeParse(body ? JSON.parse(body) : {});
+        if (!parsed.success) {
+          json(res, 400, { error: "username, password and oneTimeCode are required" });
+          return;
+        }
+        try {
+          json(res, 200, { user: publicUsersMutationRecord(await setPasswordAsOwner(options.workspace, auth, parsed.data, assertUsersMutationAuthorized)) });
+        } catch (error) {
+          if (!(error instanceof PasswordRefusedError)) throw error;
+          if (error.retryAfterSeconds > 0) res.setHeader("retry-after", String(error.retryAfterSeconds));
+          json(res, error.status, { error: error.message });
+        }
+        return;
+      }
+
+      // Everybody reads what somebody else did to their account. Reading takes only the reader out of the entry.
+      if (pathname === "/users/notices/read" && req.method === "POST") {
+        if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) return;
+        if (requiresReadOnlyMode(options.workspace)) {
+          json(res, 403, { error: "users signature invalid; write operations blocked" });
+          return;
+        }
+        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
+        const parsed = noticesReadSchema.safeParse(body ? JSON.parse(body) : {});
+        if (!parsed.success) {
+          json(res, 400, { error: "seen must be the list of the times of the notices" });
+          return;
+        }
+        await readOwnerNoticesAsync({ workspace: options.workspace, userId: auth.userId ?? "", seen: parsed.data.seen },
+          { assertAuthorized: usersMutationGuard(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"]) });
+        json(res, 200, { ok: true });
         return;
       }
 

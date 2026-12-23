@@ -72,7 +72,8 @@ export function recordRows(value, { record = true } = {}) {
 
 /**
  * Asks for one line of text beside `anchor`, instead of window.prompt. Resolves with the trimmed text, or null when
- * cancelled. `required` refuses an empty answer; `check(text)` returns a message for a wrong one.
+ * cancelled. `required` refuses an empty answer; `check(text)` returns a message for a wrong one. A new password
+ * (type "password") keeps its spaces, as on the sign-in page, and the browser does not offer a saved one for it.
  */
 export function askInline(anchor, { label, value = "", required = true, check = null, submit = "Continue", type = "text" }) {
   return new Promise((resolve) => {
@@ -80,13 +81,13 @@ export function askInline(anchor, { label, value = "", required = true, check = 
     const form = anchor.ownerDocument.createElement("form");
     form.className = "ask-inline row wrap";
     form.noValidate = true;
-    form.innerHTML = `<label><span class="muted">${esc(label)}</span><input type="${esc(type)}" value="${esc(value)}" ${required ? "required" : ""} /></label>
+    form.innerHTML = `<label><span class="muted">${esc(label)}</span><input type="${esc(type)}" value="${esc(value)}" ${required ? "required" : ""}${type === "password" ? ' autocomplete="new-password"' : ""} /></label>
       <button type="submit">${esc(submit)}</button><button type="button" class="secondary" data-cancel>Cancel</button><p class="muted" role="alert"></p>`;
     const input = form.querySelector("input"), problem = form.querySelector("[role=alert]");
     const finish = (answer) => { form.remove(); anchor.focus?.(); resolve(answer); };
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const text = input.value.trim();
+      const text = type === "password" ? input.value : input.value.trim();
       const wrong = required && !text ? "This is needed." : check?.(text);
       if (wrong) { problem.textContent = wrong; problem.className = "status-bad"; input.focus(); return; }
       finish(text);

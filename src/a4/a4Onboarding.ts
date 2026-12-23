@@ -133,9 +133,9 @@ export async function inviteMember(route: A4Route, projectId: string | null): Pr
   const canApprove = user.roles.some((role) => role === "APPROVER" || role === "OWNER" || role === "AUDITOR");
   const notes = [
     existing === undefined ? `Give ${user.username} the first password yourself, in person or over a channel you trust. AMC shows it once and keeps only a `
-      + "one-way hash. They sign in to this Studio with it; a workspace owner can set a new one with `amc user password`."
+      + "one-way hash. They sign in to this Studio with it; a workspace owner can set a new one on the Users page (New password)."
       : `${user.username} already had an account, so its password and workspace roles (${user.roles.join(", ")}) were left as they are. If they no longer `
-        + `have their password, a workspace owner sets a new one in the workspace folder with \`amc user password ${user.username}\` and gives it to them.`,
+        + `have their password, a workspace owner opens Users, presses New password beside ${user.username} and tells them the new one.`,
     ...(canApprove ? [] : [`${user.username} cannot approve yet. An owner can review their current roles in Users. Keep any access they still need when choosing Set roles.`]),
     "Adding a person ends self-approval on this workspace's projects for good, and open approval requests are asked for again.",
     SECOND_PERSON_NOT_INDEPENDENT

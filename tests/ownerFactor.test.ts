@@ -7,7 +7,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { getVaultSecret, lockVault, unlockVault } from "../src/vault/vault.js";
 import { initHostVault, lockHostVault, unlockHostVault, setHostVaultSecret, getHostVaultSecret, listHostVaultSecrets } from "../src/identity/hostVault.js";
 import { authenticatorCode } from "../src/auth/totp.js";
-import { beginEnrollment, factorGeneration, ownerFactorPath, checkOwnerCode, type FactorAccount } from "../src/auth/ownerFactor.js";
+import { beginEnrollment, factorGeneration, ownerFactorPath, checkOwnerCode, spareCode, type FactorAccount } from "../src/auth/ownerFactor.js";
 
 const password = "factor-test-passphrase-local";
 const now = 1_850_000_000_000;
@@ -80,6 +80,45 @@ test.each(["workspace", "host"] as const)("%s owner enrollment requires the app,
   if (kind === "workspace") lockVault(root);
   else lockHostVault(root);
 });
+
+test.each(["workspace", "host"] as const)("%s: a spare code is looked at, then taken off the list, and the linked phone stays", kind => {
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", password);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
+  const root = mkdtempSync(join(tmpdir(), "amc-spare-code-"));
+  if (kind === "workspace") initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+  else initHostVault(root, password);
+  const account: FactorAccount = { root, kind, userId: "user_1", username: "Ada" };
+  const setup = beginEnrollment(account);
+  const phoneCode = () => authenticatorCode(setup.view.manualKey, Date.now());
+  const linked = setup.confirm(phoneCode());
+  const [first, second, third, fourth] = setup.view.recoveryCodes as [string, string, string, string];
+  // Looking at a code changes nothing. It says how many stay when this one is used.
+  const before = readFileSync(ownerFactorPath(account), "utf8");
+  expect(spareCode(account, first, false)).toEqual({ left: 7, phoneWorks: true });
+  expect(readFileSync(ownerFactorPath(account), "utf8")).toBe(before);
+  expect(spareCode(account, ` ${first.toLowerCase().replaceAll("-", " ")} `, true)).toEqual({ left: 7, phoneWorks: true });
+  expect(spareCode(account, first, true)).toEqual({ refused: "wrong" });
+  expect(spareCode(account, second, true)).toEqual({ left: 6, phoneWorks: true });
+  expect(() => beginEnrollment(account, second)).toThrow("Use a current recovery code.");
+  // The phone and the sessions that depend on it are the same as before.
+  expect(factorGeneration(account)).toBe(linked);
+  vi.setSystemTime(now + 30_000);
+  expect(checkOwnerCode(account, phoneCode())).toBe(linked);
+  // Five wrong codes in a row close the list for a minute, for the phone too.
+  for (let i = 0; i < 5; i++) expect(spareCode(account, "not a code", false)).toEqual({ refused: "wrong" });
+  expect(spareCode(account, third, true)).toEqual({ refused: "paused" });
+  vi.setSystemTime(now + 60_000);
+  expect(checkOwnerCode(account, phoneCode())).toBeNull();
+  vi.setSystemTime(now + 120_000);
+  expect(spareCode(account, third, false)).toEqual({ left: 5, phoneWorks: true });
+  // Somebody began to link another phone and stopped: the old one is off, the codes still count.
+  beginEnrollment(account, third);
+  expect(spareCode(account, fourth, false)).toEqual({ left: 4, phoneWorks: false });
+  if (kind === "workspace") lockVault(root);
+  else lockHostVault(root);
+});
+
 test("a second host process keeps both the paired authenticator and a newly saved secret", () => {
   const root = mkdtempSync(join(tmpdir(), "amc-operator-process-"));
   initHostVault(root, password);

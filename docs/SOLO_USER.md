@@ -135,6 +135,23 @@ amc verify all --json --expect-monitor <monitor sha256>
 
 This checks that your recorded evidence and signed files are unchanged since they were signed, against the monitor key you pinned. Without the pin the ledger check reports UNANCHORED and the command exits 1: the key would be read from the workspace being checked. A pass shows integrity, not that the scores are right.
 
+## If You Forget Your Password
+
+You are alone, so no other owner can help. Two things bring you back: one of the eight recovery codes that you saved when you linked your phone, and a vault that opens (AMC saved its passphrase on this computer, or you know it).
+
+```bash
+amc user password <your name> --spare-code   # type one code when AMC asks, then a new password
+```
+
+Your phone stays linked, and the used code is gone. No codes any more, but the vault opens? Make yourself a new account and link your phone to it:
+
+```bash
+amc user add --username <new name> --role OWNER
+amc user protect <new name>
+```
+
+If the vault does not open either, there is no way back into this workspace. So keep the codes and the vault passphrase in a safe place that is not this computer. [Forgot your password?](CONSOLE.md#forgot-your-password) has the details.
+
 ## What L3 vs L5 Looks Like
 
 **L3 Agent (Governed):**

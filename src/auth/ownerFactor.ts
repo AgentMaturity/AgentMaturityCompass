@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, type KeyObject } from "node:crypto";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import qrcode from "qrcode-generator";
 import { z } from "zod";
@@ -10,6 +11,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { secretEquals } from "../utils/secretEquals.js";
 import { workspaceFactorKey } from "../vault/vault.js";
+import { listVerifiedUsers, usersConfigPath } from "./authApi.js";
 import { acceptedStep } from "./totp.js";
 
 export type FactorAccount = { root: string; kind: "workspace" | "host"; userId: string; username: string };
@@ -73,8 +75,22 @@ export function factorGeneration(account: FactorAccount): string | null {
   return current && !current.recovering ? commitment(account, current.generation) : null;
 }
 
+/** A phone was linked, and the file about it is gone. */
+export class LinkedPhoneMissingError extends Error {
+  constructor(username: string) {
+    super(`AMC linked a phone to ${username} before, but the file about it is not here, so AMC does not link another one. Put .amc/studio/operator-factors back from a backup `
+      + `or from the computer where ${username} linked the phone. No copy? Make a new account: amc user add --username <new name> --role OWNER, then amc user protect <new name>.`);
+    this.name = "LinkedPhoneMissingError";
+  }
+}
+
+/** False only when no phone was ever linked: every way to a first phone asks here. The signed list of accounts remembers
+ * the phone once a spare code has set a password, so one code and a deleted file do not open the account. */
 export function factorConfigured(account: FactorAccount): boolean {
-  return load(account) !== null;
+  if (load(account) !== null) return true;
+  if (account.kind === "workspace" && existsSync(usersConfigPath(account.root))
+    && listVerifiedUsers(account.root).users.some(user => user.userId === account.userId && user.phoneLinked)) throw new LinkedPhoneMissingError(account.username);
+  return false;
 }
 
 function fail(account: FactorAccount, state: State) {
@@ -96,11 +112,33 @@ export function checkOwnerCode(account: FactorAccount, input: string): string | 
   });
 }
 
+/** The codes that stay when this one is used, or null when it is not on the list. */
+function without(current: State, code: string): string[] | null {
+  const digest = codeHash(code);
+  const remaining = current.recovery.filter(hash => !secretEquals(hash, digest));
+  return remaining.length === current.recovery.length ? null : remaining;
+}
+
+/** One spare code for a new password. The linked phone and its sessions stay. Without `spend` nothing changes;
+ * with it the code leaves the list. `left` counts the codes that stay when this one is used. `phoneWorks` is false
+ * when somebody began to link another phone and never finished. */
+export function spareCode(account: FactorAccount, input: string, spend: boolean):
+  { left: number; phoneWorks: boolean } | { refused: "wrong" | "paused" } {
+  return locked(account, () => {
+    const current = load(account);
+    if (!current) return { refused: "wrong" };
+    if (current.until > Date.now()) return { refused: "paused" };
+    const recovery = without(current, input);
+    if (!recovery) { fail(account, current); return { refused: "wrong" }; }
+    if (spend) store(account, { ...current, recovery, attempts: 0, until: 0 });
+    return { left: recovery.length, phoneWorks: !current.recovering };
+  });
+}
+
 function replace(account: FactorAccount, current: State, recovery: string | undefined) {
   if (!recovery || current.until > Date.now()) return null;
-  const digest = codeHash(recovery);
-  const remaining = current.recovery.filter(hash => !secretEquals(hash, digest));
-  if (remaining.length === current.recovery.length) return fail(account, current);
+  const remaining = without(current, recovery);
+  if (!remaining) return fail(account, current);
   // Retire the old authenticator and all sessions tied to its generation before displaying a replacement.
   const generation = randomId();
   store(account, { ...current, generation, recovering: true, attempts: 0, until: 0, recovery: remaining });

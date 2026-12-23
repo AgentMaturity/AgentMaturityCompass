@@ -2,11 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { sha256Hex } from "../utils/hash.js";
 import { ownerChecks, type CodeInput } from "../auth/ownerChallenge.js";
 import { checkOwnerCode } from "../auth/ownerFactor.js";
+import { nameForRecord } from "../auth/passwordRecoveryWords.js";
 import { localPasswordLogin } from "../identity/identityApi.js";
 import type { IdentityConfig } from "../identity/identityConfig.js";
 import { admitLoginAttempt, createLoginThrottle } from "../studio/loginThrottle.js";
 import { writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
-import { appendHostAudit, findHostUserById } from "./hostDb.js";
+import { appendHostAudit, findHostUserById, listHostUsers } from "./hostDb.js";
 import { currentHostProof, hostProof, ownerAccount, privilegedHostUser, type HostPrincipal, type HostProof } from "./hostOwner.js";
 
 type Context = {
@@ -62,12 +63,13 @@ export function hostPasswordFlow(hostDir: string, legacyCookieName: string) {
     if (check && req.method === "GET") return send(200, pending.view(req));
     const data: Input = JSON.parse(await ctx.read()) ?? {};
     const username = prior?.user.username ?? (typeof data.username === "string" ? data.username : "");
+    const named = nameForRecord(username, () => listHostUsers(hostDir).some(one => one.username.toLowerCase() === username.trim().toLowerCase())) || null;
     if (!await admitLoginAttempt(throttle, { username, clientIp, addressTrusted,
       refuse: (retryAfter, message) => { res.setHeader("retry-after", String(retryAfter)); refuse(429, message); },
-      audit: () => appendHostAudit(hostDir, "HUMAN_LOGIN_THROTTLED", username || null, { route, clientIp }) })) return null;
+      audit: () => appendHostAudit(hostDir, "HUMAN_LOGIN_THROTTLED", named, { route, clientIp }) })) return null;
     const fail = () => {
       throttle.fail(username, clientIp, addressTrusted);
-      appendHostAudit(hostDir, "HUMAN_LOGIN_FAILED", username || null, { route, secondFactor: check });
+      appendHostAudit(hostDir, "HUMAN_LOGIN_FAILED", named, { route, secondFactor: check });
       return refuse(401, "invalid credentials");
     };
     let user: HostPrincipal, generation: string | undefined;

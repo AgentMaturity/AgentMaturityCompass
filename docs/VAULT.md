@@ -12,6 +12,8 @@ Private keys are not kept in plaintext key files.
 
 Check the configured secret store and any authorized recovery copy first. If every copy is gone and the vault is locked, AMC cannot reset the passphrase or recover the signing keys from the vault file. The backup password decrypts the archive only. Restoring that archive still requires the vault passphrase. A fresh vault starts a different signing identity. Preserve the old records, public keys and trust pins so earlier signatures can still be checked. The throwaway vault test in `tests/backupQualification.test.ts` exercises both passwords separately.
 
+The password of a console account is another secret. A recovery code can replace that password ([Forgot your password?](CONSOLE.md#forgot-your-password)), but only while the vault opens. It never replaces the vault passphrase.
+
 ## Commands
 
 ```bash
@@ -94,7 +96,7 @@ A workspace created by `amc up`, `amc init` or bare `amc` gets `.amc/.gitignore`
 
 ## Console accounts
 
-Console accounts live in the signed `.amc/users.yaml`. Create the first owner with `amc user init --username <owner>` or `amc bootstrap` in a container. Add people with `amc user add`. Use `amc user password <name>` on the Studio host to change a password. You need an unlocked signing vault and a current session for that account or an owner. Replacing all accounts with `user init --force` requires a current owner session. See [Console sign-in and private files](CONSOLE.md) for unattended use.
+Console accounts live in the signed `.amc/users.yaml`. Create the first owner with `amc user init --username <owner>` or `amc bootstrap` in a container. Add people with `amc user add`. Use `amc user password <name>` on the Studio host to change a password. You need an unlocked signing vault and a current session for that account or an owner. An owner who linked a phone can type one saved recovery code instead (`--spare-code`, at a terminal only). Replacing all accounts with `user init --force` requires a current owner session. See [Console sign-in and private files](CONSOLE.md) for unattended use.
 
 Password hashing is scrypt at N=2^15 (about 60 ms per sign-in) and stays there until the sign-in path is asynchronous. A password hash made at an older cost is replaced at its next successful sign-in when the process holds the unlocked vault (Studio does), through the signed write; the sign-in's `HUMAN_LOGIN_SUCCESS` audit then carries `reason`: `password-rehashed`, `password-rehash-skipped-vault-locked`, `password-rehash-skipped-user-changed` or `password-rehash-failed` (the old hash stays and keeps working). A sign-in with a current hash carries no reason.
 

@@ -22,6 +22,7 @@ function humanTypeFor(auditType: string): string | null {
     if (auditType === "POLICY_PACK_APPLIED" || auditType === "HUMAN_POLICY_PACK_APPLY") return "HUMAN_POLICY_PACK_APPLY";
     if (auditType === "HUMAN_FREEZE_LIFT") return "HUMAN_FREEZE_LIFT";
     if (auditType === "USER_CHANGE") return "HUMAN_USER_CHANGE";
+    if (auditType === "PASSWORD_RESET") return "HUMAN_PASSWORD_RESET";
     if (auditType.startsWith("OPS_")) return "HUMAN_OPS_ACTION";
     if (auditType.startsWith("ORG_")) return "HUMAN_ORG_ACTION";
     return null;
@@ -33,7 +34,8 @@ function humanInput(params: StudioAuditInput, type: string) {
 }
 function primaryAudit(params: StudioAuditInput): { eventId: string; receiptId: string } {
   const ledger = openLedger(params.workspace);
-  const sessionId = `studio-audit-${Date.now()}`;
+  // Two records can fall into one millisecond, from two requests or two terminals. Both must stand.
+  const sessionId = `studio-audit-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
   const body = JSON.stringify({
     auditType: params.auditType,
     severity: params.severity ?? "MEDIUM",

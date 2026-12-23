@@ -23,6 +23,7 @@ const refused = { "400": { description: "A required field is missing or the sign
 const loginResponses = { ...refused,
   "202": { description: "Sign-in is incomplete. Keep the temporary browser cookie and follow the next owner check.",
     content: { "application/json": { schema: object({ check: { ...flag, enum: [true] } }, ["check"]) } } },
+  "409": { description: "The sign-in changed before it could finish, or the file about a linked phone is missing. The error says which." },
   "429": { description: "Too many attempts. Wait before trying again." } };
 
 function passwordFlow(host: boolean): Control[] {
@@ -47,7 +48,10 @@ function passwordFlow(host: boolean): Control[] {
       summary: "Check the current session for " + where,
       data: host ? object({ user: object({}), authMode: { ...text, enum: ["IDENTITY", "LEGACY"] } }) :
         object({ userId: text, username: text, roles: { type: "array", items: text }, issuedTs: integer,
-          expiresTs: integer, nativeCsrfToken: { type: ["string", "null"] } }) }
+          expiresTs: integer, nativeCsrfToken: { type: ["string", "null"] },
+          ownerNotices: { type: "array", description: "Left out when there is nothing to read. Somebody else set a password, or an owner was made or taken away in a terminal.",
+            items: object({ kind: text, ts: integer, username: text, osUser: text, by: text, codesLeft: integer }, ["kind", "ts", "username"]) } },
+        ["userId", "username", "roles", "issuedTs", "expiresTs", "nativeCsrfToken"]) }
   ];
 }
 

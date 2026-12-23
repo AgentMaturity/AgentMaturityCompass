@@ -2,10 +2,11 @@ import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseCookieHeader } from "../auth/sessionTokens.js";
-import { activeUserRecord, authenticateUser, clearSessionCookie, createPasswordSession, pendingBrowserLoginIsCurrent, setSessionCookie,
+import { activeUserRecord, authenticateUser, clearSessionCookie, createPasswordSession, listVerifiedUsers, pendingBrowserLoginIsCurrent, setSessionCookie,
   verifyTrackedSessionToken, type LoginRehashOutcome } from "../auth/authApi.js";
-import type { UserRecord } from "../auth/userSchema.js";
-import { checkOwnerCode, factorConfigured } from "../auth/ownerFactor.js";
+import { normalizeUsername, type UserRecord } from "../auth/userSchema.js";
+import { nameForRecord } from "../auth/passwordRecoveryWords.js";
+import { checkOwnerCode, factorConfigured, LinkedPhoneMissingError } from "../auth/ownerFactor.js";
 import { ownerChecks, type CodeInput } from "../auth/ownerChallenge.js";
 import { sha256Hex } from "../utils/hash.js";
 import { secretEquals } from "../utils/secretEquals.js";
@@ -59,12 +60,13 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
     }
     if (!username || (!check && !password)) return send(400, { error: "username and password are required" });
     if (check && req.method === "GET") return send(200, pending.view(req));
+    const named = nameForRecord(username, () => listVerifiedUsers(workspace).users.some(one => one.username.toLowerCase() === normalizeUsername(username).toLowerCase()));
     if (!await admitLoginAttempt(throttle, { username, clientIp, addressTrusted,
       refuse: (retryAfter, error) => { res.setHeader("retry-after", String(retryAfter)); send(429, { error }); },
-      audit: () => recordLogin({ workspace, auditType: "HUMAN_LOGIN_THROTTLED", severity: "MEDIUM", payload: { username, clientIp } }) })) return;
+      audit: () => recordLogin({ workspace, auditType: "HUMAN_LOGIN_THROTTLED", severity: "MEDIUM", payload: { username: named, clientIp } }) })) return;
     const fail = async (reason: string) => {
       throttle.fail(username, clientIp, addressTrusted);
-      await recordLogin({ workspace, auditType: "HUMAN_LOGIN_FAILED", severity: "MEDIUM", payload: { username, reason } });
+      await recordLogin({ workspace, auditType: "HUMAN_LOGIN_FAILED", severity: "MEDIUM", payload: { username: named, reason } });
       refused();
     };
     let user: UserRecord, rehash: LoginRehashOutcome | undefined, ownerGeneration: string | undefined;
@@ -93,7 +95,14 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
       rehash = auth.rehash;
       if (user.roles.includes("OWNER")) {
         const account = { kind: "workspace" as const, root: workspace, userId: user.userId, username: user.username };
-        if (typeof data.oneTimeCode === "string" && factorConfigured(account)) {
+        let linked: boolean;
+        try { linked = factorConfigured(account); }
+        catch (error) {
+          if (!(error instanceof LinkedPhoneMissingError)) throw error;
+          await recordLogin({ workspace, auditType: "HUMAN_LOGIN_FAILED", severity: "MEDIUM", payload: { username, reason: "the file about the linked phone is missing" } });
+          return send(409, { error: error.message });
+        }
+        if (typeof data.oneTimeCode === "string" && linked) {
           ownerGeneration = checkOwnerCode(account, data.oneTimeCode) ?? undefined;
           if (!ownerGeneration) return fail("second factor refused");
           method = "authenticator";

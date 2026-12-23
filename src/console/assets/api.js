@@ -6,6 +6,7 @@ import "./focusableScroll.js";
 import { reloadWhenRestored } from "./consoleRefresh.js";
 import { trackRequest } from "./actionFeedback.js";
 import { plainErrorText } from "./plainError.js";
+import { showOwnerNotices } from "./ownerNotices.js";
 import { desktopPreview, windowsPreview } from "./a4Html.js";
 
 // A cancelled WebKit request can reject just before pagehide. Wait for that event
@@ -360,6 +361,7 @@ export async function whoami() {
   if (body && state.me?.userId === "local-demo" && state.me.a4Preview !== true) document.getElementById?.("a4NavLink")?.setAttribute("hidden", "");
   if (body && !result.ok && !getAdminToken()) body.dataset.session = "none";
   if (body && result.ok) delete body.dataset.session;
+  if (body) showOwnerNotices(state.me, (seen) => apiPost("/users/notices/read", { seen }));
   // Standalone pages such as A4 use the shared session client without loading app.js.
   // Pin the first reader. A later session lookup must never reassign an existing draft.
   if (!restoreBound && body && state.me?.userId && typeof globalThis.window?.addEventListener === "function") {

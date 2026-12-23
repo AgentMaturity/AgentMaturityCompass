@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v44";
+const CACHE_NAME = "amc-console-v45";
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -42,6 +42,7 @@ function staticAssets() {
     assetPath("assets/app.js"),
     assetPath("assets/api.js"),
     assetPath("assets/shell.js"),
+    assetPath("assets/ownerNotices.js"),
     assetPath("assets/iconSet.js"),
     assetPath("assets/pageTiers.js"),
     assetPath("assets/pageKit.js"),

@@ -21,6 +21,7 @@ import { bindPresetProposal } from "./presetProposal.js";
 import { toolRatesHtml } from "./runtimeRates.js";
 import { fleetInventoryHtml, wireFleetInventory } from "./fleetInventory.js";
 import { showOwnerCheck } from "./ownerCheck.js";
+import { passwordSavedText } from "./ownerNotices.js";
 import { apiGet, apiPost, applyRoleGates, checkOwner, firstOwnerStatus, forgetPendingCount, getAdminToken, getCurrentUser, login, logout, navigationPending, onClaims, pendingApprovalCount, setAdminToken, waitForPage, whoami } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { QUESTIONNAIRE_NOTICE, industryPackDetailHtml, industryPackResultHtml } from "./industryPackView.js";
@@ -1366,7 +1367,7 @@ async function renderAuthScreen() {
       setStatus("Signed in.");
       await afterSignIn();
     } catch (error) {
-      setStatus(loginFailureText(errText(error)), true);
+      setStatus(loginFailureText(errText(error), !!document.getElementById("loginForgot")), true);
     }
   });
   onAction(document.getElementById("adminTokenBtn"), "click", async () => {
@@ -2053,6 +2054,8 @@ async function renderUsers() {
     return;
   }
   const users = await apiGet("/users");
+  // Your own password needs the one you have now, and on a shared host people sign in with the login of the host.
+  const canHelp = (row) => row.status === "ACTIVE" && row.username !== getCurrentUser()?.username && !window.location.pathname.startsWith("/w/");
   root.innerHTML = `
     ${card("Users", `
       <div class="scroll"><table class="users-table"><thead><tr><th>Username</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead><tbody id="userRows"></tbody></table></div>
@@ -2077,6 +2080,7 @@ async function renderUsers() {
         <div class="row wrap">
           ${userRolesSelect(`roles-${row.username}`, row.roles, `Roles for ${row.username}`)}
           <button class="secondary" data-role="${htmlEscape(row.username)}" data-roles="OWNER">Set roles</button>
+          ${canHelp(row) ? `<button class="secondary" data-password="${htmlEscape(row.username)}" data-roles="OWNER">New password</button>` : ""}
           <button class="danger" data-revoke="${htmlEscape(row.username)}" data-roles="OWNER">Revoke</button>
         </div>
       </td>
@@ -2104,6 +2108,19 @@ async function renderUsers() {
       await apiPost("/users/roles", { username, roles });
       await renderUsers();
       setStatus(`${username} now has: ${words}.`);
+    });
+  });
+  body.querySelectorAll("button[data-password]").forEach((button) => {
+    onAction(button, "click", async () => {
+      const username = button.getAttribute("data-password");
+      const password = await askInline(button, { label: `New password for ${username} (at least 12 characters)`, type: "password", submit: "Next",
+        check: (text) => text.length < 12 ? "Use at least 12 characters." : null });
+      if (password === null) return;
+      const oneTimeCode = await askInline(button, { label: "The next six-digit code from your own authenticator", submit: "Save the new password" });
+      if (oneTimeCode === null) return;
+      await apiPost("/users/password", { username, password, oneTimeCode });
+      await renderUsers();
+      setStatus(passwordSavedText(username, (users.users || []).some((row) => row.username === username && row.roles.includes("OWNER"))));
     });
   });
   onAction(document.getElementById("addUserBtn"), "click", async () => {

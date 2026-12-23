@@ -107,6 +107,15 @@ Studio > Try the Demo switches to the view-only sample workspace. Studio > Open 
 
 See [Protect an owner account](CONSOLE.md#protect-an-owner-account) for manual pairing and recovery. Never send the QR image, setup key or backup codes to support.
 
+Forgot the password? You need it only to sign in from a browser: it stands in Keychain Access under `amc-console`. If that entry is gone or wrong, set a new password with one of your saved recovery codes. Then write the same password into `amc-console` and click **Retry**:
+
+```bash
+# macOS
+cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtime/node_modules/.bin/amc user password <you> --spare-code
+```
+
+[Forgot your password?](CONSOLE.md#forgot-your-password) says what this changes and what to do without a code.
+
 ### Menus, quitting and errors
 
 - Studio menu: Reload (Command-R), Open in Browser (Command-O), Try the Demo or Open My Workspace, Stop AMC, Show Logs, Close Window. Window menu: Minimize (Command-M), Zoom, Bring All to Front. Help menu: Agent Maturity Compass Studio Help (opens https://agentmaturity.co/docs/) and Show Logs. The app menu has About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log, and the console account.

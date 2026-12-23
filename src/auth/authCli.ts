@@ -89,7 +89,7 @@ export function userVerifyCli(workspace: string): ReturnType<typeof verifyUsersC
 export async function userInitCliAsync(params: Parameters<typeof userInitCli>[0], force = false, proof?: PasswordProof): Promise<ReturnType<typeof userInitCli>> {
   const workspace = params.workspace;
   const input = { ...params };
-  const create = (assertAuthorized: () => void) => initUsersConfigAsync(input, { actor: cliActor(), assertAuthorized });
+  const create = (assertAuthorized: () => void, by?: { userId: string; username: string }) => initUsersConfigAsync(input, { actor: cliActor(by), assertAuthorized });
   const out = await (force ? withPasswordSession(workspace, input.username, true, proof, create) : create(() => assertNoUsers(workspace)));
   return { username: out.owner.username, roles: out.owner.roles, path: out.path, sigPath: out.sigPath };
 }
@@ -105,7 +105,7 @@ export async function userRoleSetCliAsync(params: Parameters<typeof userRoleSetC
 }
 export async function userPasswordCliAsync(params: { workspace: string; username: string; password: string }, proof?: PasswordProof): Promise<{ username: string }> {
   const input = { ...params };
-  const user = await withPasswordSession(input.workspace, input.username, false, proof, (assertAuthorized) =>
-    setUserPasswordAsync(input, { actor: cliActor(), assertAuthorized }));
+  const user = await withPasswordSession(input.workspace, input.username, false, proof, (assertAuthorized, by) =>
+    setUserPasswordAsync(input, { actor: cliActor(by), assertAuthorized }));
   return { username: user.username };
 }

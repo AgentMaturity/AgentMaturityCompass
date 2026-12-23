@@ -7,10 +7,12 @@
 import { existsSync } from "node:fs";
 import { userInfo } from "node:os";
 import chalk from "chalk";
+import inquirer from "inquirer";
 import { AUTHENTICATOR_FILE, ownerCodeReader, protectCommand } from "./auth/ownerProofCli.js";
 import { readAccountSecret } from "./auth/accountSecret.js";
 import type { PasswordProof } from "./auth/passwordSession.js";
 import { maskedPrompt, promptNewSecret } from "./cli/initPassphrase.js";
+import { hasSpareCodeForm, recoveryWords } from "./auth/passwordRecoveryWords.js";
 import type { Command } from "commander";
 import { usersConfigPath } from "./auth/authApi.js";
 import { MIN_PASSWORD_LENGTH } from "./auth/passwordHash.js";
@@ -63,6 +65,26 @@ async function proofFor(username: string, opts: ProofOptions): Promise<PasswordP
     return { username: actor, readCode, currentPassword: readAccountSecret(opts.currentPasswordFile, "current password") };
   if (process.stdin.isTTY !== true) return undefined;
   return { username: actor, readCode, currentPassword: await maskedPrompt(`Current password for ${actor}`, value => value.length > 0 || "Enter your current password") };
+}
+
+/** The way back for an owner who forgot the password: this terminal, one spare code, a new password. */
+async function passwordWithSpareCode(username: string, opts: { passwordFile?: string } & ProofOptions): Promise<void> {
+  if (opts.sessionFile !== undefined || opts.currentPasswordFile !== undefined || opts.asUser !== undefined || opts.authenticatorFile !== undefined)
+    throw new Error("Use one method of proving your session.");
+  const { setPasswordWithSpareCode } = await import("./auth/passwordRecovery.js");
+  const done = await setPasswordWithSpareCode({ workspace: process.cwd(), username, newPassword: () => accountPassword(username, opts.passwordFile) }, {
+    ask: maskedPrompt,
+    confirm: async message => (await inquirer.prompt<{ goOn: boolean }>([{ type: "confirm", name: "goOn", message, default: false }])).goOn
+  });
+  const [saved, ...next] = recoveryWords.done(done);
+  console.log(chalk.green(saved));
+  for (const line of next) console.log(line);
+}
+
+/** A code typed behind the command never reaches AMC, but it stays in the history of the terminal: the refusal says so. */
+function usageError(text: string): string {
+  const words = process.argv.slice(2).map(word => word.slice(word.indexOf("=") + 1));
+  return words.some((word, index) => hasSpareCodeForm(word) || hasSpareCodeForm(words.slice(index, index + 4).join(""))) ? `${recoveryWords.codeOnCommandLine}\n` : text;
 }
 
 export function registerUserCommands(program: Command): void {
@@ -143,7 +165,10 @@ export function registerUserCommands(program: Command): void {
     .argument("<username>")
     .option(...PASSWORD_FILE)
     .option(...SESSION).option(...CURRENT).option(...ACTOR).option(...AUTHENTICATOR_FILE)
-    .action(async (username: string, opts: { passwordFile?: string } & ProofOptions) => {
+    .option("--spare-code", "you forgot the password: type one of your spare codes in this terminal", false)
+    .configureOutput({ outputError: (text, write) => { write(usageError(text)); } })
+    .action(async (username: string, opts: { passwordFile?: string; spareCode: boolean } & ProofOptions) => {
+      if (opts.spareCode) return passwordWithSpareCode(username, opts);
       const out = await userPasswordCliAsync({ workspace: process.cwd(), username, password: await accountPassword(username, opts.passwordFile) }, await proofFor(username, opts));
       console.log(chalk.green(`Password updated: ${out.username} (every session signed in with the old password has ended)`));
     });

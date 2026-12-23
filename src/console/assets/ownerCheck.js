@@ -9,10 +9,16 @@ function screen(root, step, title, lead) {
   return root.querySelector("#ownerFields");
 }
 
+const sharedHost = () => /^\/(?:w|host)\//.test(window.location.pathname);
+/** What one saved code opens. A shared host has no terminal way to a new password, so there a code only links a new phone. */
+export const codesAdvice = shared => shared ? "Each code works once. Keep the list separate from your password."
+  : "Each code works once. It links a new phone, or it sets a new password in a terminal on the computer that keeps this workspace. "
+    + "Somebody with this list and that computer can take over your account. Keep the list separate from your password.";
+
 function backup(root, values, done) {
   const fields = screen(root, "Account setup · 2 of 2", "Save your recovery codes",
     "Lost your phone? Use one code to link a new authenticator. Save these in a private password manager or write them down.");
-  fields.innerHTML = `<div id="ownerBackup"></div><p class="muted">Each code works once. Keep the list separate from your password. You’ll only see it here.</p>
+  fields.innerHTML = `<div id="ownerBackup"></div><p class="muted">${codesAdvice(sharedHost())} You’ll only see it here.</p>
     <label class="kept"><input type="checkbox" id="ownerKept"> I saved my codes somewhere safe</label>
     <button id="ownerConfirm" type="button" disabled>Open my workspace</button>`;
   for (const value of values) {
@@ -71,9 +77,8 @@ export function showOwnerCheck(root, prompt, done, io, recovery = false) {
     fields.querySelector("#ownerManualKey").textContent = prompt.manualKey.match(/.{4}/g).join(" ");
   }
   if (link) {
-    const host = window.location.pathname.startsWith("/w/") || window.location.pathname.startsWith("/host/");
     const name = /^[\p{L}\p{N}._-]+$/u.test(prompt.username) ? prompt.username : "<username>";
-    fields.querySelector("#ownerLinkCommand").textContent = host ?
+    fields.querySelector("#ownerLinkCommand").textContent = sharedHost() ?
       "amc host user protect --dir <host-folder> --username " + name : "amc user protect " + name;
   }
   const input = fields.querySelector("#ownerCode"), button = fields.querySelector("#ownerContinue");

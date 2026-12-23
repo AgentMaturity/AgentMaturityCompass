@@ -28,6 +28,8 @@ import { pruneSessions } from "./sessionPrune.js";
 import { matchingSessions, pendingLogin, revokeUserSessions, sessionsDir, type SessionStoreRecord } from "./sessionRecords.js";
 export { forEachSessionRecord, revokeSessionByToken, type SessionStoreRecord } from "./sessionRecords.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
+import { replaceSignedList } from "./signedListFiles.js";
+import { unreadNotices, withNoticesRead, withOwnerNotices, type ShownNotice } from "./ownerNotices.js";
 export { sessionActor } from "./userAudit.js";
 
 interface UsersSignature {
@@ -281,9 +283,10 @@ const sameUsersBytes = (left: Buffer | null, right: Buffer | null) => left === n
 
 /**
  * A maintained caller rechecks its existing authorization after the provider wait, before any users-file write. A caller
- * that names the actor gets the change recorded in the audit trail after the signed write (LIVE-VAULT-09).
+ * that names the actor gets the change recorded in the audit trail after the signed write (LIVE-VAULT-09). `beforeWrite`
+ * runs once, when nothing but the renames is left: what it does and the change belong together, and a throw stops both.
  */
-export interface UsersMutationOptions { assertAuthorized?: () => void; actor?: UserChangeActor }
+export interface UsersMutationOptions { assertAuthorized?: () => void; actor?: UserChangeActor; beforeWrite?: () => void }
 async function recorded<T extends UserRecord>(workspace: string, action: UserChange["action"], opts: UsersMutationOptions, record: T): Promise<T> {
   if (opts.actor) await recordUserChange(workspace, { action, username: record.username, userId: record.userId, roles: record.roles, actor: opts.actor });
   return record;
@@ -298,6 +301,13 @@ class UsersLastOwnerError extends Error {
 function assertOwnerRemains(users: readonly UserRecord[]): void {
   if (!users.some((user) => user.status === "ACTIVE" && user.roles.includes("OWNER"))) throw new UsersLastOwnerError();
 }
+/** Another change of the accounts was saved in between, so this one was not. */
+export class UsersChangedError extends Error {
+  constructor() { super("users config changed while signing; retry"); this.name = "UsersChangedError"; }
+}
+export class UsersAccountOffError extends Error {
+  constructor(username: string) { super(`The account ${username} is switched off. A new password does not switch it on again.`); this.name = "UsersAccountOffError"; }
+}
 /** LIVE-VAULT-16 (D13): the admin token is a bearer file inside the workspace, so it never mints, revokes or promotes an account. */
 class UsersAdminTokenRefusedError extends Error {
   constructor() { super("the admin token cannot change console accounts; sign in as an OWNER"); this.name = "UsersAdminTokenRefusedError"; }
@@ -308,12 +318,15 @@ export function respondUsersMutationError(request: Pick<IncomingMessage, "method
   if (request.method !== "POST") return false;
   let path: string;
   try { path = new URL(request.url ?? "/", "http://local.invalid").pathname; } catch { return false; }
-  if (!["/users/add", "/users/revoke", "/users/roles"].includes(path)) return false;
+  if (!["/users/add", "/users/revoke", "/users/roles", "/users/password", "/users/notices/read"].includes(path)) return false;
   if (error instanceof UsersAuthorizationChangedError || error instanceof UsersAdminTokenRefusedError) {
     send(403, { error: error.message }); return true;
   }
-  if (error instanceof UsersLastOwnerError) {
+  if (error instanceof UsersLastOwnerError || error instanceof UsersAccountOffError) {
     send(409, { error: error.message }); return true;
+  }
+  if (error instanceof UsersChangedError) {
+    send(409, { error: "The accounts changed while AMC was saving. Nothing was saved. Try again." }); return true;
   }
   if (error instanceof PasswordPolicyError || error instanceof UsernamePolicyError) {
     send(400, { error: error.message }); return true;
@@ -334,22 +347,22 @@ export function respondUsersMutationError(request: Pick<IncomingMessage, "method
 interface UsersMutationActor { isAdmin: boolean; userId: string | null; sessionAuthSource?: string }
 /** Current request authentication and the caller's established access conversion remain authoritative. */
 export function createUsersMutationGuard<Actor extends UsersMutationActor>(input: {
-  workspace: string; expected: Actor; authenticate: () => Actor | null; access: (actor: Actor) => AccessContext; readOnly: () => boolean;
+  workspace: string; expected: Actor; authenticate: () => Actor | null; access: (actor: Actor) => AccessContext; readOnly: () => boolean; requiredAny?: UserRole[];
 }): () => void {
-  const { workspace, authenticate, access, readOnly } = input;
+  const { workspace, authenticate, access, readOnly, requiredAny = ["OWNER"] } = input;
   const expected = { isAdmin: input.expected.isAdmin, userId: input.expected.userId };
   return () => {
     if (expected.isAdmin) throw new UsersAdminTokenRefusedError();
     const current = authenticate();
     if (current === null || current.isAdmin !== expected.isAdmin || current.userId !== expected.userId
-      || !enforceRoleOrAdmin({ access: access(current), requiredAny: ["OWNER"],
+      || !enforceRoleOrAdmin({ access: access(current), requiredAny,
         usersConfigValid: verifyUsersConfigSignature(workspace).valid || current.sessionAuthSource === "WORKSPACE_ROUTER" }).ok
       || readOnly()) throw new UsersAuthorizationChangedError();
   };
 }
 
-/** HTTP user mutations expose record metadata, never its password verifier. */
-export function publicUsersMutationRecord({ passwordHash: _passwordHash, ...user }: UserRecord): Omit<UserRecord, "passwordHash"> {
+/** HTTP user mutations expose record metadata, never its password verifier or what AMC noted about the phone. */
+export function publicUsersMutationRecord({ passwordHash: _passwordHash, phoneLinked: _phoneLinked, ...user }: UserRecord): Omit<UserRecord, "passwordHash" | "phoneLinked"> {
   return user;
 }
 
@@ -364,13 +377,13 @@ async function mutateUsersConfigAsync<T>(workspace: string, change: (current: Us
     const predecessor = usersPublicationSnapshot(workspace);
     const current = replace ? null : loadSignedUsersConfig(workspace, undefined, predecessor).config;
     const changed = change(current);
-    const bytes = Buffer.from(YAML.stringify(usersFileSchema.parse(changed.config)), "utf8");
+    const bytes = Buffer.from(YAML.stringify(usersFileSchema.parse(withOwnerNotices(current, changed.config, opts.actor))), "utf8");
     return { predecessor, bytes, result: changed.result };
   });
   const assertPredecessorCurrent = () => {
     const current = usersPublicationSnapshot(workspace);
     if (!sameUsersBytes(prepared.predecessor.bytes, current.bytes) || !sameUsersBytes(prepared.predecessor.signature, current.signature)) {
-      throw new Error("users config changed while signing; retry");
+      throw new UsersChangedError();
     }
   };
   const beforeSign = () => { assertAuthorized?.(); assertPredecessorCurrent(); };
@@ -383,8 +396,8 @@ async function mutateUsersConfigAsync<T>(workspace: string, change: (current: Us
     assertPurposePublicationCurrent(workspace, authority, signed);
     assertPredecessorCurrent();
     // Same YAML, digest and sidecar shape as the synchronous APIs; a partial pair still fails closed.
-    writeFileAtomic(usersPath(workspace), prepared.bytes, 0o600);
-    writeFileAtomic(usersSigPath(workspace), signature, 0o600);
+    replaceSignedList({ list: usersPath(workspace), signature: usersSigPath(workspace) },
+      { list: prepared.bytes, signature, previousList: prepared.predecessor.bytes }, opts.beforeWrite);
     return prepared.result;
   });
 }
@@ -429,10 +442,30 @@ export async function setUserRolesAsync(input: Parameters<typeof setUserRoles>[0
  */
 export async function setUserPasswordAsync(input: { workspace: string; username: string; password: string }, opts: UsersMutationOptions = {}): Promise<UserRecord> {
   const params = { ...input };
-  const updated = await mutateUsersConfigAsync(params.workspace, current => withChangedUser(current!, params.username, (user) => ({ ...user,
-    passwordHash: hashPassword(params.password, { username: user.username }), passwordChangedTs: Math.max(Date.now(), (user.passwordChangedTs ?? 0) + 1) }), false), opts);
-  revokeUserSessions(params.workspace, updated.userId);
+  const updated = await mutateUsersConfigAsync(params.workspace, current => withChangedUser(current!, params.username, (user) => {
+    if (user.status !== "ACTIVE") throw new UsersAccountOffError(user.username);
+    return { ...user, passwordHash: hashPassword(params.password, { username: user.username }), passwordChangedTs: Math.max(Date.now(), (user.passwordChangedTs ?? 0) + 1),
+      ...(opts.actor?.kind === "spare-code" && { phoneLinked: true as const }) };
+  }, false), opts);
+  // The password is saved. What fails from here on must not look like a password that was not.
+  try { revokeUserSessions(params.workspace, updated.userId); }
+  catch (error) {
+    process.stderr.write(`AMC: the old sign-ins of ${updated.username} could not be marked as ended (${error instanceof Error ? error.message : String(error)}). `
+      + "They no longer work, because the password is new.\n");
+  }
   return recorded(params.workspace, "password", opts, updated);
+}
+
+/** What this person has not read yet. A list that cannot be verified says nothing here; the pages report that themselves. */
+export function ownerNoticesFor(workspace: string, userId: string): ShownNotice[] {
+  try { return unreadNotices(loadUsersConfig(workspace), userId); } catch { return []; }
+}
+
+/** This person has read the notices of these times. Nothing to take out means no write. */
+export async function readOwnerNoticesAsync(input: { workspace: string; userId: string; seen: readonly number[] }, opts: UsersMutationOptions = {}): Promise<void> {
+  opts.assertAuthorized?.();
+  if (withNoticesRead(loadUsersConfig(input.workspace), input.userId, input.seen)) await mutateUsersConfigAsync(input.workspace,
+    current => ({ config: withNoticesRead(current!, input.userId, input.seen) ?? current!, result: undefined }), opts);
 }
 
 let cachedDummyHash: string | null = null;

@@ -31,11 +31,12 @@ This setup works only on the direct loopback listener. It is unavailable in a ho
 amc user init --username <owner> [--password-file <path>] [--force]
 amc user add --username <name> --role <roles> [--password-file <path>]
 amc user password <name> [--password-file <path>]
+amc user password <name> --spare-code
 ```
 
-Use the prompts in a terminal. A new password needs at least 12 characters and must differ from the username. To change your own password, type your new password twice, then your current one. To help another user, sign in as an owner with `amc user password <name> --as-user <owner>`. AMC checks the session before saving and ends the affected user's sessions. `amc user init --force` replaces every account and requires a current owner session.
+Use the prompts in a terminal. A new password needs at least 12 characters and must differ from the username. To change your own password, type your new password twice, then your current one. If you do not know it any more, read [Forgot your password?](#forgot-your-password). To help another user, sign in as an owner with `amc user password <name> --as-user <owner>`. AMC checks the session before saving and ends the affected user's sessions. `amc user init --force` replaces every account and requires a current owner session.
 
-For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `AMC_VAULT_PASSPHRASE`. Use `--password-file` for the new password. For resets and forced setup, supply `--session-file` with an active local session, or `--current-password-file` with your current password. If you are an owner and use the password route, also supply `--authenticator-file` with a fresh six-digit code. A temporary password-change session can only authorize that operation. Each file must be your own regular file with mode `0600` and at most 4096 bytes. Links are refused. If the operating system cannot prove these permissions, use the terminal prompts. This also applies to `amc host user add`. On Windows, use the prompt because the file mode alone cannot verify the access list. Never put a password or session token in the command line.
+For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `AMC_VAULT_PASSPHRASE`. Use `--password-file` for the new password. For resets and forced setup, supply `--session-file` with an active local session, or `--current-password-file` with your current password. If you are an owner and use the password route, also supply `--authenticator-file` with a fresh six-digit code. A temporary password-change session can only authorize that operation. `--spare-code` has no unattended form: a person types the code. Each file must be your own regular file with mode `0600` and at most 4096 bytes. Links are refused. If the operating system cannot prove these permissions, use the terminal prompts. This also applies to `amc host user add`. On Windows, use the prompt because the file mode alone cannot verify the access list. Never put a password or session token in the command line.
 
 ### Sign out of a company workspace
 
@@ -47,10 +48,10 @@ Have a phone or password manager that can generate time-based codes ready. Your 
 
 1. On first setup, select **Create owner and sign in** after entering your details. If someone created your account earlier, ask the operator for a private setup code. They can run `amc user protect <username>` from the workspace. For a shared host, use `amc host user protect --dir <host-folder> --username <username>`. The host needs its vault passphrase. A fresh host uses that passphrase to create an encrypted vault.
 2. Open your authenticator, add an account and scan the square code on the screen. On the same device, choose **Can’t scan?** and enter the setup key in your authenticator.
-3. Type the six digits shown for AMC. Save your eight recovery codes separately from your password, check the box and open the workspace.
+3. Type the six digits shown for AMC. Save your eight recovery codes separately from your password, check the box and open the workspace. Each one links a new phone, or [sets a new password](#forgot-your-password) in a terminal on the computer that keeps this workspace.
 4. Next time, enter a fresh code. Each code works once. If a code just changed, try the new one. After five wrong attempts, wait at least a minute before trying again. Check that your device sets the time automatically.
 
-Lost your phone? Enter your password and choose **Use a recovery code**. A valid saved code retires your old authenticator and password sessions immediately. Finish linking the replacement and save the new codes. If interrupted, start again with a different unused recovery code. The pairing command only works for an account that has never enrolled. Keep your recovery codes private. AMC cannot show them again.
+Lost your phone? Enter your password and choose **Use a recovery code**. A valid saved code retires your old authenticator and password sessions immediately. Finish linking the replacement and save the new codes. If interrupted, start again with a different unused recovery code. The pairing command only works for an account that has never enrolled. Keep your recovery codes private. AMC cannot show them again. The way to eight new codes is to link your phone again with one old code: sign in, choose **Use a recovery code** and scan the new square code. That makes the old list useless.
 
 Finish sign-in in one tab. If you change accounts before entering the code, reopen sign-in for the account you want. Local Studio checks the previous tracked session. The company dashboard and hosted workspace check the session cookies that the browser sends to that page. A changed browser session ends the older challenge before AMC accepts a code.
 
@@ -59,6 +60,27 @@ For an owner at a terminal, `amc approvals login` and `amc user password` prompt
 Clients using the HTTP API must handle `202` with `check: true`. The temporary `amc_owner_check` cookie only completes sign-in. On the same origin, GET `/auth/owner-check` and follow its `link`, `enroll` or `code` step. POST a JSON object there with `ownerSetup`, `oneTimeCode` or `recoveryCode` as appropriate. Treat the pairing response and all cookies as secrets. An enrolled owner can submit a fresh `oneTimeCode` with the original username and password. The host portfolio uses `/host/api/owner-check` and an individual hosted workspace uses `/w/<id>/auth/owner-check`. Each challenge works only on the route that started it. Use HTTPS for remote access.
 
 Authenticator codes help when a password leaks. They can still be phished. An administrator who controls local storage, the process and the signing keys can change the trust boundary. Separate those privileges in production. A signature alone cannot prove who held a device.
+
+### Forgot your password?
+
+1. **Ask an owner of the workspace.** They open **Users**, press **New password** beside your name, type a new password and the next code from their own authenticator, and tell you the password. In the workspace folder `amc user password <you> --as-user <owner>` does the same. Every sign-in of yours ends. They know the password until you change it. An owner cannot replace another person's phone. If you are an owner whose phone and codes are gone too, they add a new account for you under another name and switch the old one off. On a shared host the login belongs to the host, so ask its administrator.
+2. **Use a spare code.** This way is for an owner who linked a phone. The eight recovery codes that you saved then are your spare codes. On the computer that keeps the workspace, open a terminal in its folder and run `amc user password <you> --spare-code`. AMC opens the vault first, with the saved passphrase after your yes or with the one you type. Then it asks for one code and for a new password.
+3. **Neither.** While the vault opens on that computer, `amc user add --username <new name> --role OWNER` and `amc user protect <new name>` make a new owner there. If the vault does not open and no other owner can sign in, there is no way back into the workspace. Start a new one in a new folder. Keep the old folder: its records can still be checked, but AMC cannot add to them or open what it stored encrypted.
+
+With a spare code, only the password changes. The used code leaves the list and every sign-in of the account ends. The linked phone, the roles, the signing keys and the vault passphrase stay as they are, and AMC still asks for the six digits from your phone. If it is gone, choose **Use a recovery code** there; that takes a second code. Before it takes the last code, AMC says what follows and waits for your yes.
+
+From then on the signed list of accounts remembers that a phone is linked. If `.amc/studio/operator-factors` is missing later, AMC does not link another phone to that account. This also happens in a copy of the workspace from git, because `studio/` is never in it. Put the folder back from a backup, or make a new owner account.
+
+**What the others see.** When a spare code or somebody else sets a password, that person and every owner read about it at the top of the next page they open: when, how, and what to do if it was not expected. Every owner reads the same way that somebody made or removed an owner in a terminal. The notice stays until the reader presses **I have read it**. It is part of the signed list of accounts, so it is saved with the change itself.
+
+No page and no route takes a spare code for a password. AMC refuses without a terminal, inside a coding agent, in agent mode, inside `amc shell`, in a folder that belongs to another account of the computer, and with `AMC_NO_SIGN=1`. After ten wrong codes in 15 minutes it takes no more until that time is over, also after a restart. After five in a row it waits a minute. AMC records each try before it asks for the code, and what came of it (`PASSWORD_RESET` in the ledger, `HUMAN_PASSWORD_RESET` in `.amc/studio/audit/human.log`). If it cannot record, it does not ask. No code is ever recorded.
+
+Four things to know:
+
+- Lists saved before this version open this way too. Whoever has a list and can use that computer and its vault can take over the account.
+- Type a code only when AMC asks for it. Behind the command it stays in the history of the terminal, so AMC refuses it there. It still works: link your phone again.
+- A backup brings used codes back. After you restore `.amc/studio/operator-factors`, link your phone again.
+- The Mac app has its own steps: see [How the app signs you in](DESKTOP_PACKAGES.md#how-the-app-signs-you-in).
 
 ## Security Model
 
@@ -88,7 +110,7 @@ These names and controls are for a local workspace. What you can change depends 
 - **Records** shows **Agent sessions** and **Signature limits**. Choose **Run the full score** to assess the selected agent. An owner or auditor can export a session for independent checking.
 - **Industry Packs** starts with **Pick your field**. Choose one of the seven stations, then **Open** a pack to review its questions and rules. Get qualified advice about your own obligations before relying on a pack.
 - **Live runs** shows **What is running now** and **Agent sessions**. An open session can be idle. When there are more than 50 sessions, the counters cover the newest 50. Look for unreadable records before drawing conclusions.
-- **Users** lets an owner **Add** an account, **Set roles** or **Revoke** access.
+- **Users** lets an owner **Add** an account, **Set roles**, set a **New password** for somebody else or **Revoke** access.
 - **Workspace settings** links to **People and roles**, **Trust**, **Connections**, **Maintenance**, **Budgets** and **Leases**.
 - **Leases** shows the revocation list signature. An owner can choose **Review access** after the list verifies. Check the address, model, duration and limits before [granting temporary text access](LEASES.md). Keep the ID for **Revoke lease**. Clearing the token from the page leaves the lease active.
 - **Budgets** shows the JSON configuration. An owner can edit daily and per-minute limits or choose **Edit as JSON**. Review the changes before selecting **Apply budgets**. Unknown usage does not mean zero.

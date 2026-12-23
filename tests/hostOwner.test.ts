@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,6 +96,21 @@ test("one failed company password produces one audit event on its own sign-in ro
     try {
       const rows = handle.db.prepare("SELECT meta_json FROM host_audit WHERE event_type='HUMAN_LOGIN_FAILED' ORDER BY rowid").all() as { meta_json: string }[];
       expect(rows.map(row => JSON.parse(row.meta_json).route)).toEqual(routes);
+    } finally { handle.close(); }
+  });
+}, 60000);
+
+test("a recovery code typed as the user name stays out of the company records", async () => {
+  await company(async (base, hostDir) => {
+    const typed = randomUUID().toUpperCase().replaceAll("-", "").match(/.{8}/g)!.join("-");
+    const response = await fetch(base + "/host/api/login", {
+      method: "POST", headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify({ username: typed, password: "invalid" })
+    });
+    expect(response.status).toBe(401);
+    const handle = openHostDb(hostDir);
+    try {
+      const rows = JSON.stringify(handle.db.prepare("SELECT * FROM host_audit WHERE event_type='HUMAN_LOGIN_FAILED'").all());
+      expect([rows.includes(typed), rows.includes("a name with the form of a recovery code")]).toEqual([false, true]);
     } finally { handle.close(); }
   });
 }, 60000);

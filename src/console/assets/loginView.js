@@ -20,6 +20,22 @@ const HOST_HINT = `<ol>
           (the id follows /w/ in this page's address).</li>
           <li>Sign in above.</li>
         </ol>`;
+// What a person can do who forgot the password. Nothing on this page takes a spare code for one: that way is a terminal
+// on the computer that keeps the workspace.
+const FORGOT = `<p><strong>Ask an owner of this workspace.</strong> They open Users, press New password beside your name and tell
+          you the new one. If you are an owner whose
+          phone and codes are gone too, they make a new account for you under another name and switch the old one off.</p>
+        <p><strong>You are an owner and have a spare code.</strong> That is one of the eight recovery codes you saved when you linked your phone.
+          On the computer that keeps this workspace, open a terminal in its folder and run <code>amc user password &lt;you&gt; --spare-code</code>.
+          AMC also needs the vault passphrase: it uses the saved one after your yes, or asks for it.</p>
+        <p><strong>Neither.</strong> While the vault still opens on that computer, make a new owner there: run
+          <code>amc user add --username &lt;new name&gt; --role OWNER</code>, then <code>amc user protect &lt;new name&gt;</code>, and sign in with
+          that name. If the vault does not open and no other owner can sign in, there is no way back into this workspace. Start a new one in a
+          new folder and keep the old one: its records can still be checked, but AMC cannot add to them or open what it stored encrypted.</p>
+        <p class="muted">You use the Mac app? It made your password and keeps it in Keychain Access, under <code>amc-console</code>. If the terminal
+          does not know <code>amc</code>, write <code>cd ~/"Library/Application Support/Agent Maturity Compass/workspace" &amp;&amp;
+          ../runtime/node_modules/.bin/amc</code> in its place. After a new password, change the one in Keychain Access too.</p>`;
+const HOST_FORGOT = "<p>AMC cannot change the password of a shared-host login. Ask the host administrator for a new login. The steps are above.</p>";
 const NO_ACCOUNT = "No console account exists yet in this workspace. In the terminal where you ran amc up, run "
   + "amc user init --username <you> (asks for a password), then sign in here.";
 
@@ -60,6 +76,10 @@ export function loginCardHtml({ demoMode = false, hostMode = false, setup = "clo
       ${demoMode || command ? "" : first ? '<p>Code expired or already used? Refresh this page for the next step.</p>' : `<details class="auth-help">
         <summary>No account yet? How to get one</summary>
         ${hostMode ? HOST_HINT : LOCAL_HINT}
+      </details>
+      <details class="auth-help" id="loginForgot">
+        <summary>Forgot your password?</summary>
+        ${hostMode ? HOST_FORGOT : FORGOT}
       </details>`}
       <div class="auth-more">
       <details>
@@ -88,13 +108,13 @@ export function loginCardHtml({ demoMode = false, hostMode = false, setup = "clo
 // Studio answers "invalid credentials" for every refusal (wrong password, revoked account, unreadable users file),
 // so this one message names both causes and never says which accounts exist.
 const WRONG_PASSWORD = "Sign-in failed: the user name or password is wrong, or this account cannot sign in (ask the workspace owner). "
-  + "Check both and try again. If you forgot the password, the workspace owner can set a new one in a terminal in the "
-  + "workspace folder with amc user password <your user name>.";
+  + "Check both and try again.";
 
-/** The status line after a failed sign-in: Studio's "no users.yaml" and wrong-password replies become plain next steps; any other error is shown as is. */
-export function loginFailureText(message) {
+/** The status line after a failed sign-in: Studio's "no users.yaml" and wrong-password replies become plain next steps; any other error is shown as is.
+ * `help` says that the card on the page has the "Forgot your password?" part. */
+export function loginFailureText(message, help = true) {
   if (String(message).includes("users config missing")) return NO_ACCOUNT;
-  if (String(message) === "invalid credentials") return WRONG_PASSWORD;
+  if (String(message) === "invalid credentials") return WRONG_PASSWORD + (help ? ' If you forgot the password, open "Forgot your password?" on this page.' : "");
   return `Sign-in failed: ${message}`;
 }
 

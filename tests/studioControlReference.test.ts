@@ -220,12 +220,20 @@ describe("unversioned Studio and host operations", () => {
   });
 
   test("a shared token cannot change a console account", () => {
-    for (const action of ["add", "roles", "revoke"]) {
+    for (const action of ["add", "roles", "revoke", "password"]) {
       const entry = route("/users/" + action, "post");
       expect(entry.security).toEqual([{ sessionCookie: [] }]);
       expect(entry["x-amc-roles"]).toEqual(["OWNER"]);
       expect(payload(entry)({})).toBe(false);
     }
+  });
+
+  test("everybody can say that they read a notice about an account, and only a person can", () => {
+    const entry = route("/users/notices/read", "post");
+    expect(entry.security).toEqual([{ sessionCookie: [] }]);
+    expect(entry["x-amc-roles"]?.slice().sort()).toEqual(["APPROVER", "AUDITOR", "OPERATOR", "OWNER", "VIEWER"]);
+    const says = payload(entry);
+    expect([{}, { seen: [1] }, { seen: ["1"] }, { seen: [1], username: "me" }].map(body => says(body))).toEqual([false, true, false, false]);
   });
 
   test("distinguishes a preview, owner-only application and a scoped self-check", () => {

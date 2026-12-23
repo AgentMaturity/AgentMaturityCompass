@@ -576,8 +576,8 @@ export function addedPersonHtml(data) {
   const user = isObject(data?.user) ? data.user : {};
   const password = typeof data?.firstPassword === "string" ? data.firstPassword : null;
   return `<p>${password ? `Added ${esc(user.username)}. Their first password, shown only this once: ${code(password)}` : `${esc(user.username)} already had an account, `
-    + "so no new password was made and AMC cannot show the old one."}</p>${password ? "" : `<p>If they no longer have their password, a workspace owner sets a new one in the
-    workspace folder with ${code(`amc user password ${user.username ?? "<name>"}`)} and gives it to them. Then add them to a project on its Members card.</p>`}
+    + "so no new password was made and AMC cannot show the old one."}</p>${password ? "" : `<p>If they no longer have their password, a workspace owner opens Users, presses New password beside
+    ${esc(user.username ?? "their name")} and tells them the new one. Then add them to a project on its Members card.</p>`}
     ${list(data?.notes).filter((note) => password || !String(note).includes("already had an account")).map((note) => `<p class="muted">${esc(note)}</p>`).join("")}`;
 }
 

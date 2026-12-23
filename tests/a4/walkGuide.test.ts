@@ -323,7 +323,8 @@ test("Use an example never fills what an Industry Pack suggests, the risk level 
 test("Add a person for an existing account says what to do about a forgotten first password", () => {
   const html = start.addedPersonHtml({ firstPassword: null, user: { username: "maya" }, notes: ["maya already had an account, so ..."] });
   expect(html).toContain("AMC cannot show the old one");
-  expect(html).toContain("amc user password maya");
+  // The command without --as-user asks for the password that maya no longer has, so the page names the button.
+  expect(html).toMatch(/opens Users, presses New password beside\s+maya and tells them the new one/);
   expect(html).not.toContain("so ...");
 });
 

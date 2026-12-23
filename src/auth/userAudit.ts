@@ -6,7 +6,10 @@
 import { userInfo } from "node:os";
 import type { UserRole } from "./roles.js";
 
-export type UserChangeActor = { kind: "cli"; osUser: string } | { kind: "session"; userId: string; username: string } | { kind: "terminal-code" };
+/** `by` in a terminal: the account whose session or password proved the right to this change, when the command asks for one. */
+export type UserChangeActor = { kind: "cli"; osUser: string; by?: { userId: string; username: string } } | { kind: "session"; userId: string; username: string } | { kind: "terminal-code" }
+  /** The person typed a spare code of the account in a terminal (`amc user password --spare-code`). */
+  | { kind: "spare-code"; osUser: string; codesLeft: number };
 export interface UserChange {
   action: "init" | "add" | "revoke" | "roles" | "password";
   username: string;
@@ -19,8 +22,11 @@ export interface UserChange {
  * The OS account running the command. A uid with no passwd entry (an arbitrary-UID container) has no username and
  * os.userInfo() throws there, so it is recorded as `uid:<n>`: the audit never stops the change it records.
  */
-export function cliActor(): UserChangeActor {
-  try { return { kind: "cli", osUser: userInfo().username }; } catch { return { kind: "cli", osUser: `uid:${process.getuid?.() ?? "unknown"}` }; }
+export function osUserName(): string {
+  try { return userInfo().username; } catch { return `uid:${process.getuid?.() ?? "unknown"}`; }
+}
+export function cliActor(by?: { userId: string; username: string }): UserChangeActor {
+  return { kind: "cli", osUser: osUserName(), ...(by && { by }) };
 }
 
 /** The signed-in console user behind a /users/* request (the admin token never gets this far: LIVE-VAULT-16). */
