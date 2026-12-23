@@ -257,6 +257,8 @@ describe("canonical navigation", () => {
   // open-items2 lane (2026-11-23): every page the console serves is in the menu or reached from the page a person comes from.
   // Each page left out of the menu names that parent page's file, which must link to it.
   const PARENT_ONLY: Record<string, string> = {
+    "agent-rules": "pages/governor.html", "agent-runs": "pages/runtime.html", tune: "pages/assurance.html",
+    "stop-all": "assets/look/menus.js", incident: "assets/run/stop.js",
     a4Project: "assets/a4ListPage.js", advisories: "pages/forecast.html", assuranceCert: "assets/assurance.js", assuranceRun: "assets/assurance.js",
     auditBinder: "assets/audit.js", auditRequests: "assets/audit.js", benchCompare: "pages/benchmarks.html", benchRegistry: "pages/benchmarks.html",
     benchPortfolio: "pages/benchmarks.html", contextGraph: "pages/compass.html", diagnosticView: "pages/score.html",

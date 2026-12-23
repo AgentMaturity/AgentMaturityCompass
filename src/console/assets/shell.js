@@ -92,6 +92,11 @@ const pathOf = (href) => normalizeHref(String(href || "").split(/[?#]/)[0]);
  * it, tests/console/shell.test.ts) and "More pages" uses it, whatever words the page's own static menu has.
  */
 export const PAGE_NAMES = {
+  "agent-rules": "Rules",
+  "agent-runs": "What it did",
+  "tune": "Tests",
+  "stop-all": "Stop every agent",
+  "incident": "Something went wrong",
   advisories: "Advisories",
   assuranceCert: "Assurance certificate",
   assuranceRun: "Assurance run",

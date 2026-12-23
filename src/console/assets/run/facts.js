@@ -1,0 +1,39 @@
+const titles = { READ_ONLY: "Read", WRITE_LOW: "Make a small change", WRITE_HIGH: "Make a change that is hard to undo",
+  DEPLOY: "Put a version into use", SECURITY: "Change security or keys", FINANCIAL: "Spend money",
+  NETWORK_EXTERNAL: "Reach outside this computer", DATA_EXPORT: "Export data", IDENTITY: "Change accounts" };
+export const action = kind => Object.hasOwn(titles, kind) ? titles[kind] : kind;
+export function after(row) {
+  if (!row?.sentence) return "AMC cannot say yet what happens after a yes.";
+  const label = {waiting:"Waiting", allowed:"Allowed", ran:"Ran", simulated:"Simulated", unclear:"Unclear", ended:"Ended"};
+  return Object.hasOwn(label,row.happened) ? label[row.happened] + " · " + row.sentence : row.sentence;
+}
+export function boardRows(rules) {
+  const lanes = { runs: "own", "asks a person": "ask", blocked: "never", "dry run": "dry" };
+  return (rules?.outcomes ?? []).map(row => ({ ...row, name: action(row.actionClass),
+    lane: row.afterYes === "refused" ? "never" : row.afterYes === "simulated" ? "dry" : lanes[row.outcome] || "unknown",
+    words: after(row) }));
+}
+export function version(s,p) {
+  if (!p) return "House rules";
+  const release = s.releases?.releases?.find(r => r.releaseId === p.deployedReleaseId);
+  if (p.deployedReleaseId) return release ? `Version ${release.revisionNo}, in use.` : "The version in use is not known.";
+  const gate = s.gates?.gates?.find(g => g.revisionNo === p.revisionNo && g.status === "PENDING");
+  return gate ? `Version ${p.revisionNo} waits for a decision.` : `Version ${p.revisionNo}.`;
+}
+export const verdict = status => ({ passed: "Passed", failed: "Did not pass", "did-not-pass": "Did not pass",
+  unfinished: "Unfinished", unchecked: "No check" })[status] || "Not known";
+export function taskRows(s) {
+  let number = 0;
+  return (s.tasks?.tasks ?? []).filter(t => t.agentId === s.id).sort((a,b) => a.createdAt - b.createdAt)
+    .map(t => ({ ...t, label: t.trial ? "Test run " + (++number) : t.title || t.model || "Chat",
+      failed: t.state === "failed" || !!t.error,
+      stopped: /cancel|stop|interrupt/i.test(t.turnEndReason || t.state) })).reverse();
+}
+export const active = t => ["starting","running","cancel-requested","verifying"].includes(t?.state);
+export function gap(ts, now) {
+  if (!Number.isFinite(ts)) return "Last record time unknown";
+  if (ts > now) return "Last record is ahead of this clock";
+  const mins = Math.floor((now-ts)/60000), hours = Math.floor(mins/60);
+  const span = (n, unit) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  return (hours ? span(hours, "hour") + " " : "") + span(mins%60, "minute") + " since the last record";
+}

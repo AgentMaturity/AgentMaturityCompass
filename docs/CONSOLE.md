@@ -187,3 +187,11 @@ A direct local owner session can list saved MCP servers and their granted tool n
 `GET /leases` lists unexpired passes with issuance evidence and reports revocations. AMC cannot list every older pass. Check the permissions and expiry separately before relying on a pass.
 
 Choose one enabled channel to test from Studio. The test requires the local owner. Check `lastDeliveredTs` in `GET /integrations/status` for the last successful delivery. A blank time means AMC found no success. See [connector setup](CONNECTORS.md) for the review steps.
+
+### One agent at work
+
+In **My agent**, open **Rules** to see what AMC currently allows. A block can be temporary. A yes alone does not tell you that an action ran. Open **What it did** for your runs and recorded steps. **Tests** shows checks on made-up examples separately from the score. When you try a job, read the exact questions and instructions before sending them to an AI.
+
+An owner can choose **Stop every agent**. This stops new work through AMC, including questions from chats. A running action may finish. Close programs AMC only watches where they run. Tell the people who need to know. Check the stop status before you try again. Opening work again leaves separate stops and project holds in place.
+
+Choose **Reports** on the stop page to open **Something went wrong**. Owners and operators can write a report and record what they found. Closing a report does not reopen work. Check any outside notice requirements with an expert. AMC does not file notices.

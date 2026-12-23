@@ -444,7 +444,7 @@ export async function apiGet(path, options) {
 /** Native task writes use the authenticated inspection token, never a URL credential. */
 export async function apiNativeRequest(path, options = {}) {
   const memoryRemoval = options.method === "DELETE" && /^\/api\/v1\/memory\?agentId=[a-z0-9_-]+$/.test(path);
-  const ownerSetup = options.method === "POST" && (path === "/api/v1/memory/review" || path === "/api/v1/agents/proposals" || path === "/api/v1/policy/approval/init" || path === "/api/v1/policy/drift/init");
+  const ownerSetup = options.method === "POST" && (path === "/api/v1/memory/review" || path === "/api/v1/agents/proposals" || path === "/api/v1/policy/approval/init" || path === "/api/v1/policy/drift/init" || path === "/api/v1/policy/agent-rules");
   const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
     || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
   if (!memoryRemoval && !ownerSetup && !sources && !/^\/api\/v1\/(?:native-tasks|a4|about-you|skills|bring)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
@@ -495,7 +495,7 @@ export async function apiDownload(path) {
   return name;
 }
 
-export async function apiPost(path, body) {
+export async function apiPost(path, body, options = {}) {
   const headers = { "content-type": "application/json" };
   // Case reviews and approval decisions share the authenticated browser boundary.
   // Bootstrap admin uses its explicit header; cookie actors need the session proof.
@@ -511,8 +511,12 @@ export async function apiPost(path, body) {
   const result = await request(path, {
     method: "POST",
     headers,
-    body: body || {}
+    body: body || {},
+    signal: options.signal
   });
+  if (options.expectStatus && result.status !== options.expectStatus) {
+    throw new ConsoleApiError("Check the record before trying again.", result.status, "INVALID_RESPONSE");
+  }
   return result.data;
 }
 

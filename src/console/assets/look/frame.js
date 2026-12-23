@@ -38,10 +38,15 @@ import { lightUp } from "./light.js";
 import { openMoreMenu, openPersonMenu } from "./menus.js";
 import { PLACES, workspaceName } from "./places.js";
 
+/** When a session ends, the frame empties every page. These see to it themselves: a chat keeps the draft of the same person. */
+const EMPTY_THEMSELVES = ["chat", "approvals", "memory"];
+/** What a person without an account may use. Every other page says what will stand there and how to get it. */
+const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations"];
+
 export async function start({ page, title, place = page, load = async () => ({}), render, acts = {}, mount }) {
   document.title = `${title} · AMC`;
   const frame = drawFrame(place);
-  const protectedPage = ["profile", "users", "house-rules", "settings", "toolbox", "home", "fleet", "agent"].includes(page);
+  const protectedPage = !EMPTY_THEMSELVES.includes(page);
   let watching = false;
   let state = Object.freeze({});
   let me = null;
@@ -81,11 +86,11 @@ export async function start({ page, title, place = page, load = async () => ({})
     try {
       me = await whoami();
       frame.showPerson(me);
-      if (me && !me.thisComputer && !watching) {
+      if (me && !me.thisComputer && !watching && page !== "stop-all") { // that page is the long form of the band
         startStopBand(frame.main, apiGet, withBase);
         watching = true;
       }
-      if (me?.thisComputer && ["profile", "users", "house-rules", "fleet", "agent", "approvals", "memory"].includes(page)) {
+      if (me?.thisComputer && !WITHOUT_ACCOUNT.includes(page)) {
         return accountPage();
       }
       if (me) return api.draw(await load(api));
@@ -97,7 +102,7 @@ export async function start({ page, title, place = page, load = async () => ({})
         accountPage();
         return;
       }
-      fill(frame.page, signedOut(error) ? headline : html`${headline}${trouble(error)}`);
+      fill(frame.page, signedOut(error) ? headline : html`${headline}${page === "stop-all" && html`<p>AMC did not answer. Start AMC again or end the agents’ own programs.</p>`}${trouble(error)}`);
     }
   };
   listen({ ...acts, ...frameActs(api, frame, begin) }, api);

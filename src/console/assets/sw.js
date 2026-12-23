@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v48";
+const CACHE_NAME = "amc-console-v49";
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -21,6 +21,28 @@ function staticAssets() {
     assetPath("a4Project"),
     assetPath("login"),
     assetPath("agent"),
+    assetPath("agent-rules"),
+    assetPath("agent-runs"),
+    assetPath("tune"),
+    assetPath("stop-all"),
+    assetPath("incident"),
+    assetPath("assets/agent-rules.js"),
+    assetPath("assets/agent-runs.js"),
+    assetPath("assets/tune.js"),
+    assetPath("assets/stop-all.js"),
+    assetPath("assets/incident.js"),
+    assetPath("assets/look/run.css"),
+    assetPath("assets/run/agent.js"),
+    assetPath("assets/run/common.js"),
+    assetPath("assets/run/day.js"),
+    assetPath("assets/run/facts.js"),
+    assetPath("assets/run/incident.js"),
+    assetPath("assets/run/rules.js"),
+    assetPath("assets/run/runs.js"),
+    assetPath("assets/run/stop.js"),
+    assetPath("assets/run/stopFacts.js"),
+    assetPath("assets/run/trials.js"),
+    assetPath("assets/run/tune.js"),
     assetPath("evidence"),
     assetPath("fleet"),
     assetPath("runtime"),
