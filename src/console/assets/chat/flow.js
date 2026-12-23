@@ -33,7 +33,7 @@ export function now(state) {
     .map((turn, index, every) => (busy && index === every.length - 1 && !turn.provider
       ? { ...turn, provider: writer.provider, model: writer.model } : turn));
   const last = turns.at(-1);
-  const checkNext = fail && !fail.checked && !sent && !state.stale && !state.readOnly && task?.failure && !task.continuedBy
+  const checkNext = state.canCopyChat !== false && fail && !fail.checked && !sent && !state.stale && !state.readOnly && task?.failure && !task.continuedBy
     && !task.helperId && last?.n && last.you && !last.pictures.length && !last.files.length;
   return {
     ...state, task, turns, waits, busy, writer, checkNext, fail: checkNext ? { ...fail, other: undefined } : fail,
@@ -45,16 +45,19 @@ export function now(state) {
 }
 
 /** The AIs that this browser knows and that can answer now, the last chosen one first. */
-export const usable = (can) => recall().filter((ai) => {
+function available(can, ai) {
   const offer = offerOf(can, ai);
-  return offer && (offer.local || offer.credential?.configured !== false);
-});
+  return offer && (offer.local || offer.credential?.configured !== false)
+    && (!ai.model || !offer.models || offer.models.some(model => model.id === ai.model));
+}
 
-/** Who answers in a new chat. Where nobody chose an AI yet, the usual one of a company whose key is saved, or of the plan. */
-export function aiFor(can) {
+export const usable = can => recall().filter(ai => available(can, ai));
+
+/** Keep this browser's choice ahead of the newest chat, then use a configured default. */
+export function aiFor(can, newest) {
   const company = can.providers.find(({ id, credential }) => credential?.configured && Object.hasOwn(COMPANIES, id));
   const ready = company?.id ?? offerOf(can, { provider: PLAN })?.id;
-  return usable(can)[0] ?? (ready ? known({ provider: ready }) : null);
+  return usable(can)[0] ?? (newest && !newest.helperId && available(can, newest) ? known(newest) : null) ?? (ready ? known({ provider: ready }) : null);
 }
 
 /** Puts a chat into the list. `old`: the chat that it takes the place of. */
@@ -81,7 +84,7 @@ function badEnd(state, { task, events }, ai) {
 
 /** The state for one chat, or for a new one. */
 export function stateFor(state, chat) {
-  const ai = chat ? known(chat.task) : aiFor(state.can), open = chat?.task.taskId ?? "new";
+  const ai = chat ? known(chat.task) : aiFor(state.can, state.chats?.[0]), open = chat?.task.taskId ?? "new";
   return {
     open, chat, ai, offered: null, wishId: null, steering: false, changing: false, stale: false, pending: null, reviews: null,
     observed: Date.now(), settings: {}, work: withWork(chat?.task), decisions: {}, notice: "",

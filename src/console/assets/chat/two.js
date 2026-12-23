@@ -17,8 +17,8 @@ import { canMove, read, rename } from "./server.js";
 import { costOf, turnsOf, wordsOnly } from "./turns.js";
 
 /** A second AI needs the chat up to the question. Where AMC cannot copy it, only a first question can go to both. */
-export const canAskBoth = ({ task, turns }) => task.tools === "none"
-  && (turns.length === 1 || (canMove(task) && turns.at(-1).n !== null && wordsOnly(turns.slice(0, -1))));
+export const canAskBoth = ({ task, turns, canCopyChat }) => task.tools === "none"
+  && (turns.length === 1 || (canCopyChat !== false && canMove(task) && turns.at(-1).n !== null && wordsOnly(turns.slice(0, -1))));
 
 let following = null;
 const poured = pour((text, more) => {

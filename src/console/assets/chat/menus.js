@@ -106,6 +106,8 @@ const stayedHere = ({ turns }) => turns.every(({ provider }) => !provider || onT
 /** One honest sentence when a chat that no company got until now would go to one. Else nothing. */
 export function leavesNow({ turns }, ai) {
   if (!stayedHere({ turns }) || stays(ai)) return "";
+  if (turns.every(turn => turn.provider === ai.provider &&
+    (turn.leaves === undefined ? known(turn).leaves : turn.leaves) === (ai.leaves ?? null))) return "";
   return turns.every((turn) => !turn.provider || stays(known(turn))) ? "So far this chat never left this computer."
     : "So far no company got this chat from AMC.";
 }
@@ -126,13 +128,13 @@ export async function take(api, ai) {
   offered = [ai];
   if (fail && view.turns.length === 1) {
     const source = was ?? fail.ai;
-    if (!onThisComputer(source) || stays(ai)) return goOnWith(api, ai, "");
+    if (!leavesNow({ turns: [source] }, ai)) return goOnWith(api, ai, "");
     return api.ask(`Your question goes to ${companyOf(ai)}`,
       `If you continue, ${companyOf(ai)} gets your question and any files you added.`,
       html`${btn(`Ask ${nameOf(ai)}`, { act: "take-all", val: 0 })}${btn("Not now", { act: "amc-shut", quiet: true })}`);
   }
   const alone = btn(`Start a new chat with ${nameOf(ai)}`, { act: "take-new", val: 0 });
-  if (!canMove(task) || bound || !plain) {
+  if (view.canCopyChat === false || !canMove(task) || bound || !plain) {
     const why = bound ? `${nameOf(ai)} cannot use a folder. ` : plain ? "" : "AMC copies only words, and this chat holds more than words. ";
     return api.ask(`${nameOf(ai)} starts with a new chat`,
       `${why}This chat stays with ${nameOf(was)}. ${nameOf(ai)} does not see what was said here.`, alone);

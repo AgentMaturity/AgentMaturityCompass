@@ -5,6 +5,7 @@ import { catchUp, stateFor } from "../../../src/console/assets/chat/flow.js";
 import { follow } from "../../../src/console/assets/chat/live.js";
 import { leavesNow, take } from "../../../src/console/assets/chat/menus.js";
 import { options, read } from "../../../src/console/assets/chat/server.js";
+import { canAskBoth } from "../../../src/console/assets/chat/two.js";
 import { words } from "../../../src/console/assets/look/words.js";
 import { whoami } from "../../../src/console/assets/api.js";
 
@@ -203,4 +204,35 @@ test("Stop while waiting for a model keeps the question in the field and never s
   expect(post).not.toHaveBeenCalled();
   expect(api.state.typed).toBe("Do not send");
   expect(draft("new")).toBe("Do not send");
+});
+
+test("only the same program with the same destination can reuse consent", () => {
+  for (const provider of ["lmstudio", "vllm", "llamacpp", "ollama"]) {
+    const local = { provider, leaves: null };
+    expect(leavesNow({ turns: [local, local] }, local)).toBe("");
+    expect(leavesNow({ turns: [local, ai] }, local)).not.toBe("");
+    expect(leavesNow({ turns: [local] }, { provider: "openai" })).not.toBe("");
+    expect(leavesNow({ turns: [{ provider, leaves: false }] }, { provider, leaves: true })).not.toBe("");
+  }
+});
+
+test("a new chat in a fresh browser uses the latest chat's AI only while offered", () => {
+  const newest = { provider: "lmstudio", model: "local" };
+  const chats = [newest, task];
+  const available = { providers: [{ id: "lmstudio", local: true }] };
+  expect(stateFor({ can: available, chats }, null).ai).toMatchObject(newest);
+  expect(stateFor({ can: available, chats: [] }, null).ai).toBeNull();
+  expect(stateFor({ can, chats }, null).ai).toBeNull();
+  const changed = { providers: [{ id: "lmstudio", local: true, models: [{ id: "other" }] }] };
+  expect(stateFor({ can: changed, chats }, null).ai).toBeNull();
+});
+
+
+test("without a personal account a different AI can start fresh but cannot copy a chat", async () => {
+  const api = page();
+  api.set({ canCopyChat: false, chat: { task: { ...task, title: "Hello" }, events: chat.events } });
+  expect(canAskBoth({ task, turns: [{ n: 1 }], canCopyChat: false })).toBe(true);
+  expect(canAskBoth({ task: { ...task, title: "Hello" }, turns: [{ n: 1, pictures: [], steps: [] }, { n: 2 }], canCopyChat: false })).toBe(false);
+  await take(api, { provider: "openai", model: "gpt" });
+  expect(api.ask.mock.calls[0]?.[0]).toContain("starts with a new chat");
 });
