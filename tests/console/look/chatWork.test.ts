@@ -48,6 +48,57 @@ test("only a complete single decision matching this task, role, person and reque
   expect(permission(screen, p, "different").reason).toContain("changed");
 });
 
+function shownRequest(toolName: string, lines: string[], options: {
+  folder?: string; required?: number; available?: number; roles?: string[]; stops?: number; sentence?: string
+} = {}) {
+  const { p, screen } = request(options.required);
+  const pointer = { ...p, toolName };
+  const record = { ...screen.record, request: { ...screen.record.request, toolName }, sentence: options.sentence,
+    call: { ...screen.record.call, title: `Call the tool "${toolName}"`, folder: options.folder ?? ".", lines } };
+  const task = { agentId: "default", taskId: "t", revision: 1, approvals: [pointer], runtimeStopsAt: options.stops };
+  const read = { ...screen, me: { ...screen.me, roles: options.roles ?? ["OWNER"] },
+    q: { ...screen.q, toolName, canDecide: options.available }, record };
+  return String(requests({ task, stale: false, decisions: { [screen.id]: { ...task, id: screen.id, screen: read } } }));
+}
+
+test("the request describes the action, names the folder and uses one local deadline", () => {
+  const list = shownRequest("ls", ["path: ."]);
+  expect(list).toContain("List the files in the folder");
+  expect(list).toContain("Local workspace");
+  expect(list).not.toMatch(/Call the tool|approval-folder">\.|expires |[AP]M\b/);
+  expect(list.match(/\b\d{2}:\d{2}\b/g)).toHaveLength(1);
+  const write = shownRequest("fs.write", ["New file: notes/today.md", "+ draft"], { folder: "Clinic" });
+  expect(write).toContain("Write the file notes/today.md");
+  expect(write).toContain("+ draft");
+  expect(write).toContain("Clinic");
+  const run = shownRequest("bash", ["Command: echo hi", "Folder:  . (this workspace)"], { stops: Date.now() + 60000 });
+  expect(run).toContain("Run the command echo hi");
+  expect(run).toContain("Chat stops");
+  expect(run.match(/\b\d{2}:\d{2}\b/g)).toHaveLength(1);
+  const unknown = shownRequest("custom<tool>", ["target: <notes>"]);
+  expect(unknown).toContain("custom&lt;tool&gt;");
+  expect(unknown).toContain("target: &lt;notes&gt;");
+  expect(unknown).not.toContain("Call the tool");
+});
+
+test("only a shortfall offers owners two ways out and neither link decides the request", () => {
+  const show = (available?: number, roles = ["OWNER"], sentence = "") =>
+    shownRequest("ls", ["path: ."], { required: 2, available, roles, sentence });
+  const owner = show(1);
+  expect(owner).toContain('href="./users"');
+  expect(owner).toContain("Invite someone");
+  expect(owner).toContain('href="./house-rules#:~:text=');
+  expect(owner).toContain("Let one yes be enough here");
+  expect(owner).toContain("Then your own yes is enough for this kind of action.");
+  expect(owner).not.toContain('data-act="decide"');
+  expect(show(undefined, ["OWNER"], "Too few people here may say yes, so it cannot run yet. Invite someone."))
+    .toContain("Let one yes be enough here");
+  expect(show(0, ["OPERATOR"])).toContain("Ask an owner");
+  for (const other of [show(0, ["OPERATOR"]), show(2), show()]) {
+    expect(other).not.toMatch(/Let one yes|href="\.\/users"/);
+  }
+});
+
 test.each(["yes", "no"])("a slow %s takes one vote and displays the server receipt", async step => {
   const { p, screen } = request();
   const slot = { id: screen.id, taskId: "abcdefgh", revision: 1, screen };
@@ -184,6 +235,61 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
     }
   }, { colorScheme: step === "yes" ? "dark" : "light" }));
 
+  test("a folder starts in Simple with real agent names and no second AI picker", () =>
+    withLook(browser, async ({ page, answers, console: base }) => {
+      answers.instead = path => path.endsWith("/fleet/inventory") ? { status: 200, body: { ok: true, data: {
+        agents: [{ agentId: "default", agentName: "Clinic" }, { agentId: "notes", agentName: "Notes" }], unregistered: []
+      } } } : false;
+      const url = base + "/chat?chat=new&folder=1";
+      await page.goto(url);
+      await page.getByRole("link", { name: "Review working rules" }).waitFor();
+      expect(await page.locator(".c-start").innerText()).not.toContain("firewall enable");
+      answers.chat.folder = true;
+      await page.reload();
+      await page.locator("#nativeTaskSettingsMore summary").click();
+      await page.locator("#c-agent").waitFor();
+      expect(await page.locator("#c-agent option").allTextContents()).toEqual(["Clinic", "Notes"]);
+      expect(await page.locator("#nativeTaskProvider").isVisible()).toBe(false);
+      expect(await page.locator("#nativeTaskSettingsMore").innerText()).not.toMatch(/Check setup|WRITE_HIGH/);
+      await page.getByRole("button", { name: "What is in this folder?" }).click();
+      expect(await page.locator("#c-in").inputValue()).toContain("List the files");
+      await page.locator('[data-act="may"]').click();
+      await page.locator("#c-maxSteps").fill("2");
+      expect(await page.locator("#c-maxTokens").isVisible()).toBe(false);
+      await page.getByRole("button", { name: "Use these settings" }).click();
+      expect(await page.locator("#nativeTaskSettingsMore").textContent()).toContain("Up to 2 steps");
+    }, { colorScheme: "light" }));
+
+  for (const [width, height] of [[1440, 900], [1366, 768], [1024, 768], [1920, 1080], [720, 768]] as const)
+    test(`dark folder question at ${width} × ${height} stays above the message box`, () =>
+      withLook(browser, async ({ page, answers, console: base }) => {
+        await page.setViewportSize({ width, height });
+        answers.chat.folder = true;
+        const { p, screen } = request();
+        const chat = answers.chat.add(["Read the notes. ".repeat(100)], { tools: "workspace", provider: "stub",
+          toolsDigest: digest, state: "running", approvals: [p] });
+        answers.instead = path => path.endsWith("/waiting") ? { status: 200, body: { ok: true, data: screen.waiting } }
+          : path.endsWith(screen.id) ? { status: 200, body: screen.record } : false;
+        await page.goto(base + "/chat?chat=" + chat.view.taskId);
+        const card = page.locator(".c-request");
+        await card.locator(".approval-call-lines").waitFor();
+        expect(await card.innerText()).not.toMatch(/high risk|Working folder \./);
+        const clear = (selector: string) => page.locator(selector).evaluate(element => {
+          const rect = element.getBoundingClientRect();
+          const scroll = document.querySelector(".c-scroll")!.getBoundingClientRect();
+          const dock = document.querySelector(".c-dock")!.getBoundingClientRect();
+          return rect.top >= Math.max(0, scroll.top) && rect.bottom <= Math.min(innerHeight, scroll.bottom, dock.top)
+            && rect.left >= 0 && rect.right <= innerWidth;
+        });
+        await expect.poll(() => clear(".c-request .paper")).toBe(true);
+        await card.focus();
+        for (const name of ["Yes, once", "No"]) {
+          await page.keyboard.press("Tab");
+          expect(await page.locator(":focus").innerText()).toBe(name);
+          await expect.poll(() => clear(":focus")).toBe(true);
+        }
+      }, { colorScheme: "dark" }));
+
   test("a failed check, then an ordinary chat", () => withLook(browser, async ({ page, answers, console: base }) => {
     const chat = answers.chat.add(["Check", "Answer"], { provider: "stub", state: "idle", tools: "workspace", toolsDigest: digest,
       validation: { status: "failed", turn: 1, configSha256: digest, checks: [{ id: "f", status: "failed", title: "Check file",
@@ -192,6 +298,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
         redacted: false, truncated: false, bytes: 13 }] });
     await page.goto(base + "/chat?chat=" + chat.view.taskId);
     await page.getByText(/Failed · Exit 1/).waitFor();
+    expect(await page.locator("#nativeTaskRefresh").isVisible()).toBe(false);
     await page.getByText("Check output").click();
     await page.getByText("Missing total").waitFor();
     const plain = answers.chat.add(["Hello", "Hello there"]);

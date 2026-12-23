@@ -56,3 +56,12 @@ ol.c-work { padding-inline-start: 0; }
 #nativeTaskRecord a { display: inline-block; margin-inline-end: 12px; }
 #nativeTaskRecord > strong { margin-inline-end: 12px; }
 .c-start > .c-work { text-align: start; }
+
+/* The signed call stays whole. Its policy classification belongs with the Pro details. */
+:root:not([data-depth=pro]) .c-request .paper > .d-to:not(.d-text) { display: none; }
+.c-request .actions { flex-wrap: wrap; }
+.c-request .paper { padding: 14px 18px; }
+.c-request .approval-call-lines { max-height: none; margin: 0; padding: 0; }
+.c-request .approval-call-lines code { white-space: pre-wrap; }
+.c-request .c-act { display: inline-block; }
+.c-request:focus-visible { outline-offset: -2px; }

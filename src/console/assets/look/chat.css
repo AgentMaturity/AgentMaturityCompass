@@ -770,3 +770,15 @@
   border-radius: 16px;
   background: var(--frost);
 }
+
+/* Keep the edges of an approval readable when focus or the new request scrolls it into view. */
+.c-talk > .c-scroll:has(.c-request) {
+  -webkit-mask: none;
+  mask: none;
+  scroll-padding-block: 12px;
+}
+.c-talk:has(.c-request) > .c-dock {
+  flex: none;
+  max-height: 50vh;
+  overflow-y: auto;
+}
