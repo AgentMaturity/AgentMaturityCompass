@@ -249,7 +249,12 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   mkdirSync(resourcesDir, { recursive: true });
   // The app carries its own copy so it still starts after it is moved out of the extracted folder.
   if (!preview) cpSync(join(targetDir, tarballName), join(resourcesDir, tarballName));
-  cpSync(join(root, "scripts", "brand", studioMacIconName), join(resourcesDir, studioMacIconName));
+  for (const file of ["menu.js", "startLink.mjs"]) {
+    cpSync(join(root, "scripts", "desktop", file), join(resourcesDir, file));
+  }
+  for (const icon of [studioMacIconName, "NeedleTemplate.png", "NeedleTemplate@2x.png"]) {
+    cpSync(join(root, "scripts", "brand", icon), join(resourcesDir, icon));
+  }
 
   writeFileSync(join(contentsDir, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -369,7 +374,7 @@ function writePackageReadme(targetDir, platform, tarballName, appLaunchers) {
     "macos-universal": {
       command: `open "${studioMacAppBundleName}"`,
       about: macRuntime === "native-webkit"
-        ? `The ${studioAppName} app shows the Compass Console in its own window. On first launch it says where AMC keeps its records, creates your own workspace and owner account, keeps their secrets in your macOS Keychain, and signs you in; later launches open the console directly. Studio > Try the Demo shows a view-only sample workspace. It does not bundle Electron, Chromium, or a browser runtime.
+        ? `The ${studioAppName} app shows the Compass Console in its own window. The first launch opens a chat. Choose Keep my work to make an owner account, save its password in Keychain, link your authenticator and save your recovery codes. Closing the window leaves AMC in the menu bar. Studio > Try the Demo shows a view-only sample workspace. It does not bundle Electron, Chromium, or a browser runtime.
 
 The app is not notarized. If macOS says it cannot verify the app, open System Settings > Privacy & Security and choose Open Anyway.
 

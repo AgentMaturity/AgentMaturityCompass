@@ -4,7 +4,7 @@
 
 Choose what you want to do first.
 
-- **Try a job without writing code.** If you have a trusted copy of [AMC Preview for Apple Silicon](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), open it and choose **Set Up My Workspace**. In Studio, [try an industry example](A4_FORGE.md#try-one-task-before-asking-for-approval). You can stop after one reply.
+- **Try a job without writing code.** If you have a trusted copy of [AMC Preview for Apple Silicon](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), open it to start a chat. For this guided task, choose **Keep my work** and then **Make an account**. In Studio, [try an industry example](A4_FORGE.md#try-one-task-before-asking-for-approval). You can stop after one reply.
 - **Use an agent you already have.** Follow the terminal steps below to run AMC in your project. You can watch a coding agent or check a score later.
 
 See [Words you will meet](#words-you-will-meet) for a short glossary.
@@ -167,7 +167,7 @@ Choose "Just show my score" in the menu (or type `amc --no-menu`). The first lin
 
 ## Using the macOS app instead
 
-If you built the macOS app ([Desktop Packages](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DESKTOP_PACKAGES.md)), its first launch asks how to start: Set Up My Workspace, Try the Demo, or Quit. Setting up makes your own workspace, keeps its vault passphrase and your console password in the macOS Keychain, and opens the console signed in as you, so you need no terminal for Steps 2 and 3. The Studio menu has Reload (⌘R), Try the Demo or Open My Workspace, Stop AMC and Show Logs. When you quit, the app offers to stop AMC too. The app uses its own ports (the console on 3232), so it does not get in the way of `amc` in a terminal.
+If you built the macOS app ([Desktop Packages](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DESKTOP_PACKAGES.md)), its first launch opens a chat. Choose **Keep my work** to create an owner account for this Mac. AMC keeps the password in Keychain. Link your authenticator and save your recovery codes before using owner controls. The Studio menu has Reload (⌘R), Try the Demo or Open My Workspace, Stop AMC and Show Logs. When you quit, the app offers to stop AMC too. The app uses its own ports (the console on 3232), so it does not get in the way of `amc` in a terminal.
 
 ## When you are done
 

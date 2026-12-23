@@ -73,6 +73,6 @@ ${labels.map(t=>t === labels[3] ? `<em>› ${t}</em>` : t).join("\n")}</pre></di
 <code class="install-command">irm https://agentmaturity.co/install.ps1 | iex</code></details></section>
 <section id="desktop" class="o-band deep"><h2>The Mac app</h2>
 <p>No download of the current version is published. Build it from the source checkout with <code>npm run package:desktop</code>. It is ad-hoc signed, not notarized.</p>
-<p>On first launch the macOS app asks whether to set up your own workspace or try the demo. Studio &gt; Try the Demo switches to the view-only demo, and Studio &gt; Open My Workspace switches back.</p>
+<p>On first launch the macOS app opens a chat in your own workspace. Studio &gt; Keep my work makes your account. Studio &gt; Try the Demo switches to the view-only demo, and Studio &gt; Open My Workspace switches back.</p>
 <a href="docs/getting-started.html">Read the guide</a></section>`, '<script defer src="look/get.js"></script>');
 }

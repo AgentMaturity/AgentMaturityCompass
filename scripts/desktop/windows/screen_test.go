@@ -76,3 +76,26 @@ func TestLauncherDisplaysOnlyThePinnedRecorder(t *testing.T) {
 		t.Fatal("stale identity")
 	}
 }
+
+func TestStartWordsFollowTheLauncher(t *testing.T) {
+	now := time.Now()
+	s := screen{}
+	if p := s.page(now); p.title != "Starting AMC" || p.body != "Checking AMC on this computer" || p.open {
+		t.Fatal("check the files before starting")
+	}
+	s.receive(event{Kind: "starting"})
+	if p := s.page(now); p.title != "Starting AMC" || p.body != "Starting the record book" || p.open {
+		t.Fatal("opening before the recorder is ready")
+	}
+	s.receive(event{Kind: "ready", Port: studioPort})
+	if p := s.page(now); p.title != "Your workspace is ready" || !p.open {
+		t.Fatal("the window can open only when ready")
+	}
+	for phase := range failureText {
+		failed := screen{}
+		failed.receive(event{Kind: "finished", Phase: phase})
+		if p := failed.page(now); p.title != "AMC is stopped" || p.open || p.body == "" || strings.Contains(p.body, "Studio") {
+			t.Fatal(phase)
+		}
+	}
+}

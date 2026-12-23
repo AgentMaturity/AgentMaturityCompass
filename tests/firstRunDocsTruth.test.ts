@@ -19,7 +19,7 @@ test("the first action gives an owner a working no-code path before the develope
   const setup = read("src/console/assets/ownerCheck.js");
   const trial = read("src/console/assets/a4TrialView.js");
   for (const [source, labels] of [
-    [desktop, ["Set Up My Workspace"]],
+    [desktop, ["Keep my work", "Make an account"]],
     [setup, ["Protect your workspace", "Open my workspace"]],
     [read("src/console/assets/a4ListPage.js"), ["Choose a task"]],
     [read("src/console/assets/check-evidence.html"), ["Check this run", "Signature and run match your code."]],
@@ -32,7 +32,7 @@ test("the first action gives an owner a working no-code path before the develope
   for (const text of ["authenticator", "recovery codes", "fictional", "local owner", "on this computer", "ChatGPT", "Claude", "SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md"])
     expect(preview).toContain(text);
   expect(preview).not.toContain("pnpm ");
-  expect(desktop.slice(desktop.indexOf('@"Build your first agent"')).split("#endif")[0]).toContain("authenticator");
+  expect(desktop.slice(desktop.indexOf('@"Make an account?"')).split("#endif")[0]).toContain("authenticator");
 });
 
 test("keeps Windows setup and gateway-only provider guidance visible", () => {

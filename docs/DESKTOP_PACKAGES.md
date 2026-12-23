@@ -10,11 +10,11 @@ For Windows 10 or 11, follow [Try AMC Preview on Windows](WINDOWS_PREVIEW.md). C
 
 ## Try a local Apple Silicon preview
 
-If you received **AMC Preview.app** directly from a local build you trust, open it and choose **Set Up My Workspace**. The preview includes Node.js and the installed AMC package. Setup works without a terminal, an npm download or an AI account. This build has a local ad hoc signature. It has not been notarized by Apple.
+If you received **AMC Preview.app** directly from a local build you trust, open it to start a chat. The preview includes Node.js and the installed AMC package. Setup works without a terminal, an npm download or an AI account. This build has a local ad hoc signature. It has not been notarized by Apple.
 
-Have an authenticator app ready. When **Protect your workspace** appears, scan the QR code or enter the setup key from **Can’t scan? Enter a setup key**. Enter the six digits, choose **Continue** and save your recovery codes somewhere private. Check **I saved my codes somewhere safe** and choose **Open my workspace**. Keep your setup key and recovery codes out of chats, shared drives and screenshots. You can [follow a worked example](START_HERE.md#first-recorded-action).
+For the guided task below, choose **Keep my work**, then **Make an account**. Have an authenticator app ready. When **Protect your workspace** appears, scan the QR code or enter the setup key from **Can’t scan? Enter a setup key**. Enter the six digits, choose **Continue** and save your recovery codes somewhere private. Check **I saved my codes somewhere safe** and choose **Open my workspace**. Keep your setup key and recovery codes out of chats, shared drives and screenshots. You can [follow a worked example](START_HERE.md#first-recorded-action).
 
-1. Pick a field, choose a fictional example and edit the task or limits.
+1. From Home choose **Build an agent**, then **Choose a task**. Pick a field, choose a fictional example and edit the task or limits.
 2. Choose **Built into this Mac app** if available to get an AI reply without an account. Or use **Sample reply** to see a copy of your input and check what AMC records. For your own model, pick a [supported connection](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). Keep real customer data out of this preview.
 3. Review the text and destination before sending it. Review the result against your success check.
 4. If **Signature checked**, **Complete reply recorded** and **One turn with no tools** have ticks, choose **Save evidence**. Save the check code separately. To check the words later, choose **Save reply as text**. To check on another computer, choose **Download offline checker**.
@@ -32,7 +32,7 @@ Some builds include Qwen3 4B. Choose **Review this run** and then **Run on this 
 
 This small model can miss facts, change figures or invent instructions. Compare its answer with the source before using it. The check code protects the exported run summary. Keep the original input and reply separately if you need to review the exact words later.
 
-This app uses `~/Library/Application Support/Agent Maturity Compass Preview` with its own home, checkpoints, workspace and log. Your login keychain holds `amc-vault`, `amc-console` and `amc-monitor` entries scoped to the workspace path. The preview uses local ports 33230–33232, 34193 and 39464. If a port is busy, close the conflicting program. If a recorder check fails, unlock the original Keychain and restore the matching workspace from a trusted backup. The preview will not replace a saved recorder or reset a changed password on sign-in.
+This app uses `~/Library/Application Support/Agent Maturity Compass Preview` with its own home, checkpoints, workspace and log. Your login keychain holds `amc-vault` and `amc-monitor` entries for the workspace. Making an account adds `amc-console`. The preview uses local ports 33230–33232, 34193 and 39464. If a port is busy, close the conflicting program. If a recorder check fails, unlock the original Keychain and restore the matching workspace from a trusted backup. The preview will not replace a saved recorder or reset a changed password on sign-in.
 
 To compare two inputs, follow [Review two drafts together](A4_FORGE.md#review-two-drafts-together). Each request runs separately. With Codex, the confirmation sends two examples on your ChatGPT plan. A pair can need more memory than one request. You can read and copy both replies without Git.
 
@@ -90,24 +90,25 @@ The native macOS build renders the Compass Console in a native WebKit window. It
 
 **Node.js.** One rule everywhere: Node.js 20 or newer (`engines.node` in package.json; the launchers read it from there when they are built). Every launcher, and `install.sh` and `install.ps1`, says which `node` it picked, and refuses an older one with a message that names the version and the path it found.
 
-**Time limits.** A first launch downloads AMC's dependencies from the npm registry. npm gets 30 seconds per request and two retries, and the whole install at most 15 minutes; starting Studio gets 5 minutes. When a limit passes, the launcher stops npm or `amc up` with every process under it and says what happened and what to do next. Stopping the launcher (quitting the app, Ctrl+C, closing the window) stops what it started, including a Studio it was still starting.
+**Time limits.** A first launch downloads AMC's dependencies from the npm registry. npm gets 30 seconds per request and two retries, and the whole install at most 15 minutes; starting Studio gets 5 minutes. When a limit passes, the launcher stops npm or `amc up` with every process under it and says what happened and what to do next. Stopping the launcher (quitting the app or pressing Ctrl+C in a terminal) stops what it started, including a Studio it was still starting.
 
 ## The macOS app
 
 ### First launch
 
-1. The window opens and asks how to start, in plain words: AMC keeps its records on this Mac, in `~/Library/Application Support/Agent Maturity Compass/workspace`. Setting up creates your own workspace there, a signing vault whose passphrase AMC keeps in your macOS Keychain, and an owner account named after your macOS user that the app signs in with for you. The choices are Set Up My Workspace, Try the Demo, and Quit.
-2. While it works, the window shows what it is doing: "Installing AMC (first launch only)", then "Creating your workspace (first launch only)" and "Creating your owner account", with a Quit button. Installing runs npm and needs network access for AMC's public dependencies; it takes a minute or two, and at most 15 minutes before the app stops it and offers Retry and Quit.
-3. The app asks you to link an authenticator. Scan the code, enter six digits and save the recovery codes. The Mac preview opens the starter picker after first setup. On later visits, enter a fresh authenticator code to open Home.
+1. AMC creates your workspace in `~/Library/Application Support/Agent Maturity Compass/workspace` and opens Chat. Anyone using this Mac login shares that chat identity.
+2. The window shows each stage as it starts. The version that installs with npm needs internet access and allows up to 15 minutes for the install. You can quit while it works.
+3. Choose **Studio > Keep my work**, then **Make an account** for owner access. Scan the code with your authenticator, enter the six digits and save the recovery codes. On later visits enter a fresh code to open Home.
 
 Studio > Try the Demo switches to the view-only sample workspace. Studio > Open My Workspace returns to your private workspace. Only one runs at a time.
 
 ### How the app signs you in
 
 - The launcher generates a vault passphrase and writes it to the macOS Keychain entry that `amc up` already reads (service `amc-vault`, one account per workspace). It reaches `security` on stdin and `amc` in its environment; it is never shown, written to a file, or passed as a command argument.
-- It creates the owner account with `amc user init --username <you> --password-file /dev/stdin`, using a generated password that it keeps in the Keychain (service `amc-console`). Look it up in Keychain Access if you want to sign in from a browser.
+- Before you make an account, AMC uses a one-time link to open a limited chat on this computer. Never share that link.
+- When you confirm **Make an account**, AMC creates the owner account with `amc user init --username <you> --password-file /dev/stdin`, using a generated password that it keeps in the Keychain (service `amc-console`). Look it up in Keychain Access if you want to sign in from a browser.
 - If the console refuses the password, the launcher leaves the account and Keychain unchanged. Open Keychain Access and update `amc-console` for that workspace with the current password, then click **Retry**.
-- Each launch sends the owner password from Keychain to the local sign-in endpoint through the launcher. WebKit receives a temporary cookie for the authenticator step. On first launch, the local launcher can authorize initial pairing without displaying the setup credential. Pairing still requires a valid code. Only the local Studio address opens inside the app. Other sites open in the default browser.
+- After setup, each launch sends the owner password from Keychain to the local sign-in endpoint through the launcher. WebKit receives a temporary cookie for the authenticator step. During account creation, the local launcher can authorize initial pairing without displaying the setup credential. Pairing still requires a valid code. Only the local Studio address opens inside the app. Other sites open in the default browser.
 
 See [Protect an owner account](CONSOLE.md#protect-an-owner-account) for manual pairing and recovery. Never send the QR image, setup key or backup codes to support.
 
@@ -124,8 +125,9 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 
 - Studio menu: Reload (Command-R), Open in Browser (Command-O), Try the Demo or Open My Workspace, Stop AMC, Show Logs, Close Window. Window menu: Minimize (Command-M), Zoom, Bring All to Front. Help menu: Agent Maturity Compass Studio Help (opens https://agentmaturity.co/docs/) and Show Logs. The app menu has About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log, and the console account.
 - Quitting asks whether to stop AMC too. When this app started Studio, Stop AMC and Quit is the default; "Do not ask again" remembers the answer. Quitting while AMC is still starting stops the launcher, which stops npm and a Studio it was starting.
-- When something fails, the window says why and offers Retry, Show Logs and Quit: Node.js missing or too old (with the version and path it found), npm failing or taking too long (with the log path), a port in use, or the last line `amc` wrote. Messages never tell you to type `amc` unless an `amc` command is on the app's PATH; where a command is needed they give the app's own `amc` by its full path. The launcher log is `~/Library/Logs/Agent Maturity Compass/studio-launcher.log`.
-- After an update to a new AMC version, the app clears its cached scripts and service workers before the first load, so an old cached console cannot run under the new one. Cookies and local storage stay.
+- Closing the window leaves AMC open. Use the needle in the menu bar or the Dock icon to reopen it. The number counts decisions you can make. A missing number can also mean AMC could not check. The menu shows work in progress and lets an owner stop new work across the workspace after giving a reason. Work already sent may finish.
+- If startup fails, follow the action on screen. **Show Logs** opens `~/Library/Logs/Agent Maturity Compass/studio-launcher.log` in the standard app.
+- After an update to a new AMC version, the app clears its cached scripts and service workers before the first load, so an old cached console cannot run under the new one. Local storage stays. AMC clears the previous sign-in before opening a workspace.
 
 ### Ports
 

@@ -75,6 +75,17 @@ if [ "$1 $2" = "user init" ]; then printf '%s' "$(cat "$6")" > "${dir}/user-init
 if [ "$1 $2" = "user password" ]; then printf '%s' "$(cat "$5")" > "${dir}/server-password"; fi
 exit 0
 `, { mode: 0o755 });
+  // The separate packaged helper normally checks signed users and the listener.
+  writeFileSync(join(resources, "startLink.mjs"), `
+import {readFileSync,writeFileSync} from "node:fs";
+import {randomBytes} from "node:crypto";
+const file = ".amc/users.yaml";
+const action = process.argv[2];
+if (action === "first") writeFileSync(file,"first",{flag:"wx"});
+else if (action === "state") process.stdout.write(readFileSync(file,"utf8")==="first"?"first":"owner");
+else if (action === "chat") process.stdout.write(randomBytes(24).toString("base64url"));
+else if (action !== "verify") process.exit(1);
+`);
   const script = launcher(resources);
   const run = (mode: string, env: Record<string, string> = {}, path = `${stubs}:${dirname(process.execPath)}:/usr/bin:/bin`) =>
     new Promise<{ status: number | null; lines: string[] }>((done) => {
@@ -92,17 +103,32 @@ exit 0
   return { dir, support, calls, run, secret, workspaceKey };
 }
 
-test.skipIf(process.platform === "win32")("first launch creates the own workspace, keeps both secrets in the Keychain only, and signs the owner in", async () => {
+test.skipIf(process.platform === "win32")("first launch opens a limited chat and only account creates and signs in the owner", async () => {
   const box = sandbox();
   const server = await consoleServer(() => box.secret("amc-console"));
   const first = await box.run("workspace", { CONSOLE_PORT: String(server.port) });
   expect(first.status).toBe(0);
-  expect(first.lines).toEqual([
+  const code = first.lines.at(-1)?.split("#start=")[1];
+  expect(!!code && /^[a-zA-Z0-9_-]{32}$/.test(code)).toBe(true);
+  expect(first.lines.slice(0, -1)).toEqual([
     expect.stringMatching(/^AMC_PACKAGE_DIGEST=[0-9a-f]{64}$/),
     expect.stringMatching(/^AMC_NODE=Node\.js v\d+\.\d+\.\d+ \(\/.+\/node\)$/),
     "AMC_STATUS=Installing AMC (first launch only). This takes a minute or two.",
-    "AMC_STATUS=Creating your workspace (first launch only).",
+    "AMC_STATUS=Making your workspace",
+    "AMC_STATUS=Starting the record book",
     "AMC_STARTED=1",
+    "AMC_TITLE=My workspace"
+  ]);
+  expect(first.lines.at(-1)?.split("#")[0]).toBe(`AMC_STUDIO_URL=http://127.0.0.1:${server.port}/console/chat`);
+  expect(server.logins).toHaveLength(0);
+  expect(existsSync(join(box.support, "console-user"))).toBe(false);
+  const again = await box.run("workspace", { CONSOLE_PORT: String(server.port) });
+  expect(again.status).toBe(0);
+  expect(again.lines.at(-1)?.split("#start=")[1] !== code).toBe(true);
+  expect(readFileSync(box.calls,"utf8")).not.toContain("user init");
+  const account = await box.run("account", { CONSOLE_PORT: String(server.port) });
+  expect(account.status).toBe(0);
+  expect(account.lines.slice(-4)).toEqual([
     "AMC_STATUS=Creating your owner account.",
     "AMC_SESSION=session-token-0123456789abcdef",
     "AMC_TITLE=My workspace",
@@ -114,6 +140,8 @@ test.skipIf(process.platform === "win32")("first launch creates the own workspac
   expect(consolePassword).toMatch(/^[A-Za-z0-9]{32}$/);
   expect(readFileSync(join(box.dir, "user-init-password"), "utf8")).toBe(consolePassword);
   const calls = readFileSync(box.calls, "utf8");
+  expect(calls.includes(code!)).toBe(false);
+  expect(readFileSync(join(box.support, "Logs", "studio-launcher.log"), "utf8").includes(code!)).toBe(false);
   // amc up got the new passphrase in its environment; the owner account was made for this OS user, from stdin.
   expect(calls).toContain(`amc up --no-open vault=${vault}`);
   expect(calls).toMatch(/amc user init --username [A-Za-z0-9._-]+ --password-file \/dev\/stdin vault=/);
@@ -145,7 +173,8 @@ test.skipIf(process.platform === "win32")("a refused password leaves the account
   const serverPassword = join(box.dir, "server-password");
   writeFileSync(serverPassword, "a password set elsewhere");
   const server = await consoleServer(() => readFileSync(serverPassword, "utf8"));
-  const run = await box.run("workspace", { CONSOLE_PORT: String(server.port) });
+  expect((await box.run("workspace", { CONSOLE_PORT: String(server.port) })).status).toBe(0);
+  const run = await box.run("account", { CONSOLE_PORT: String(server.port) });
   expect(run.status).toBe(1);
   expect(run.lines.join("\n")).toContain("amc-console");
   expect(run.lines.join("\n")).not.toContain("AMC_SESSION=");

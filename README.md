@@ -996,9 +996,9 @@ AMC is **free and MIT licensed**, and in the current source build all 41 Industr
 
 AMC desktop packages include `Agent Maturity Compass Studio` launchers for macOS and Windows. Each launcher verifies the included package digest and installs that exact build into a version-pinned per-user runtime, with its data kept in separate persistent workspaces. An older global CLI cannot start stale Studio code.
 
-The native macOS app uses a WebKit window. On first launch it asks how to start: Set Up My Workspace, Try the Demo, or Quit. Setting up creates your own workspace in `~/Library/Application Support/Agent Maturity Compass/workspace`, a vault whose passphrase AMC keeps in your macOS Keychain (service `amc-vault`), and an owner account whose password is kept there too (service `amc-console`). The console then opens signed in as that owner, so every control works. The Studio menu has Reload (⌘R), Open in Browser, Try the Demo or Open My Workspace (the view-only demo and your workspace never run at the same time), Stop AMC and Show Logs; quitting offers to stop AMC too. The app runs on its own ports (console 3232, gateway 3230 and 3231), so a terminal `amc up` elsewhere keeps the defaults.
+The native macOS app uses a WebKit window. It opens Chat in your own workspace in `~/Library/Application Support/Agent Maturity Compass/workspace`. AMC keeps the vault passphrase in macOS Keychain (`amc-vault`). Choose **Keep my work** to make an owner account, store its password in Keychain (`amc-console`), link your authenticator and save your recovery codes. The Studio menu has Reload (⌘R), Open in Browser, Try the Demo or Open My Workspace (the view-only demo and your workspace never run at the same time), Stop AMC and Show Logs; quitting offers to stop AMC too. The app runs on its own ports (console 3232, gateway 3230 and 3231), so a terminal `amc up` elsewhere keeps the defaults.
 
-Windows opens the view-only demo in a loopback-only local Studio in the system browser. Neither bundles Electron or a browser runtime. Studio, CLI, docs, GitHub README, and the website share the same dark terminal identity.
+Windows opens the workspace in the system browser and offers a view-only demo. Neither bundles Electron or a browser runtime. Studio, CLI, docs, GitHub README, and the website share the same dark terminal identity.
 
 ```bash
 npm run package:desktop

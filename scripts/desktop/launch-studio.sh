@@ -1,5 +1,5 @@
 #!/bin/sh
-# Agent Maturity Compass Studio launcher: launch-studio.sh [info|workspace|demo|stop] (default demo).
+# Agent Maturity Compass Studio launcher: launch-studio.sh [info|workspace|account|demo|stop] (default demo).
 # The macOS app runs it and reads the KEY=value lines it prints on stdout; on Linux amc-studio.sh runs it in a terminal.
 # Lines: AMC_STATUS (progress), AMC_ERROR (why it stopped), AMC_NOTICE (a change the person must know about),
 # AMC_STUDIO_URL, AMC_SESSION (the owner's console session cookie, macOS only), AMC_TITLE, AMC_STARTED,
@@ -10,6 +10,10 @@
 # The packager fills the __AMC_…__ values (scripts/desktop/files.mjs).
 set -eu
 
+if [ -z "${HOME:-}" ] || [ "$HOME" = / ]; then
+  echo "AMC_ERROR=AMC could not find your home folder. Sign in to this computer again."
+  exit 1
+fi
 MODE=${1:-demo}
 STUDIO_OS=__AMC_STUDIO_OS__
 APP_RESOURCES_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -77,7 +81,10 @@ export AMC_PROXY_PORT="${AMC_PROXY_PORT:-3231}" AMC_DASHBOARD_PORT="${AMC_DASHBO
 # AMC_LAUNCHER_FALLBACK_PATH (it starts with a colon; set and empty, none are added).
 export PATH="$PATH${AMC_LAUNCHER_FALLBACK_PATH-:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin}"
 
-mkdir -p "$LOG_DIR"
+if ! mkdir -p "$LOG_DIR" || ! printf '%s\n' "Starting the AMC launcher." >>"$LOG_FILE"; then
+  echo "AMC_ERROR=AMC cannot write to your home folder. Check free space and folder permissions."
+  exit 1
+fi
 
 say() { printf '%s\n' "$1"; }
 log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >>"$LOG_FILE"; }
@@ -174,7 +181,7 @@ check_node() {
 # Installs the included package into the version-pinned runtime when its digest changed (first launch or an upgrade).
 ensure_runtime() {
   if [ "$PREVIEW" = 1 ]; then
-    say "AMC_STATUS=Checking AMC and its built-in runtime."
+    say "AMC_STATUS=Checking AMC on this computer"
     [ -x "$RUNTIME_DIR/bin/node" ] && [ -x "$AMC_BIN" ] && [ -f "$APP_RESOURCES_DIR/recorder.mjs" ] \
       || fail "This AMC Preview is incomplete. Open the full app from its original location."
     /usr/bin/codesign --verify --strict --deep "$APP_RESOURCES_DIR/../.." >/dev/null 2>&1 \
@@ -305,7 +312,7 @@ stop_studio() {
         say "AMC_ERROR=$STILL_STOPPING"
         return 1
       fi
-      if [ "$WAITED" -eq 15 ]; then say "AMC_STATUS=Waiting for the previous Studio to close…"; fi
+      if [ "$WAITED" -eq 15 ]; then say "AMC_STATUS=Waiting for the previous copy of AMC to close"; fi
       sleep 1
       WAITED=$((WAITED + 1))
     done
@@ -347,10 +354,11 @@ port_problem() {
 
 # Starts Studio in one workspace (extra amc up options follow). A Studio it starts stays in STARTING_DIR until the
 # mode has finished, so a signal before then stops it again. On failure it explains a port of the app that another
-# program holds, else the last line amc wrote.
+# program holds, otherwise point to the log without copying its contents.
 start_studio() {
   DIR=$1
   shift
+  say "AMC_STATUS=Starting the record book"
   mkdir -p "$DIR"
   if live_daemon "$DIR"; then STARTED=0; else STARTED=1; STARTING_DIR=$DIR; fi
   if run_limited "$START_LIMIT" in_dir "$DIR" "$AMC_BIN" up --no-open "$@" >>"$LOG_FILE" 2>&1; then
@@ -370,7 +378,7 @@ start_studio() {
   for PORT in "$AMC_STUDIO_PORT" "$AMC_HOST_PORT" "$AMC_GATEWAY_PORT" "$AMC_PROXY_PORT" "$AMC_DASHBOARD_PORT" "$AMC_METRICS_PORT"; do
     if port_taken "$PORT"; then fail "$(port_problem "$PORT")"; fi
   done
-  fail "AMC could not start: $(grep -v '^ *$' "$LOG_FILE" | tail -n 1 | cut -c1-300) Details are in $LOG_FILE."
+  fail "AMC could not start: check the launcher log. Details are in $LOG_FILE."
 }
 
 # The port Studio bound (state.json apiPort), else the configured one.
@@ -424,11 +432,20 @@ console_user_name() {
   printf '%s\n' "${NAME:-owner}"
 }
 
+# This helper checks Studio's private challenge before either a link or a password leaves the launcher.
+person() {
+  (cd "$WORKSPACE_DIR" && node "$APP_RESOURCES_DIR/startLink.mjs" "$1" "$RUNTIME_DIR" "${PORT:-}") 2>/dev/null
+}
+
+first_person() {
+  person first >/dev/null || fail "AMC could not make your first chat. Check the workspace and try again."
+}
+
 # First start of your own workspace: a vault passphrase into the Keychain entry amc up reads (service amc-vault), the
-# vault and policies (amc up), then the owner account with a generated password kept in the Keychain (service
+# vault and policies (amc up), then a limited local person. Only account makes the owner (service
 # amc-console). amc gets the passphrase in its environment and the password on stdin, never in an argument or a file.
 first_run_setup() {
-  say "AMC_STATUS=Creating your workspace (first launch only)."
+  say "AMC_STATUS=Making your workspace"
   VAULT_PASSPHRASE=$(keychain_read amc-vault "$KEY" || true)
   if [ -z "$VAULT_PASSPHRASE" ]; then
     if [ -f "$WORKSPACE_DIR/.amc/vault.amcvault" ]; then
@@ -439,8 +456,9 @@ first_run_setup() {
       || fail "AMC could not save a vault passphrase in your macOS Keychain, so it did not create the vault. Unlock your login keychain, then click Retry."
   fi
   export AMC_VAULT_PASSPHRASE="$VAULT_PASSPHRASE"
+  [ ! -e "$USER_FILE" ] && [ ! -e "$WORKSPACE_DIR/.amc/users.yaml.sig" ] || fail "Your owner account is missing. Restore your original workspace to continue."
   start_studio "$WORKSPACE_DIR"
-  create_console_owner
+  first_person
   unset AMC_VAULT_PASSPHRASE VAULT_PASSPHRASE
 }
 
@@ -523,21 +541,24 @@ create_owner_at_terminal() {
 
 # ---- Modes ----------------------------------------------------------------------------------------------------------
 
-# Only Set Up My Workspace authorizes a fresh recorder. A workspace alone can never replace the Keychain pin.
+# Only the native first launch authorizes a fresh recorder. A workspace alone can never replace the Keychain pin.
 preview_workspace() {
+  NEW_WORKSPACE=0
   if [ ! -e "$WORKSPACE_DIR/.amc" ]; then
-    [ "${AMC_PREVIEW_NEW_WORKSPACE:-}" = 1 ] || fail "Choose Set Up My Workspace to create your private workspace and trust its new recorder."
+    NEW_WORKSPACE=1
+    [ "${AMC_PREVIEW_NEW_WORKSPACE:-}" = 1 ] || fail "Open the AMC app to start your first chat."
     [ -z "$(ls -A "$WORKSPACE_DIR")" ] && [ ! -L "$WORKSPACE_DIR" ] && [ ! -e "$USER_FILE" ] \
       || fail "The new workspace folder contains other files. AMC left them untouched."
     preview_require_empty amc-monitor
     preview_require_empty amc-vault
     preview_require_empty amc-console
-    say "AMC_STATUS=Creating your private workspace and recording its new signing key."
+    say "AMC_STATUS=Making your workspace"
     VAULT_PASSPHRASE=$(new_secret)
     preview_create_secret amc-vault "$VAULT_PASSPHRASE" || fail "Unlock your login keychain, then click Retry."
     export AMC_VAULT_PASSPHRASE="$VAULT_PASSPHRASE"
     run_limited "$START_LIMIT" in_dir "$WORKSPACE_DIR" "$AMC_BIN" init --minimal >>"$LOG_FILE" 2>&1 \
       || fail "AMC could not create the workspace. Details are in $LOG_FILE."
+    say "AMC_STATUS=Preparing your seal"
     PIN=$(cd "$WORKSPACE_DIR" && node "$APP_RESOURCES_DIR/recorder.mjs" new 2>>"$LOG_FILE") \
       || fail "AMC could not verify the new recorder against its private signing key."
     preview_create_secret amc-monitor "$PIN" || fail "AMC could not save the recorder in Keychain. Keep this folder intact."
@@ -552,12 +573,11 @@ preview_workspace() {
   (cd "$WORKSPACE_DIR" && node "$APP_RESOURCES_DIR/recorder.mjs" check) >>"$LOG_FILE" 2>&1 \
     || fail "This workspace does not match your trusted recorder. Check your Keychain and restore the original workspace."
   say "AMC_RECORDER=$PIN"
-  if [ ! -f "$WORKSPACE_DIR/.amc/users.yaml" ]; then
-    [ "${AMC_PREVIEW_NEW_WORKSPACE:-}" = 1 ] && [ ! -e "$USER_FILE" ] \
-      || fail "Your owner account is missing. Restore your original workspace to continue."
-    create_console_owner
+  if [ "$NEW_WORKSPACE" = 1 ]; then
+    first_person
+  elif [ ! -s "$WORKSPACE_DIR/.amc/users.yaml" ]; then
+    fail "Your owner account is missing. Restore your original workspace to continue."
   fi
-  [ -s "$USER_FILE" ] || fail "AMC could not identify the owner of this workspace. Restore your account information before continuing."
   start_studio "$WORKSPACE_DIR" --no-baseline
   unset AMC_VAULT_PASSPHRASE VAULT_PASSPHRASE
   live_daemon "$WORKSPACE_DIR" && lsof -nP -a -p "$DAEMON_PID" -iTCP:"$AMC_STUDIO_PORT" -sTCP:LISTEN -Fn 2>/dev/null | grep -Fxq "n127.0.0.1:$AMC_STUDIO_PORT" \
@@ -567,6 +587,10 @@ preview_workspace() {
 run_workspace() {
   ensure_runtime
   stop_studio "$DEMO_DIR"
+  if [ "$MODE" = account ] && [ ! -s "$WORKSPACE_DIR/.amc/users.yaml" ]; then
+    fail "AMC could not find your chat. Open the app again."
+  fi
+  [ ! -L "$WORKSPACE_DIR" ] || fail "The workspace folder is a link. Restore your original workspace to continue."
   mkdir -p "$WORKSPACE_DIR"
   chmod 700 "$WORKSPACE_DIR"
   if [ "$STUDIO_OS" = mac ]; then
@@ -579,10 +603,35 @@ run_workspace() {
   fi
   PORT=$(studio_port "$WORKSPACE_DIR" "$AMC_STUDIO_PORT")
   [ "$PREVIEW" != 1 ] || [ "$PORT" = "$AMC_STUDIO_PORT" ] || fail "The console address changed. Please restart AMC Preview."
-  [ "$STUDIO_OS" != mac ] || sign_in "http://127.0.0.1:$PORT"
+  PAGE=""
+  if [ "$STUDIO_OS" = mac ]; then
+    STATE=$(person state) || fail "AMC could not check your account. Restore your original workspace to continue."
+    if [ "$STATE" = first ] && [ ! -e "$USER_FILE" ] && [ ! -L "$USER_FILE" ]; then
+      if [ "$MODE" = account ]; then
+        person verify || fail "AMC could not confirm which program opened your workspace. Open AMC again."
+        preview_require_empty amc-console
+        AMC_VAULT_PASSPHRASE=$(keychain_read amc-vault "$KEY" || true)
+        [ -n "$AMC_VAULT_PASSPHRASE" ] || fail "Unlock your login keychain, then click Retry."
+        export AMC_VAULT_PASSPHRASE
+        create_console_owner
+        unset AMC_VAULT_PASSPHRASE
+      else
+        CODE=$(person chat) || fail "AMC could not open a private chat on this computer. Check your settings and open AMC again."
+        case "$CODE" in *[!A-Za-z0-9_-]*) fail "AMC could not open your chat. Open AMC again." ;; esac
+        [ "${#CODE}" = 32 ] || fail "AMC could not open your chat. Open AMC again."
+        PAGE="chat#start=$CODE"
+      fi
+    elif [ "$STATE" != owner ] || [ ! -s "$USER_FILE" ] || [ -L "$USER_FILE" ]; then
+      fail "AMC could not identify the owner of this workspace. Restore your account information before continuing."
+    fi
+    if [ -z "$PAGE" ]; then
+      person verify || fail "AMC could not confirm which program opened your local console, so it kept your password in Keychain."
+      sign_in "http://127.0.0.1:$PORT"
+    fi
+  fi
   STARTING_DIR=""
   say "AMC_TITLE=My workspace"
-  say "AMC_STUDIO_URL=http://127.0.0.1:$PORT/console/"
+  say "AMC_STUDIO_URL=http://127.0.0.1:$PORT/console/$PAGE"
 }
 
 run_demo() {
@@ -609,7 +658,7 @@ case "$MODE" in
     if command -v node >/dev/null 2>&1; then say "AMC_NODE=Node.js $(node --version 2>/dev/null | LC_ALL=C tr -cd 'A-Za-z0-9.+-' | cut -c1-40) ($(command -v node))"; fi
     if [ -f "$WORKSPACE_DIR/.amc/users.yaml" ]; then say "AMC_SETUP_DONE=1"; else say "AMC_SETUP_DONE=0"; fi
     ;;
-  workspace) run_workspace ;;
+  workspace|account) run_workspace ;;
   demo) run_demo ;;
   stop)
     stop_studio "$WORKSPACE_DIR"

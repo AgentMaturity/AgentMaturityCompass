@@ -1,0 +1,154 @@
+// The status item stays alive when the window closes. It holds no credentials.
+@implementation AMCStudioDelegate (DesktopMenu)
+- (void)openAMC:(id)sender {
+  [NSApp activateIgnoringOtherApps:YES];
+  [self.window makeKeyAndOrderFront:nil];
+}
+
+- (void)openPage:(NSMenuItem *)sender {
+  [self openAMC:nil];
+  NSString *page = sender.representedObject;
+  if (self.busy || ![self.mode isEqual:@"workspace"] || !self.studioURL ||
+      ![@[@"chat", @"approvals"] containsObject:page]) return;
+  NSURL *url = [NSURL URLWithString:page relativeToURL:[NSURL URLWithString:self.studioURL]];
+  [self.webView loadRequest:[NSURLRequest requestWithURL:url.absoluteURL]];
+}
+
+- (void)runMenuScript:(NSString *)reason done:(void (^)(id))done {
+  if (![self.mode isEqual:@"workspace"] || self.busy || !self.overlay.hidden ||
+      ![self isConsoleURL:self.webView.URL] || !self.menuScript.length) { done(nil); return; }
+  NSString *origin = [NSString stringWithFormat:@"http://127.0.0.1:%@", self.webView.URL.port];
+  [self.webView callAsyncJavaScript:self.menuScript arguments:@{@"expected":origin, @"why":reason ?: NSNull.null}
+    inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld completionHandler:^(id value, NSError *error) {
+      done(error ? nil : value);
+    }];
+}
+
+- (void)seeStop:(NSMenuItem *)item {
+  [self openAMC:nil];
+  NSString *detail = @"AMC blocks new work across this workspace. Work already sent may finish.";
+  if ([item.representedObject length]) detail = [detail stringByAppendingFormat:@"\n\nReason given\n%@", item.representedObject];
+  [self tell:@"Everything is stopped" detail:detail];
+}
+
+- (void)stopAgents:(id)sender {
+  [self openAMC:nil];
+  if (self.window.attachedSheet || self.stoppingAgents) return;
+  NSUInteger epoch = self.workspaceEpoch;
+  NSAlert *alert = [NSAlert new];
+  alert.messageText = @"Stop every agent?";
+  alert.informativeText = @"This stops new work that AMC controls in this workspace. Work already sent may finish. Give a reason for the record.";
+  NSTextField *reason = [NSTextField textFieldWithString:@""];
+  reason.frame = NSMakeRect(0,0,320,26);
+  reason.placeholderString = @"Reason, without passwords or keys";
+  reason.accessibilityLabel = @"Reason for stopping every agent";
+  alert.accessoryView = reason;
+  [alert addButtonWithTitle:@"Cancel"];
+  [alert addButtonWithTitle:@"Stop every agent"];
+  if ([alert runModal] != NSAlertSecondButtonReturn || epoch != self.workspaceEpoch) return;
+  NSString *value = [reason.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  if (!value.length || value.length > 500) {
+    [self tell:@"Give a reason" detail:@"Use one line of up to 500 characters. Leave out passwords and keys."];
+    return;
+  }
+  self.stoppingAgents = YES;
+  [self runMenuScript:value done:^(id result) {
+    self.stoppingAgents = NO;
+    if (epoch != self.workspaceEpoch) return;
+    [self refreshStatus];
+    if ([result isEqual:@201]) return;
+    if ([result isEqual:@403] || [result isEqual:@401])
+      [self tell:@"AMC did not stop the agents" detail:@"Sign in as the owner of this workspace and try again."];
+    else if ([result isEqual:@400])
+      [self tell:@"AMC did not accept that reason" detail:@"Use one line of up to 500 characters. Leave out passwords and keys."];
+    else [self tell:@"AMC could not confirm the stop" detail:@"Check what is running before you try again."];
+  }];
+}
+
+- (void)renderStatus:(NSDictionary *)status {
+  if (!self.statusItem) return;
+  NSNumber *count = [status[@"count"] isKindOfClass:NSNumber.class] ? status[@"count"] : nil;
+  NSNumber *working = [status[@"working"] isKindOfClass:NSNumber.class] ? status[@"working"] : nil;
+  BOOL stopped = [status[@"stopped"] isEqual:@YES];
+  BOOL ready = self.studioURL && [self.mode isEqual:@"workspace"] && self.overlay.hidden && !self.busy;
+  NSString *badge = count.integerValue > 0 ? count.stringValue : @"";
+  NSArray *names = @[@"Nothing needs you",@"One thing needs you",@"Two things need you",@"Three things need you"];
+  NSString *needs = !count ? @"Open AMC to check approvals" : count.unsignedIntegerValue < names.count ?
+    names[count.unsignedIntegerValue] : [NSString stringWithFormat:@"%@ things need you",count];
+  self.working = working;
+  self.statusItem.button.title = badge;
+  self.statusItem.button.accessibilityLabel = [@"AMC in the menu bar. " stringByAppendingString:needs];
+  NSApp.dockTile.badgeLabel = badge;
+  NSMenu *menu = [[NSMenu alloc] initWithTitle:@"AMC"];
+  menu.autoenablesItems = NO;
+  void (^page)(NSString *, NSString *) = ^(NSString *title, NSString *path) {
+    NSMenuItem *item = [self addItem:title action:@selector(openPage:) key:@"" to:menu];
+    item.representedObject = path;
+    item.enabled = ready;
+  };
+  page(needs, @"approvals");
+  for (NSString *row in status[@"rows"]) page(row, @"approvals");
+  [menu addItem:NSMenuItem.separatorItem];
+  NSString *summary = !working ? @"AMC could not check what is running" : working.integerValue == 0 ?
+    @"No agent is working" : working.integerValue == 1 ? @"1 agent is working" :
+    [NSString stringWithFormat:@"%@ agents are working",working];
+  if (stopped) summary = @"Everything is stopped";
+  if (!ready) summary = [self.mode isEqual:@"demo"] ? @"Demo workspace" : self.heading.stringValue;
+  [menu addItemWithTitle:summary action:nil keyEquivalent:@""].enabled = NO;
+  self.stopLabel.hidden = !stopped;
+  if (stopped) [self addItem:@"See what stopped" action:@selector(seeStop:) key:@"" to:menu].representedObject = status[@"reason"];
+  else [self addItem:@"Stop every agent" action:@selector(stopAgents:) key:@"" to:menu].enabled = ready && !self.stoppingAgents;
+  [menu addItem:NSMenuItem.separatorItem];
+  [self addItem:@"Open AMC" action:@selector(openAMC:) key:@"" to:menu];
+  page(@"New chat", @"chat");
+  [menu addItemWithTitle:@"Quit AMC" action:@selector(terminate:) keyEquivalent:@"q"].target = NSApp;
+  self.statusItem.menu = menu;
+}
+
+- (void)clearStatus {
+  self.workspaceEpoch++;
+  self.poll++;
+  [self renderStatus:nil];
+}
+
+- (void)refreshStatus {
+  NSUInteger ticket = ++self.poll;
+  self.pendingPoll = ticket;
+  [self runMenuScript:nil done:^(id value) {
+    if (ticket != self.poll) return;
+    self.pendingPoll = 0;
+    [self renderStatus:[value isKindOfClass:NSDictionary.class] ? value : nil];
+  }];
+  // A suspended web process cannot leave a stale number indefinitely.
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    if (ticket == self.poll && self.pendingPoll == ticket) { self.poll++; [self renderStatus:nil]; }
+  });
+}
+
+- (void)installStatus {
+  NSURL *script = [NSBundle.mainBundle URLForResource:@"menu" withExtension:@"js"];
+  if (script) self.menuScript = [[NSString stringWithContentsOfURL:script encoding:NSUTF8StringEncoding error:nil]
+    stringByAppendingString:@"\nreturn desktopMenu(expected,why);"];
+  self.statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+  NSImage *needle = [NSImage imageNamed:@"NeedleTemplate"];
+  needle.template = YES;
+  self.statusItem.button.image = needle;
+  self.statusItem.button.imagePosition = NSImageLeading;
+  self.stopLabel = [NSTextField labelWithString:@"Everything is stopped"];
+  self.stopLabel.textColor = NSColor.systemRedColor;
+  self.stopLabel.translatesAutoresizingMaskIntoConstraints = NO;
+  [self.window.contentView addSubview:self.stopLabel];
+  NSLayoutGuide *layout = self.window.contentLayoutGuide;
+  [NSLayoutConstraint activateConstraints:@[
+    [self.stopLabel.centerXAnchor constraintEqualToAnchor:layout.centerXAnchor],
+    [self.stopLabel.bottomAnchor constraintEqualToAnchor:layout.topAnchor constant:-8]
+  ]];
+  [self renderStatus:nil];
+  [NSTimer scheduledTimerWithTimeInterval:30 repeats:YES block:^(NSTimer *timer) { [self refreshStatus]; }];
+  [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidWakeNotification
+    object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+      [self clearStatus];
+      [self refreshStatus];
+    }];
+}
+@end

@@ -362,7 +362,16 @@ fi
     return { status: result.status, field };
   };
   const start = (setup = false) => {
-    const { field, status } = run("workspace", setup);
+    if (setup) {
+      const chat = run("workspace", true);
+      expect(chat.status).toBe(0);
+      expect(!!chat.field("AMC_SESSION")).toBe(false);
+      const link = chat.field("AMC_STUDIO_URL") ?? "";
+      expect(link.split("#")[0]).toBe(base + "/console/chat");
+      expect(/^start=[A-Za-z0-9_-]{32}$/.test(link.split("#")[1] ?? "")).toBe(true);
+      expect(readdirSync(vault).some(name => name.startsWith("amc-console."))).toBe(false);
+    }
+    const { field, status } = run(setup ? "account" : "workspace");
     if (status !== 0) throw new Error(`${field("AMC_ERROR") ?? "Launcher failed"} (${home})`);
     expect(field("AMC_STUDIO_URL")).toBe(base + "/console/");
     expect(!!field("AMC_SESSION")).toBe(true);
@@ -422,7 +431,7 @@ if (app && process.platform === "darwin") test("bundled AMC can start, sign, res
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const browser = await (process.env.AMC_PREVIEW_WEBKIT ? webkit : chromium).launch({ headless: true });
   try {
-    expect(run("workspace").field("AMC_ERROR")).toContain("Set Up My Workspace");
+    expect(run("workspace").field("AMC_ERROR")).toContain("Open the AMC app");
     writeFileSync(join(vault, "deny"), "denied");
     expect(run("workspace", true).field("AMC_ERROR")).toContain("Keychain");
     expect(readdirSync(vault)).toEqual(["deny"]);

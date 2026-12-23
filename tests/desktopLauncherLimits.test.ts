@@ -391,3 +391,21 @@ test("S-10: every installer and launcher states the one Node rule from package.j
   expect(sources).not.toMatch(/Node\.js 22 or 24/);
   expect(readFileSync(resolve("scripts/package-desktop-installers.mjs"), "utf8")).toContain("Node.js ${nodeMajor} or newer");
 });
+
+test.skipIf(process.platform === "win32")("Linux shows the check, start and actual local address in order", () => {
+  const b = box("linux");
+  const wrapper = join(b.dir, "amc-studio.sh");
+  writeFileSync(wrapper, desktopFile("amc-studio-linux.sh", {}));
+  writeFileSync(join(b.stubs, "xdg-open"), '#!/bin/sh\nprintf "%s" "$1" >"$HOME/opened"\n', {mode:0o755});
+  const start = (url: string) => {
+    writeFileSync(join(b.dir, "launch-studio.sh"), 'echo "AMC_STATUS=Starting the record book"\necho "AMC_STUDIO_URL=$ADDRESS"\n');
+    return spawnSync("/bin/sh", [wrapper], {env:{ HOME:b.dir, ADDRESS:url, PATH:b.stubs + ":/usr/bin:/bin" }, encoding:"utf8"});
+  };
+  expect(start("https://example.invalid/console/").status).toBe(1);
+  expect(existsSync(join(b.dir,"opened"))).toBe(false);
+  const url = "http://127.0.0.1:49129/console/";
+  const opened = start(url);
+  expect(opened.status).toBe(0);
+  expect(opened.stdout).toContain("Starting AMC\nChecking AMC on this computer\nStarting the record book\nAMC is running.\nOpen  " + url);
+  expect(readFileSync(join(b.dir,"opened"),"utf8")).toBe(url);
+});

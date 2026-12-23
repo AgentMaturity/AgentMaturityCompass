@@ -2,7 +2,7 @@
 
 Start with a fictional task. You can try AMC without an AI account or API key.
 
-**If you have the local Mac preview**, open **AMC Preview** and choose **Set Up My Workspace**. Follow [the Mac setup steps](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview) to protect your account. Choose **Built into this Mac app** for an on-device reply when available. **Sample reply** repeats the input so you can see what AMC records.
+**If you have the local Mac preview**, open **AMC Preview** to start a chat. For this guided task, choose **Keep my work** and then **Make an account**. Follow [the Mac setup steps](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview) to protect your account. Choose **Built into this Mac app** for an on-device reply when available. **Sample reply** repeats the input so you can see what AMC records.
 
 **If someone set up AMC for you**, use the address your operator gave you. Sign in with your workspace account. This is separate from your model provider account.
 

@@ -89,13 +89,13 @@ describe("website hero truth", () => {
   test("the macOS app section says the app sets up your own workspace and keeps the demo one menu item away", () => {
     const desktop = read("website/get.html").match(/<(article|section) id="desktop"[\s\S]*?<\/\1>/)?.[0] ?? "";
     expect(desktop).not.toBe("");
-    expect(desktop).toContain("On first launch the macOS app asks whether to set up your own workspace or try the demo.");
+    expect(desktop).toContain("On first launch the macOS app opens a chat in your own workspace.");
     expect(desktop).toContain("Studio &gt; Try the Demo switches to the view-only demo, and Studio &gt; Open My Workspace switches back.");
     expect(desktop).toContain("ad-hoc signed, not notarized");
     expect(desktop).toContain("No download of the current version is published");
     // The app's words live in its source (scripts/desktop/StudioApp.m), which the packager compiles.
     const script = read("scripts/package-desktop-installers.mjs") + read("scripts/desktop/StudioApp.m");
-    for (const label of ["Set Up My Workspace", "Try the Demo", "Open My Workspace", "/w/demo/console/"]) expect(script).toContain(label);
+    for (const label of ["Keep my work", "Make an account", "Try the Demo", "Open My Workspace", "/w/demo/console/"]) expect(script).toContain(label);
   });
 
   test("the hero's Get AMC route is the README's source build and every menu line the page names is a real front-door label", () => {

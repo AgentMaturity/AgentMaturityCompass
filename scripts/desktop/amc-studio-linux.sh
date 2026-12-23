@@ -6,6 +6,10 @@
 set -eu
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ -z "${HOME:-}" ] || [ "$HOME" = / ]; then
+  echo "AMC could not find your home folder. Sign in to this computer again."
+  exit 1
+fi
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 ICON_NAME=agent-maturity-compass-studio
 
@@ -49,12 +53,16 @@ trap 'rm -rf "$WORK"' EXIT
 trap 'INTERRUPTED=1' INT TERM HUP
 INTERRUPTED=0
 
-echo "Agent Maturity Compass Studio"
+if [ "$MODE" = stop ]; then
+  echo "Stopping AMC"
+else
+  echo "Starting AMC"
+  echo "Checking AMC on this computer"
+fi
 { sh "$HERE/launch-studio.sh" "$MODE"; echo "$?" >"$WORK/status"; } | while IFS= read -r LINE; do
   case "$LINE" in
     AMC_STATUS=*) printf '%s\n' "${LINE#AMC_STATUS=}" ;;
-    AMC_NODE=*) printf 'Using %s\n' "${LINE#AMC_NODE=}" ;;
-    AMC_ERROR=*) printf 'Problem: %s\n' "${LINE#AMC_ERROR=}" ;;
+    AMC_ERROR=*) printf '%s\n' "${LINE#AMC_ERROR=}" ;;
     AMC_STUDIO_URL=*) printf '%s\n' "${LINE#AMC_STUDIO_URL=}" >"$WORK/url" ;;
   esac
 done
@@ -71,7 +79,18 @@ if [ "$STATUS" != 0 ] || [ ! -s "$WORK/url" ]; then
   exit 1
 fi
 URL=$(cat "$WORK/url")
-echo "The Compass Console is at $URL"
+# Open only the local address for this launch mode. Never hand a private link to xdg-open.
+PAGE=console
+[ "$MODE" != demo ] || PAGE=w/demo/console
+PORT=${URL#http://127.0.0.1:}
+PORT=${PORT%%/*}
+case "$PORT" in ''|*[!0-9]*|??????*) PORT=0 ;; esac
+if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ] || [ "$URL" != "http://127.0.0.1:$PORT/$PAGE/" ]; then
+  echo "AMC could not check the local address. Start AMC again."
+  exit 1
+fi
+echo "AMC is running."
+echo "Open  $URL"
 echo "AMC keeps running after you close this window. To stop it: sh \"$HERE/amc-studio.sh\" --stop"
 if command -v xdg-open >/dev/null 2>&1; then
   xdg-open "$URL" >/dev/null 2>&1 || echo "Open that address in your browser."
