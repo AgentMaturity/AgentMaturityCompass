@@ -8,7 +8,7 @@ import { endedBadly } from "./fails.js";
 import { follow, pour, tail, writing } from "./live.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
-import { withWork } from "./setup.js";
+import { withWork, workingRules } from "./setup.js";
 import { chatLocation } from "./taskAddress.js";
 import { alive, timesOf, turnsOf } from "./turns.js";
 
@@ -34,6 +34,7 @@ export function now(state) {
       ? { ...turn, provider: writer.provider, model: writer.model } : turn));
   return {
     ...state, task, turns, waits, busy, writer,
+    notice: state.notice && state.notice === state.can?.scope?.message ? workingRules(state) || state.notice : state.notice,
     stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
     folder: task ? task.tools === "workspace" : state.folder
   };

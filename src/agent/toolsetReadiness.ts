@@ -83,7 +83,7 @@ export function checkToolsetReadiness(workspace: string, options: {
   // The path helper, not a string literal: a check that drifts from the thing
   // it checks reports "ready" for a workspace that is not.
   if (!existsSync(runtimeFirewallPolicyPath(workspace))) {
-    blockers.push("no signed runtime firewall policy — run: amc firewall enable");
+    blockers.push("AMC has no working rules here yet, so an AI cannot use files in this folder. An owner can set up working rules — run: amc firewall enable");
   }
 
   const snapshot = options.snapshot ?? loadVerifiedToolsConfigSnapshot(workspace);

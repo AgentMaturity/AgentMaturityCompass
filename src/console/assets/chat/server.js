@@ -1,5 +1,6 @@
 // Everything that the chat page asks AMC for. What AMC answers comes back as data, a refusal is thrown with its `code`.
 import { apiGet, apiNativeRequest, getCurrentUser, withBase } from "../api.js";
+import { owner } from "../self/facts.js";
 import { askRecord } from "../evidence/ask.js";
 import { PLAN } from "./ais.js";
 import { programProblem } from "./programView.js";
@@ -18,7 +19,8 @@ export async function options() {
   checkSession(data);
   if (data.agentId && data.agentId !== agent()) throw new Error("AMC returned setup for another agent.");
   proof = data.nativeCsrfToken;
-  return data;
+  const me = getCurrentUser();
+  return { ...data, owner: owner(me) && !me.isAdmin };
 }
 
 function checkSession(data) {
