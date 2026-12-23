@@ -42,7 +42,7 @@ screen("users", "#userRows tr", () => {
   await page.locator("#inviteAddress").getByText(/On this computer/).waitFor();
   await page.keyboard.press("Escape");
   await page.getByText("Two people.").waitFor();
-  expect(await page.locator(".y-ticket").count()).toBe(0);
+  await page.locator(".y-ticket").waitFor({ state: "detached" }); // the first password leaves the page with the box
   await page.locator(".y-bar").getByText("New password").click();
   await press(page, "Next");
   await page.locator("#phoneCode").waitFor();
