@@ -59,7 +59,7 @@ function foot(turn, index, view, last) {
   const keep = can?.owner && complete && !task.queue && !task.trial && !madeUp(task) && !madeUp(turn)
     && Number.isSafeInteger(turn.n) && turn.n > 0;
   const { at } = turn, cost = !task.helperId && costOf(turn, task, turns.length), n = index + 1;
-  return html`<div class="c-foot"><div class="c-do">${last && !task.trial && !task.queue && !task.archived && Object.entries(WISH_LABELS).map(([wish, label]) =>
+  return html`<div class="c-foot"><div class="c-do">${!view.readOnly && last && !task.trial && !task.queue && !task.archived && Object.entries(WISH_LABELS).map(([wish, label]) =>
     html`<button type="button" class="c-act" data-act="wish" data-val="${wish}">${label}</button>`)}
     <button type="button" class="c-act" data-act="copy" data-val="${index}" aria-label="Copy answer ${n}">${
     ico("copy", 18)}<span>Copy</span></button>
@@ -117,7 +117,7 @@ function answer(turn, index, now, last) {
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
     madeUpNote(ai)}</p>${steps(turn.steps, true)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
-    ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
+    ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}

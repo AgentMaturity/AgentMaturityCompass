@@ -71,6 +71,14 @@ test("a person without an account makes no request for skills or personal lines"
 import { acts, suggest } from "../../../src/console/assets/chat/help.js";
 import { now } from "../../../src/console/assets/chat/flow.js";
 
+test("a session without personal chat access never requests a private suggestion", async () => {
+  const { calls } = tab();
+  const task = { taskId: "a".repeat(64), state: "failed", failure: { code: "QUOTA" }, revision: 2, provider: "anthropic" };
+  const state = { canCopyChat: false, open: task.taskId, chat: { task, events: [{ kind: "user", text: "Hello" }] }, times: [], fail: { kind: "used" } };
+  await suggest({ state, draw: vi.fn(), set: vi.fn() });
+  expect(calls).toEqual([]);
+});
+
 test("a browser guess appears only after the service has no suggestion", async () => {
   tab();
   const task = { taskId: "a".repeat(64), state: "failed", failure: { code: "QUOTA" }, revision: 2, provider: "anthropic" };
@@ -111,4 +119,12 @@ test("a suggestion only reads until pressed and a lost reply keeps both request 
   expect(sent[0]).toMatchObject({ words: true, upTo: 0, replaces: true, expectedRevision: 2, provider: "openai", model: "m" });
   expect(sent[1]).toMatchObject({ expectedRevision: 1, prompt: "Write a note" });
   expect(sent.slice(2)).toEqual(sent.slice(0, 2));
+});
+
+test("an operator does not request the owner's skills", async () => {
+  const { person, calls } = tab();
+  person.roles = ["OPERATOR"];
+  await whoami();
+  expect(await skills()).toEqual([]);
+  expect(calls).toEqual(["/auth/me"]);
 });

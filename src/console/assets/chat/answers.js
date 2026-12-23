@@ -46,8 +46,8 @@ const copyAnswer = async (index, button, api) => {
 function more(index, button, api) {
   const view = now(api.state), last = Number(index) === view.turns.length - 1;
   const brief = buildLink(view, view.turns[index], last);
-  const from = !view.task.trial && !view.task.queue && canMove(view.task) && view.turns[index].n !== null && wordsOnly(view.turns.slice(0, Number(index) + 1));
-  menu(api, button, "With this answer", html`${last && !view.task.trial && !view.task.queue && !view.task.archived && html`${line("globe", "In another language", { act: "language" })}
+  const from = !view.readOnly && !view.task.trial && !view.task.queue && canMove(view.task) && view.turns[index].n !== null && wordsOnly(view.turns.slice(0, Number(index) + 1));
+  menu(api, button, "With this answer", html`${last && !view.readOnly && !view.task.trial && !view.task.queue && !view.task.archived && html`${line("globe", "In another language", { act: "language" })}
     ${line("retry", "Try again", { act: "wish", val: "again", text: "Another answer to the same question" })}
     ${canAskBoth(view) && line("agents", "Ask another AI", { act: "other", text: "Two answers side by side" })}`}
     ${brief && line("agents", "Let an agent do this", { to: brief })}

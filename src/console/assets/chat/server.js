@@ -177,5 +177,5 @@ export const used = (id, turn) => maybe("about", async () => {
 export const signal = (name, id) => maybe("about", async () => (await change(`${ABOUT}/signals`, { signal: name, chat: id })).ask, null);
 export const answerAsk = (id, body) => change(`${ABOUT}/asked/${id}`, body);
 export const forgetLine = (id) => change(`${ABOUT}/lines/${id}`, {}, "DELETE");
-export const skills = () => maybe("skills", async () =>
+export const skills = async () => !owner(getCurrentUser()) ? [] : maybe("skills", async () =>
   (await apiNativeRequest("/api/v1/skills")).skills.filter(({ state }) => state === "ready"), []);

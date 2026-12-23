@@ -1,3 +1,4 @@
+import { chatRole } from "../self/facts.js";
 import { clinicOwner } from "../example/facts.js";
 import { emptyMonth } from "../look/parts/emptyMonth.js";
 import { installed, stops } from "./routes.js";
@@ -8,15 +9,15 @@ import { keepMyWork } from "../look/parts/account.js";
 import { agentUrl, builder, clock, cost, day, deadline, demo, greetingName, owner, planUrl, projects, records, stamp } from "./facts.js";
 import { blocked, jobDoor, notices, stopWords, summary, update } from "./common.js";
 
-const ask = main => html`<a class="pane h-ask" href="./chat">Ask any AI a question
+const ask = (me, main, role = chatRole(me)) => role ? btn(role.label, { to: role.to, go: main, quiet: !main }) : html`<a class="pane h-ask" href="./chat">Ask any AI a question
   <span class="btn ${main ? "go" : "quiet"}">Open Chat ${ico("chat")}</span></a>`;
 const build = () => html`<a class="btn" id="homeBuildTile" href="./a4?new=1">${ico("plus")}Give an agent a job</a>`;
 const sample = s => clinicOwner(s.me) ? "./example" : `./chat?agent=${encodeURIComponent(s.id)}&sample=1`;
 
 function first(s, title) {
   return html`<div class="w-top w-day"><h1 id="homeGreeting">${title}</h1>
-    <p class="sub">Ask a question, or see how AMC checks an agent’s work.</p>
-    <div class="w-bar" data-lamp="1.3">${ask(true)}${keepMyWork(s.me)}</div></div>
+    <p class="sub">${chatRole(s.me)?.text || "Ask a question, or see how AMC checks an agent’s work."}</p>
+    <div class="w-bar" data-lamp="1.3">${ask(s.me, true)}${keepMyWork(s.me)}</div></div>
     ${shelf(s)}`;
 }
 
@@ -59,7 +60,7 @@ function chats(s) {
       html`<li style="--i:${i + (3 - list.length) / 2}"><a class="paper h-chat"
       href="./chat?agent=${encodeURIComponent(s.id)}&amp;chat=${encodeURIComponent(t.taskId)}">
       <strong>${t.title || t.model || (t.provider === "stub" ? "Made-up answers" : t.provider)}</strong>
-      ${t.title && html`<span>${t.model || t.provider}</span>`}<small>${stamp(t.updatedAt)}</small>${t.provider === "stub" && html`<span>No AI ran.</span>`}</a></li>`)}</ul>${ask(true)}</div>`;
+      ${t.title && html`<span>${t.model || t.provider}</span>`}<small>${stamp(t.updatedAt)}</small>${t.provider === "stub" && html`<span>No AI ran.</span>`}</a></li>`)}</ul>${ask(s.me, true)}</div>`;
 }
 
 function stopTitle(s) {
@@ -87,7 +88,7 @@ function headline(s, d) {
     <div class="actions">${btn(action[0], { to: action[1], go: true, cls: "big" })}
     ${btn(stopped ? "See what they did today" : "All requests", { to: stopped ? "./evidence" : "./approvals", quiet: true })}</div></div>
     ${stopped ? html`<div class="h-pic h-stop" data-lamp>${ico("stopped", 220)}</div>` : scene(step || q, s.now)}
-    <div class="h-rest">${others(stopped ? d.list : d.rest, s.now)}${!stopped && ask(false)}</div></div>`;
+    <div class="h-rest">${others(stopped ? d.list : d.rest, s.now)}${!stopped && ask(s.me, false)}</div></div>`;
 }
 
 function money(u) {

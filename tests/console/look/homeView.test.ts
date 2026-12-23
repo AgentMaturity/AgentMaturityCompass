@@ -103,3 +103,14 @@ test("home uses the chosen name verbatim and draws no dot for an unpriced day", 
   expect(plain).not.toContain('class="bars"');
   expect(String(view({ ...state, greeting: "mEeRa <b>" }))).toContain(", mEeRa &lt;b&gt;.");
 });
+
+test("Home offers the first useful destination for the person's roles", () => {
+  for (const [roles, action] of [
+    [["VIEWER", "AUDITOR", "APPROVER"], "Open Approvals"], [["AUDITOR"], "Open Evidence"],
+    [["VIEWER"], "Open Evidence"], [["APPROVER", "OPERATOR"], "Open Chat"]
+  ] as const) {
+    const page = String(view({ ...base, me: { ...me, roles } }));
+    expect(page).toContain(action);
+    if (action !== "Open Chat") expect(page).not.toMatch(/Ask any AI|Open Chat/);
+  }
+});

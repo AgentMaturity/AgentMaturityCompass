@@ -41,7 +41,7 @@ const days = (chats, state) => [...new Set(chats.map(({ updatedAt }) => dayOf(up
     .map((task) => entry(task, state))}</ul></section>`);
 
 /** `field` is the id of the search field: the column and the box can stand in the page at the same time. */
-export const list = ({ chats, work, archived, listNotice = "", ...state }, field = "c-find") => html`${btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${
+export const list = ({ chats, work, archived, listNotice = "", ...state }, field = "c-find") => html`${!state.readOnly && btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${
   (work || archived) && html`<button class="c-act" data-act="history-list">${archived ? "Show current chats" : "Show archived chats"}</button>`}${
   listNotice && html`<p class="c-off" role="status">${listNotice}</p>`}${chats.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
       <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>
