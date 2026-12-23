@@ -74,7 +74,8 @@ export async function deliver({ id, copy, upTo, beside, words, ai, folder }, tas
 }
 
 const wait = (time) => new Promise((done) => setTimeout(done, time));
-/** A chat leaves the list only when it is closed. It closes only after it was let go, and nobody may write in it then. */
+/** A chat leaves the list only when it is closed, and AMC closes a chat only while it stands open. So one that was let go
+ *  is opened once more, which takes some seconds. */
 export async function archive({ taskId }) {
   let { task } = await read(taskId);
   const still = async () => {
@@ -85,8 +86,7 @@ export async function archive({ taskId }) {
   };
   if (task.state === "running") task = await act(task, "cancel");
   await still();
-  if (task.state === "idle" || task.state === "failed") task = await act(task, "release");
-  await still();
+  if (task.canResume) task = await withRoom(() => act(task, "resume"), taskId);
   if (task.state !== "closed") task = await act(task, "verify");
   await still();
   return act(task, "archive");

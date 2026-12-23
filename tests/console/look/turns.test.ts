@@ -33,6 +33,9 @@ describe("the questions and answers of a chat", () => {
     const events = [event("user", "One?"), event("assistant", "1"), event("user", "Two?"), event("user", "", picture), event("assistant", "2"), event("user", "Three?")];
     expect(turnsOf(events, view()).map(({ n }) => n)).toEqual([1, 2, 3]);
     expect(turnsOf(events, view({ droppedEvents: 4 })).map(({ n }) => n)).toEqual([null, null, null]);
+    // An AMC that says the number at the first part of a question knows it also then.
+    const counted = [event("user", "", { ...picture, message: 7 }), event("user", "Seven?"), event("user", "", { ...picture, message: 8 }), event("user", "Eight?")];
+    expect(turnsOf(counted, view({ droppedEvents: 4 })).map(({ n, you }) => [n, you])).toEqual([[7, "Seven?"], [8, "Eight?"]]);
   });
 
   test("a picture and work with tools are more than words, a text file is not", () => {

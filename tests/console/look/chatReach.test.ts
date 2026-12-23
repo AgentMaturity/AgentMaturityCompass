@@ -142,4 +142,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("everybody can use the
       });
     }
   }
+
+  const STOPPED = { active: true, unverifiable: 0, kills: [{ signature: "signed", scope: { kind: "workspace", id: "workspace" }, issuedBy: "owner", issuedTs: Date.now(), reason: "A test", mode: "stop_all" }] };
+  for (const [width, height] of [[1440, 900], [1024, 620]] as const) {
+    test(`a stop of everything stands above the chat, and the message bar stays in sight: ${width} x ${height}`, () => withChat(browser, async ({ page }) => {
+      await page.getByText("Everything that AMC controls is stopped.").waitFor();
+      const [band, head, bar] = await Promise.all([".stop-band", ".c-head", ".c-bar"].map(async (part) => (await page.locator(part).boundingBox())!));
+      expect(band!.y + band!.height).toBeLessThanOrEqual(head!.y);
+      expect(bar!.y + bar!.height).toBeLessThanOrEqual(height);
+      expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+    }, { options: { viewport: { width, height } }, answers: { instead: (path) => path === "/api/v1/runtime/kill-switch" && { status: 200, body: { ok: true, data: STOPPED } } } }));
+  }
 });

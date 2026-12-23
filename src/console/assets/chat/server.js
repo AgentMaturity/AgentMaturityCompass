@@ -46,11 +46,12 @@ export const rename = (task, title) => change(`${CHATS}/${task.taskId}/title`, {
 export const rows = async (id) => (await apiNativeRequest(`${CHATS}/${id}/timeline?${AGENT}`)).events;
 export const liveAddress = (id) => withBase(`${CHATS}/${id}/live?${AGENT}`);
 
-/**
- * The one switch for what AMC learns next: names for chats, moving the words of a chat to another AI, and deleting a
- * chat. All three come together, and a chat with a name is the sign that they are there.
- */
+/* What AMC learns next. These two are the only places that know whether it is there. */
+
+/** Names for chats, and copying the words of a chat to another AI: a chat with a name is the sign that AMC does both. */
 export const canMove = (task) => typeof task?.title === "string";
+/** Deleting the words of a chat. AMC has to say so in its options. Until then a chat can only leave the list. */
+export const canForget = (can) => can.forget === true;
 
 /* ---- keys of AI companies, a ChatGPT plan, and the AIs on this computer ---- */
 

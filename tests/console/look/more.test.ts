@@ -137,6 +137,24 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     }, { chats });
   });
 
+  test("a chat that broke off with AMC stays in the list, and the page says why", () => {
+    const chats = clinic({ forget: false }), id = [...chats.chats.keys()].at(-1)!, { view } = chats.chats.get(id)!;
+    chats.chats.get(id)!.view = { ...view, state: "closed", canResume: false, turnEndReason: "cancelled", error: "The prior submission may have started." };
+    return withChat(browser, async ({ page }) => {
+      await press(page, "Name, save or remove this chat");
+      await box(page).getByRole("button", { name: /^Take it out of the list/ }).click();
+      await box(page).getByRole("button", { name: "Take it out" }).click();
+      await expect.poll(() => page.locator("#toast").innerText()).toContain("This chat stays in the list.");
+      expect(await page.locator(".c-open").count()).toBe(5);
+      expect(await box(page).count()).toBe(0);
+    }, { chats });
+  });
+
+  test("an AMC that names chats but cannot delete their words offers the name, and promises no deleting", () => withChat(browser, async ({ page }) => {
+    await press(page, "Name, save or remove this chat");
+    expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual(["Give it another name", "Save it as a file", "Take it out of the list"]);
+  }, { chats: clinic({ forget: false }) }));
+
   test("Find hides what does not fit, and leads to the chat", () => withChat(browser, async ({ page }) => {
     await page.getByRole("searchbox", { name: "Search your chats" }).fill("contract");
     expect(await page.locator(".c-open:visible strong").allInnerTexts()).toEqual(["The supplier contract in ten lines"]);

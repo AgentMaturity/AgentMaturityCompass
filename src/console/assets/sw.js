@@ -169,6 +169,7 @@ function staticAssets() {
     assetPath("assets/look/tokens.css"),
     assetPath("assets/look/parts/answer.css"),
     assetPath("assets/look/parts/bar.css"),
+    assetPath("assets/look/parts/pop.css"),
     assetPath("assets/look/parts/ways.css"),
     assetPath("assets/look/boxes.js"),
     assetPath("assets/look/find.js"),

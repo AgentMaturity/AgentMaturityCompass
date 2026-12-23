@@ -75,6 +75,8 @@ export class ChatStandIn {
   readonly sent: { path: string; body: Body }[] = [];
   keys = keyStore();
   later = true;
+  /** AMC says in its options that it can delete the words of a chat. */
+  forget = true;
   /** The small AI of the Mac app is there. */
   small = false;
   /** Tools for a folder are ready. */
@@ -274,7 +276,7 @@ export class ChatStandIn {
       schemaVersion: "2026-09-08", agentId: "default", demo: false, providers: [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in",
       scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
       limits: { maxActive: 4, maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000, idleTimeoutMs: 900_000, lifetimeMs: 3_600_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
-      validation: null, boundary: "", executionBlocked: false, shell: { unconfined: false }
+      validation: null, boundary: "", executionBlocked: false, shell: { unconfined: false }, ...(this.later && this.forget && { forget: true })
     };
   }
 
@@ -362,9 +364,12 @@ export class ChatStandIn {
       this.#set(chat, { state: "cancel-requested" });
       chat.stop?.();
     } else if (action === "verify") {
-      this.#set(chat, { state: "closed", verification: "workspace-key-consistency" });
+      // AMC closes a chat only while it stands open. One that was let go stays as it is: seen with the real server.
+      if (!chat.view.sessionId) return refuse(409, "NATIVE_NO_SESSION");
+      if (state !== "released") this.#set(chat, { state: "closed", verification: "workspace-key-consistency" });
     } else if (action === "archive") {
-      if (state !== "closed") return refuse(409, "NATIVE_ARCHIVE_REFUSED");
+      if (state !== "closed") return refuse(409, "NATIVE_ARCHIVE_NOT_CLOSED");
+      if (chat.view.error?.startsWith("The prior submission")) return refuse(409, "NATIVE_ARCHIVE_UNCERTAIN");
       this.#set(chat, { archived: true });
     } else if (action === "title") {
       this.#set(chat, { title: (body.title as string) || firstWords(chat.events[0]?.text ?? "") });
@@ -384,7 +389,7 @@ export class ChatStandIn {
     if (events.some(({ kind, attachment }) => attachment || !["user", "assistant"].includes(kind))) {
       return refuse(409, "NATIVE_FORK_UNSUPPORTED_FORMAT", "This chat holds more than words. AMC copies only words.");
     }
-    const view = this.#view({ provider, model, state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: chat.view.title });
+    const view = this.#view({ provider, model, state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
     const next: Chat = { view, events: events.map((event) => ({ ...event })), ends: [], words: "", held: false, readers: new Set() };
     this.#set(next, {});
     this.chats.set(view.taskId, next);

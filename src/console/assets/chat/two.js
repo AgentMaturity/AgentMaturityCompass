@@ -13,7 +13,7 @@ import { nameOfChat } from "./list.js";
 import { follow, pour, tail, writing } from "./live.js";
 import { anotherAi, choices, leavesNow, menu } from "./menus.js";
 import { archive, deliver } from "./send.js";
-import { canMove, read } from "./server.js";
+import { canMove, read, rename } from "./server.js";
 import { costOf, turnsOf, wordsOnly } from "./turns.js";
 
 /** A second AI needs the chat up to the question. Where AMC cannot copy it, only a first question can go to both. */
@@ -109,6 +109,8 @@ async function takeOne(which, _, api) {
   if (first) api.draw({ two: null, next, chats: others });
   else {
     api.set({ chats: others, names: { ...names, [two.task.taskId]: nameOfChat(chat.task, names) } });
+    // AMC names the second chat after its first words. A name that the person gave to this chat goes along.
+    if (canMove(two.task) && two.task.title !== chat.task.title) await rename(two.task, chat.task.title).catch(() => undefined);
     await openChat(api, two.task.taskId, "replaceState");
     const { task } = api.state.chat;
     api.draw({ next, chats: [task, ...others.filter(({ taskId }) => taskId !== task.taskId)] });

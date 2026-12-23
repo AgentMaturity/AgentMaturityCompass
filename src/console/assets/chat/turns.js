@@ -37,8 +37,9 @@ export function turnsOf(events, task) {
   for (const event of events) {
     const turn = turns.at(-1);
     if (event.kind === "user") {
-      if (!goesWith(event, turn)) {
-        turns.push({ n: task.droppedEvents > 0 ? null : turns.length + 1, you: "", files: [], pictures: [], say: "", steps: [] });
+      if (event.message || !goesWith(event, turn)) { // `message`: the number, where AMC says it
+        const n = event.message ?? (task.droppedEvents > 0 ? null : turns.length + 1);
+        turns.push({ n, you: "", files: [], pictures: [], say: "", steps: [] });
       }
       change(event.attachment ? { pictures: [...turns.at(-1).pictures, event.attachment] } : partsOf(event.text));
     } else if (turn && event.kind === "assistant") {

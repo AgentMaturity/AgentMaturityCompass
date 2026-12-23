@@ -41,6 +41,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
       await picture(look.page, `person-1440-${colorScheme}`);
       const [box, face] = [(await menu.boundingBox())!, (await look.page.locator(".me").boundingBox())!];
       expect(box.y).toBeGreaterThanOrEqual(face.y + face.height); // it does not cover what opened it
+      const { width, height } = (await menu.locator(".face").boundingBox())!;
+      expect([width, height]).toEqual([40, 40]); // round, whatever the length of the name
       expect(look.trouble).toEqual([]);
     }, { colorScheme });
   });

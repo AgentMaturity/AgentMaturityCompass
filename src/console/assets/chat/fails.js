@@ -51,6 +51,9 @@ const FAILS = {
   toolong: () => ["That is too long for the small AI.", `${KEPT} Ask in fewer words, or let another AI answer.`, CHANGE],
   signs: () => ["The small AI cannot read the signs <|.", `${KEPT} Take them out, then send your words again.`, CHANGE],
   thinking: ({ ai }) => [`${nameOf(ai)} thought until its answer had no room left.`, `${KEPT} Ask for less at once.`, CHANGE],
+  refusal: ({ ai }) => [`${nameOf(ai)} stopped this answer because of its own rules.`,
+    `${KEPT} Ask in other words, or let another AI answer.`, CHANGE],
+  overlong: ({ ai }) => [`This chat is too long for ${nameOf(ai)}.`, `${KEPT} A new chat has room for them. This one stays as it is.`, NEW],
   empty: ({ ai }) => [`${nameOf(ai)} gave an empty answer.`, KEPT, AGAIN],
   full: () => ["This chat is full.", `${KEPT} A new chat has room for them. This one stays as it is.`, NEW],
   closed: () => ["This chat cannot go on.", `${KEPT} A new chat can take them. What was said here stays.`, NEW],
@@ -66,6 +69,10 @@ const FAILS = {
   rules: (at) => [`The rules of this workspace keep your words from ${companyOf(at.ai)}.`,
     `${KEPT} Another AI can answer them.`, other(at)],
   locked: ({ why }) => ["The place where AMC keeps your keys is locked.", why || `${KEPT} Unlock it, then try again.`, AGAIN],
+  untrusted: () => ["This computer does not trust this folder yet.",
+    html`${KEPT} Its settings may come from somebody else. Look at them and trust them in the terminal: <code>amc trust workspace</code>`,
+    AGAIN],
+  unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   folder: () => ["The AI cannot use the folder right now.", `${KEPT} They can go without the folder.`,
     ["Ask without the folder", { act: "ask-plain" }]],
   unknown: ({ ai }) => [`No answer came from ${madeUp(ai) ? "AMC" : companyOf(ai)}.`, KEPT, AGAIN]
@@ -86,14 +93,21 @@ const KINDS = {
   A4_KEY_MISSING: "missing", A4_KEY_REFUSED: "refused", A4_KEY_STORE_LOCKED: "locked", A4_KEY_STORE_UNUSABLE: "locked",
   A4_MODELS_UNAVAILABLE: "off", PLAN_USED_UP: "plan", PLAN_NOT_ALLOWED: "planless", SIGN_IN_AGAIN: "signin", AI_BUSY: "fault",
   AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",
-  DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking"
+  DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking",
+  AI_REFUSED: "refusal", CHAT_TOO_LONG: "overlong"
 };
 
 /** The list of the AIs of a company: two companies have none, and only an owner may ask for the others. */
 const NO_LIST = ["A4_MODELS_UNAVAILABLE", "A4_LOCAL_OWNER_ONLY"];
 
 /** AMC copies the words of a chat to another AI. A chat with pictures, for example, it does not copy, and it says why. */
-export const NO_COPY = /^NATIVE_FORK_/;
+const NO_COPY = /^NATIVE_FORK_/;
+
+/** Why a chat never began: AMC says it in a sentence, without a code. */
+const NEVER_BEGAN = [
+  [/credential reference is not configured/, "missing"], [/key store is closed|cannot open the keys/, "locked"],
+  [/amc trust workspace/, "untrusted"], [/Sign in to ChatGPT/, "signin"]
+];
 
 /** What a refused request means. AMC gave no answer at all when there is no status. */
 export function kindOf(error, ai) {
@@ -110,7 +124,9 @@ export function endedBadly(task, turn) {
   if (failure) return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
   if (end === "blocked") return "rule";
   if (end === "interrupted" || (end === "cancelled" && error)) return "restarted"; // an error: AMC itself broke off
-  if (state === "failed" && history?.status === "not-started") return onThisComputer(task) ? "unknown" : "missing";
+  if (state === "failed" && history?.status === "not-started") {
+    return NEVER_BEGAN.find(([words]) => words.test(error))?.[1] ?? "unstarted";
+  }
   if (state === "failed") return end ? "unknown" : "restarted";
   if (end === "error") return "unknown";
   return end === "complete" && turn && !turn.say && turn.steps.length === 0 ? "empty" : null;

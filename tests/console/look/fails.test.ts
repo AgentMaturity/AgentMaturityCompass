@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { CredentialVaultLockedError } from "../../../src/credentials/credentialsVault.js";
 import { aiCodes } from "../../../src/llm/aiFailures.js";
 import { endedBadly, failCard, kindOf } from "../../../src/console/assets/chat/fails.js";
 
@@ -32,10 +34,19 @@ describe("what a person reads when no answer came", () => {
     expect(read({ kind: "off", ai: OLLAMA })).toContain("Start Ollama on this computer");
   });
 
-  test("a chat that never began had no key, where the AI needs one", () => {
-    const never = { turnEndReason: null, history: { status: "not-started" } };
-    expect(endedBadly(view(never))).toBe("missing");
-    expect(endedBadly(view({ ...OLLAMA, ...never }))).toBe("unknown");
+  test("a chat that never began: the page says why, as far as AMC says it, and blames no key that is there", () => {
+    const why = (error: string) => endedBadly(view({ turnEndReason: null, history: { status: "not-started" }, error }));
+    // AMC gives sentences and no codes here. When one of them changes, this test says so.
+    const says = (file: string, words: string) => { expect(readFileSync(file, "utf8")).toContain(words); return words; };
+    const noKey = says("src/studio/nativeTaskConnections.ts", "The selected provider's operator credential reference is not configured.");
+    const noTrust = says("src/security/workspaceTrust.ts", "then trust it with \\`amc trust workspace\\`");
+    const signIn = says("src/studio/nativeTaskService.ts", "Sign in to ChatGPT again.");
+    const [closed, other] = [new CredentialVaultLockedError("missing").words, new CredentialVaultLockedError("different").words];
+    expect([noKey, closed, other, noTrust, signIn, "Native startup did not finish."].map(why))
+      .toEqual(["missing", "locked", "locked", "untrusted", "signin", "unstarted"]);
+    expect(read({ kind: "locked", why: closed })).toContain("start it again with: amc up");
+    expect(read({ kind: "untrusted" })).toContain("amc trust workspace");
+    expect(read({ kind: "unstarted" })).toBe("AMC could not start this chat. Your words are kept. Try again");
   });
 
   test("AMC stopped in the middle of an answer: after a crash the chat is closed, and a new one takes the words", () => {

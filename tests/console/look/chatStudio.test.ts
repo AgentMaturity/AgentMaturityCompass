@@ -104,7 +104,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
   test("made-up answers come from AMC itself, and say so", () => open(async ({ page, trouble }) => {
     await field(page).fill("Plan my week");
     await field(page).press("Enter");
-    await page.getByRole("button", { name: /^Look first, with made-up answers/ }).click();
+    const look = page.getByRole("button", { name: /^Look first, with made-up answers/ });
+    expect(await look.innerText()).toContain("AMC shows prepared words."); // and that is what stands in the answer below
+    await look.click();
     await complete(page);
     expect(await last(page).innerText()).toContain("Made-up data. No AI ran.");
     expect(await last(page).locator(".c-text").innerText()).toContain("These words are prepared. No AI read yours.");
@@ -129,5 +131,43 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
     finish(again);
     await complete(page);
     expect(await last(page).locator(".c-text").innerText()).toBe("Once more.");
+  }, "?chat=new"));
+
+  test("the page names the line about a person that went along, forgets it, and asks once about a habit", () => open(async ({ page, trouble }) => {
+    /** Asks AMC the way the page does, with its sign-in and its proof. A string, because Vitest rewrites an import. */
+    const aboutYou = (path = "", options = {}) => page.evaluate<{ lines: { text: string }[] }>(`import("/console/assets/api.js").then(async ({ apiNativeRequest }) => {
+      const { nativeCsrfToken } = await apiNativeRequest("/api/v1/native-tasks/options?agentId=default");
+      return apiNativeRequest("/api/v1/about-you${path}", { ...${JSON.stringify(options)}, nativeCsrfToken });
+    })`);
+    const answer = async (work: () => Promise<unknown>): Promise<void> => {
+      const to = await next(work);
+      write(to, "Yes.");
+      finish(to);
+      await complete(page);
+      await page.locator(".is-last .c-meta a").waitFor(); // the page reads the record and the lines together
+    };
+    const ask = async (words: string): Promise<void> => { await field(page).fill(words); await field(page).press("Enter"); };
+    await aboutYou("/lines", { method: "POST", body: { kind: "answers", text: "Answer in short sentences." } });
+    await answer(async () => { await ask("Explain gloves."); await takeLocal(page); });
+    await page.getByRole("button", { name: "Used: how you like answers" }).click();
+    const box = page.getByRole("dialog", { name: "What the AI knew about you" });
+    expect(await box.innerText()).toContain("Answer in short sentences.");
+    await picture(page, "studio-used-1440-dark");
+    await box.getByRole("button", { name: "Forget" }).click();
+    await page.getByText("Forgotten. This chat keeps the words it was given.").waitFor();
+    expect((await aboutYou()).lines).toEqual([]);
+
+    const simpler = () => page.getByRole("button", { name: "Simpler" }).click();
+    await answer(simpler);
+    expect(await page.locator(".c-used, .c-every").count()).toBe(0);
+    await page.getByRole("button", { name: "New chat" }).click();
+    await answer(() => ask("Explain hats."));
+    await answer(simpler);
+    await page.getByText("Every time?").waitFor();
+    await picture(page, "studio-every-time-1440-dark");
+    await page.getByRole("button", { name: "Yes, remember it" }).click();
+    await page.getByText("Remembered. It stands in About you.").waitFor();
+    expect((await aboutYou()).lines.map(({ text }) => text)).toEqual(["Simple words, no expert words."]);
+    expect(other(trouble)).toEqual([]);
   }, "?chat=new"));
 });

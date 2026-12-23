@@ -107,7 +107,7 @@ dialog::backdrop {
   color: var(--ink-3);
 }
 
-.menu :is(a, button, .menu-who) > span {
+.menu :is(a, button, .menu-who) > span:not(.face) {
   display: grid;
   flex: 1;
   min-width: 0;

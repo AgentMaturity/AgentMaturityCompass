@@ -1,10 +1,24 @@
 /* The chat page. In a new chat the light stands behind the message bar. In an open one it rises from below, and while an
    AI writes a second light stands behind its words. parts/bar.css has the bar, parts/answer.css the words of an answer. */
 
+/* The chat fills the window below the bar on top (frame.css: 16 + 56 + 12). A notice above the chat, like "Everything is
+   stopped", takes its room from the words. So the message bar stays in sight. */
+[data-page=chat] main {
+  --c-h: calc(100dvh / var(--z) - 84px);
+
+  flex: none;
+  min-height: var(--c-h);
+}
+
+[data-page=chat] main:has(.c-room:not(.is-new)) {
+  height: var(--c-h);
+}
+
 [data-page=chat] .page {
   display: flex;
   flex-direction: column;
   max-width: none;
+  min-height: 0;
   padding-block: 0;
   animation: none; /* the message bar must not move under the first press */
 }
@@ -27,12 +41,10 @@
 }
 
 .c-room {
-  --c-h: calc(100dvh / var(--z) - 84px); /* the window without the bar on top (frame.css: 16 + 56 + 12) */
-
   display: grid;
+  flex: 1;
   grid-template-columns: 264px minmax(0, 1fr);
   gap: clamp(24px, 3.4vw, 56px);
-  height: var(--c-h);
   min-height: 380px;
 }
 
@@ -516,11 +528,6 @@
 
 /* ---- a new chat: one question in the middle of the light ---- */
 
-.c-room.is-new {
-  height: auto;
-  min-height: var(--c-h);
-}
-
 .is-new .c-list {
   max-height: var(--c-h);
 }
@@ -550,117 +557,6 @@
 
 .c-ideas {
   justify-content: center;
-}
-
-/* ---- small boxes beside the button that opened them ---- */
-
-[data-near] {
-  anchor-name: --c-near;
-}
-
-.c-pop {
-  inset: 0;
-  width: min(430px, 100vw - 28px);
-  height: fit-content;
-  margin: auto;
-}
-
-.c-pop .pop-in {
-  max-height: min(620px, 100dvh / var(--z) - 90px);
-}
-
-/* On that side of its button where more room is, and never higher than this room: a long list scrolls in a low window. */
-@supports (position-area: top) {
-  @media (min-width: 861px) {
-    .c-pop {
-      inset: auto;
-      max-height: calc(100% - 24px);
-      margin: 14px 14px 10px 0;
-      position-anchor: --c-near;
-      position-area: top span-right;
-      position-try-fallbacks: flip-block;
-      position-try-order: most-height;
-      position-visibility: always;
-    }
-
-    .c-pop.c-right {
-      margin: 14px 0 10px 14px;
-      position-area: top span-left;
-    }
-
-    .c-pop[open] {
-      display: flex;
-      flex-direction: column;
-    }
-  }
-}
-
-.menu-head {
-  padding: 10px 12px 6px;
-  overflow: hidden;
-  outline: 0;
-  color: var(--ink-2);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.c-tongues {
-  width: min(320px, 100vw - 28px);
-}
-
-.c-tongues .pop-in {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-
-.c-tongues .menu-head {
-  grid-column: 1 / -1;
-}
-
-.menu hr {
-  height: 1px;
-  margin: 8px 12px;
-  border: 0;
-  background: var(--line-2);
-}
-
-.c-line {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 4px 8px 12px;
-}
-
-.c-line > span {
-  flex: 1;
-}
-
-.c-name {
-  display: grid;
-  gap: 10px;
-  padding: 6px 12px 12px;
-}
-
-.ask .c-name {
-  padding: 14px 0 0;
-}
-
-.c-name label {
-  color: var(--ink-2);
-  font-size: 15px;
-}
-
-:is(.c-name input, .c-seek) {
-  width: 100%;
-  min-height: 48px;
-  padding: 0 14px;
-  border: 1px solid var(--btn-edge);
-  border-radius: 14px;
-  background: var(--sunk);
-  font-size: 17px;
 }
 
 /* ---- two answers to one question ---- */
@@ -709,48 +605,6 @@
   font-weight: 600;
 }
 
-/* An answer as a page: white paper in a dark room. */
-.c-sheet {
-  width: min(720px, 100vw - 28px);
-  margin: auto;
-}
-
-.c-sheet::backdrop {
-  background: var(--veil-deep);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-}
-
-.c-sheet .pop-in {
-  border: 0;
-  background: none;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-.c-page {
-  max-height: calc(100dvh / var(--z) - 190px);
-  padding: 44px 48px;
-  overflow: auto;
-  font-size: 18px;
-}
-
-.c-from-chat {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 24px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  color: var(--ink-3);
-  font-size: 15px;
-}
-
-.c-sheet .actions {
-  margin-top: 16px;
-}
-
 /* ---- smaller windows ---- */
 
 @media (max-width: 980px) {
@@ -780,8 +634,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .c-room {
-    --c-h: calc(100dvh / var(--z) - 64px - 74px); /* and without the bar below */
+  [data-page=chat] main {
+    --c-h: calc(100dvh / var(--z) - 64px); /* the bar on top is lower here */
   }
 
   .c-dock {
@@ -843,16 +697,11 @@
   .c-start .c-bar {
     padding: 14px 12px 10px;
   }
-
-  .c-page {
-    padding: 28px 24px;
-    font-size: 17px;
-  }
 }
 
 /* A low window: the page itself moves, and no bar takes the room of the words. */
 @media (max-height: 560px) {
-  .c-room {
+  [data-page=chat] main:has(.c-room:not(.is-new)) {
     height: auto;
   }
 
@@ -900,29 +749,5 @@
 
   [data-page=chat] .sky::after {
     transition: none;
-  }
-}
-
-/* Only the page that a person opened is printed. */
-@media print {
-  body:has(.c-sheet[open]) > :not(.c-sheet) {
-    display: none;
-  }
-
-  .c-sheet {
-    position: static;
-    width: auto;
-  }
-
-  .c-sheet .actions {
-    display: none;
-  }
-
-  .c-sheet .pop-in,
-  .c-page {
-    max-height: none;
-    padding: 0;
-    overflow: visible;
-    box-shadow: none;
   }
 }

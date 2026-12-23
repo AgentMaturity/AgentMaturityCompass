@@ -170,3 +170,76 @@
   outline-offset: -2px;
   border-radius: 16px;
 }
+
+/* An answer as a page: white paper in a dark room. */
+.c-sheet {
+  width: min(720px, 100vw - 28px);
+  margin: auto;
+}
+
+.c-sheet::backdrop {
+  background: var(--veil-deep);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.c-sheet .pop-in {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.c-page {
+  max-height: calc(100dvh / var(--z) - 190px);
+  padding: 44px 48px;
+  overflow: auto;
+  font-size: 18px;
+}
+
+.c-from-chat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 15px;
+}
+
+.c-sheet .actions {
+  margin-top: 16px;
+}
+
+@media (max-width: 640px) {
+  .c-page {
+    padding: 28px 24px;
+    font-size: 17px;
+  }
+}
+
+/* Only the page that a person opened is printed. */
+@media print {
+  body:has(.c-sheet[open]) > :not(.c-sheet) {
+    display: none;
+  }
+
+  .c-sheet {
+    position: static;
+    width: auto;
+  }
+
+  .c-sheet .actions {
+    display: none;
+  }
+
+  .c-sheet .pop-in,
+  .c-page {
+    max-height: none;
+    padding: 0;
+    overflow: visible;
+    box-shadow: none;
+  }
+}

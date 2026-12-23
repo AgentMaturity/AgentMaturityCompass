@@ -10,7 +10,7 @@ import { nameOfChat } from "./list.js";
 import { menu } from "./menus.js";
 import { canAskBoth } from "./two.js";
 import { archive } from "./send.js";
-import { act, answerAsk, canMove, forgetLine, rename, signal } from "./server.js";
+import { act, answerAsk, canForget, canMove, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WISHES, asWords } from "./talk.js";
 import { clock, wordsOnly } from "./turns.js";
 
@@ -77,6 +77,7 @@ const save = (index, _, api) => saveText(nameNow(api), `${turnAt(api, index).say
 /** A copy of the chat up to one answer. The old chat stays as it is. */
 async function branch(index, _, api) {
   api.shut();
+  api.toast("AMC copies the chat up to here. This takes some seconds.");
   const { task } = api.state.chat;
   const next = await act(task, "fork", { clientRequestId: newNumber(), words: true, upTo: turnAt(api, index).n });
   await openChat(api, next.taskId);
@@ -125,10 +126,10 @@ const GONE = {
   }
 };
 /** A chat that used a folder has a record of real work. Its words cannot go. */
-const wayOut = (task) => (canMove(task) && task.tools === "none" ? "forget" : "archive");
+const wayOut = ({ can, chat: { task } }) => (canForget(can) && task.tools === "none" ? "forget" : "archive");
 
 function chatMenu(_, button, api) {
-  const { task } = api.state.chat, out = GONE[wayOut(task)];
+  const { task } = api.state.chat, out = GONE[wayOut(api.state)];
   menu(api, button, nameNow(api), html`${canMove(task) && line("edit", "Give it another name", { act: "name" })}
     ${line("save", "Save it as a file", { act: "save-chat" })}${line("close", out.line, { act: "gone", text: out.small })}`, "c-right");
 }
@@ -154,28 +155,35 @@ function saveChat(_, __, api) {
 }
 
 function gone(_, __, api) {
-  const { title, text, button } = GONE[wayOut(api.state.chat.task)];
+  const { title, text, button } = GONE[wayOut(api.state)];
   api.ask(title, text, html`${btn("Keep it", { act: "amc-shut" })}${btn(button, { act: "gone-yes", cls: "stop" })}`);
 }
 
+/** Why AMC keeps a chat in the list. */
+const NEVER_ENDED = "Its last question never came to an end, and AMC keeps such a chat in sight.";
+const STAYS = { NATIVE_ARCHIVE_UNCERTAIN: NEVER_ENDED, NATIVE_NO_SESSION: NEVER_ENDED,
+  NATIVE_ARCHIVE_NOT_CLOSED: "AMC could not close it. Try again in a moment." };
+
 async function goneYes(_, __, api) {
-  const { task } = api.state.chat, way = wayOut(task);
+  const { task } = api.state.chat, way = wayOut(api.state);
+  api.ask(GONE[way].title, "One moment. This can take some seconds.", "");
   try {
     if (way === "forget") await act(task, "forget", { confirmed: true }); else await archive(task);
   } catch (error) {
-    if (way !== "forget" || error?.status !== 404) throw error;
-    const { title, text, button } = GONE.archive; // this AMC cannot delete words yet, so it says what it can do
-    return api.ask("AMC cannot delete the words of this chat yet", `${title} ${text}`,
-      html`${btn("Keep it", { act: "amc-shut" })}${btn(button, { act: "archive" })}`);
+    api.shut();
+    if (!STAYS[error?.code]) throw error;
+    api.toast(`This chat stays in the list. ${STAYS[error.code]}`, { stay: true });
+    return;
   }
-  return afterGone(api, task, GONE[way].done);
+  await afterGone(api, task, GONE[way].done);
 }
 
 async function afterGone(api, { taskId }, words) {
   const chats = api.state.chats.filter((one) => one.taskId !== taskId);
   api.shut();
   api.set({ chats });
-  await openChat(api, chats[0]?.taskId ?? "new", "replaceState");
+  // The person can have closed the box and opened another chat while AMC was at work.
+  if (api.state.chat.task?.taskId === taskId) await openChat(api, chats[0]?.taskId ?? "new", "replaceState"); else api.draw({});
   api.toast(words);
 }
 
@@ -185,6 +193,5 @@ export const acts = {
   "go-on": (_, __, api) => ask(api, GO_ON),
   copy: copyAnswer, more, language, page, save, branch, print: () => print(),
   used: usedBox, forget, yes, no,
-  "chat-menu": chatMenu, name: nameBox, rename: keepName, "save-chat": saveChat, gone, "gone-yes": goneYes,
-  archive: async (_, __, api) => { const { task } = api.state.chat; await archive(task); await afterGone(api, task, GONE.archive.done); }
+  "chat-menu": chatMenu, name: nameBox, rename: keepName, "save-chat": saveChat, gone, "gone-yes": goneYes
 };

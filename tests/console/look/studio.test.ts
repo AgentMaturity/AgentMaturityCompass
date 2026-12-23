@@ -15,8 +15,8 @@ test("the page asks for the four sheets of the frame, then for the parts, then f
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Studio", { timeout: BUSY_MAC }, () => {
-  /** Skills and About you are built in other copies. An AMC without them answers 404, and the page then shows nothing of them. */
-  const comesLater = (url: string) => /\/api\/v1\/(?:skills|about-you)/.test(url);
+  /** Skills are built in another copy. An AMC without them answers 404, and the page then shows nothing of them. */
+  const comesLater = (url: string) => url.includes("/api/v1/skills");
   const watch = (page: Page): string[] => {
     const trouble: string[] = [];
     page.on("pageerror", (error) => trouble.push(`error: ${error.message}`));

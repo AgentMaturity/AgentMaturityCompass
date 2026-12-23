@@ -3,7 +3,7 @@
 import { composeNativeTaskInput } from "../nativeTaskSubmission.js";
 import { madeUp, nameOf, offerOf, remember, same, sees } from "./ais.js";
 import { keepDraft, write } from "./bar.js";
-import { NO_COPY, endedBadly, kindOf } from "./fails.js";
+import { endedBadly, kindOf } from "./fails.js";
 import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } from "./flow.js";
 import { firstWords } from "./list.js";
 import { writing } from "./live.js";
@@ -87,7 +87,7 @@ async function go(api, sent) {
     const ai = await withModel(sent.ai);
     await arrived(api, { ...sent, ai }, await deliver({ ...sent, words: sent.body, ai }, api.state.chat?.task ?? null));
   } catch (error) {
-    await failed(api, sent, kindOf(error, sent.ai), { why: error?.status === 423 || NO_COPY.test(error?.code) ? sentence(error) : "" });
+    await failed(api, sent, kindOf(error, sent.ai), { why: error?.message && sentence(error) });
   }
 }
 
@@ -97,7 +97,7 @@ async function arrived(api, sent, task) {
   const all = put(api.state.chats, task, sent.open), written = !writing(task);
   // The chat never began. AMC knows this number now, and would only say again that it failed: the next try gets another one.
   if (written && task.history?.status === "not-started") {
-    return failed(api, sent, endedBadly(task) ?? "unknown", {}, { ...sent, id: newNumber(), copy: newNumber() });
+    return failed(api, sent, endedBadly(task) ?? "unknown", { why: task.error }, { ...sent, id: newNumber(), copy: newNumber() });
   }
   if (!stillHere(api, sent)) return api.draw({ chats: all }); // the person reads another chat. This one stands in the list
   const { chat, names, sent: { stop } } = api.state;
