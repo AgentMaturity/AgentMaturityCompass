@@ -193,7 +193,7 @@ test("a changed signed company session no longer grants portfolio or child acces
   }, true);
 }, 60000);
 
-test.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1").each([false, true])("a company owner opens a workspace then ends the linked session, signed identity = %s", async signed => {
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each([false, true])("a company owner opens a workspace then ends the linked session, signed identity = %s", async signed => {
   await company(async (base, _root, ownerSetup) => {
     const { chromium } = await import("@playwright/test");
     const browser = await chromium.launch({ executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE });

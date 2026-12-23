@@ -1,7 +1,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { CLAUDE, GPT, QWEN, SHORT, clinic, withChat } from "./clinic.js";
-import { BUSY_MAC, picture, startBrowser } from "./standIn.js";
+import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
 const OTHER = "**Medicine over the holidays**\n\nPlan ahead. You can fetch medicine until 24 December, 12:30. From 28 December we are here again as usual.\n\nIf you need help at once, call 112.";
 const last = (page: Page) => page.locator(".c-turn.is-last");
@@ -14,6 +14,8 @@ const askToo = async (page: Page, name: string) => {
   await box(page).getByRole("button", { name }).click();
 };
 const papers = (page: Page) => page.locator(".c-paper");
+
+pageIsThere("chat");
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("two answers to one question", { timeout: BUSY_MAC }, () => {
   let browser: Browser;

@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "@playwright/test";
+import { expect, test } from "vitest";
 import { serveConsolePath } from "../../../src/console/consoleServer.js";
 import { ChatStandIn } from "./chatStandIn.js";
 
@@ -25,6 +27,18 @@ export interface Answers {
 export const OWNER = { userId: "owner", username: "owner", roles: ["OWNER"] };
 /** Milliseconds for one browser test. One needs 2 to 10 seconds, but several agents share the machine that runs them. */
 export const BUSY_MAC = 120_000;
+
+/**
+ * One test without a browser, for a file whose other tests need one. Without it the file fails a normal run ("No test
+ * suite found"), and a skipped test would stop a release.
+ */
+export function pageIsThere(page: string): void {
+  test(`the page ${page} is there and loads its own script`, () => {
+    const file = readFileSync(`src/console/pages/${page}.html`, "utf8");
+    expect(file).toContain(`data-look="new" data-page="${page}"`);
+    expect(file).toContain(`src="./assets/${page}.js`);
+  });
+}
 
 function answer(path: string, url: URL, answers: Answers): { status: number; body: unknown } | undefined {
   if (path === "/api/v1/runtime/kill-switch") return { status: 200, body: { ok: true, data: { active: false, kills: [], unverifiable: 0 } } };

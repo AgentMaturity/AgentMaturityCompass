@@ -911,7 +911,7 @@ describe("the ToolHub approval in Studio", () => {
   });
 });
 
-it.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("a shared agent's ordinary command has no project approval shortcut in the browser", async () => {
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") it("a shared agent's ordinary command has no project approval shortcut in the browser", async () => {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const password = "fixture-tool-web-session";
   initUsersConfig({ workspace, username: "owner", password });

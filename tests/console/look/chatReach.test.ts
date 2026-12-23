@@ -4,7 +4,7 @@ import type { ChatStandIn } from "./chatStandIn.js";
 import { HOURS, SHORT, clinic, firstDay, withChat } from "./clinic.js";
 import { madeUp, type KeyStore } from "./keyStandIn.js";
 import { cutOff, faint, outOfReach, tooSmall } from "./measure.js";
-import { BUSY_MAC, startBrowser } from "./standIn.js";
+import { BUSY_MAC, pageIsThere, startBrowser } from "./standIn.js";
 
 /** Everything that the page Chat can show, for weak eyes, an unsteady hand, a screen reader, wide letters and a low window. */
 interface State {
@@ -94,6 +94,8 @@ const WAYS: Record<string, State> = {
   "OpenRouter, the person said no": { show: way(/^Connect OpenRouter/, async (page) => { await press(page, "Connect OpenRouter"); await heading("Nothing was connected.")(page); }), keys: { signIn: { state: "waiting", asks: 1, ends: "denied" } } },
   "ChatGPT": { show: way(/^Continue with ChatGPT/, heading("You sign in on OpenAI's page.")), keys: {} }
 };
+
+pageIsThere("chat");
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("everybody can use the page Chat", { timeout: BUSY_MAC * 3 }, () => {
   let browser: Browser;

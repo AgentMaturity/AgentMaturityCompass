@@ -1,13 +1,15 @@
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { CLAUDE, HOURS, MEDICINE, SHORT, clinic, withChat } from "./clinic.js";
-import { BUSY_MAC, picture, startBrowser } from "./standIn.js";
+import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
 const WIDE = { width: 1440, height: 900 };
 const field = (page: Page) => page.getByRole("textbox", { name: "Your message" });
 const last = (page: Page) => page.locator(".c-turn.is-last");
 /** Waits until nobody writes any more. */
 const complete = (page: Page) => page.locator(".is-busy").waitFor({ state: "detached" });
+
+pageIsThere("chat");
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat", { timeout: BUSY_MAC }, () => {
   let browser: Browser;

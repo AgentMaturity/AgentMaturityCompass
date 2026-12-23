@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
-import { BUSY_MAC, OWNER, startBrowser, withLook } from "./standIn.js";
+import { BUSY_MAC, OWNER, pageIsThere, startBrowser, withLook } from "./standIn.js";
 
-const browserTest = test.skipIf(process.env.AMC_PUBLIC_TASK_BROWSER !== "1");
-browserTest("memory uses a fresh password and keeps the original fingerprint across a conflict", async () => {
+pageIsThere("memory");
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("memory uses a fresh password and keeps the original fingerprint across a conflict", async () => {
   const browser = await startBrowser();
   const now = Date.now(), memoryId = "mem_1234567890abcdef";
   const item = { agentId: "default", memoryId, itemSha256: "d".repeat(64), summary: "<b>Read the date</b>", lessonType: "correction",
@@ -34,7 +35,7 @@ browserTest("memory uses a fresh password and keeps the original fingerprint acr
   } finally { await browser.close(); }
 }, BUSY_MAC);
 
-browserTest("an owner opens the pending note from the real waiting list", async () => {
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner opens the pending note from the real waiting list", async () => {
   const { withStudio } = await import("../withStudio.js");
   const { asPerson, writeLesson } = await import("../../helpers/reasoningMemoryFixture.js");
   await withStudio(async (page, base, workspace) => {

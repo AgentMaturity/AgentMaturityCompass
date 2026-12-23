@@ -35,7 +35,7 @@ export async function checkOfflinePilot(browser: Browser, checker: string, file:
     await verify(code.slice(0,70) + "0".repeat(64));
     await check(status).toContainText("code belongs to another file");
     const changed = JSON.parse(await readFile(file, "utf8"));
-    changed.envelope.signatures[0].sig = "a".repeat(86) + "==";
+    changed.envelope.signatures[0].sig = "A".repeat(86) + "==";
     await fileInput.setInputFiles({ name: "changed.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(changed)) });
     await verify(code);
     await check(status).toContainText("changed or damaged");

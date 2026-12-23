@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Say } from "./chatStandIn.js";
 import { CLAUDE, GPT, QWEN, SHORT, clinic, withChat } from "./clinic.js";
 import { keyStore } from "./keyStandIn.js";
-import { BUSY_MAC, picture, startBrowser } from "./standIn.js";
+import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
 const field = (page: Page) => page.getByRole("textbox", { name: "Your message" });
 const last = (page: Page) => page.locator(".c-turn.is-last");
@@ -15,6 +15,8 @@ const turns = (chats: ReturnType<typeof clinic>) => chats.sent.filter(({ path })
 /** The questions by their number. A browser repeats a request by itself when an old line is cut under it: that is one question. */
 const numbers = (chats: ReturnType<typeof clinic>) => new Set(chats.sent.filter(({ path }) => path.endsWith("/turn")).map(({ body }) => body.clientRequestId)).size;
 const times = (chats: ReturnType<typeof clinic>, text: string) => [...chats.chats.values()].flatMap(({ events }) => events).filter((event) => event.kind === "user" && event.text === text).length;
+
+pageIsThere("chat");
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("when no answer comes", { timeout: BUSY_MAC }, () => {
   let browser: Browser;

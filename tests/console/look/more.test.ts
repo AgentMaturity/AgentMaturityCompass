@@ -1,7 +1,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { CLAUDE, GPT, HOURS, MEDICINE, QWEN, SHORT, clinic, withChat } from "./clinic.js";
-import { BUSY_MAC, picture, startBrowser } from "./standIn.js";
+import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
 /** What a person can do with an answer and with a chat, beside asking the next question. */
 const field = (page: Page) => page.getByRole("textbox", { name: "Your message" });
@@ -13,6 +13,8 @@ const more = async (page: Page, name: RegExp) => { await last(page).getByRole("b
 const lamp = { id: "line-7", kind: "work", text: "Runs a clinic in the north of the town." };
 /** A picture of one pixel. */
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+pageIsThere("chat");
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and with a chat", { timeout: BUSY_MAC }, () => {
   let browser: Browser;

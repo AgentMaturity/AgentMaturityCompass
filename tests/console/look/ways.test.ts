@@ -4,7 +4,7 @@ import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
 import { ChatStandIn } from "./chatStandIn.js";
 import { CLAUDE, SHORT, firstDay as onTheFirstDay, withChat, type Chatting } from "./clinic.js";
 import { keyStore, madeUp, type KeyStore } from "./keyStandIn.js";
-import { BUSY_MAC, picture, startBrowser } from "./standIn.js";
+import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
 /** From the first key press to the answer: a person who has no AI yet asks something, and gets it answered. */
 const QUESTION = "How do I write to a patient who missed a visit?";
@@ -14,6 +14,8 @@ const sheet = (page: Page) => page.getByRole("dialog", { name: "Which AI should 
 const press = (page: Page, name: string | RegExp) => sheet(page).getByRole("button", { name }).click();
 const answered = (page: Page) => expect.poll(() => page.locator(".c-turn.is-last .c-text").innerText(), { timeout: 20_000 }).toBe(SHORT);
 const starts = (chats: ChatStandIn) => chats.sent.filter(({ path }) => path.endsWith("/native-tasks")).map(({ body: { provider, model, prompt } }) => ({ provider, model, prompt }));
+
+pageIsThere("chat");
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("which AI should answer", { timeout: BUSY_MAC }, () => {
   let browser: Browser;

@@ -97,7 +97,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("check a file", { time
     expect(await page.locator("body").getAttribute("data-seal")).toBe("other");
 
     const changed = JSON.parse(readFileSync(FILE, "utf8"));
-    changed.envelope.signatures[0].sig = `${"a".repeat(86)}==`;
+    changed.envelope.signatures[0].sig = `${"A".repeat(86)}==`;
     await put(page, json("changed.json", JSON.stringify(changed)), CODE);
     expect(await page.getByRole("status").innerText()).toMatch(/^Do not rely on this file\.\s+It was changed or damaged\.$/);
     expect(await page.locator("body").getAttribute("data-seal")).toBe("broken");

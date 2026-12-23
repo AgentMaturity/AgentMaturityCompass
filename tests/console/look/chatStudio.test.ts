@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { publicTaskHttpFixture, type PublicTaskFixture } from "../../helpers/publicTaskHttpFixture.js";
-import { BUSY_MAC, picture, startBrowser, withWindow, type Window } from "./standIn.js";
+import { BUSY_MAC, pageIsThere, picture, startBrowser, withWindow, type Window } from "./standIn.js";
 
 /**
  * The page Chat on the real server: the built Studio, a real sign-in, chats with their signed records, and a model server
@@ -50,6 +50,8 @@ async function takeLocal(page: Page): Promise<void> {
   await picture(page, "studio-ways-1440-dark");
   await use.click();
 }
+
+pageIsThere("chat");
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio", { timeout: BUSY_MAC * 2 }, () => {
   let browser: Browser, studio: PublicTaskFixture;
