@@ -2,6 +2,7 @@ import { installed, stops } from "./routes.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
+import { keepMyWork } from "../look/parts/account.js";
 import { dial } from "../look/parts/dial.js";
 import { agentUrl, builder, clock, cost, day, deadline, demo, owner, planUrl, projects, records, stamp } from "./facts.js";
 import { blocked, notices, stopWords, summary, update } from "./common.js";
@@ -14,13 +15,13 @@ const sample = s => `./native-tasks?agent=${encodeURIComponent(s.id)}&sample=1`;
 function first(s, title) {
   return html`<div class="w-top w-day"><h1 id="homeGreeting">${title}</h1>
     <p class="sub">Ask a question, or see how AMC checks an agent’s work.</p>
-    <div class="w-bar" data-lamp="1.3">${ask(true)}</div></div>
+    <div class="w-bar" data-lamp="1.3">${ask(true)}${keepMyWork(s.me)}</div></div>
     <nav class="w-shelf" aria-label="Ways to start"><i class="w-ledge" aria-hidden="true"></i>
     <a class="w-stand" id="homeRunTile" href="${sample(s)}">
       <span class="w-name"><strong>See an agent at work</strong><small>Start with a sample task</small></span>
       <span class="w-art" aria-hidden="true"><span class="w-lt"><span class="paper"><span>Example</span>
         <b>Write a short note about the change in opening hours.</b></span><span class="pane">Save this note?</span></span></span></a>
-    ${builder(s) && html`<a class="w-stand" id="homeBuildTile" href="./a4?new=1">
+    ${(builder(s) || s.me.thisComputer) && html`<a class="w-stand" id="homeBuildTile" href="./a4?new=1">
       <span class="w-name"><strong>Give an agent a job</strong><small>Start with the job and its limits</small></span>
       <span class="w-art" aria-hidden="true"><span class="w-dl">${dial({ id: "start", done: 0, size: 264 })}<i></i></span></span></a>`}
     <a class="w-stand" href="${installed("bring") ? "./bring" : "./industrypacks"}"><span class="w-name"><strong>${installed("bring") ? "Bring your things" : "Explore industry packs"}</strong><small>${installed("bring") ? "From your other assistants" : "Find examples for your work"}</small></span>
@@ -185,8 +186,7 @@ function more(s, d) {
 export function view(s) {
   const problem = blocked(s, "Home");
   if (problem) return problem;
-  if (s.me.thisComputer) return html`<h1>Home</h1>${ask(true)}
-    ${btn("Open the workspace", { act: "amc-account", val: "Open the workspace" })}`;
+  if (s.me.thisComputer) return first(s, "Welcome to AMC.");
   const d = day(s);
   return html`<div class="h-page ${s.offline ? "stale" : ""}" id="homeStart" data-a4-access="${owner(s.me) ? "owner" : "operator"}">
     ${s.demoNote && html`<p id="roleGateNote">${s.demoNote}</p>`}${notices(s)}${headline(s, d)}${d.kind !== "first" && today(s)}${more(s, d)}${update(s)}</div>`;

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { accountContent, accountNeeded, keepMyWork } from "../../../src/console/assets/look/parts/account.js";
+import { accountContent, accountNeeded, accountView, keepMyWork } from "../../../src/console/assets/look/parts/account.js";
 import { noticeWords } from "../../../src/console/assets/ownerNotices.js";
 
 const me = { thisComputer: true, account: false, username: "<b>", roles: ["OPERATOR"] };
@@ -19,10 +19,23 @@ test("only the precise refusal needs an account, with different next steps by co
   expect(sheet).toContain("A key from Anthropic");
   expect(sheet).toContain("This needs an account, so that AMC knows who decided.");
   expect(sheet).toContain("AMC takes everybody who uses this computer account for one person.");
-  expect(sheet).toContain("Type amc account in the terminal.");
+  expect(sheet).toContain("Type this in the terminal.");
+  expect(sheet).toContain('data-act="amc-copy" data-val="amc account"');
   expect(sheet).toContain("Not now");
   expect(String(accountContent("Keep my work", me, true))).toContain("./keep-my-work");
   expect(String(accountContent("Open", { ...me, account: true }, false))).toContain("./login");
+});
+test("a page without an account says what will stand there and how to get it", () => {
+  const agents = String(accountView("fleet", "Agents", false));
+  expect(agents).toContain("<h1>Your agents will stand here.</h1>");
+  expect(agents).toContain("Type this in the terminal.");
+  expect(agents).toContain('data-act="amc-copy" data-val="amc account"');
+  expect(agents).toContain('href="./chat"');
+  const mac = String(accountView("fleet", "Agents", true));
+  expect(mac).toContain('href="./keep-my-work"');
+  expect(mac).not.toContain("terminal");
+  // A page that nobody described still says its own name, and never as code.
+  expect(String(accountView("constructor", "<b>Benchmarks</b>", false))).toContain("<h1>&lt;b&gt;Benchmarks&lt;/b&gt; needs an account.</h1>");
 });
 test("every chat-link notice gives its time without claiming who opened it", () => {
   for (const count of [1, 100]) {

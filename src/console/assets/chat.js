@@ -118,7 +118,8 @@ function mount(main, api) {
   if (matchMedia("(hover: hover)").matches) box.focus({ preventScroll: true });
   void learnMore(api);
   void learnNames(api);
-  void skills().then((ready) => { if (ready.length > 0) api.draw({ skilled: true }); });
+  // Skills belong to an account.
+  if (!api.me?.thisComputer) void skills().then((ready) => { if (ready.length > 0) api.draw({ skilled: true }); });
   addEventListener("popstate", () => { void openChat(api, new URLSearchParams(location.search).get("chat") ?? "new", "replaceState"); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void refresh(api).catch(() => undefined); });
   document.addEventListener("input", ({ target }) => seek(target, api));

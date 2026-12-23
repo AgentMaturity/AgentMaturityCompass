@@ -105,7 +105,7 @@ export async function learnMore(api) {
   const id = chat.task.taskId, turns = turnsOf(chat.events, chat.task);
   const [times, lines] = await Promise.all([
     turns.every(({ at }) => at) ? [] : rows(id).then((all) => timesOf(all, turns.length)).catch(() => []),
-    used(id, chat.task.revision)
+    api.me?.thisComputer ? [] : used(id, chat.task.revision) // notes about a person belong to an account
   ]);
   if (api.state.chat?.task.revision === chat.task.revision && api.state.open === id) api.draw({ times, used: lines, fresh: false });
 }

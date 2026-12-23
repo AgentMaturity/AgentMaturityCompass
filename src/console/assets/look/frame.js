@@ -24,7 +24,7 @@
 
 import { startReady } from "../startCode.js";
 import { startSheet, startView } from "./parts/start.js";
-import { accountNeeded, macApp, showAccount } from "./parts/account.js";
+import { accountNeeded, accountView, macApp, showAccount } from "./parts/account.js";
 import { startStopBand } from "./stops.js";
 import { apiGet, withBase, logout, pendingApprovalCount, whoami } from "../api.js";
 import { plainErrorText } from "../plainError.js";
@@ -71,8 +71,10 @@ export async function start({ page, title, place = page, load = async () => ({})
     showShellNotice("signedOut");
   }
   if (protectedPage) window.addEventListener("amc-session-ended", endVisit);
-  const accountPage = headline => fill(frame.page, html`${headline}<section class="trouble pane"><p>This page needs an account.</p>
-    ${btn("Open " + title, { act: "amc-account", val: "Open " + title, go: true })}</section>`);
+  const accountPage = () => {
+    startSheet(document);
+    fill(frame.page, accountView(page, title, macApp()));
+  };
   const begin = async () => {
     const headline = html`<h1 class="sr">${title}</h1>`;
     fill(frame.page, html`${headline}<p class="wait-note">One moment.</p>`);
@@ -84,7 +86,7 @@ export async function start({ page, title, place = page, load = async () => ({})
         watching = true;
       }
       if (me?.thisComputer && ["profile", "users", "house-rules", "settings", "fleet", "agent"].includes(page)) {
-        return accountPage(headline);
+        return accountPage();
       }
       if (me) return api.draw(await load(api));
       fill(frame.page, headline);
@@ -92,7 +94,7 @@ export async function start({ page, title, place = page, load = async () => ({})
     } catch (error) {
       report(error);
       if (accountNeeded(error)) {
-        accountPage(headline);
+        accountPage();
         return;
       }
       fill(frame.page, signedOut(error) ? headline : html`${headline}${trouble(error)}`);
@@ -155,7 +157,7 @@ function drawFrame(now) {
 }
 
 function showPerson(world, me) {
-  fill(world.querySelector(".me"), face(me?.username));
+  fill(world.querySelector(".me"), face(me?.thisComputer ? "" : me?.username));
   void pendingApprovalCount().then((count) => {
     for (const link of world.querySelectorAll('[data-place="approvals"]')) {
       link.querySelector(".count")?.remove();

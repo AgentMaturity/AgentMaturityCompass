@@ -401,6 +401,8 @@ button {
 
 /* A command for the terminal. */
 .cmd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
   align-items: center;
   gap: 2px 12px;
   padding: 6px 6px 6px 16px;
