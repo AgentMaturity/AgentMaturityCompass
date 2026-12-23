@@ -2,7 +2,7 @@ import { apiNativeRequest } from "../api.js";
 import { chatDraft } from "../chat/server.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
-import { lead, planAddress } from "./briefView.js";
+import { briefAddress, lead, planAddress } from "./briefView.js";
 import { refusal, surelyRefused } from "./words.js";
 
 export function takeChat() {
@@ -64,7 +64,7 @@ export async function saveChat(_, form, api) {
     await post(api, path + "/stages/aspire/answers", answer);
     // The project carries only the chat id and fingerprint. Keep a custom agent's address in this tab.
     try { sessionStorage.setItem("amc.source." + s.source.taskId, s.agent); } catch { /* default agent still works */ }
-    location.assign(planAddress(projectId));
+    location.assign(briefAddress(projectId));
   } catch (error) {
     const changed = error.code === "CHAT_CHANGED";
     const uncertain = !changed && !surelyRefused(error, s.uncertain) && Boolean(answer || !projectId);

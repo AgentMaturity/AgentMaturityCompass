@@ -2,7 +2,7 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
-import { FIELDS, LAST, NOTHING, QUESTIONS, RISKS, countAnswered, fieldName, isAnswered, isStrict, riskName, shown } from "./answers.js";
+import { FIELDS, LAST, NOTHING, QUESTIONS, RISKS, countAnswered, fieldName, isAnswered, isSettled, isStrict, riskName, shown } from "./answers.js";
 import { pic } from "./pics.js";
 import { needs } from "./needs.js";
 
@@ -22,6 +22,8 @@ const bigText = ({ id, ask, hint }, at, value) => html`<textarea class="m-text" 
 const oneMore = ({ hint }, at) => html`<div class="m-more"><input type="text" id="${fieldId(at)}" maxlength="300" aria-label="${hint}" placeholder="${hint}" data-enter="more">${
   btn("Add", { act: "more" })}</div>`;
 
+const fields = (state) => html`<div class="m-choice"><p id="m-field-name">Which field is it for?</p><div class="pills" role="group" aria-labelledby="m-field-name">${
+  FIELDS.map(([field, name]) => pill("field", field, name, state.field === field, field))}</div></div>`;
 /** Up to four ideas from AMC's own list, each of another field, and a way to all of them. */
 function ideas(state) {
   if (state.project) return ""; // a change of the job sends neither the field nor the risk
@@ -30,8 +32,7 @@ function ideas(state) {
   const few = FIELDS.map(([field]) => state.ideas.find((idea) => idea.stationId === field)).filter(Boolean).slice(0, 3);
   return html`${few.length > 0 && html`<div class="pills">${few.map((idea) => pill("idea", idea.id, idea.name, false, idea.stationId))}${
     btn(`All ${state.ideas.length} ideas`, { act: "ideas", quiet: true })}</div>`}
-    <div class="m-choice"><p id="m-field-name">Which field is it for?</p><div class="pills" role="group" aria-labelledby="m-field-name">${
-      FIELDS.map(([field, name]) => pill("field", field, name, state.field === field, field))}</div></div>`;
+    ${fields(state)}`;
 }
 
 function reading({ reads, answers }) {
@@ -60,11 +61,11 @@ function box(state) {
 
 const row = (state) => html`<div class="m-row">${state.at > 0 && btn("Back", { act: "turn", val: state.at - 1, quiet: true })}<span></span>${
   state.at > 0 && !isAnswered(state.answers, QUESTIONS[state.at].id) && btn("I do not know yet", { act: "later", quiet: true })}<button type="button" class="btn go" data-act="next" data-a4-q-next><span>${
-  state.project ? "Save this answer" : "Next"}</span></button></div>`;
+  isSettled(state) ? "Save this answer" : "Next"}</span></button></div>`;
 
 /* ---- the name, and what AMC must know before it writes ---- */
 
-const risk = (state) => !state.idea && html`<div class="m-choice"><p id="m-risk-name">How much could go wrong? Think of the worst mistake it could make.</p>
+const risk = (state) => html`<div class="m-choice"><p id="m-risk-name">How much could go wrong? Think of the worst mistake it could make.</p>
   <div class="pills" role="group" aria-labelledby="m-risk-name">${RISKS.map(([value, name]) => pill("risk", value, name, state.risk === value))}</div></div>`;
 
 /** Things most people never need: how much AMC explains, trying it alone, and an agent that exists already. */
@@ -85,10 +86,12 @@ const stillOpen = (answers) => {
   const open = QUESTIONS.filter(({ id }) => !isAnswered(answers, id)).map(({ short }) => short);
   return open.length > 0 && note("later", `Still open: ${open.join(", ")}.`, "AMC writes down what you said. Nobody can say yes to the plan before these are answered.");
 };
+const writeRow = (state) => html`${sayWhy(state)}<div class="m-row"><span></span><button type="button" class="btn go" data-act="write"><span>Write the plan</span></button></div>`;
+/** An agent that exists has its name. AMC asks only for what the server does not have yet. */
+const rest = (state) => html`<div class="pane m-ask">${state.wants.field && fields(state)}${state.wants.risk && risk(state)}${stillOpen(state.answers)}${writeRow(state)}</div>`;
 const finish = (state) => html`<div class="pane m-ask"><label class="m-named"><span class="sr">Its name</span><input type="text" id="m-name-in" name="name" maxlength="80" value="${state.name}"
     placeholder="For example: Visit Helper" autocomplete="off" data-enter="write"></label>
-  ${risk(state)}${stillOpen(state.answers)}${options(state)}${sayWhy(state)}
-  <div class="m-row"><span></span><button type="button" class="btn go" data-act="write"><span>Write the plan</span></button></div></div>`;
+  ${!state.idea && risk(state)}${stillOpen(state.answers)}${options(state)}${writeRow(state)}</div>`;
 
 /** The server did not take it, or did not answer. What was typed stays, and the same request goes out again. */
 const stuck = ({ stuck: { words, sure, wrong }, sent, answers }) => {
@@ -101,6 +104,7 @@ const stuck = ({ stuck: { words, sure, wrong }, sent, answers }) => {
 };
 const writing = ({ busy, project }) => html`<div class="pane m-ask" data-result><h2>${project ? "AMC saves the change." : "AMC writes the plan."}</h2><p>${project ? "" : `Step ${busy} of 3. `}Nothing runs yet.</p></div>`;
 export const planAddress = (id) => `./a4Project?project=${encodeURIComponent(id)}&stage=aspire`;
+export const briefAddress = (id) => `./a4?new=1&project=${encodeURIComponent(id)}`;
 
 /* ---- the folder ---- */
 
@@ -124,19 +128,20 @@ function folder(state) {
 function headline(state) {
   const { at, answers, project, chat, by, mayChange } = state;
   if (project && !mayChange) return lead("These are the answers.", "You can read them here.", `Somebody else has to change them.${by ? ` ${by}` : ""}`);
-  if (project && at === LAST) return lead("These are your answers.", "Do you want to change one?",
+  if (isSettled(state) && at === LAST) return lead("These are your answers.", "Do you want to change one?",
     `Press a paper to change it. A change makes a new plan, and a new plan needs a new yes.${by ? ` ${by}` : ""}`);
-  if (at === LAST) return lead(countAnswered(answers) === LAST ? "That is all AMC needs." : "AMC can start with this.", "Give it a name.",
+  if (at === LAST) return lead(countAnswered(answers) === LAST ? "That is all AMC needs." : "AMC can start with this.",
+    !project ? "Give it a name." : state.wants.field || state.wants.risk ? "Only this is left." : "Write the plan?",
     "Then AMC writes the plan. You read it before anyone else does. Nothing runs yet.");
   return lead(`Question ${at + 1} of ${LAST}.`, QUESTIONS[at].ask, chat && at === 0 ? `Taken from your chat “${chat}”. Change what does not fit.` : QUESTIONS[at].help);
 }
 const pane = (state) => (state.busy ? writing(state) : state.stuck ? stuck(state)
   : state.at < LAST ? html`<div class="pane m-ask">${box(state)}${sayWhy(state)}${row(state)}</div>`
-    : state.project ? html`<div class="actions">${btn("Back to the plan", { to: planAddress(state.project.projectId), go: true })}</div>` : finish(state));
+    : isSettled(state) ? html`<div class="actions">${btn("Back to the plan", { to: planAddress(state.project.projectId), go: true })}</div>` : state.project ? rest(state) : finish(state));
 
 export const renderBrief = (state) => (state.view === "no" ? notAllowed(state) : html`${state.project ? backTo(planAddress(state.project.projectId), "The plan") : backTo("./a4", "Your agents")}
   <div class="m-brief" id="a4CreateForm"><div>${headline(state)}
-    ${state.project && state.mayChange && html`<p id="m-job-note" class="m-hint" role="status"${state.jobDraft === undefined && html` hidden`}>Its job · Not saved yet</p>`}${pane(state)}</div>${folder(state)}</div>${needs(state)}`);
+    ${isSettled(state) && state.mayChange && html`<p id="m-job-note" class="m-hint" role="status"${state.jobDraft === undefined && html` hidden`}>Its job · Not saved yet</p>`}${pane(state)}</div>${folder(state)}</div>${needs(state)}`);
 
 const notAllowed = ({ workspace }) => html`${backTo("./a4", "Your agents")}<section class="m-empty" data-lamp>${lead(workspace.readOnly ? "This workspace only shows its records." : "Your role can read plans.",
   workspace.readOnly ? "Nothing new can start here." : "An owner or an operator starts a new agent.", "Ask one of them, or look at the agents that are here already.")}

@@ -13,6 +13,8 @@ export const riskName = (id) => RISKS.find(([risk]) => risk === id)?.[1].toLower
 export const isStrict = (risk) => risk === "high" || risk === "critical";
 
 export const NOTHING = "Nothing yet";
+/** A path of the workspace rules as a person reads it: "./visits/**" is "visits/". */
+export const folderName = (path) => path.replace(/^\.\//, "").replace(/\*\*$/, "") || "Everything in this workspace";
 const READ_ONLY = "It may read only: ", READ_NOTHING = "It may read nothing yet";
 
 /** `short` stands on the paper, `many` marks an answer that is a list, `pills` are offered to everybody. */
@@ -42,6 +44,8 @@ export const nextOpen = (answers) => {
   const at = QUESTIONS.findIndex(({ id }) => !isAnswered(answers, id) && !answers.later.includes(id));
   return at < 0 ? LAST : at;
 };
+/** An agent whose answers are all there: a change is saved by itself. One that still misses some is asked like a new one. */
+export const isSettled = ({ project, filling }) => Boolean(project) && !filling;
 export const shown = (value) => (Array.isArray(value) ? value.join(", ") : value);
 
 const lines = (text) => text.split("\n").map((line) => line.trim()).filter(Boolean);

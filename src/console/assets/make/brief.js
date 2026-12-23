@@ -7,7 +7,7 @@ import { canCreate, isOwner } from "../a4Who.js";
 import { apiGet, apiNativeRequest } from "../api.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
-import { LAST, NOTHING, QUESTIONS, answersFromPlan, answersToSend, changedAnswers, emptyAnswers, fromIdea, nextOpen } from "./answers.js";
+import { LAST, NOTHING, QUESTIONS, answersFromPlan, answersToSend, changedAnswers, countAnswered, emptyAnswers, folderName, fromIdea, isSettled, nextOpen } from "./answers.js";
 import { allIdeas, fieldId, planAddress, renderBrief as normalBrief } from "./briefView.js";
 import { inBox } from "./box.js";
 import { serverBox } from "./needs.js";
@@ -30,9 +30,15 @@ function takeKept(key, keep) {
     return found !== null && typeof found === "object" ? found : null;
   } catch { return null; }
 }
+const draftOf = (projectId) => `${DRAFT}.${projectId}`;
 /** A reload must not cost five answers. Nothing is kept once the agent has a plan. */
 function keep(state) {
-  if (state.project || state.view !== "brief") return;
+  if (isSettled(state) || state.view !== "brief") return;
+  if (state.project) {
+    const { at, answers, field, risk, user, project } = state;
+    try { sessionStorage.setItem(draftOf(project.projectId), JSON.stringify({ at, answers, field, risk, user, head: project.headSeq })); } catch { /* no storage: the page itself still has them */ }
+    return;
+  }
   const { at, answers, name, field, risk, idea, rules, expertise, practice, agentId, sent, user } = state;
   // After a reload in the middle of a write nobody knows whether it arrived, so the same request goes out again.
   const stuck = state.busy ? { words: refusal(null), sure: false } : state.stuck;
@@ -60,7 +66,11 @@ export async function loadBrief(me, params, source = null) {
   if (projects?.length || (setup && !source)) return null;
   const project = params.get("project");
   const first = { ...blank, workspace, me, user: me.userId };
-  if (project) return { ...first, ...await savedAnswers(project) };
+  if (project) {
+    const found = await savedAnswers(project), mine = found.filling && takeKept(draftOf(project), true);
+    // Somebody else may have answered in the meantime: then the answers of the server count.
+    return { ...first, ...found, ...(mine?.user === me.userId && mine.head === found.project.headSeq && { at: mine.at, answers: mine.answers, field: mine.field, risk: mine.risk }) };
+  }
   if (!canCreate(me, options)) return { ...first, view: "no" };
   if (source) return { ...await fromChat(source), setup };
   const chat = takeKept(CHAT), kept = takeKept(DRAFT, true);
@@ -78,7 +88,10 @@ async function savedAnswers(projectId) {
   const plan = answersFromPlan(saved);
   const who = project.members?.find((member) => member.principalKey === last?.createdByKey)?.username;
   const by = last && `${who ? `${who} saved` : "Saved"} them on ${new Date(last.ts).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" })}.`;
-  return { ...plan, name: plan.name || project.name, project, saved, by, at: LAST, mayChange: (ready?.readiness ?? ready)?.allowed?.[project.stage === "aspire" ? "ask" : "reopen"]?.allowed !== false };
+  const mayChange = (ready?.readiness ?? ready)?.allowed?.[project.stage === "aspire" ? "ask" : "reopen"]?.allowed !== false;
+  const wants = { field: !plan.field, risk: !plan.risk };
+  const filling = mayChange && project.stage === "aspire" && project.step === "asked" && (countAnswered(plan.answers) < LAST || wants.field || wants.risk);
+  return { ...plan, name: plan.name || project.name, project, saved, by, wants, filling, at: filling ? nextOpen(plan.answers) : LAST, mayChange };
 }
 
 /** What may come later than the question itself. A read that fails says so on the page. */
@@ -89,7 +102,7 @@ export function readLater(api) {
   const scope = `/api/v1/native-tasks/options?agentId=${encodeURIComponent(project?.agentId ?? "default")}`;
   void apiNativeRequest(scope).then((found) => {
     const tool = listOf(found.scope, "tools").find((entry) => entry.name === "fs.read");
-    return { ais: listOf(found, "providers").filter((ai) => ai.id !== "stub"), reads: tool ? listOf(tool, "paths") : found.scope?.ready ? [] : null };
+    return { ais: listOf(found, "providers").filter((ai) => ai.id !== "stub"), reads: tool ? listOf(tool, "paths").map(folderName) : found.scope?.ready ? [] : null };
   }, () => ({ ais: null, reads: null })).then(api.draw);
   if (isOwner(me)) void apiGet("/users").then((found) => ({ people: listOf(found, "users") }), () => ({ people: null })).then(api.draw);
   if (project) return;
@@ -126,7 +139,7 @@ function takeAnswer(api) {
   const words = input?.value.trim() ?? "";
   const value = question.many ? (words && !answers[question.id].includes(words) ? added(answers[question.id], words) : answers[question.id]) : words;
   if (!value.length) return api.draw({ hint: question.many ? "Choose at least one, or write your own." : "Write a few words first." });
-  if (!project || question.id !== "job") letGo(input);
+  if (!isSettled(api.state) || question.id !== "job") letGo(input);
   if (question.id === "job" && !field && !idea && !project) return change(api, { answers: withAnswer(api.state, "job", value), hint: "Choose the field too. AMC needs it to find the rules that count." });
   return { answers: withAnswer(api.state, question.id, value) };
 }
@@ -174,27 +187,27 @@ export const briefActs = {
     change(api, { answers: withAnswer(api.state, id, answers[id].includes(value) ? answers[id] : added(answers[id], value)) });
   },
   turn(at, _button, api) {
-    const { busy, stuck, project } = api.state;
+    const { busy, stuck } = api.state;
     if (busy) return;
     if (stuck && !stuck.sure) return api.toast("AMC has to know first whether this was saved. Press “Try again”.");
-    change(api, { at: Number(at), ...(!project && { answers: withTyped(api) }), ...(stuck && loose(api.state)) });
+    change(api, { at: Number(at), ...(!isSettled(api.state) && { answers: withTyped(api) }), ...(stuck && loose(api.state)) });
     readQuestion();
   },
   later(_value, _button, api) {
     const { at, answers } = api.state, { id } = QUESTIONS[at], next = { ...answers, later: [...answers.later, id] };
     letGo(typed(at));
-    change(api, { answers: next, at: api.state.project ? LAST : nextOpen(next) });
+    change(api, { answers: next, at: isSettled(api.state) ? LAST : nextOpen(next) });
   },
   async next(_value, _button, api) {
     const taken = takeAnswer(api);
     if (!taken) return;
-    if (api.state.project) return askToChange(taken.answers, api);
+    if (isSettled(api.state)) return askToChange(taken.answers, api);
     const { at } = api.state;
     change(api, { ...taken, at: nextOpen(taken.answers), fresh: at });
     api.say(`${QUESTIONS[at].short}: kept.`);
     readQuestion();
   },
-  write: (_value, _button, api) => write(api),
+  write: (_value, _button, api) => (api.state.project ? fill(api) : write(api)),
   unstick: (_value, _button, api) => change(api, loose(api.state)),
   leave(_value, _button, api) {
     takeKept(DRAFT);
@@ -261,12 +274,23 @@ function askToChange(answers, api) {
     <div class="actions"><button type="submit" class="btn go">Save the change</button>${btn("Keep it as it is", { act: "amc-shut", quiet: true })}</div></form>`);
 }
 
+/** What an agent still misses goes out together, so its plan is written once. */
+function fill(api) {
+  const { wants, field, risk, answers } = api.state;
+  const hint = wants.field && !field ? "Choose its field first." : wants.risk && !risk ? "Say how much could go wrong. AMC asks for stricter checks when the risk is high." : "";
+  if (hint) return api.draw({ hint });
+  api.set({ next: answers });
+  return saveChange("", api);
+}
+
 async function saveChange(reason, api) {
-  const { project, saved, next, name, field, risk, rules, busy } = api.state;
+  const { project, saved, next, name, field, risk, rules, busy, filling } = api.state;
   if (busy) return;
-  const answers = changedAnswers(saved, answersToSend({ answers: next, name, field, risk, rules }).filter(({ questionId }) => !["stations", "riskTier", "governance"].includes(questionId)));
+  // Risk, strictness and field change on the plan itself. From here they go out only when the server has none.
+  const has = new Set(saved.map(({ questionId }) => questionId));
+  const answers = changedAnswers(saved, answersToSend({ answers: next, name, field, risk, rules }).filter(({ questionId }) => !["stations", "riskTier", "governance"].includes(questionId) || filling && !has.has(questionId)));
   api.shut();
-  if (!answers.length) return change(api, { answers: next, at: LAST });
+  if (!answers.length) return filling ? location.assign(planAddress(project.projectId)) : change(api, { answers: next, at: LAST });
   const base = `/projects/${encodeURIComponent(project.projectId)}`;
   change(api, { busy: 1 });
   try {
@@ -274,11 +298,12 @@ async function saveChange(reason, api) {
     if (project.stage !== "aspire") ({ seq } = await post(api, `${base}/reopen`, { clientRequestId: newId(), expectedHeadSeq: seq, reason, toStage: "aspire" }));
     ({ seq } = await post(api, `${base}/stages/aspire/answers`, { clientRequestId: newId(), expectedHeadSeq: seq, answers }));
     await post(api, `${base}/stages/aspire/understand`, { clientRequestId: newId(), expectedHeadSeq: seq });
+    takeKept(draftOf(project.projectId));
     location.assign(planAddress(project.projectId));
   } catch (error) {
     // The words stay in the field. The head may have moved, so the next press starts from what the server has now.
     const now = await savedAnswers(project.projectId).catch(() => null);
-    const job = now?.answers.job ?? api.state.answers.job;
+    const job = filling ? next.job : now?.answers.job ?? api.state.answers.job;
     const repairs = refusalRepairs(error);
     change(api, { busy: 0, hint: repairs.length ? repairs : refusal(error).join(" "), ...(now && { project: now.project, saved: now.saved }),
       answers: { ...next, job }, jobDraft: api.state.jobDraft === job ? undefined : api.state.jobDraft });
@@ -296,7 +321,7 @@ export function mountBrief(main, api) {
   };
   const name = (event) => {
     // A job draft belongs to this open page. Saving another paper must not submit it.
-    if (api.state.project && event.target.id === fieldId(0)) {
+    if (isSettled(api.state) && event.target.id === fieldId(0)) {
       const jobDraft = event.target.value === api.state.answers.job ? undefined : event.target.value;
       api.set({ jobDraft });
       main.querySelector("#m-job-note").hidden = jobDraft === undefined;

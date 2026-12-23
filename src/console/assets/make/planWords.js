@@ -204,8 +204,8 @@ export function landAnswers(ctx, lands) {
   return [{ questionId: "markets", value: lands.length ? lands : null }, { questionId: "stations", value: answerOf(ctx, "stations") }, { questionId: "governance", value: answerOf(ctx, "governance") }]
     .filter(({ questionId, value }) => questionId === "markets" || value !== undefined);
 }
-/** Which of the five questions of the brief are open? Only when all that is missing stands there, the way leads there. */
-const IN_BRIEF = { agent: 1, problem: 1, goals: 1, audience: 1, constraints: 1, forbiddenActions: 1, successMetrics: 1 };
+/** Which questions of the brief are open? Only when all that is missing stands there, the way leads there. */
+const IN_BRIEF = { agent: 1, problem: 1, goals: 1, audience: 1, constraints: 1, forbiddenActions: 1, successMetrics: 1, stations: 1, riskTier: 1, governance: 1 };
 export function missing(ctx) {
   const ids = after(codesOf(ctx.readiness, "ask_complete"), "ANSWER_MISSING:");
   return { ids, brief: ctx.stage === "aspire" && ids.length > 0 && ids.every((id) => Object.hasOwn(IN_BRIEF, id)) };

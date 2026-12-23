@@ -7,7 +7,7 @@ import { ico } from "../look/icons.js";
 import { btn, cmd, face } from "../look/kit.js";
 import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.js";
 import { originOf } from "./chatBrief.js";
-import { backTo, lead } from "./briefView.js";
+import { backTo, briefAddress, lead } from "./briefView.js";
 import { listed, named } from "./needs.js";
 import { QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, iWrote, landAnswers, lastClosed, marks, missing, nameOf, openGate, savedAs, placeName, pressOf, riskAnswers, tryAgain, whoCan } from "./planWords.js";
 import { pic } from "./pics.js";
@@ -130,7 +130,7 @@ function checked(ctx, state, move) {
   const text = `${state.ok[2] ? "" : "The place is still open. It is needed for the rules. "}${boxText(ctx, move)}`;
   return question(state.ok[2] ? "You checked all three" : "You checked two of three", text, rulesOf(ctx), html`${chainButton(pressOf(ctx, move))}${btn("Change my answers", { to: briefOf(ctx), quiet: true })}`);
 }
-export const briefOf = ({ project }) => `./a4?new=1&project=${encodeURIComponent(project.projectId)}`;
+export const briefOf = ({ project }) => briefAddress(project.projectId);
 const chainButton = ({ label, chain }) => html`<button type="button" class="btn go a4-primary" data-a4-chain="${chain.join(" ")}"><span>${label}</span></button>`;
 const message = ({ project, stage }) => `This is the plan for ${project.name ?? "an agent"}. Read it, then say yes or no: ${location.origin}${location.pathname}?project=${encodeURIComponent(project.projectId)}&stage=${stage}`;
 
@@ -154,7 +154,8 @@ function step(ctx, { move, plain }) {
   const text = paused ? "Nothing can change until an owner starts it again, with a reason." : own?.[1] ?? (again ? "A new answer makes a new plan. Then you ask for approval again." : (here && boxText(ctx, move)) || move.now);
   return html`<h2 id="a4StartTitle" tabindex="-1">${title || plain}</h2>
     ${reason?.reason && html`<blockquote dir="auto"><p>${reason.reason}</p><footer>${reason.username ?? "A person"}, ${day(reason.ts)}</footer></blockquote>`}
-    <p class="a4-now"${move.keep && html` data-a4-keep="${move.keep}"`}>${gaps.brief ? `Nobody can say yes before you have said it: ${gaps.ids.map((id) => QUESTION_LABELS[id]?.[0] ?? id).join(" ")}` : text}</p>
+    <p class="a4-now"${move.keep && html` data-a4-keep="${move.keep}"`}>${gaps.brief ? gaps.ids.length > 3 ? "Nobody can say yes before AMC knows more. It asks you one short question after the other."
+      : `Nobody can say yes before you have said it: ${gaps.ids.map((id) => QUESTION_LABELS[id]?.[0] ?? id).join(" ")}` : text}</p>
     ${here && !press && gate?.status !== "PENDING" && ctx.readiness?.deciders && html`<p>${whoCan(ctx)}</p>`}
     ${here && (press?.chain.some(name => name.startsWith("request-")) || move.act?.press === "open-effect" || ctx.readiness?.nextGate) && rulesOf(ctx)}
     ${slot("saved")}${slot("access")}${slot("people")}

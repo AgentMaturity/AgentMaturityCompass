@@ -281,6 +281,44 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the five questions ab
     expect(sent.map(({ expectedHeadSeq, answers: changed }) => [expectedHeadSeq, changed])).toEqual([[7, [{ questionId: "forbiddenActions", value: ["Delete a file", "Pay or order anything"] }]], [8, undefined]]);
   }));
 
+  test("an agent from a chat: what is missing is asked like for a new one, survives a reload, and goes out once", () => open(async ({ page, answers }) => {
+    const sent: Record<string, unknown>[] = [];
+    page.on("request", (request) => { if (request.method() === "POST" && request.url().includes("/a4/")) sent.push(request.postDataJSON()); });
+    const project = { projectId: "p", name: "Hours Helper", stage: "aspire", step: "asked", headSeq: 1, agentId: "p", members: [{ principalKey: "k", username: "arjun" }] };
+    answers.instead = newWorkspace((path, method) => (method === "POST" ? ok({ seq: 2 }) : path === "/api/v1/a4/projects/p" ? ok({ project }) : path.endsWith("/revisions")
+      ? ok({ revisions: [{ revisionNo: 1, stage: "aspire", createdByKey: "k", ts: 1 }] })
+      : path.endsWith("/1/resolved") && ok({ revision: { spec: { answers: [{ questionId: "agent", value: "Hours Helper: Say when the clinic is open." }] } } })));
+    await page.goto(page.url().replace("?new=1", "?new=1&project=p"));
+    const next = () => page.locator("[data-a4-q-next]").click();
+    await ask(page, "Question 2 of 5. What may it read?");
+    await page.getByRole("button", { name: "Change: Its job" }).waitFor(); // the job came with the chat
+    await page.getByRole("button", { name: "Nothing yet", exact: true }).click();
+    await next();
+    await page.getByRole("button", { name: "People outside my team" }).click();
+    await next();
+    await ask(page, "Question 4 of 5. What must it never do?");
+    await page.reload();
+    await ask(page, "Question 4 of 5. What must it never do?");
+    await page.getByRole("button", { name: "Decide for a person" }).click();
+    await next();
+    await page.getByRole("button", { name: "I do not know yet" }).click();
+    await ask(page, "AMC can start with this. Only this is left.");
+    expect(await page.getByRole("textbox", { name: "Its name" }).count()).toBe(0); // it has one
+    await picture(page, "brief-fill-1440-dark");
+    await page.getByRole("button", { name: "Write the plan" }).click();
+    await page.getByText("Choose its field first.").first().waitFor();
+    await page.getByRole("button", { name: "Health", exact: true }).click();
+    await page.getByRole("button", { name: "Low", exact: true }).click();
+    expect(sent).toEqual([]);
+    await page.getByRole("button", { name: "Write the plan" }).click();
+    await page.waitForURL(/a4Project\?project=p&stage=aspire$/);
+    const [first, second] = sent as { expectedHeadSeq: number; answers?: { questionId: string; value: unknown }[] }[];
+    expect([sent.length, first!.expectedHeadSeq, second!.expectedHeadSeq]).toEqual([2, 1, 2]);
+    expect(Object.fromEntries(first!.answers!.map(({ questionId, value }) => [questionId, value]))).toEqual({ problem: "Say when the clinic is open.", goals: ["Say when the clinic is open."],
+      constraints: ["It may read nothing yet"], audience: ["People outside my team"], forbiddenActions: ["Decide for a person"], stations: ["health"], riskTier: "low", governance: "standard" });
+    expect(await page.evaluate(() => sessionStorage.getItem("amc.brief.p"))).toBeNull();
+  }));
+
   test("somebody who may not change the answers can read them, and has nothing to press", () => open(async ({ page, answers }) => {
     answers.instead = newWorkspace((path) => (path === "/api/v1/a4/projects/p" ? ok({ project: { projectId: "p", name: "Visit Helper", stage: "aspire", step: "asked", headSeq: 7, members: [] } })
       : path.endsWith("/revisions") ? ok({ revisions: [{ revisionNo: 3, stage: "aspire", ts: 1 }] }) : path.endsWith("/3/resolved") ? ok({ revision: { spec: { answers: [{ questionId: "problem", value: "Find visits." }] } } })
