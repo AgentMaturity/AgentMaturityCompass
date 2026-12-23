@@ -14,6 +14,7 @@ import type { ShellProcessCleanup } from "../exec/processTypes.js";
 import { applyPatchTool } from "../tools/builtin/applyPatchTool.js";
 import { fsTools } from "../tools/builtin/fsTools.js";
 import { lsTool } from "../tools/builtin/lsTool.js";
+import { unreadEdit } from "../tools/builtin/fileApproval.js";
 import { ReadBeforeEditLedger } from "../tools/builtin/readBeforeEdit.js";
 import { searchTools } from "../tools/builtin/searchTools.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -628,7 +629,12 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     // A call that the organisation floor (HP-22) or the agent's own rules deny never reaches a hook, so no hook sees its arguments.
     prepareGuards: extensionHooks === undefined ? undefined
       : execution => (managedFloorGuard(() => loadVerifiedToolsConfigSnapshot(workspace))(execution) ?? agentRulesGuard(execution)) === undefined ? extensionHooks.prepare(execution) : Promise.resolve(),
-    ...(extensionHooks?.permissionRequest === undefined ? {} : { beforeAsk: (execution: ToolExecution, gated: boolean) => permissionHookDenial(extensionHooks, execution, gated),
+    beforeAsk: async (execution, gated) => {
+      const reason = unreadEdit(execution, ledger);
+      if (reason) return { stage: "guard", guardLabel: "read-before-edit", reason };
+      return extensionHooks?.permissionRequest ? permissionHookDenial(extensionHooks, execution, gated) : null;
+    },
+    ...(extensionHooks?.permissionRequest === undefined ? {} : {
       permissionHooksFor: (toolName: string) => extensionHooks.handles?.("PermissionRequest", toolName) === true }),
     registry,
     workspace,

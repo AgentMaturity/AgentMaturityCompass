@@ -2,6 +2,7 @@ import { approvalRequestBindingDigest, loadApprovalRequestRecord } from "../../a
 import type { ApprovalRequestRecord } from "../../approvals/approvalSchemas.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { ReviewedFileChanged, type ToolExecution } from "../toolTypes.js";
+import type { ReadBeforeEditLedger } from "./readBeforeEdit.js";
 import { parsePatch } from "./applyPatchParse.js";
 import { readBeforeWrite, refuseBeforeWrite, writeTarget } from "./fsWritePrimitives.js";
 import { insideWorkspaceNoLinks } from "./workspacePath.js";
@@ -23,27 +24,49 @@ function read(call: Call, path: string): Target & { before: Buffer | null } {
 
 const digest = (bytes: Buffer | null): string | null => bytes === null ? null : sha256Hex(bytes);
 
+/** Use the same paths and confined snapshots as the review, after the path and policy guards. */
+export function unreadEdit(call: ToolExecution, ledger: ReadBeforeEditLedger): string | null {
+  if (!["fs.write", "fs.edit", "apply_patch"].includes(call.name)) return null;
+  try {
+    let refusal: string | null = null;
+    eachFile(call, (path) => {
+      if (refusal) return;
+      const { full, before } = read(call, path);
+      if (before === null) return;
+      const current = sha256Hex(before);
+      const verdict = ledger.mayEdit(call.agentId, full, current, { current });
+      if (!verdict.ok) refusal = verdict.reason;
+    });
+    return refusal;
+  } catch (error) {
+    return error instanceof Error ? error.message : "AMC could not check the files to review.";
+  }
+}
+
 /** The gate calls this only after the path and policy guards have admitted the exact arguments. */
 export function fileReview(call: Call): { reviewFiles?: () => Files } {
   if (!["fs.write", "fs.edit", "apply_patch"].includes(call.name)) return {};
   return { reviewFiles: () => {
     const files: Files = [];
-    const add = (path: string, op?: Files[number]["op"]): void => {
+    eachFile(call, (path, op) => {
       const { rel, before } = read(call, path);
       files.push({ op: op ?? (before === null ? "create" : "change"), path: rel, beforeSha256: digest(before) });
-    };
-    if (call.name === "apply_patch" && typeof call.arguments.patch === "string") {
-      for (const section of parsePatch(call.arguments.patch)) {
-        if (section.kind === "update" && section.moveTo !== null) {
-          add(section.path, "delete");
-          add(section.moveTo, "create");
-        } else add(section.path, section.kind === "add" ? "create" : section.kind === "delete" ? "delete" : "change");
-      }
-    } else if (call.name !== "apply_patch" && typeof call.arguments.path === "string") {
-      add(call.arguments.path, call.name === "fs.edit" ? "change" : undefined);
-    } else throw refuseBeforeWrite("AMC could not identify the files to review.");
+    });
     return files;
   } };
+}
+
+function eachFile(call: Call, add: (path: string, op?: Files[number]["op"]) => void): void {
+  if (call.name === "apply_patch" && typeof call.arguments.patch === "string") {
+    for (const section of parsePatch(call.arguments.patch)) {
+      if (section.kind === "update" && section.moveTo !== null) {
+        add(section.path, "delete");
+        add(section.moveTo, "create");
+      } else add(section.path, section.kind === "add" ? "create" : section.kind === "delete" ? "delete" : "change");
+    }
+  } else if (call.name !== "apply_patch" && typeof call.arguments.path === "string") {
+    add(call.arguments.path, call.name === "fs.edit" ? "change" : undefined);
+  } else throw refuseBeforeWrite("AMC could not identify the files to review.");
 }
 
 /** Reuse the writer's phase-one bytes. The pinned commit checks the same bytes again before publishing. */

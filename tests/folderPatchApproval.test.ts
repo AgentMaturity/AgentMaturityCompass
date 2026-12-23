@@ -29,7 +29,7 @@ const request = () => listApprovalRequests({ workspace })[0];
 test.each(["*** Delete File: " + path, "*** Update File: " + path + "\n*** Move to: workspace/output/other.txt"])(
   "even accept-edits asks under WRITE_HIGH for %s", async section => {
     writeFileSync(join(workspace, path), "keep");
-    const call = await agentCall({ workspace, tool: "apply_patch", approvalMode: "accept-edits",
+    const call = await agentCall({ workspace, readFirst: path, tool: "apply_patch", approvalMode: "accept-edits",
       args: patch("*** Add File: workspace/output/new.txt\n+first\n" + section), voters: [STARTED_IT, OWNER_ONE] });
     expect(call.asked, call.content).toEqual(["apply_patch"]);
     expect(request()).toMatchObject({ actionClass: "WRITE_HIGH", requiredApprovals: 2, requireDistinctUsers: true,
@@ -51,18 +51,26 @@ test("adding a file stays WRITE_LOW and one approval executes it", async () => {
   expect(readFileSync(join(workspace, path), "utf8")).toBe("hello\n");
 });
 
-test.each(["fs.write", "fs.edit", "apply_patch"])("%s consumes the yes but refuses different bytes", async tool => {
+const races = ["fs.write", "fs.edit", "apply_patch"].flatMap(tool => ["before", "after"].map(when => ({ tool, when })));
+test.each(races)("$tool refuses different bytes changed $when the yes", async ({ tool, when }) => {
   const file = join(workspace, path);
   writeFileSync(file, "start\n");
   const other = "workspace/output/other.txt";
   const args = tool === "fs.write" ? { path, content: "out" } : tool === "fs.edit" ? { path, find: "start", replace: "out" }
     : patch("*** Add File: " + other + "\n+new\n*** Update File: " + path + "\n@@\n-start\n+out");
-  const call = await agentCall({ workspace, tool, args, answerWith: async approvalId => {
+  const unread = await agentCall({ workspace, tool, args });
+  expect(unread.asked).toEqual([]);
+  expect(unread.content).toContain("requires reading");
+  expect(request()).toBeUndefined();
+  const call = await agentCall({ workspace, tool, args, readFirst: path, answerWith: async approvalId => {
+    if (when === "before") writeFileSync(file, "changed");
     const result = decideApprovalForIntent({ workspace, approvalId, decision: "APPROVED", mode: "EXECUTE", reason: "Reviewed",
       userId: STARTED_IT.userId, username: STARTED_IT.userId, userRoles: ["OWNER"], reviewerAuthentication: "authenticated" });
     expect(result.approval.status).toBe("QUORUM_MET");
-    writeFileSync(file, "changed");
+    if (when === "after") writeFileSync(file, "changed");
   } });
+  expect(call.asked).toEqual([tool]);
+  expect(listApprovalRequests({ workspace })).toHaveLength(1);
   expect(call.content).toContain("The file changed. Ask again.");
   expect(request()).toMatchObject({ status: "CONSUMED", files: [
     ...(tool === "apply_patch" ? [{ op: "create", path: other, beforeSha256: null }] : []),

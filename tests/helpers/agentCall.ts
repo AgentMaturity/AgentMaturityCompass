@@ -1,11 +1,11 @@
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentToolset } from "../../src/agent/agentToolset.js";
 import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL, stubProviderRoute, stubProviderTransport } from "../../src/agent/stubProvider.js";
 import { approvalStatusPayload, cancelApprovalRequestForIntent, cliInitiator, decideApprovalForIntent } from "../../src/approvals/approvalEngine.js";
 import { approvalModeGatedClasses, type ApprovalMode } from "../../src/approvals/approvalModes.js";
-import { runComposedTurn, type ComposedToolSession } from "../../src/kernel/agentLoopRunner.js";
+import { runComposedTurn, type ComposedToolSession, type ComposedTurnOptions } from "../../src/kernel/agentLoopRunner.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import type { UserRole } from "../../src/auth/roles.js";
 import { readEventPayload } from "../../src/session/eventPayload.js";
@@ -75,6 +75,7 @@ export async function agentCall(input: {
   /** Answers in place of `voters`, for instance through the routes of Studio. */
   readonly answerWith?: (approvalRequestId: string) => Promise<void>;
   readonly approvalMode?: ApprovalMode;
+  readonly readFirst?: string;
   /** Runs when the chat is open and its tools are put together, before the agent calls one. */
   readonly onceOpen?: () => Promise<void>;
 }): Promise<AgentCallResult> {
@@ -108,18 +109,23 @@ export async function agentCall(input: {
   for (const [name, actionClass] of sending) toolset.registry.define(sendingTool(name, actionClass));
   try {
     await input.onceOpen?.();
-    const turn = await runComposedTurn({
-      workspace, agentId, sessionId, systemPrompt: "You are an AMC-governed agent.", prompt: JSON.stringify({ tool: input.tool, arguments: input.args }),
+    const prompt = JSON.stringify({ tool: input.tool, arguments: input.args });
+    const options: ComposedTurnOptions = {
+      workspace, agentId, sessionId, systemPrompt: "You are an AMC-governed agent.", prompt,
       route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
       routes: [stubProviderRoute()], transport: stubProviderTransport(), tools: toolset.seam, bindToolSession: (selected) => { writer = selected; },
       credentials: { homeDir: credentials, env: {}, watch: false, projectDir: null }, approvalMode,
       approvalGate: { actionClass: "WRITE_HIGH" as ActionClass, riskTier: "high", gatesClasses: approvalModeGatedClasses(approvalMode)!,
         onRaised: (event) => { asked.push(event.toolName); requestIds.push(event.approvalRequestId); setTimeout(() => void answer(event.approvalRequestId), 5); } },
-    });
+    };
+    if (input.readFirst) await runComposedTurn({ ...options, keepOpen: true,
+      prompt: JSON.stringify({ tool: "fs.read", arguments: { path: input.readFirst } }) });
+    const turn = await runComposedTurn(input.readFirst ? { ...options,
+      resume: { claimant: { pid: process.pid, hostId: hostname(), bootId: "folder-test", startedAt: Date.now() } } } : options);
     await Promise.all(answered);
     const ledger = openLedger(workspace, { readonly: true });
     try {
-      const own = ledger.getAllEvents().filter((event) => event.session_id === turn.sessionId), row = own.find((event) => event.event_type === "tool/result");
+      const own = ledger.getAllEvents().filter((event) => event.session_id === turn.sessionId), row = (input.readFirst ? own.slice().reverse() : own).find((event) => event.event_type === "tool/result");
       const refused = own.find((event) => event.event_type === "request/failure"), text = row === undefined ? null : readEventPayload(workspace, row);
       return { outcome: row === undefined ? null : (JSON.parse(row.meta_json) as { outcome: string }).outcome,
         content: text?.status === "ok" ? text.bytes.toString("utf8") : refused === undefined ? "" : (JSON.parse(refused.meta_json) as { failure: { message: string } }).failure.message,
