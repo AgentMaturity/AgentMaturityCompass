@@ -27,7 +27,7 @@ import { startReady } from "../startCode.js";
 import { startSheet, startView } from "./parts/start.js";
 import { accountNeeded, accountView, macApp, showAccount } from "./parts/account.js";
 import { startStopBand } from "./stops.js";
-import { apiGet, withBase, logout, pendingApprovalCount, whoami } from "../api.js";
+import { apiGet, withBase, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
 import { plainErrorText } from "../plainError.js";
 import { chooseTheme, showShellNotice, store } from "../shell.js";
 import { BOXES, ask, bookmark, clearBoxes, copy, quiet, say, show, shut, startBoxes, toast } from "./boxes.js";
@@ -167,6 +167,10 @@ function drawFrame(now, keep) {
   const { redraw: redrawLand } = lightUp(world);
   matchMedia("(prefers-color-scheme: light)").addEventListener("change", redrawLand);
   addEventListener("scroll", () => world.classList.toggle("scrolled", scrollY > 12), { passive: true });
+  window.addEventListener("amc-requests-changed", () => {
+    forgetPendingCount();
+    showApprovals(world);
+  });
   return { main, page: main.querySelector(".page"), redrawLand, showPerson: (me) => showPerson(world, me) };
 }
 
@@ -178,7 +182,14 @@ function showPerson(world, me) {
       ${btn("Use AMC for real", { act: "amc-real" })}</aside>`));
   }
   fill(world.querySelector(".me"), face(me?.thisComputer ? "" : me?.username));
+  showApprovals(world);
+}
+
+let countRead = 0;
+function showApprovals(world) {
+  const read = ++countRead;
   void pendingApprovalCount().then((count) => {
+    if (read !== countRead) return;
     for (const link of world.querySelectorAll('[data-place="approvals"]')) {
       link.querySelector(".count")?.remove();
       link.removeAttribute("aria-label");

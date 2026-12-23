@@ -77,6 +77,20 @@ test("an event beats a stale read, the timer checks at 30 seconds, and an outage
   expect(read).toHaveBeenCalledTimes(4);
 });
 
+test("the approvals badge hears creation and decisions outside Approvals without the event data", () => {
+  const events = new EventTarget(), target = new EventTarget(), heard: Event[] = [];
+  vi.stubGlobal("window", target);
+  vi.stubGlobal("EventSource", class { constructor() { return Object.assign(events, { close: vi.fn() }); } });
+  target.addEventListener("amc-requests-changed", event => heard.push(event));
+  const leave = observeStops(vi.fn().mockResolvedValue({ data: clear }), "/events/org", vi.fn());
+  for (const type of ["APPROVAL_REQUEST_CREATED", "APPROVAL_DENIED", "APPROVAL_CANCELLED"])
+    events.dispatchEvent(new MessageEvent(type, { data: "private" }));
+  leave();
+  events.dispatchEvent(new Event("APPROVAL_REQUEST_CREATED"));
+  expect(heard).toHaveLength(3);
+  expect(heard.every(event => !("data" in event) && !("detail" in event))).toBe(true);
+});
+
 test("the frame passes on only the three change types, never account data", () => {
   const events = new EventTarget(), target = new EventTarget(), heard: unknown[] = [];
   vi.stubGlobal("window", target);

@@ -66,6 +66,11 @@ export function observeStops(read, url, draw, agentId) {
       draw(signedOut ? "" : all === unknown && one === unknownAgent ? unknown : [all, one].filter(Boolean).join(" "));
     } finally { clearTimeout(timeout); }
   };
+  const requests = ["APPROVAL_REQUEST_CREATED", "APPROVAL_DECISION_RECORDED", "APPROVAL_QUORUM_MET",
+    "APPROVAL_DENIED", "APPROVAL_CANCELLED", "APPROVAL_EXPIRED", "APPROVAL_CONSUMED", "AUDIT_EVIDENCE_REQUEST_UPDATED",
+    "ADVISORY_CREATED", "ADVISORY_ACKNOWLEDGED"];
+  if (["approvals", "memory"].includes(doc?.body?.dataset?.page)) requests.push(...changes);
+  const refresh = () => { if (current) window.dispatchEvent(new Event("amc-requests-changed")); };
   const connect = () => {
     const stream = new EventSource(url, { withCredentials: true });
     for (const name of changes) stream.addEventListener(name, () => { if (current && !doc?.hidden) void check(); });
@@ -74,13 +79,8 @@ export function observeStops(read, url, draw, agentId) {
         if (current) window.dispatchEvent(new CustomEvent("amc-house-changed", { detail: { type } }));
       });
     }
-    // The decision pages share the frame's stream. No event payload leaves this listener.
-    if (["approvals", "memory"].includes(globalThis.document?.body?.dataset?.page)) {
-      const refresh = () => window.dispatchEvent(new Event("amc-requests-changed"));
-      for (const name of [...changes, "APPROVAL_REQUEST_CREATED", "APPROVAL_DECISION_RECORDED", "APPROVAL_QUORUM_MET",
-        "APPROVAL_DENIED", "APPROVAL_CANCELLED", "APPROVAL_EXPIRED", "APPROVAL_CONSUMED", "AUDIT_EVIDENCE_REQUEST_UPDATED",
-        "ADVISORY_CREATED", "ADVISORY_ACKNOWLEDGED"]) stream.addEventListener(name, refresh);
-    }
+    // Both the badge and the decision pages use the same stream. No request data leaves this listener.
+    for (const name of requests) stream.addEventListener(name, refresh);
     return stream;
   };
   const pause = () => {
@@ -94,7 +94,10 @@ export function observeStops(read, url, draw, agentId) {
     void check();
     if (typeof url !== "function") disconnect ??= liveSlot(connect, () => {});
   };
-  if (typeof url === "function") url(event => { if (current && changes.includes(event.type)) void check(); });
+  if (typeof url === "function") url(event => {
+    if (current && changes.includes(event.type)) void check();
+    if (requests.includes(event.type)) refresh();
+  });
   doc?.addEventListener?.("visibilitychange", sync);
   sync();
   const timer = setInterval(() => { if (!doc?.hidden) void check(); }, 30_000);

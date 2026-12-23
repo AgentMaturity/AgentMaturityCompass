@@ -439,10 +439,13 @@ export function pendingApprovalCount() {
     const kept = reloaded ? null : JSON.parse(sessionStorage.getItem(PENDING_KEY) || "null");
     if (kept && kept.user === me.userId && kept.agent === agent && Date.now() - kept.at < 60_000) return Promise.resolve(kept.count);
   } catch { /* no storage: ask Studio */ }
-  pending ??= countPending(agent).then((count) => {
+  if (pending) return pending;
+  const reading = countPending(agent).then((count) => {
+    if (pending !== reading) return count;
     try { sessionStorage.setItem(PENDING_KEY, JSON.stringify({ user: me.userId, agent, at: Date.now(), count })); } catch { /* no storage */ }
     return count;
   }, () => null);
+  pending = reading;
   return pending;
 }
 

@@ -73,7 +73,10 @@ test("a yes and a no bind the reviewed fingerprint even under a workspace prefix
   const browser = await startBrowser();
   try {
     for (const step of ["yes", "no"]) await withLook(browser, async ({ page, console: base, answers }) => {
-      answers.instead = path => path.endsWith("/waiting") ? ok(waiting) : path.endsWith(q.id) ? { status: 200, body: detail } : false;
+      let answered = false;
+      answers.instead = path => path.endsWith("/waiting") ? ok(answered ? { ...waiting, items: [] } : waiting) :
+        path.endsWith(q.id) ? { status: 200, body: answered && step === "no" ?
+          { ...detail, status: "DENIED", call: { unavailable: "no longer pending" } } : detail } : false;
       await page.route("**/decide", route => route.fulfill({ json: { approval: { approvalRequestId: q.id, status: step === "yes" ? "PENDING" : "DENIED",
         quorum: { required: 2, received: 1, status: "PENDING" } } } }));
       await page.goto(base.replace("/console", "/w/team/console") + "/approvals?approval=" + q.id);
@@ -81,10 +84,18 @@ test("a yes and a no bind the reviewed fingerprint even under a workspace prefix
       await page.locator(step === "yes" ? "[data-approve]" : "[data-deny]").click();
       await page.locator("#why").fill("<img src=x onerror=alert(1)>");
       const sent = page.waitForRequest(req => req.url().endsWith("/decide"));
+      await page.locator('[data-place="approvals"] .count').first().waitFor();
+      answered = true;
       await page.locator("#d-save").click();
       expect((await sent).postDataJSON()).toEqual({ reason: "<img src=x onerror=alert(1)>", decision: step === "yes" ? "APPROVE_EXECUTE" : "DENY",
         expectedRequestDigestSha256: detail.requestBindingDigestSha256 });
       await page.getByText(step === "yes" ? /One more person must/ : "You said no.").first().waitFor();
+      await page.locator('[data-place="approvals"] .count').first().waitFor({ state: "detached" });
+      if (step === "no") {
+        await page.getByText("This request is closed. The record shows what happened.").waitFor();
+        expect(await page.locator("#app h1").innerText()).toBe("Clinic wants to save a file");
+        expect(await page.locator(".approval-call-lines").textContent()).toContain("New file: note");
+      }
       expect(await page.locator("#app blockquote img").count()).toBe(0);
     });
   } finally { await browser.close(); }
