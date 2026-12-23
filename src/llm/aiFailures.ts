@@ -59,3 +59,12 @@ export function recordedAiFailure(plan: boolean, code: string, message: string):
     default: return null;
   }
 }
+
+/** The program supplied no accepted answer. Never quote its terminal output. */
+export const helperFailures = {
+  TIMEOUT:"Codex took too long. Check your usage before trying again.",
+  OUTPUT_LIMIT:"The answer was too long. Ask for a shorter one.",
+  PROTOCOL:"Codex did not return one complete text answer. Check your usage before trying again.",
+  STOPPED:"The answer stopped. Check your usage before trying again.",
+  RECORD_FAILED:"AMC could not save the whole answer. Check the record before trying again."
+} as const;

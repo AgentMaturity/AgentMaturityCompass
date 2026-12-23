@@ -14,6 +14,16 @@ import {
 } from "../src/studio/openapi.js";
 
 describe("full OpenAPI contract", () => {
+  test("personal program chats take only a local session and require native mutation headers", () => {
+    const { paths } = generateFullOpenApiSpec();
+    const programs = Object.entries(paths).filter(([path]) => path.startsWith("/api/v1/program-chats"));
+    expect(programs).toHaveLength(11);
+    for (const [,methods] of programs) {
+      for (const operation of Object.values(methods)) expect(operation).toMatchObject({security:[{sessionCookie:[]}]});
+      if (methods.post) for (const name of ["x-amc-native-intent","x-amc-native-csrf","Origin"])
+        expect(methods.post).toMatchObject({ parameters:expect.arrayContaining([expect.objectContaining({name,in:"header",required:true})]) });
+    }
+  });
   test("only signed-in people can review and download complete case files", () => {
     const { paths } = generateFullOpenApiSpec();
     for (const [path, verb, roles] of [

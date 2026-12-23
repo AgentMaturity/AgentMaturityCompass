@@ -120,7 +120,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     paths[`${prefix}/{taskId}/${action}`] = { post: operation(summary!, "NativeTaskResponse", true, action === "release" ? "NativeTaskRelease" : "NativeTaskControl",
       action === "cancel" ? "202" : "200", [taskParameter, agentParameter]) };
   }
-  return paths;
+  return { ...paths, ...programEndpoints() };
 }
 
 export function nativeTaskSchemas(): Record<string, unknown> {
@@ -279,4 +279,49 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     NativeTaskPollResponse: envelope(object({ task: ref("NativeTask"), events: { type: "array", maxItems: 512, items: ref("NativeTaskEvent") }, truncated: bool,
       page: ref("NativeTaskPage") }, ["task", "events", "truncated"]))
   };
+}
+
+function programEndpoints(): Record<string,Record<string,OpenApiOperation>> {
+  const root = "/api/v1/program-chats", chat = root+"/{taskId}", helper = root+"/helpers/{id}";
+  const helperParameter = {name:"id",in:"path",required:true,schema:string};
+  const owner = {security:[{sessionCookie:[]}],"x-amc-roles":["OWNER","OPERATOR"],tags:["Studio","Chat"]};
+  const oneOf = (...values:string[]) => ({type:"string",enum:values});
+  const signIn = oneOf("unknown","in","out"), payment = oneOf("unknown","plan","key");
+  const state = oneOf("running","ready","stopped","closed");
+  const summary = {taskId:digest,helperId:string,revision,state,updatedAt:integer};
+  const accepted = {taskId:digest,revision,state:oneOf("running")};
+  const status = {signIn,payment,next:oneOf("open-program","browser","ready","unknown")};
+  const decision = {reviewId:uuid,digest};
+  const control = {expectedRevision:revision};
+  const question = {clientRequestId:uuid,prompt};
+  const words = object({group:string,scope:string,payer:string,warning:string,history:string,answer:string,signIn:string});
+  const helperRow = object({id:string,name:string,company:string,path:nullableString,version:nullableString,digest:nullableString,
+    enabled:bool,reason:nullableString,signIn,payment});
+  function describe(summary:string,data:Record<string,unknown>,parameters:Record<string,unknown>[]=[],input?:Record<string,unknown>,code="200"):OpenApiOperation {
+    const errors = Object.fromEntries(["400","401","403","404","409","413","429","503"].map(n=>
+      [n,json("Check the request, account, reviewed program and saved chat before continuing.",ref("NativeTaskError"))]));
+    return {summary,...owner,parameters:[...parameters,...(input ? mutationHeaders.map(h=>({...h,required:true})) : [])],
+      description:"Direct local accounts only. With multiple active accounts only an owner may use a helper. A review lasts five minutes and covers one action. No automatic retry.",
+      ...(input ? {requestBody:{required:true,content:{"application/json":{schema:object(input)}}}} : {}),
+      responses:{...errors,[code]:json("Personal helper chat. No caching.",envelope(object(data)))}};
+  }
+  const stream = describe("Follow a recorded helper answer",{},[taskParameter]);
+  const paths:Record<string,Record<string,OpenApiOperation>> = {
+    [root+"/helpers"]:{get:describe("Check installed programs without starting them",{words,helpers:{type:"array",items:helperRow}})},
+    [helper+"/review"]:{post:describe("Review this copy of the program",{...decision,expiresTs:integer},[helperParameter],{digest})},
+    [helper+"/status"]:{post:describe("Ask the reviewed program for its sign-in method",status,[helperParameter],decision)},
+    [helper+"/login"]:{post:describe("Start sign-in in the reviewed program",status,[helperParameter],decision)},
+    [root]:{get:describe("List your helper chats",{tasks:{type:"array",items:object(summary)}}),
+      post:describe("Ask the reviewed program a question",accepted,[],{...decision,...question,helperId:string},"202")},
+    [chat]:{get:describe("Read the signed exchange",{task:object({...summary,version:string}),nextCursor:integer,
+      events:{type:"array",items:object({cursor:integer,turn:revision,kind:oneOf("question","answer","refusal","failure"),text:string,recordId:string})}},
+      [taskParameter,{name:"cursor",in:"query",schema:integer}])},
+    [chat+"/live"]:{get:{...stream,responses:{...stream.responses,"200":{description:"Words after recording, then end. Read history again on end or idle.",
+      content:{"text/event-stream":{schema:string}}}}}},
+    [chat+"/turn"]:{post:describe("Ask another question",accepted,[taskParameter],{...question,...control},"202")}
+  };
+  for (const [verb,result] of [["stop","stopped"],["resume","ready"],["close","closed"]] as const)
+    paths[chat+"/"+verb] = {post:describe(verb === "resume" ? "Resume after review without sending a question" : verb === "stop" ? "Stop this answer" : "Close and seal this chat",
+      {taskId:digest,revision,state:oneOf(result)},[taskParameter],verb === "resume" ? {...control,...decision} : control)};
+  return paths;
 }

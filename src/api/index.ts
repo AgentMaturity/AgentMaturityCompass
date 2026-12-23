@@ -1,3 +1,4 @@
+import { handleProgramTasksRoute } from "./programTasksRouter.js";
 import { handleMcpServersRoute } from "./mcpServersRouter.js";
 /**
  * api/index.ts — Central API route dispatcher.
@@ -151,6 +152,11 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'fleet-quiet', description: 'Sign the interval between records for one agent',
     prefixes: ['/api/v1/fleet/quiet'], methods: ['POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleQuietRoute
+  },
+  {
+    id: 'program-chats', description: 'Personal chats with a verified local program',
+    prefixes: ['/api/v1/program-chats'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleProgramTasksRoute
   },
   {
     id: 'native-tasks',

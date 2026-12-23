@@ -12,8 +12,9 @@ import { CODEX_MODEL, CODEX_ORIGIN, CODEX_REQUEST, codexBoardExchange, codexTria
 import { bundledMacResources, bundledWindowsRuntime } from "./desktopRuntime.js";
 import { WINDOWS_CODEX_VERSION, checkWindowsCodex, windowsCodexCandidate } from "./codexWindows.js";
 
-const installed = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
+export const installed = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
 const exec = promisify(execFile);
+export const codexRequirement = '--test-requirement==anchor apple generic and identifier "codex" and certificate leaf[subject.OU] = "2DC432GLL2"';
 const checkTimeoutMs = 12_000;
 const answerTimeoutMs = 60_000;
 
@@ -83,7 +84,7 @@ async function checkAccount(signal?: AbortSignal): Promise<CheckedCodex | string
       assertCurrent();
     } else {
       await exec("/usr/bin/codesign", ["--verify", "--strict",
-        '--test-requirement==anchor apple generic and identifier "codex" and certificate leaf[subject.OU] = "2DC432GLL2"', executable], opts);
+        codexRequirement, executable], opts);
     }
     signatureChecked = true;
     const { stdout, stderr } = await exec(executable, ["login", "status"], opts);
@@ -117,13 +118,13 @@ export function codexRouteIssue(workspace: string): string | null {
   }
 }
 
-const options = [
+export const codexReadOnlyArgs: readonly string[] = Object.freeze([
   "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--ignore-user-config",
   ...["apps", "plugins", "remote_plugin", "hooks", "memories", "shell_snapshot", "shell_tool", "unified_exec", "multi_agent"]
     .flatMap(name => ["--disable", name]),
   "--enable", "skip_host_skill_discovery", "-c", "suppress_unstable_features_warning=true",
   "-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0", "-"
-];
+]);
 
 // Only callers with a reviewed board get the two-turn gate. All other drafts remain one submission.
 export function codexStation(workspace: string, system: string, prompts: readonly string[], assertCurrent: () => void) {
@@ -154,7 +155,7 @@ function execute(workspace: string, assertCurrent?: () => void): HttpTransport {
     const cwd = mkdtempSync(join(tmpdir(), "amc-codex-"));
     try {
       client.assertCurrent?.();
-      const child = exec(client.executable, options, { cwd, env: client.env, windowsHide: true, shell: false,
+      const child = exec(client.executable, codexReadOnlyArgs, { cwd, env: client.env, windowsHide: true, shell: false,
         maxBuffer: 256 * 1024, encoding: "buffer", timeout: answerTimeoutMs, killSignal: "SIGKILL", signal });
       // No task text on the command line or in a project directory.
       child.child.stdin?.on("error", () => child.child.kill("SIGKILL")).end(body);

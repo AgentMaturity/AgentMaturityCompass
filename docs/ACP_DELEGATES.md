@@ -1,5 +1,19 @@
 # ACP delegates and cross-vendor review
 
+## A helper in a personal chat
+
+On macOS, Studio can ask Codex from the ChatGPT app in Applications. Sign in to a local AMC account with the Owner or Operator role. If more than one account is active, only an Owner can start a helper. The workspace must be trusted. Managed rules, folder command hooks and blocking firewall rules prevent this handoff.
+
+The program runs with your computer rights. It may read files, run commands or go online without asking AMC. Its own account may be charged. **Codex uses your ChatGPT plan or your key, as you set it in Codex.** Check that account before you send a question. AMC verifies the installed program and asks it for its sign-in method. AMC cannot tell which person owns that account.
+
+Each question starts a fresh read-only Codex run in an empty temporary folder. AMC gives it your home folder setting, the system command path and a language setting. AMC sends this chat’s questions and finished answers as text. It adds no folder, attachments, skills or notes about you. A changed program needs a new review. Other installed programs, including Claude Code, are off for chat.
+
+AMC records the program identity, the questions and the finished answers. It cannot see what Codex did in between. It refuses a reply that reports a tool action. Stopping a reply ends the local process group. A separate process that left that group may continue. Check your usage before asking again.
+
+The Studio API starts at `/api/v1/program-chats`. Review the program before checking its sign-in, opening sign-in or starting a chat. Each decision covers one action and lasts five minutes. Read the chat again after the answer ends. A stopped chat needs a new review to continue. Closing seals the record.
+
+## Give an agent one task
+
 Use an ACP delegate when you want another agent program to answer one question. AMC launches a program you reviewed and signed, hands it one task, and presents the reply as untrusted text. To use AMC as the agent an editor starts, see [ACP](ACP.md).
 
 ## What we ran

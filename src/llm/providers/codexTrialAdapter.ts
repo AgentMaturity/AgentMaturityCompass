@@ -48,6 +48,21 @@ function incomplete(): never {
 
 /** No partial claim can be exposed as an answer. Only a complete turn without
  * tool events, errors, another answer or additional turns can be recorded. */
+export function readCodexTranscript(bytes: Buffer, limit: number): { text: string; usage: z.infer<typeof transcript>[3]["usage"] } {
+  let rows: unknown;
+  try {
+    const lines = new TextDecoder("utf-8", { fatal: true }).decode(bytes).trim().split(/\r?\n/u);
+    if (lines.length !== 4) return incomplete();
+    rows = lines.map(line => JSON.parse(line));
+  } catch { return incomplete(); }
+  const parsed = transcript.safeParse(rows);
+  if (!parsed.success) return incomplete();
+  const [, , { item: { text } }, { usage }] = parsed.data;
+  if (!text.trim() || Buffer.byteLength(text) > limit || usage.cached_input_tokens > usage.input_tokens ||
+      (usage.reasoning_output_tokens ?? 0) > usage.output_tokens) return incomplete();
+  return { text, usage };
+}
+
 async function* decode(response: HttpResponse): AsyncIterable<StreamChunk> {
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -55,17 +70,7 @@ async function* decode(response: HttpResponse): AsyncIterable<StreamChunk> {
     if ((size += chunk.length) > 256 * 1024) return incomplete();
     chunks.push(chunk);
   }
-  let rows: unknown;
-  try {
-    const lines = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)).trim().split(/\r?\n/u);
-    if (lines.length !== 4) return incomplete();
-    rows = lines.map(line => JSON.parse(line));
-  } catch { return incomplete(); }
-  const parsed = transcript.safeParse(rows);
-  if (!parsed.success) return incomplete();
-  const [, , { item: { text } }, { usage }] = parsed.data;
-  if (!text.trim() || Buffer.byteLength(text) > 65_536 || usage.cached_input_tokens > usage.input_tokens ||
-      (usage.reasoning_output_tokens ?? 0) > usage.output_tokens) return incomplete();
+  const { text, usage } = readCodexTranscript(Buffer.concat(chunks), 65_536);
   yield { type: "block-start", index: 0, blockKind: "text" };
   yield { type: "text-delta", index: 0, text };
   yield { type: "block-end", index: 0, block: { kind: "text", text } };

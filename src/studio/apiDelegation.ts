@@ -1,3 +1,4 @@
+import { apiError } from "../api/apiHelpers.js";
 import { localPlan } from "./nativePlanChat.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { handleApiRoute, isPublicApiRoute } from "../api/index.js";
@@ -78,13 +79,16 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     return false;
   }
 
+  const programChat = params.pathname === "/api/v1/program-chats" || params.pathname.startsWith("/api/v1/program-chats/");
+  if (programChat) params.res.setHeader("Cache-Control", "no-store");
   const quotaAuth = params.authenticate(params.req, params.workspace, params.token);
   const quotaKey = quotaAuth?.username ?? quotaAuth?.agentId ?? `ip:${params.clientIp}`;
   const privileged = quotaAuth?.isAdmin === true || (quotaAuth?.roles.has("OWNER") ?? false);
   const quota = (privileged ? params.privilegedApiLimiter : params.apiLimiter)(`api:${quotaKey}`);
   params.setRateLimitHeaders(params.res, quota);
   if (!quota.allowed) {
-    params.json(params.res, 429, { error: "API rate limit exceeded" });
+    if (programChat) apiError(params.res, 429, "Wait a moment and try again.", "BUSY");
+    else params.json(params.res, 429, { error: "API rate limit exceeded" });
     return true;
   }
 
@@ -123,7 +127,13 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
   if (!isPublicApiRoute(params.pathname)) {
     const apiAuth = params.authenticate(params.req, params.workspace, params.token);
     if (!apiAuth) {
-      params.json(params.res, 401, { error: "missing or invalid token" });
+      if (programChat) apiError(params.res, 401, "Sign in to AMC again.", "SESSION_REQUIRED");
+      else params.json(params.res, 401, { error: "missing or invalid token" });
+      return true;
+    }
+    if (programChat && (apiAuth.isAdmin || apiAuth.agentId || apiAuth.thisComputer || apiAuth.userId === "local-demo"
+      || apiAuth.sessionAuthSource !== "LOCAL_USER" || (!apiAuth.roles.has("OWNER") && !apiAuth.roles.has("OPERATOR")))) {
+      apiError(params.res, 403, "Sign in to a local AMC account as an owner or operator.", "PERSON_ONLY");
       return true;
     }
     if (!apiAuth.isAdmin && apiAuth.agentId) {
@@ -184,7 +194,8 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
         assertNativeBrowserAdmission({ req: params.req, actor, allowedOrigins: params.nativeAllowedOrigins ?? [] });
       } catch (error) {
         if (!(error instanceof NativeAdmissionError)) throw error;
-        params.json(params.res, error.statusCode, { ok: false, error: error.message, code: error.code });
+        if (programChat) apiError(params.res, error.statusCode, error.message, error.code);
+        else params.json(params.res, error.statusCode, { ok: false, error: error.message, code: error.code });
         return true;
       }
       if (removingMemory || ownerSetup) {
@@ -199,7 +210,8 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
       } else if (!signedObservation) {
         const service = params.nativeTaskService;
         if (!service && !(params.catalogRecoveryOnly && params.pathname.startsWith("/api/v1/a4/"))) {
-          params.json(params.res, 503, { error: "Native task service is unavailable." });
+          if (programChat) apiError(params.res, 503, "AMC cannot open a helper chat right now. Try again later.", "HELPER_UNAVAILABLE");
+          else params.json(params.res, 503, { error: "Native task service is unavailable." });
           return true;
         }
         // A renamed/recreated username must not inherit another user's task ownership.
@@ -207,7 +219,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
         const plan = service && params.pathname.startsWith("/api/v1/native-tasks") && params.nativeExecutionAllowed
           ? localPlan(params.req, params.workspace, principalId, service.openKeyStore, () => params.authenticate(params.req, params.workspace, params.token),
             params.nativeExecutionAllowed) : undefined;
-        nativeTasks = { ...(plan ? { plan } : {}), get service() {
+        nativeTasks = { currentAuth: () => params.authenticate(params.req, params.workspace, params.token), ...(plan ? { plan } : {}), get service() {
           if (!service) throw new Error("Native execution is unavailable while reviewing a catalog change.");
           return service;
         }, principalId, demo: actor.userId === "local-demo",

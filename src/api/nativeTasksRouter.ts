@@ -10,6 +10,7 @@ import { streamLiveWords } from "./nativeTaskLiveStream.js";
 
 /** Supplied only by Studio's authenticated, origin-checked delegation boundary. */
 export interface NativeTaskApiContext {
+  readonly currentAuth?: () => import("../studio/apiDelegation.js").StudioApiAuthContext | null;
   readonly plan?: NativeTaskActor["plan"];
   readonly service: NativeTaskService;
   readonly projectSigner?: ReturnType<typeof import("../studio/studioEsignRoutes.js").projectSigner>;
@@ -27,7 +28,7 @@ const steerSchema = controlSchema.extend({ text: z.string() });
 const listQuerySchema = z.object({ agentId: agentIdSchema.optional(), includeArchived: z.enum(["true", "false"]).optional() }).strict();
 
 /** Native admission hashes the exact supported body: never sanitize away unknown fields first. */
-async function bodyJsonSchema<T extends z.ZodTypeAny>(req: IncomingMessage, schema: T): Promise<z.output<T>> {
+export async function bodyJsonSchema<T extends z.ZodTypeAny>(req: IncomingMessage, schema: T): Promise<z.output<T>> {
   const bytes = await new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let length = 0, refused = false;

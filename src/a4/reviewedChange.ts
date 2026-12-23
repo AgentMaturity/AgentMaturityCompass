@@ -19,7 +19,7 @@ export interface ChangePlan {
   identities: unknown;
   publish: (check: () => void) => Promise<unknown>;
 }
-interface Owner { workspace: string; actorId: string; session: string; kind: "watch" | "channels"; check: () => void }
+interface Owner { workspace: string; actorId: string; session: string; kind: "watch" | "channels" | "program"; check: () => void }
 interface Pending { workspaceId: string; plan: ChangePlan; digest: string; expiresTs: number; scope: string; timer: NodeJS.Timeout }
 const reviews = new Map<string, Pending>();
 const busy = new Set<string>();
@@ -49,7 +49,7 @@ export async function preview(owner: Owner, prepare: (id: string) => Promise<Cha
   return { ...view, digest };
 }
 
-export async function applyReview(owner: Owner, request: z.infer<typeof applyRequest>): Promise<unknown> {
+export function takeReview(owner: Owner, request: Pick<z.infer<typeof applyRequest>, "reviewId" | "digest">): { plan: ChangePlan; check: () => void; checkWorkspace: () => void } {
   const { reviewId, digest } = request;
   const pending = reviews.get(reviewId);
   if (!pending || pending.scope !== scope(owner)) return changed();
@@ -65,12 +65,18 @@ export async function applyReview(owner: Owner, request: z.infer<typeof applyReq
     if (pending.digest !== digest || pending.expiresTs <= Date.now()) changed();
   };
   check();
+  return { plan: pending.plan, check, checkWorkspace };
+}
+
+export async function applyReview(owner: Owner, request: z.infer<typeof applyRequest>): Promise<unknown> {
+  const { reviewId, digest } = request;
+  const { plan, check, checkWorkspace } = takeReview(owner, request);
   const root = realpathSync(owner.workspace);
   if (busy.has(root)) return changed();
   busy.add(root);
   let result = "refused";
   try {
-    const value = await pending.plan.publish(check);
+    const value = await plan.publish(check);
     result = "saved";
     return value;
   } finally {

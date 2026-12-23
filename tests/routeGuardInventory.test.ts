@@ -221,6 +221,14 @@ describe("Studio, hosted workspaces and the versioned API", () => {
       "POST /api/v1/native-tasks/{}/turn", "GET /api/v1/agents/{}/timeline", "GET /api/v1/observe/timeline"
     ]));
     expect(routes).toContain("POST /api/v1/triggers/{}");
+    const prefix = "/api/v1/program-chats";
+    for (const [method,suffixes] of [
+      ["GET",["","/helpers","/{}","/{}/live"]],
+      ["POST",["","/helpers/{}/review","/helpers/{}/status","/helpers/{}/login","/{}/turn","/{}/stop","/{}/resume","/{}/close"]]
+    ] as const) for (const suffix of suffixes) {
+      expect(routes).toContain(method+" "+prefix+suffix);
+      expect(resolveApiRolePolicy(prefix+suffix,method).roles).toEqual(["OPERATOR","OWNER"]);
+    }
     expect(() => concreteOperations(new Set(["* /new/*", "GET /new/nested"]))).toThrow(/Unclassified/);
     expect(() => concreteOperations(new Set(["GET /api/v1/vault/*"]))).toThrow(/Unclassified/);
     expect(() => concreteOperations(new Set(["* /api/v1/tools/*"]))).toThrow(/Empty route group/);

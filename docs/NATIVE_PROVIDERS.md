@@ -4,6 +4,10 @@ The native agent harness (`amc agent-loop run`, `amc agent-loop chat` and `guide
 
 `amc agent-loop providers --json` prints the bundled adapter contracts, explicit unknowns and the reporting rules. It never probes a server, a model, a credential or a cache. `docs/providers/CAPABILITY_MATRIX.md` lists, for every route here except the stub, what a contract test proved against a local fixture of that wire.
 
+## Installed programs in Chat
+
+[Codex as a personal helper](ACP_DELEGATES.md#a-helper-in-a-personal-chat) runs on macOS through Studio. The label `helper-codex` identifies the program in the record. The `helper-text` version 1 encoder reconstructs the text handed to Codex on standard input. Codex chooses its own model and controls the network request. AMC cannot reconstruct that network request or check what Codex did internally. There is no helper option for `--provider`, scheduled work or fallback.
+
 ## Preview a local preset
 
 In an initialized owner workspace, open **My agent** in Studio and enter a new preset ID and a description. Choose **Preview preset** and check the model, limits and digest. Choose **Approve preset** only for the settings you reviewed. The server verifies the signed preset file again when it publishes. A changed input requires another preview.

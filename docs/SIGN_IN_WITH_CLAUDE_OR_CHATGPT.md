@@ -2,7 +2,11 @@
 
 You can try the sample reply in Studio without an account or an API key.
 
-## Use your existing Codex sign-in
+## Ask Codex in a personal chat on a Mac
+
+The [personal helper](ACP_DELEGATES.md#a-helper-in-a-personal-chat) uses the sign-in you chose in Codex. It can use your ChatGPT plan or your key. Check which account is active before sending. AMC starts the signed copy inside the ChatGPT app, with an empty working folder. Codex can still use your computer rights. AMC records the exchange and cannot check what happens inside Codex.
+
+## Use your existing Codex sign-in for reviewed examples
 
 The Apple Silicon preview can use Codex from the ChatGPT app in Applications. The [Windows preview](WINDOWS_PREVIEW.md#use-the-sign-in-you-already-have) checks the standard standalone Codex 0.178.0 installation for x64 or ARM64. The Windows connection still needs a live test on Windows. If AMC does not recognize your version, keep it and use **Continue with ChatGPT** instead.
 

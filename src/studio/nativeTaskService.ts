@@ -1,3 +1,4 @@
+import { endProgramChats } from "./programTasks.js";
 import { aiView, assertPersonal, endPlanChats, lastAiFailure, personalLaunch, runtimeEnd } from "./nativePlanChat.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { nativeTaskLeases } from "./nativeTaskLeases.js";
@@ -771,7 +772,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (shutdown) return shutdown;
       shuttingDown = true; clearInterval(sweep);
       const active = [...entries.values()].filter(e => e.client || e.preparation || e.state === "starting");
-      shutdown = Promise.allSettled(active.map(entry => stop(entry))).then(results => {
+      shutdown = Promise.allSettled([...active.map(entry => stop(entry)), endProgramChats(workspace)]).then(results => {
         // A crashed session stays visibly failed; successful process shutdown
         // must not pretend a signed release occurred. Conversely, an observed
         // closed child must not make Studio impossible to restart for recovery.
