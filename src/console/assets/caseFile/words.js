@@ -194,7 +194,7 @@ export const PAPERS = { agent: "The agent", job: "Its job", rules: "Its rules", 
 export const optional = kind => Object.hasOwn(PAPERS, kind) && !["missing", "prints", "core"].includes(kind);
 const privateTypes = { PRIVATE_KEY: "a private key", EMAIL: "an email address", URL: "a web address",
   FILE_PATH: "a file path", TOKEN: "an access code", FREE_TEXT: "free text" };
-export function privateText(data) {
+function privateText(data) {
   const where = some(data.parts).filter(k => Object.hasOwn(PAPERS, k)).map(k => PAPERS[k]);
   const kinds = some(data.types).filter(k => Object.hasOwn(privateTypes, k)).map(k => privateTypes[k]);
   return `AMC found ${kinds.join(", ") || "private text"} in “${where.join("”, “") || "The required results"}”. Correct the source and look again.`;

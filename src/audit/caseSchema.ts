@@ -7,7 +7,7 @@ const label = z
   .refine((s) => s.trim() === s && !/[\p{Cc}\p{Cf}]/u.test(s));
 const time = z.number().int().nonnegative().safe();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const person = z.strictObject({ id: label, name: label });
+const person = z.strictObject({ id: label, name: label });
 export type CaseActor = z.infer<typeof person>;
 export const kinds = ["agent", "job", "rules", "decisions", "tests", "actions", "missing"] as const;
 const kind = z.enum(kinds);

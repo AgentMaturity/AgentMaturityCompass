@@ -58,7 +58,7 @@ export function asLeasePrincipal<T>(principal: Pick<A4Principal, "key" | "userna
  * the transaction that would consume the gate (`complete`, POST …/releases) or start a retry, so a caller no lease could
  * name is refused 409 PRINCIPAL_UNRESOLVED with nothing consumed: no GATE_CONSUMED, no EFFECT_STARTED, no engine grant.
  */
-export function leasePrincipalPreflight(workspace: string, principal: A4Principal): void {
+function leasePrincipalPreflight(workspace: string, principal: A4Principal): void {
   asLeasePrincipal(principal, (principalKey) => resolveLeasePrincipal(workspace, principalKey));
 }
 
@@ -75,7 +75,7 @@ export function deploymentChecks(workspace: string, agentId: string): {
   } catch { return { issue: unavailable, safetyTest: null }; }
 }
 
-export function deploymentAssuranceIssue(workspace: string, agentId: string): ReturnType<typeof deploymentChecks>["issue"] {
+function deploymentAssuranceIssue(workspace: string, agentId: string): ReturnType<typeof deploymentChecks>["issue"] {
   return deploymentChecks(workspace, agentId).issue;
 }
 

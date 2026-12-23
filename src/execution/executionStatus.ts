@@ -16,7 +16,7 @@ import { deriveExecutionStatus, receiptStateForDisplay, INTEGRITY_FAILED, type E
 /** The pipeline's authorization denials: the binding at admission and the pre-dispatch recheck (src/tools/toolPipeline.ts). */
 const AUTHORIZATION_DENIALS = ["authorization_denied:", "recheck_failed:"];
 
-export interface SessionActionHead {
+interface SessionActionHead {
   eventId: string;
   executionId: string;
   state: string;

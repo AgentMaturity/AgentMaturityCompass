@@ -5,7 +5,7 @@ import { defaultGatewayConfig } from "../../src/gateway/config.js";
 import { resolveListenPolicy } from "../../src/studio/listenPolicy.js";
 
 export type Surface = "studio" | "host" | "api";
-export type Access = "before" | "after" | "host" | "guarded" | "api";
+type Access = "before" | "after" | "host" | "guarded" | "api";
 export type Route = { path: string; method: string; where: string; access: Access; checks: string[]; guardedRoles?: string[]; redirect?: boolean };
 export type Inventory = { routes: Route[]; problems: string[] };
 export type Exceptions = Readonly<Record<string, string>>;

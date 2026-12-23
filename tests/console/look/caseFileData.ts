@@ -1,5 +1,4 @@
 import { binderJsonSchema, restrictedBinderSchema, type AuditBinderJson, type RestrictedBinder } from "../../../src/audit/binderSchema.js";
-import type { FILES } from "./evidenceData.js";
 
 /** A made-up case file. The schema of the server reads it first, so a test cannot drift away from the real form. */
 const sha = "ab".repeat(32);
@@ -37,8 +36,6 @@ export const checkOf = (file: { binderId: string; generatedTs: number }, integri
   ok: integrity === "pass" && key === null, binder: binder({ id: file.binderId, at: file.generatedTs, overall: 2.4 }), errors: [], fileSha256: sha,
   report: { integrity: { status: integrity }, issuerAdmission: { status: key === null ? "pass" : "fail", signatures: [{ status: key ?? "admitted" }] } }
 });
-export type CaseFile = (typeof FILES)[number];
-
 export const checkCode = "AMC2-" + Array<string>(13).fill("AAAA").join("-");
 export const approval = (status: string) => ({
   status, request: { approvalRequestId: "apr_1", toolName: "audit.binder.export", initiator: "owner", rolesAllowed: ["OWNER", "AUDITOR"] },

@@ -35,7 +35,7 @@ export async function words(page: Page): Promise<Seen[]> {
  * along its top side counts, because a thin line of the land can lie next to one of them. A control under something else
  * is left out, until a person scrolls to it.
  */
-export async function edges(page: Page, selector: string): Promise<Seen[]> {
+async function edges(page: Page, selector: string): Promise<Seen[]> {
   const boxes = await page.locator(selector).evaluateAll((all) => all.filter((element) => element.checkVisibility()).flatMap((element) => {
     const { x, y, width, height } = element.getBoundingClientRect(), top = document.elementFromPoint(x + width / 2, y + 2);
     if (!top || !(element.contains(top) || top.contains(element))) return [];

@@ -23,7 +23,7 @@ export async function loadScreen(me, route) {
   return { ...base, ...route, q, record, copy, rules };
 }
 
-export async function openPage(me, route) {
+async function openPage(me, route) {
   try {
     const state = await loadScreen(me, route);
     return getCurrentUser() ? state : { signedOut: true };

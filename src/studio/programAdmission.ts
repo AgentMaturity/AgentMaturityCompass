@@ -36,7 +36,7 @@ export interface Person {
   check: () => void;
   policy: (reserved?: boolean) => void;
 }
-export function personOnly(): never {
+function personOnly(): never {
   throw new ProgramError(
     403,
     "PERSON_ONLY",

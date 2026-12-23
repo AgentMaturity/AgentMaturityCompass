@@ -202,7 +202,7 @@ export interface NativeTaskPoll {
   readonly page?: NativeTaskPage;
 }
 /** Without `words` the new chat only names the old one, keeps its AI and takes no other field. */
-export type NativeTaskFork = z.infer<typeof nativeTaskForkSchema>;
+type NativeTaskFork = z.infer<typeof nativeTaskForkSchema>;
 /** Where each AI company's key is, never the key. `closed` says why the store does not open; `configured` is null where that hides the answer.
  * `exposed` is there when other people can read the store. */
 export interface NativeTaskKeys {

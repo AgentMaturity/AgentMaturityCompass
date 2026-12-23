@@ -22,7 +22,7 @@ const report = z.object({
 });
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
-export const voiceOrigin = z.strictObject({
+const voiceOrigin = z.strictObject({
   index: z.number().int().min(0).max(1023), role: z.enum(["user", "assistant"]),
   interrupted: z.boolean().nullable(), origin: z.literal("vendor-transcript"),
   recognizer: z.enum(["text-match", "no-exact-match", "not-input"])

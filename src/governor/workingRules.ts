@@ -43,7 +43,7 @@ const untrusted = (what = "the rules of this workspace"): RulesConflict => new R
 const noEarlierRules = (): RulesConflict => new RulesConflict("NO_WAY_BACK", "There are no earlier rules to go back to.");
 
 /** One kind of action for which something changes: its sentence before and after, and its tools after the switch. */
-export interface KindChange { readonly actionClass: ActionClass; readonly now: string; readonly then: string; readonly tools: readonly string[] }
+interface KindChange { readonly actionClass: ActionClass; readonly now: string; readonly then: string; readonly tools: readonly string[] }
 export interface RulesPreview {
   readonly signed: false; readonly set: RulesSet;
   /** What the owner sends back to sign exactly this. */

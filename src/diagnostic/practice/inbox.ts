@@ -12,7 +12,7 @@ export const changes = Object.freeze({
   "Tag verified": "verified", "Tag claim": "claim"
 } as const);
 
-export type Action = keyof typeof changes;
+type Action = keyof typeof changes;
 type State = (typeof changes)[Action];
 type Ticket = { request: string; expected: State };
 export interface PracticeProofs {

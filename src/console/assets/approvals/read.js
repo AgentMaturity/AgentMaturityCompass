@@ -20,7 +20,7 @@ async function waitingList(tab, retry = true) {
   return waiting;
 }
 
-export async function plansFor(waiting) {
+async function plansFor(waiting) {
   const plans = {};
   const rows = waiting.items.filter(q => activation(q) && q.projectId && q.status === "PENDING");
   if (rows.length) {

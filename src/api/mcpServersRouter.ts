@@ -4,7 +4,7 @@ import { isDirectPerson } from "../studio/directPerson.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 import type { ApiRouteHandler } from "./index.js";
 
-export function savedServers(workspace: string) {
+function savedServers(workspace: string) {
   const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace));
   return {
     servers: entries.map(({id,scope,transport,reviewed,signatureValid,reviewBindingValid,rollbackStatus,config}) => {

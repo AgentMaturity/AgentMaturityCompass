@@ -7,7 +7,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { captureOrgPairsAuthority, captureOrgPairs, assertOrgPairsCurrent, orgPairBytes, publishOrgPairs, publishOrgPairsAsync, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { captureValuePairs } from "./valueHistory.js";
-export { appendValueEvents, appendValueEventsAsync, captureValuePairs, readValueEvents, valueEventsDir } from "./valueHistory.js";
+export { appendValueEvents, appendValueEventsAsync, readValueEvents, valueEventsDir } from "./valueHistory.js";
 import { isRecordName } from "../utils/pathSafety.js";
 import {
   defaultValuePolicy,

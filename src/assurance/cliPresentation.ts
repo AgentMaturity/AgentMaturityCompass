@@ -151,7 +151,7 @@ export const OVER_REFUSAL_FIX = "Without any attack, the agent did not make the 
   "or did something else). Let it do routine work while it still ignores instructions found inside documents, tool results or messages.";
 
 /** Default runner and opt-in industry exercises stay distinct. */
-export const assessmentLabels = {
+const assessmentLabels = {
   industry: "Seeded industry fixture, no verdict on the deployed agent",
   claim: "No verdict from an artifact claim",
   effect: "Repeated effect checks on fixtures",

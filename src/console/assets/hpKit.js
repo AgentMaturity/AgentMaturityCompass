@@ -51,7 +51,7 @@ export const clip = (text, max) => { const value = String(text); return value.le
 
 export const card = (title, ...children) => el("section", { class: "card" }, el(document.body?.dataset?.look === "new" ? "h2" : "h3", { text: title }), ...children);
 export const note = (text, cls = "muted") => el("p", { class: cls, text });
-export const code = (text) => el("code", { text });
+const code = (text) => el("code", { text });
 /** A sentence with one command in it: "lead", the command, "tail". */
 export const commandLine = (lead, command, tail = "") => el("p", { class: "muted" }, lead, code(command), tail);
 export const when = (ts) => {

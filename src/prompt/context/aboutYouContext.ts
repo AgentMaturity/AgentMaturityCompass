@@ -16,7 +16,7 @@ import { compositionSource } from "./compositionProvenance.js";
 import type { ContextPlugin } from "./contextTypes.js";
 
 export const ABOUT_YOU_CONTEXT = "context:about-you";
-export const ABOUT_YOU_ORDER = 110;
+const ABOUT_YOU_ORDER = 110;
 /** `about-you:<kind>:<number>` in the signed list of parts. */
 const LINE_SOURCE = /^about-you:([a-z]+):([0-9a-f]{32})$/;
 /** The mark of a person in one chat. It is not their account number, and another chat has another mark. */

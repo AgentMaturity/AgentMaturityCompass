@@ -17,7 +17,7 @@ const sample = z.object({
 }).strict();
 
 // Accept the former metadata field but never persist arbitrary caller data.
-export const profileInput = z.union([
+const profileInput = z.union([
   sample.extend({ agentId: profileAgent, metadata: z.record(z.string(), z.unknown()).optional() }),
   z.object({ agentId: profileAgent, events: z.array(sample).min(1).max(sampleLimit) }).strict()
 ]);

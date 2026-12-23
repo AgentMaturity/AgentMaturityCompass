@@ -29,7 +29,7 @@ export function isToolhubCommand(request: { intentId: string; toolName: string }
 }
 
 // Studio exposes one fixed status operation. The native Git tool accepts its own list.
-export const statusInput = git.extend({ args: z.tuple([z.literal("--porcelain")]).default(["--porcelain"]) });
+const statusInput = git.extend({ args: z.tuple([z.literal("--porcelain")]).default(["--porcelain"]) });
 
 export function commitWords(input: z.output<typeof commit>, fallback: string[]): string[] {
   return input.args ?? (input.message === undefined ? fallback : ["-m", input.message]);

@@ -7,7 +7,7 @@ import { AGENT_ENV_MARKERS } from "../../src/vault/operatorContext.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 
 /** The environment of a person's own process: this suite may itself run under a coding agent, which can accept nothing. */
-export const personEnvForTest = (): NodeJS.ProcessEnv =>
+const personEnvForTest = (): NodeJS.ProcessEnv =>
   Object.fromEntries(Object.entries(process.env).filter(([name]) => !AGENT_ENV_MARKERS.includes(name)));
 
 /** A skill in the test's own AMC home (`AMC_HOME`), not accepted yet. Returns its folder. */

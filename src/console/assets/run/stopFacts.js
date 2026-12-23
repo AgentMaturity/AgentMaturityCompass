@@ -2,7 +2,7 @@ import { stopText } from "../look/stops.js";
 import { manualIds } from "../agents/facts.js";
 import { projects, records, stamp } from "../home/facts.js";
 
-export const full = k => k.scope?.kind === "workspace" && k.mode === "stop_all";
+const full = k => k.scope?.kind === "workspace" && k.mode === "stop_all";
 export function facts(kill) {
   const rows = kill?.kills;
   const broken = kill?.unverifiable > 0 || (kill?.active && !rows?.length);

@@ -34,7 +34,7 @@ export function remaining(length) {
   return `${12 - length} more ${length === 11 ? "character" : "characters"}.`;
 }
 
-export const tooMany = "Too many attempts. Wait a minute before trying again.";
+const tooMany = "Too many attempts. Wait a minute before trying again.";
 
 /** @returns {string} Only known replies. A server response could contain a credential. */
 export function problem(step, error, help = true) {

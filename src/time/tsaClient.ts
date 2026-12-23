@@ -26,7 +26,7 @@ export const TSA_TIMEOUT_MS = 10_000;
 const SHA256_OID = "2.16.840.1.101.3.4.2.1";
 const oidPattern = /^[0-2](\.(0|[1-9][0-9]*))+$/;
 
-export const timeConfigSchema = z.strictObject({
+const timeConfigSchema = z.strictObject({
   tsa: z.array(z.strictObject({
     name: z.string().min(1),
     url: z.url({ protocol: /^https?$/ }),

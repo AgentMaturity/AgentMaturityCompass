@@ -7,7 +7,7 @@ import { offersApprove } from "../approvalCallView.js";
 import { activation, admin, changed, closed, digest, outcome, reviewers, rowFacts, safeId, starterListed } from "./facts.js";
 
 // Studio rejects invisible text in an approval name. Keep the same exclusions for a displayed decision.
-export const visible = text => typeof text === "string" &&
+const visible = text => typeof text === "string" &&
   !/[\p{Cf}\p{Zl}\p{Zp}\p{Zs}\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/u.test(text.replaceAll(" ", "")) &&
   !/\p{Cc}/u.test(text.replace(/[\n\t]/g, ""));
 const hasText = text => visible(text) && !!text.trim();

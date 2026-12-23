@@ -5,7 +5,7 @@ import { safeIdSchema } from "../utils/pathSafety.js";
 import { conformanceStatusSchema } from "../domains/conformance/conformanceSchema.js";
 
 import { documentSchemas } from "./binderDocument.js";
-export { binderPiiScanSchema, binderPiiFindingSchema } from "./binderDocument.js";
+export { binderPiiScanSchema } from "./binderDocument.js";
 
 export const { binderScopeSchema, binderSectionStatusSchema, binderTrustSchema, binderControlsSectionSchema,
   binderJsonSchema, restrictedBinderSchema } = documentSchemas(evidenceCoverageSchema, safeIdSchema, conformanceStatusSchema);

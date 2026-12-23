@@ -6,7 +6,7 @@ export interface FakeRecord {
   strength: string; fingerprint: string; signed: boolean; subject: { page: string; id: string | null; agentId: string | null } | null; also: string[]; front: boolean;
 }
 /** Today at this time, or a time that has already been when the test runs just after midnight. */
-export const todayAt = (hours: number, minutes: number): number => new Date().setHours(hours, minutes, 0, 0);
+const todayAt = (hours: number, minutes: number): number => new Date().setHours(hours, minutes, 0, 0);
 const print = (at: number): string => at.toString(16).padStart(4, "0").repeat(16);
 
 export const record = (at: number, over: Partial<FakeRecord> = {}): FakeRecord => ({

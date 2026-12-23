@@ -81,7 +81,7 @@ export function rowFacts(q, now, plans = {}) {
 }
 
 const sources = { approvals: "approval requests", projects: "plans", evidence: "requests for evidence", memory: "notes" };
-export function warnings(waiting) {
+function warnings(waiting) {
   const notes = [];
   for (const [source, label] of Object.entries(sources)) {
     const state = waiting?.sources?.[source];

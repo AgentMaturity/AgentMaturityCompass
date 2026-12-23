@@ -5,7 +5,7 @@ export const QUARTERS = ["Job", "Setup", "Rules", "Go live"];
 const pol = (r, d, c) => { const a = ((d - 90) * Math.PI) / 180; return [c + r * Math.cos(a), c + r * Math.sin(a)]; };
 const at = (r, d, c) => pol(r, d, c).map((n) => n.toFixed(2)).join(" ");
 /** Middle of tick i, clockwise from north; every quarter keeps a small gap at its edge. */
-export const angleOf = (i) => Math.floor(i / 8) * 90 + 8 + ((i % 8) * 74) / 7;
+const angleOf = (i) => Math.floor(i / 8) * 90 + 8 + ((i % 8) * 74) / 7;
 
 /**
  * @param {{id:string,done:number,next?:number|null,wait?:number[],off?:number[],size?:number,labels?:boolean,title?:string,look?:""|"stopped"|"gone",cls?:string}} o

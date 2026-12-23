@@ -46,7 +46,7 @@ export { HOOK_CONTROL_INTEGRATION_ID, HOOK_INTEGRATION_ID, HookIntegrationError,
 export { CLAUDE_CODE_HOOK_SOURCE } from "./hookProviders/claudeCode.js";
 export type { HookProvider } from "../bridge/hookProviders.js";
 export {
-  GEMINI_CLI_HOOK_SOURCE, MAX_PROVIDER_HOOK_INPUT_BYTES, amcCliScriptPath, authorizeForwardInvocation,
+  GEMINI_CLI_HOOK_SOURCE, amcCliScriptPath, authorizeForwardInvocation,
   expectedClaudeControlHandler, parseProvider as parseConfigHookProvider,
   type ConfigHookProvider, type HookIntegrationProvider, type HookIntegrationStatus, type HookMutationResult,
   type InstallHookIntegrationOptions, type RemoveHookIntegrationOptions,

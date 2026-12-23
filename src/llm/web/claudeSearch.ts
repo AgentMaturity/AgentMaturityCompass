@@ -19,7 +19,7 @@ export function count(value: unknown): number {
 export function frameBytes(frame: Json): Buffer {
   return Buffer.from("data: " + JSON.stringify(frame) + "\n\n");
 }
-export async function* frames(body: AsyncIterable<Uint8Array>): AsyncGenerator<Json> {
+async function* frames(body: AsyncIterable<Uint8Array>): AsyncGenerator<Json> {
   for await (const event of sseEvents(body)) {
     const frame = object(parseProviderFrame(event.data, true));
     if (typeof frame.type !== "string" || (event.event && event.event !== frame.type)) return broken();
@@ -27,7 +27,7 @@ export async function* frames(body: AsyncIterable<Uint8Array>): AsyncGenerator<J
   }
 }
 
-export interface Source {
+interface Source {
   readonly page: Json;
   readonly citation?: { block: number; start: number; end: number };
 }

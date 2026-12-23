@@ -27,7 +27,7 @@ import { ASSEMBLE_REVIEW, REDO_PROPOSAL, STEP_NEXT } from "./a4StepLabels.js";
 import { addApprovers } from "./a4Words.js";
 import { localDeciders, projectDeciders, reviewerAvailability, roleRefusals } from "./a4Reviewers.js";
 
-export { A4_BOUND_ITEMS, localDeciders, reviewerAvailability, roleRefusals };
+export { A4_BOUND_ITEMS, reviewerAvailability, roleRefusals };
 /** P2-22's blocker vocabulary plus the A4-only kinds; P2-22's blocker inbox imports it from here (design §7 rule 3). */
 export type BlockerKind = (typeof A4_BLOCKER_KINDS)[number];
 export type A4ReadinessItem = z.infer<typeof a4ReadinessItemSchema>;

@@ -131,7 +131,7 @@ export function actionPolicyGuard(workspace: string): ToolGuard {
 }
 
 /** What the native runtime does with one class of action in this workspace (UX-06), from the verdict the guard uses. */
-export type ActionOutcome = "runs" | "asks a person" | "dry run" | "blocked" | "no signed policy";
+type ActionOutcome = "runs" | "asks a person" | "dry run" | "blocked" | "no signed policy";
 
 /** What a person's yes leads to. */
 export type AfterYes = "runs" | "simulated" | "refused" | "unknown";

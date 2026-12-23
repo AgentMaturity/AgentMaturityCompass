@@ -1,7 +1,7 @@
 import { sha256Hex } from "../../utils/hash.js";
 import { gradeBatch, orderedBatch, practiceSpecs, profileDefinition, ticketInputs } from "./choices.js";
 import type { PracticeProofs } from "./inbox.js";
-export { admission, method, practiceInstruction, practiceMaps, practiceReach, practiceSpecs, type Source } from "./choices.js";
+export { admission, method, practiceMaps, practiceReach, practiceSpecs, type Source } from "./choices.js";
 
 export const profileDigest = sha256Hex(profileDefinition);
 

@@ -7,13 +7,13 @@ import { wires } from "./art.js";
 import { ais, buckets, family, hooks } from "./facts.js";
 
 export const healthOf = async provider => (await apiGet(`/api/v1/watch/hooks/${provider}/health`)).data;
-export const statusOf = () => apiGet("/integrations/status");
+const statusOf = () => apiGet("/integrations/status");
 const get = async path => (await apiGet("/api/v1/" + path)).data;
 const parts = async jobs => Object.fromEntries(await Promise.all(Object.entries(jobs).map(async ([key, job]) => {
   try { return [key, await job]; } catch { return [key, null]; }
 })));
 
-export function route(page, search) {
+function route(page, search) {
   const q = new URLSearchParams(search), what = q.get("what"), way = q.get("way");
   if (page === "integrations") return { view: q.has("open") ? "one" : ["ais","messages"].includes(q.get("view")) ? q.get("view") : null, open: q.get("open") };
   if (what === "ai" && way === "codex") return { view: "agent", app: "codex" };

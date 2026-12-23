@@ -1,5 +1,5 @@
 // AMC icons: 24 px grid, one line of 1.8 px, one ink. The second part carries the meaning; "f:" fills it.
-export const ICONS = {
+const ICONS = {
   // five places
   home: ["M4 10.8 12 4l8 6.8V19a1.6 1.6 0 0 1-1.6 1.6H5.6A1.6 1.6 0 0 1 4 19Z", "M12 20.4v-5.4"],
   agents: ["M12 20.8a8.8 8.8 0 1 0 0-17.6 8.8 8.8 0 0 0 0 17.6Z", "f:M12 6 8.6 16.6 12 14.6 15.4 16.6Z"],

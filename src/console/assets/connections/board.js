@@ -97,7 +97,7 @@ function nowWatching(p) {
   return end ? "Watched until " + new Date(end).toLocaleDateString("en-GB",{day:"numeric",month:"long"}) : "Watched";
 }
 
-export function programs(list, now, pro) {
+function programs(list, now, pro) {
   return html`<section class="block l-programs"><h2>Programs AMC can watch</h2>
     <p class="soft">Another program reported these actions. AMC did not see them itself.</p>
     ${table(["Program", "What AMC can do", pro ? "Watching now" : "Now", pro ? "Last verified event" : "Last action"], list.map(p => {

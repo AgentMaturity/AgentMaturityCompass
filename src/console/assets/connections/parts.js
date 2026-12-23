@@ -13,9 +13,9 @@ export const command = (text, label = "Copy command") => html`<div class="l-comm
   ${btn(label, { act: "amc-copy", val: text, icon: "copy" })}</div>`;
 export const info = rows => html`<dl class="facts">${rows.filter(Boolean).map(([k,v]) =>
   html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`;
-export const rings = html`<svg class="l-rim" viewBox="0 0 64 64" aria-hidden="true"><circle class="l-track" cx="32" cy="32" r="30"/>
+const rings = html`<svg class="l-rim" viewBox="0 0 64 64" aria-hidden="true"><circle class="l-track" cx="32" cy="32" r="30"/>
   <circle class="l-ring" cx="32" cy="32" r="30"/></svg>`;
-export const look = c => c.problem ? "gone" : c.stop ? "stopped" : c.free ? "l-out" : "on";
+const look = c => c.problem ? "gone" : c.stop ? "stopped" : c.free ? "l-out" : "on";
 export const seat = c => html`<div class="l-mid"><div class="l-hub l-seat ${look(c)}" aria-hidden="true">
   <span class="l-lamp" data-lamp="1"></span>${rings}<svg class="l-empty" viewBox="0 0 100 100"><path d="${SHAPE[c.icon]}"/></svg>
   ${solid(c.icon)}</div>${c.fig && html`<p class="l-under">${c.fig}</p>`}</div>`;

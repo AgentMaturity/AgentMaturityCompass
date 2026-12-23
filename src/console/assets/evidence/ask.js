@@ -14,7 +14,7 @@ export const askRecord = async (id) => (await apiGet(`${RECORDS}/${encodeURIComp
 export const askCheck = async (id) => (await apiGet(`${RECORDS}/${encodeURIComponent(id)}/check`)).data;
 
 /** The filters that a person chose, as the server names them. */
-export const filtersOf = ({ agent, kind, q }) => ({ agentId: agent, kind, q: q?.trim() });
+const filtersOf = ({ agent, kind, q }) => ({ agentId: agent, kind, q: q?.trim() });
 
 /**
  * What to ask for next, after a page of answers. The list goes back in two parts: first the rest of today, then every

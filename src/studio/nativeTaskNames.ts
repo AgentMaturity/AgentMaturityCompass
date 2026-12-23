@@ -37,7 +37,7 @@ function validTitle(title: string): boolean {
   return true;
 }
 
-export const nativeTaskTitleSchema = z.object({ title: z.string().refine(validTitle).transform(title => title.trim()) }).strict();
+const nativeTaskTitleSchema = z.object({ title: z.string().refine(validTitle).transform(title => title.trim()) }).strict();
 
 /** What the recorded messages say about the name. `eventId` is the message it comes from, or null when there is none to read. */
 export interface FirstWords { readonly eventId: string | null; readonly title: string }

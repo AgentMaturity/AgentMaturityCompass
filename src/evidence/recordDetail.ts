@@ -10,7 +10,7 @@ import { verifyHexDigest } from "../crypto/keys.js";
 import { localLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { sha256Hex } from "../utils/hash.js";
 
-export type StoredRow = EvidenceEvent & { rowid: number };
+type StoredRow = EvidenceEvent & { rowid: number };
 export interface RecordWindow {
   row: StoredRow;
   before?: StoredRow;

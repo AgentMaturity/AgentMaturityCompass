@@ -15,7 +15,7 @@ export function registryMetadata(entry: PackRegistryEntry): Buffer {
 }
 
 export const MAX_TARBALL = 10 * 1024 * 1024;
-export const MAX_PUBLISH_BYTES = 16 * 1024 * 1024;
+const MAX_PUBLISH_BYTES = 16 * 1024 * 1024;
 export const validPack = (name: string) => packManifestSchema.shape.name.safeParse(name).success;
 export const validVersion = (value: string) => value.length <= 128 && packManifestSchema.shape.version.safeParse(value).success;
 const localHosts = new Set(["127.0.0.1", "[::1]", "localhost"]);

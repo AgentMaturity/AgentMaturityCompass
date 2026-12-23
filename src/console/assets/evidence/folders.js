@@ -27,7 +27,7 @@ export const fileTitle = (file, names = {}) => (file.scopeType === "WORKSPACE" ?
 export function sealedAt(at, now = Date.now()) {
   return midnight(at) === midnight(now) ? `Sealed today at ${clock(at)}` : `Sealed on ${day(at, now)}`;
 }
-export const fileLink = (file) => `./auditBinder?binderId=${encodeURIComponent(file.binderId)}`;
+const fileLink = (file) => `./auditBinder?binderId=${encodeURIComponent(file.binderId)}`;
 
 function folderFacts(file, at) {
   const index = file.caseFile ?? file;

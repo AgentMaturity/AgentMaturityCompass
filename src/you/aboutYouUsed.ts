@@ -12,7 +12,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { AboutYouError } from "./aboutYouStore.js";
 
 /** `text` is null when the words of the record were removed, for example because the time to keep them is over. */
-export interface UsedLine { readonly id: string; readonly kind: string; readonly text: string | null }
+interface UsedLine { readonly id: string; readonly kind: string; readonly text: string | null }
 export interface UsedTurn { readonly turn: number; readonly lines: readonly UsedLine[] }
 
 interface PartsMeta {

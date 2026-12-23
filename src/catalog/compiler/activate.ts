@@ -44,7 +44,7 @@ interface Activation {
 }
 
 /** A control the active plan puts in force, with its catalog binding and review state. */
-export interface ActiveControl {
+interface ActiveControl {
   readonly controlId: string;
   readonly controlVersion: string;
   /** The points the catalog binds the control to. */

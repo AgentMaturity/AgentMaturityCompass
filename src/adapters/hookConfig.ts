@@ -49,7 +49,7 @@ const LEGACY_HOOK_SOURCES = {
   },
 } as const;
 
-export const MAX_PROVIDER_HOOK_INPUT_BYTES = 262_144;
+const MAX_PROVIDER_HOOK_INPUT_BYTES = 262_144;
 
 const MAX_PROVIDER_CONFIG_BYTES = 4 * 1024 * 1024;
 /** The providers configured through a JSON hooks file; Pi installs through src/adapters/hookProviders/pi.ts. */
