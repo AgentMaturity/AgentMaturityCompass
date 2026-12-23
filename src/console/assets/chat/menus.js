@@ -84,10 +84,13 @@ async function models(provider, _, api) {
   }
   const { ai } = api.state, first = ({ id }) => id !== found.suggested;
   const all = [...found.models].sort((one, two) => first(one) - first(two));
-  const seek = html`<input type="search" class="c-seek" data-seek placeholder="Find a name" aria-label="Find a name">`;
-  api.show(html`${head}${all.length > 12 && seek}${all.map(({ id, name, leaves = null, pictures = null }) =>
+  api.show(html`${head}${all.length > 12 && seekField()}${all.map(({ id, name, leaves = null, pictures = null }) =>
     offer({ provider, model: id, name, leaves, pictures }, ai))}`, look);
 }
+
+/** Filters the lines below it (`seek` in chat.js). `skill`: the letters after a slash. */
+const seekField = (skill) => html`<input type="search" data-seek="${skill === undefined ? "name" : "skill"}" value="${skill ?? ""}"
+  placeholder="Find a name" aria-label="Find a name" autocomplete="off" spellcheck="false" autofocus>`;
 
 const nameField = (provider) => html`<form class="c-name" data-act="named" data-val="${provider}">
   <label for="c-model">Type the name of the AI, as ${companyOf({ provider })} writes it.</label>
@@ -237,12 +240,19 @@ async function add(_, button, api) {
   if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
   const { ai } = api.state, list = await skills(), takes = pictures(api.state).length > 0;
   const why = takes ? "From this computer" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
+  const cards = list.map(({ name, about }) => line("memory", name, { act: "skill", val: name, text: about }));
+  const slash = cards.length > 0 ? /^\/(\S*)$/.exec(field()?.value ?? "") : null;
+  if (slash) {
+    menu(api, button, "Use a skill", html`${seekField(slash[1])}${cards}`);
+    document.querySelector("dialog [data-seek]")?.dispatchEvent(new Event("input", { bubbles: true }));
+    return undefined;
+  }
   menu(api, button, "Add to your message", html`
     ${line("file", "A file", { act: "pick", val: "file", text: "A text, a table or code, up to 16 KB" })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
-    ${list.length > 0 && html`<h2 class="menu-head">A skill</h2>${list.map(({ name, about }) =>
-    line("memory", name, { act: "skill", val: name, text: about }))}`}`);
+    ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}`);
+  return undefined;
 }
 
 function pick(kind, _, api) {
@@ -278,7 +288,7 @@ function drop(index, _, api) {
 
 function skill(name, _, api) {
   api.shut();
-  const text = `/${name} ${field().value.replace(/^\/\s*$/, "")}`;
+  const text = `/${name} ${field().value.replace(/^\/\S*\s*/, "")}`;
   write(text);
   keepDraft(api.state.open, text);
   field().focus();

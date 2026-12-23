@@ -211,7 +211,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       await complete(page);
       expect(chats.sent.at(-1)!.body).toMatchObject({ tools: "workspace", toolsDigest: "f".repeat(64), prompt: "Read the price list" });
       await press(page, /^What it may use/);
-      expect(await box(page).getByRole("button", { name: /^Only this chat/ }).innerText()).toContain("This needs a new chat.");
+      expect(await box(page).getByRole("button", { name: /^Only this chat/ }).isDisabled()).toBe(true);
+      expect(await box(page).getByRole("button", { name: "Start a new chat" }).count()).toBe(1);
     }, { chats, at: "?chat=new" });
   });
 
@@ -247,9 +248,23 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       await box(page).getByRole("button", { name: /^door-notice/ }).waitFor();
       expect(await box(page).getByRole("button", { name: /^later/ }).count()).toBe(0);
       await picture(page, "add-1440-dark");
-      await box(page).getByRole("button", { name: /^door-notice/ }).click();
-      expect(await field(page).inputValue()).toBe("/door-notice ");
-      await page.keyboard.type("closed on Friday");
+      await page.keyboard.type("nothing");
+      expect(await box(page).getByRole("button", { name: /^door-notice/ }).count()).toBe(0);
+      await page.keyboard.press("Escape"); // clears the search field
+      await page.keyboard.press("Escape"); // closes the box
+      await box(page).waitFor({ state: "hidden" });
+      expect(await field(page).inputValue()).toBe("/");
+      await field(page).fill("");
+      await field(page).press("/");
+      await box(page).getByLabel("Find a name").waitFor();
+      await page.keyboard.type("notice");
+      await page.keyboard.press("Enter");
+      await expect.poll(() => field(page).inputValue()).toBe("/door-notice ");
+      await field(page).fill("");
+      await field(page).press("/");
+      await box(page).getByLabel("Find a name").waitFor();
+      await page.keyboard.type("door-notice closed on Friday");
+      await expect.poll(() => field(page).inputValue()).toBe("/door-notice closed on Friday");
       await page.keyboard.press("Enter");
       await complete(page);
       expect(chats.sent.at(-1)!.body.prompt).toBe("/door-notice closed on Friday");

@@ -30,7 +30,7 @@ import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
 import { ico } from "./look/icons.js";
-import { cmd } from "./look/kit.js";
+import { btn, cmd } from "./look/kit.js";
 import { keepMyWork } from "./look/parts/account.js";
 import { wayActs } from "./look/parts/ways.js";
 
@@ -201,6 +201,11 @@ function mount(main, api) {
     if (!document.hidden) void checkVisit().then(() => refresh(api)).catch(() => undefined);
   }, { signal });
   document.addEventListener("input", ({ target }) => seek(target, api), { signal });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || !event.target.matches?.("[data-seek]")) return;
+    event.preventDefault();
+    offeredLines(event.target).find((line) => !line.hidden)?.click();
+  }, { signal });
 }
 
 function typed(box, api) {
@@ -214,16 +219,19 @@ function typed(box, api) {
   if (box.value === "/" && !state.ai?.helperId && state.skilled) document.querySelector('[data-act="add"]').click();
 }
 
-/** The search fields: over the list of chats, and over a long list of AIs. */
+const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('[data-act="take"], [data-act="skill"]')];
+
+/** The search fields: over the list of chats, over a long list of AIs, and over the skills after a slash. */
 function seek(target, { say }) {
   if (target.matches("[data-find]")) {
     const left = find(target.closest(".c-list, .c-listpop"));
     say(left === 1 ? "1 chat" : `${left} chats`);
   } else if (target.matches("[data-seek]")) {
     const wanted = target.value.trim().toLowerCase();
-    for (const line of target.parentElement.querySelectorAll('[data-act="take"]')) {
-      line.hidden = !line.textContent.toLowerCase().includes(wanted);
-    }
+    const lines = offeredLines(target);
+    for (const line of lines) line.hidden = !line.textContent.toLowerCase().includes(wanted);
+    // The whole name and a space, as the page of a new skill says it: the person goes on writing the message.
+    if (target.dataset.seek === "skill" && target.value.endsWith(" ")) lines.find((line) => line.dataset.val === wanted)?.click();
   }
 }
 
