@@ -4,6 +4,7 @@ import { openWays } from "../look/parts/ways.js";
 import { remember } from "./ais.js";
 import { ask, question } from "./ask.js";
 import { field } from "./bar.js";
+import { helperGroup } from "./programView.js";
 import { take } from "./menus.js";
 import { options } from "./server.js";
 
@@ -25,7 +26,8 @@ export async function connect(api, { way, sends = false, then = take } = {}) {
   const waiting = fail ? question(api).text : sends ? field().value.trim() : "";
   const can = await lookAgain(api);
   if (api.state.open !== open || api.state.fail !== fail) return;
-  return openWays(api, { can, way, waiting, done: (ai) => goOn(api, ai, { sends, then, open, fail, waiting }) });
+  const helpers = then === take && helperGroup(api.state, sends);
+  return openWays(api, { can, way, waiting, helpers, done: (ai) => goOn(api, ai, { sends, then, open, fail, waiting }) });
 }
 
 async function goOn(api, chosen, { sends, then, open, fail, waiting }) {

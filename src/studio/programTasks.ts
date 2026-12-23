@@ -45,6 +45,8 @@ interface Page {
   active?: Active;
   expiry?: NodeJS.Timeout;
 }
+/** Codex runs with the rights of the person, so an answer that nobody follows ends. A browser may ask only once a minute for a tab in the back. */
+const UNWATCHED_MS = 2 * 60_000;
 const pages = new Map<string, Page>();
 const jobs = new Map<AbortController, { workspace: string; done: Promise<unknown> }>();
 const open = liveDoor();
@@ -95,7 +97,7 @@ function expire(p: Person, id: string, page: Page): void {
       if (page.active) page.active.controller.abort();
       else if (pages.get(key(p, id)) === page) pages.delete(key(p, id));
     },
-    page.active ? 10000 : 300000
+    page.active ? UNWATCHED_MS : 300000
   );
   page.expiry.unref();
 }
@@ -116,7 +118,9 @@ export function listPrograms(p: Person): object {
 export function readProgram(p: Person, id: string, cursor: number): object {
   const d = read(p, id) ?? missing();
   const { events } = history(p, d);
-  if (d.state === "running" && !pages.get(key(p, id))?.active && events.at(-1)?.kind === "question")
+  const page = pages.get(key(p, id));
+  if (page?.active) expire(p, id, page); // a tab in the back has no stream: it reads the chat instead
+  if (d.state === "running" && !page?.active && events.at(-1)?.kind === "question")
     events.push({
       cursor: events.length + 1,
       turn: d.revision,

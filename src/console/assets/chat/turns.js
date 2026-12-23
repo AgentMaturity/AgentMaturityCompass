@@ -32,6 +32,7 @@ function step(turn, { toolCallId: id, text, status = "" }) {
  * of the question in the chat, as AMC counts them for a copy, or null when the page did not get the beginning of the chat.
  */
 export function turnsOf(events, task) {
+  if (task.helperId) return programTurns(events, task);
   const turns = [];
   const change = (patch) => { turns[turns.length - 1] = { ...turns.at(-1), ...patch }; };
   for (const event of events) {
@@ -50,6 +51,26 @@ export function turnsOf(events, task) {
     } else if (turn && event.kind.startsWith("tool")) {
       change({ steps: step(turn, event) });
     }
+  }
+  return turns;
+}
+
+// The program route returns one plain question and, at most, one finished answer per revision.
+// Failure and refusal text comes from AMC and must never be copied as part of Codex's answer.
+function programTurns(events, task) {
+  const turns = [];
+  for (const event of events) {
+    if (event.kind === "question") {
+      turns.push({ n: event.turn, you: event.text, files: [], pictures: [], say: "", steps: [], helperId: task.helperId, notices: [] });
+      continue;
+    }
+    const turn = turns.at(-1);
+    if (!turn || turn.n !== event.turn) continue;
+    if (event.kind === "answer") {
+      turn.say = event.text;
+      turn.record = event.recordId;
+      if (event.turn === task.revision && task.state === "ready") turn.at = task.updatedAt;
+    } else if (event.kind === "failure" || event.kind === "refusal") turn.notices.push(event.text);
   }
   return turns;
 }

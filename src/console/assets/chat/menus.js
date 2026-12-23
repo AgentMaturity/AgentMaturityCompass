@@ -10,6 +10,7 @@ import { field, keepDraft, write } from "./bar.js";
 import { again, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
+import { helperGroup, scope } from "./programView.js";
 import { wordsOnly } from "./turns.js";
 
 /* ---- a box beside the button that opened it ---- */
@@ -65,7 +66,7 @@ export function choices({ can, ai: now }, { without, pick = take } = {}) {
 export const anotherAi = (act) => line("plus", "Connect another AI", { act, text: "A key, or an AI on this computer" });
 
 function who(_, button, api) {
-  menu(api, button, "Which AI should answer?", html`${choices(api.state)}<hr>${anotherAi("ways")}`, "c-right");
+  menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
 }
 
 /** Every AI of one company or one program. A long list gets a field that finds a name. */
@@ -210,6 +211,7 @@ const TEXTS = ".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.log,.xml,.h
 const pictures = ({ can, ai }) => sees(can, ai);
 
 async function add(_, button, api) {
+  if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
   const { ai } = api.state, list = await skills(), takes = pictures(api.state).length > 0;
   const why = takes ? "From this computer" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
   menu(api, button, "Add to your message", html`
@@ -228,10 +230,11 @@ function pick(kind, _, api) {
 
 /** Reads the chosen files once. What stands beside the words is what goes out. */
 export async function takeFiles(api, files) {
+  if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
   const { can, ai, open } = api.state, input = pictures(api.state).length > 0 ? offerOf(can, ai).input : null;
   const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/")
     ? readNativeMediaAttachment(file, input) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
-  if (open !== api.state.open) return;
+  if (open !== api.state.open || api.state.ai?.helperId) return;
   const good = read.flatMap(({ value }) => value ?? []), bad = files.filter((__, index) => read[index].status === "rejected");
   if (good.length > 0) api.draw({ files: [...api.state.files, ...good] });
   if (bad.length > 0) {

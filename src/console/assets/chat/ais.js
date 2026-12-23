@@ -50,7 +50,8 @@ export function goesTo(ai) {
 
 /* ---- the choice ---- */
 
-const fits = (ai) => typeof ai?.provider === "string" && (madeUp(ai) || ai.model === null || typeof ai.model === "string");
+const isHelper = ai => ai?.helperId || ai?.provider === "codex" || ai?.provider === "helper-codex";
+const fits = (ai) => !isHelper(ai) && typeof ai?.provider === "string" && (madeUp(ai) || ai.model === null || typeof ai.model === "string");
 
 /** The AIs that this browser knows, the last chosen one first. Names only, never a key. */
 export function recall() {
@@ -71,9 +72,11 @@ export const same = (one, two) => one.provider === two.provider && (madeUp(one) 
 
 /**
  * Puts an AI in front of the others.
- * @param {{ provider: string, model?: string | null, name?: string, leaves?: boolean | null, pictures?: boolean | null }} chosen
+ * @param {{ helperId?: string, provider?: string, model?: string | null, name?: string, leaves?: boolean | null, pictures?: boolean | null }} chosen
  */
-export function remember({ provider, model = null, name = "", leaves = null, pictures = null }) {
+export function remember(chosen) {
+  if (isHelper(chosen)) return chosen;
+  const { provider, model = null, name = "", leaves = null, pictures = null } = chosen;
   const ai = { provider, model, name, leaves, pictures };
   store(KEPT, JSON.stringify([ai, ...recall().filter((one) => !same(one, ai))].slice(0, MOST)));
   return ai;
@@ -81,7 +84,8 @@ export function remember({ provider, model = null, name = "", leaves = null, pic
 
 /**
  * What this browser knows about the AI of a chat or of an answer.
- * @param {{ provider: string, model?: string | null }} ai
+ * @param {{ helperId?: string, provider?: string, model?: string | null }} ai
  */
-export const known = ({ provider, model = null }) => recall().find((ai) => same(ai, { provider, model }))
+export const known = ({ provider, model = null, helperId }) => helperId ? { helperId, name: helperId === "codex" ? "Codex" : helperId }
+  : recall().find((ai) => same(ai, { provider, model }))
   ?? { provider, model, name: "", leaves: null, pictures: null };

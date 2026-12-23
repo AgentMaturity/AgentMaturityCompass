@@ -23,7 +23,7 @@ const KINDS = {
 };
 
 /** The page Evidence, at the record of this answer. */
-const recordOf = ({ record }) => `./evidence?agent=default${record ? `&record=${record}` : ""}`;
+const recordOf = ({ record }) => `./evidence?agent=default${record ? `&record=${encodeURIComponent(record)}` : ""}`;
 
 /** Reading 100 long answers takes a fifth of a second. Each is read once, and the page is drawn often. */
 const drawn = new Map();
@@ -35,7 +35,7 @@ export function asWords(text) {
 
 const size = (bytes) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
-const question = ({ you, files, pictures }) => html`<div class="c-you"><p><span class="sr">You wrote: </span>${you}</p>${
+const question = ({ you, files, pictures, helperId }) => html`<div class="c-you"><p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>${
   files.length + pictures.length > 0 && html`<ul class="c-files">${files.map((name) => html`<li>${ico("file", 18)}${name}</li>`)}${
     pictures.map(({ byteLength }) => html`<li>${ico("picture", 18)}A picture, ${size(byteLength)}</li>`)}</ul>`}</div>`;
 
@@ -46,8 +46,8 @@ const steps = (list) => list.length > 0 && html`<ul class="c-steps" aria-label="
 })}</ul>`;
 
 /** Under an answer: what to do with it on the left; who, when and what it cost on the right. */
-function foot(turn, index, { task, turns }, last) {
-  const { at } = turn, cost = costOf(turn, task, turns.length), n = index + 1;
+function foot(turn, index, { task, turns, programs }, last) {
+  const { at } = turn, cost = !task.helperId && costOf(turn, task, turns.length), n = index + 1;
   return html`<div class="c-foot"><div class="c-do">${last && Object.entries(WISH_LABELS).map(([wish, label]) =>
     html`<button type="button" class="c-act" data-act="wish" data-val="${wish}">${label}</button>`)}
     <button type="button" class="c-act" data-act="copy" data-val="${index}" aria-label="Copy answer ${n}">${
@@ -55,8 +55,9 @@ function foot(turn, index, { task, turns }, last) {
     <button type="button" class="c-act" data-act="more" data-val="${index}" aria-label="More for answer ${n}">${
     ico("more", 18)}<span>More</span></button></div>
     <p class="c-meta"><span>${modelOf(known(turn))}</span>${at && html`<span>${clock(at)}</span>`}${cost && html`<span>${cost}</span>`}${
-      task.history?.status === "authenticated" && html`<a href="${recordOf(turn)}">${ico("evidence", 16)}Recorded</a>`}</p></div>
-    <p class="c-pro mono pro">${turn.provider}${turn.model && ` · ${turn.model}`} · chat ${task.taskId.slice(0, 12)}</p>`;
+      (task.helperId ? turn.record : task.history?.status === "authenticated") && html`<a href="${recordOf(turn)}">${ico("evidence", 16)}Recorded</a>`}</p></div>
+    <p class="c-pro mono pro">${turn.helperId || turn.provider}${turn.model && ` · ${turn.model}`} · chat ${task.taskId.replace(/^program:/, "").slice(0, 12)}</p>
+    ${task.helperId && html`<p class="c-note">${programs?.words?.answer || "AMC recorded the question and the answer."}</p>`}`;
 }
 
 /** Why an answer is shorter than it could be, and the press that gets the rest. AMC does not say who stopped an answer, so
@@ -86,7 +87,8 @@ function writingNow(turn, { writer: ai, task, stopping }) {
   const state = stopping ? "is stopping" : task ? "is writing" : "is getting ready";
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
   return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>${
-    state}</span>${madeUpNote(ai)}</p>${steps(turn.steps)}<div class="words c-text" id="c-live"></div>
+    state}</span>${madeUpNote(ai)}</p>${steps(turn.steps)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
+    ${note("chat", "AMC shows the answer when it is complete.", "c-complete")}
     ${note("lock", "AMC shows the rest when the answer is complete. This part may hold a password.", "c-held")}
     ${note("retry", "AMC does not answer right now. This page asks again by itself.", "c-lost")}
     ${task?.approvals?.length > 0 && note("approvals", html`It waits for a yes. <a href="./approvals">Open Approvals</a>`)}</div>`;
@@ -97,7 +99,7 @@ function answer(turn, index, now, last) {
   const end = last && !fail && cut(task, turn.say, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${steps(turn.steps)}${turn.say && html`<div class="words c-text">${asWords(turn.say)}</div>`}
+    madeUpNote(ai)}</p>${steps(turn.steps)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${asWords(turn.say)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
@@ -119,7 +121,7 @@ function pair(turn, { task, turns, two: { ai, busy, say, fail, cost } }) {
   const back = btn(`Go on with ${nameOf(first)}`, { act: "take-one", val: "first" });
   return html`<div class="c-say"><p class="c-who">${head}</p><ul class="c-two">${
     paper(first, costOf(turn, task, turns.length), one, !only && takes(first, "first"))}${
-    paper(ai, cost, two, only ? back : say && takes(ai, "other"))}</ul></div>`;
+    paper(ai, cost, html`${two}<p class="c-note" id="c-other-complete" hidden>AMC shows the answer when it is complete.</p>`, only ? back : say && takes(ai, "other"))}</ul></div>`;
 }
 
 const mark = (text) => html`<li class="c-mark"><span>${text}</span></li>`;
@@ -138,7 +140,12 @@ function turnOf(turn, index, now) {
   const said = turn.say || turn.steps.length > 0 || (last && now.task && cut(now.task, turn.say));
   return html`${change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn)}${
     waits ? writingNow(turn, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
-      : !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
+      : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
+    turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${
+    last && now.task?.helperId && now.task.state === "stopped" && html`<p class="c-cut">This chat stopped. ${
+      btn("Go on with Codex", { act: "resume-helper" })}</p>`}${
+    last && now.task?.helperId && now.task.state === "closed" && html`<p class="c-cut">This chat is closed. ${
+      btn("Start a new chat", { act: "new-helper" })}</p>`}${
     last && now.fail && failCard(now.fail)}</li>`;
 }
 

@@ -118,7 +118,7 @@ const NO_COPY = /^NATIVE_FORK_/;
 
 /** Why a chat never began: AMC says it in a sentence, without a code. */
 const NEVER_BEGAN = [
-  [/credential reference is not configured/, "missing"], [/key store|cannot open the keys/, "locked"],
+  [/no key for this AI company/, "missing"], [/key store|cannot open the keys/, "locked"],
   [/amc trust workspace/, "untrusted"], [/Sign in to ChatGPT/, "signin"]
 ];
 

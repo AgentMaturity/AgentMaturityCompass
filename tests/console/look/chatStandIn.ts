@@ -4,6 +4,7 @@ import type { AiCode } from "../../../src/llm/aiFailures.js";
 import type { LiveEvent } from "../../../src/studio/nativeTaskLive.js";
 import type { NativeTaskEvent, NativeTaskView } from "../../../src/studio/nativeTaskTypes.js";
 import { answerKeys, answerPlan, keyStore } from "./keyStandIn.js";
+import { ProgramStandIn } from "./programStandIn.js";
 import { FIRST_MODEL, MODELS } from "./models.js";
 
 /**
@@ -70,6 +71,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const firstWords = (text: string) => (text.length <= 60 ? text : text.slice(0, 61).replace(/\s+\S*$/, "")).replace(/\s+/g, " ").trim();
 
 export class ChatStandIn {
+  readonly programs = new ProgramStandIn();
   readonly chats = new Map<string, Chat>();
   /** Every request that changes something, in order: what the page really asked for. */
   readonly sent: { path: string; body: Body }[] = [];
@@ -226,6 +228,10 @@ export class ChatStandIn {
   /* ---- the requests ---- */
 
   async answers(request: IncomingMessage, response: ServerResponse, path: string, url: URL): Promise<boolean> {
+    if (path.startsWith("/api/v1/program-chats")) {
+      await this.programs.answer(request, response, path, url);
+      return true;
+    }
     if (!/^\/api\/v1\/(?:native-tasks|about-you|skills|a4\/connections\/(?:keys|chatgpt))/.test(path)) return false;
     const method = request.method ?? "GET";
     let text = "";

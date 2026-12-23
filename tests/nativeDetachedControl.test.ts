@@ -103,7 +103,8 @@ test("a failed admission can be retried, cancellation works with dispatch disabl
     expect(head.state).toBe("INTERRUPTED");
     expect((await f.control(id, "cancel", 1)).status).toBe(202);
     await expect.poll(() => queue.read(id)?.state, { interval: 300, timeout: 7000 }).toBe("CANCELLED");
-    expect(queue.read(id)?.teardown).toBe("not-started");
+    const ended = queue.read(id); // On a busy computer the work can begin before the restart.
+    expect(ended?.teardown).toBe(ended?.sessionId ? "released" : "not-started");
     const stored = openLedger(f.workspace);
     try {
       stored.db.exec("DROP TRIGGER protect_evidence_immutable");

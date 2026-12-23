@@ -1,6 +1,8 @@
 // Everything that the chat page asks AMC for. What AMC answers comes back as data, a refusal is thrown with its `code`.
 import { apiGet, apiNativeRequest, getCurrentUser, withBase } from "../api.js";
+import { askRecord } from "../evidence/ask.js";
 import { PLAN } from "./ais.js";
+import { programProblem } from "./programView.js";
 
 const CHATS = "/api/v1/native-tasks", ABOUT = "/api/v1/about-you", AGENT = "agentId=default";
 const TRIES = 4, FIRST_WAIT = 300; // milliseconds
@@ -37,6 +39,44 @@ async function change(path, body = {}, method = "POST") {
   }
 }
 
+/* ---- Personal programs. Only page-local IDs carry the prefix, including drafts and the open chat. ---- */
+const PROGRAMS = "/api/v1/program-chats";
+const local = task => ({ ...task, taskId: "program:" + task.taskId });
+export const rawId = id => id.replace(/^program:/, "");
+const programPath = id => {
+  if (!/^program:[a-f0-9]{64}$/.test(id)) throw new Error("Unknown helper chat.");
+  return PROGRAMS + "/" + rawId(id);
+};
+const eligible = me => !me?.thisComputer && me?.roles?.some(role => role === "OWNER" || role === "OPERATOR");
+
+export async function discover(me) {
+  if (me?.thisComputer && !me.account) return {
+    notice: "A helper needs an account on this computer. Type amc account in the terminal. In the Mac app, choose Keep my work."
+  };
+  if (!eligible(me)) return { notice: programProblem({ code: "PERSON_ONLY" }) };
+  try {
+    return await apiNativeRequest(PROGRAMS + "/helpers", { signal: AbortSignal.timeout(10000) });
+  } catch (error) {
+    return { notice: error.code === "HTTP_ERROR" ? "AMC could not check the helpers on this computer." : programProblem(error) };
+  }
+}
+
+export async function allChats(me) {
+  const [native, programs] = await Promise.all([chats(), eligible(me)
+    ? apiNativeRequest(PROGRAMS, { signal: AbortSignal.timeout(10000) }).catch(error => ({ error })) : { tasks: [] }]);
+  return { tasks: [...native, ...(programs.tasks ?? []).map(local)], error: programs.error };
+}
+
+// No automatic second attempt, even for an expired proof.
+const post = (path, body) => apiNativeRequest(path, { method: "POST", body, nativeCsrfToken: proof });
+export const checkProgram = (action, body) => post(PROGRAMS + "/helpers/codex/" + action, body);
+export async function programAction(task, action, more = {}) {
+  const result = task
+    ? await post(programPath(task.taskId) + "/" + action, { expectedRevision: task.revision, ...more })
+    : await post(PROGRAMS, { helperId: "codex", ...more });
+  return local({ ...task, helperId: "codex", ...result });
+}
+
 /* ---- chats ---- */
 
 export const chats = async () => (await apiNativeRequest(`${CHATS}?${AGENT}`)).tasks;
@@ -44,6 +84,10 @@ export const chats = async () => (await apiNativeRequest(`${CHATS}?${AGENT}`)).t
 /** One chat with its words. While an answer is written the record moves, and AMC then says: read again. */
 export async function read(id, tries = 0) {
   try {
+    if (id.startsWith("program:")) {
+      const chat = await apiNativeRequest(programPath(id) + "?cursor=0", { signal: AbortSignal.timeout(15000) });
+      return { ...chat, task: local(chat.task) };
+    }
     if (!/^[a-zA-Z0-9_-]{8,128}$/.test(id)) throw Object.assign(new Error("Unknown chat."), { status: 404 });
     const chat = await apiNativeRequest(`${CHATS}/${id}?${AGENT}&cursor=0`, { signal: AbortSignal.timeout(15000) });
     if (chat.task.history?.status === "unavailable") {
@@ -63,7 +107,7 @@ export const begin = (body) => change(CHATS, { agentId: "default", ...body });
 export const act = (task, name, more) => change(`${CHATS}/${task.taskId}/${name}`, { expectedRevision: task.revision, ...more });
 export const rename = (task, title) => change(`${CHATS}/${task.taskId}/title`, { title });
 export const rows = async (id) => (await apiNativeRequest(`${CHATS}/${id}/timeline?${AGENT}`)).events;
-export const liveAddress = (id) => withBase(`${CHATS}/${id}/live?${AGENT}`);
+export const liveAddress = (id) => withBase(id.startsWith("program:") ? programPath(id) + "/live" : `${CHATS}/${id}/live?${AGENT}`);
 
 /* What AMC learns next. These two are the only places that know whether it is there. */
 
@@ -97,6 +141,9 @@ async function maybe(part, work, otherwise) {
     return otherwise;
   }
 }
+
+/** Only the record, not the time the chat was last opened or sealed, dates an older reply. */
+export const recordedAt = async id => (await askRecord(id)).record.at;
 
 /** The lines about the person that went along with the last answer. */
 export const used = (id, turn) => maybe("about", async () => {

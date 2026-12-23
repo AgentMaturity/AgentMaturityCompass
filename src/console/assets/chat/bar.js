@@ -3,6 +3,7 @@ import { getCurrentUser } from "../api.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { goesTo, madeUp, modelOf, nameOf } from "./ais.js";
+import { codex, scope } from "./programView.js";
 
 const TALLEST = 200; // pixels, as in chat.css
 export const field = () => document.getElementById("c-in");
@@ -66,18 +67,19 @@ const hint = (ai, skilled) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)
  * @param {object} now { typed, ai, busy, stopping, folder, files, skilled }
  * @param {boolean} big the main thing on the page: a new chat
  */
-export const bar = ({ typed, ai, busy, stopping, folder, files, skilled }, big) => html`<form class="c-bar pane" data-act="send"${
+export const bar = ({ typed, ai, task, busy, stopping, folder, files, skilled, programs, submitting }, big) => html`<form class="c-bar pane" data-act="send"${
   big && html` data-lamp="1.15"`}>
   <label class="sr" for="c-in">Your message</label>
-  <textarea id="c-in" rows="${big ? 2 : 1}" placeholder="${hint(ai, skilled)}">${typed}</textarea>
+  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, skilled && !ai?.helperId)}">${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" aria-label="Goes along">${files.map(chip)}</ul>`}
-  <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="Add a file, a picture or a skill">${
+  <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
     ico("plus", 22)}</button>
-    ${folder ? pill("may", "A folder", "What it may use: a folder", { icon: "folder" })
-    : pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" })}<i></i>
-    ${pill("who", ai ? modelOf(ai) : "Choose an AI", `Which AI answers: ${ai ? modelOf(ai) : "none yet"}`, { cls: "who" })}${
-    round(busy, stopping)}</div>
-  <input type="file" id="c-file" multiple hidden><p class="c-goes">${line(ai, folder)}</p></form>`;
+    ${ai?.helperId ? html`<i></i>` : html`${folder ? pill("may", "A folder", "What it may use: a folder", { icon: "folder" })
+    : pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" })}<i></i>`}
+    ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? modelOf(ai) : "Choose an AI", `Which AI answers: ${ai ? modelOf(ai) : "none yet"}`, { cls: "who" })}${
+    submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping)}</div>
+  ${!ai?.helperId && html`<input type="file" id="c-file" multiple hidden>`}<p class="c-goes">${ai?.helperId
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : line(ai, folder)}</p></form>`;
 
 /* ---- typing ---- */
 

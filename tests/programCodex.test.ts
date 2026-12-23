@@ -116,6 +116,26 @@ test("a tool frame fails closed, explicit resume sends nothing and stop ends a s
   }
 }, 60000);
 
+test("an answer goes on while somebody reads the chat, and ends two minutes after the last look", async () => {
+  const s = await chat();
+  const real = globalThis.setTimeout, waits: (() => void)[] = [];
+  vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms !== 120_000) return real(run, ms, ...rest);
+    waits.push(run);
+    return real(() => undefined, 1);
+  }) as typeof setTimeout);
+  try {
+    const path = "/" + (await s.call("", { ...s.start, prompt: "wait" })).data.taskId;
+    expect(waits).toHaveLength(1);
+    expect((await s.call(path)).data.task.state).toBe("running");
+    expect(waits).toHaveLength(2);
+    waits.at(-1)!();
+    await vi.waitFor(async () => expect((await s.call(path)).data.task.state).toBe("stopped"), { timeout: 15000 });
+  } finally {
+    await s.close();
+  }
+}, 60000);
+
 test("a changed copy after status never gets the question, and status text cannot supply a login", async () => {
   const s = await chat();
   try {

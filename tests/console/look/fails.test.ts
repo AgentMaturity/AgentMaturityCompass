@@ -38,7 +38,7 @@ describe("what a person reads when no answer came", () => {
     const why = (error: string) => endedBadly(view({ turnEndReason: null, history: { status: "not-started" }, error }));
     // AMC gives sentences and no codes here. When one of them changes, this test says so.
     const says = (file: string, words: string) => { expect(readFileSync(file, "utf8")).toContain(words); return words; };
-    const noKey = says("src/studio/nativeTaskConnections.ts", "The selected provider's operator credential reference is not configured.");
+    const noKey = says("src/studio/nativeTaskConnections.ts", "AMC has no key for this AI company.");
     const noTrust = says("src/security/workspaceTrust.ts", "then trust it with \\`amc trust workspace\\`");
     const signIn = says("src/studio/nativeTaskService.ts", "Sign in to ChatGPT again.");
     const [closed, other] = [new CredentialVaultLockedError("missing").words, new CredentialVaultLockedError("different").words];

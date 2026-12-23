@@ -1,7 +1,8 @@
 // The answer of an AI while it is written: the words as AMC passes them on, and the moment when the answer is complete.
+import { liveSlot } from "../look/parts/liveSlot.js";
 import { liveAddress, read } from "./server.js";
 
-const LOOK_AGAIN = 4000, WITHOUT_STREAM = 1000, SOON = 250; // milliseconds between two readings of the chat
+const LOOK_AGAIN = 4000, HIDDEN = 30000, SOON = 250; // milliseconds between two readings of the chat
 const WRITING = new Set(["starting", "running", "cancel-requested", "releasing", "verifying"]);
 export const writing = (task) => WRITING.has(task?.state);
 
@@ -10,59 +11,101 @@ export const writing = (task) => WRITING.has(task?.state);
  * every few seconds in between: a stream can break, and then the page must still learn how the answer ended.
  * @param {string} id
  * @param {{ words: (text: string) => void, held: (yes: boolean) => void, seen: (chat: object) => void,
- *   lost: (error: Error) => void, broke?: () => void, mismatch?: () => void }} on
+ *   waiting?: (yes: boolean) => void, lost: (error: Error) => void, broke?: () => void, mismatch?: () => void }} on
  *   words: the whole answer so far. held: AMC keeps the rest back until the answer is complete.
  *   seen: the chat was read, complete or not. lost: AMC does not answer; it is asked again all the same.
  *   broke: the stream ended before the answer did.
+ * @param {number} [revision] The revision sent to the AI, independent of the message count in a copied chat.
  * @returns {{ stop: () => void, look: () => Promise<void> }} look: read the chat now
  */
-export function follow(id, on) {
-  let text = "", reading = false, ended = false, soon = false, timer = 0;
-  const stream = new EventSource(liveAddress(id));
-  const stop = () => { ended = true; clearTimeout(timer); stream.close(); };
-  const look = async () => {
-    if (reading || ended) return;
+export function follow(id, on, revision = 1) {
+  let reading = false, ended = false, soon = false, timer, disconnect, repeat = false, polling = false;
+  const close = () => { disconnect?.(); disconnect = null; };
+  const stop = () => {
+    ended = true;
+    clearTimeout(timer);
+    close();
+    document.removeEventListener?.("visibilitychange", visibility);
+  };
+  const schedule = () => {
+    clearTimeout(timer);
+    if (!ended) timer = setTimeout(look, document.hidden ? HIDDEN : soon ? SOON : LOOK_AGAIN);
+  };
+  const open = () => {
+    if (ended || document.hidden || polling || disconnect) return;
+    const fallback = () => {
+      polling = true;
+      queueMicrotask(() => { if (!ended && polling) on.waiting?.(true); });
+      close();
+    };
+    disconnect = liveSlot(() => listen(id, revision, on, {
+      done() { soon = true; void look(); },
+      fallback,
+      newer() { close(); void look(); }
+    }), fallback, id.startsWith("program:"));
+  };
+  async function look() {
+    if (ended) return;
+    if (reading) { repeat = true; return; }
     reading = true;
     clearTimeout(timer);
     try {
       const chat = await read(id);
       if (ended) return;
       soon ||= chat.task.state === "cancel-requested";
-      if (!writing(chat.task)) stop();
+      if (!writing(chat.task) || chat.task.revision > revision) stop();
       on.seen(chat);
+      if (!repeat) open();
+      if (!ended && polling) on.waiting?.(true);
     } catch (error) {
       if (ended) return;
       if (error?.status === 401 || error?.status === 404) stop();
       on.lost(error);
     } finally {
       reading = false;
-      const pause = soon ? SOON : stream.readyState === EventSource.CLOSED ? WITHOUT_STREAM : LOOK_AGAIN;
-      if (!ended) timer = setTimeout(look, pause);
+      if (repeat && !document.hidden) { repeat = false; void look(); }
+      else schedule();
     }
-  };
-  const listen = (name, act) => stream.addEventListener(name, (event) => { if (!ended) act(JSON.parse(event.data)); });
-  listen("words", ({ from, text: next }) => {
-    // `from` counts characters. A piece that does not fit onto the end replaces what stood there; 0 begins anew.
+  }
+  function visibility() {
+    if (document.hidden) { close(); schedule(); }
+    else { polling = false; on.waiting?.(false); void look(); }
+  }
+  document.addEventListener?.("visibilitychange", visibility);
+  open();
+  schedule();
+  return { stop, look };
+}
+
+function listen(id, revision, on, { done, newer, fallback }) {
+  const stream = new EventSource(liveAddress(id));
+  let text = "", closed = false, opened = false;
+  stream.addEventListener("open", () => { opened = true; });
+  const event = (name, act) => stream.addEventListener(name, ({ data }) => {
+    if (closed) return;
+    const part = JSON.parse(data);
+    if (part.turn > revision) return newer();
+    if (name === "idle" || part.turn === revision) act(part);
+  });
+  event("words", ({ from, text: next }) => {
     text = text.slice(0, from) + next;
     on.held(false);
     on.words(text);
   });
-  listen("again", () => { on.held(false); text = ""; on.words(text); });
-  listen("held", () => on.held(true));
-  // The last words are here, but the record can still be open for a moment.
-  listen("end", ({ matches }) => {
+  event("again", () => { on.held(false); text = ""; on.words(text); });
+  event("held", () => on.held(true));
+  event("end", ({ matches }) => {
     if (text && matches === false) on.mismatch?.();
-    soon = true;
-    void look();
+    done();
   });
-  listen("idle", look);
+  event("idle", done);
   stream.addEventListener("error", () => {
-    if (ended) return;
-    on.broke?.();
-    if (stream.readyState === EventSource.CLOSED) void look();
+    if (closed) return;
+    // EventSource hides HTTP status, including 503 NATIVE_LIVE_BUSY. Do not loop on a refused connection.
+    if (opened) on.broke?.();
+    if (!opened || stream.readyState === EventSource.CLOSED) fallback();
   });
-  timer = setTimeout(look, LOOK_AGAIN);
-  return { stop, look };
+  return { close() { closed = true; stream.close(); } };
 }
 
 const MANY = 12; // a frame shows this part of the words that still wait

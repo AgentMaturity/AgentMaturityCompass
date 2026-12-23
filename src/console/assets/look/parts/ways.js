@@ -1,6 +1,6 @@
 // The sheet "Which AI should answer?". It connects an AI in one or two steps and hands it to the page that opened it:
 //
-//   await openWays(api, { can, waiting, done })       and  acts: { ...wayActs }  in the page
+//   await openWays(api, { can, helpers, waiting, done })       and  acts: { ...wayActs }  in the page
 //
 // A key stands only in its field, never in what this file remembers. It leaves the field when AMC has answered, and the
 // frame empties the box when it closes. waysView.js draws the sheet.
@@ -83,16 +83,16 @@ async function readKeys() {
 /**
  * Opens the sheet.
  * @param {object} api of the page
- * @param {{ can: object, waiting?: string, way?: string, provider?: string, title?: string, done: (ai: object) => unknown }} wish
+ * @param {{ can: object, waiting?: string, helpers?: object, way?: string, provider?: string, title?: string, done: (ai: object) => unknown }} wish
  *   can: what AMC offers now (`options`). waiting: words that a person wants to send. way: "key" or "chatgpt", when it is
  *   known already which one is needed. done: gets { provider, model, name, leaves, pictures } as soon as an AI can answer
  */
-export async function openWays(api, { can, waiting = "", way = "", provider = "", title = "Which AI should answer?", done }) {
+export async function openWays(api, { can, helpers, waiting = "", way = "", provider = "", title = "Which AI should answer?", done }) {
   const facts = api.me && !api.me.thisComputer && !api.me.roles.includes("OWNER")
     ? { mine: false, companies: [], locked: "" } : await readKeys(), late = new Promise((wake) => setTimeout(wake, PLAN_WAITS));
   const signIn = facts.mine && plan("status").then(({ state }) => state, () => null); // an AMC without it has no such row
   const state = await Promise.race([signIn, late]);
-  sheet = { ...facts, can, waiting, title, done, plan: state, step: "", limit: 10, days: 30 };
+  sheet = { ...facts, can, helpers, waiting, title, done, plan: state, step: "", limit: 10, days: 30 };
   document.getElementById("pop").addEventListener("close", closed);
   if (provider) {
     if (facts.mine) return choose(api, provider);
@@ -100,7 +100,7 @@ export async function openWays(api, { can, waiting = "", way = "", provider = ""
   }
   if (way && facts.mine) await open(api, way); else show(api);
   if (state === undefined) void signIn.then((plan) => {
-    if (!plan || sheet?.done !== done) return; // an AMC without the plan, or a sheet that is closed
+    if (!plan || sheet?.done !== done || !isOpen()) return; // an AMC without the plan, or a sheet that is closed
     if (sheet.step) sheet = { ...sheet, plan }; else change(api, { plan });
   });
 }

@@ -37,7 +37,7 @@ function asking({ can }) {
 
 const list = (sheet) => html`${
   sheet.waiting && html`<p class="u-kept"><q>${sheet.waiting}</q><small>Your words are kept.</small></p>`}${
-  sheet.mine ? connecting(sheet) : asking(sheet)}${
+  sheet.helpers && html`<h3 class="c-group">AIs that AMC asks</h3>`}${sheet.mine ? connecting(sheet) : asking(sheet)}${sheet.helpers}${
   offerOf(sheet.can, { provider: "stub" }) && html`<hr>${
     way("eye", "Look first, with made-up answers", "No AI runs. AMC shows prepared words.", "stub", "way-ready")}`}`;
 

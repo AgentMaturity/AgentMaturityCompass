@@ -11,7 +11,9 @@ import { followOpen, learnMore, leave, now, openChat, refresh, stateFor } from "
 import { acts as helpActs } from "./chat/help.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
-import { canMove, chats, checkVisit, options, read, skills } from "./chat/server.js";
+import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
+import { programProblem } from "./chat/programView.js";
+import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
 import { talk } from "./chat/talk.js";
 import { alive, turnsOf } from "./chat/turns.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
@@ -28,14 +30,31 @@ const NAMES_READ = 20; // chats whose first words are read for a name, where the
 /* ---- loading ---- */
 
 /** The chat of the address, else the last one, else a new one. */
+function requested(chats) {
+  const query = new URLSearchParams(location.search), id = query.get("chat");
+  if (query.get("ai") === "codex") return "codex";
+  if (!id) return chats[0]?.taskId ?? "new";
+  const matches = chats.filter(task => rawId(task.taskId) === id);
+  return (matches.find(task => task.taskId === history.state?.chat) ?? matches[0])?.taskId ?? id;
+}
+
 async function load() {
-  const [can, all] = await Promise.all([options(), chats()]);
-  const known = all.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
-  const wanted = new URLSearchParams(location.search).get("chat");
-  const open = known.find(({ taskId }) => taskId === wanted) ?? (wanted === "new" ? null : known[0]);
-  const state = { can, chats: known, names: {} };
-  const chat = open ? await read(open.taskId) : null;
-  return { ...state, ...stateFor(state, chat), ...(chat && { names: { [open.taskId]: firstName(chat) } }) };
+  const [can, { tasks, error }, programs] = await Promise.all([options(), allChats(person), discover(person)]);
+  const chats = tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
+  const id = requested(chats), open = chats.find(task => task.taskId === id);
+  const state = { can, chats, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
+    ? programProblem(error) : error && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "" };
+  if (!open && !["codex", "new"].includes(id)) {
+    return { ...state, ...stateFor(state, null), notice: programProblem(error ?? { code: "CHAT_NOT_FOUND" }) };
+  }
+  try {
+    const chat = open ? await read(open.taskId) : null;
+    return { ...state, ...stateFor(state, chat), ...(id === "codex" && { ai: helper }),
+      ...(chat && { names: { [open.taskId]: firstName(chat) } }) };
+  } catch (error) {
+    if (!open?.helperId) throw error;
+    return { ...state, ...stateFor(state, null), notice: programProblem(error) };
+  }
 }
 
 const firstName = ({ events, task }) => firstWords(turnsOf(events, task)[0]?.you ?? "");
@@ -66,17 +85,17 @@ function called({ username = "", thisComputer } = {}) {
 const toChats = html`<button type="button" class="c-act c-all" data-act="chats">${ico("list", 20)}<span>Chats</span></button>`;
 
 const fresh = (view, me) => html`${view.chats.length > 0 && toChats}<div class="c-start">
-  <h1>What do you need${called(me ?? {})}?</h1>${bar(view, true)}${keepMyWork(me)}
+  <h1>What do you need${called(me ?? {})}?</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${bar(view, true)}${keepMyWork(me)}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${IDEAS.map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
-  ${cmd("amc chat", "The same in the terminal")}</div>`;
+  ${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}</div>`;
 
 const menuButton = html`<button type="button" class="c-round" data-act="chat-menu" aria-label="Name, save or remove this chat">${
   ico("more", 22)}</button>`;
 const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${
-  view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you)}</h1>${view.task && menuButton}</header>
+  view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you)}</h1>${view.task && (view.task.helperId ? html`<button type="button" class="c-round" data-act="save-chat" aria-label="Save this chat as a file">${ico("save", 22)}</button>` : menuButton)}</header>
   <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${talk(view)}</div>
-  <div class="c-dock">${bar(view)}${keepMyWork(me)}${cmd("amc chat", "The same in the terminal")}</div>`;
+  <div class="c-dock">${bar(view)}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}</div>`;
 
 let person = null;
 function render(state) {
@@ -111,7 +130,7 @@ function mount(main, api) {
     event.preventDefault();
     void takeFiles(api, files);
   });
-  main.querySelector("#c-file").addEventListener("change", ({ target }) => { void takeFiles(api, [...target.files]); });
+  main.querySelector("#c-file")?.addEventListener("change", ({ target }) => { void takeFiles(api, [...target.files]); });
   followOpen(api);
   twoAgain(state);
   if (!first) return;
@@ -130,7 +149,14 @@ function mount(main, api) {
     stopSecond();
     person = null;
   }, { once: true });
-  addEventListener("popstate", () => { void openChat(api, new URLSearchParams(location.search).get("chat") ?? "new", "replaceState"); }, { signal });
+  addEventListener("pagehide", () => { leaveProgram(api); leave(); stopSecond(); }, { signal });
+  addEventListener("pageshow", event => { if (event.persisted) location.reload(); }, { signal });
+  addEventListener("popstate", () => {
+    api.shut();
+    const id = requested(api.state.chats);
+    if (id === "codex") location.reload();
+    else void openChat(api, id, "replaceState").catch(error => problem(api, error));
+  }, { signal });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) void checkVisit().then(() => refresh(api)).catch(() => undefined);
   }, { signal });
@@ -142,7 +168,7 @@ function typed(box, { state, set }) {
   grow(box);
   // What waits for a reload: a question that did not arrive, and what stands in the field.
   keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
-  if (box.value === "/" && state.skilled) document.querySelector('[data-act="add"]').click();
+  if (box.value === "/" && !state.ai?.helperId && state.skilled) document.querySelector('[data-act="add"]').click();
 }
 
 /** The search fields: over the list of chats, and over a long list of AIs. */
@@ -162,6 +188,7 @@ function seek(target, { say }) {
 
 const acts = {
   ...answerActs,
+  ...programActs,
   ...menuActs,
   ...helpActs,
   ...twoActs,
@@ -169,6 +196,7 @@ const acts = {
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   send(_, __, api) {
     if (!api.state.ai && field().value.trim()) return firstSend(api);
+    if (api.state.ai?.helperId) return ask(api, field().value, api.state.files);
     void ask(api, field().value, api.state.files);
     return undefined;
   },
@@ -180,7 +208,13 @@ const acts = {
   who: (_, button, api) => (api.state.ai ? menuActs.who(_, button, api) : connect(api)),
   ways: (way, _, api) => connect(api, { way }),
   stop: (_, __, api) => halt(api),
-  open: (id, _, api) => { api.shut(); return openChat(api, id); },
+  async open(id, _, api) {
+    api.shut();
+    try { await openChat(api, id); } catch (error) {
+      if (!id.startsWith("program:")) throw error;
+      problem(api, error);
+    }
+  },
   async new(_, __, api) {
     api.shut();
     await openChat(api, "new");

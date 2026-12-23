@@ -249,11 +249,14 @@ test("Teams starts with four switches and exposes twelve more, including on save
   expect(page.indexOf("teams-address")).toBeLessThan(page.indexOf("event-PROJECT_WAITING"));
 });
 
-test("local helpers show discovery state without promising a chat or reading hook status", () => {
+test("local helpers show discovery state and offer only an available chat alongside Watch", () => {
   for (const enabled of [true,false]) {
     const page = verify({...full,view:"ais",health:{},helpers:{helpers:[{id:"codex",enabled,reason:"Cannot verify."}]}});
     expect(page).toContain("Codex on this Mac");
     expect(page).toContain(enabled ? "Available" : "Cannot verify.");
-    expect(page).not.toMatch(/AMC could not read Codex|Ask Codex/);
+    expect(page).not.toContain("AMC could not read Codex");
+    expect(page).toContain("Watch Codex");
+    expect(page.includes("Ask Codex")).toBe(enabled);
+    expect(page.includes("./chat?ai=codex")).toBe(enabled);
   }
 });

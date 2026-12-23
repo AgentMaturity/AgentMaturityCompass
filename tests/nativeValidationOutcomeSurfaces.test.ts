@@ -129,7 +129,7 @@ test.runIf(process.platform === "darwin")("Studio refuses a non-private operator
     const task = await service.start(actor, { clientRequestId: randomUUID(), agentId: "default", provider: "stub", tools: "workspace",
       toolsDigest: f.toolsDigest, validation: { configSha256: f.sha256, checkIds: ["public"] }, prompt: "Do not start with unsafe credentials." });
     expect(task).toMatchObject({ state: "failed", sessionId: null, verification: "not-verified" });
-    expect(task.error).toContain("No model request was automatically retried");
+    expect(task.error).toBe("AMC could not start this chat. Check your settings and try again.");
     expect(f.effect()).toBeNull();
   } finally { await service.close(); }
 }, 45000);

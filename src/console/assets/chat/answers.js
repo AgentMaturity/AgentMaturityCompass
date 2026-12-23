@@ -26,7 +26,8 @@ const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
 /** Sends a wish as a question of its own, and tells AMC which button it was: after some time it offers to remember it. */
 async function wish(api, words, name) {
   api.shut();
-  if (!(await ask(api, words)) || !name) return;
+  const helper = api.state.ai?.helperId;
+  if (!(await ask(api, words)) || !name || helper) return;
   const id = api.state.open, question = await signal(name, id);
   if (question && api.state.open === id) api.draw({ ask: question });
 }
@@ -34,7 +35,7 @@ async function wish(api, words, name) {
 /** Copies the words with their form: a heading stays a heading in a letter, and plain programs get the same as text. */
 const copyAnswer = (index, button, api) => {
   const { say } = turnAt(api, index);
-  return api.copy(say, { button, rich: String(asWords(say)) });
+  return api.copy(say, { button, rich: api.state.ai?.helperId ? undefined : String(asWords(say)) });
 };
 
 /** An AI can change only its last answer. An older one can be read, saved, and gone on from. */
@@ -56,7 +57,7 @@ const language = (_, __, api) => api.show(html`<h2 class="menu-head" tabindex="-
 function page(index, _, api) {
   const { say, at } = turnAt(api, index);
   const day = at && new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-  api.show(html`<article class="paper words c-page" tabindex="0" aria-label="The answer">${asWords(say)}
+  api.show(html`<article class="paper words c-page" tabindex="0" aria-label="The answer">${api.state.ai?.helperId ? html`<bdi class="c-plain">${say}</bdi>` : asWords(say)}
     <p class="c-from-chat">${ico("file", 16)}<span>${nameNow(api)}${day && `, ${day}`}</span></p></article>
     <div class="actions">${btn("Print", { act: "print", icon: "file", go: true })}${
       btn("Copy the text", { act: "copy", val: index, icon: "copy" })}${
@@ -131,7 +132,7 @@ const wayOut = ({ can, chat: { task } }) => (canForget(can) && task.tools === "n
 function chatMenu(_, button, api) {
   const { task } = api.state.chat, out = GONE[wayOut(api.state)];
   menu(api, button, nameNow(api), html`${canMove(task) && line("edit", "Give it another name", { act: "name" })}
-    ${line("save", "Save it as a file", { act: "save-chat" })}${line("close", out.line, { act: "gone", text: out.small })}`, "c-right");
+    ${line("save", "Save it as a file", { act: "save-chat" })}${!task.helperId && line("close", out.line, { act: "gone", text: out.small })}`, "c-right");
 }
 
 const nameBox = (_, __, api) => api.show(html`<h2 tabindex="-1">Another name for this chat</h2><form class="c-name" data-act="rename">

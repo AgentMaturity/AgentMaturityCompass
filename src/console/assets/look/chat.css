@@ -742,3 +742,30 @@
     transition: none;
   }
 }
+
+.c-group, .c-off {
+  margin: 8px 12px;
+  color: var(--ink-2);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.c-group, .c-off strong {
+  color: var(--ink);
+}
+
+.c-off strong {
+  display: block;
+}
+
+.c-program, .c-prompt, .c-plain {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+
+.c-prompt {
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--frost);
+}

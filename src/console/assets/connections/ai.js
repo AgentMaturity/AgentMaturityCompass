@@ -52,10 +52,10 @@ function helpers(s) {
   const state = codex?.enabled ? "Available. Codex uses its own sign in." :
     codex?.reason || (s.helpers === null ? "AMC could not check Codex on this computer." : "An owner can check Codex on this computer.");
   return html`<section class="block l-helps"><div><h2>Helpers that work by themselves</h2>
-    <p class="soft">These programs write software. AMC can record the actions they report.</p></div>
+    <p class="soft">These programs use their own sign-in. You can ask an available helper a question in a new chat.</p></div>
     <div class="l-term ${!codex?.enabled && "l-off"}"><h3>Codex on this Mac</h3><p>${state}</p>
       ${s.pro && codex?.path && info([["Company",codex.company],["Program",codex.path],["Fingerprint",codex.digest]])}
-      <span class="l-side">${btn("Watch Codex",{to:"./connect?what=agent&app=codex"})}</span></div>
+      <span class="l-side">${codex?.enabled && btn("Ask Codex", { to: "./chat?ai=codex" })}${btn("Watch Codex",{to:"./connect?what=agent&app=codex"})}</span></div>
     <div class="l-term l-off"><h3>Claude Code</h3><p>Open Claude Code in your folder. AMC can watch it there.</p>
       <span class="l-side">${btn("Watch Claude Code",{to:"./connect?what=agent&app=claude-code"})}</span></div></section>`;
 }

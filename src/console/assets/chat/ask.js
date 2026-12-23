@@ -7,6 +7,7 @@ import { endedBadly, kindOf } from "./fails.js";
 import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } from "./flow.js";
 import { firstWords } from "./list.js";
 import { writing } from "./live.js";
+import { askProgram, stopProgram } from "./program.js";
 import { archive, deliver } from "./send.js";
 import { act, modelsOf } from "./server.js";
 import { turnsOf } from "./turns.js";
@@ -66,7 +67,10 @@ let last = null; // the question of this window that went out last: AMC gives it
  */
 export async function ask(api, words, files = [], upTo) {
   const { state } = api, text = clean(words), { ai, open } = state;
-  const why = hindrance(state, text, now(state)), { body, no } = why ? { no: why } : pack(state, text, files, ai);
+  const why = hindrance(state, text, now(state));
+  if (why) return refuse(api, why);
+  if (ai?.helperId) return askProgram(api, text, clean(field().value) === text);
+  const { body, no } = pack(state, text, files, ai);
   if (no) return refuse(api, no);
   const told = turnsOf(state.chat?.events ?? [], {});
   const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, folder: state.folder,
@@ -148,6 +152,7 @@ const sentence = ({ message }) => message.replace(/^[A-Z0-9_]+: /, "");
 
 /** Stops the answer. What arrived stays. A question that is still on its way is stopped as soon as it arrives. */
 export async function halt(api) {
+  if (api.state.chat?.task.helperId) return stopProgram(api);
   const { sent, chat } = api.state;
   if (now(api.state).waits && !sent.there) return api.draw({ sent: { ...sent, stop: true } });
   if (api.state.stopping) return;

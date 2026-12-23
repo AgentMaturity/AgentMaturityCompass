@@ -23,7 +23,7 @@ export const nameOfChat = ({ title, taskId, ...ai }, names) => (title !== UNNAME
 const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(time) : day(time));
 
 const entry = (task, names, open) => html`<li><button type="button" class="c-open" data-act="open" data-val="${task.taskId}"${
-  task.taskId === open && html` aria-current="true"`}><strong>${nameOfChat(task, names)}</strong><small>${nameOf(known(task))} · ${
+  task.taskId === open && html` aria-current="true"`}><strong>${nameOfChat(task, names)}</strong><small>${task.helperId && "Helper · "}${nameOf(known(task))} · ${
   writing(task) ? "is writing" : when(task.updatedAt)}</small></button></li>`;
 
 const days = (chats, names, open) => [...new Set(chats.map(({ updatedAt }) => dayOf(updatedAt)))].map((label) =>
@@ -31,8 +31,8 @@ const days = (chats, names, open) => [...new Set(chats.map(({ updatedAt }) => da
     .map((task) => entry(task, names, open))}</ul></section>`);
 
 /** `field` is the id of the search field: the column and the box can stand in the page at the same time. */
-export const list = ({ chats, names, open }, field = "c-find") => html`${btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${
-  chats.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
+export const list = ({ chats, names, open, listNotice = "" }, field = "c-find") => html`${btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${
+  listNotice && html`<p class="c-off" role="status">${listNotice}</p>`}${chats.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
       <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>
     <div class="c-days">${days(chats, names, open)}<p class="c-none" hidden>No chat has these words in its name.</p></div>`
     : html`<p class="c-none">Your chats stand here. Nobody else sees this list.</p>`}`;

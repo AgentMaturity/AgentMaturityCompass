@@ -28,7 +28,14 @@ const poured = pour((text, more) => {
   tail(place, more);
 });
 /** Called after every drawing: the words of the second answer stand there again. */
-export const twoAgain = ({ two }) => { if (two?.busy) poured.again(); };
+function waiting(yes) {
+  const note = document.getElementById("c-other-complete");
+  if (note) note.hidden = !yes;
+}
+export const twoAgain = ({ two }) => {
+  if (two?.busy) { poured.again(); waiting(following?.waiting); }
+  else if (following) stop();
+};
 
 export function stop() {
   following?.stop();
@@ -91,8 +98,15 @@ async function watch(api, task, change, ours) {
   following = follow(task.taskId, {
     words: (text) => poured.to(text), held: () => undefined, lost: () => undefined,
     mismatch: () => api.toast("AMC could not match the live words to the record. Check the finished answer.", { stay: true }),
-    seen: (chat) => { if (!ours()) stop(); else if (!writing(chat.task)) ended(chat); }
-  });
+    waiting: yes => { following.waiting = yes; waiting(yes); },
+    seen: chat => {
+      if (!ours()) return stop();
+      if (chat.task.revision > task.revision) {
+        stop();
+        change({ busy: false, task: null, fail: "The other chat changed. Open it in your chat list." });
+      } else if (!writing(chat.task)) ended(chat);
+    }
+  }, task.revision);
   return undefined;
 }
 

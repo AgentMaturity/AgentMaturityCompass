@@ -15,6 +15,8 @@ import { ChatStandIn } from "./chatStandIn.js";
 export interface Answers {
   /** Who is signed in. null: nobody. */
   me: { userId: string; username: string; roles: string[]; thisComputer?: boolean; account?: boolean } | null;
+  /** Keep the real browser connection open when testing connection limits. */
+  liveStops?: boolean;
   /** How many approvals wait for this person. */
   waiting: number;
   /** Answers one request in place of the stand-in. Return false to leave it alone. "gone" gives no answer at all. */
@@ -67,7 +69,11 @@ async function reply(request: IncomingMessage, response: ServerResponse, answers
   const url = new URL(request.url ?? "/", "http://stand-in");
   // One host can serve several workspaces under /w/<name>/ (multiWorkspaceHostMode.test.ts).
   const path = url.pathname.replace(/^\/w\/[^/]+(?=\/)/, "");
-  if (path === "/events/org") { response.writeHead(204).end(); return; }
+  if (path === "/events/org") {
+    if (answers.liveStops) response.writeHead(200, { "content-type": "text/event-stream" }).write(": connected\n\n");
+    else response.writeHead(204).end();
+    return;
+  }
   const file = answers.files?.[path];
   if (file) { response.writeHead(200, { "content-type": file.type }).end(file.text); return; }
   const instead = answers.instead?.(path, request.method ?? "GET") ?? false;
