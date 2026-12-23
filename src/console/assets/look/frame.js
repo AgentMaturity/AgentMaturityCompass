@@ -1,0 +1,262 @@
+// The frame around every page of the new look, and the one way to make such a page.
+//
+// pages/chat.html has <body data-look="new" data-page="chat"> with an empty <main id="main">, and links only sheets of
+// assets/look/. assets/chat.js calls start({ … }) once:
+//
+//   page    its name in the address and in data-page
+//   title   "Chat" makes the window say "Chat · AMC"
+//   place   which of the six places is marked (places.js). Leave it out when it is the page itself
+//   load    async ({ me }) => the first state. me is the person who is signed in
+//   render  (state) => the whole page, a result of html`…` with one h1. The light stands behind data-lamp
+//   acts    what a press does: keep(value, button, api) for <button data-act="keep" data-val="7">, and for
+//           <form data-act="keep"> when it is sent. A second press does nothing until the first has ended
+//   mount   (main, api) => its clean-up, or nothing. For listeners and streams. Runs after every drawing of the page,
+//           the clean-up before the next one
+//
+// api.state is the state, frozen. api.set({ … }) changes it and draws nothing.
+// api.draw({ … }) changes it and draws the whole page again. The focus, the place on the page and typed words stay.
+//   So empty a field yourself before you draw. An element with data-result is read aloud and comes into view.
+// fill(element, html`…`) from html.js draws one part. Use it for what arrives while a person reads or types.
+// api.show, ask, shut, toast, say, copy: a box, a question, close it, a note, the voice, the clipboard (boxes.js).
+//
+// An error of load or of an act becomes plain words (plainError.js), and the person can go on. Names of acts that start
+// with "amc-" belong to the frame. Without a person who is signed in, the frame says so and load does not run.
+
+import { logout, pendingApprovalCount, whoami } from "../api.js";
+import { plainErrorText } from "../plainError.js";
+import { chooseTheme, showShellNotice, store } from "../shell.js";
+import { BOXES, ask, bookmark, copy, quiet, say, show, shut, startBoxes, toast } from "./boxes.js";
+import { openFind } from "./find.js";
+import { fill, html } from "./html.js";
+import { ico, word } from "./icons.js";
+import { btn, face } from "./kit.js";
+import { lightUp } from "./light.js";
+import { openMoreMenu, openPersonMenu } from "./menus.js";
+import { PLACES, workspaceName } from "./places.js";
+
+export async function start({ page, title, place = page, load = async () => ({}), render, acts = {}, mount }) {
+  document.title = `${title} · AMC`;
+  const frame = drawFrame(place);
+  let state = Object.freeze({});
+  let me = null;
+  let leave;
+  const api = {
+    get state() { return state; },
+    get me() { return me; },
+    set(patch) { state = Object.freeze({ ...state, ...patch }); },
+    draw(patch) {
+      api.set(patch);
+      leave?.();
+      redraw(frame.page, render(state));
+      leave = mount?.(frame.main, api);
+    },
+    show, ask, shut, toast, say, copy
+  };
+  const begin = async () => {
+    const headline = html`<h1 class="sr">${title}</h1>`;
+    fill(frame.page, html`${headline}<p class="wait-note">One moment.</p>`);
+    try {
+      me = await whoami();
+      frame.showPerson(me);
+      if (me) return api.draw(await load(api));
+      fill(frame.page, headline);
+      showShellNotice("signedOut");
+    } catch (error) {
+      report(error);
+      fill(frame.page, signedOut(error) ? headline : html`${headline}${trouble(error)}`);
+    }
+  };
+  listen({ ...acts, ...frameActs(api, frame, begin) }, api);
+  await begin();
+}
+
+/* ---- the bars around the page ---- */
+
+const APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
+
+const placeLink = (now) => ({ id, name, to }) => html`<a href="${to}" data-place="${id}"${id === now && html` aria-current="page"`}>${
+  ico(id)}<span>${name}</span></a>`;
+
+const topBar = (now) => html`<header class="top">
+  <div class="brand"><a href="./home" aria-label="AMC, home">${word(19)}</a><span class="space">${workspaceName()}</span></div>
+  <nav class="nav glass" aria-label="Places">${PLACES.map(placeLink(now))}</nav>
+  <div class="top-end">
+    <button type="button" class="find" data-act="amc-find" aria-label="Find" aria-keyshortcuts="Meta+K Control+K">${
+      ico("search", 20)}<span>Find</span><kbd>${APPLE ? "⌘K" : "Ctrl K"}</kbd></button>
+    <button type="button" class="me" data-act="amc-person" aria-label="You and your settings">${face("")}</button>
+  </div></header>`;
+
+/** A phone has room for four places. The others stand behind More. */
+const phoneBar = (now) => html`<nav class="tabs" aria-label="Places">${PLACES.filter((place) => place.phone).map(placeLink(now))}
+  <button type="button" data-act="amc-more"${PLACES.some((place) => place.id === now && !place.phone) && html` aria-current="page"`}>${
+    ico("more")}<span>More</span></button></nav>`;
+
+/** Puts the bars, the light and the boxes around <main>. The page itself is drawn into .page, beside shared notices. */
+function drawFrame(now) {
+  document.documentElement.dataset.depth = readDetail();
+  const main = document.querySelector("main");
+  const world = document.createElement("div");
+  world.className = "world";
+  main.before(world);
+  fill(world, html`<div class="sky" aria-hidden="true"></div><canvas class="field" aria-hidden="true"></canvas>
+    ${topBar(now)}${phoneBar(now)}`);
+  world.querySelector(".tabs").before(main);
+  main.tabIndex = -1;
+  fill(main, html`<div class="page"></div>`);
+  document.body.insertAdjacentHTML("afterbegin", String(html`<a class="skip" href="#main">Skip to main content</a>`));
+  document.body.insertAdjacentHTML("beforeend", String(BOXES));
+  startBoxes();
+  const { redraw: redrawLand } = lightUp(world);
+  matchMedia("(prefers-color-scheme: light)").addEventListener("change", redrawLand);
+  addEventListener("scroll", () => world.classList.toggle("scrolled", scrollY > 12), { passive: true });
+  return { main, page: main.querySelector(".page"), redrawLand, showPerson: (me) => showPerson(world, me) };
+}
+
+function showPerson(world, me) {
+  fill(world.querySelector(".me"), face(me?.username));
+  void pendingApprovalCount().then((count) => {
+    for (const link of world.querySelectorAll('[data-place="approvals"]')) {
+      link.querySelector(".count")?.remove();
+      link.removeAttribute("aria-label");
+      if (!(count > 0)) continue;
+      const shown = count >= 50 ? "50+" : String(count); // api.js stops counting at 50
+      link.setAttribute("aria-label", `Approvals, ${shown} waiting`);
+      link.append(Object.assign(document.createElement("b"), { className: "count", textContent: shown }));
+    }
+  });
+}
+
+/* ---- drawing the page ---- */
+
+/** Draws the page and gives back what a person had in hand: typed words, the focus and the place on the page. */
+function redraw(page, content) {
+  const first = Boolean(page.querySelector(".wait-note"));
+  const focused = page.contains(document.activeElement) ? bookmark(document.activeElement) : undefined;
+  const typed = typedWords(page);
+  const told = page.querySelector("[data-result]")?.textContent;
+  const at = scrollY;
+  fill(page, content);
+  page.classList.toggle("arrives", first);
+  typed.forEach(putBack);
+  scrollTo(0, at);
+  const result = page.querySelector("[data-result]");
+  if (result && result.textContent !== told) {
+    say(result.innerText);
+    result.scrollIntoView({ block: "nearest" });
+  }
+  if (!focused) return;
+  const next = focused() ?? result ?? page.querySelector("h1");
+  if (next && !next.matches("a, button, input, textarea, select, summary")) next.tabIndex = -1;
+  next?.focus({ preventScroll: true });
+}
+
+function typedWords(page) {
+  return [...page.querySelectorAll("input[id], textarea[id]")]
+    .filter((field) => field.type !== "file" && field.value !== field.defaultValue)
+    .map(({ id, value, selectionStart, selectionEnd }) => ({ id, value, selectionStart, selectionEnd }));
+}
+
+function putBack({ id, value, selectionStart, selectionEnd }) {
+  const field = document.getElementById(id);
+  if (!field) return;
+  field.value = value;
+  if (selectionStart !== null) field.setSelectionRange(selectionStart, selectionEnd);
+}
+
+/** The shared notice "You are signed out." stands there already (api.js), so nothing else needs to say it. */
+const signedOut = (error) => error?.status === 401;
+/** An error that no server sent is a mistake in a page, or a request without an answer. The console shows it as well. */
+const report = (error) => { if (!error?.status) reportError(error); };
+
+const trouble = (error) => html`<section class="trouble pane" role="alert" data-lamp>
+  <h2>This page could not be opened.</h2><p>${plainErrorText(error)}</p>
+  <div class="actions">${btn("Try again", { act: "amc-again", go: true })}</div></section>`;
+
+/* ---- what a press does ---- */
+
+function listen(acts, api) {
+  const working = new WeakSet();
+  const press = async (control) => {
+    if (working.has(control)) return;
+    working.add(control);
+    control.setAttribute("aria-busy", "true");
+    try {
+      await acts[control.dataset.act](control.dataset.val, control, api);
+    } catch (error) {
+      report(error);
+      if (!signedOut(error)) toast(plainErrorText(error), { stay: true });
+    } finally {
+      working.delete(control);
+      control.removeAttribute("aria-busy");
+    }
+  };
+  // Safari gives a button the focus of a mouse press only when it has a tabindex. A box needs that focus, to bring the
+  // person back to what opened it. data-pointer lasts until the next key: base.css draws no ring as long as it is there.
+  document.addEventListener("pointerdown", (event) => {
+    document.documentElement.dataset.pointer = "";
+    const button = event.target.closest("button");
+    if (button) button.tabIndex = 0;
+  }, true);
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-act]");
+    if (!button) return;
+    button.focus({ preventScroll: true }); // for the press of a screen reader, which has no pointer and no key
+    void press(button);
+  });
+  document.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (event.target.dataset.act) void press(event.target);
+  });
+  document.addEventListener("keydown", keys, true);
+}
+
+function keys(event) {
+  delete document.documentElement.dataset.pointer;
+  // A key that stays down does not press again. Else one long press would answer the question that it has just opened.
+  if (event.repeat && ["Enter", " "].includes(event.key) && event.target.closest?.("button, a, summary")) event.preventDefault();
+  const find = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k";
+  if (!find) return;
+  event.preventDefault();
+  if (!document.getElementById("pop").open) openFind();
+}
+
+const frameActs = (api, frame, begin) => ({
+  "amc-find": () => openFind(),
+  "amc-tools": () => openFind({ typing: false }),
+  "amc-person": () => openPersonMenu(api.me),
+  "amc-more": () => openMoreMenu(api.me),
+  "amc-shut": shut,
+  "amc-quiet": quiet,
+  "amc-again": begin,
+  "amc-look": (look) => { chooseTheme(look); choose("amc-look", look); frame.redrawLand(); },
+  "amc-detail": (detail) => {
+    store("amc-depth", detail);
+    choose("amc-detail", detail);
+    document.documentElement.dataset.depth = detail;
+  },
+  "amc-copy": async (text, button) => {
+    if (!(await copy(text))) return;
+    const draw = (name) => { button.querySelector(".ico").outerHTML = String(ico(name, 18)); };
+    draw("check");
+    setTimeout(draw, 1400, "copy");
+  },
+  "amc-out": async () => {
+    // Also when AMC did not answer: the page for signing in then says what is wrong.
+    await logout().catch(() => undefined);
+    location.assign("./login");
+  }
+});
+
+const choose = (act, value) => {
+  for (const button of document.querySelectorAll(`[data-act="${act}"]`)) {
+    button.setAttribute("aria-pressed", String(button.dataset.val === value));
+  }
+};
+
+function readDetail() {
+  try {
+    return localStorage.getItem("amc-depth") === "pro" ? "pro" : "simple";
+  } catch {
+    return "simple"; // no storage in this window
+  }
+}

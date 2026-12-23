@@ -1,0 +1,111 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import type { Browser, BrowserContext, BrowserContextOptions, Page } from "@playwright/test";
+import { serveConsolePath } from "../../../src/console/consoleServer.js";
+
+/**
+ * A small server that stands in for Studio while a page of the new look is tested: the real files of the console, and
+ * answers in the exact form of the real routes. The address and the sign-in live here only, so that the same tests can
+ * run against the real server later.
+ */
+export interface Answers {
+  /** Who is signed in. null: nobody. */
+  me: { userId: string; username: string; roles: string[] } | null;
+  /** How many approvals of the agent "default" are open. */
+  waiting: number;
+  /** Answers one request in place of the stand-in. Return false to leave it alone. "gone" gives no answer at all. */
+  instead?: (path: string, method: string) => { status: number; body: unknown } | "gone" | false;
+  /** Files that only a test has: a page made for it, or its script. */
+  files?: Record<string, { type: string; text: string }>;
+}
+export const OWNER = { userId: "owner", username: "owner", roles: ["OWNER"] };
+/** Milliseconds for one browser test. One needs 2 to 10 seconds, but several agents share the machine that runs them. */
+export const BUSY_MAC = 120_000;
+
+function answer(path: string, url: URL, answers: Answers): { status: number; body: unknown } | undefined {
+  if (path === "/healthz") return { status: 200, body: { ok: true } };
+  if (path === "/auth/me") {
+    return answers.me
+      ? { status: 200, body: { ...answers.me, nativeCsrfToken: "stand-in", issuedTs: 0, expiresTs: Number.MAX_SAFE_INTEGER } }
+      : { status: 401, body: { error: "missing or invalid token" } };
+  }
+  if (path === "/auth/logout") return { status: 200, body: { ok: true } };
+  if (path === "/api/v1/a4/projects") return { status: 200, body: { ok: true, data: { projects: [] } } };
+  if (path === "/approvals/requests") {
+    const own = url.searchParams.get("agentId") === "default" ? answers.waiting : 0;
+    return { status: 200, body: { requests: Array.from({ length: own }, (_, at) => ({ id: `ask-${at}`, status: "PENDING" })), integrity: { valid: true } } };
+  }
+  return undefined;
+}
+
+function reply(request: IncomingMessage, response: ServerResponse, answers: Answers): void {
+  const url = new URL(request.url ?? "/", "http://stand-in");
+  // One host can serve several workspaces under /w/<name>/ (multiWorkspaceHostMode.test.ts).
+  const path = url.pathname.replace(/^\/w\/[^/]+(?=\/)/, "");
+  const file = answers.files?.[path];
+  if (file) { response.writeHead(200, { "content-type": file.type }).end(file.text); return; }
+  const instead = answers.instead?.(path, request.method ?? "GET") ?? false;
+  if (instead === "gone") { request.socket.destroy(); return; }
+  const given = instead || answer(path, url, answers);
+  if (given) {
+    response.writeHead(given.status, { "content-type": "application/json" }).end(JSON.stringify(given.body));
+    return;
+  }
+  if (!serveConsolePath(path, response)) response.writeHead(404, { "content-type": "application/json" }).end('{"error":"not found"}');
+}
+
+export interface Look {
+  readonly page: Page;
+  readonly context: BrowserContext;
+  /** The address before "/chat". */
+  readonly console: string;
+  readonly answers: Answers;
+  /** What the browser complained about: errors of scripts, files that did not come, words in the console. */
+  readonly trouble: string[];
+}
+
+export async function startStandIn(answers: Answers): Promise<{ base: string; close: () => Promise<void> }> {
+  const server = createServer((request, response) => reply(request, response, answers));
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  return {
+    base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    close: () => new Promise((done) => { server.closeAllConnections(); server.close(() => done()); })
+  };
+}
+
+/** The engine of Safari in place of Chromium. In Safari Tab reaches fields only, and Option with Tab everything. */
+export const SAFARI = process.env.AMC_SOURCE_WEBKIT === "1";
+export const TAB = SAFARI ? "Alt+Tab" : "Tab";
+
+export async function startBrowser(): Promise<Browser> {
+  const { chromium, webkit } = await import("@playwright/test");
+  return (SAFARI ? webkit : chromium).launch({ headless: true, executablePath: process.env.AMC_TEST_BROWSER_EXECUTABLE });
+}
+
+/** Leaves a picture for a person to look at, when AMC_LOOK_PICTURES names a folder. */
+export async function picture(page: Page, name: string): Promise<void> {
+  const folder = process.env.AMC_LOOK_PICTURES;
+  if (folder) await page.screenshot({ path: join(folder, `${name}.png`) });
+}
+
+/** One page in a window of its own, on a server of its own. `run` opens an address itself. */
+export async function withLook(browser: Browser, run: (look: Look) => Promise<void>, options: BrowserContextOptions = {}, first: Partial<Answers> = {}): Promise<void> {
+  const answers: Answers = { me: OWNER, waiting: 0, ...first };
+  const server = await startStandIn(answers);
+  const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1440, height: 900 }, colorScheme: "dark", ...options });
+  try {
+    await context.route("**/*", (route) => (new URL(route.request().url()).origin === server.base ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    page.setDefaultTimeout(20_000);
+    const trouble: string[] = [];
+    page.on("pageerror", (error) => trouble.push(`error: ${error.message}`));
+    page.on("console", (message) => { if (["error", "warning"].includes(message.type())) trouble.push(`${message.type()}: ${message.text()}`); });
+    page.on("response", (response) => { if (response.status() >= 400) trouble.push(`${response.status()} ${new URL(response.url()).pathname}`); });
+    page.on("requestfailed", (request) => trouble.push(`no answer: ${new URL(request.url()).pathname}`));
+    await run({ page, context, console: `${server.base}/console`, answers, trouble });
+  } finally {
+    await context.close();
+    await server.close();
+  }
+}

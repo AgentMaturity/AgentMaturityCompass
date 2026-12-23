@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v45";
+const CACHE_NAME = "amc-console-v46";
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -15,6 +15,7 @@ function staticAssets() {
   return [
     assetPath(""),
     assetPath("home"),
+    assetPath("chat"),
     assetPath("native-tasks"),
     assetPath("a4"),
     assetPath("a4Project"),
@@ -89,6 +90,24 @@ function staticAssets() {
     assetPath("assets/components/promptStatusChip.js"),
     assetPath("assets/components/promptDiffViewer.js"),
     assetPath("assets/qr.js"),
+    assetPath("assets/look/base.css"),
+    assetPath("assets/look/boxes.css"),
+    assetPath("assets/look/chat.css"),
+    assetPath("assets/look/frame.css"),
+    assetPath("assets/look/tokens.css"),
+    assetPath("assets/look/parts/words.css"),
+    assetPath("assets/look/boxes.js"),
+    assetPath("assets/look/find.js"),
+    assetPath("assets/look/frame.js"),
+    assetPath("assets/look/html.js"),
+    assetPath("assets/look/icons.js"),
+    assetPath("assets/look/kit.js"),
+    assetPath("assets/look/light.js"),
+    assetPath("assets/look/menus.js"),
+    assetPath("assets/look/places.js"),
+    assetPath("assets/look/words.js"),
+    assetPath("assets/look/fonts/jbmono-latin.woff2"),
+    assetPath("assets/chat.js"),
     assetPath("assets/styles.css"),
     assetPath("assets/manifest.json"),
     assetPath("assets/icons/compass.svg"),

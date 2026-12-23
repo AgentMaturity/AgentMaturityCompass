@@ -47,6 +47,9 @@ function contentType(path: string): string {
   if (path.endsWith(".json")) {
     return "application/json; charset=utf-8";
   }
+  if (path.endsWith(".woff2")) {
+    return "font/woff2";
+  }
   return "text/plain; charset=utf-8";
 }
 

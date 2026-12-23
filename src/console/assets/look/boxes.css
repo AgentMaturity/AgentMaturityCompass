@@ -1,0 +1,286 @@
+/* What stands in front of a page of the new look: a question, a menu, Find, a short note, and the voice for screen readers.
+   Colours come from tokens.css. boxes.js, menus.js and find.js draw what this sheet dresses. */
+
+/* ---- the box itself ---- */
+
+dialog {
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
+  color: var(--ink);
+}
+
+dialog::backdrop {
+  background: var(--veil);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.pop-in {
+  max-height: calc(100dvh / var(--z) - 28px);
+  border: 1px solid var(--line-2);
+  border-radius: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: color-mix(in srgb, var(--solid) 84%, transparent);
+  box-shadow: inset 0 1px 0 var(--lip), var(--shadow);
+  -webkit-backdrop-filter: blur(34px) saturate(1.5);
+  backdrop-filter: blur(34px) saturate(1.5);
+}
+
+/* A question. */
+.ask {
+  width: min(480px, 100vw - 28px);
+  margin: auto;
+}
+
+.ask .pop-in {
+  position: relative;
+  padding: 28px;
+}
+
+.ask h2 {
+  padding-right: 36px;
+  outline: 0;
+}
+
+.ask p {
+  margin-top: 8px;
+  color: var(--ink-2);
+}
+
+.ask .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.pop-x {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+/* A menu. A small one does not darken the page. A sheet on a phone does. */
+.menu {
+  position: fixed;
+  inset: 74px clamp(16px, 3vw, 44px) auto auto;
+  width: 350px;
+  margin: 0;
+}
+
+.menu .pop-in {
+  max-height: calc(100dvh / var(--z) - 88px);
+  padding: 10px;
+}
+
+.menu .pop-in > :is(a, button, .menu-who) {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  text-align: left;
+  text-decoration: none;
+}
+
+.menu .pop-in > :is(a, button):hover {
+  background: var(--hover);
+}
+
+.menu .pop-in > :is(a, button):focus-visible {
+  outline-offset: -3px;
+  border-radius: 14px;
+}
+
+.menu :is(a, button, .menu-who) > span:last-child {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.menu small {
+  color: var(--ink-3);
+  font-size: 14px;
+}
+
+.menu .stop :is(.ico, strong) {
+  color: var(--stop);
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px 7px 12px;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+@media (min-width: 861px) {
+  .menu::backdrop {
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .menu {
+    inset: auto 10px 10px;
+    width: auto;
+  }
+
+  .menu .pop-in {
+    max-height: calc(100dvh / var(--z) - 20px);
+  }
+}
+
+/* Find, and All tools. */
+.finder {
+  width: min(700px, 100vw - 28px);
+  margin: min(14vh, 110px) auto auto;
+}
+
+.finder .pop-in {
+  overflow: hidden;
+}
+
+.find-in {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.find-in:focus-within {
+  box-shadow: inset 0 -2px var(--focus);
+}
+
+.find-in input {
+  flex: 1;
+  min-width: 0;
+  min-height: 60px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 19px;
+}
+
+.found {
+  max-height: 56vh;
+  padding: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.found:focus-visible {
+  outline-offset: -3px;
+}
+
+.found [role=group] p {
+  padding: 14px 14px 6px;
+  color: var(--ink-3);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.found a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 58px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  text-decoration: none;
+}
+
+.found a:hover,
+.found [aria-selected=true] {
+  background: var(--hover);
+}
+
+.found span {
+  display: grid;
+  flex: 1;
+}
+
+.found small {
+  color: var(--ink-3);
+  font-size: 14.5px;
+}
+
+.found-none {
+  padding: 22px;
+  color: var(--ink-2);
+}
+
+/* ---- the voice, and a short note ---- */
+
+/* At the end of the page its one pixel would let every page move by one pixel. */
+#live {
+  position: fixed;
+  top: 0;
+}
+
+#toast {
+  position: fixed;
+  z-index: 60;
+  bottom: 28px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(520px, 100vw - 28px);
+  min-height: 48px;
+  padding: 0 8px 0 22px;
+  border-radius: 24px;
+  background: var(--ink);
+  box-shadow: var(--shadow);
+  color: var(--ground);
+  font-weight: 600;
+  line-height: 1.35;
+  transform: translateX(-50%);
+}
+
+#toast span {
+  padding: 12px 14px 12px 0;
+}
+
+#toast .icon-btn {
+  color: inherit;
+}
+
+@media (max-width: 860px) {
+  #toast {
+    bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+}
+
+/* ---- wishes of the person ---- */
+
+@media (prefers-reduced-transparency: reduce) {
+  .pop-in {
+    background: var(--solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .pop-in {
+    background: var(--solid);
+  }
+}

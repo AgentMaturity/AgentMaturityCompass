@@ -7,6 +7,7 @@ import { withStudio } from "./withStudio.js";
 // A new owner's next step must be in the page itself. A global help or menu link is insufficient.
 const firstSteps = new Map([
   ["home", "a#homeRunTile[href^='./native-tasks']"],
+  ["chat", "textarea#c-in:enabled"],
   ["a4", "button[data-a4-q-next]:enabled"],
   ["native-tasks", "textarea#nativeTaskPrompt:enabled:not([readonly])"],
   ["agent", "button#agentRunScore:enabled"],

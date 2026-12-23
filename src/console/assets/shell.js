@@ -13,14 +13,16 @@ const esc = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("
   .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
 /**
- * The console's menu, in plain words, drawn as the rail: Home, Build an agent, Run a task, My agent, Approvals, Records,
- * then Industry Packs and Live runs, then "More" (every other page, grouped under short headings), and the person at the
- * bottom. On a phone the first five are the tab bar. Every href names a page in src/console/pages
- * (tests/console/shell.test.ts). The A4 link ("Build an agent") is shown: A4 Forge is a preview that is on by default,
- * and a4.js hides it where Studio reports the preview off (AMC_A4_PREVIEW=0).
+ * The console's menu, in plain words, drawn as the rail: Home, Chat, Build an agent, Run a task, My agent, Approvals,
+ * Records, then Industry Packs and Live runs, then "More" (every other page, grouped under short headings), and the
+ * person at the bottom. On a phone the five with `tab` are the tab bar. Every href names a page in src/console/pages
+ * (tests/console/shell.test.ts); after a change here run npm run gen:console-menu. The A4 link ("Build an agent") is
+ * shown: A4 Forge is a preview that is on by default, and a4.js hides it where Studio reports the preview off
+ * (AMC_A4_PREVIEW=0).
  */
 export const CANONICAL_NAV = [
   { href: "./home", label: "Home", icon: "home", tab: true },
+  { href: "./chat", label: "Chat", icon: "chat" },
   { href: "./a4", label: "Build an agent", id: "a4NavLink", icon: "build", tab: true, short: "Build" },
   { href: "./native-tasks", label: "Run a task", icon: "run", tab: true, short: "Run" },
   { href: "./agent", label: "My agent", icon: "agent", tab: true, short: "Agent" },
@@ -317,6 +319,8 @@ function toggleStatus(doc) {
 
 /** Runs once per page load. A page without a <nav> (ops, score) still gets the status role. */
 export function initShell(doc) {
+  // A page of the new look draws its own bars and menus (look/frame.js).
+  if (doc.body?.dataset?.look === "new") return;
   const status = doc.getElementById("status");
   if (status && !status.hasAttribute("role")) status.setAttribute("role", "status");
   // app.js unhides the banner when it writes content (refreshUnifiedBanner); pages that never load it keep it hidden.
@@ -347,11 +351,19 @@ function fillIcons(doc) {
   }
 }
 
-const store = (key, value) => {
+/** Keeps a choice of this person in this browser. null forgets it. */
+export const store = (key, value) => {
   try {
     if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
   } catch { /* no storage (private window, blocked): the choice holds for this page only */ }
 };
+
+/** Sets the colour theme on this page and keeps it for the next one. "auto" keeps nothing, so the system decides. */
+export function chooseTheme(choice, root = document.documentElement) {
+  if (choice === "light" || choice === "dark") root.dataset.theme = choice; else delete root.dataset.theme;
+  store("amc-theme", choice === "auto" ? null : choice);
+  globalThis.amcThemeBar?.();
+}
 
 /** The theme switch, the fold button, More's page filter and closing More on a click outside it (browser only). */
 function bindRail(doc) {
@@ -364,10 +376,7 @@ function bindRail(doc) {
   };
   for (const option of doc.querySelectorAll(".theme-option")) {
     option.addEventListener("click", () => {
-      const choice = option.getAttribute("data-theme-choice");
-      if (choice === "light" || choice === "dark") root.dataset.theme = choice; else delete root.dataset.theme;
-      store("amc-theme", choice === "auto" ? null : choice);
-      globalThis.amcThemeBar?.();
+      chooseTheme(option.getAttribute("data-theme-choice"), root);
       showTheme();
     });
   }

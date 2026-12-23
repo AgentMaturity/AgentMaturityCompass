@@ -181,7 +181,7 @@ describe("canonical navigation", () => {
     const html = api.canonicalNavHtml?.([]) ?? "";
     expect(hrefs(html)[0]).toBe("./home");
     const primary = (api.CANONICAL_NAV ?? []).filter((link) => !link.group).map((link) => link.label);
-    expect(primary).toEqual(["Home", "Build an agent", "Run a task", "My agent", "Approvals", "Records", "Industry Packs", "Live runs", "Sign in"]);
+    expect(primary).toEqual(["Home", "Chat", "Build an agent", "Run a task", "My agent", "Approvals", "Records", "Industry Packs", "Live runs", "Sign in"]);
     expect(html).toMatch(/<a href="\.\/a4" id="a4NavLink" class="nav-tab" title="Build an agent"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span class="nav-label">Build an agent<\/span>/);
     expect(html.match(/class="nav-tab"/g) ?? []).toHaveLength(5);
     expect(html).toContain('<details class="nav-features nav-more"><summary>');
@@ -193,7 +193,7 @@ describe("canonical navigation", () => {
     // Sentence case: no label is all lowercase or all uppercase.
     for (const link of api.CANONICAL_NAV ?? []) expect(link.label[0], link.label).toBe(link.label[0]!.toUpperCase());
     expect(html).not.toContain("More pages");
-    expect(hrefs(html)).toHaveLength(51);
+    expect(hrefs(html)).toHaveLength(52);
     // The person is drawn at the foot of the rail, after the theme switch, and comes last for the keyboard too.
     expect(html.indexOf('href="./login"')).toBeGreaterThan(html.indexOf('class="rail-foot"'));
     expect(html).not.toMatch(/\son[a-z]+\s*=|javascript:/i);
@@ -226,7 +226,7 @@ describe("canonical navigation", () => {
     api.renderCanonicalNav?.(nav);
     expect(nav.querySelector("#a4NavLink")!.hasAttribute("hidden")).toBe(true);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
-    expect(first).toBe(53);
+    expect(first).toBe(54);
     initShell(doc);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
     expect(nav.querySelectorAll(".mobile-nav-toggle")).toHaveLength(1);
@@ -238,14 +238,14 @@ describe("canonical navigation", () => {
     const nav = pageWithNav(doc, ["./home", "./assuranceCert", "./assuranceRun"], "assuranceRun");
     initShell(doc);
     expect(nav.dataset.canonical).toBe("1");
-    expect(nav.querySelectorAll("a")).toHaveLength(53);
+    expect(nav.querySelectorAll("a")).toHaveLength(54);
     const section = nav.querySelectorAll("details").find((details) => details.textContent.startsWith("More pages"))!;
     expect(section.querySelectorAll("a").map((anchor) => anchor.getAttribute("href"))).toEqual(["./assuranceCert", "./assuranceRun"]);
     expect(section.open).toBe(true);
   });
 
   test("every canonical link names an existing console page", () => {
-    expect(api.CANONICAL_NAV?.length).toBe(51);
+    expect(api.CANONICAL_NAV?.length).toBe(52);
     for (const link of api.CANONICAL_NAV ?? []) {
       expect(existsSync(`src/console/pages/${link.href.replace(/^\.\//, "").replace(/\.html$/, "")}.html`), link.href).toBe(true);
     }
@@ -278,7 +278,9 @@ describe("canonical navigation", () => {
     expect(readFileSync("src/console/pages/dashboard.html", "utf8")).toContain('data-page="home"');
     // Every page's static menu (the no-JavaScript fallback) lists the same "More" links as the canonical menu.
     const features = (api.CANONICAL_NAV ?? []).filter((link) => link.group === "features").map((link) => link.href);
+    // A page of the new look draws its menu itself (look/frame.js) and has no static one.
     for (const file of readdirSync("src/console/pages").filter((name) => name.endsWith(".html") && name !== "benchPortfolio.html")) {
+      if (readFileSync(`src/console/pages/${file}`, "utf8").includes('data-look="new"')) continue;
       const block = readFileSync(`src/console/pages/${file}`, "utf8").match(/<summary>All features<\/summary>([\s\S]*?)<\/details>/)?.[1] ?? "";
       expect(hrefs(block), file).toEqual(features);
     }

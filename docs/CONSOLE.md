@@ -98,6 +98,7 @@ Four things to know:
 These names and controls are for a local workspace. What you can change depends on your role and the rules in force. **Claims on this page** explains the evidence behind a result. The hosted console directs you to the workspace terminal to run a score. The view-only demo disables changes.
 
 - **Home** offers **Try a sample task**, **Build an agent** and **Check my agent** in a new workspace. **Waiting for you** can include requests another person must decide.
+- **Chat** is new and not finished. It opens with **What do you need?** and ideas such as **Plan my week**. It cannot send your words yet. Use **Run a task** to ask an AI today.
 - **Sign in** opens **Sign in to Compass Console**. Use your workspace account here. Only use **Pair another device** if your operator has enabled local network access.
 - **Build an agent** opens A4 Forge. When **Choose who approves actions** appears, check which actions need another person. Use **Save these approval rules** to keep your choice. Follow the [A4 guide](A4_FORGE.md) to choose a pack, write instructions, test a draft and review a plan.
 - **Run a task** asks **What should your agent do?** Choose a model and the tools it can use, then select **Run task**. Find earlier requests under **Your tasks**. **Close and verify** checks the session record. Review the answer separately for mistakes.

@@ -1,0 +1,119 @@
+/* The chat page. Its light stands behind the message bar. */
+
+[data-page=chat] .page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: none;
+  padding-block: 0;
+  animation: none; /* the message bar must not move under the first press */
+}
+
+/* A new chat: one question in the middle of the light. */
+.c-start {
+  display: grid;
+  flex: 1;
+  align-content: safe center;
+  gap: 26px;
+  width: min(100%, 780px);
+  padding-bottom: 11vh;
+}
+
+.c-start h1 {
+  text-align: center;
+}
+
+.c-ideas {
+  justify-content: center;
+}
+
+/* ---- the message bar ---- */
+
+.c-bar {
+  padding: 20px 20px 12px;
+  border-color: var(--edge);
+  border-radius: 30px;
+}
+
+.c-bar:focus-within {
+  border-color: var(--ink-2);
+}
+
+/* It grows with the words where the browser can do that. Else the words scroll inside it. */
+.c-bar textarea {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  max-height: 200px;
+  padding: 3px 10px;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 20px;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+}
+
+.c-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.c-send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border: 1px solid var(--mark-2);
+  border-radius: 50%;
+  background: var(--lume);
+  color: var(--on-lume);
+  transition: transform var(--t-fast) var(--in), background var(--t-fast);
+}
+
+.c-send:hover {
+  background: var(--lume-hi);
+}
+
+.c-send:active {
+  transform: scale(.94);
+}
+
+.c-goes {
+  margin: 8px 4px 0;
+  padding: 9px 6px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+
+@media (max-width: 860px) {
+  [data-page=chat] .page {
+    padding-bottom: 74px; /* the bar below */
+  }
+
+  [data-page=chat] .tabs {
+    border-top-color: transparent; /* the light runs on behind it */
+  }
+}
+
+@media (max-width: 640px) {
+  .c-start {
+    gap: 20px;
+  }
+
+  .c-start h1 {
+    font-size: 32px;
+  }
+
+  .c-bar {
+    padding: 14px 12px 10px;
+    border-radius: 26px;
+  }
+}

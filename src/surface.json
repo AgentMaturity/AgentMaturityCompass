@@ -1565,6 +1565,7 @@
       "auditBinder",
       "auditRequests",
       "budgets",
+      "chat",
       "compass",
       "compliance",
       "diagnosticView",

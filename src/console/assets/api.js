@@ -368,7 +368,8 @@ export async function whoami() {
     restoreBound = true;
     reloadWhenRestored({ page: body.dataset.page, userId: state.me.userId, signedIn: whoami, currentUser: getCurrentUser });
   }
-  if (typeof document !== "undefined") {
+  // A page of the new look shows the person and the number of open approvals itself (look/frame.js).
+  if (typeof document !== "undefined" && body?.dataset.look !== "new") {
     const signOut = () => logout().then(() => window.location.assign("./login"), () => window.location.assign("./login"));
     renderNavSession(document, state.me, signOut);
     // Pages with their own script get the top bar here (C-15); app.js redraws its own, so an existing bar is left alone.
