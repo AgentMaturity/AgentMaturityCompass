@@ -115,7 +115,7 @@ export function chooser(s) {
   return html`${back}<div class="l-top" data-lamp="1">${lede("Which AI should answer?", "", "Choose an AI for your next chat.")}
     <div class="actions">${s.can.demo ? chat() : btn("Choose an AI", { act: "choose", val: s.way, go: true })}
     ${btn("Your AIs", { to: "./integrations?view=ais" })}</div></div>
-    <section class="block"><h2>Helpers that work by themselves</h2>
-      ${btn("Watch Codex", { to: "./connect?what=agent&app=codex" })} ${btn("Watch Claude Code", { to: "./connect?what=agent&app=claude-code" })}</section>
+    ${!s.me.thisComputer && html`<section class="block"><h2>Helpers that work by themselves</h2><div class="actions">
+      ${btn("Watch Codex", { to: "./connect?what=agent&app=codex" })} ${btn("Watch Claude Code", { to: "./connect?what=agent&app=claude-code" })}</div></section>`}
     ${cmd("amc credentials list","Names of keys")}${cmd("ollama list","AIs in Ollama")}`;
 }

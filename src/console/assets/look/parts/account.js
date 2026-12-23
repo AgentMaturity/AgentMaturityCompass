@@ -12,6 +12,7 @@ const AGENTS = ["agents", "Your agents will stand here.",
 const PAGES = new Map(Object.entries({
   fleet: AGENTS, agent: AGENTS, a4: AGENTS, "agent-rules": AGENTS, "agent-runs": AGENTS, tune: AGENTS, "stop-all": AGENTS, incident: AGENTS,
   approvals: WAITS, memory: WAITS,
+  connect: ["connections", "This needs an account.", "AMC writes down who let a program in. You can already connect an AI and chat."],
   evidence: ["evidence", "Your evidence will stand here.", "What an AI did, when it did it, and who said yes. AMC signs every record."],
   profile: ["person", "You will stand here.", "Your name, where you are signed in, and what AMC may remember about you."],
   users: ["person", "The people you work with will stand here.", "Who may say yes, who runs the agents, and who only looks."],

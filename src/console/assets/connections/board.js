@@ -1,6 +1,7 @@
 import { html } from "../look/html.js";
 import { btn, cmd, seg } from "../look/kit.js";
 import { needle } from "../look/icons.js";
+import { keepMyWork } from "../look/parts/account.js";
 import { table } from "../look/parts/table.js";
 import { installed } from "../home/routes.js";
 import { amount, buckets, count, skills, stopped, when } from "./facts.js";
@@ -15,10 +16,11 @@ const groups = [
 ];
 
 function group(i, list, known, s) {
-  const [title, icon, name, to] = groups[i], side = i ? "out" : "in";
+  const [title, icon, name, to] = groups[i], side = i ? "out" : "in", later = i > 0 && s.me.thisComputer;
+  const next = later ? "This needs an account." : !i && !s.keys ? "Only an owner can connect an AI here." : "Connect";
   return html`<section aria-labelledby="l-g-${i}"><h2 id="l-g-${i}">${title}</h2>
     ${list.map(c => plug(c, side))}
-    ${!list.length && (known ? plug({ icon, name, to, text: !i && !s.keys ? "Only an owner can connect an AI here." : "Connect", free: true }, side)
+    ${!list.length && (known || later ? plug({ icon, name, to, text: next, free: true }, side)
       : html`<p class="soft">${i === 1 && !s.health ? "Checking records…" : "Not known."}</p>`)}</section>`;
 }
 
@@ -86,8 +88,9 @@ function boxes(s) {
 }
 
 export function board(s, { ai, watched, places, channels, missing, known }) {
-  const groupsNow = [ai, watched.filter(p => p.installed), places, channels.filter(c => c.enabled)];
-  const total = groupsNow.flat().length, partial = missing.length || !known.every(Boolean) || s.me.thisComputer;
+  // Programs, folders and messages belong to people with an account. Before that, their places stand empty.
+  const groupsNow = s.me.thisComputer ? [ai, [], [], []] : [ai, watched.filter(p => p.installed), places, channels.filter(c => c.enabled)];
+  const total = groupsNow.flat().length, partial = missing.length || !(s.me.thisComputer ? known[0] : known.every(Boolean));
   const first = !partial && total === 0;
   const heading = partial ? "Your connections." : first ? "Nothing is connected yet." : `${count(total,"connection")}.`;
   const stop = stopped(s);
@@ -101,10 +104,10 @@ export function board(s, { ai, watched, places, channels, missing, known }) {
     <div class="l-bank l-in">${group(0, ai, known[0], s)}</div>
     <div class="l-mid"><div class="l-hub" aria-hidden="true"><span class="l-lamp" data-lamp="1"></span>${needle(112)}</div>
     <p class="l-under">${s.me.thisComputer ? "For your chats" : s.usage === undefined ? "Checking cost…" : amount(s.usage?.total)}</p></div>
-    <div class="l-bank">${s.me.thisComputer ? btn("Keep my work", { act: "amc-account" }) :
-      [1,2,3].map(i => group(i, groupsNow[i], known[i], s))}</div>${strip(ai)}</div>
-    <div class="actions">${btn("Ask it something", { to: "./chat?chat=new" })}${!s.me.thisComputer && btn("Give an agent a job", { to: "./a4" })}
+    <div class="l-bank">${[1,2,3].map(i => group(i, groupsNow[i], known[i], s))}</div>${ai.length > 0 && strip(ai)}</div>
+    <div class="actions">${btn(ai.length ? "Ask it something" : "Ask a question", { to: "./chat?chat=new" })}${!s.me.thisComputer && btn("Give an agent a job", { to: "./a4" })}
     ${!s.me.thisComputer && btn("Messages to people", { to: "./integrations?view=messages" })}</div>
+    ${keepMyWork(s.me)}
     ${!s.me.thisComputer && html`${s.status?.signature?.reason === "integrations config missing" && html`<p>To set up messages, run <code>amc integrations init</code> in this workspace.</p>`}
       ${s.me.roles.includes("OWNER") && boxes(s)}${money(s)}${programs(watched, s.now)}${ways(s)}`}`;
 }

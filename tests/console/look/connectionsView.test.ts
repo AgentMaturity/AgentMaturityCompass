@@ -55,8 +55,23 @@ test("the board and each detail keep working with real answers and partial failu
       expect(verify({ ...full, ...state, me: { roles: [role] } }).includes("Send a test message")).toBe(["OWNER","OPERATOR"].includes(role));
     }
     expect(verify({ ...full, ...state, can: { ...full.can, demo: true } })).not.toContain("Send a test message");
-    expect(verify({ ...full, ...state, me: { roles: ["OPERATOR"], thisComputer: true } })).toContain("Keep my work");
+    // In a browser the next step is a command in the terminal, so this page has no green button.
+    expect(String(view({ ...full, ...state, me: { roles: ["OPERATOR"], thisComputer: true } }))).toContain("amc account");
   }
+});
+
+test("a person without an account sees empty places, never folders or programs they did not connect", () => {
+  const me = { roles: ["OPERATOR"], thisComputer: true };
+  const tools = { integrity: { status: "trusted" }, groups: [{ name: "fs.read", tools: [{ name: "fs.read", allow: { paths: ["workspace"] } }] }] };
+  const text = verify({ ...first, me, tools });
+  expect(text).toContain("Nothing is connected yet.");
+  expect(text.match(/This needs an account\./g)).toHaveLength(3);
+  expect(text).toContain("Ask a question");
+  expect(text).not.toMatch(/Unavailable in Chat|Put them in order/);
+  expect(verify({ ...one, me })).toMatch(/One connection\.[\s\S]*Put them in order/);
+  const locked = String(view({ ...first, me, view: "agent" }));
+  expect(locked).toContain("This needs an account.");
+  expect(locked).toContain("amc account");
 });
 
 test("connect offers setup instructions without starting a program or granting access", () => {

@@ -1,5 +1,6 @@
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
+import { accountView, macApp } from "../look/parts/account.js";
 import { ais, hooks, tools, when } from "./facts.js";
 import { again, back, lede, seat } from "./parts.js";
 import { board } from "./board.js";
@@ -54,8 +55,7 @@ export function view(s) {
   if (s.signedOut) return html`${lede("You are signed out.")}${btn("Sign in", { to:"./login", go:true })}`;
   if (!s.me || s.loading) return html`${lede("Your connections.")}<p role="status">Checking connections…</p>`;
   if (s.me.thisComputer && (["messages","tool","agent","bring"].includes(s.view) || s.view === "one" && /^(hook|tools|channel):/.test(s.open))) {
-    return html`${back}${lede("This needs an account.", "", "You can already connect an AI and chat.")}
-      ${btn("Keep my work", { act:"amc-account", go:true })}`;
+    return html`<div class="l-page">${back}${accountView("connect", "Connect something", macApp())}</div>`;
   }
   if (!s.can && (s.view === "ai" || (s.status === null && !s.tools))) return html`${lede("Your connections.")}<p>AMC could not read your choices.</p>${again()}`;
   const data = facts(s), render = Object.hasOwn(screens,s.view) ? screens[s.view] : board;
