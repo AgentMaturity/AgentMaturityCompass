@@ -93,7 +93,8 @@ test("an honest workspace moved to a path that names another id is named as move
   const root = await movedWorkspace();
   expect(verifyLedgerIntegrity(root).chain.errors).toEqual([checkpointWorkspaceIdMismatch("alpha")]);
   const plan = planVerifyRepair(root);
-  expect(plan).toMatchObject({ action: "archive_evidence_store", errorCounts: { checkpoint_contradiction: 1 }, checkpointsMovedFrom: "alpha" });
+  // No key works at a path that names another id, so an archive could not even be signed here: the folder goes back.
+  expect(plan).toMatchObject({ action: "none", files: [], onlyMoved: true, errorCounts: { checkpoint_contradiction: 1 }, checkpointsMovedFrom: "alpha" });
   const { code, lines } = await repairPlanText(root);
   expect(code).toBe(1);
   const text = lines.join(" ");
@@ -128,19 +129,20 @@ test.each([true, false])("a moved ledger cannot prove completeness until the ori
   if (shortened) removeSessions(moved, ["after", "covered"]);
   freshHome(roots);
   const plan = planVerifyRepair(moved);
-  expect(plan).toMatchObject({ action: "archive_evidence_store", errorCounts: { checkpoint_contradiction: 1 } });
+  expect(plan).toMatchObject({ action: shortened ? "archive_evidence_store" : "none", errorCounts: { checkpoint_contradiction: 1 } });
   const { code, lines } = await repairPlanText(moved);
   expect(code).toBe(1);
   const text = lines.join("\n");
   expect(text).not.toContain("Nothing is missing");
   expect(text).toContain("AMC cannot tell whether any records are missing");
   expect(text).toContain("Verify a copy at the original path with the original monitor key");
-  expect(text).toContain("Archiving ends the current checkpoint chain");
   if (shortened) {
+    expect(text).toContain("Archiving ends the current checkpoint chain");
     expect(plan.checkpointsMovedFrom).toBeUndefined();
     expect(text).not.toContain("The signed checkpoints verify under workspace ID");
     for (const advice of MISSING_ROWS_ADVICE) expect(text).toContain(advice);
   } else {
+    expect(text).toContain("This folder was moved or renamed.");
     expect(plan.checkpointsMovedFrom).toBe("acme");
     expect(text).toContain("workspaces/acme");
     for (const advice of MISSING_ROWS_ADVICE) expect(text).not.toContain(advice);

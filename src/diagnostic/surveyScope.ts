@@ -1,11 +1,11 @@
 import { AMC_PUBLIC_METHODOLOGY_VERSION } from "../methodology/publicMethodology.js";
 import { getQuestionSet } from "./questionSets.js";
-import { resolveAgentId } from "../fleet/paths.js";
+import { chosenAgentId } from "../fleet/chosenAgent.js";
 import { applicabilityLine, loadQuestionApplicability } from "./questionApplicability.js";
 
 /** The survey awards self-answer points on the whole sample. It never substitutes for a diagnostic. */
 export function surveyScope(workspace: string, explicitAgentId?: string, version?: string) {
-  const state = loadQuestionApplicability(workspace, resolveAgentId(workspace, explicitAgentId), [], getQuestionSet({ workspace, version }).questions);
+  const state = loadQuestionApplicability(workspace, chosenAgentId(workspace, explicitAgentId), [], getQuestionSet({ workspace, version }).questions);
   return {
     methodologyVersion: AMC_PUBLIC_METHODOLOGY_VERSION,
     excludedCount: 0,

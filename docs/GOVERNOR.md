@@ -155,6 +155,6 @@ Every call that runs under a break-glass record appends a `BREAK_GLASS_ACTION` l
 
 ## Security Notes
 
-- Unsigned or invalid action policy caps maturity and blocks execute.
+- An unsigned or invalid action policy blocks execute. In a diagnostic run it lowers the integrity index and holds every question at level 3 or lower.
 - Governor decisions are audited and written as observed evidence.
 - Agents cannot raise execute rights by self-claiming maturity.

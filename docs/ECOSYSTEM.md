@@ -33,7 +33,7 @@ Configured via gateway templates + route overrides:
 ```bash
 amc gateway start --config .amc/gateway.yaml
 amc supervise --agent <agentId> --route http://127.0.0.1:3210/openai -- <cmd...>
-amc run --agent <agentId> --window 14d --target default
+amc run --agent <agentId> --window 14d
 amc verify
 ```
 

@@ -157,7 +157,7 @@ Markdown for agents. Each gap includes:
 - What AMC is evaluating (from the prompt template)
 - What the agent must do (observable signals)
 - Evidence the agent must produce (types, counts, sessions)
-- Per-question verification commands (`amc explain <id>`, `amc score formal-spec --question <id>`)
+- A verification command for each question (`amc explain <id>`)
 
 ### Guardrails (`--guardrails`)
 

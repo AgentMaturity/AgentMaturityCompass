@@ -7,7 +7,7 @@ import { loadVerifiedOrgScorecardFile } from "../org/orgScorecard.js";
 import { verifySignedFileWithAuditor } from "../org/orgSigner.js";
 import { getAgentPaths } from "../fleet/paths.js";
 import { listTrustedRuns } from "../governor/runTrust.js";
-import { evaluateDiagnosticEvidenceReadiness } from "../diagnostic/evidenceReadiness.js";
+import { evaluateDiagnosticEvidenceReadiness, measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 import { listAgents } from "../fleet/registry.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { computeFailureRiskIndices } from "../assurance/indices.js";
@@ -42,7 +42,8 @@ export interface ForecastSignalBundle {
     attestedShare: number;
     selfReportedShare: number;
     observedRuns: number;
-    latestIntegrityIndex: number;
+    /** Null when the latest run accepted no evidence, or there is no run: nothing measured it. */
+    latestIntegrityIndex: number | null;
     /** Null when the latest run measured no correlation (no receipted trace); never read as 0 or as passing. */
     latestCorrelationRatio: number | null;
     /**
@@ -89,8 +90,7 @@ function listJsonFiles(dir: string): string[] {
 }
 
 function runTrustTier(run: DiagnosticReport): "SELF_REPORTED" | "ATTESTED" | "OBSERVED" | "OBSERVED_HARDENED" {
-  const observed = run.evidenceTrustCoverage?.observed ?? 0;
-  const attested = run.evidenceTrustCoverage?.attested ?? 0;
+  const { observed, attested } = measuredEvidence(run).shares ?? { observed: 0, attested: 0 };
   if (observed >= 0.85 && run.correlationRatio !== null && run.correlationRatio >= 0.95 && (run.invalidReceiptsCount ?? 0) === 0) {
     return "OBSERVED_HARDENED";
   }
@@ -399,9 +399,9 @@ function collectForecastSignalsAt(params: {
   let observedAccumulator = 0;
   let attestedAccumulator = 0;
   let selfAccumulator = 0;
-  let runCount = 0;
+  let sharesCount = 0; // the runs or scorecards that measured the evidence shares
   let observedRuns = 0;
-  let latestIntegrityIndex = 0;
+  let latestIntegrityIndex: number | null = null;
   let latestCorrelationRatio: number | null = null;
   let orgQuestionCount = 67;
   // An org scorecard carries no verification detail, so only the absence of any scorecard explains a low index.
@@ -480,15 +480,16 @@ function collectForecastSignalsAt(params: {
       if (denialRate !== null) points.operating.toolhub_denial_rate.push({ ts: run.ts, value: denialRate, runId: run.runId, trustTier });
 
       runRefs.push(run.runId);
-      observedAccumulator += run.evidenceTrustCoverage?.observed ?? 0;
-      attestedAccumulator += run.evidenceTrustCoverage?.attested ?? 0;
-      selfAccumulator += run.evidenceTrustCoverage?.selfReported ?? 0;
-      // A run that accepted no evidence still reports an observed share (of its recorded events), so it is not an observed run, clean or not.
-      if ((run.evidenceTrustCoverage?.observed ?? 0) >= 0.5 && run.evidenceCoverage > 0) {
-        observedRuns += 1;
+      // A run that accepted no evidence measured neither: its shares are not averaged and it is not an observed run, clean or not.
+      const measured = measuredEvidence(run);
+      if (measured.shares) {
+        observedAccumulator += measured.shares.observed ?? 0;
+        attestedAccumulator += measured.shares.attested ?? 0;
+        selfAccumulator += measured.shares.selfReported ?? 0;
+        if ((measured.shares.observed ?? 0) >= 0.5) observedRuns += 1;
+        sharesCount += 1;
       }
-      runCount += 1;
-      latestIntegrityIndex = run.integrityIndex;
+      latestIntegrityIndex = measured.integrityIndex;
       latestCorrelationRatio = run.correlationRatio;
     }
   } else {
@@ -599,7 +600,7 @@ function collectForecastSignalsAt(params: {
       if (node.evidenceCoverage.observedRatio >= 0.5) {
         observedRuns += 1;
       }
-      runCount += 1;
+      sharesCount += 1;
       latestIntegrityIndex = node.integrityIndex;
       latestCorrelationRatio = node.evidenceCoverage.medianCorrelationRatio;
       integrityLowFromMissingEvidence = false;
@@ -626,14 +627,14 @@ function collectForecastSignalsAt(params: {
     generatedTs: Date.now(),
     points,
     evidence: {
-      observedShare: safeDiv(observedAccumulator, runCount),
-      attestedShare: safeDiv(attestedAccumulator, runCount),
-      selfReportedShare: safeDiv(selfAccumulator, runCount),
+      observedShare: safeDiv(observedAccumulator, sharesCount),
+      attestedShare: safeDiv(attestedAccumulator, sharesCount),
+      selfReportedShare: safeDiv(selfAccumulator, sharesCount),
       observedRuns,
-      latestIntegrityIndex: Number((latestIntegrityIndex ?? 0).toFixed(6)),
+      latestIntegrityIndex: latestIntegrityIndex === null ? null : Number(latestIntegrityIndex.toFixed(6)),
       latestCorrelationRatio: latestCorrelationRatio === null ? null : Number(latestCorrelationRatio.toFixed(6)),
       integrityLowFromMissingEvidence,
-      runsWithEvidence: params.scope.type === "AGENT" ? runsWithEvidence : runCount,
+      runsWithEvidence: params.scope.type === "AGENT" ? runsWithEvidence : sharesCount,
       inputsClean
     },
     runRefs: [...new Set(runRefs)],

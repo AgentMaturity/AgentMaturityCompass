@@ -184,6 +184,18 @@ test("only the exact reviewed Mac route can use an approved project and storage 
     expect(result.body.data).toMatchObject({ approvedPlan: approval, tools: "none", maxSteps: 1, provider: "ondevice", model: device.ON_DEVICE_MODEL });
     const project = (await j.p.get(alice)).body.data!;
     expect(project).toMatchObject({ approvedExample: { ...approval, model: device.ON_DEVICE_MODEL } });
+    // M-05: the first work Studio's timer does (forecast, then the prompt refresh) writes AMC's own notices and builds the
+    // pack again. The reviewers approved neither, and the AI is told neither, so the approved example stays.
+    const { schedulerTickAsync } = await import("../../src/forecast/forecastPublication.js");
+    const { promptSchedulerRunNowForApiAsync } = await import("../../src/prompt/promptSchedulerAsync.js");
+    const { listAdvisories } = await import("../../src/forecast/forecastStore.js");
+    const { promptLatestPackPath } = await import("../../src/prompt/promptPolicyStore.js");
+    const packFile = promptLatestPackPath(workspace, String(project.agentId)), approvedPack = readFileSync(packFile);
+    expect(await schedulerTickAsync({ workspace, workspaceReady: true })).toMatchObject({ ran: true });
+    expect(listAdvisories(workspace).length).toBeGreaterThan(0);
+    expect(await promptSchedulerRunNowForApiAsync({ workspace, agent: String(project.agentId) })).toMatchObject({ built: [{ agentId: project.agentId }] });
+    expect(readFileSync(packFile).equals(approvedPack)).toBe(false);
+    expect((await j.p.get(alice)).body.data).toMatchObject({ approvedExample: { ...approval, model: device.ON_DEVICE_MODEL } });
     const { trialBinding } = await import("../../src/studio/nativeTrial.js");
     const { verifyApprovedExample } = await import("../../src/a4/a4DeviceReview.js");
     const binding = trialBinding.strip().parse(result.body.data);

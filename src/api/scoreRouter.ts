@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { bodyJson, bodyJsonSchema, apiSuccess, apiError, apiRequestError, pathParam, queryParam } from './apiHelpers.js';
 import { requestTrustOverride } from '../trust/requestTrust.js';
 import { sha256Hex } from '../utils/hash.js';
+import { chosenAgentId } from '../fleet/chosenAgent.js';
 import { resolveAgentId } from '../fleet/paths.js';
 import {
   countActiveScoreSessions,
@@ -110,6 +111,9 @@ const inheritedTrustBodySchema = z.object({
 const safetyResearchBodySchema = z.object({
   responses: z.record(nonEmptyStringSchema, z.string()).optional(),
 });
+
+/** The agent a score route is about: the one the request names, or the only one it can mean (409 AGENT_NOT_NAMED with several). */
+const scoredAgentId = (workspace: string, named: string | undefined): string => resolveAgentId(workspace, chosenAgentId(workspace, named));
 
 function scoreRouteError(res: ServerResponse, error: unknown, fallback: string, status = 500): void {
   if (!res.headersSent) apiRequestError(res, error, fallback, status);
@@ -316,7 +320,7 @@ export async function handleScoreRoute(
   if (pathname === '/api/v1/score/run' && method === 'POST') {
     try {
       const body = await bodyJsonSchema(req, scoreRunBodySchema);
-      const agentId = resolveAgentId(workspace, body.agentId);
+      const agentId = scoredAgentId(workspace, body.agentId);
       const { runDiagnostic } = await import('../diagnostic/runner.js');
       const result = await runDiagnostic({
         workspace,
@@ -401,11 +405,10 @@ export async function handleScoreRoute(
   // GET /api/v1/score/latest — get latest run report (convenience)
   if (pathname === '/api/v1/score/latest' && method === 'GET') {
     try {
-      const agentId = resolveAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
-      const { getAgentPaths } = await import('../fleet/paths.js');
+      const agentId = scoredAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
       const { basename } = await import('node:path');
-      const { runReportFilesIn } = await import('../diagnostic/runReportResolution.js');
-      const files = runReportFilesIn(workspace, getAgentPaths(workspace, agentId).runsDir).sort().reverse();
+      const { runFilesNewestFirst } = await import('../diagnostic/runReportResolution.js');
+      const files = runFilesNewestFirst(workspace, agentId);
       if (files.length === 0) { apiError(res, 404, 'No runs found'); return true; }
       const latestRunId = basename(files[0]!, '.json');
       const { loadRunReport } = await import('../diagnostic/runner.js');
@@ -417,29 +420,19 @@ export async function handleScoreRoute(
     return true;
   }
 
-  // GET /api/v1/score/history — list run history from ledger (CLI: amc history)
+  // GET /api/v1/score/history — one agent's run history from the ledger (CLI: amc history)
   if (pathname === '/api/v1/score/history' && method === 'GET') {
     try {
-      const agentId = queryParam(req.url ?? '', 'agentId');
+      const agentId = scoredAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
       const limit = parseInt(queryParam(req.url ?? '', 'limit') ?? '50', 10);
       const { openLedger } = await import('../ledger/ledger.js');
-      const { loadRunReport } = await import('../diagnostic/runner.js');
+      const { runIdsWithoutReport, runRowsOfAgent } = await import('../diagnostic/runReportResolution.js');
       const ledger = openLedger(workspace);
       try {
-        let runs = ledger.listRuns();
-        if (agentId) {
-          const resolved = resolveAgentId(workspace, agentId);
-          runs = runs.filter((run) => {
-            try {
-              const report = loadRunReport(workspace, run.run_id, agentId);
-              return report.agentId === resolved;
-            } catch {
-              return false;
-            }
-          });
-        }
-        const limited = runs.slice(0, limit);
-        apiSuccess(res, { runs: limited, total: limited.length });
+        const recorded = ledger.listRuns();
+        const limited = runRowsOfAgent(workspace, recorded, agentId).slice(0, limit);
+        const withoutReport = runIdsWithoutReport(workspace, recorded);
+        apiSuccess(res, { agentId, runs: limited, total: limited.length, ...(withoutReport.length > 0 ? { withoutReport } : {}) });
       } finally {
         ledger.close();
       }
@@ -469,7 +462,7 @@ export async function handleScoreRoute(
   if (pathname === '/api/v1/score/formal-spec' && method === 'POST') {
     try {
       const body = await bodyJsonSchema(req, agentWindowBodySchema);
-      const agentId = resolveAgentId(workspace, body.agentId);
+      const agentId = scoredAgentId(workspace, body.agentId);
       const { runDiagnostic } = await import('../diagnostic/runner.js');
       const result = await runDiagnostic({ workspace, agentId, window: body.window ?? '30d' }, undefined, runHashHttpOptions(res, revalidateAuthority));
       recordDiagnosticScore(workspace, agentId, result, "api.score.formal-spec");
@@ -484,7 +477,7 @@ export async function handleScoreRoute(
   if (pathname === '/api/v1/score/adversarial' && method === 'POST') {
     try {
       const body = await bodyJsonSchema(req, optionalAgentBodySchema);
-      const agentId = resolveAgentId(workspace, body.agentId);
+      const agentId = scoredAgentId(workspace, body.agentId);
       // Adversarial runs a special diagnostic pass — run diagnostic with adversarial window
       const { runDiagnostic } = await import('../diagnostic/runner.js');
       const result = await runDiagnostic({ workspace, agentId, window: '7d', claimMode: 'auto' }, undefined, runHashHttpOptions(res, revalidateAuthority));
@@ -495,17 +488,14 @@ export async function handleScoreRoute(
     return true;
   }
 
-  // GET /api/v1/score/runs — list all runs dir for agent
+  // GET /api/v1/score/runs — the agent's run ids, newest first
   if (pathname === '/api/v1/score/runs' && method === 'GET') {
     try {
-      const agentId = resolveAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
+      const agentId = scoredAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
       const limit = parseInt(queryParam(req.url ?? '', 'limit') ?? '20', 10);
-      const { getAgentPaths } = await import('../fleet/paths.js');
-      const { readdirSync, existsSync } = await import('node:fs');
-      const paths = getAgentPaths(workspace, agentId);
-      const runsDir = paths.runsDir;
-      const files = existsSync(runsDir) ? readdirSync(runsDir).filter((f: string) => f.endsWith('.json')).reverse().slice(0, limit) : [];
-      const runIds = files.map((f: string) => f.replace('.json', ''));
+      const { basename } = await import('node:path');
+      const { runFilesNewestFirst } = await import('../diagnostic/runReportResolution.js');
+      const runIds = runFilesNewestFirst(workspace, agentId).slice(0, limit).map((file) => basename(file, '.json'));
       apiSuccess(res, { agentId, runIds, total: runIds.length });
     } catch (err) {
       scoreRouteError(res, err, 'Could not list runs');

@@ -31,6 +31,9 @@ const keyValues = (text: string) => Object.fromEntries(text.split("\n").filter((
   .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
 const GITHUB_CONTEXT: Record<string, string> = { repository: "owner/repo", base_ref: "main", action_path: resolve("amc-action") };
 const NOT_EVALUATED = { statusDimensions: { result: "not_evaluated" }, layerScores: [{ layerName: "Skills", avgFinalLevel: 0 }] };
+/** What release 1.1.1 prints for `quickscore --auto` in a fresh workspace: every layer at level 0, and only the readiness says why. */
+const RELEASE_1_1_1_WITHOUT_EVIDENCE = { layerScores: [{ layerName: "Skills", avgFinalLevel: 0 }, { layerName: "Resilience", avgFinalLevel: 0 }],
+  evidenceReadiness: { status: "INSUFFICIENT_EVIDENCE", claimEligible: false, reasonCodes: ["NO_ACCEPTED_EVIDENCE", "LOW_INTEGRITY"] } };
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
 
@@ -279,6 +282,22 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
     expect(drop.status, drop.stderr).toBe(0);
     expect(drop.outputs).toMatchObject({ dropped: "false", base_score: "unavailable" });
     expect(drop.summary).toContain("Base branch could not be scored");
+  });
+
+  test("the installed release 1.1.1 says only in its readiness that evidence is missing; that is no evidence yet, not a score of 0", () => {
+    const run = job({ "fail-on-drop": "true" });
+    run.stub(RELEASE_1_1_1_WITHOUT_EVIDENCE);
+    const scored = run.step("Run AMC evaluation", "run-amc");
+    expect(scored.status, scored.stderr).toBe(0);
+    expect(scored.outputs).toMatchObject({ evidence: "none" });
+    expect(scored.outputs.score).toBeUndefined();
+    expect(scored.summary).toContain("AMC: no evidence yet");
+
+    run.stub({ percentage: 60, preliminaryLevel: "L3", statusDimensions: { result: "pass" } });
+    expect(run.step("Run AMC evaluation", "run-amc").outputs.score).toBe("60");
+    commitBase(run.repo);
+    run.stub(RELEASE_1_1_1_WITHOUT_EVIDENCE);
+    expect(run.step("Score-drop detection (base branch comparison)", "drop").outputs).toMatchObject({ dropped: "false", base_score: "unavailable" });
   });
 
   test("removing evidence is a drop: a measured base and no evidence here fails fail-on-drop", () => {

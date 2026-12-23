@@ -11,6 +11,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../../src/workspace.js";
 import { createBackupAsync, restoreBackup } from "../../src/ops/backup/backupEngine.js";
 import { ensureLeaseRevocationStore, issueLeaseForCli } from "../../src/leases/leaseCli.js";
+import { TELEMETRY_BATCH_RECORDS } from "../../src/bridge/hookIntake.js";
 import { handleOtlpHttp } from "../../src/watch/otlpReceiver.js";
 import { listProjectedSpans, projectionLeaseRoute } from "../../src/watch/traceProjection.js";
 import { closeSqlitePool } from "../../src/storage/sqlitePool.js";
@@ -67,7 +68,7 @@ test("bounded local trace load survives a trusted snapshot restore at its record
       }
     }
     const ingestMs = performance.now() - started;
-    expect((await post(0, batch(1000, 121))).status).toBe(413);
+    expect((await post(0, batch(1000, TELEMETRY_BATCH_RECORDS + 1))).status).toBe(413);
     const read = (location: string, group: string) => listProjectedSpans(location, { ...config(group), traceId, limit: 100 }).spans;
     for (let repeat = 0; repeat < 3; repeat++) for (const group of groups) {
       const start = performance.now(), rows = read(workspace, group);
@@ -131,7 +132,7 @@ test("bounded local trace load survives a trusted snapshot restore at its record
     if (process.env.AMC_REPORT_LOCAL_QUALIFICATION === "1") console.log(JSON.stringify({
       schema: "amc.local-trace-recovery/v1", environment: { node: process.version, os: process.platform, kernel: release(), arch: process.arch, logicalCpus: cpus().length, memoryBytes: totalmem() },
       topology: "one in-process loopback HTTP receiver, one writer, two scopes, local SQLite, serial requests",
-      uniqueBeforeSnapshot: 100, offeredBeforeSnapshot: 120, duplicateSpans: 20, successfulRequests: 12, oversizeRequestsRejected: 1, oversizeSpanCount: 121,
+      uniqueBeforeSnapshot: 100, offeredBeforeSnapshot: 120, duplicateSpans: 20, successfulRequests: 12, oversizeRequestsRejected: 1, oversizeSpanCount: TELEMETRY_BATCH_RECORDS + 1,
       ingestRequestMs: timing(ingest), ingestElapsedMs: round(ingestMs), uniqueRecordsPerSecond: round(100000 / ingestMs), scopeQueryMs: timing(query),
       derivedIndex: { ...derived, rebuildMs, beforePlan: prior.plan, afterPlan: indexed.plan, beforeLookupMs: prior.ms, afterLookupMs: indexed.ms },
       backupMs: round(backupMs), backupBytes: statSync(bundle).size, restoreMs: round(restoreMs), restoreAndReadbackMs: round(rto),

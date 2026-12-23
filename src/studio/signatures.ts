@@ -7,6 +7,7 @@ import { ActionPolicyPublicationError } from "../governor/actionPolicyStore.js";
 import { ConfigSignaturePublicationError, captureConfigSignatureAuthority } from "../config/configSignaturePair.js";
 import { assertOrgPairsCurrent, captureOrgPairs, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { getAgentPaths } from "../fleet/paths.js";
+import { workspaceMoved } from "../keys/keyRevocations.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { verifyGatewayConfigSignature, signGatewayConfig } from "../gateway/config.js";
 import { signActionPolicy, verifyActionPolicySignature } from "../governor/actionPolicyEngine.js";
@@ -45,41 +46,44 @@ export function inspectSignatures(workspace: string, agentId?: string): FixSigna
   const tools = verifyToolsConfigSignature(workspace);
   const fleet = verifyFleetConfigSignature(workspace);
   const agent = verifyAgentConfigSignature(workspace, resolvedAgentId);
+  const moved = workspaceMoved(workspace) !== null;
+  const said = (checked: { signatureExists: boolean; reason: string | null }): string | null =>
+    moved && checked.signatureExists ? "not checked: this folder was moved or renamed" : checked.reason;
   return {
     agentId: resolvedAgentId,
     statuses: [
       {
         kind: "gateway",
         valid: gateway.valid,
-        reason: gateway.reason,
+        reason: said(gateway),
         path: gateway.configPath,
         sigPath: gateway.sigPath
       },
       {
         kind: "action-policy",
         valid: actionPolicy.valid,
-        reason: actionPolicy.reason,
+        reason: said(actionPolicy),
         path: actionPolicy.path,
         sigPath: actionPolicy.sigPath
       },
       {
         kind: "tools",
         valid: tools.valid,
-        reason: tools.reason,
+        reason: said(tools),
         path: tools.path,
         sigPath: tools.sigPath
       },
       {
         kind: "fleet",
         valid: fleet.valid,
-        reason: fleet.reason,
+        reason: said(fleet),
         path: fleet.path,
         sigPath: fleet.sigPath
       },
       {
         kind: "agent",
         valid: agent.valid,
-        reason: agent.reason,
+        reason: said(agent),
         path: agent.configPath,
         sigPath: agent.sigPath
       }

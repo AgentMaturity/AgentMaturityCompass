@@ -20,6 +20,7 @@ import { computeOrgScorecard } from "../org/orgEngine.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { sha256Hex } from "../utils/hash.js";
 import { dispatchIntegrationEvent } from "../integrations/integrationDispatcher.js";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 
 interface CheckResult {
   ok: boolean;
@@ -41,8 +42,7 @@ function inferTrustTierFromRun(run: ReturnType<typeof latestRunForAgent>): "SELF
   if (!run) {
     return "SELF_REPORTED";
   }
-  const observed = run.evidenceTrustCoverage?.observed ?? 0;
-  const attested = run.evidenceTrustCoverage?.attested ?? 0;
+  const { observed, attested } = measuredEvidence(run).shares ?? { observed: 0, attested: 0 };
   if (observed >= 0.85 && run.correlationRatio !== null && run.correlationRatio >= 0.95 && (run.invalidReceiptsCount ?? 0) === 0) {
     return "OBSERVED_HARDENED";
   }

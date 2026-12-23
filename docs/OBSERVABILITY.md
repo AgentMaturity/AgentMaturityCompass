@@ -50,7 +50,7 @@ Attributes on every point: `gen_ai.operation.name`, `gen_ai.provider.name`, `gen
 
 ### Exit flush
 
-Short commands (`amc agent-loop run`, `amc chat`, `amc eval suite run`) flush buffered telemetry after their action with a 2 s budget (`flushSharedObservabilityExporter`), and `session/close` or `session/release` triggers a flush of its own. A flush that finds another in flight waits for it within its own budget, then sends what was buffered since under its own timeout; it never adopts the earlier flush as its own result, so rows written after `session/close` (an eval run's audit row, say) still go out. What the budget cannot send is counted. A flush still in flight when the budget ends (a `session/close` flush retrying a down collector) keeps the process alive until its own timeout and retries settle anyway, so the exit flush waits for it too; the count is then final, and the exit flush writes it as a `TELEMETRY_DROPPED` row before the process ends (no later action would). Before this build, a short run buffered its rows and lost them at exit without counting the loss.
+Short commands (`amc agent-loop run`, `amc agent-loop chat`, `amc eval suite run`) flush buffered telemetry after their action with a 2 s budget (`flushSharedObservabilityExporter`), and `session/close` or `session/release` triggers a flush of its own. A flush that finds another in flight waits for it within its own budget, then sends what was buffered since under its own timeout; it never adopts the earlier flush as its own result, so rows written after `session/close` (an eval run's audit row, say) still go out. What the budget cannot send is counted. A flush still in flight when the budget ends (a `session/close` flush retrying a down collector) keeps the process alive until its own timeout and retries settle anyway, so the exit flush waits for it too; the count is then final, and the exit flush writes it as a `TELEMETRY_DROPPED` row before the process ends (no later action would). Before this build, a short run buffered its rows and lost them at exit without counting the loss.
 
 ### Limits
 
@@ -76,20 +76,28 @@ ambiguous protobuf (a truncated value, a field that may occur only once occurrin
 recorded; a field AMC does not know is skipped. Rows that arrived as protobuf carry `receiver: "otlp-http-protobuf"`. `amc connect --print-env --runtime claude-code` (or `gemini-cli`, `otel`) prints the variables to set, with a
 new 8-hour observe lease in `OTEL_EXPORTER_OTLP_HEADERS`; it writes nothing to the agent's own settings. For `otel` it
 prints traces-only lines for an exporter set to protobuf (`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, logs and
-metrics off), then `OTEL_BSP_MAX_EXPORT_BATCH_SIZE=100` with a comment that says why (a request that holds more than
-120 spans is refused whole with 413, and a batch span processor's default batch is larger than that), and a comment naming the three variables that turn logs and metrics on for an exporter that can send
-JSON. For Codex it prints nothing: Codex's telemetry is set in `~/.codex/config.toml`, which AMC does not edit, and
+metrics off) and a comment naming the three variables that turn logs and metrics on for an exporter that can send
+JSON. The exporter's own batch size can stay as it is: AMC takes the 512 records that a batch processor sends by default. For Codex it prints nothing: Codex's telemetry is set in `~/.codex/config.toml`, which AMC does not edit, and
 observe hooks (`amc connect hooks install --provider codex --mode observe`) are the supported way to record a Codex
 session.
 
 - Every request needs that lease; without it, or with a lease for another purpose, the answer is 401 with no detail.
-- Limits are checked before anything is stored: 1 MiB per request (also after gzip is inflated), 120 records, 128
+- Limits are checked before anything is stored: 4 MiB per request (also after gzip is inflated), 512 records, 128
   attributes per record, 16 KiB per string, and the lease's requests per minute. Over a limit the answer is 413 or 429
-  and nothing is recorded. Studio also allows 180 write requests a minute from one client address, counted with every
-  other write to Studio from that address, so every client on the same loopback address shares it. That is below the 600 requests a minute of
-  an `amc connect` lease, and over it Studio answers 429 in JSON, without `retry-after`. Protobuf on `/v1/logs` and `/v1/metrics` is answered 415, and so are protobuf traces
+  and nothing of the request is recorded. Protobuf on `/v1/logs` and `/v1/metrics` is answered 415, and so are protobuf traces
   under a project lease that reads structured retrieval ranks or error categories: send those through the Collector
-  recipe, which delivers JSON. gRPC is not received.
+  recipe, which delivers JSON. gRPC is not received. A JSON body that names something but not the list of its path
+  (`resourceSpans`, `resourceLogs` or `resourceMetrics`, spelled so) is answered 400; an empty export is accepted.
+- Studio also limits the requests a minute from one client address: 600 for everything an agent's programs send with a
+  lease (these three paths and everything under `/bridge/`: hooks and model calls), and 180, counted apart, for every
+  other write, such as the buttons of the console. So a busy agent cannot make a person's button fail. Every client on
+  the same loopback address shares a count. Over it Studio answers 429 in JSON, with `retry-after`.
+- What AMC refuses is not lost silently. Every request with a valid lease that is refused with 400, 413 or 415, and
+  every request over the records per minute (below), leaves a signed row in the evidence ledger with the answer, its
+  reason and how many records the request held (none when AMC refused it before it could count them). A lease over its
+  requests per minute leaves one such row a minute. `amc observe otel-setup verify` lists the refused requests of the
+  agent when it finds no receipt. A request without a valid lease (401), from an address or for a signal that is not
+  allowed (403), over Studio's own limit, or while AMC cannot write (503) leaves no row.
 - Nesting is limited to 16 levels, counted in the request's OTLP/JSON form whichever encoding it arrived in: the
   request is level 0, and each object and each list inside it adds one. A request with any value past level 16 is
   refused whole with 413 and a sentence that says so. Where a value sits decides how deep it may go:
@@ -104,14 +112,11 @@ session.
     resource and 15 in a log body, and is read there.
 
   Whatever a list holds is stored as its SHA-256 and length, never its text.
-- Each record also counts against the same per-minute limits as hook observations: 120 for one agent's telemetry, 360
-  per lease and 1,200 per workspace. Over one of them the answer is 429 and nothing of the request is recorded. The
-  records of the request before the one that crossed the limit still count for that minute, and a signed summary row
-  records the refusal: its count is the one record at which the request stopped, not the records of the whole request.
-  Spans, log records and metric data points of one agent share its 120 a minute, whichever lease they come with, and
-  the workspace's 1,200 is shared with hook observations. So metric data points use part of the minute that log
-  records and spans would otherwise have: with `amc connect --print-env --runtime claude-code` (which turns metrics on),
-  a minute of 100 log records and 30 metric data points is answered 429 at the 121st record. While AMC's hook writer is stopped after a failed write (see
+- Each record also counts against telemetry's own limits a minute: 2,048 for one agent, which is four full batches, and
+  8,192 for the workspace. Spans, log records and metric data points of one agent share its 2,048, whichever lease they
+  come with. A request that does not fit into what is left is refused whole with 429: nothing of it is recorded, its
+  signed row counts all of its records, and none of them use up the minute. Hook observations have limits of their own,
+  so telemetry never refuses a hook's observation and never makes AMC deny a call. While AMC's hook writer is stopped after a failed write (see
   `amc connect hooks health`), every request is refused with 503.
 - A lease expires: the one `amc connect --print-env` prints lasts 8 hours (600 requests per minute), the one
   `amc observe otel-setup lease-file` writes lasts 10 minutes (60 requests per minute). After that every request is

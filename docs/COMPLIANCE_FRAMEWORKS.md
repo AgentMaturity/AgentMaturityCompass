@@ -136,17 +136,17 @@ print(f"Passed: {result.passed}, Risk Score: {result.risk_score}")
 amc guide --frameworks
 
 # Generate compliance report for a framework
-amc compliance report --framework NIST_AI_RMF --output report.json
+amc compliance report --framework NIST_AI_RMF --out report.json
 
 # Generate reports for all frameworks
-amc compliance report --framework SOC2 --output soc2-report.json
-amc compliance report --framework ISO_42001 --output iso42001-report.json
-amc compliance report --framework GDPR --output gdpr-report.json
-amc compliance report --framework EU_AI_ACT --output euai-report.json
+amc compliance report --framework SOC2 --out soc2-report.json
+amc compliance report --framework ISO_42001 --out iso42001-report.json
+amc compliance report --framework GDPR --out gdpr-report.json
+amc compliance report --framework EU_AI_ACT --out euai-report.json
 
 # Frameworks are selected per report, not installed — there is no policy-pack
 # command. The framework list is fixed and validated by `compliance report`.
-amc compliance report --framework NIST_AI_RMF --output nist-report.json
+amc compliance report --framework NIST_AI_RMF --out nist-report.json
 
 # Assurance packs, which are installable, are a different thing:
 amc pack search nist
@@ -315,7 +315,7 @@ Specific audit event types that indicate non-compliance:
 
 Each control category carries five status dimensions and a claim kind (see [COMPLIANCE.md](COMPLIANCE.md#evidence-binding-and-not-evaluated) for the binding rules and [catalog/CONTROL_RECORD.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/catalog/CONTROL_RECORD.md#status-dimensions) for the decision table), and a `status` derived from its result:
 
-- **SATISFIED** (pass): every evidence requirement passed on admitted, control-bound AMC runtime evidence and a compiled plan records that the control applies
+- **SATISFIED** (pass): every evidence requirement passed on admitted, control-bound AMC runtime evidence and a compiled plan records that the control applies. This version does not read a plan into the report, so no category can be SATISFIED yet ([COMPLIANCE.md](COMPLIANCE.md#evidence-binding-and-not-evaluated))
 - **MISSING** (fail): an admitted record shows a requirement failed
 - **NOT_EVALUATED**: evidence is absent, untrusted, stale, contradictory or outside the window, the maps are untrusted, or applicability is unresolved; this is not a pass
 

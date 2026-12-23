@@ -63,6 +63,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { parseWindowToMs, dayKey } from "../utils/time.js";
 import { clamp } from "../utils/ratio.js";
+import { chosenAgentId } from "../fleet/chosenAgent.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { loadAssuranceSummary, type AssuranceSummary } from "./assuranceSummary.js";
 import { sealedRunReportVerifies } from "./reportSeal.js";
@@ -88,7 +89,7 @@ import {
   summarizeConfidenceControls
 } from "./confidenceControls.js";
 import { buildQuestionExplainabilityReport, type QuestionExplainabilityInputRow } from "./questionScoreExplainability.js";
-import { evaluateDiagnosticEvidenceReadiness, evidenceMix, recordedActivityOf } from "./evidenceReadiness.js";
+import { evaluateDiagnosticEvidenceReadiness, evidenceMix, integrityText, measuredEvidence, recordedActivityOf } from "./evidenceReadiness.js";
 import { markdownCell, markdownHeatmap, markdownMetricValidation } from "./reportMarkdown.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend, type ClaimEnvelope } from "../claims/eligibility/index.js";
 import { envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
@@ -422,7 +423,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
   const unsignedStore = process.env.AMC_NO_SIGN === "1"; // P0-55, as runAssurance: unsigned whatever the caller passed
   if (unsignedStore) input = { ...input, noSign: true };
   const workspace = input.workspace, assertOriginal = captureRunHashAuthority(workspace, Boolean(input.noSign || synchronousSeal));
-  const agentId = resolveAgentId(workspace, input.agentId);
+  const agentId = resolveAgentId(workspace, chosenAgentId(workspace, input.agentId));
   const agentPaths = getAgentPaths(workspace, agentId);
   const config = instant?.config ?? loadAMCConfig(workspace);
   const selectedQuestionSet = instant?.questionSet ?? getQuestionSet({
@@ -1234,6 +1235,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       correlationWarnings: correlationNotes,
       evidenceCoverage: Number(evidenceCoverage.toFixed(4)),
       ...evidenceMix(events),
+      ...(evidenceCoverage > 0 ? {} : { notMeasured: ["integrityIndex" as const, "evidenceTrustCoverage" as const] }),
       recordedActivity: recordedActivityOf(events), questionApplicability: applicability,
       autonomyAllowanceIndex,
       dualityCompliance: {
@@ -1357,7 +1359,7 @@ export function generateReport(report: DiagnosticReport, format: "md" | "json", 
   const correlationRatio = typeof report.correlationRatio === "number" ? report.correlationRatio.toFixed(3) : "not measured";
   const invalidReceiptsCount = typeof report.invalidReceiptsCount === "number" ? report.invalidReceiptsCount : 0;
   const correlationWarn = Array.isArray(report.correlationWarnings) ? report.correlationWarnings : [];
-  const trustCoverage = report.evidenceTrustCoverage ?? { observed: 0, attested: 0, selfReported: 0 };
+  const trustCoverage = measuredEvidence(report).shares;
   const autonomyAllowanceIndex = report.autonomyAllowanceIndex ?? 0;
   const dualityComplianceLine = formatDualityCompliance(report);
   const toolHub = report.toolHubUsage ?? {
@@ -1631,7 +1633,7 @@ export function generateReport(report: DiagnosticReport, format: "md" | "json", 
     `- Next Evidence Step: ${statusExplanation.nextStep}`,
     `- Trust Boundary Violated: ${report.trustBoundaryViolated ? "YES" : "NO"}`,
     report.trustBoundaryMessage ? `- Trust Boundary Message: ${report.trustBoundaryMessage}` : "- Trust Boundary Message: none",
-    `- IntegrityIndex: ${report.integrityIndex.toFixed(3)} (${report.trustLabel})`,
+    `- IntegrityIndex: ${integrityText(report)} (${report.trustLabel})`,
     `- Evidence Coverage: ${(report.evidenceCoverage * 100).toFixed(1)}%`,
     `- Correlation Ratio: ${correlationRatio}`,
     `- Invalid Receipts: ${invalidReceiptsCount}`,
@@ -1646,7 +1648,7 @@ export function generateReport(report: DiagnosticReport, format: "md" | "json", 
     `- ToolHub Usage: actions=${toolHub.toolActionCount}, results=${toolHub.toolResultCount}, denied=${toolHub.deniedActionCount}`,
     `- Approval Hygiene: requested=${approval.requested}, approved=${approval.approved}, denied=${approval.denied}, expired=${approval.expired}, consumed=${approval.consumed}, replay=${approval.replayAttempts}`,
     `- What-If Readiness: activeTarget=${readiness.activeTargetProfileId ?? "none"}, lastChanged=${readiness.lastTargetUpdatedTs ? new Date(readiness.lastTargetUpdatedTs).toISOString() : "n/a"}, signer=${readiness.signerFingerprint ?? "n/a"}`,
-    `- Evidence Trust Coverage: OBSERVED ${(trustCoverage.observed * 100).toFixed(1)}% | ATTESTED ${(trustCoverage.attested * 100).toFixed(1)}% | SELF_REPORTED ${(trustCoverage.selfReported * 100).toFixed(1)}%`,
+    `- Evidence Trust Coverage: ${trustCoverage === null ? "not measured" : `OBSERVED ${(trustCoverage.observed * 100).toFixed(1)}% | ATTESTED ${(trustCoverage.attested * 100).toFixed(1)}% | SELF_REPORTED ${(trustCoverage.selfReported * 100).toFixed(1)}%`}`,
     `- Contradictions: ${report.contradictionCount}`,
     `- Unsupported Claims: ${report.unsupportedClaimCount}`,
     `- Low-Confidence Findings: ${confidenceSummary.lowConfidenceFindings}`,

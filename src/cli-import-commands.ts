@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { Command } from "commander";
 import chalk from "chalk";
+import { chosenAgentId } from "./fleet/chosenAgent.js";
 import { emitClaimResult, unverifiedClaim } from "./cli/claimOutput.js";
 import { finishVerify, trustFromFlags, withTrustFlags, type TrustFlags } from "./cli-trust-flags.js";
 import { admitKey, buildVerifierReport, ed25519KeyId, withPins } from "./trust/index.js";
@@ -89,7 +90,7 @@ export function registerNeutralImportCommands(program: Command, activeAgent: (p:
             throw new Error("LiveKit imports are hash-only. Remove --keep-text, --skills-and-settings and --write.");
           const { loadTrustContext } = await import("./trust/trustContext.js");
           const { importLiveKit } = await import("./importers/livekitImport.js");
-          const data = importLiveKit(process.cwd(), loadTrustContext(), path, { agentId: opts.agent ?? activeAgent(program) ?? "default",
+          const data = importLiveKit(process.cwd(), loadTrustContext(), path, { agentId: chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program)),
             preview: !!(opts.dryRun || opts.validate), expectedDigest: opts.expectedDigest });
           const label = unverifiedClaim("import:livekit", data.turns);
           if (emitClaimResult("LiveKit voice report", data, label, opts)) return;
@@ -103,7 +104,7 @@ export function registerNeutralImportCommands(program: Command, activeAgent: (p:
         }
         if (opts.skillsAndSettings === true) { await importConfig(path, opts, person); return; }
         if (opts.write === true) throw new Error("--write goes with --skills-and-settings.");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const mode = opts.validate ? "validate" : opts.dryRun ? "dry-run" : "import";
         const { runNeutralImport } = await import("./importers/neutralImporter.js");
         const result = runNeutralImport({

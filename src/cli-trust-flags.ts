@@ -223,14 +223,15 @@ function copyNote(anchor: Pick<HeadAnchorReport, "copyOf" | "copyEndsAt" | "reco
   return `This evidence is a copy of the store anchored at ${where} on this machine; this copy ${relation}. Removal of its newest evidence is not checked here.`;
 }
 
-export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { checkpointNotes?: readonly string[];
+export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> & { checkpointNotes?: readonly string[]; movedFrom?: string;
   headAnchor?: Pick<HeadAnchorReport, "checked" | "status" | "otherPaths" | "copyOf" | "copyEndsAt" | "recordedAt" | "anchorLost"> }): string[] {
   const elsewhere = out.headAnchor?.otherPaths?.length
     ? [`This machine also anchored this evidence at another path (${out.headAnchor.otherPaths.map(path => oneLineText(path, 512)).join(", ")}); that record was checked too.`] : [];
   const lost = out.headAnchor?.anchorLost?.length
     ? [`The store at ${out.headAnchor.anchorLost.map(path => oneLineText(path, 512)).join(", ")} no longer holds the evidence this machine recorded there (it does not verify, or is shorter than its record), so this store is not read as a copy of it.`] : [];
   const head = [...elsewhere, ...lost, ...(out.headAnchor?.status === "identity-changed" ? [HEAD_ANCHOR_IDENTITY_CHANGED_NOTE]
-    : out.headAnchor?.status === "reanchor-needed" ? [HEAD_ANCHOR_REANCHOR_NOTE]
+    // A folder whose keys name another path cannot be made to live here, so that way is not offered beside the way back.
+    : out.headAnchor?.status === "reanchor-needed" ? out.movedFrom === undefined ? [HEAD_ANCHOR_REANCHOR_NOTE] : []
     : out.headAnchor?.status === "copy" ? [copyNote(out.headAnchor)]
     : out.headAnchor?.checked === false ? [HEAD_ANCHOR_UNCHECKED_NOTE] : []),
     // What the signed checkpoints and the public log anchor say about the end; fixed text and escaped names only.
@@ -242,7 +243,7 @@ export function sealVerificationNotes(out: Partial<SessionSealDowngradeStatus> &
   return [`Found ${out.legacySeals} legacy ${seals}, and ${check}.`, ...head];
 }
 
-export function workspaceVerificationHeadline(out: { status: string; rollbackChecked?: boolean; headAnchor?: Pick<HeadAnchorReport, "checked" | "status">;
+export function workspaceVerificationHeadline(out: { status: string; movedFrom?: string; rollbackChecked?: boolean; headAnchor?: Pick<HeadAnchorReport, "checked" | "status">;
   checkpointNotes?: readonly string[]; repairArchiveNote?: string } & Partial<SessionSealDowngradeStatus>): string {
   const headline = out.status === VERIFIED_WITH_QUARANTINE ? "Workspace verified with quarantined sessions." : `status: ${out.status}`;
   const notes = [out.rollbackChecked === false ? QUARANTINE_ROLLBACK_UNCHECKED : "", ...sealVerificationNotes(out), out.repairArchiveNote ?? ""];

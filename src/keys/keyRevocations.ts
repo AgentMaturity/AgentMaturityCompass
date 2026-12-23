@@ -5,10 +5,11 @@
  * an unreadable, unverifiable, rolled-back or forked list refuses every key, and a revoked current key refuses itself.
  * Verification trusts the revocation-list key history read from the public files, never a key the list names.
  */
-import { join } from "node:path";
+import { realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { verifyKeyHistoryEnvelope } from "../crypto/keyHistoryEnvelope.js";
 import { containedExists, readContainedOrNull, statStamp } from "../utils/containedFs.js";
-import { isWorkspaceId, workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
+import { isWorkspaceId, movedFolderSentence, workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { assertNeverAnchored } from "./anchors.js";
 import { highWaterPath } from "./highWater.js";
 import { assertBoundPublicKey, boundProviderKey, keysetPaths } from "./keyset.js";
@@ -40,12 +41,18 @@ function trustedRevocationKeys(workspace: string): string[] {
   return [...new Set([...history, current])];
 }
 
+/** This workspace's own signed key list names another place: the folder was moved or renamed, so no key is used here. */
+export class WorkspaceMovedError extends Error {
+  constructor(readonly movedFrom: string, here: string) { super(movedFolderSentence(movedFrom, here)); }
+}
+
 /**
  * Where the list lives; `trusted` overrides the keys read from the public files (a writer that holds them already).
  * `workspaceId` is the id the list is read under, the one the folder path names unless a reader verifies a moved folder.
  */
 export function keyRevocationLocation(workspace: string, trusted?: readonly string[], workspaceId = workspaceIdFromDirectory(workspace)): AnchoredListLocation {
-  return { workspace, rel: LIST_REL, listId: `keys:${workspaceId}`, trustedPublicKeyPems: trusted ?? trustedRevocationKeys(workspace) };
+  return { workspace, rel: LIST_REL, listId: `keys:${workspaceId}`, trustedPublicKeyPems: trusted ?? trustedRevocationKeys(workspace),
+    otherId: named => named.startsWith("keys:") && isWorkspaceId(named.slice(5)) ? new WorkspaceMovedError(named.slice(5), workspaceId) : undefined };
 }
 
 const memo = new Map<string, { stamp: string; rows: KeyRevocation[] }>();
@@ -80,6 +87,11 @@ export const readKeyRevocations = inCheckPass((workspace: string, required: bool
   return rows;
 });
 
+/** The move a verifier names instead of blaming the settings it cannot check, or null. Decided from the list's own signature. */
+export function workspaceMoved(workspace: string): WorkspaceMovedError | null {
+  try { readKeyRevocations(workspace, false); return null; } catch (error) { return error instanceof WorkspaceMovedError ? error : null; }
+}
+
 /** A signing key the workspace key revocation list names: a caller tells it from a locked vault or an unreadable list by type. */
 export class KeyRevokedError extends Error {
   readonly code = "KEY_REVOKED";
@@ -107,5 +119,21 @@ export function keyRevocationListWorkspaceId(bytes: Uint8Array | undefined): str
     return isWorkspaceId(id) ? id : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * One folder can have two paths, a link and its real place, and they can give it two names. Its keys work under one of
+ * them: the real place when the key list names that one, otherwise the path as given. The list is only a hint here;
+ * every use of a key checks its signature and its name. A link that gives no other name leaves the path as it is.
+ */
+export function workspacePathForKeys(path: string): string {
+  const given = resolve(path);
+  try {
+    const real = realpathSync(given), id = workspaceIdFromDirectory(real);
+    if (id === workspaceIdFromDirectory(given)) return given;
+    return keyRevocationListWorkspaceId(readContainedOrNull(real, LIST_REL, MAX_REVOCATION_LIST_BYTES) ?? undefined) === id ? real : given;
+  } catch {
+    return given;
   }
 }

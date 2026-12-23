@@ -9,6 +9,7 @@ import type { DiagnosticReport } from "../types.js";
 import { envelopeForAggregate, envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend, type ClaimEnvelope } from "../claims/eligibility/index.js";
 import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
+import { integrityText } from "../diagnostic/evidenceReadiness.js";
 
 function countModels(events: ParsedEvidenceEvent[]): Array<{ provider: string; model: string; count: number }> {
   const map = new Map<string, number>();
@@ -46,7 +47,7 @@ function renderFleetMarkdown(params: {
         .slice(0, 5)
         .map((row) => `${row.questionId}:${row.gap}`)
         .join(", ");
-      return `| ${report.agentId} | ${overall.toFixed(2)} | ${report.integrityIndex.toFixed(3)} (${report.trustLabel}) | ${topGaps || "-"} | ${params.claims.get(report.agentId)?.claimKind ?? "-"} |`;
+      return `| ${report.agentId} | ${overall.toFixed(2)} | ${integrityText(report)} (${report.trustLabel}) | ${topGaps || "-"} | ${params.claims.get(report.agentId)?.claimKind ?? "-"} |`;
     })
     .join("\n");
 

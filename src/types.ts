@@ -3305,6 +3305,11 @@ export interface DiagnosticReport {
     attested: number;
     selfReported: number;
   };
+  /**
+   * Present when the run accepted no evidence: the numbers in these fields are then not results. Read both through
+   * `measuredEvidence`, which says the same for reports written before this field.
+   */
+  notMeasured?: Array<"integrityIndex" | "evidenceTrustCoverage">;
   evidenceReadiness?: DiagnosticEvidenceReadiness;
   /** Exact counts from the same rows as evidenceTrustCoverage. Older runs only recorded rounded shares. */
   evidenceTierCounts?: { observed: number; attested: number; selfReported: number };

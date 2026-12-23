@@ -563,9 +563,6 @@ amc assurance cert-verify ./amc-cert.tar.gz
 
 # Merkle proof verification (offline)
 amc transparency merkle verify-proof proof.amcproof --pubkey <recorded-auditor.pub>
-
-# Signature verification
-amc fix-signatures --verify-only
 ```
 
 Verification steps (in order):
@@ -668,7 +665,7 @@ An AMC **framework adapter** maps AMC question IDs and dimension scores to contr
 | Resilience | MANAGE | MANAGE-3 (Risk Response), MANAGE-4 (Monitoring) |
 | Culture & Alignment | MANAGE | MANAGE-4 (Transparency) |
 
-Pre-built policy pack: available via `amc compliance nist-ai-rmf`.
+The report for this mapping: `amc compliance report --framework NIST_AI_RMF`.
 
 ### 8.3 EU AI Act Mapping
 
@@ -956,7 +953,6 @@ See Section 6.4 for the full `AssuranceCert` TypeScript interface.
 **Verification:**
 ```bash
 amc assurance cert-verify ./amc-cert.tar.gz
-amc assurance cert print --cert ./amc-cert.tar.gz
 ```
 
 ---

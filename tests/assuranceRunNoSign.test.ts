@@ -173,7 +173,9 @@ describe("assurance run --all --no-sign", () => {
     expect(docs).toContain("maxCriticalFindings");
     expect(docs).toContain("maxHighFindings");
     expect(docs).toContain("failClosedIfBelowThresholds");
-    expect(docs).toContain("amc assurance policy apply --file .amc/assurance/policy.yaml --reason");
+    // The registered command is policy-apply, and it has no --reason: "policy apply" was never registered.
+    expect(docs).toContain("amc assurance policy-apply --file .amc/assurance/policy.yaml");
+    expect(docs).not.toContain("assurance policy apply");
     expect(docs).toContain("Do not relax thresholds to hide known failures");
 
     expect(audit).toContain("R28 — signed assurance certificate walkthrough and threshold tuning guide are documented");

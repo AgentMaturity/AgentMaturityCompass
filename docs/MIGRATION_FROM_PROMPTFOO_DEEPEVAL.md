@@ -111,11 +111,11 @@ adapters:
 ```
 
 ```bash
-# Run the full diagnostic (replaces `promptfoo eval`)
-amc score
+# Run the full assessment (replaces `promptfoo eval`)
+amc run
 
 # Generate a report (replaces `promptfoo view`)
-amc report --format html --out report.html
+amc report latest --html report.html
 ```
 
 ### From DeepEval
@@ -280,7 +280,7 @@ AMC maps scores directly to compliance frameworks:
 - SOC2 Trust Services Criteria
 - HIPAA (for healthcare agents)
 
-Generate compliance reports: `amc report --compliance eu-ai-act`
+Generate compliance reports: `amc compliance report --framework EU_AI_ACT`
 
 ---
 

@@ -23,6 +23,7 @@ import type { DiagnosticReport } from "../types.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { emitEvalRunTelemetry } from "../observability/evalTracing.js";
 import { getSharedObservabilityExporter } from "../observability/otelExporter.js";
+import { integrityText } from "../diagnostic/evidenceReadiness.js";
 
 export type EvalOutputFormat = "json" | "html" | "terminal";
 
@@ -195,7 +196,7 @@ function renderTerminal(report: DiagnosticReport, claim: ClaimEnvelope): string 
   lines.push(chalk.gray(`   Agent: ${report.agentId}`));
   lines.push(chalk.gray(`   Time: ${new Date(report.ts).toISOString()}`));
   lines.push("");
-  lines.push(`   ${chalk.bold("IntegrityIndex:")} ${scoreColor(report.integrityIndex.toFixed(3))} (${report.trustLabel})`);
+  lines.push(`   ${chalk.bold("IntegrityIndex:")} ${scoreColor(integrityText(report))} (${report.trustLabel})`);
   lines.push(`   ${chalk.bold("Status:")} ${report.status === "VALID" ? chalk.green("VALID") : chalk.red("INVALID")}`);
   lines.push(`   ${chalk.bold("Verification:")} ${report.verificationPassed ? chalk.green("PASSED") : chalk.red("FAILED")}`);
   lines.push(

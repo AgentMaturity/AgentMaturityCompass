@@ -136,6 +136,10 @@ Required request fields (per route family):
 | `GET /api/v1/score/run/:runId` | path `runId` | `agentId` |
 | `GET /api/v1/score/report/:runId` | path `runId` | `agentId`, `format=json\|md` |
 | `GET /api/v1/score/evidence-drilldown/:runId/:questionId` | path `runId`, `questionId` | `agentId` |
+| `POST /api/v1/score/run`, `score/formal-spec`, `score/adversarial` | none | `agentId` (see below) |
+| `GET /api/v1/score/latest`, `score/runs`, `score/history` | none | `agentId` (see below), `limit` |
+| `GET /api/v1/evidence/gaps` | none | `agentId` (see below), `runId` |
+| `POST /api/v1/bom/generate` | `runId` (or `latest`), `outFile` | `agentId` (see below), `bundleId`, `certId` |
 | `POST /api/v1/score/live-drift` | `baselineWindow.rows`, `liveWindow.rows` | `agentId`, `thresholds`, `sourceRefs` |
 | `POST /api/v1/score/judge-calibration` | `rubric`, `calibrationSet.rows`, `judgments` | `agentId`, `runId`, `generatedAt`, `mode`, `thresholds`, `stabilityChecks`, `graphProof`, `agentStockBenchmarkProof`, `appeals`, `sourceRefs` |
 | `POST /api/v1/score/session` | `agentId` | — |
@@ -171,6 +175,12 @@ Required request fields (per route family):
 | `GET /api/v1/observe/anomalies` | none | `agentId` (defaults to `default`), `limit` (1..500), `maxRuns` (1..5000), `maxEvidenceEvents` (1..20000) |
 | `POST /api/v1/benchmarks/provider-drift` | `baseline`, `candidate` | `agentId`, `thresholds`, `waivers`, `packId`, `datasetHash`, `sourceRefs`, `gateMode` |
 | `POST /api/v1/benchmarks/replay-corpus` | `rows`, `corpusId`, `corpusVersion`, `baselineRunId`, `candidateRunId` | `agentId`, `thresholds`, `sourceRefs`, `gateMode` |
+
+**An `agentId` you leave out.** AMC then takes the agent in `AMC_AGENT_ID`, the one chosen for the folder, or the only
+one there is. When the folder holds several agents and none of these says which one you mean, the answer is 409 with
+`"code": "AGENT_NOT_NAMED"` and the names in `error`, and nothing is scored. `score/history` returns one agent's runs and
+names it: `{ "agentId": "…", "runs": [ … ], "total": 3 }`. When the report file of a run
+is gone, AMC cannot say whose run it was, and `withoutReport` lists its id. The order of the choice is in [Fleet Mode](FLEET.md#which-agent-a-command-means).
 
 Webhook contract notes:
 - Public OpenAPI schemas live in `website/openapi.yaml` under `WebhookSignatureHeaders`, `WebhookEventEnvelope`, `WebhookDeliveryRequest`, `WebhookAttemptReceipt`, `WebhookDeliveryReceipt`, `PortalWebhookPayload`, `OutcomeWebhookPayload`, and `ValueWebhookPayload`.

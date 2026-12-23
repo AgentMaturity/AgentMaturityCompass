@@ -16,6 +16,13 @@ export function isWorkspaceId(input: string): boolean {
   return WORKSPACE_ID_RE.test(input);
 }
 
+/** What a person reads when the folder's signed key list names another place than its path does, with the way back. */
+export function movedFolderSentence(movedFrom: string, here: string): string {
+  const back = movedFrom === DEFAULT_WORKSPACE_ID ? "at a path with no folder named workspaces in it" : `at a path that ends in workspaces/${movedFrom}`;
+  return `This folder was moved or renamed. Its keys and its signed settings belong to the workspace name ${movedFrom}, and this path gives it the name ${here}, `
+    + `so AMC cannot use or check them here. That alone does not mean that a record was changed. Put it back ${back}, then run the command again there.`;
+}
+
 export function workspaceIdFromDirectory(path: string, fallback = DEFAULT_WORKSPACE_ID): string {
   const normalized = path.replace(/\\/g, "/");
   const parts = normalized.split("/").filter((part) => part.length > 0);

@@ -1,9 +1,8 @@
 import { parseWindowToMs } from "../utils/time.js";
 import { canonicalize } from "../utils/json.js";
 import { openLedger, verifyEvidenceEventIntegrity, type Ledger } from "../ledger/ledger.js";
-import { readdirSync } from "node:fs";
-import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
-import { pathExists, readUtf8 } from "../utils/fs.js";
+import { resolveAgentId } from "../fleet/paths.js";
+import { latestRunFile, readRunReportBytes } from "../diagnostic/runReportResolution.js";
 import { evidenceForSessionVerification } from "../ledger/encryption/ledgerCipher.js";
 import { isBridgeReceipt, measuredUsage } from "../budgets/measuredUsage.js";
 import { collectTrialReceipts } from "../experiments/trialReceipts.js";
@@ -65,12 +64,10 @@ function parseMeta(event: EvidenceEvent): Record<string, unknown> | null {
 
 /** The latest diagnostic correlation ratio, or null when it is missing, unreadable or out of range. */
 function latestCorrelationRatio(workspace: string, agentId: string): number | null {
-  const paths = getAgentPaths(workspace, agentId);
-  if (!pathExists(paths.runsDir)) return null;
-  const files = readdirSync(paths.runsDir).filter((name) => name.endsWith(".json")).sort((a, b) => a.localeCompare(b));
-  if (files.length === 0) return null;
+  const file = latestRunFile(workspace, agentId);
+  if (!file) return null;
   try {
-    const latest = JSON.parse(readUtf8(`${paths.runsDir}/${files[files.length - 1]}`)) as { correlationRatio?: unknown };
+    const latest = JSON.parse(readRunReportBytes(workspace, file).toString("utf8")) as { correlationRatio?: unknown };
     const ratio = latest.correlationRatio;
     return typeof ratio === "number" && Number.isFinite(ratio) && ratio >= 0 && ratio <= 1 ? ratio : null;
   } catch {

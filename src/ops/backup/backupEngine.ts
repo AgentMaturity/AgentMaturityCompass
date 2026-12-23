@@ -37,6 +37,7 @@ import { backupFileState, captureBackupOutput, sameBackupFile } from "./backupOu
 import { capturePurposePublication, assertPurposePublicationCurrent } from "../../keys/purposePublication.js";
 import { assertKeysetComplete, assertKeysetRestorable, boundProviderKey } from "../../keys/keyset.js";
 import { keyPolicy, loadKeysConfig } from "../../keys/keysConfig.js";
+import { workspacePathForKeys } from "../../keys/keyRevocations.js";
 import { assertSigningKeyUsable, getSigningKey, getSigningPublicKeyPem } from "../../keys/signingKeys.js";
 import { publicKeyFromPrivate } from "../../crypto/keyHistoryEnvelope.js";
 import { vaultStatus } from "../../vault/vault.js";
@@ -46,7 +47,7 @@ import { assertStorageAdmission } from "../../residency/checkEgress.js";
 import { hasProtectedLedgerMarker, pinProtectedLedger, protectedLedgerEnabled, PROTECTED_LEDGER_MARKER } from "../../ledger/encryption/protectedProfile.js";
 import { withPins, workspaceSelfTrust } from "../../trust/trustContext.js";
 import { assertProtectedBackupCopy } from "./protectedBackup.js";
-import { withBackupDeletion } from "./backupDeletion.js";
+import { realWorkspace, withBackupDeletion } from "./backupDeletion.js";
 import { physicalPathWithMissingSuffix, isWithin } from "../../utils/pathSafety.js";
 
 /**
@@ -94,7 +95,7 @@ function replaceBackup(workspace: string, outFile: string, passphrase: string | 
 
 function operatorWorkspace(workspace: string): string {
   if (!workspace?.trim()) throw new Error("backup requires an explicit operator workspace");
-  const root = realpathSync(workspace);
+  const root = realWorkspace(workspace);
   getSigningPublicKeyPem(root, "ledger-row");
   assertStorageAdmission(root);
   return root;
@@ -123,7 +124,7 @@ export function createBackup(params: { workspace: string; outFile: string; opera
   backupId: string;
 } {
   assertStorageAdmission(params.workspace);
-  params = { ...params, workspace: resolve(params.workspace) };
+  params = { ...params, workspace: workspacePathForKeys(params.workspace) };
   const operator = operatorWorkspace(params.operatorWorkspace ?? params.workspace);
   const { policy, sha256: policySha } = readVerifiedOpsPolicy(params.workspace);
   const protectedLedger = pinProtectedLedger(params.workspace);
@@ -344,7 +345,7 @@ class BackupInputDriftError extends Error {
 export async function createBackupAsync(input: Parameters<typeof createBackup>[0],
   { retryInputDrift = false }: { retryInputDrift?: boolean } = {}): Promise<ReturnType<typeof createBackup>> {
   assertStorageAdmission(input.workspace);
-  const params = { ...input }, workspace = resolve(params.workspace), outFile = resolve(workspace, params.outFile);
+  const params = { ...input }, workspace = workspacePathForKeys(params.workspace), outFile = resolve(workspace, params.outFile);
   const operator = operatorWorkspace(params.operatorWorkspace ?? workspace);
   assertOwnerMode(workspace, "backup create");
   const policyPath = opsPolicyPath(workspace), policySigPath = opsPolicySigPath(workspace);
@@ -467,7 +468,7 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
       assertPreparing(signed);
       removeScratch(operator, temp, "backup.create-async-scratch");
       const operatorLedger = join(workspace, ".amc", "evidence.sqlite");
-      if (operator === realpathSync(workspace) && original.has(operatorLedger) && !selected.has(".amc/evidence.sqlite")) {
+      if (realpathSync(operator) === realpathSync(workspace) && original.has(operatorLedger) && !selected.has(".amc/evidence.sqlite")) {
         original.set(operatorLedger, backupFileState(operatorLedger));
       }
       const published = withControlFileLock({ root: lockRoot, name, operation: () => {
@@ -689,7 +690,7 @@ export async function restoreBackup(params: {
   if (verdictExitCode(verify.report) === 1 || !verify.manifest || !files) {
     throw new Error(`backup verify failed: ${untrustedReasons(verify.report).join("; ")}`);
   }
-  if (isWithin(target, operator)) throw new Error("restore operator workspace must not be inside the restore target");
+  if (isWithin(target, realpathSync(operator))) throw new Error("restore operator workspace must not be inside the restore target");
   const existed = pathExists(target);
   if (existed && !params.force) {
     throw new Error(`restore target already exists: ${target} (use --force)`);

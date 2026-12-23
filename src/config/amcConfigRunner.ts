@@ -14,6 +14,7 @@
 import { withPinnedMachineStateRoots } from "../utils/machineStateRoots.js";
 import { resolve } from "node:path";
 import chalk from "chalk";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 import {
   loadDeclarativeConfig,
   resolveAgentEnv,
@@ -56,7 +57,8 @@ export interface AgentResult {
   agentId: string;
   agentName: string;
   diagnostic: {
-    integrityIndex: number;
+    /** Null when the run accepted no evidence: nothing measured it. */
+    integrityIndex: number | null;
     trustLabel: string;
     layerScores: Array<{ layerName: string; avgFinalLevel: number; confidenceWeightedFinalLevel: number }>;
     questionCount: number;
@@ -168,8 +170,9 @@ export async function runFromConfig(options: ConfigRunOptions): Promise<ConfigRu
       // Print summary for this agent
       if (agentResult.diagnostic) {
         const d = agentResult.diagnostic;
-        const color = d.integrityIndex >= 0.7 ? chalk.green : d.integrityIndex >= 0.4 ? chalk.yellow : chalk.red;
-        console.log(color(`  Integrity: ${d.integrityIndex.toFixed(3)} | Trust: ${d.trustLabel}`));
+        const integrity = d.integrityIndex ?? 0;
+        const color = integrity >= 0.7 ? chalk.green : integrity >= 0.4 ? chalk.yellow : chalk.red;
+        console.log(color(`  Integrity: ${d.integrityIndex?.toFixed(3) ?? "not measured"} | Trust: ${d.trustLabel}`));
         for (const layer of d.layerScores) {
           console.log(chalk.gray(`    ${layer.layerName}: ${layer.avgFinalLevel.toFixed(2)}`));
         }
@@ -254,7 +257,7 @@ async function evaluateAgent(
     });
 
     diagnosticResult = {
-      integrityIndex: report.integrityIndex,
+      integrityIndex: measuredEvidence(report).integrityIndex,
       trustLabel: report.trustLabel,
       layerScores: report.layerScores.map((l) => ({
         layerName: l.layerName,

@@ -117,6 +117,6 @@ Every request to an upstream resolves the `baseUrl` host again and connects only
 
 ## Harness Mode Notes
 
-`amc run --claim-mode harness --harness-runtime claude`
+Set `claimMode: harness` under `diagnostic` in `amcconfig.yaml`, then run `amc config run`. AMC asks Claude Code to rate each question.
 
 Harness expects strict JSON output and validates with `zod`. If invalid JSON repeats, AMC falls back to owner interactive input.

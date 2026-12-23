@@ -36,6 +36,8 @@ import {
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { subjectRole, verifiedAssuranceByPack } from "./evidenceBinding.js";
 import { stationsForMapping } from "./stationTags.js";
+import { attributedValidationFinding } from "./validationDiagnosticFinding.js";
+import type { EvidenceEvent } from "../types.js";
 import type { Station } from "../domains/stations.js";
 
 /** Retained sync SDK API. Its checked signature is prepared before the first body replacement. */
@@ -98,7 +100,8 @@ const STATUS_BY_RESULT: Readonly<Record<ResultState, ComplianceCategoryStatus>> 
   pass: "SATISFIED", fail: "MISSING", not_evaluated: "NOT_EVALUATED"
 };
 const LIST_CAP = 24;
-const APPLICABILITY_NEEDED = "A compiled plan must record that this control applies before it can pass";
+/** Said wherever a person looks for a pass: complianceContext hands every evaluation `plan: null`, so none can come (S-19). */
+export const NO_PASS_YET = "No category can pass in this version of AMC: this report does not read which controls apply to you";
 
 function envelopeOf(producer: string, result: ControlResult): ClaimEnvelope {
   return { claimKind: result.claimKind, statusDimensions: result.dimensions,
@@ -120,7 +123,7 @@ function evaluateMapping(mapping: ComplianceMapping, evaluations: RequirementEva
     .filter((row) => row.result.dimensions.result === "fail" || row.result.dimensions.evidence !== "sufficient"
       || (row.result.claimKind !== "observed" && row.result.claimKind !== "independently_reviewed"))
     .map((row) => row.needed);
-  if (dimensions.applicability.state !== "applicable") needed.push(APPLICABILITY_NEEDED);
+  if (dimensions.applicability.state !== "applicable") needed.push(NO_PASS_YET);
   return {
     id: mapping.id,
     framework: mapping.framework,
@@ -222,12 +225,16 @@ export function generateComplianceReport(params: {
     const chain = ledger.getAllEvents();
     const monitorKeys = monitorKeysOf(workspace);
     const reader = readerTrustFor(workspace);
+    const workspaceId = workspaceIdFromDirectory(workspace);
+    // A diagnostic run's policy finding names no agent itself; the signed rows it was read from do. The validation package
+    // and the GRC export attribute it by this same rule, so a violation they count is one this report shows (S-19).
+    const ofSubject = (event: EvidenceEvent) => subjectRole(event, agentId, "workspace") !== "none" ? event
+      : attributedValidationFinding(event, agentId, workspaceId, monitorKeys ?? [], ledger);
     const source: ComplianceEvidenceSource = {
-      workspaceId: workspaceIdFromDirectory(workspace),
+      workspaceId,
       agentId,
       // Events that could matter to this subject at any scope; the evidence contracts decide how each counts.
-      rows: chain.filter((event) => event.ts >= windowStartTs && event.ts <= windowEndTs
-        && subjectRole(event, agentId, "workspace") !== "none"),
+      rows: chain.filter((event) => event.ts >= windowStartTs && event.ts <= windowEndTs).flatMap((event) => ofSubject(event) ?? []),
       chainError: monitorKeys === null ? "this workspace has no monitor key to verify its ledger" : ledgerChainError(chain, monitorKeys, { workspace, ledger, trust: params.trust }),
       monitorKeys: monitorKeys ?? [],
       reader,
@@ -288,7 +295,7 @@ export function generateComplianceReport(params: {
       nonClaims: [
         "This report provides evidence-backed signals only; it is not legal advice.",
         "Controls without control-bound AMC runtime evidence in the window are NOT_EVALUATED; absence of evidence is never a pass.",
-        "A category passes only when a compiled plan records that it applies; until then sufficient evidence is still not evaluated.",
+        `${NO_PASS_YET}. Complete evidence is still shown as not evaluated, and a failure is still shown as a failure.`,
         "Ledger evidence is verified against this workspace's own monitor key: a local audit trail, not a portable verdict.",
         "Owner attestations must be explicitly signed and are not inferred automatically."
       ]

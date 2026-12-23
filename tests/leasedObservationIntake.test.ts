@@ -1,18 +1,20 @@
 /**
  * Watch review (BLOCKER): every leased route that records observations (Claude Code and Codex session hooks, OTLP) passes
- * the same hook audit latch and the same intake caps as tool observations (src/bridge/leasedObservation.ts). Over a cap
- * the answer is 429 and nothing of the request is stored; while latched every route answers 503; a failed write for a
- * registered session latches the workspace, as recordHookAudit's does.
+ * the same hook audit latch and an intake cap (src/bridge/leasedObservation.ts): the hooks the one of tool observations,
+ * telemetry its own. Over a cap the answer is 429 and nothing of the request is stored but a signed row that says so;
+ * while latched every route answers 503; a failed write for a registered session latches the workspace, as
+ * recordHookAudit's does.
  */
 import { createServer, type Server } from "node:http";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
-import { admitObservation } from "../src/bridge/claudeCodeObservations.js";
+import { admitObservation, intakeBackpressure, REFUSED_TELEMETRY_KIND } from "../src/bridge/claudeCodeObservations.js";
 import { handleCodexObserveHttp, CODEX_OBSERVE_PATH } from "../src/bridge/codexObserveHttp.js";
 import { hookAuditLatchState } from "../src/bridge/hookAuditLatch.js";
-import { OBSERVATION_LIMITS } from "../src/bridge/hookIntake.js";
+import { OBSERVATION_LIMITS, TELEMETRY_LIMITS } from "../src/bridge/hookIntake.js";
 import { handleSessionHookHttp, recordSessionEvent, SESSION_HOOK_PATH } from "../src/bridge/sessionObservations.js";
 import { ensureLeaseRevocationStore, issueLeaseForCli } from "../src/leases/leaseCli.js";
-import { openLedger } from "../src/ledger/ledger.js";
+import { openLedger, verifyEvidenceEventIntegrity } from "../src/ledger/ledger.js";
+import { refusedTelemetry } from "../src/watch/otlpFirstReceipt.js";
 import { handleOtlpHttp, isOtlpPath, OTLP_LIMITS } from "../src/watch/otlpReceiver.js";
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 import { agentId, claudeWorkspace, recorded } from "./helpers/claudeCodeHookFixtures.js";
@@ -61,53 +63,96 @@ const sessionEvent = (session: string) => JSON.stringify({ hook_event_name: "Sto
 const codexEvent = JSON.stringify({ hook_event_name: "SessionStart", session_id: "codex-s", source: "startup" });
 
 describe("intake caps on the session and OTLP routes", () => {
-  test("OTLP: one agent's records past the intake cap answer 429 and nothing of that request is stored", async () => {
+  /** Counts all but `left` records of the agent's telemetry minute, without sending them. */
+  const fillMinute = (left: number) => admitObservation({ workspace, agentId, leaseId: "lease_fill", sessionId: "otlp", provider: "otlp", now: Date.now(),
+    count: TELEMETRY_LIMITS.session! - left });
+  /** What AMC wrote about refused telemetry, oldest first. */
+  const refusals = () => {
+    const ledger = openLedger(workspace, { readonly: true });
+    try {
+      return (ledger.db.prepare("SELECT id, meta_json FROM evidence_events WHERE json_extract(meta_json, '$.kind') IN (?, 'amc.otlp-intake-summary/v1') ORDER BY rowid")
+        .all(REFUSED_TELEMETRY_KIND) as Array<{ id: string; meta_json: string }>).map(({ id, meta_json }) => {
+        expect(verifyEvidenceEventIntegrity({ ledger, eventId: id, requireReceipt: true, requireSealedSession: true }).ok).toBe(true);
+        return JSON.parse(meta_json) as Record<string, unknown>;
+      });
+    } finally { ledger.close(); }
+  };
+
+  test("OTLP: the batch that OpenTelemetry's exporters send by default (512 records) is recorded whole", async () => {
     const token = freshWorkspace();
-    expect((await post("/v1/logs", token, otlpLogs(OTLP_LIMITS.records))).status).toBe(200);
-    const before = countRows("OTLP_RECEIVED");
-    expect(before).toBe(OTLP_LIMITS.records);
-    const otlp = await post("/v1/logs", token, otlpLogs(1));
-    expect(otlp.status).toBe(429);
-    expect(otlp.text).toContain("nothing of this request was recorded");
-    expect(countRows("OTLP_RECEIVED")).toBe(before);
+    expect((await post("/v1/logs", token, otlpLogs(512))).status).toBe(200);
+    expect(countRows("OTLP_RECEIVED")).toBe(512);
+    expect(refusals()).toEqual([]);
   });
 
-  test("OTLP: one agent's log records, metric data points and spans share its per-minute count across leases; the request that crosses it stores nothing", async () => {
+  test("OTLP: a request that does not fit into the agent's minute is refused whole, counted whole in a signed row, and uses nothing of the minute", async () => {
     const token = freshWorkspace();
-    const other = issueLeaseForCli({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId, ttl: "10m", scopes: "hook:observe",
-      routes: "/hooks", models: "*", rpm: 1000, tpm: 1 }).token;
-    const logs = 100, points = 30;
-    expect((await post("/v1/logs", token, otlpLogs(logs))).status).toBe(200);
-    expect(countRows("OTLP_RECEIVED")).toBe(logs);
-    // Metric data points that carry an attribute, as Claude Code's do, under another lease of the same agent.
-    const metrics = JSON.stringify({ resourceMetrics: [{ scopeMetrics: [{ metrics: [{ name: "claude_code.token.usage", unit: "tokens", sum: { dataPoints:
-      Array.from({ length: points }, (_, i) => ({ asInt: String(i), timeUnixNano: `${1_700_000_000_000 + i}000000`, attributes: [{ key: "type", value: { stringValue: "input" } }] })) } }] }] }] });
-    const response = await fetch(`${base}/v1/metrics`, { method: "POST", headers: { "x-amc-lease": other, "content-type": "application/json" }, body: metrics });
+    fillMinute(30);
+    const response = await fetch(`${base}/v1/logs`, { method: "POST", headers: { "x-amc-lease": token, "content-type": "application/json" }, body: otlpLogs(31) });
     expect(response.status).toBe(429);
     expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(await response.text()).toContain("nothing of this request was recorded");
-    expect(countRows("OTLP_RECEIVED")).toBe(logs);
-    const ledger = openLedger(workspace);
-    try {
-      const summaries = (ledger.db.prepare("SELECT meta_json FROM evidence_events WHERE json_extract(meta_json, '$.kind') = 'amc.otlp-intake-summary/v1'").all() as Array<{ meta_json: string }>)
-        .map((row) => JSON.parse(row.meta_json) as { cap: string; count: number; agentId: string });
-      // The refusal is at the agent's own count, and the summary lists the one refused record that stopped the request.
-      expect(summaries).toEqual([expect.objectContaining({ cap: "session", count: 1, agentId })]);
-    } finally { ledger.close(); }
-    // The records of the refused request before the one that crossed the limit still count: 100 + 20 fill the minute.
-    expect((await post("/v1/logs", token, otlpLogs(1))).status).toBe(429);
-    // Spans share the same count: one span in that minute is refused and nothing of it is stored.
+    expect(countRows("OTLP_RECEIVED")).toBe(0);
+    expect(refusals()).toEqual([expect.objectContaining({ kind: "amc.otlp-intake-summary/v1", cap: "session", count: 31, agentId })]);
+
+    // The 30 records left are still free, for metric data points under another lease of the same agent too.
+    const other = issueLeaseForCli({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId, ttl: "10m", scopes: "hook:observe",
+      routes: "/hooks", models: "*", rpm: 1000, tpm: 1 }).token;
+    const metrics = JSON.stringify({ resourceMetrics: [{ scopeMetrics: [{ metrics: [{ name: "claude_code.token.usage", unit: "tokens", sum: { dataPoints:
+      Array.from({ length: 30 }, (_, i) => ({ asInt: String(i), timeUnixNano: `${1_700_000_000_000 + i}000000`, attributes: [{ key: "type", value: { stringValue: "input" } }] })) } }] }] }] });
+    expect((await post("/v1/metrics", other, metrics)).status).toBe(200);
+    expect(countRows("OTLP_RECEIVED")).toBe(30);
+    // Spans share the count: the minute is full now.
     const span = JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans: [{ traceId: "a".repeat(32), spanId: "b".repeat(16), name: "shared.count", kind: 1,
       startTimeUnixNano: "1000000", endTimeUnixNano: "2000000" }] }] }] });
-    const traced = await post("/v1/traces", token, span);
-    expect(traced.status).toBe(429);
-    expect(traced.text).toContain("nothing of this request was recorded");
-    expect(countRows("OTLP_RECEIVED")).toBe(logs);
-    // Another agent's telemetry and the same agent's hook observations of another provider are not refused by this count.
+    expect((await post("/v1/traces", token, span)).status).toBe(429);
+    expect(countRows("OTLP_RECEIVED")).toBe(30);
+    // Another agent's telemetry has its own minute.
     const stranger = issueLeaseForCli({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId: "another-agent", ttl: "10m", scopes: "hook:observe",
       routes: "/hooks", models: "*", rpm: 1000, tpm: 1 }).token;
     expect((await post("/v1/logs", stranger, otlpLogs(5))).status).toBe(200);
-    expect(() => admitObservation({ workspace, agentId, leaseId: "lease_hook", sessionId: "unknown", provider: "claude-code", now: Date.now() })).not.toThrow();
+  });
+
+  test("OTLP: telemetry over its limit refuses no hook observation and denies no call", async () => {
+    const token = freshWorkspace(), sessionId = String(recorded("SessionStart-startup", workspace).session_id), now = Date.now();
+    // Every agent together fills the workspace's telemetry minute: hooks counted on the same workspace counter before.
+    for (let agent = 0; agent * TELEMETRY_LIMITS.session! < TELEMETRY_LIMITS.workspace!; agent += 1) {
+      admitObservation({ workspace, agentId: `busy-${agent}`, leaseId: "lease_busy", sessionId: "otlp", provider: "otlp", now, count: TELEMETRY_LIMITS.session! });
+    }
+    expect((await post("/v1/logs", token, otlpLogs(1))).status).toBe(429);
+    expect(refusals()).toEqual([expect.objectContaining({ cap: "workspace", count: 1 })]);
+    expect(admitObservation({ workspace, agentId, leaseId: "lease_hook", sessionId, provider: "claude-code", now })).toEqual({ registered: true });
+    expect(intakeBackpressure({ workspace, agentId, leaseId: "lease_hook", sessionId, now })).toBeNull();
+  });
+
+  test("OTLP: a request refused for its size or form leaves one signed row with the answer and, where AMC counted them, its records", async () => {
+    const token = freshWorkspace();
+    const sent: Array<[string, string, Record<string, string>, number, number | null, string]> = [
+      ["/v1/logs", otlpLogs(OTLP_LIMITS.records + 1), {}, 413, OTLP_LIMITS.records + 1, "more than 512 records"],
+      ["/v1/logs", " ".repeat(OTLP_LIMITS.bodyBytes + 1), {}, 413, null, "larger than 4 MiB"],
+      ["/v1/logs", "{", {}, 400, null, "is not JSON"],
+      ["/v1/logs", otlpLogs(1).replace("resourceLogs", "resource_logs"), {}, 400, null, "has no resourceLogs list"],
+      ["/v1/logs", "x", { "content-type": "application/x-protobuf" }, 415, null, "logs and metrics are read as JSON only"]
+    ];
+    for (const [path, body, headers, status, , words] of sent) {
+      const answer = await post(path, token, body, headers);
+      expect(answer.status).toBe(status);
+      expect(answer.text).toContain(words);
+    }
+    const rows = refusals();
+    expect(rows.map(({ kind, status, records }) => ({ kind, status, records }))).toEqual(sent.map(([, , , status, records]) => ({ kind: REFUSED_TELEMETRY_KIND, status, records })));
+    for (const [index, row] of rows.entries()) {
+      expect(row).toMatchObject({ agentId, refusedTelemetrySchemaVersion: 1 });
+      expect(row.reason).toContain(sent[index]![5]);
+    }
+    expect(countRows("OTLP_RECEIVED")).toBe(0);
+    // An empty export and one with no lease lose nothing AMC could name, so neither leaves a row.
+    expect((await post("/v1/logs", token, "{}")).status).toBe(200);
+    expect((await post("/v1/logs", "invalid", otlpLogs(1))).status).toBe(401);
+    expect(refusals()).toHaveLength(sent.length);
+    expect(refusedTelemetry({ workspace, agent: agentId, since: 0 })).toHaveLength(sent.length);
+    expect(refusedTelemetry({ workspace, agent: agentId, since: 0 })[0]).toMatchObject({ status: 415, records: null });
+    expect(refusedTelemetry({ workspace, agent: "another-agent", since: 0 })).toEqual([]);
   });
 
   test("session events past the session cap answer 429 on the Claude Code and Codex routes and are not recorded", async () => {

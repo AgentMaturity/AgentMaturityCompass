@@ -80,9 +80,10 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .action(async (opts: { agent?: string; consumer?: string; query?: string; limit?: string; pending?: boolean; rebuildNative?: boolean; recordExisting?: boolean | string; json?: boolean; sessionTokenFile?: string }) => {
       if (opts.rebuildNative) {
         if (opts.pending || opts.recordExisting !== undefined) throw new Error("Run --rebuild-native separately from a review or listing.");
+        const { chosenAgentId } = await import("./fleet/chosenAgent.js");
         const { resolveAgentId } = await import("./fleet/paths.js");
         const { refreshNativeMemory } = await import("./learning/nativeMemory.js");
-        const agentId = resolveAgentId(process.cwd(), opts.agent ?? activeAgent() ?? "default");
+        const agentId = resolveAgentId(process.cwd(), chosenAgentId(process.cwd(), opts.agent ?? activeAgent()));
         refreshNativeMemory(process.cwd(), agentId);
         console.log(opts.json ? json({ agentId, rebuilt: true }) : `Rebuilt native.md for ${agentId}.`);
         return;

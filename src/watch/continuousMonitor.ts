@@ -11,14 +11,14 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { DiagnosticReport, TrustTier } from "../types.js";
 import { runDiagnostic } from "../diagnostic/runner.js";
+import { readRunReportBytes, runFilesNewestFirst } from "../diagnostic/runReportResolution.js";
 import { driftNotEvaluated, driftNotEvaluatedAlert, runDriftCheckAsync as runDriftCheck, type DriftCheckResult } from "../drift/driftDetector.js";
 import { dispatchAlert, loadAlertsConfig, type AlertPayload } from "../drift/alerts.js";
 import { detectEvidenceStreamAnomalies, type ObservabilityAnomaly } from "../observability/anomalyDetector.js";
 import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
-import { pathExists, readUtf8 } from "../utils/fs.js";
+import { pathExists } from "../utils/fs.js";
 import { createLocalVaultPassphrase, loadLocalVaultPassphrase, localPassphraseRefusal, localVaultPassphrasePath } from "../vault/localPassphrase.js";
-import { getAgentPaths } from "../fleet/paths.js";
 import { initWorkspace } from "../workspace.js";
 
 export interface ContinuousMonitorConfig {
@@ -186,21 +186,11 @@ export class ContinuousMonitor extends EventEmitter {
   }
 
   private async loadScoreHistory(): Promise<void> {
-    const runsDir = getAgentPaths(this.config.workspace, this.config.agentId).runsDir;
-    if (!pathExists(runsDir)) {
-      return;
-    }
-
-    // Load last 100 runs for anomaly detection
-    const { readdirSync } = await import("node:fs");
-    const files = readdirSync(runsDir)
-      .filter((name) => name.endsWith(".json"))
-      .sort()
-      .slice(-100);
-
-    for (const file of files) {
+    const { workspace, agentId } = this.config;
+    // Load the last 100 runs for anomaly detection, oldest first
+    for (const file of runFilesNewestFirst(workspace, agentId).slice(0, 100).reverse()) {
       try {
-        const report = JSON.parse(readUtf8(join(runsDir, file))) as DiagnosticReport;
+        const report = JSON.parse(readRunReportBytes(workspace, file).toString("utf8")) as DiagnosticReport;
         this.scoreHistory.push({
           ts: report.ts,
           score: report.integrityIndex,

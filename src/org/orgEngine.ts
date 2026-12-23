@@ -20,6 +20,7 @@ import { loadTargetProfile } from "../targets/targetProfile.js";
 import { listImportedBenchmarks } from "../benchmarks/benchStore.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { robustScore, weightedDistribution, weightedMedian, weightedMean, type WeightedPoint, weightedPercentile } from "./orgAggregation.js";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 import type { OrgConfig, OrgNode, OrgNodeScorecard, OrgScorecard, OrgNodeType, NodeLayerScore, NodeQuestionScore, WeightedDistribution } from "./orgSchema.js";
 import { loadOrgConfig, nodeAgentIds, memberWeightForNode, nodeMembershipDigest } from "./orgStore.js";
 import { verifyOrgConfigSignature } from "./orgStore.js";
@@ -98,11 +99,8 @@ function latestOutcomeValuesInWindow(workspace: string, agentId: string, windowS
 }
 
 function inferTrustTier(report: DiagnosticReport): TrustTier | "OBSERVED_HARDENED" {
-  const coverage = report.evidenceTrustCoverage ?? {
-    observed: 0,
-    attested: 0,
-    selfReported: 0
-  };
+  const coverage = measuredEvidence(report).shares;
+  if (!coverage) return "SELF_REPORTED"; // no accepted evidence: the shares of AMC's own rows earn no trust weight
   if (coverage.observed >= 0.85 && report.correlationRatio !== null && report.correlationRatio >= 0.95 && report.invalidReceiptsCount === 0) {
     return "OBSERVED_HARDENED";
   }
@@ -320,24 +318,14 @@ function buildNodeScorecard(params: {
     };
   });
 
-  const coverageObserved = weightedMean(
-    params.snapshots.map((snap) => ({
-      value: snap.run.evidenceTrustCoverage.observed,
-      weight: snap.finalWeight
-    }))
-  );
-  const coverageAttested = weightedMean(
-    params.snapshots.map((snap) => ({
-      value: snap.run.evidenceTrustCoverage.attested,
-      weight: snap.finalWeight
-    }))
-  );
-  const coverageSelf = weightedMean(
-    params.snapshots.map((snap) => ({
-      value: snap.run.evidenceTrustCoverage.selfReported,
-      weight: snap.finalWeight
-    }))
-  );
+  // A run that accepted no evidence measured no shares, so it adds no point. All three read 0 when no run measured them.
+  const meanShare = (share: "observed" | "attested" | "selfReported") => weightedMean(params.snapshots.flatMap((snap) => {
+    const { shares } = measuredEvidence(snap.run);
+    return shares === null ? [] : [{ value: shares[share], weight: snap.finalWeight }];
+  }));
+  const coverageObserved = meanShare("observed");
+  const coverageAttested = meanShare("attested");
+  const coverageSelf = meanShare("selfReported");
   const correlationMedian = weightedMedian(
     params.snapshots.flatMap((snap) => snap.run.correlationRatio === null ? [] : [{ // unmeasured runs add no point
       value: snap.run.correlationRatio,

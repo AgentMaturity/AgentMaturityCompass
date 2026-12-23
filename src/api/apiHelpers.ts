@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ZodError, type ZodType } from "zod";
 import type { ClaimFields } from "../claims/eligibility/index.js";
 import { RunReportReadError } from "../diagnostic/runReportReadError.js";
+import { AgentNotNamedError } from "../fleet/chosenAgent.js";
 import { ensureRequestContext, logApiError, requestContextOf } from "./requestContext.js";
 
 const MAX_JSON_BODY_BYTES = 1_048_576;
@@ -207,6 +208,10 @@ export function apiRequestError(
 ): void {
   if (isRequestBodyError(error) || error instanceof RunReportReadError) {
     apiError(res, error.statusCode, error.message);
+    return;
+  }
+  if (error instanceof AgentNotNamedError) {
+    apiError(res, error.statusCode, error.message, error.code);
     return;
   }
   writeError(res, fallbackStatus, fallback, error);

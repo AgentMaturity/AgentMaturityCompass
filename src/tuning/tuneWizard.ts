@@ -4,6 +4,7 @@ import YAML from "yaml";
 import { loadContextGraph } from "../context/contextGraph.js";
 import { openLedger } from "../ledger/ledger.js";
 import { loadRunReport } from "../diagnostic/runner.js";
+import { runRowsOfAgent } from "../diagnostic/runReportResolution.js";
 import { loadTargetProfile } from "../targets/targetProfile.js";
 import { generateUpgradePlan } from "./upgradeEngine.js";
 import type { DiagnosticReport } from "../types.js";
@@ -13,16 +14,7 @@ import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 function latestRunId(workspace: string, agentId?: string): string {
   const ledger = openLedger(workspace);
   try {
-    const runs = ledger.listRuns();
-    const resolvedAgent = resolveAgentId(workspace, agentId);
-    const withAgent = runs.filter((run) => {
-      try {
-        const report = loadRunReport(workspace, run.run_id, resolvedAgent);
-        return report.agentId === resolvedAgent;
-      } catch {
-        return false;
-      }
-    });
+    const withAgent = runRowsOfAgent(workspace, ledger.listRuns(), resolveAgentId(workspace, agentId));
     const valid = withAgent.find((run) => run.status === "VALID") ?? withAgent[0];
     if (!valid) {
       throw new Error("No runs found. Execute `amc run` first.");
@@ -189,7 +181,7 @@ export async function runTuneWizardForAgent(
     }
   }
 
-  const cron = `0 9 * * 1 cd <workspace> && amc --agent ${resolvedAgent} verify && amc --agent ${resolvedAgent} run --window 14d --target default --output ${paths.reportsDir}/latest.md`;
+  const cron = `0 9 * * 1 cd <workspace> && amc --agent ${resolvedAgent} verify && amc --agent ${resolvedAgent} run --window 14d > ${paths.reportsDir}/latest.md`;
 
   return {
     summary,
@@ -197,7 +189,7 @@ export async function runTuneWizardForAgent(
     rerunSteps: [
       `amc --agent ${resolvedAgent} verify`,
       `amc --agent ${resolvedAgent} wrap <runtime> -- <args...>`,
-      `amc --agent ${resolvedAgent} run --window 14d --target default`
+      `amc --agent ${resolvedAgent} run --window 14d`
     ]
   };
 }

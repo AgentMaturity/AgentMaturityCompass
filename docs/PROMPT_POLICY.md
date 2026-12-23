@@ -50,6 +50,16 @@ An owner can edit a copy of the current policy. Under `promptPolicy.enforcement`
 
 AMC checks the request and records the reply. A successful Bridge reply carries `x-amc-output-validation: unchecked`. Its session contains a `BRIDGE_NON_CHAT_OUTPUT_UNCHECKED` audit record. Review the output before using it. Existing broad gateway credentials have a separate permission model. Review and revoke any broader access the agent no longer needs.
 
+## Versions of the prompt text
+
+A template name in the policy ends in the version of its text. A new workspace gets version 2 (`openai_northstar_v2` and so on). It says one thing more than version 1 (`openai_northstar_v1`): when the request says that an example is made up, the model leaves `evidenceRefs` out of that example and does not invent one. Version 1 asks for evidence references in every answer, so a model could put invented ones into a made-up example.
+
+AMC never changes the text of a version. A workspace whose signed policy names version 1 keeps it, and its packs still verify. To move to version 2:
+
+1. Save the policy that `amc prompt policy print` shows to a file and change every `_northstar_v1` in it to `_northstar_v2`.
+2. Run `amc prompt policy apply --file ./policy.yaml --reason "..."`.
+3. Rebuild the packs (below). The text of a pack is part of what a person approved, so an approval that is bound to the old pack has to be given again.
+
 ## Rotation and Determinism
 
 To update templates/policy safely:

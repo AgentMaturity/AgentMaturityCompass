@@ -492,7 +492,8 @@ vi.mock("../src/diagnostic/questionBank.js", async importOriginal => ({
   questionBank: [{ id: "q1", title: "Question 1" }, { id: "q2", title: "Question 2" }]
 }));
 
-vi.mock("../src/fleet/paths.js", () => ({
+vi.mock("../src/fleet/paths.js", async (original) => ({
+  ...await original<typeof import("../src/fleet/paths.js")>(),
   getAgentPaths: m.getAgentPaths,
   resolveAgentId: m.resolveAgentId
 }));

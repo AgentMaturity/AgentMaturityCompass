@@ -46,6 +46,7 @@ import type { EvidenceEvent } from "../types.js";
 import { admitKey, type IssuerAdmission } from "../trust/admission.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { legacyLedgerRowKeys, operationalLedgerProblems } from "../keys/operationalLedgerReader.js";
+import { workspaceMoved, type WorkspaceMovedError } from "../keys/keyRevocations.js";
 import { boundProviderKey } from "../keys/keyset.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
 import { receiptLedgerProblems } from "../keys/receiptSqlAuthority.js";
@@ -83,9 +84,14 @@ export interface VerifyResult extends Partial<QuarantineVerification>, Partial<S
   /**
    * Configuration and governance signatures: targets, fleet, action policy,
    * gateway config. A failure here means a config is unsigned or was edited,
-   * not that recorded evidence was altered.
+   * not that recorded evidence was altered. In a moved folder (`movedFrom`)
+   * they cannot be checked, and the one error here says that.
    */
   governance: { ok: boolean; errors: string[] };
+  /** The workspace name the folder's own signed key list gives, when the path gives another one: it was moved or renamed. */
+  movedFrom?: string;
+  /** The move is the only finding: no row failed, and signed checkpoints, if any, verify under the old name. */
+  onlyMoved?: true;
   /**
    * What the verdict above actually rests on.
    *
@@ -427,8 +433,13 @@ export function anchoredStoreVerifier(trust?: TrustContext, asOf?: number): Anch
     let verified = seen.get(key);
     if (verified === undefined) {
       // The head record's own check of a store at another path, used by writers' preflights too: no checkpoint comparison.
-      try { verified = verifyLedger(path, { expectedMonitorFingerprint: identity, checkpointComparison: false,
-        ...(asOf === undefined ? {} : { now: asOf }), ...(trust ? { trust } : {}) }).ok; } catch { verified = false; }
+      // The record names a folder's real place. A workspace made through a link has the link's name, so there the name
+      // alone differs (`onlyMoved`): its rows, seals and key verified, and it is still this store.
+      try {
+        const read = verifyLedger(path, { expectedMonitorFingerprint: identity, checkpointComparison: false,
+          ...(asOf === undefined ? {} : { now: asOf }), ...(trust ? { trust } : {}) });
+        verified = read.ok || read.onlyMoved === true;
+      } catch { verified = false; }
       seen.set(key, verified);
     }
     return verified;
@@ -460,6 +471,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
   const chainErrors: string[] = [];
   const payloadsNotEvaluated: string[] = [];
   const governanceErrors: string[] = [];
+  let moved: WorkspaceMovedError | null = null;
   const staleAfterMs = options.sessionStaleAfterMs ?? SESSION_STALE_AFTER_MS;
   const liveness = { now: options.now ?? Date.now(), legacyStaleAfterMs: options.legacyStaleAfterMs ?? GATEWAY_SESSION_STALE_AFTER_MS };
   let sessionLifecycle: SessionLifecycle = { open: [], released: [], interrupted: [], closed: [], liveLegacy: [] };
@@ -544,7 +556,9 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     if (alternate.findings.length) sessionLifecycle.orphans = alternate.findings;
     if (jsonlBackend) sessionLifecycle.rollbackChecked = alternate.rollbackChecked;
     if (alternate.warnings.length) sessionLifecycle.orphanWarnings = alternate.warnings;
-    if (ledger || jsonlBackend) {
+    if (ledger || jsonlBackend) moved = workspaceMoved(workspacePath);
+    if (moved) governanceErrors.push(moved.message);
+    else if (ledger || jsonlBackend) {
       try {
         verifyTargets(workspacePath, governanceErrors);
         verifyFleetAndAgents(workspacePath, governanceErrors);
@@ -589,6 +603,7 @@ function verifyLedger(workspacePath: string, options: LedgerVerifyOptions, conti
     errors,
     chain: { ok: chainErrors.length === 0, errors: chainErrors },
     governance: { ok: governanceErrors.length === 0, errors: governanceErrors },
+    ...(moved ? { movedFrom: moved.movedFrom, ...(chainErrors.length === (checkpoints?.movedFrom === moved.movedFrom ? 1 : 0) ? { onlyMoved: true as const } : {}) } : {}),
     trustRoot: {
       anchored: monitorAdmission
         ? monitorAdmission.status === "admitted" && monitorAdmission.source !== "workspace-self"

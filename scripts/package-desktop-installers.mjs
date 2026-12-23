@@ -206,6 +206,10 @@ Write-Host "AMC installed. Next step: type amc   (to check this machine first: a
   writeFileSync(join(targetDir, "install.cmd"), windowsCmd("install.ps1"));
 }
 
+// The console's pages use color-mix, :has and @property. Safari 16.4 is the first with all three, a web view has the engine
+// of its macOS, and macOS 13.3 is the first with that engine. StudioApp.m reads the number from Info.plist and checks it.
+const MACOS_MINIMUM = "13.3";
+
 function writeMacLauncherExecutable(executablePath) {
   // The app's source is scripts/desktop/StudioApp.m.
   const sourcePath = join(root, "scripts", "desktop", "StudioApp.m");
@@ -215,7 +219,7 @@ function writeMacLauncherExecutable(executablePath) {
       "-framework", "Cocoa",
       "-framework", "WebKit",
       "-framework", "UniformTypeIdentifiers",
-      "-mmacosx-version-min=12.0",
+      `-mmacosx-version-min=${MACOS_MINIMUM}`,
       "-arch", "arm64",
       ...(preview ? ["-DAMC_PREVIEW=1", "-framework", "Security"] : ["-arch", "x86_64"]),
       sourcePath,
@@ -272,7 +276,7 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   <key>CFBundleVersion</key>
   <string>${pkg.version}</string>
   <key>LSMinimumSystemVersion</key>
-  <string>12.0</string>
+  <string>${MACOS_MINIMUM}</string>
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key>
@@ -294,7 +298,7 @@ This lightweight macOS app installs the included AMC package into a version-pinn
     ? `On first launch it creates your own workspace in ~/Library/Application Support/Agent Maturity Compass/workspace, with its vault passphrase and an owner account password kept in your macOS Keychain, signs you in, and renders ${studioMacUrl} inside a native WebKit window. Studio > Try the Demo shows a view-only sample workspace.`
     : `This cross-build fallback starts the view-only demo workspace and opens ${studioMacDemoUrl} in the macOS system browser.`}
 
-It does not bundle Electron, Chromium, WebKit content, or any third-party source snapshot.
+It needs macOS ${MACOS_MINIMUM} or later. It does not bundle Electron, Chromium, WebKit content, or any third-party source snapshot.
 `);
   if (process.platform === "darwin") {
     run("codesign", ["--force", ...(preview ? [] : ["--deep"]), "--sign", "-", appRoot]);

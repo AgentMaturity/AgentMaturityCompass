@@ -106,10 +106,11 @@ function avg(values: number[]): number {
 function evidenceGateFailures(policy: ForecastPolicy, signals: ForecastSignalBundle): string[] {
   const reasons: string[] = [];
   const gates = policy.forecastPolicy.evidenceGates;
-  if (signals.evidence.latestIntegrityIndex < gates.minIntegrityIndex) {
-    reasons.push(
-      `INTEGRITY_BELOW_MIN:${signals.evidence.latestIntegrityIndex.toFixed(3)}<${gates.minIntegrityIndex.toFixed(3)}`
-    );
+  const integrity = signals.evidence.latestIntegrityIndex ?? 0;
+  if (integrity < gates.minIntegrityIndex) {
+    // Only a clean run without evidence, or no run at all, says no more than that. A failed check keeps the stronger reason.
+    reasons.push(signals.evidence.latestIntegrityIndex === null && signals.evidence.integrityLowFromMissingEvidence
+      ? "INTEGRITY_NOT_MEASURED" : `INTEGRITY_BELOW_MIN:${integrity.toFixed(3)}<${gates.minIntegrityIndex.toFixed(3)}`);
   }
   if (signals.evidence.latestCorrelationRatio === null) { // a minimum of 0 sets no requirement
     if (gates.minCorrelationRatio > 0) reasons.push("CORRELATION_NOT_MEASURED");
@@ -435,7 +436,7 @@ export function calculateForecast(input: ForecastCreationParams) {
       attestedShare: signals.evidence.attestedShare,
       selfReportedShare: signals.evidence.selfReportedShare,
       observedRuns: signals.evidence.observedRuns,
-      latestIntegrityIndex: signals.evidence.latestIntegrityIndex,
+      latestIntegrityIndex: signals.evidence.latestIntegrityIndex ?? 0, // the signed form holds a number; `reasons` says when nothing measured it
       latestCorrelationRatio: signals.evidence.latestCorrelationRatio
     },
     series,

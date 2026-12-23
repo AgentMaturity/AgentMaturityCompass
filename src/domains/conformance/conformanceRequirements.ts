@@ -13,7 +13,7 @@ export const INDUSTRY_PACK_MINIMUM_LEVEL = 3;
 
 /**
  * Scenario packs every station must have measured. `injection` is the pack
- * `amc ci red-team` runs when no `--plugins` are given (src/cli.ts); a station
+ * `amc ci redteam` runs when no `--plugins` are given (src/cli.ts); a station
  * profile (F1) or the caller may add more, never fewer.
  */
 export const DEFAULT_SCENARIO_PACK_IDS: readonly string[] = ["injection"];

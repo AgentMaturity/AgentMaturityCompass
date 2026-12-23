@@ -161,7 +161,7 @@ interface AgentTransparencyReport {
   trustEvidence: {
     latestRunId: string;
     reportSha256: string;
-    integrityIndex: number;    // 0-1
+    integrityIndex: number | null;    // 0-1; null when the latest run accepted no evidence
     assurancePacksCovered: number;
     assurancePacksPassed: number;
     merkleRootHash: string | null;

@@ -129,7 +129,7 @@ export function registerDomainApplyCommand(domainCmd: Command): void {
       try {
         if (opts.audit) {
           if (!opts.pack) {
-            console.error(chalk.red("--audit requires --pack <packId>. List packs with `amc domain packs`."));
+            console.error(chalk.red("--audit requires --pack <packId>. List packs with `amc domain pack list`."));
             process.exit(1);
             return;
           }

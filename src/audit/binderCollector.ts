@@ -43,6 +43,7 @@ import { binderJsonSchema, type AuditBinderJson } from "./binderSchema.js";
 import { type EvidenceRequest } from "./evidenceRequestSchema.js";
 import { assertNotExample } from "../claims/eligibility/exampleMode.js";
 import { binderConformanceRun } from "./binderConformanceRun.js";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 
 interface ScopeInput {
   type: "WORKSPACE" | "NODE" | "AGENT";
@@ -644,11 +645,12 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
       maturityOverall = Number((run.layerScores.reduce((sum, row) => sum + row.avgFinalLevel, 0) / Math.max(1, run.layerScores.length)).toFixed(6));
       maturityByDim = byDimensionFromRun(run);
       unknownQuestionsCount = run.questionScores.filter((row) => row.finalLevel <= 1).length;
-      integrityIndex = Number(run.integrityIndex.toFixed(6));
+      const measured = measuredEvidence(run);
+      integrityIndex = measured.integrityIndex === null ? null : Number(measured.integrityIndex.toFixed(6));
       correlationRatio = run.correlationRatio === null ? null : Number(run.correlationRatio.toFixed(6));
-      evidenceCoverage = run.evidenceTrustCoverage ? { observedShare: Number(run.evidenceTrustCoverage.observed.toFixed(6)),
-        attestedShare: Number(run.evidenceTrustCoverage.attested.toFixed(6)),
-        selfReportedShare: Number(run.evidenceTrustCoverage.selfReported.toFixed(6)) } : null;
+      evidenceCoverage = measured.shares ? { observedShare: Number(measured.shares.observed.toFixed(6)),
+        attestedShare: Number(measured.shares.attested.toFixed(6)),
+        selfReportedShare: Number(measured.shares.selfReported.toFixed(6)) } : null;
       trustLabel = mapRunTrustLabel(run.trustLabel);
       runCount = 1;
       maturityRefs = dedupeSorted([sha256Hex(Buffer.from(run.runId, "utf8"))]);

@@ -13,6 +13,7 @@
 import { randomUUID } from "node:crypto";
 import type { DiagnosticReport, LayerScore, QuestionScore } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
+import { integrityText } from "../diagnostic/evidenceReadiness.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -421,7 +422,7 @@ export function generateScoreExplanationReport(
     strongLayers.length > 0 ? `Strong areas: ${strongLayers.map((l) => l.layerName).join(", ")}.` : "",
     weakLayers.length > 0 ? `Areas needing improvement: ${weakLayers.map((l) => l.layerName).join(", ")}.` : "",
     `Based on ${report.questionScores.length} questions across ${report.layerScores.length} layers.`,
-    `Evidence coverage: ${(report.evidenceCoverage * 100).toFixed(0)}%. Integrity index: ${report.integrityIndex.toFixed(3)}.`,
+    `Evidence coverage: ${(report.evidenceCoverage * 100).toFixed(0)}%. Integrity index: ${integrityText(report)}.`,
     `Trust label: ${report.trustLabel}.`,
   ].filter(Boolean).join(" ");
 

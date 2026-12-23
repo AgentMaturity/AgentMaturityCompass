@@ -9,6 +9,7 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import inquirer from "inquirer";
 import { getRapidQuestions } from "../diagnostic/rapidQuickscore.js";
+import { chosenAgentId } from "../fleet/chosenAgent.js";
 import { runOneClickFix, type OneClickFixResult } from "./oneClickFix.js";
 import type { ClaimEnvelope } from "../claims/eligibility/types.js";
 import { printClaimResult, selfAnswerClaim, withClaimFields } from "../cli/claimOutput.js";
@@ -90,7 +91,7 @@ export function registerFixCommand(program: Command): void {
     .option("--yes", "apply the fixes without asking", false)
     .option("--dry-run", "show the full plan and change nothing", false)
     .option("--interactive", "answer the 5 quick questions instead of assuming a fresh agent", false)
-    .option("--agent <id>", "agent ID", "default")
+    .option("--agent <id>", "agent ID")
     .option("--target <level>", "target maturity level 1-5 (default 3 — review-ready)")
     .option("--target-level <level>", "alias for --target; accepts L1-L5 form")
     .option("--framework <name>", "framework override (default: auto-detect)")
@@ -102,7 +103,7 @@ export function registerFixCommand(program: Command): void {
         yes: boolean;
         dryRun: boolean;
         interactive: boolean;
-        agent: string;
+        agent?: string;
         target?: string;
         targetLevel?: string;
         framework?: string;
@@ -140,7 +141,7 @@ export function registerFixCommand(program: Command): void {
 
         const base = {
           workspace,
-          agentId: opts.agent,
+          agentId: chosenAgentId(workspace, opts.agent),
           targetLevel: parsedTarget,
           answers,
           filePath: opts.file,

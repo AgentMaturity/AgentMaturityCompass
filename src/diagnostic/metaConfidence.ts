@@ -1,5 +1,6 @@
 import { TRUST_WEIGHTS } from "../score/trustWeights.js";
 import { populationVariance } from "../experiments/stats.js";
+import { measuredEvidence } from "./evidenceReadiness.js";
 /**
  * Meta-Confidence / Confidence in Maturity Score
  *
@@ -67,8 +68,9 @@ function computeEvidenceDiversity(q: QuestionScore): number {
 }
 
 function computeTrustTierQuality(report: DiagnosticReport): number {
-  const coverage = report.evidenceTrustCoverage;
-  if (!coverage) return 0.5;
+  if (!report.evidenceTrustCoverage) return 0.5;
+  const coverage = measuredEvidence(report).shares;
+  if (!coverage) return 0;
   const total = coverage.observed + coverage.attested + coverage.selfReported;
   if (total === 0) return 0;
   // The one weight table (src/score/trustWeights.ts); a confidence side score, never a level.

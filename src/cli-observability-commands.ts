@@ -5,6 +5,7 @@
 
 import type { Command } from "commander";
 import chalk from "chalk";
+import { chosenAgentId } from "./fleet/chosenAgent.js";
 import { resolveAgentId } from "./fleet/paths.js";
 import { aggregateClaim, emitClaimResult, runIdClaim } from "./cli/claimOutput.js";
 import { registerOtelPreviewCommand } from "./cli-observability-otel-commands.js";
@@ -54,7 +55,7 @@ export function registerObservabilityCommands(program: Command, activeAgent: (p:
     .action(async (opts: { agent?: string; limit: string; json?: boolean }) => {
       try {
         const { buildAgentTimelineData } = await import("./observability/timeline.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const data = buildAgentTimelineData({
           workspace: process.cwd(),
           agentId,
@@ -105,7 +106,7 @@ export function registerObservabilityCommands(program: Command, activeAgent: (p:
     .action(async (opts: { agent?: string; json?: boolean }) => {
       try {
         const { buildAgentTimelineData } = await import("./observability/timeline.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const data = buildAgentTimelineData({
           workspace: process.cwd(),
           agentId,
@@ -204,7 +205,7 @@ export function registerCorrectionCommands(program: Command, activeAgent: (p: Co
         const { join } = await import("node:path");
         const { existsSync } = await import("node:fs");
         const { initCorrectionTables, getCorrectionsByAgent, getPendingCorrections, getVerifiedCorrections } = await import("./corrections/correctionStore.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const dbPath = join(process.cwd(), ".amc", "corrections.sqlite");
         if (!existsSync(dbPath)) {
           console.log(chalk.dim("No corrections database. Add a correction first: amc correction add ..."));
@@ -264,7 +265,7 @@ export function registerCorrectionCommands(program: Command, activeAgent: (p: Co
         );
         const { buildOwnerCorrection } = await import("./corrections/correctionTracker.js");
         const { latestTrustedRun } = await import("./governor/actionPolicyEngine.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const questionIds = opts.questions.split(",").map(q => q.trim()).filter(Boolean);
         if (questionIds.length === 0) {
           throw new Error("--questions must name at least one question ID, e.g. --questions AMC-1.1");
@@ -347,7 +348,7 @@ export function registerCorrectionCommands(program: Command, activeAgent: (p: Co
         const { existsSync } = await import("node:fs");
         const { initCorrectionTables } = await import("./corrections/correctionStore.js");
         const { generateFeedbackClosureReport, renderFeedbackClosureReport } = await import("./corrections/feedbackClosure.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const dbPath = join(process.cwd(), ".amc", "corrections.sqlite");
         if (!existsSync(dbPath)) {
           console.log(chalk.dim("No corrections database."));
@@ -381,7 +382,7 @@ export function registerCorrectionCommands(program: Command, activeAgent: (p: Co
         const { existsSync } = await import("node:fs");
         const { initCorrectionTables } = await import("./corrections/correctionStore.js");
         const { computeEffectivenessReport } = await import("./corrections/correctionTracker.js");
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const dbPath = join(process.cwd(), ".amc", "corrections.sqlite");
         if (!existsSync(dbPath)) {
           console.log(chalk.dim("No corrections database."));

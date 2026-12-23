@@ -99,10 +99,10 @@ async function readAll(workspace: string, runA: string, runB: string, suffix: st
 function expectReadsOf(reads: Awaited<ReturnType<typeof readAll>>, agentId: string, runA: string, runB: string): void {
   for (const [route, read] of Object.entries(reads)) expect.soft(read.status, `${route} ${JSON.stringify(read.data).slice(0, 200)}`).toBe(200);
   expect.soft(reads.latest!.data.agentId, "latest agent").toBe(agentId);
-  // "Latest" picks by report file name, not by time, so either of the two runs may come back.
-  expect.soft([runA, runB], "latest run").toContain(reads.latest!.data.runId);
+  // "Latest" is the run made last: run ids are random, so the file name says nothing about the order.
+  expect.soft(reads.latest!.data.runId, "latest run").toBe(runB);
   expect.soft(reads.runs!.data.agentId, "runs agent").toBe(agentId);
-  expect.soft(reads.runs!.data.runIds, "runs list").toContain(runB);
+  expect.soft(reads.runs!.data.runIds, "runs list, newest first").toEqual([runB, runA]);
   for (const route of ["run", "reportPath", "reportQuery"]) {
     expect.soft(reads[route]!.data.agentId, `${route} agent`).toBe(agentId);
     expect.soft(reads[route]!.data.runId, `${route} run`).toBe(runB);

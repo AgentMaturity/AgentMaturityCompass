@@ -2357,6 +2357,8 @@ integrityIndex = clamp(evidenceCoverage − Σ penalties, 0, 1)    (0 when the l
 
 Where `evidenceCoverage` is the proportion of questions with at least one accepted evidence event, and the penalties are fixed deductions for contradictions, unsupported claims, unsigned or invalid configuration, unsafe or bypassed provider routes, missing LLM, truth-protocol or assurance evidence, ticketing, approval replay, lease, budget, drift, freeze and trace-correlation findings in the window.
 
+A run that accepted no evidence measured nothing. Its record still holds an integrity index of 0, and the evidence trust coverage it holds is the share of the rows AMC wrote itself, which is 1 in an empty folder. Neither number is a result. Reports written by versions after 1.1.1 also carry `notMeasured: ["integrityIndex", "evidenceTrustCoverage"]`, and every report, export and average reads the two values as "not measured" (`null` in a JSON summary). The same reading applies to older records: it follows from their evidence coverage of 0. A gate with a minimum above 0 still fails on such a run, and says that the value was not measured. An organization scorecard averages the evidence shares of the agents whose run accepted evidence, and gives a run without evidence the lowest trust weight. Its own integrity index still counts such a run as 0.
+
 ## 6. Trust Labels
 
 AMC assigns a trust label from the integrity index. The labels are the `TrustLabel` values in `src/types.ts`.

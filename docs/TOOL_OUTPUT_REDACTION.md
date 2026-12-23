@@ -67,8 +67,8 @@ the dropped-output notice says why, for example
 `full output not kept (redaction timed out)`. Nothing is kept in protected-data
 mode, when the filter replaces a stream or the visible text with one
 placeholder, or once the session keeps 67,108,864 bytes of such copies. No
-scratch file is left after the call. `amc session replay` reports, on a line
-of its own, a kept copy that is missing or no longer matches its digest.
+scratch file is left after the call. `amc session replay-request` reports, on a
+line of its own, a kept copy that is missing or no longer matches its digest.
 
 ## Reading retained output
 

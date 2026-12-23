@@ -1108,7 +1108,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   const signingThrottle = createSigningThrottle(); // review M3-1: signing's own buckets, never /auth/login's
   const healthLimiter = makeRateLimiter(120, 60_000);
   const authLimiter = makeRateLimiter(20, 60_000);
-  const writeLimiter = makeRateLimiter(180, 60_000);
+  const writeLimiter = makeRateLimiterDetailed(180, 60_000);
+  const leaseWriteLimiter = makeRateLimiterDetailed(600, 60_000); // S-01: what programs send with a lease; the rate of one `amc connect` lease
   const pairRedeemLimiter = makeRateLimiter(40, 60_000);
   const apiLimiter = makeRateLimiterDetailed(240, 60_000);
   const privilegedApiLimiter = makeRateLimiterDetailed(600, 60_000);
@@ -1311,7 +1312,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
       } else if (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE") {
-        if (!writeLimiter(`write:${clientIp}`)) {
+        // Telemetry, hooks and model calls of an agent count apart, so a busy agent cannot use up what a person at the same address may do.
+        const writes = (isOtlpPath(pathname) || pathname.startsWith("/bridge/") ? leaseWriteLimiter : writeLimiter)(`write:${clientIp}`);
+        if (!writes.allowed) {
+          res.setHeader("retry-after", String(writes.retryAfterSeconds));
           json(res, 429, { error: "too many write requests" });
           return;
         }

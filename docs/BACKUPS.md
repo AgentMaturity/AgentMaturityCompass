@@ -75,6 +75,7 @@ A workspace pinned to the Postgres session store (see [EVIDENCE_STORAGE.md](EVID
 - Restore the backup of a workspace created at a path that ends in `workspaces/<id>` into a path that ends in `workspaces/<id>`, for example `--to /tmp/amc-restore/workspaces/<id>`.
 - Restore a backup whose key records carry the default id (a workspace created at a path that names no workspace id) into a path that is not under a folder named `workspaces`, or into one that ends in `workspaces/default`.
 - A target typed through a link is judged by its real path, which the message prints.
+- `amc backup create --workspace <dir>` accepts a link. When the link and the real path give the workspace two different names, the backup uses the one the workspace's keys were made for.
 
 ## Transparency
 - `BACKUP_CREATED` and `BACKUP_RESTORED` entries are appended to the transparency log.

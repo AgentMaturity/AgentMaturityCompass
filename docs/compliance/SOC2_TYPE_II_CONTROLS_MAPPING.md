@@ -245,7 +245,7 @@ AMC's compliance engine (`src/compliance/`) already includes built-in mappings (
 
 ```bash
 # Generate SOC 2 compliance report for a 90-day window
-amc compliance report --framework SOC2 --window 90d --agent-id <agent-id>
+amc compliance report --framework SOC2 --window 90d --agent <agent-id>
 
 # Initialize signed compliance maps (first time)
 amc compliance init

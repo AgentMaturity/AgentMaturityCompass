@@ -6,6 +6,7 @@ import { readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { containedPath } from "../utils/pathSafety.js";
 import type { ObservabilityLaneRef } from "./observabilityLane.js";
 import { writeTraceFailureIndex, type TraceFailureIndexRef } from "../watch/traceFailureIndex.js";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 
 export interface EpisodeRecord {
   schemaVersion: "2026-05-22";
@@ -212,7 +213,7 @@ function episodeRecordMarkdown(episode: EpisodeRecord): string {
     ...(episode.source === "import"
       ? ["- Evaluation: Not performed. Imported content is SELF_REPORTED and unverified."]
       : [
-          `- Integrity index: ${episode.evaluations.integrityIndex}`,
+          `- Integrity index: ${measuredEvidence(episode.evaluations).integrityIndex ?? "not measured"}`,
           `- Evidence coverage: ${episode.evaluations.evidenceCoverage}`,
           `- Questions: ${episode.evaluations.questionCount}`
         ]),

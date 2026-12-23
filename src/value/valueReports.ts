@@ -163,8 +163,7 @@ async function createValueSnapshotRun(params: {
   beforePublish();
   const notaryState = notaryRequired ? await checkNotaryTrust(params.workspace).catch(() => ({ ok: false })) : { ok: true };
   beforePublish();
-  // No diagnostic run in the lookback measured an integrity index: null, never the signal bundle's 0.
-  const integrityIndex = forecastSignals.runRefs.length === 0 ? null : forecastSignals.evidence.latestIntegrityIndex;
+  const integrityIndex = forecastSignals.evidence.latestIntegrityIndex; // null when no run in the lookback measured it
   const gates = evaluateValueEvidenceGates(policy, {
     integrityIndex,
     correlationRatio: forecastSignals.evidence.latestCorrelationRatio,

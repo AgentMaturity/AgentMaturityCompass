@@ -1,5 +1,6 @@
 import { verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
 import {
+  NO_PASS_YET,
   generateComplianceReport,
   verifyComplianceMapsSignature,
 } from "../compliance/complianceEngine.js";
@@ -282,7 +283,7 @@ function inspectComply(workspace: string, agentId: string): UnifiedSurfaceModule
     issues: [
       ...issues,
       ...(failed > 0 ? [`${failed} compliance category(ies) failed a requirement (denied audit or failing assurance run)`] : []),
-      ...(satisfied === 0 ? ["framework mappings exist, but no mapped control passed: a pass needs admitted evidence and a recorded applicability decision"] : []),
+      ...(satisfied === 0 ? [`framework mappings exist, but no mapped control passed. ${NO_PASS_YET}`] : []),
     ],
     upgradePath: "Use `amc comply report --framework <framework>` and collect the report's needed evidence; AMC does not infer legal compliance.",
     evidenceRefs: [signature.path, signature.sigPath, ...reports.map((report) => report.reportId)],
@@ -368,7 +369,7 @@ function inspectPassport(workspace: string, agentId: string): UnifiedSurfaceModu
     score,
     summary: `${validExports}/${exports.length} portable passport export(s) verified${cache ? "; signed agent cache present" : ""}.`,
     issues,
-    upgradePath: "Run `amc passport export --scope agent --id <agent>` and verify the resulting .amcpass artifact before sharing it.",
+    upgradePath: "Run `amc passport create --scope agent --id <agent> --out <file.amcpass>` and verify the resulting .amcpass artifact before sharing it.",
     evidenceRefs: [policy.path, policy.sigPath, ...exports, ...(cache ? [cache.passportId] : [])],
   });
 }

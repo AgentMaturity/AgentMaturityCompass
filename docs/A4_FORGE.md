@@ -650,8 +650,11 @@ agent's latest prompt pack says: every member except its signatures, and the pac
 Aspire's Build builds the pack right after it writes the agent config, so the revision Build records binds it. Studio's
 prompt scheduler rebuilds every pack on the signed prompt policy's cadence (every 24 hours by default) with a new id,
 time and signatures; when nothing the pack says has
-changed, the slot does not move and open approvals stay open. A pack whose prompts, allowlists, advisories or any other
-content changed moves the slot, and an open gate reads `RESOURCE_DRIFTED` until it is requested again. A revision
+changed, the slot does not move and open approvals stay open. A pack whose prompts, allowlists or any other
+content changed moves the slot, and an open gate reads `RESOURCE_DRIFTED` until it is requested again. AMC's own
+forecast notices are not part of the pack: the AI is never told them, so a new one moves nothing. (Packs of version
+1.1.1 and older hold up to five, so an approval that was bound to such a pack moves once, at the next rebuild.) A
+finding that has to stop the work freezes the agent, and a frozen agent is offered no approved example. A revision
 recorded before this digest existed binds the archive's sha256, so its open gates read `RESOURCE_DRIFTED` once: record a
 new revision.
 Under an active plan, Studio mints a native task's lease with the workspace lease key, which Studio's vault holds: while
@@ -878,7 +881,7 @@ the agent's prompt pack.
   ref, `synthetic_example`: A4 ran the turn on the stub provider, so it is never observed. The session is named
   `a4probe-<uuid>`, and the A4 store records any ref to one of its rows as `synthetic_example` with no trust tier,
   whoever cites it (`POST …/evidence` included). Outside A4, ledger scoring reads those rows as it reads any
-  `amc agent-loop run --stub` turn's: the runtime stamps native rows `OBSERVED`, and a session-level synthetic stamp
+  `amc agent-loop run --provider stub` turn's: the runtime stamps native rows `OBSERVED`, and a session-level synthetic stamp
   needs the session spine. `context_reaches_runtime_frame` stands on AMC's check
   of the `user/message` row (named `SNAPSHOT:<row>`), made by the probe and again by Review, in the implementation
   section ("observed in-process, not in a Studio native session"). A turn that did not end `complete` (blocked, error,

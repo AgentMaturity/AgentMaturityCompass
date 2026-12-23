@@ -39,7 +39,7 @@ amc budgets reset --agent <id> --day 2026-02-11
 - `BUDGET_EXCEEDED`
 - `LEASE_RATE_LIMITED`
 
-These audits feed diagnostic caps (for example Q24/Q25 caps when execute-related budgets are exceeded).
+`BUDGET_EXCEEDED` lowers the integrity index of a diagnostic run. Neither audit can change a level.
 
 `budgets sign` validates and signs the existing file without rewriting its limits or comments. Missing or invalid policy is refused without replacing an existing signature. Use `--json` for signature metadata. `budgets init` creates default limits; use it only when those defaults are intended.
 

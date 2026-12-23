@@ -149,13 +149,15 @@ amc lessons-list --agent my-agent
 # L002 | Budget exceeded before warning  | 3        | 0.72
 ```
 
-**Step 3: Lesson promotion to policy proposal**
+**Step 3: Keep a correction as a lesson**
 ```bash
-amc lessons-promote --agent my-agent --id L001
-# Creates a policy proposal:
-# "Require exponential backoff on retry (min 1s, max 60s)"
-# Backed by 5 sessions of OBSERVED evidence
+amc lessons-promote <correctionId>
+# New lesson created: <lessonId>
+#   Pattern: <what the correction describes>
+#   Questions: <the questions it affects>
 ```
+
+AMC does not write the policy itself. A person turns the lesson into a policy change.
 
 **Step 4: Human approval**
 ```bash
@@ -168,8 +170,9 @@ amc approvals approve <proposalId> --reason "Confirmed: backoff policy needed"
 
 **Step 5: Fleet propagation (optional)**
 ```bash
-amc policy pack apply --scope fleet
-# Propagates approved policy to all agents in fleet
+amc fleet policy apply --policy-id retry-backoff --description "Back off before a retry" --min-integrity 0.6
+# Fleet policy applied: retry-backoff
+# Agents updated: <number>
 ```
 
 ### Policy Provenance
@@ -238,9 +241,9 @@ Truthguard checks:
 - Claims without evidence refs are flagged as `UNSUBSTANTIATED`
 
 ```bash
-amc truthguard --agent my-agent --output ./agent-output.json
-# → PASS: 3/3 claims substantiated
-# → FAIL: 1 claim references non-existent evidence (hallucination detected)
+amc truthguard validate --file ./agent-output.json
+# status: <the result>
+# violations: <number>, with one line for each
 ```
 
 **Defense 3: Cross-Agent Contradiction Detection**
@@ -283,7 +286,7 @@ AMC's provenance system is a direct response to the granularity that the prior a
 ```bash
 # Lessons and promotion
 amc lessons-list --agent <id>
-amc lessons-promote --agent <id> --id <lessonId>
+amc lessons-promote <correctionId>
 
 # Correction memory
 amc memory-extract --agent <id>
@@ -292,10 +295,10 @@ amc memory-report --agent <id>
 amc memory-expire --agent <id>
 
 # Truthguard
-amc truthguard --agent <id> --output <file>
+amc truthguard validate --file <json>
 
 # Attestation
-amc attest --agent <id> --claim <claimId> --reason "..."
+amc attest --agent <id> --ingest-session <sessionId> --statement "..."
 
 # Governance lineage
 amc lineage-init

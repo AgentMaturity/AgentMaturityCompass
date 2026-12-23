@@ -43,7 +43,7 @@ Use `pull_request` for forks, a fresh workspace, and the default stand-in model 
 | `fail-on` | `required-criterion` | Fail if any configured grader or attempt fails or errors. Use `regression` to apply AMC's signed baseline comparison, or `verification` to gate on evidence alone. Every mode fails on a verification error. |
 | `baseline` | Empty | Signed baseline paths in suite order. Required for `regression`. |
 | `attempts` | Four for regression, one otherwise | Attempts per case, from 1 to 10. |
-| `amc-version` | `local` | Builds the reviewed source pin from its lockfile. A release pin must include the suite and verification commands. |
+| `amc-version` | `local` | Builds the reviewed source pin from its lockfile. A release pin must include the suite and verification commands; 1.1.1 does not. |
 | `node-version` | `22` | Node.js runtime used by the suite runner. |
 | `provider` | `stub` | Provider ID. A live provider requires `model`, explicit secret opt-in, and a key from the caller. |
 | `model` | Empty | Model name for a live provider. |
@@ -99,7 +99,7 @@ Set `comment: 'false'` and keep only `contents: read` when the job does not post
 | `comment` | `true` | Post/update PR comment with results |
 | `upload-artifacts` | `true` | Upload result JSON + badge as artifacts |
 | `node-version` | `20` | Node.js version |
-| `amc-version` | `1.2.0` | Verified GitHub Release version; `local` builds the action checkout. npm is not a live channel. |
+| `amc-version` | `1.1.1` | Verified GitHub Release version; `local` builds the action checkout. npm is not a live channel. |
 | `working-directory` | `.` | Directory to run AMC in |
 | `answers-file` | (none) | JSON answers file: scores self-reported survey answers (`amc quickscore --rapid --answers`) instead of ledger evidence |
 

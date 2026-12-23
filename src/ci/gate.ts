@@ -5,6 +5,7 @@ import { evaluateExperimentGate } from "../experiments/experimentGatePolicy.js";
 import type { DiagnosticReport, GatePolicy, LayerName } from "../types.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 import {
   isAuditEvidenceSha256 as isSha256,
   auditTimestampPresent as timestampPresent,
@@ -202,8 +203,9 @@ export function evaluateGatePolicy(params: {
   const reasons: string[] = [];
 
   if (params.report.integrityIndex < params.policy.minIntegrityIndex) {
-    reasons.push(
-      `IntegrityIndex ${params.report.integrityIndex.toFixed(3)} is below minimum ${params.policy.minIntegrityIndex.toFixed(3)}`
+    reasons.push(measuredEvidence(params.report).integrityIndex === null
+      ? `IntegrityIndex was not measured (no accepted evidence); the minimum is ${params.policy.minIntegrityIndex.toFixed(3)}`
+      : `IntegrityIndex ${params.report.integrityIndex.toFixed(3)} is below minimum ${params.policy.minIntegrityIndex.toFixed(3)}`
     );
   }
 

@@ -32,7 +32,7 @@ inputs:
     required: false
     default: ''
   amc-version:
-    description: 'Pinned release (currently "1.2.0") for maturity scoring, or "local" (the suite default) to build the action checkout.'
+    description: 'Pinned release (currently "1.1.1") for maturity scoring, or "local" (the suite default) to build the action checkout.'
     required: false
     default: ''
   working-directory:
@@ -122,7 +122,7 @@ runs:
         AMC_VAULT_PASSPHRASE: ''
       run: |
         set -euo pipefail
-        VERSION="1.2.0"
+        VERSION="1.1.1"
         repository=$(CDPATH= cd -- "$GITHUB_ACTION_PATH/.." && pwd -P)
         bash "$GITHUB_ACTION_PATH/install-cli.sh" "${AMC_VERSION:-$VERSION}" "$VERSION" "$repository"
 
@@ -210,14 +210,14 @@ runs:
         echo "result_path=$RESULT_PATH" >> "$GITHUB_OUTPUT"
 
         # No evidence yet is a result, never a crash and never a score: quickscore exits 1 with AUTO_NO_EVIDENCE, or its
-        # report's result is not evaluated. score and level stay empty.
+        # report's result is not evaluated, or (release 1.1.1) only its evidence readiness says so. score and level stay empty.
         if [ "$(echo "$RESULT" | jq -r '.incomplete == true or .questionApplicability.status == "over_limit"')" = "true" ]; then
           echo "incomplete=true" >> "$GITHUB_OUTPUT"
           echo "evidence=none" >> "$GITHUB_OUTPUT"
           node "$GITHUB_ACTION_PATH/score-summary.cjs" no-evidence "$RESULT_PATH" "$AGENT_ID" >> "$GITHUB_STEP_SUMMARY"
           exit 0
         fi
-        if [ "$(echo "$RESULT" | jq -r '.scoreStatus == "AUTO_NO_EVIDENCE" or .statusDimensions.result == "not_evaluated"')" = "true" ]; then
+        if [ "$(echo "$RESULT" | jq -r '.scoreStatus == "AUTO_NO_EVIDENCE" or .statusDimensions.result == "not_evaluated" or (.evidenceReadiness.reasonCodes // [] | index("NO_ACCEPTED_EVIDENCE") != null)')" = "true" ]; then
           echo "evidence=none" >> "$GITHUB_OUTPUT"
           node "$GITHUB_ACTION_PATH/score-summary.cjs" no-evidence "$RESULT_PATH" "$AGENT_ID" >> "$GITHUB_STEP_SUMMARY"
           exit 0
@@ -303,7 +303,7 @@ runs:
 
         if [ -n "$RAW_BASE_RESULT" ]; then
           BASE_RESULT=$(printf '%s\n' "$RAW_BASE_RESULT" | extract_json)
-          BASE_SCORE=$(echo "$BASE_RESULT" | jq -r 'if .incomplete == true or .questionApplicability.status == "over_limit" or .scoreStatus == "AUTO_NO_EVIDENCE" or .statusDimensions.result == "not_evaluated" then empty else .score // .percentage // ([.layerScores[]?.avgFinalLevel] | if length > 0 then add / length * 100 | round / 100 else empty end) end')
+          BASE_SCORE=$(echo "$BASE_RESULT" | jq -r 'if .incomplete == true or .questionApplicability.status == "over_limit" or .scoreStatus == "AUTO_NO_EVIDENCE" or .statusDimensions.result == "not_evaluated" or (.evidenceReadiness.reasonCodes // [] | index("NO_ACCEPTED_EVIDENCE") != null) then empty else .score // .percentage // ([.layerScores[]?.avgFinalLevel] | if length > 0 then add / length * 100 | round / 100 else empty end) end')
           if [[ -n "$BASE_SCORE" && ! "$BASE_SCORE" =~ ^-?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$ ]]; then
             echo "::error::AMC produced an invalid baseline score."
             exit 1

@@ -157,7 +157,7 @@ Receipt verification requires monitor public key(s):
 When correlation is weak or invalid:
 - AMC emits `TRACE_RECEIPT_INVALID`, `TRACE_EVENT_HASH_NOT_FOUND`, `TRACE_BODY_HASH_MISMATCH`, `TRACE_AGENT_MISMATCH`, `TRACE_CORRELATION_LOW`.
 - IntegrityIndex is penalized.
-- maturity caps are applied for observability/verification/honesty questions.
+- No level changes: the findings show in the integrity index only.
 
 ## ToolHub consequential executions (P1-54)
 

@@ -28,6 +28,15 @@ export type IntakeSummaryWriter = (shed: IntakeShed, level: IntakeLevel) => void
 interface Counter { windowStart: number; count: number; backpressure: boolean; shed: IntakeShed | null }
 
 export const OBSERVATION_LIMITS: IntakeLimits = { session: 120, lease: 360, workspace: 1_200, windowMs: 60_000, maxEntries: 4_096, summaryIds: 50 };
+/** The batch OpenTelemetry's exporters send unless told otherwise. */
+export const TELEMETRY_BATCH_RECORDS = 512;
+/**
+ * Telemetry (OTLP) has counters of its own, so what an agent exports can never refuse an observation or deny a call. A
+ * minute admits four full batches of one agent (`session`), whichever lease it uses: the 2,048 records an exporter
+ * queues by default. Every refused request is written at once (summaryIds 0), because an exporter may not send again.
+ */
+export const TELEMETRY_LIMITS: IntakeLimits = { session: 4 * TELEMETRY_BATCH_RECORDS, workspace: 16 * TELEMETRY_BATCH_RECORDS,
+  windowMs: 60_000, maxEntries: 4_096, summaryIds: 0 };
 const REGISTRATION_LIMITS: IntakeLimits = { lease: 30, workspace: 60, windowMs: 60_000, maxEntries: 4_096, summaryIds: 0 };
 
 /** The digest a summary row carries of the ids it lists. */
@@ -83,26 +92,26 @@ export class IntakeCounters {
   }
 
   /**
-   * Count one request at every level; null when admitted. Otherwise nothing is counted and the level that refused it is
-   * returned; with `write`, the request is shed: added to the pending summary of the most specific counter there is,
+   * Count one request of `count` records at every level; null when admitted. Otherwise nothing is counted and the level that
+   * refused it is returned; with `write`, the request is shed: added to the pending summary of the most specific counter there is,
    * which goes under backpressure with the counter that refused, and written at once when it is the first of an episode,
    * when it reaches `summaryIds`, or when no counter can hold it.
    */
-  admit(scope: IntakeScope, now: number, write?: IntakeSummaryWriter, ids?: { toolUseId: string; actionId: string }): IntakeLevel | null {
+  admit(scope: IntakeScope, now: number, write?: IntakeSummaryWriter, ids?: { toolUseId: string; actionId: string }, count = 1): IntakeLevel | null {
     const rows = this.levels().map((level) => ({ level, key: this.key(level, scope), counter: this.counter(this.key(level, scope), now) }));
-    const full = rows.find(({ level, counter }) => counter === null || counter.count >= this.limits[level]!);
+    const full = rows.find(({ level, counter }) => counter === null || counter.count + count > this.limits[level]!);
     if (!full) {
       for (const row of rows) {
         // A counter admitting again has recovered: what it shed since its last summary row is written first.
         if (row.counter!.shed && write) write(row.counter!.shed, row.level);
-        this.counters.set(row.key, { ...row.counter!, count: row.counter!.count + 1, backpressure: false, shed: null });
+        this.counters.set(row.key, { ...row.counter!, count: row.counter!.count + count, backpressure: false, shed: null });
       }
       return null;
     }
     if (!write) return full.level;
     const holder = rows.find((row) => row.counter !== null) ?? null;
     const previous = holder?.counter?.shed ?? null;
-    const shed: IntakeShed = { since: previous?.since ?? now, count: (previous?.count ?? 0) + 1,
+    const shed: IntakeShed = { since: previous?.since ?? now, count: (previous?.count ?? 0) + count,
       toolUseIds: [...(previous?.toolUseIds ?? []), ...(ids ? [ids.toolUseId] : [])], actionIds: [...(previous?.actionIds ?? []), ...(ids ? [ids.actionId] : [])] };
     for (const row of rows) {
       if (row.counter && (row === holder || row.level === full.level)) this.counters.set(row.key, { ...row.counter, backpressure: true, shed: row === holder ? shed : row.counter.shed });

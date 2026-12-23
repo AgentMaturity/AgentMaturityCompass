@@ -19,6 +19,8 @@ import { envelopeForStoredRun, envelopeForUnverifiedResult } from "../claims/eli
 import { renderClaimLabel, renderClaimLegend } from "../claims/eligibility/render.js";
 import type { ClaimKind, StatusDimensions } from "../claims/eligibility/types.js";
 import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
+import { latestRunFile, readRunReportBytes } from "../diagnostic/runReportResolution.js";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -74,7 +76,8 @@ export interface AgentTransparencyReport {
   trustEvidence: {
     latestRunId: string;
     reportSha256: string;
-    integrityIndex: number;
+    /** Null when the agent's newest run accepted no evidence, or there is neither a run nor a maturity BOM. */
+    integrityIndex: number | null;
     assurancePacksCovered: number;
     assurancePacksPassed: number;
     merkleRootHash: string | null;
@@ -189,16 +192,8 @@ function loadLatestRun(
   agentId: string
 ): DiagnosticReport | null {
   try {
-    const paths = getAgentPaths(workspace, agentId);
-    if (!existsSync(paths.runsDir)) return null;
-    const files = readdirSync(paths.runsDir)
-      .filter((f) => f.endsWith(".json"))
-      .sort()
-      .reverse();
-    if (files.length === 0) return null;
-    return JSON.parse(
-      readFileSync(join(paths.runsDir, files[0]!), "utf8")
-    ) as DiagnosticReport;
+    const latest = latestRunFile(workspace, agentId);
+    return latest ? JSON.parse(readRunReportBytes(workspace, latest).toString("utf8")) as DiagnosticReport : null;
   } catch (err) {
     // Data unavailable — return null to indicate missing (not corrupt)
     return null;
@@ -249,11 +244,11 @@ export function generateTransparencyReport(
 
   const level = overallLevel(layerScores);
   const trustScore = trustScoreFrom(level);
-  const integrityIndex = run?.integrityIndex ?? bom?.integrityIndex ?? 0;
+  const integrityIndex = run ? measuredEvidence(run).integrityIndex : bom?.integrityIndex ?? null;
   const evidenceStanding: EvidenceStanding =
-    integrityIndex >= 0.9 && level >= 4
+    (integrityIndex ?? 0) >= 0.9 && level >= 4
       ? "evidence_supported"
-      : integrityIndex >= 0.6 || level >= 2
+      : (integrityIndex ?? 0) >= 0.6 || level >= 2
       ? "partial_evidence"
       : "insufficient_evidence";
 
@@ -304,10 +299,11 @@ export function generateTransparencyReport(
         dimension: "Security & Isolation",
       });
     }
-    if (integrityIndex < 0.5) {
+    if (integrityIndex === null || integrityIndex < 0.5) {
       risks.push({
         severity: "critical",
-        description: `Low integrity index (${(integrityIndex * 100).toFixed(0)}%) — evidence chain unreliable`,
+        description: integrityIndex === null ? "Integrity not measured: AMC has accepted no evidence for this agent yet"
+          : `Low integrity index (${(integrityIndex * 100).toFixed(0)}%) — evidence chain unreliable`,
         dimension: "Evidence & Auditability",
       });
     }
@@ -499,7 +495,7 @@ export function renderTransparencyReportMarkdown(
   lines.push(`| Field | Value |`);
   lines.push(`|-------|-------|`);
   lines.push(`| Run ID | \`${report.trustEvidence.latestRunId}\` |`);
-  lines.push(`| Integrity Index | ${(report.trustEvidence.integrityIndex * 100).toFixed(0)}% |`);
+  lines.push(`| Integrity Index | ${report.trustEvidence.integrityIndex === null ? "not measured" : `${(report.trustEvidence.integrityIndex * 100).toFixed(0)}%`} |`);
   lines.push(`| Assurance Packs Covered | ${report.trustEvidence.assurancePacksCovered} |`);
   lines.push(`| Assurance Packs Passed | ${report.trustEvidence.assurancePacksPassed} |`);
   if (report.trustEvidence.reportSha256) {

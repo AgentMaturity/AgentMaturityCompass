@@ -14,6 +14,7 @@ import { ratioOrNull } from "../utils/ratio.js";
 import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { checkScopedEgress, isEgressRefusal } from "../residency/checkEgress.js";
+import { normalizeFrameworkName } from "./frameworks.js";
 import { boundedFeedText, sourceItems } from "./regulatory/sourceItems.js";
 import { DEFAULT_REGULATORY_FEEDS } from "./regulatory/feeds.js";
 
@@ -523,13 +524,14 @@ export class RegulatoryMonitor extends EventEmitter {
     const coveredCount = change.impactedControls.filter(c => covered.includes(c)).length;
     const currentCoverage = ratioOrNull(coveredCount * 100, change.impactedControls.length);
 
-    // Build remediation plan with dependency ordering
+    // Build remediation plan with dependency ordering. A feed can name a framework that AMC has no report for.
+    const reported = normalizeFrameworkName(change.framework);
     const remediationPlan: RemediationStep[] = gaps.map((gap, i) => ({
       order: i + 1,
       action: `${gap.currentStatus === "partial" ? "Complete" : "Implement"} ${gap.controlName} coverage`,
       amcModule: gap.amcModules[0] ?? "comply",
-      amcCommand: gap.amcModules[0] !== "manual_review"
-        ? `amc comply check --framework ${change.framework} --control ${gap.controlId}`
+      amcCommand: reported && gap.amcModules[0] !== "manual_review"
+        ? `amc compliance report --framework ${reported}`
         : undefined,
       estimatedHours: gap.estimatedEffort === "trivial" ? 1 : gap.estimatedEffort === "moderate" ? 4 : gap.estimatedEffort === "significant" ? 16 : 40,
       priority: gap.requiredStatus === "mandatory" ? "critical" : "high",

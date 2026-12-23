@@ -54,18 +54,18 @@ export async function handleEvidenceRoute(
   // GET /api/v1/evidence/gaps — evidence gaps for agent
   if (pathname === '/api/v1/evidence/gaps' && method === 'GET') {
     try {
-      const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
+      const { chosenAgentId } = await import('../fleet/chosenAgent.js');
+      const agentId = chosenAgentId(workspace, queryParam(req.url ?? '', 'agentId'));
       const runId = queryParam(req.url ?? '', 'runId');
       const { loadRunReport } = await import('../diagnostic/runner.js');
       let report;
       if (runId) {
         report = loadRunReport(workspace, runId, agentId);
       } else {
-        // Load latest run by finding most recent file
         const { getAgentPaths } = await import('../fleet/paths.js');
         const paths = getAgentPaths(workspace, agentId);
-        const { runReportFilesIn } = await import('../diagnostic/runReportResolution.js');
-        const runs = runReportFilesIn(workspace, paths.runsDir).sort().reverse();
+        const { runFilesNewestFirst } = await import('../diagnostic/runReportResolution.js');
+        const runs = runFilesNewestFirst(workspace, agentId);
         if (!runs.length) {
           const note = existsSync(paths.runsDir) ? {} : { note: 'No runs found' };
           apiSuccess(res, { agentId, gaps: [], total: 0, ...note }); return true;

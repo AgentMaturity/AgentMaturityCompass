@@ -1,6 +1,7 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { approvalPolicyPath } from "../../src/approvals/approvalPolicyEngine.js";
@@ -81,6 +82,11 @@ function reviewerApprove(f: Fixture, approvalId: string, who: { user: { userId: 
   return approvalsCli("approve", "--agent", "default", "--mode", "execute", "--reason", "reviewed", "--user-id", who.user.userId,
     "--username", who.user.username, "--roles", who.user.roles.join(","), "--session-token-file", who.tokenFile, "--expect-request-digest", digest, approvalId);
 }
+
+/** The installed command itself: only a real process has an exit code. */
+const CLI = resolve(startCwd, "dist/cli.js");
+const amc = (f: Fixture, ...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { cwd: f.workspace, encoding: "utf8",
+  env: { ...process.env, HOME: f.root, AMC_HOME: join(f.root, "amc-home"), NO_COLOR: "1", FORCE_COLOR: undefined } });
 
 const allDecisions = (f: Fixture) => listApprovalDecisions({ workspace: f.workspace, agentId: "default", includeUncounted: true });
 const onlyRequest = (f: Fixture) => { const rows = auditRequestListForApi(f.workspace); expect(rows).toHaveLength(1); return rows[0]!; };
@@ -262,6 +268,19 @@ describe("audit request approve binds the approver to the session", () => {
     expect(summary).toMatch(/If it is still pending, approve it with/);
   });
 
+  it("a repeated approval that records nothing ends with exit code 1 and says so", async () => {
+    const f = fixture(), owner = f.login("olga", ["OWNER"]);
+    const { requestId } = (await create(f, { sessionTokenFile: f.login("asha", ["AUDITOR"]).tokenFile })).request;
+    const again = () => amc(f, "audit", "request", "approve", requestId, "--session-token-file", owner.tokenFile);
+    const first = again();
+    expect(first.status, first.stderr).toBe(0);
+    expect(first.stdout).toContain("your approval is recorded");
+    const second = again();
+    expect(second.stdout, second.stderr).toContain("no decision was recorded");
+    expect(second.status).toBe(1);
+    expect(allDecisions(f)).toHaveLength(1);
+  }, 120_000);
+
   it("is blocked in agent mode", async () => {
     const f = fixture();
     const auditor = f.login("ada", ["AUDITOR"]);
@@ -286,18 +305,15 @@ describe("a fulfilled request names only the approvals the quorum counted", () =
   const fulfil = (f: Fixture, requestId: string) => auditRequestFulfillForApi({ workspace: f.workspace, requestId,
     outFile: ".amc/audit/binders/exports/workspace/workspace/requested.amcaudit" });
 
-  // Today's behaviour, pinned until approval consumption compares counted rows only: the request stays open.
-  it("fulfilment is refused while an uncounted self-asserted row is on disk", async () => {
-    const { f, second, requestId, approvalId } = await raisedWithTwoApprovers();
+  it("a self-asserted vote that does not count neither holds the release nor is named in it", async () => {
+    const { f, owner, second, requestId, approvalId } = await raisedWithTwoApprovers();
     await approvalsCli("approve", "--agent", "default", "--mode", "simulate", "--reason", "typed", "--username", "grace",
       "--user-id", second.user.userId, "--roles", "OWNER", approvalId);
     await reviewerApprove(f, approvalId, second);
     expect(allDecisions(f).map(row => row.authentication).sort()).toEqual(["authenticated", "authenticated", "self-asserted"]);
-    const refused = await fulfil(f, requestId).then(() => null, (error: unknown) => error);
-    const causes: string[] = [];
-    for (let at = refused; at instanceof Error; at = at.cause) causes.push(at.message);
-    expect(causes.join(" <- ")).toMatch(/original approval decision admission differs from captured bytes/);
-    expect(onlyRequest(f).status).toBe("OPEN");
+    const { request } = await fulfil(f, requestId);
+    expect(request.status).toBe("FULFILLED");
+    expect(request.approvals?.map(row => row.userIdHash)).toEqual([hash16(owner.user.userId), hash16(second.user.userId)]);
   });
 
   it("leaves out a signed-in user's approval that the quorum did not count", async () => {

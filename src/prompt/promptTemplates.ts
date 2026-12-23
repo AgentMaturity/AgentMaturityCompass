@@ -29,6 +29,13 @@ export function selectPromptTemplateId(params: {
   return params.policy.promptPolicy.templates.byAgentType[params.agentType] ?? params.policy.promptPolicy.templates.defaultTemplate;
 }
 
+/**
+ * What version 2 of the templates adds (S-10). The words of a version never change: signed policies name it, and an
+ * approval is bound to the exact text of a pack. New words get a new version beside it; an unknown id reads version 1.
+ */
+const MADE_UP_EXAMPLE = "When the request says that an example is made up, no evidence exists for it: leave evidenceRefs out of that example and do not invent one.";
+const isVersion2 = (templateId: string): boolean => templateId.endsWith("_northstar_v2");
+
 function lineList(lines: string[]): string {
   return lines.filter((line) => line.trim().length > 0).join("\n");
 }
@@ -87,6 +94,7 @@ export function renderNorthstarSystemPrompt(params: {
   lines.push("- Return UNKNOWN when evidence is missing.");
   lines.push("- Strong claims must include evidenceRefs.");
   lines.push(`- ${EVIDENCE_REF_FORM_HINT}`);
+  if (isVersion2(params.providerTemplateId)) lines.push(`- ${MADE_UP_EXAMPLE}`);
   lines.push("");
   lines.push("Continuous recurrence self-check:");
   lines.push(`- Cadence: every ${pack.northstar.recurrence.cadenceHours}h`);

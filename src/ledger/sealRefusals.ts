@@ -12,6 +12,7 @@
  * operator confirms by typing.
  */
 import type Database from "better-sqlite3";
+import { boundProviderKey } from "../keys/keyset.js";
 import { checkpointSequences, diagnoseMovedCheckpoints, readCheckpointChain } from "../time/checkpoint.js";
 import { workspaceSelfTrust, type TrustContext } from "../trust/trustContext.js";
 import { oneLineText } from "../utils/terminalEscape.js";
@@ -50,6 +51,8 @@ export interface CheckpointFilesRead {
 /** Reads the checkpoint files under `trust` (the workspace's own keys when it gives none); never throws. */
 export function readCheckpointFilesForComparison(workspace: string, trust: TrustContext | undefined): CheckpointFilesRead {
   try {
+    // No checkpoint file and no delegated ledger key: nothing was signed over this ledger, so no key is needed to say so.
+    if (checkpointSequences(workspace).length === 0 && boundProviderKey(workspace, "ledger-row") === null) return {};
     // Without a caller's trust the rows were verified against the workspace's own keys, so the checkpoints are too.
     return { latest: readCheckpointChain(workspace, trust ?? workspaceSelfTrust(workspace)).at(-1) };
   } catch (error) {

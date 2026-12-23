@@ -33,6 +33,8 @@ import { effectiveTrustTier } from "../claims/evidenceProvenance.js";
 import { industryPackClaim } from "../claims/claimEligibilityService.js";
 import { getPackById, INDUSTRY_PACKS } from "../domains/industryPacks.js";
 import { QUESTIONNAIRE_NOTICE } from "../domains/questionnaireLabel.js";
+import { runRowsOfAgent } from "../diagnostic/runReportResolution.js";
+import { resolveAgentId } from "../fleet/paths.js";
 import { openLedger } from "../ledger/ledger.js";
 import { getPublicKeyHistory } from "../crypto/keys.js";
 import { createIncidentStore } from "../incidents/incidentStore.js";
@@ -474,7 +476,7 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
           dims || "  (No dimension data)",
           ``,
           `### Trust Evidence`,
-          `Integrity Index: ${report.trustEvidence.integrityIndex}`,
+          `Integrity Index: ${report.trustEvidence.integrityIndex ?? "not measured"}`,
           `Assurance Packs: ${report.trustEvidence.assurancePacksPassed}/${report.trustEvidence.assurancePacksCovered} passed`,
           `Window: ${window ?? "14d"}`,
         ].join("\n");
@@ -565,11 +567,7 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
       try {
         const ledger = openLedger(ws);
         try {
-          const runs = ledger.listRuns();
-          const agentRuns = runs.filter((r) => {
-            const targetId = r.target_profile_id;
-            return targetId === agentId || targetId === null;
-          });
+          const agentRuns = runRowsOfAgent(ws, ledger.listRuns(), resolveAgentId(ws, agentId));
 
           if (agentRuns.length === 0) {
             return withClaim(`No diagnostic runs found for agent "${agentId}". Run \`amc quickscore\` first.`,

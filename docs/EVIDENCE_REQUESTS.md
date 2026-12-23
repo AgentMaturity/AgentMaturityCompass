@@ -47,7 +47,7 @@ amc approvals login --username <owner> --token-file ./owner.session
 amc audit request approve <requestId> --session-token-file ./owner.session --reason "Share the selected access check"
 ```
 
-The first approval prints an approval ID. A different authorized reviewer uses that ID and the digest shown by `amc approvals show` in the [approval workflow](APPROVALS.md), or confirms in Studio. Repeating the owner's command does not add a vote. Optional `--requester` and `--actor` values must match the signed-in user.
+The first approval prints an approval ID. A different authorized reviewer uses that ID and the digest shown by `amc approvals show` in the [approval workflow](APPROVALS.md), or confirms in Studio. Repeating the owner's command does not add a vote: it says so and ends with exit code 1. If your workspace asks for an electronic signature on these approvals, the owner's command keeps the request, records no vote and names the command that signs it. Optional `--requester` and `--actor` values must match the signed-in user.
 
 An authorized operator with local owner access uses the **evidence request ID** and a new file name. The recipient uses a public key obtained separately.
 

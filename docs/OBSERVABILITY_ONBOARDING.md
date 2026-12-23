@@ -29,18 +29,18 @@ Keep an existing SDK, provider and processor. Configure the current trace export
 
 ### Limits the exporter meets
 
-The receiver checks these limits before it stores anything. A request over a limit is refused whole, and nothing of it is recorded. The receiver answers a protobuf request in protobuf; Studio's own write limit, and its other checks before a request reaches the receiver, answer in JSON.
+The receiver checks these limits before it stores anything. A request over a limit is refused whole: nothing of it is recorded except one signed row that says what AMC refused, why, and how many records the request held where AMC counted them. The receiver answers a protobuf request in protobuf; Studio's own limit on requests, and its other checks before a request reaches the receiver, answer in JSON and leave no row.
 
 | Limit | Value | What the exporter sees |
 |---|---|---|
-| Records per request (spans) | 120 | 413 |
-| Body size, as sent and after gzip is inflated | 1 MiB | 413 |
-| Records per minute | 120 for one agent, counted over its OTLP records only (spans, log records and metric data points together; hook observations do not count here); 360 for one lease; 1,200 for the workspace, a count the workspace shares with hook observations | 429 with `retry-after` |
-| Requests per minute | the lease's own: 60 for `lease-file`, 600 for `amc connect --print-env` | 429 with `retry-after` |
-| Write requests per minute through Studio | 180 from one client address, counted with every other write to Studio from that address; every client on the same loopback address shares it, so it caps an `amc connect` lease below its 600 | 429 in JSON, without `retry-after` |
+| Records per request (spans) | 512, the batch that OpenTelemetry's exporters send by default | 413 |
+| Body size, as sent and after gzip is inflated | 4 MiB | 413 |
+| Records per minute | 2,048 for one agent (spans, log records and metric data points together, whichever lease they come with); 8,192 for the workspace. Hook observations are counted apart | 429 with `retry-after` |
+| Requests per minute | the lease's own: 60 for `lease-file`, 600 for `amc connect --print-env` | 429 with `retry-after`; one signed row a minute |
+| Requests per minute through Studio | 600 from one client address for telemetry, hooks and model calls together; every client on the same loopback address shares it. What a person does in the console is counted apart | 429 in JSON, with `retry-after` |
 | Lease lifetime | 10 minutes for `lease-file`, 8 hours for `amc connect --print-env` | 401 once the lease has expired |
 
-Under OTLP an exporter retries 429 and 503 and drops the batch on 400, 401, 413 and 415. The configuration above turns the Collector's retry off, so behind it even a 429 drops the batch. Keep the SDK's batch below 120 spans, for example with `OTEL_BSP_MAX_EXPORT_BATCH_SIZE=100`, and issue a new lease before the old one expires.
+Under OTLP an exporter retries 429 and 503 and drops the batch on 400, 401, 413 and 415. The configuration above turns the Collector's retry off, so behind it even a 429 drops the batch. Issue a new lease before the old one expires.
 
 Record a UTC timestamp before sending, call or flush the application as required by its SDK, then verify from the AMC workspace.
 
@@ -49,7 +49,7 @@ amc observe otel-setup verify --agent assistant --project support \
   --trace-id "$TRACE_ID" --span-id "$SPAN_ID" --since "$START_UTC"
 ```
 
-A verified receipt exits 0. A valid search with no matching receipt exits 1 and reports `no-matching-receipt`. An HTTP success on its own can acknowledge an empty export or an upstream hop. Check the clock, independent project/agent selection, SDK sampling, batching and actual exporter transport. Expired credentials require fresh issuance. A differing projection policy or a failed signature check makes the row ineligible. Local first-trace verification covers the signed SQLite receiver store.
+A verified receipt exits 0. A valid search with no matching receipt exits 1 and reports `no-matching-receipt`; when AMC refused telemetry of this agent since `--since`, the output lists those requests under `refused`, newest first and at most 20, each with its time, answer, reason and number of records (`null` when AMC did not count them). An HTTP success on its own can acknowledge an empty export or an upstream hop. Check the clock, independent project/agent selection, SDK sampling, batching and actual exporter transport. Expired credentials require fresh issuance. A differing projection policy or a failed signature check makes the row ineligible. Local first-trace verification covers the signed SQLite receiver store.
 
 ## Reproduce the transport checks
 

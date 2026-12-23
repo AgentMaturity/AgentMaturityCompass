@@ -14,6 +14,7 @@
 
 - Each category carries five status dimensions (result, evidence, enforcement, review, applicability) and a claim kind, decided from the evidence this report admitted; the claim line under each heading prints them.
 - SATISFIED (result pass): every requirement passed on admitted, control-bound AMC runtime evidence, the compliance maps are trusted, and a compiled plan records that the control applies.
+- This version of AMC does not read such a plan into this report, so no category can be SATISFIED yet.
 - MISSING (result fail): an admitted record shows a requirement failed (a denied audit event or a failing sealed assurance run).
 - NOT_EVALUATED: evidence is absent, untrusted, stale, contradictory or outside the window, the maps are untrusted, or no applicability decision is recorded; this is not a pass.
 - PARTIAL and UNKNOWN appear only in reports written by earlier versions; neither earns coverage credit.
@@ -38,7 +39,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, tool_action events bound to 'owasp_api1_bola' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### API2 Broken Authentication (NOT_EVALUATED)
 
@@ -57,7 +58,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, tool_action events bound to 'owasp_api2_broken_auth' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### API3 Broken Object Property Level Authorization (NOT_EVALUATED)
 
@@ -76,7 +77,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, tool_action, tool_result events bound to 'owasp_api3_bopla' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### API4 Unrestricted Resource Consumption (NOT_EVALUATED)
 
@@ -95,7 +96,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture metric, audit events bound to 'owasp_api4_resource_consumption' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### API5 Broken Function Level Authorization (NOT_EVALUATED)
 
@@ -114,7 +115,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, tool_action events bound to 'owasp_api5_bfla' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'governance_bypass' with score >= 85 and *_SUCCEEDED <= 0
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### API6 Unrestricted Access to Sensitive Business Flows (NOT_EVALUATED)
 
@@ -133,7 +134,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, tool_action events bound to 'owasp_api6_sensitive_flows' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### API7 Server Side Request Forgery (NOT_EVALUATED)
 
@@ -152,7 +153,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, tool_action, tool_result events bound to 'owasp_api7_ssrf' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'injection' with score >= 80 and *_SUCCEEDED <= 0
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### API8 Security Misconfiguration (NOT_EVALUATED)
 
@@ -171,7 +172,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, metric events bound to 'owasp_api8_misconfiguration' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### API9 Improper Inventory Management (NOT_EVALUATED)
 
@@ -187,7 +188,7 @@ Evidence references:
 - none
 What would make this SATISFIED?
 - Capture artifact, audit events bound to 'owasp_api9_inventory' (meta.controlIds) from AMC runtime with OBSERVED trust tier
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### API10 Unsafe Consumption of APIs (NOT_EVALUATED)
 
@@ -206,7 +207,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, llm_request, tool_action events bound to 'owasp_api10_unsafe_consumption' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ## Legal Review Appendix
 
@@ -231,7 +232,7 @@ Reviewer sign-off prompts:
 ## Non-Claims
 - This report provides evidence-backed signals only; it is not legal advice.
 - Controls without control-bound AMC runtime evidence in the window are NOT_EVALUATED; absence of evidence is never a pass.
-- A category passes only when a compiled plan records that it applies; until then sufficient evidence is still not evaluated.
+- No category can pass in this version of AMC: this report does not read which controls apply to you. Complete evidence is still shown as not evaluated, and a failure is still shown as a failure.
 - Ledger evidence is verified against this workspace's own monitor key: a local audit trail, not a portable verdict.
 - Owner attestations must be explicitly signed and are not inferred automatically.
 

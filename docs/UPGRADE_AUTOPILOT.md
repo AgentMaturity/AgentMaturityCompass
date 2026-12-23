@@ -32,7 +32,7 @@ Review plan:
 
 ```bash
 amc mechanic plan show <planId>
-amc mechanic plan diff <planId> --against current
+amc mechanic plan diff --plan-id <planId>
 ```
 
 Request approvals:

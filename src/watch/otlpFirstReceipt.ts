@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
+import { REFUSED_TELEMETRY_KIND } from "../bridge/claudeCodeObservations.js";
 import { getPublicKeyPem } from "../crypto/keys.js";
 import { boundProviderKey } from "../keys/keyset.js";
-import { openLedger } from "../ledger/ledger.js";
+import { openLedger, verifyEvidenceEventIntegrity } from "../ledger/ledger.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { projectPrefix, readProjectedSpanRow, validProjectionRegion } from "./traceProjection.js";
 import { verifyMonitorTrustRoot, verifyRowIntegrity } from "../persistence/sessionStoreVerification.js";
@@ -62,5 +64,29 @@ export function firstTraceReceipt(q: TraceReceiptQuery) {
       return null;
     });
     return read();
+  } finally { ledger.close(); }
+}
+
+const refusedRowSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal(REFUSED_TELEMETRY_KIND), agentId: z.string(), status: z.number(), records: z.number().nullable(), reason: z.string() }),
+  z.object({ kind: z.literal("amc.otlp-intake-summary/v1"), agentId: z.string(), cap: z.string(), count: z.number() })
+]);
+
+/** What AMC refused of this agent's telemetry since `since`, newest first, from its own signed rows that verify: at most 20. */
+export function refusedTelemetry(q: { workspace: string; agent: string; since: number }): Array<{ at: string; status: number; records: number | null; reason: string }> {
+  if (!existsSync(join(q.workspace, ".amc", "evidence.sqlite"))) return [];
+  const ledger = openLedger(q.workspace, { readonly: true });
+  try {
+    const rows = ledger.db.prepare("SELECT * FROM evidence_events WHERE (id GLOB 'otlprefused_*' OR id GLOB 'otlpintake_*') AND ts >= ? ORDER BY ts DESC, rowid DESC LIMIT ?")
+      .all(q.since, scanLimit) as EvidenceEvent[];
+    const refused: Array<{ at: string; status: number; records: number | null; reason: string }> = [];
+    for (const event of rows) {
+      const { data } = refusedRowSchema.safeParse(JSON.parse(evidenceWithOpenedMetadata(q.workspace, event, true).meta_json));
+      if (data?.agentId !== q.agent || !verifyEvidenceEventIntegrity({ ledger, eventId: event.id, requireReceipt: true, requireSealedSession: true }).ok) continue;
+      refused.push({ at: new Date(event.ts).toISOString(), ...(data.kind === REFUSED_TELEMETRY_KIND ? { status: data.status, records: data.records, reason: data.reason }
+        : { status: 429, records: data.count, reason: `More records than AMC takes in a minute from one ${data.cap === "workspace" ? "workspace" : "agent"}.` }) });
+      if (refused.length === 20) break;
+    }
+    return refused;
   } finally { ledger.close(); }
 }

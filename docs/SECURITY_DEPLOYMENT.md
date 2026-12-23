@@ -31,5 +31,5 @@
 - Evidence remains monitor-signed and hash-chained.
 - ToolHub/Governor enforce policy and approval/ticket checks outside agent process.
 - Lease verification is required for gateway/proxy/toolhub access.
-- Unsafely modified configs degrade trust and cap maturity.
+- Settings changed without a valid signature lower the integrity index of a run and hold every question at level 3 or lower.
 - Transparency + Merkle checks reveal tampering in issued artifacts.

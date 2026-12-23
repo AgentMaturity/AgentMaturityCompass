@@ -62,7 +62,7 @@ function applyChangesets(root, version, changesets, commitOf) {
 }
 export const SOURCE_PROSE = ["README.md", "docs/GETTING_STARTED.md", "docs/INSTALL.md", "docs/NATIVE_AGENT_WORKFLOW.md", "website/install-channel.json"];
 /** Action and workflow defaults that name the release they install. */
-export const VERSION_DEFAULTS = ["action.yml", "amc-action/action.yml", "amc-action/README.md", ".github/workflows/amc-score.yml"];
+export const VERSION_DEFAULTS = ["amc-action/action.yml", "amc-action/README.md", ".github/workflows/amc-score.yml"];
 
 const headingOf = (part) => /^## \[?([^\]\s]+)/.exec(part)?.[1];
 

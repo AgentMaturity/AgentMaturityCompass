@@ -29,7 +29,7 @@ This is the **weakest-link principle**: a chain of agents is only as trustworthy
 ```bash
 amc fleet trust-init                          # Initialize trust composition graph
 amc fleet trust-add-edge --from a1 --to a2    # Agent a1 delegates to a2
-amc fleet trust-remove-edge --from a1 --to a2
+amc fleet trust-remove-edge <edgeId>          # The id is in the list of the next command
 amc fleet trust-edges                         # List all delegation edges
 amc fleet trust-report                        # Composite trust report
 amc fleet trust-receipts                      # Verify cross-agent receipt chains
@@ -72,7 +72,7 @@ Every cross-agent delegation produces a signed receipt:
 Receipts are hash-chained into the transparency log. The full chain is verifiable:
 
 ```bash
-amc receipts-chain --receipt rcpt_a1_a2_20260223T1400Z
+amc receipts-chain rcpt_a1_a2_20260223T1400Z
 ```
 
 ---
@@ -97,7 +97,7 @@ amc governor check --agent tool-agent --action DEPLOY --risk high
 # → DENIED: agent trust level 2 < required level 4 for DEPLOY/high
 
 # Handoff with context
-amc fleet handoff --from orchestrator --to tool-agent --workorder wo_123
+amc fleet handoff --from orchestrator --to tool-agent --goal "Write the reviewed rows"
 ```
 
 ---
@@ -144,7 +144,8 @@ Key properties:
 amc pair create --agent-name "edge-agent-01" --ttl-min 60
 
 # On the edge device
-amc connect --token <pairing-token>
+amc pair redeem <pairingCode> --bridge-url <studio address> --out ./amc.token
+amc connect --token-file ./amc.token --bridge-url <studio address>
 ```
 
 The pairing flow establishes mutual trust anchors (public keys) and configures evidence sync.
@@ -164,7 +165,7 @@ When a policy changes (e.g., "all agents must now require dual-control approval 
 Fleet policy is defined in `.amc/fleet.yaml` (signed) and propagated to all agents:
 
 ```bash
-amc policy pack apply security-hardened --scope fleet
+amc fleet policy apply --policy-id security-hardened --description "Minimum evidence for every agent" --min-integrity 0.6
 ```
 
 This updates the signed policy for every agent in the fleet. Agents that cannot verify the new policy signature refuse to operate (fail-closed).
@@ -193,13 +194,13 @@ Chains influence each other only through:
 
 ### Network Revert
 
-AMC supports reverting to a previous policy state:
+Make a rollback pack of an agent's policy file before you change it:
 
 ```bash
-amc rollback-create --scope fleet --to-epoch 5
+amc rollback-create --agent agent-01 --reason "before the new policy"
 ```
 
-This creates a signed rollback pack that restores the fleet policy to epoch 5. Evidence collected after epoch 5 is not deleted — it is re-evaluated under the restored policy. The rollback itself is recorded in the transparency log (you cannot silently revert).
+The pack holds the policy file as it is now (`amc-policy.yml`, or the file named with `--policy-file`). AMC has no command that puts a pack back or returns a whole fleet to an earlier epoch: apply the earlier policy again. Evidence recorded under the later policy stays in the ledger.
 
 ---
 
@@ -210,7 +211,7 @@ This creates a signed rollback pack that restores the fleet policy to epoch 5. E
 | Aspect | Centralized | Decentralized |
 |--------|-------------|---------------|
 | Policy authority | Single workspace owner | Federated peer consensus |
-| Policy propagation | `amc policy pack apply --scope fleet` | `amc federate export/import` |
+| Policy propagation | `amc fleet policy apply` | `amc federate export/import` |
 | Evidence storage | Single `.amc/` workspace | Per-org workspaces with federation sync |
 | Trust anchors | Owner's vault keys | Peer public keys in federation config |
 | Scoring | Fleet report from single workspace | Cross-org benchmark comparison |
@@ -222,9 +223,8 @@ One AMC workspace manages all agents. The workspace owner controls policy, scori
 
 ```bash
 amc fleet init --org "Acme AI Ops"
-amc agent add --name agent-01
-amc agent add --name agent-02
-amc policy pack apply enterprise-strict --scope fleet
+amc agent add          # asks for the agent; run it once for each agent
+amc fleet policy apply --policy-id enterprise-strict --description "Minimum evidence for every agent" --min-integrity 0.8
 amc fleet report --window 30d
 ```
 

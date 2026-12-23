@@ -8,6 +8,7 @@ import inquirer from "inquirer";
 import type { Command } from "commander";
 import { openLedger } from "./ledger/ledger.js";
 import { loadRunReport } from "./diagnostic/runner.js";
+import { chosenAgentId } from "./fleet/chosenAgent.js";
 import { resolveAgentId } from "./fleet/paths.js";
 import { buildDashboard } from "./dashboard/build.js";
 import { serveDashboard } from "./dashboard/serve.js";
@@ -531,7 +532,7 @@ export function registerLateStageCliCommands({
     .option("--model <modelId>", "model id of the agent under attack (or set AMC_ASSURANCE_MODEL)")
     .option("--json", "Print JSON report to stdout")
     .action(async (agentId: string | undefined, opts: { plugins?: string[]; json?: boolean; model?: string }) => {
-      const id = agentId ?? "default";
+      const id = chosenAgentId(process.cwd(), agentId);
 
       // Attack the real agent. Without a reachable target this aborts rather
       // than grading a canned refusal.
@@ -1005,7 +1006,7 @@ export function registerLateStageCliCommands({
         console.error(chalk.gray("Example: amc pack test ./my-pack"));
         process.exit(1); return;
       }
-      const agentId = opts.agent ?? activeAgent(program) ?? "default";
+      const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
       if (autoDetected) {
         console.log(chalk.gray(`Auto-detected pack directory: ${packDir}`));
       }
@@ -1116,9 +1117,9 @@ export function registerLateStageCliCommands({
   program
     .command("badge")
     .description("Print the agent's passport badge line, from what AMC recorded (no level or score override)")
-    .option("--agent <agentId>", "agent ID (default: 'default')")
+    .option("--agent <agentId>", "agent ID (default: the agent chosen for this folder, or the only one there is)")
     .action((opts: { agent?: string }) => {
-      const agentId = opts.agent ?? "default";
+      const agentId = chosenAgentId(process.cwd(), opts.agent);
       try {
         const out = passportBadgeCli({ workspace: process.cwd(), agentId: resolveAgentId(process.cwd(), agentId) });
         console.log(out.badge);

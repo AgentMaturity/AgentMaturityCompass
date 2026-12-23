@@ -1174,7 +1174,7 @@ export function evaluateEnforceResourceLifecycle(input: {
     gates: proposal.validation.gates,
     diff: proposal.diff,
     nextCommand: decision === "block"
-      ? "amc resource rollback --dry-run"
+      ? "amc resource rollback"
       : "amc resource apply --yes"
   };
 }

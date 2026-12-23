@@ -224,8 +224,8 @@ test("repair plans the archive for a ledger whose chain verifies and whose check
   const seen = await everyEntryPoint(root);
   expect(seen.ledger).toEqual({ errors: [], exit: 0 });
   expect(seen.verifyAll.chain).toMatchObject({ status: "PASS" });
-  // After any repair archive, before this change too, verify all fails one other check: the transparency log stays in
-  // place and still holds the creation marker that the archived ledger held.
+  // The archive alone leaves the creation marker in the log only. The command writes the pair that settles it
+  // (tests/repairArchiveWayBack.test.ts); without that pair the two records disagree, as after any replaced ledger.
   expect(seen.failedChecks).toEqual(["transparency-log: the transparency log records WITNESSING_ENABLED but the evidence ledger does not: the records disagree"]);
   expect(planVerifyRepair(root)).toMatchObject({ verified: true, action: "none" });
 });
@@ -371,7 +371,7 @@ test("checkpoint files that do not verify make repair plan the archive under the
     errors: ["Signed ledger checkpoints: the checkpoint files in .amc/time/checkpoints are malformed or do not verify under the trust in use"] });
 });
 
-test("a workspace with no checkpoint fails the same transparency-log check after a repair archive", async () => {
+test("a workspace with no checkpoint fails the same transparency-log check while no record names the archive", async () => {
   const root = checkpointWorkspace(roots);
   appendSession(root, "before", ["one"]);
   breakRowSignatures(root, "before");

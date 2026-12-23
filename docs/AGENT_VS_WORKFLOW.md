@@ -41,9 +41,6 @@ Real production agents don't operate in binary SIMULATE/EXECUTE mode. They need 
 ```bash
 # Classify a system based on its AMC scores
 amc classify --agent <id>
-
-# Classify from raw scores
-amc classify --scores '{"autonomy": 3, "governance": 4}'
 ```
 
 ## Why This Matters

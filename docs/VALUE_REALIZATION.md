@@ -47,7 +47,7 @@ If gates fail:
 - numeric value outputs are nulled
 - reasons are explicit and signed
 
-A gate input that nothing measured is `null` in `gates`, never 0: the integrity index when no diagnostic run is in the lookback, and the observed and self-reported shares when the window has no value event. A KPI with no events has a `null` trust mix. A minimum above 0 then fails with `integrityIndex not measured` or `observedShare not measured (no value events)`.
+A gate input that nothing measured is `null` in `gates`, never 0: the integrity index when no diagnostic run is in the lookback or the latest one accepted no evidence, and the observed and self-reported shares when the window has no value event. A KPI with no events has a `null` trust mix. A minimum above 0 then fails with `integrityIndex not measured` or `observedShare not measured (no value events)`.
 
 ## Check the records
 

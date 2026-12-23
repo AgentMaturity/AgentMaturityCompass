@@ -377,7 +377,7 @@ describe("answers to a protobuf request are protobuf before the body is read", (
       expect(await refused(await post("/v1/traces", null, encode(request(span()))), 401)).toBe("Unauthorized");
       expect(decoder).not.toHaveBeenCalled();
       const { token } = routeLease();
-      const tooLarge = "The OTLP request is larger than 1 MiB; lower the exporter's batch size.";
+      const tooLarge = "The OTLP request is larger than 4 MiB; lower the exporter's batch size.";
       const oversized = Buffer.alloc(OTLP_LIMITS.bodyBytes + 1);
       expect(await refused(await post("/v1/traces", token, oversized), 413)).toBe(tooLarge);
       expect(await refused(await post("/v1/traces", token, gzipSync(oversized), { ...PROTOBUF, "content-encoding": "gzip" }), 413)).toBe(tooLarge);

@@ -112,8 +112,8 @@ describe("the built CLI with an unknown top-level command (run `npm run build` f
     if (suggestion) expect(result.stderr).toContain(`amc ${suggestion}`);
   });
 
-  // CLI-16: verify, user init and connect gave "FAILED", "Vault locked" and a raw "Gateway config not found" here.
-  it.each([["evidence", "verify"], ["verify", "all"], ["vault", "unlock"], ["verify"], ["user", "init"], ["connect", "--mode", "supervise"]])(
+  // CLI-16: verify, user init, lite-score and connect gave "FAILED", "Vault locked" and a raw "Gateway config not found" here.
+  it.each([["evidence", "verify"], ["verify", "all"], ["vault", "unlock"], ["verify"], ["user", "init"], ["connect", "--mode", "supervise"], ["lite-score"]])(
     "amc %s %s in a directory with no workspace says so and names amc", (...args) => {
       const result = amc(...args);
       expect(result.status).toBe(1);

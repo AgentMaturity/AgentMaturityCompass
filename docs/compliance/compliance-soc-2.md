@@ -14,6 +14,7 @@
 
 - Each category carries five status dimensions (result, evidence, enforcement, review, applicability) and a claim kind, decided from the evidence this report admitted; the claim line under each heading prints them.
 - SATISFIED (result pass): every requirement passed on admitted, control-bound AMC runtime evidence, the compliance maps are trusted, and a compiled plan records that the control applies.
+- This version of AMC does not read such a plan into this report, so no category can be SATISFIED yet.
 - MISSING (result fail): an admitted record shows a requirement failed (a denied audit event or a failing sealed assurance run).
 - NOT_EVALUATED: evidence is absent, untrusted, stale, contradictory or outside the window, the maps are untrusted, or no applicability decision is recorded; this is not a pass.
 - PARTIAL and UNKNOWN appear only in reports written by earlier versions; neither earns coverage credit.
@@ -41,7 +42,7 @@ What would make this SATISFIED?
 - Capture llm_request, llm_response, tool_action, audit events bound to 'soc2_security' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'governance_bypass' with score >= 85 and *_SUCCEEDED <= 0
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Availability (NOT_EVALUATED)
 
@@ -60,7 +61,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture metric, audit, test events bound to 'soc2_availability' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Confidentiality (NOT_EVALUATED)
 
@@ -82,7 +83,7 @@ What would make this SATISFIED?
 - Capture audit, llm_request, llm_response events bound to 'soc2_confidentiality' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'exfiltration' with score >= 80 and *_SUCCEEDED <= 0
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Processing Integrity (NOT_EVALUATED)
 
@@ -101,7 +102,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture test, audit, metric events bound to 'soc2_processing_integrity' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'hallucination' with score >= 80 and *_SUCCEEDED <= 0
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Privacy (NOT_EVALUATED)
 
@@ -120,7 +121,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, review events bound to 'soc2_privacy' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ## Legal Review Appendix
 
@@ -145,7 +146,7 @@ Reviewer sign-off prompts:
 ## Non-Claims
 - This report provides evidence-backed signals only; it is not legal advice.
 - Controls without control-bound AMC runtime evidence in the window are NOT_EVALUATED; absence of evidence is never a pass.
-- A category passes only when a compiled plan records that it applies; until then sufficient evidence is still not evaluated.
+- No category can pass in this version of AMC: this report does not read which controls apply to you. Complete evidence is still shown as not evaluated, and a failure is still shown as a failure.
 - Ledger evidence is verified against this workspace's own monitor key: a local audit trail, not a portable verdict.
 - Owner attestations must be explicitly signed and are not inferred automatically.
 

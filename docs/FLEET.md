@@ -28,6 +28,22 @@ amc fleet tag salesbot --owner "Priya Shah"
 `amc fleet tag <agent> --owner "<name>"` names the person or team answerable for an agent. `--env` still sets the
 environment, and both can be given together.
 
+## Which agent a command means
+
+A command or a request about scores, runs or an agent's settings takes the agent you name (`--agent <id>`, or `agentId`
+in a request). When you name none, AMC takes, in this order:
+
+1. the agent in `AMC_AGENT_ID`
+2. the agent you chose for this folder with `amc agent use <id>`
+3. the only agent in the folder
+
+When the folder holds several agents and none of these says which one you mean, AMC scores nothing. It lists the agents
+and asks for the name (exit code 1; in a request the answer is 409 with the code `AGENT_NOT_NAMED`). Setup writes
+`default` into `.amc/current-agent` by itself, so that name counts as a choice only while `default` is the only agent.
+
+History, `latest` and the comparison of runs show the runs of one agent only. The latest run is the one with the newest
+time.
+
 ## Your agents at a glance
 
 ```bash
@@ -123,7 +139,7 @@ else is refused.
 Use the global `--agent` option or set the current agent with `amc agent use`:
 
 ```bash
-amc --agent salesbot run --window 14d --target default
+amc --agent salesbot run --window 14d
 amc --agent salesbot target set --name default
 amc --agent salesbot tune --target default
 ```

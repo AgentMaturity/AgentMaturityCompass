@@ -144,7 +144,7 @@ export async function packInstallCli(params: {
         packId: entry.id,
         version: result.version ?? params.version ?? entry.version,
         source: "registry",
-        message: `Pack "${entry.name}" v${result.version} install requested from registry "${entry.registryId}". Approval required — check 'amc plugin pending' (request: ${result.requestId}).`
+        message: `Pack "${entry.name}" v${result.version} install requested from registry "${entry.registryId}". Approval required: look at it with 'amc approvals show ${result.approvalRequestId} --agent ${params.agentId}'. Once it is approved, run 'amc plugin execute --approval-request ${result.approvalRequestId}'.`
       };
     } catch (err: any) {
       return {

@@ -61,11 +61,15 @@ function registerOtelSetup(observe: Command): void {
     .action(async (opts: SetupScopeOptions & { traceId: string; spanId?: string; since: string; synthetic?: boolean; fingerprint?: string }) => {
       const { projectionLeaseRoute } = await import("./watch/traceProjection.js");
       projectionLeaseRoute(opts.project, { region: opts.region });
-      const { firstTraceReceipt } = await import("./watch/otlpFirstReceipt.js");
+      const { firstTraceReceipt, refusedTelemetry } = await import("./watch/otlpFirstReceipt.js");
       const receipt = firstTraceReceipt({ ...scope(opts), trace: opts.traceId, span: opts.spanId, since: startTime(opts.since),
         synthetic: opts.synthetic === true, fingerprint: opts.fingerprint });
       if (receipt) output({ status: "received", receipt });
-      else { output({ status: "no-matching-receipt", signal: "traces" }); process.exitCode = 1; }
+      else {
+        const refused = refusedTelemetry({ workspace: process.cwd(), agent: opts.agent, since: startTime(opts.since) });
+        output({ status: "no-matching-receipt", signal: "traces", ...(refused.length > 0 ? { refused } : {}) });
+        process.exitCode = 1;
+      }
     });
 }
 

@@ -42,16 +42,34 @@ The sentence speaks of "the newest public log anchor this workspace holds". Veri
 
 ## When verify fails with "Signed ledger checkpoints:"
 
+- If the folder was moved or renamed so that its path names another workspace ID, AMC says so and names the old one. See "A folder that was moved or renamed" below.
 - If you moved a workspace, AMC can suggest its original folder when the signed checkpoints identify a different workspace ID. It checks whether the signer is trusted for that purpose before suggesting a location. A missing suggestion does not confirm the folder is correct. Compare the ID with your original records before recovery.
 
 - If a backup holds the missing rows, restore them. The default backup includes `.amc`, so it holds the checkpoint files too.
 - If the rows are lost, `amc verify --repair` shows a plan and `amc verify --repair --apply` carries it out: the ledger, its signed checkpoints and its public log anchors move together into `.amc/quarantine/<id>/`, and a signed receipt lists each file with its digest. Nothing is deleted. The next checkpoint starts a new chain at sequence 1.
 - Earlier repairs may have left checkpoints for an archived ledger. Preserve the original evidence and inspect the plan before accepting a new archive. Archiving starts a new chain. It cannot recover missing events.
-- Run `amc verify all` after recovery. Even when the ledger check passes, a workspace with witnessing enabled can still fail the transparency-log check because the current ledger lacks the earlier `WITNESSING_ENABLED` event. Treat that as unresolved. Keep the archive and the witnessing records for the workspace owner to reconcile before relying on the result.
+- After the archive, AMC starts a new evidence ledger. Its first record and the transparency log both name the archive (`EVIDENCE_STORE_ARCHIVED`). The way back to a full check that passes has three steps:
+  1. Run `amc session accept-head --reason "<why>"` yourself in a terminal. This machine still remembers where the archived evidence ended.
+  2. Run `amc verify all`. The transparency-log check passes and names the archive. Optional parts that were never set up read SKIP, because the archived ledger was the second record that showed it.
+  3. If the result is INCOMPLETE because of `passport-policy-signature`, run `amc passport init`, then `amc verify all` again.
+- The full check still finds a ledger that was replaced after the repair: the transparency log names the newest archive, and the ledger has to name it too. If someone puts the archived ledger back, the check shows a warning that names the archive.
+- A4 projects are stored in the ledger. The projects from before the archive are in the archived ledger. The full check gives their number and says that it did not check them.
+- An archive that an earlier build made has no such pair of records. The transparency-log check keeps failing there, with "the records disagree". Keep the archive and the transparency log for the workspace owner to compare.
 - A repair receipt path is a hint. The report gives the number of possible receipt files and the alphabetically last path. It does not check their content, signatures or dates. Check the receipt against the archived bytes and your trusted signing key before relying on any recovery history.
 - After a repair archive, a public log may still hold entries for checkpoint numbers of the archived ledger. A new checkpoint with the same number has a different digest. A reader who compares the log with the workspace needs the repair receipt to tell the two chains apart.
 - A workspace whose ledger key is held by a key provider keeps a signed delegation. If the key was bound after a checkpoint existed, the delegation names the newest checkpoint at that time and the ledger row that was the head then. After a repair archive that checkpoint file is in the quarantine folder, so the checkpoint checks fail with "malformed or do not verify" and no new checkpoint is signed. The restarted ledger no longer holds the head the delegation names either, which fails verify for a second reason. There is no supported way out for this case yet.
 - A checkpoint records its workspace ID. AMC takes this from the first valid folder name directly after the last `workspaces` segment of the path. Other paths use the default ID. Moving a copy to a path that names a different ID makes verification fail. AMC names the original ID only when the checkpoint signatures verify under that ID and the newest event hash and position match the ledger. Later records can still be missing. Confirm the ID against a trusted record and verify a copy at the original path with the original monitor key before deciding on any repair.
+
+## A folder that was moved or renamed
+
+A workspace gets its name from its path: the folder name directly after the last `workspaces` folder in the path, or `default` when the path has none. Its keys and its signed settings belong to that name.
+
+- **The name stays the same.** `~/project` becomes `~/project-2`, or `~/a/workspaces/alpha` becomes `~/b/workspaces/alpha`. AMC keeps working. This machine remembers where the evidence was, so `amc verify` says that it is anchored at another path. If the folder lives at the new path now, run `amc session accept-head --reason "<why>"` yourself in a terminal.
+- **The name changes.** `workspaces/alpha` becomes `workspaces/beta`, or a project folder moves under a folder called `workspaces`. No key works at the new path. AMC says "This folder was moved or renamed" and gives the old name. It does not call a record or a setting changed because of the move. `amc verify --repair` moves nothing in such a folder. Put the folder back at a path that gives it the old name. No command gives a workspace a new name.
+
+A link can also give one folder two names, for example a link at `workspaces/alpha` that leads to `~/data`. Studio and `amc backup create --workspace` take the name the keys were made for. Every other command uses the real path, so a workspace that was made through such a link reads as moved in a terminal. Make a workspace at its real path.
+
+AMC says this only when the folder's own key list verifies with the folder's own keys and names the other place. The verify commands still fail there: settings that were changed by hand are named once the folder is back.
 
 ## The limit, in one paragraph
 

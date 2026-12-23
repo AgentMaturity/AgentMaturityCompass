@@ -1,7 +1,7 @@
 /**
  * The one gate every leased observation write passes that is not already a recordHookAudit (session hooks of Claude Code
- * and Codex, OTLP export requests): the workspace's hook audit latch first, then the shared intake caps of tool
- * observations (hookIntake.ts OBSERVATION_LIMITS, one count per record), then the write. Over a cap the request is
+ * and Codex, OTLP export requests): the workspace's hook audit latch first, then the intake caps (hookIntake.ts: the ones
+ * tool observations share, or telemetry's own, one count per record), then the write. Over a cap the request is
  * refused (429) and nothing of it is stored but the signed intake summary; while latched it is refused (503). A writer
  * failure for a session with a verified registration trips the latch, exactly as recordHookAudit's does; input never does.
  */

@@ -41,6 +41,8 @@ export interface RepairPlan {
   sealRefused?: string[];
   /** Verified under this ID, with a matching checkpoint position. Still fails here. */
   checkpointsMovedFrom?: string;
+  /** The move of the folder is the only finding: there is nothing to repair, and the folder goes back. */
+  onlyMoved?: true;
   /** CLI-03: payloads whose key a locked vault (or an unreachable key provider) holds; while any exist, nothing is proposed. */
   payloadsNotEvaluated?: number;
   /** Entries the archive cannot safely read or move. A person must review them before applying the plan. */
@@ -166,8 +168,10 @@ export function planVerifyRepair(workspace: string, options: { expectedMonitorFi
   if (contradictions.length > 0) errorCounts.checkpoint_contradiction = contradictions.length;
   const errors = [...contradictions, ...result.errors];
   const chainOk = result.chain.ok && contradictions.length === 0;
+  // A folder that was only moved: no key works at this path, so nothing could be archived here, and nothing needs it.
+  const onlyMoved = result.onlyMoved === true && (chainOk || movedFrom === result.movedFrom);
   // Nothing to archive when the evidence verified (governance-only failures need configs re-signed) or is already gone.
-  const archive = !chainOk && !errorCounts.ledger_missing;
+  const archive = !chainOk && !onlyMoved && !errorCounts.ledger_missing;
   const byHand: string[] = [];
   const files = archive ? evidenceStoreFiles(workspace, byHand) : [];
   return {
@@ -179,6 +183,7 @@ export function planVerifyRepair(workspace: string, options: { expectedMonitorFi
     files,
     ...(byHand.length ? { byHand: byHand.sort() } : {}),
     ...(interrupted ? { sealRefused: interrupted.refused } : {}),
+    ...(onlyMoved ? { onlyMoved } : {}),
     ...(movedFrom === undefined ? {} : { checkpointsMovedFrom: movedFrom })
   };
 }

@@ -169,6 +169,16 @@ export function requestAuditEvidenceApproval(params: {
   });
 
   observed.assertCurrent();
+  // Kept before the decision: the engine can still refuse it (a policy that asks for an electronic signature), and a
+  // signed request that nothing points to could never be decided, while each retry would sign one more.
+  savePendingApproval(params.workspace, {
+    v: 1,
+    requestId: request.requestId,
+    approvalRequestId: created.approval.approvalRequestId,
+    intentId,
+    agentId,
+    createdTs: Date.now()
+  });
   // Record owner approval decision as the start of the dual-control flow.
   decideApprovalForIntent({
     workspace: params.workspace,
@@ -184,14 +194,6 @@ export function requestAuditEvidenceApproval(params: {
   });
 
   observed.assertCurrent();
-  savePendingApproval(params.workspace, {
-    v: 1,
-    requestId: request.requestId,
-    approvalRequestId: created.approval.approvalRequestId,
-    intentId,
-    agentId,
-    createdTs: Date.now()
-  });
   return {
     request,
     approvalRequestId: created.approval.approvalRequestId,

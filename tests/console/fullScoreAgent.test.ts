@@ -1,8 +1,8 @@
 /**
  * studio-ui inherit slice: "Run the full score" ran bare `amc` and was offered only on the default agent, on the
- * assumption that bare `amc` scores "default". It scores resolveAgentId(cwd, --agent): --agent, else AMC_AGENT_ID in
- * Studio's environment, else the workspace's current agent, else "default" (src/cli.ts program.action,
- * src/fleet/paths.ts). The console now names the agent. Since 2026-11-19 the page reads the run with
+ * assumption that bare `amc` scores "default". It scores chosenAgentId(cwd, --agent): --agent, else AMC_AGENT_ID in
+ * Studio's environment, else the workspace's current agent, else its only agent; with several agents and no name it
+ * asks (src/cli.ts program.action, src/fleet/chosenAgent.ts). The console names the agent. Since 2026-11-19 the page reads the run with
  * /runs/:id/report?agentId=<agent> (that agent's records), so the button is offered for every agent the page shows.
  * Since T-002 the button calls the typed route POST /agents/:id/full-score, which runs `amc --json --agent <id>`; the
  * CLI bridge is no longer involved (tests/cliBridgeLeastPrivilege.test.ts covers the route).
@@ -19,7 +19,7 @@ describe("Run the full score", () => {
     expect(app).toContain('bindFullScore("agentRunScore", renderAgent, agentId);');
     expect(app).toContain("action: '<button id=\"agentRunScore\"");
     expect(app).toContain("/report?agentId=${encodeURIComponent(agentId)}`");
-    expect(readFileSync("src/cli.ts", "utf8")).toContain("const agentId = resolveAgentId(process.cwd(), opts.agent ?? activeAgent(program) ?? undefined);");
+    expect(readFileSync("src/cli.ts", "utf8")).toContain("const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));");
     expect(readFileSync("src/studio/onboardingApi.ts", "utf8")).toContain('studioScoreRun(["--json", "--agent", agentId])');
   });
 

@@ -50,6 +50,17 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 @implementation AMCStudioDelegate
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
+  // The packager's MACOS_MINIMUM. Finder refuses an older Mac by the same number; this covers every other way to start.
+  NSString *needed = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"LSMinimumSystemVersion"];
+  NSOperatingSystemVersion now = [[NSProcessInfo processInfo] operatingSystemVersion];
+  NSString *current = [NSString stringWithFormat:@"%ld.%ld.%ld", (long)now.majorVersion, (long)now.minorVersion, (long)now.patchVersion];
+  if (needed != nil && [current compare:needed options:NSNumericSearch] == NSOrderedAscending) {
+    [NSApp activateIgnoringOtherApps:YES];
+    [self tell:[NSString stringWithFormat:@"AMC needs macOS %@ or later", needed]
+        detail:[NSString stringWithFormat:@"This Mac has macOS %@, which cannot show the pages of AMC. Update macOS, then open this app again.", current]];
+    [NSApp terminate:nil];
+    return;
+  }
   [self buildMenu];
   [self buildWindow];
   [NSApp activateIgnoringOtherApps:YES];

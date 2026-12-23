@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import YAML from "yaml";
 import type { DiagnosticReport, LayerName, TrustLabel } from "../types.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { latestRunFile, readRunReportBytes } from "../diagnostic/runReportResolution.js";
 import { getAgentPaths } from "./paths.js";
 import { listAgents, loadAgentConfig, saveAgentConfig, type AgentConfig } from "./registry.js";
 
@@ -338,15 +339,10 @@ function listFleetAgentIds(workspace: string): string[] {
 }
 
 function loadLatestReportForAgent(workspace: string, agentId: string): DiagnosticReport | null {
-  const runsDir = getAgentPaths(workspace, agentId).runsDir;
-  if (!pathExists(runsDir)) {
-    return null;
-  }
-  const files = readdirSync(runsDir).filter((file) => file.endsWith(".json")).sort();
-  if (files.length === 0) return null;
-  const latest = files[files.length - 1]!;
+  const latest = latestRunFile(workspace, agentId);
+  if (!latest) return null;
   try {
-    const parsed = JSON.parse(readFileSync(join(runsDir, latest), "utf8")) as DiagnosticReport;
+    const parsed = JSON.parse(readRunReportBytes(workspace, latest).toString("utf8")) as DiagnosticReport;
     if (!parsed || typeof parsed !== "object" || typeof parsed.ts !== "number" || typeof parsed.agentId !== "string") {
       return null;
     }

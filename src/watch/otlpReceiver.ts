@@ -8,7 +8,10 @@
  * All requests require a `hook:observe` lease covering the appropriate `/hooks/otlp` path (the lease is a signed
  * token, checked by signature, never by string comparison), rate-limited per lease. Every failed check answers 401
  * with no detail. Limits are applied before anything is stored: body size (also after gzip is inflated), records per
- * request, attributes per record and string length; over a limit answers 413 and stores nothing.
+ * request, attributes per record and string length; over a limit answers 413 and stores nothing of the request.
+ * Records per minute have counters of their own (hookIntake.ts TELEMETRY_LIMITS). An exporter drops a batch it cannot
+ * deliver, so every request refused for its size, form or rate leaves a signed row that says so (recordRefusedTelemetry,
+ * the intake summary for records per minute); a lease over its requests per minute leaves one such row a minute.
  * What arrives is what the runtime says about itself, so every row is SELF_REPORTED: AMC did not see the call. The
  * agent is always the lease's own; the ledger runtime is always "unknown"; the runtime the request names is kept only
  * as `reportedBy`. Privacy: digests only. Numbers, booleans and a short list of names (model, tool, event, status, ids)
@@ -26,7 +29,8 @@ import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 import { verifyBridgeLease } from "../bridge/bridgeAuth.js";
 import { consumeObservedHookRateLimit } from "../bridge/hookIngress.js";
-import { OBSERVATION_LIMITS } from "../bridge/hookIntake.js";
+import { recordRefusedTelemetry } from "../bridge/claudeCodeObservations.js";
+import { IntakeCounters, TELEMETRY_BATCH_RECORDS } from "../bridge/hookIntake.js";
 import { HookControlError } from "../bridge/hookProviders.js";
 import { recordLeasedObservation } from "../bridge/leasedObservation.js";
 import { openLedger, type AppendEvidenceInput } from "../ledger/ledger.js";
@@ -42,15 +46,20 @@ import { sha256Hex } from "../utils/hash.js";
 import { assertNoDuplicateJsonKeys, canonicalize } from "../utils/json.js";
 
 type OtlpSignal = "traces" | "logs" | "metrics";
+/** The nested lists of an export request that hold its records. */
+const LISTS = {
+  traces: ["resourceSpans", "scopeSpans", "spans"], logs: ["resourceLogs", "scopeLogs", "logRecords"], metrics: ["resourceMetrics", "scopeMetrics", "metrics"]
+} as const;
 const SIGNALS: Readonly<Record<string, OtlpSignal>> = { "/v1/traces": "traces", "/v1/logs": "logs", "/v1/metrics": "metrics" };
 /** The lease route OTLP requests are checked against; a lease whose route list holds `/hooks` or `/hooks/otlp` covers it. */
 export const OTLP_LEASE_ROUTE = "/hooks/otlp";
-// Records per request: at most what one minute of the hook intake cap admits, so a request within this limit can be admitted at all.
+// Records per request: the batch OpenTelemetry's exporters send unless told otherwise. 4 MiB is 8 KiB for each of them, and
+// the largest message OpenTelemetry's own Collector takes over gRPC by default.
 // Depth (the request is 0; each object and array adds one): 16 admits a flat list of scalars in the attributes of resources,
 // scopes, spans, span events, links, log records and metric data points, not exemplars (its members sit at 13 on a span or
 // log record, 15 on an event or link, 16 on a metric data point, 18 on an exemplar) and a flat key-value list on spans,
 // events, links and log records; a list of key-value lists on a span (17) stays refused.
-export const OTLP_LIMITS = Object.freeze({ bodyBytes: 1_048_576, records: OBSERVATION_LIMITS.session!, attributesPerRecord: 128, stringBytes: 16_384, depth: 16 });
+export const OTLP_LIMITS = Object.freeze({ bodyBytes: 4_194_304, records: TELEMETRY_BATCH_RECORDS, attributesPerRecord: 128, stringBytes: 16_384, depth: 16 });
 export const isOtlpPath = (pathname: string): boolean => Object.hasOwn(SIGNALS, pathname);
 /** OTLP/HTTP's binary encoding; the answer to such a request is binary too, chosen from this header alone. */
 const PROTOBUF_TYPE = /^application\/x-protobuf\s*(;|$)/i;
@@ -147,8 +156,7 @@ const nanos = (value: unknown): string | null => (typeof value === "string" || t
 function records(signal: OtlpSignal, request: unknown): Array<{ record: Json; resource: Json; metric?: Json; kind?: string }> {
   const top = object(request);
   const out: Array<{ record: Json; resource: Json; metric?: Json; kind?: string }> = [];
-  const [resources, scopes, items] = signal === "traces" ? ["resourceSpans", "scopeSpans", "spans"] as const
-    : signal === "logs" ? ["resourceLogs", "scopeLogs", "logRecords"] as const : ["resourceMetrics", "scopeMetrics", "metrics"] as const;
+  const [resources, scopes, items] = LISTS[signal];
   for (const resource of list(top[resources])) for (const scope of list(resource[scopes])) for (const item of list(scope[items])) {
     if (signal !== "metrics") { out.push({ record: item, resource }); continue; }
     const kind = ["sum", "gauge", "histogram", "exponentialHistogram", "summary"].find((key) => item[key] !== undefined) ?? "unknown";
@@ -188,6 +196,9 @@ function otlpLimitBreach(signal: OtlpSignal, request: unknown, structuredRanks =
   const tooMany = found.some(({ record, resource }) => list(record.attributes).length + list(object(resource.resource).attributes).length > OTLP_LIMITS.attributesPerRecord);
   return tooMany ? `a record with more than ${OTLP_LIMITS.attributesPerRecord} attributes` : null;
 }
+
+const requestLimitRows = new IntakeCounters({ lease: 1, windowMs: 60_000, maxEntries: 4_096, summaryIds: 0 });
+const TOO_LARGE = `The OTLP request is larger than ${OTLP_LIMITS.bodyBytes / 1_048_576} MiB; lower the exporter's batch size.`;
 
 /** The 413 sentence for a limit breach: batch-size advice only where a smaller batch helps. */
 function limitRefusal(breach: string): string {
@@ -328,57 +339,67 @@ export async function handleOtlpHttp(options: { workspace: string; req: Incoming
   if (enrollment?.region !== configuredRegion) return refuse(403, "Lease does not match this receiver's routing region.");
   if (enrollment && signal !== "traces") return refuse(403, "This lease admits strict project trace projections only.");
   const structuredRanks = enrollment?.retrievalRanks === "structured";
-  if (protobuf && signal !== "traces") {
-    return refuse(415, "AMC's OTLP receiver: traces may be sent as protobuf; logs and metrics are read as JSON only. Send them as http/json, or turn them off.");
-  }
-  if (protobuf && (structuredRanks || enrollment?.errorCategories)) {
-    return refuse(415, "This lease's structured trace enrollment reads JSON only. Send its traces through the Collector recipe (amc observe otel-setup collector-config), which delivers JSON.");
-  }
-  if (!protobuf && !/^application\/json\b/i.test(type)) {
-    return refuse(415, "AMC's OTLP receiver reads JSON, or protobuf for traces. Set OTEL_EXPORTER_OTLP_PROTOCOL=http/json (or http/protobuf for traces only) in the agent's environment.");
-  }
-  const encoding = String(req.headers["content-encoding"] ?? "identity").toLowerCase();
-  if (encoding !== "identity" && encoding !== "gzip") return refuse(415, "AMC's OTLP receiver reads plain or gzip bodies only.");
-  const declared = Number(req.headers["content-length"]);
-  if (Number.isFinite(declared) && declared > OTLP_LIMITS.bodyBytes) return refuse(413, "The OTLP request is larger than 1 MiB; lower the exporter's batch size.");
+  /** Refuse a request whose records may now be lost: say it in one signed row, then answer. */
+  const drop = (status: number, reason: string, held: number | null = null): true => {
+    try { recordRefusedTelemetry({ workspace, agentId: lease.agentId, leaseId: lease.leaseId, status, reason, records: held }); }
+    catch { process.stderr.write("[amc] OTLP receiver refused a request and could not record that.\n"); }
+    return refuse(status, reason);
+  };
   try {
     const limit = consumeObservedHookRateLimit({ workspace, leaseId: auth.payload.leaseId, authenticatedAgentId: auth.payload.agentId,
       maxRequestsPerMinute: auth.payload.maxRequestsPerMinute, routePath: OTLP_LEASE_ROUTE });
     if (!limit.allowed) {
       res.setHeader("retry-after", String(limit.retryAfterSeconds));
-      return refuse(429, "Too many OTLP requests for this lease; the exporter may retry later.");
+      const first = requestLimitRows.admit({ workspace, lease: lease.leaseId, session: "" }, Date.now()) === null;
+      return (first ? drop : refuse)(429, "Too many OTLP requests for this lease; the exporter may retry later.");
     }
+    if (protobuf && signal !== "traces") {
+      return drop(415, "AMC's OTLP receiver: traces may be sent as protobuf; logs and metrics are read as JSON only. Send them as http/json, or turn them off.");
+    }
+    if (protobuf && (structuredRanks || enrollment?.errorCategories)) {
+      return drop(415, "This lease's structured trace enrollment reads JSON only. Send its traces through the Collector recipe (amc observe otel-setup collector-config), which delivers JSON.");
+    }
+    if (!protobuf && !/^application\/json\b/i.test(type)) {
+      return drop(415, "AMC's OTLP receiver reads JSON, or protobuf for traces. Set OTEL_EXPORTER_OTLP_PROTOCOL=http/json (or http/protobuf for traces only) in the agent's environment.");
+    }
+    const encoding = String(req.headers["content-encoding"] ?? "identity").toLowerCase();
+    if (encoding !== "identity" && encoding !== "gzip") return drop(415, "AMC's OTLP receiver reads plain or gzip bodies only.");
+    const declared = Number(req.headers["content-length"]);
+    if (Number.isFinite(declared) && declared > OTLP_LIMITS.bodyBytes) return drop(413, TOO_LARGE);
     let raw: Buffer | null;
-    try { raw = await readBody(req, OTLP_LIMITS.bodyBytes, encoding === "gzip"); } catch { return refuse(400, "The OTLP request body is not valid gzip."); }
-    if (raw === null) return refuse(413, "The OTLP request is larger than 1 MiB; lower the exporter's batch size.");
+    try { raw = await readBody(req, OTLP_LIMITS.bodyBytes, encoding === "gzip"); } catch { return drop(400, "The OTLP request body is not valid gzip."); }
+    if (raw === null) return drop(413, TOO_LARGE);
     let parsed: unknown;
     if (protobuf) {
       try { parsed = decodeOtlpTraceRequest(raw, OTLP_LIMITS); }
       catch (error) {
         if (!(error instanceof OtlpProtobufError)) throw error;
-        return error.status === 413 ? refuse(413, limitRefusal(error.message)) : refuse(400, `The OTLP request body is not a valid protobuf export request: ${error.message}.`);
+        return error.status === 413 ? drop(413, limitRefusal(error.message)) : drop(400, `The OTLP request body is not a valid protobuf export request: ${error.message}.`);
       }
     } else {
       const rawText = raw.toString("utf8");
-      try { parsed = JSON.parse(rawText); } catch { return refuse(400, "The OTLP request body is not JSON."); }
-      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return refuse(400, "The OTLP request body is not an export request.");
+      try { parsed = JSON.parse(rawText); } catch { return drop(400, "The OTLP request body is not JSON."); }
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return drop(400, "The OTLP request body is not an export request.");
+      const [outer] = LISTS[signal];
+      if (Object.keys(parsed).length > 0 && !Object.hasOwn(parsed, outer)) return drop(400, `The OTLP request body has no ${outer} list; nothing was recorded.`);
       if (structuredRanks || enrollment?.errorCategories || enrollment?.sessionKeyId) {
         try { assertNoDuplicateJsonKeys(rawText); }
-        catch { return refuse(400, "Structured trace JSON must use unique object member names."); }
+        catch { return drop(400, "Structured trace JSON must use unique object member names."); }
       }
     }
     const receiver: Receiver = protobuf ? "otlp-http-protobuf" : "otlp-http-json";
     const breach = otlpLimitBreach(signal, parsed, structuredRanks);
-    if (breach) return refuse(413, limitRefusal(breach));
+    const held = records(signal, parsed).length;
+    if (breach) return drop(413, limitRefusal(breach), held);
     if (enrollment) {
       const {projectId, region} = enrollment;
       const link = sourceSessionLinker(workspace, lease, enrollment);
       const admitted: ProjectionBody[] = [];
       for (const { record, resource } of records("traces", parsed)) {
         const span = minimizeTraceSpan(record, lease, enrollment);
-        if (!span) return refuse(400, "A trace, span or parent ID was invalid. No spans were recorded.");
+        if (!span) return drop(400, "A trace, span or parent ID was invalid. No spans were recorded.", held);
         const sourceSession = link?.(object(resource.resource).attributes, record.attributes);
-        if (sourceSession === null) return refuse(400, "Conflicting or invalid conversation identifiers. No spans were recorded.");
+        if (sourceSession === null) return drop(400, "Conflicting or invalid conversation identifiers. No spans were recorded.", held);
         admitted.push(sourceSession ? { ...span, sourceSession } : span);
       }
       const recorded = recordLeasedObservation({ workspace, agentId: lease.agentId, leaseId: lease.leaseId, sessionId: "otlp", provider: "otlp", count: admitted.length },

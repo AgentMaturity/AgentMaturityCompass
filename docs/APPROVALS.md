@@ -108,9 +108,8 @@ Each signed decision records `authentication: "authenticated" | "self-asserted" 
 **deny** and approve **simulate**, but only a DENY or an authenticated approval is read by the engine and its consumers
 (`listApprovalDecisions`, `countedApprovalDecisions`): quorum, the distinct-user check, the native gate, assurance
 waiver publication (its OWNER and AUDITOR approvals), audit evidence fulfilment, authorization records and A4 effect
-approvals. A fulfilled evidence request lists only the approvals the quorum counted. Consuming an approval still
-compares every signed decision row on disk for it, so while an uncounted approval row is present, evidence fulfilment is
-refused and the request stays open. A self-asserted approval of either mode, and a legacy row without the field, never attests to an identity
+approvals. A fulfilled evidence request lists only the approvals the quorum counted. A signed approval that does not count
+holds nothing up: it is neither named in the release nor a reason to refuse it. A self-asserted approval of either mode, and a legacy row without the field, never attests to an identity
 or role; a deny only ever stops an action. Inbox and Studio displays still list every signed row.
 
 `--expect-request-digest` accepts the inbox digest or the engine's binding digest of the request (the one P2-24 break-glass prints, which leaves the request's initiator out), and the decision binds the binding digest. `--username` and `--roles` are required for decisions; `--user-id` can bind a stable identity distinct from its display name. Unknown roles and a repeated reviewer on a distinct-user request fail closed. CLI decisions use the same lifecycle delivery path as Studio. `APPROVED` remains an input compatibility alias for canonical `QUORUM_MET`.

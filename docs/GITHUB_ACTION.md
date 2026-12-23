@@ -2,9 +2,9 @@
 
 Use the root GitHub Action to catch a drop in a question’s maturity level. It reads the current agent’s evidence and signed history. The default check runs locally without sending prompts to a model.
 
-### Release status
+### What it installs
 
-This describes the source tree. The install step needs a matching published CLI and checksums. Use the local command to test a build before publication.
+The action builds AMC from its own checkout, at the commit you name. It needs no published release. The last published release, 1.1.1, is older than this action and does not know the `regression` check.
 
 ## Prepare a baseline
 
@@ -20,7 +20,7 @@ To choose a specific baseline, add `--baseline-sha256 "$REVIEWED_DIGEST"`. With 
 
 ## Example workflow step
 
-Run this in the prepared workspace. Replace the placeholder with a reviewed revision paired with a published CLI. Omit the `with` section to use the highest prior levels.
+Run this in the prepared workspace. Replace the placeholder with a commit you reviewed. Omit the `with` section to use the highest prior levels.
 
 ```yaml
 - uses: AgentMaturity/AgentMaturityCompass@<reviewed-revision>
@@ -56,4 +56,4 @@ Run `pnpm run check:gates` after building to check the reach table and default. 
 
 ## Installation
 
-The root Action uses the version recorded in `action.yml`. It installs a package from the corresponding GitHub release and checks the package against `SHA256SUMS`. A source revision between releases can name an unpublished package. Releases through v1.1.1 predate this root Action.
+The root Action sets up pnpm 10.33.0 and Node.js 22 and builds AMC from its own checkout (`pnpm install --frozen-lockfile`, then `pnpm run build`). This takes longer than installing a package. Later steps of the same job use that Node.js too; if they need another version, set it up after this step. Releases through v1.1.1 predate this Action, so name a commit and not one of their tags.

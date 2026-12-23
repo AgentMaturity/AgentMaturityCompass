@@ -169,7 +169,8 @@ export function captureApprovalConsumptionEntry(inputWorkspace: string) {
           assertInputs(); assertOrgPairsCurrent(expected);
           if (!native.linkAcknowledged) {
             verifyOriginalExecution(); assertInputs(); assertOrgPairsCurrent(expected);
-            if (rowShape(listApprovalDecisions({ workspace, agentId: paths.agentId, approvalRequestId: approvalId })) !== rowShape(rows))
+            // `rows` is every signed row on disk, so the re-read asks for every row too: a vote that does not count must not hold a release.
+            if (rowShape(listApprovalDecisions({ workspace, agentId: paths.agentId, approvalRequestId: approvalId, includeUncounted: true })) !== rowShape(rows))
               throw new Error("original approval decision admission differs from captured bytes");
             assertInputs(); assertOrgPairsCurrent(expected);
           }

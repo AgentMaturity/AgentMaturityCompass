@@ -8,7 +8,7 @@
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { issueLeaseForCli } from "../leases/leaseCli.js";
 import { processRunning, readStudioState } from "../studio/studioState.js";
-import { OTLP_LEASE_ROUTE, OTLP_LIMITS } from "./otlpReceiver.js";
+import { OTLP_LEASE_ROUTE } from "./otlpReceiver.js";
 
 const OTLP_RUNTIMES = ["claude-code", "gemini-cli", "otel", "codex"] as const;
 type OtlpRuntime = (typeof OTLP_RUNTIMES)[number];
@@ -63,9 +63,7 @@ export function otlpConnectEnvLines(input: { workspace: string; agentId: string;
     return ["# Claude Code leaves prompt text out of its telemetry by default; AMC stores digests only either way.", "export CLAUDE_CODE_ENABLE_TELEMETRY=1",
       "export OTEL_METRICS_EXPORTER=otlp", "export OTEL_LOGS_EXPORTER=otlp", "export OTEL_EXPORTER_OTLP_PROTOCOL=http/json", ...target];
   }
-  // AMC reads protobuf for traces only; logs and metrics need an exporter that sends JSON. A request over the record limit is refused whole (413).
+  // AMC reads protobuf for traces only; logs and metrics need an exporter that sends JSON.
   return ["export OTEL_TRACES_EXPORTER=otlp", "export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "export OTEL_METRICS_EXPORTER=none", "export OTEL_LOGS_EXPORTER=none", ...target,
-    `# AMC refuses a request that holds more than ${OTLP_LIMITS.records} spans, and a batch span processor's default batch is larger than that, so this keeps each export within it.`,
-    "export OTEL_BSP_MAX_EXPORT_BATCH_SIZE=100",
     "# An exporter that can send JSON may also send logs and metrics to AMC: set OTEL_EXPORTER_OTLP_PROTOCOL=http/json, OTEL_LOGS_EXPORTER=otlp and OTEL_METRICS_EXPORTER=otlp."];
 }

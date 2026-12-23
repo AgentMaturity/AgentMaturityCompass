@@ -16,6 +16,7 @@ const deps = vi.hoisted(() => ({
   runFirstTraceProbe: vi.fn(async () => ({ status: "received" })),
   projectionLeaseRoute: vi.fn(),
   firstTraceReceipt: vi.fn((): unknown => null),
+  refusedTelemetry: vi.fn((): unknown[] => []),
   readNativeSessionEvents: vi.fn(() => []),
 }));
 vi.mock("../../src/watch/otlpSetupInspect.js", () => ({ inspectOtlpApplication: deps.inspectOtlpApplication }));
@@ -23,7 +24,7 @@ vi.mock("../../src/watch/otlpSetup.js", () => ({
   traceCollectorConfig: deps.traceCollectorConfig, writeTraceLease: deps.writeTraceLease, runFirstTraceProbe: deps.runFirstTraceProbe,
 }));
 vi.mock("../../src/watch/traceProjection.js", () => ({ projectionLeaseRoute: deps.projectionLeaseRoute }));
-vi.mock("../../src/watch/otlpFirstReceipt.js", () => ({ firstTraceReceipt: deps.firstTraceReceipt }));
+vi.mock("../../src/watch/otlpFirstReceipt.js", () => ({ firstTraceReceipt: deps.firstTraceReceipt, refusedTelemetry: deps.refusedTelemetry }));
 vi.mock("../../src/session/readNativeSessionEvents.js", () => ({ readNativeSessionEvents: deps.readNativeSessionEvents }));
 import { registerOtelPreviewCommand } from "../../src/cli-observability-otel-commands.js";
 
@@ -117,9 +118,16 @@ describe("otel-setup verify", () => {
     expect(deps.firstTraceReceipt).toHaveBeenLastCalledWith(expect.objectContaining({ synthetic: false, span: undefined }));
     expect(printed()).toEqual({ status: "no-matching-receipt", signal: "traces" });
     expect(process.exitCode).toBe(1);
+    // What AMC refused from this agent since then can be the reason, so the answer names it.
+    const refused = [{ at: "2026-12-03T10:00:01.000Z", status: 413, records: 513, reason: "more than 512 records" }];
+    deps.refusedTelemetry.mockReturnValueOnce(refused);
+    out = [];
+    await run(...verify);
+    expect(deps.refusedTelemetry).toHaveBeenLastCalledWith({ workspace, agent: "agent-1", since: Date.parse("2026-12-03T10:00:00Z") });
+    expect(printed()).toEqual({ status: "no-matching-receipt", signal: "traces", refused });
     deps.projectionLeaseRoute.mockImplementationOnce(() => { throw new Error("Region not routed."); });
     await expect(run(...verify)).rejects.toThrow("Region not routed.");
-    expect(deps.firstTraceReceipt).toHaveBeenCalledTimes(1);
+    expect(deps.firstTraceReceipt).toHaveBeenCalledTimes(2);
   });
 });
 

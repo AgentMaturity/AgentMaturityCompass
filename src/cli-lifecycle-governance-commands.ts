@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import type { Command } from "commander";
 import { registerMonitoringCommands } from "./cli-monitoring-commands.js";
 import { registerUpdatePolicyCommands } from "./cli-update-policy-commands.js";
+import { chosenAgentId } from "./fleet/chosenAgent.js";
 import type { GovernanceState } from "./lifecycle/governanceLifecycle.js";
 import type { AgentVersionManifest } from "./lifecycle/versionManifest.js";
 
@@ -56,7 +57,7 @@ export function registerLifecycleGovernanceCommands(lifecycle: Command, defaultA
     .option("--accept-outcome-unknown <note>", "retirement: OWNER acceptance of open outcome_unknown receipts")
     .action(async (opts: TransitionOptions) => {
       const workspace = process.cwd();
-      const agentId = opts.agent ?? defaultAgent() ?? "default";
+      const agentId = chosenAgentId(workspace, opts.agent ?? defaultAgent());
       try {
         print(await transition(workspace, agentId, opts));
       } catch (error) {
@@ -71,7 +72,7 @@ export function registerLifecycleGovernanceCommands(lifecycle: Command, defaultA
     .option("--agent <agentId>", "agent ID (overrides global --agent)")
     .action(async (opts: { agent?: string }) => {
       const workspace = process.cwd();
-      const agentId = opts.agent ?? defaultAgent() ?? "default";
+      const agentId = chosenAgentId(workspace, opts.agent ?? defaultAgent());
       try {
         const [{ lifecycleView }, { listReassessments }] = await Promise.all([import("./lifecycle/governanceLifecycle.js"), import("./lifecycle/reassessment.js")]);
         print({ state: lifecycleView(workspace, agentId), reassessments: listReassessments(workspace, agentId) });

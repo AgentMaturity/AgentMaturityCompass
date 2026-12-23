@@ -134,10 +134,46 @@ test("Windows qualification refuses an unsupported host before any packaging or 
 
 function compileMacFixture(home: string, name: "FilePicker" | "PreviewJourney") {
   const program = join(home, name);
-  execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=12.0", "-framework", "Cocoa",
+  execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=13.3", "-framework", "Cocoa",
     "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-o", program, "tests/fixtures/desktop/" + name + ".m"]);
   return program;
 }
+
+test.skipIf(process.platform !== "darwin")("on a macOS that is too old for the pages, the Mac app says so and starts nothing", () => {
+  const packager = readFileSync("scripts/package-desktop-installers.mjs", "utf8");
+  const minimum = /MACOS_MINIMUM = "([\d.]+)"/.exec(packager)?.[1];
+  // Safari 16.4 is the first with color-mix, :has and @property, and macOS 13.3 is the first that has its engine.
+  expect(minimum).toBe("13.3");
+  expect(packager).toContain("`-mmacosx-version-min=${MACOS_MINIMUM}`");
+  expect(packager).toContain("<string>${MACOS_MINIMUM}</string>");
+  const contents = join(testHome(), "Start.app/Contents"), executable = join(contents, "MacOS/Start");
+  mkdirSync(join(contents, "MacOS"), { recursive: true });
+  const source = `#define main AMCAppMain
+#import "scripts/desktop/StudioApp.m"
+#undef main
+@interface StartCheck : AMCStudioDelegate
+@end
+@implementation StartCheck
+- (void)tell:(NSString *)message detail:(NSString *)detail { puts(message.UTF8String); puts(detail.UTF8String); exit(0); }
+- (void)buildWindow { puts("window"); exit(0); }
+@end
+int main(void) { @autoreleasepool {
+  [NSApplication sharedApplication];
+  [[StartCheck new] applicationDidFinishLaunching:[NSNotification notificationWithName:@"start" object:nil]];
+} return 9; }`;
+  execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", "-framework", "Cocoa",
+    "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-o", executable], { input: source });
+  // The number is the one in Info.plist, so a number above every macOS stands in for an older Mac.
+  const start = (needed: string) => {
+    writeFileSync(join(contents, "Info.plist"), `<plist version="1.0"><dict>
+      <key>CFBundleIdentifier</key><string>co.agentmaturity.start-test</string>
+      <key>CFBundleExecutable</key><string>Start</string>
+      <key>LSMinimumSystemVersion</key><string>${needed}</string></dict></plist>`);
+    return spawnSync(executable, { encoding: "utf8", timeout: 10_000 }).stdout;
+  };
+  expect(start("99.4")).toMatch(/^AMC needs macOS 99\.4 or later\nThis Mac has macOS \d+\.\d+/);
+  expect(start(minimum!)).toBe("window\n");
+}, 45_000);
 
 test.skipIf(process.platform !== "darwin")("the Mac file chooser serves the local checker and task attachments only", () => {
   execFileSync(compileMacFixture(testHome(), "FilePicker"));

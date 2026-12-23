@@ -82,7 +82,7 @@ function createAdvisory(params: {
  * Gate reasons that only say little evidence exists yet. Any other reason, including one added later, says something is
  * wrong (an input was refused or did not verify) and stays critical at any evidence level.
  */
-const COLD_START_BENIGN_REASONS = new Set(["OBSERVED_RUNS_BELOW_MIN", "CORRELATION_NOT_MEASURED", "INTEGRITY_BELOW_MIN"]);
+const COLD_START_BENIGN_REASONS = new Set(["OBSERVED_RUNS_BELOW_MIN", "CORRELATION_NOT_MEASURED", "INTEGRITY_NOT_MEASURED", "INTEGRITY_BELOW_MIN"]);
 
 function onlyMissingEvidence(reasons: readonly string[], integrityLowFromMissingEvidence: boolean): boolean {
   return reasons.every((reason) => {

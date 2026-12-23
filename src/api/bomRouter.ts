@@ -4,23 +4,8 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
-
-function latestRunId(workspace: string, agentId: string): string | null {
-  const runsDir = join(workspace, '.amc', 'agents', agentId, 'runs');
-  try {
-    const files = readdirSync(runsDir)
-      .filter((n) => n.endsWith('.json'))
-      .sort((a, b) => a.localeCompare(b));
-    if (files.length === 0) return null;
-    const parsed = JSON.parse(readFileSync(join(runsDir, files[files.length - 1]!), 'utf8')) as { runId?: string };
-    return parsed.runId ?? null;
-  } catch {
-    return null;
-  }
-}
+import { resolve } from 'node:path';
+import { bodyJson, apiSuccess, apiError, apiRequestError, queryParam } from './apiHelpers.js';
 
 export async function handleBomRoute(
   pathname: string,
@@ -43,12 +28,13 @@ export async function handleBomRoute(
           apiError(res, 400, 'runId and outFile required'); return true;
         }
         const { generateBom } = await import('../bom/bomGenerator.js');
-        const { resolveAgentId } = await import('../fleet/paths.js');
-        let runId = body.runId;
-        const agentId = body.agentId;
+        let { runId, agentId } = body;
         if (runId === 'latest') {
-          const resolved = resolveAgentId(workspace, agentId);
-          const latest = latestRunId(workspace, resolved);
+          const { chosenAgentId } = await import('../fleet/chosenAgent.js');
+          const { resolveAgentId } = await import('../fleet/paths.js');
+          const { latestRunId } = await import('../diagnostic/runReportResolution.js');
+          agentId = resolveAgentId(workspace, chosenAgentId(workspace, agentId));
+          const latest = latestRunId(workspace, agentId);
           if (!latest) { apiError(res, 404, 'No runs available for agent'); return true; }
           runId = latest;
         }
@@ -62,7 +48,7 @@ export async function handleBomRoute(
         });
         apiSuccess(res, { outFile: out.outFile }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'BOM generation failed');
+        apiRequestError(res, err, 'BOM generation failed', 500);
       }
       return true;
     }

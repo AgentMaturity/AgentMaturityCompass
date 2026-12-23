@@ -66,5 +66,5 @@ amc studio ping
 amc up
 amc connect --agent <agentId>
 amc supervise --agent <agentId> --route http://127.0.0.1:3210/openai -- <cmd...>
-amc run --agent <agentId> --window 14d --target default
+amc run --agent <agentId> --window 14d
 ```

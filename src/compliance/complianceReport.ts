@@ -83,6 +83,7 @@ export function complianceReportToMarkdown(report: ComplianceReportJson): string
   lines.push("");
   lines.push("- Each category carries five status dimensions (result, evidence, enforcement, review, applicability) and a claim kind, decided from the evidence this report admitted; the claim line under each heading prints them.");
   lines.push("- SATISFIED (result pass): every requirement passed on admitted, control-bound AMC runtime evidence, the compliance maps are trusted, and a compiled plan records that the control applies.");
+  lines.push("- This version of AMC does not read such a plan into this report, so no category can be SATISFIED yet.");
   lines.push("- MISSING (result fail): an admitted record shows a requirement failed (a denied audit event or a failing sealed assurance run).");
   lines.push("- NOT_EVALUATED: evidence is absent, untrusted, stale, contradictory or outside the window, the maps are untrusted, or no applicability decision is recorded; this is not a pass.");
   lines.push("- PARTIAL and UNKNOWN appear only in reports written by earlier versions; neither earns coverage credit.");

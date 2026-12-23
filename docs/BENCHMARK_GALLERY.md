@@ -32,18 +32,18 @@ See: `docs/SECURITY_ARCHITECTURE_OVERVIEW.md`, homepage trust-gap section
 
 ## CI Trust Gate
 
-Real workflow already in the repo:
+A step for a workflow of your own:
 
 ```yaml
-# .github/workflows/amc-score.yml
-- uses: AgentMaturity/AgentMaturityCompass/amc-action@main
+# Replace <reviewed-commit-sha> with a commit you reviewed.
+- uses: AgentMaturity/AgentMaturityCompass/amc-action@<reviewed-commit-sha>
   with:
     target-level: 3
     fail-on-drop: true
     comment: true
 ```
 
-See: `.github/workflows/amc-score.yml`
+See: `amc-action/README.md` for the complete workflow, and `.github/workflows/amc-score.yml`
 
 ---
 

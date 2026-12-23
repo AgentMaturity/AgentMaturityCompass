@@ -205,6 +205,24 @@ export function summarizeDiagnosticEvidenceReadiness(report: DiagnosticEvidenceR
   return { evidenceStatus: readiness.status, claimEligible: readiness.claimEligible };
 }
 
+type EvidenceShares = DiagnosticReport["evidenceTrustCoverage"];
+interface MeasuredRun { evidenceCoverage?: number; integrityIndex?: number; evidenceTrustCoverage?: EvidenceShares }
+
+/**
+ * The integrity value and the evidence shares of a run, null where the run did not measure them. A run that accepted no
+ * evidence records integrity 0 and the shares of the rows AMC wrote itself (observed 1 in an empty folder): neither is a
+ * result. Whatever shows, exports or averages the two reads them here, so a record of an older version says the same.
+ */
+export function measuredEvidence(run: MeasuredRun): { integrityIndex: number | null; shares: EvidenceShares | null } {
+  if (typeof run.evidenceCoverage === "number" && run.evidenceCoverage <= 0) return { integrityIndex: null, shares: null };
+  return { integrityIndex: run.integrityIndex ?? null, shares: run.evidenceTrustCoverage ?? null };
+}
+
+/** The integrity value as a person reads it. */
+export function integrityText(run: MeasuredRun, digits = 3): string {
+  return measuredEvidence(run).integrityIndex?.toFixed(digits) ?? "not measured";
+}
+
 /** Keep signed counts with their displayed shares. A rare tier can disappear after rounding. */
 export function evidenceMix(events: readonly Pick<ParsedEvidenceEvent, "trustTier">[]) {
   const counts = { observed: 0, attested: 0, selfReported: 0 };

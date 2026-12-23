@@ -114,6 +114,7 @@ import {
   unverifiedClaim, withClaimFields, withClaimFieldsEach
 } from "./cli/claimOutput.js";
 import { addRiskClassifyOptions, riskClassifyAction } from "./compliance/euAiActCli.js";
+import { integrityText, measuredEvidence } from "./diagnostic/evidenceReadiness.js";
 import { printExecutiveSummary, publicAnchorInitHint, publicAnchorLine, publicAnchorStatus, renderDiagnosticReportHtml } from "./cli/reportRenderers.js"; import { emitScoreEvidenceResult } from "./cli/scoreEvidenceOutput.js";
 import { envelopeForComplianceReport } from "./claims/eligibility/adapters/results.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend } from "./claims/eligibility/render.js";
@@ -148,6 +149,7 @@ import {
   verifyAgentConfigSignature,
   verifyFleetConfigSignature
 } from "./fleet/registry.js";
+import { chosenAgentId } from "./fleet/chosenAgent.js";
 import { getAgentPaths, resolveAgentId } from "./fleet/paths.js";
 import { gradeContext } from "./diagnostic/questionApplicability.js";
 import { GRADE_MINIMUM, REGRESSION_GATE } from "./unified/grades.js";
@@ -329,7 +331,7 @@ import { runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo }
 import { ensureInstantVaultMode, type InstantVaultMode } from "./cli/instantVaultMode.js";
 import { generatedPassphraseForInit, generatedPassphraseRoute, newVaultPassphraseChoices, promptNewSecret, rememberInitPassphrase, rememberOrShowOnce, shownOncePassphraseLines, skipVaultPassphrase } from "./cli/initPassphrase.js";
 import { ensureUpVaultPassphrase, finishUp, runFirstBaselineIfNeeded } from "./studio/oneCommandUp.js";
-import { agentRunFiles, latestRunSummary, readRunReportBytes } from "./diagnostic/runReportResolution.js";
+import { agentRunFiles, latestRunSummary, readRunReportBytes, runIdsWithoutReport, runRowsOfAgent } from "./diagnostic/runReportResolution.js";
 import { buildConnectInstructions, CONNECT_MODE_HELP } from "./studio/connectWizard.js";
 import { registerHookIntegrationCommands } from "./adapters/hookIntegrationCli.js";
 import { assertStandaloneWorkspace } from "./workspaces/standaloneWorkspace.js";
@@ -338,6 +340,7 @@ import { assertDesktopReentry, catalogRecoveryMessage, runStudioForeground, star
 import { standaloneGatewayAllowList } from "./studio/listenPolicy.js";
 import { installStudioShutdown } from "./studio/studioShutdown.js";
 import { readAdminToken, readStudioState, studioLogsDir, studioProbeBase } from "./studio/studioState.js";
+import { workspaceMoved } from "./keys/keyRevocations.js";
 import { fixSignaturesAsync, FixSignaturesPublicationError, inspectSignatures } from "./studio/signatures.js";
 import {
   completeOnboarding,
@@ -506,6 +509,7 @@ import {
   initComplianceMapsCliAsync,
   verifyComplianceMapsCli
 } from "./compliance/complianceCli.js";
+import { NO_PASS_YET } from "./compliance/complianceEngine.js";
 import { complianceFrameworkFamilies, frameworkChoices, getFrameworkFamily, normalizeFrameworkName, type ComplianceFramework } from "./compliance/frameworks.js";
 import { coverageMatrixClaim, generateCoverageMatrix, renderCoverageMatrixMarkdown, renderCoverageHeatmap } from "./compliance/complianceMatrix.js";
 import { runAttackPlugins, listAttackPlugins, renderAttackPluginReport } from "./redteam/attackPlugins.js";
@@ -1380,11 +1384,8 @@ function loadTemporalDecayRuns(workspace: string, agentId: string, lookbackDays:
         runId?: string;
         ts?: number;
         integrityIndex?: number;
-        evidenceTrustCoverage?: {
-          observed?: number;
-          attested?: number;
-          selfReported?: number;
-        };
+        evidenceCoverage?: number;
+        evidenceTrustCoverage?: DiagnosticReport["evidenceTrustCoverage"];
       };
       if (typeof parsed.runId !== "string" || !parsed.runId || typeof parsed.ts !== "number") {
         continue;
@@ -1396,7 +1397,7 @@ function loadTemporalDecayRuns(workspace: string, agentId: string, lookbackDays:
         runId: parsed.runId,
         ts: parsed.ts,
         integrityIndex: typeof parsed.integrityIndex === "number" ? parsed.integrityIndex : 0,
-        evidenceTrustCoverage: parsed.evidenceTrustCoverage
+        evidenceTrustCoverage: measuredEvidence(parsed).shares ?? undefined
       });
     } catch {
       continue;
@@ -1548,7 +1549,7 @@ async function renderInstantFullScore(
       questionApplicability: report.questionApplicability ?? { status: "not_answered", notApplicable: [] },
       trustLabel: report.trustLabel,
       questionCount: fullQuestionCount,
-      integrityIndex: Number(report.integrityIndex.toFixed(3)),
+      integrityIndex: measuredEvidence(report).integrityIndex === null ? null : Number(report.integrityIndex.toFixed(3)),
       evidenceCoverage: Number(report.evidenceCoverage.toFixed(3)),
       elapsedMs,
       dimensions,
@@ -1586,7 +1587,7 @@ async function renderInstantFullScore(
     const sessions = report.recordedActivity?.sessions ?? 0;
     console.log(`  AMC recorded ${recorded} event${recorded === 1 ? "" : "s"} from ${sessions} session${sessions === 1 ? "" : "s"} of your agent, but none of them is evidence a question accepts yet.`);
   } else if (report.evidenceCoverage === 0) console.log("  AMC has not seen your agent do anything yet, so this score is empty.");
-  console.log(chalk.gray(`  Integrity: ${report.integrityIndex.toFixed(3)} | Evidence coverage: ${(report.evidenceCoverage * 100).toFixed(1)}%`));
+  console.log(chalk.gray(`  Integrity: ${integrityText(report)} | Evidence coverage: ${(report.evidenceCoverage * 100).toFixed(1)}%`));
   console.log(chalk.gray(`  Claim boundary: ${statusExplanation.claimBoundary}`));
   if (!statusExplanation.strongClaimsAllowed) {
     console.log(chalk.yellow(`  Next evidence step: ${statusExplanation.nextStep}`));
@@ -1981,7 +1982,7 @@ program
   .showSuggestionAfterError(true)
   .showHelpAfterError("\nTip: add '--help' after any command to see available options.")
   .addHelpText("after", cliDiscoverabilityFooter()); // top-level help only; every subcommand repeated it (CLI-22)
-program.option("--agent <agentId>", "agent ID (defaults to .amc/current-agent)");
+program.option("--agent <agentId>", "agent ID (default: the agent chosen for this folder, or the only one there is)");
 program.option("--json", "emit structured JSON for the top-level full score", false);
 // No default: a `false` default made `color` false on every command, so preAction switched colour off everywhere.
 program.option("--no-color", "disable ANSI color output; equivalent to NO_COLOR=1");
@@ -2133,8 +2134,8 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   const path = commandPath(actionCommand);
   if (/^(?:session search$|vault dsar (?!submit$|status$|list$|complete$))/.test(path) && !interactiveOperator({ workspace: process.cwd() }).ok) return;
   // Commands that read a workspace and would otherwise report its missing files as failures, or ask for a passphrase.
-  // CLI-16: verify read a missing ledger as "FAILED", user init as "Vault locked", connect threw a raw "Gateway config not found".
-  if (/^(evidence verify|verify all|verify|vault unlock|user init|user add|connect)$/.test(path) && !isWorkspaceInitialized(process.cwd())) {
+  // CLI-16: verify read a missing ledger as "FAILED", user init and lite-score as "Vault locked", connect threw a raw "Gateway config not found".
+  if (/^(evidence verify|verify all|verify|vault unlock|user init|user add|connect|lite-score)$/.test(path) && !isWorkspaceInitialized(process.cwd())) {
     console.error(chalk.red(workspaceInitHint(process.cwd(), "No AMC workspace here (no .amc directory).")));
     process.exit(1);
   }
@@ -2326,7 +2327,7 @@ program
         default: true
       }]);
       if (runNow) {
-        const agentId = resolveAgentId(process.cwd(), activeAgent(program));
+        const agentId = chosenAgentId(process.cwd(), activeAgent(program));
         await runInstantFullScoreForAgent({ workspace: process.cwd(), agentId });
       }
     }
@@ -2443,7 +2444,7 @@ program
 
     const { loadQuestionApplicability } = await import("./diagnostic/questionApplicability.js");
     if (printIncompleteSurvey(surveyScope(process.cwd(), activeAgent(program)), opts.json)) return;
-    const excluded = loadQuestionApplicability(process.cwd(), resolveAgentId(process.cwd(), activeAgent(program)), questions).notApplicable.map((row) => row.questionId);
+    const excluded = loadQuestionApplicability(process.cwd(), chosenAgentId(process.cwd(), activeAgent(program)), questions).notApplicable.map((row) => row.questionId);
     const result = scoreRapidAssessment(answers, excluded);
     const claim = selfAnswerClaim("diagnostic:rapidQuickscore", Object.values(answers));
 
@@ -2527,7 +2528,7 @@ program
   .option("--status", "one-line status: current level, gap count, severities", false)
   .option("--go", "all-in-one: quick + auto-detect + export + apply (zero friction)", false)
   .option("--compliance [frameworks]", "generate compliance guardrails (EU_AI_ACT,ISO_42001,NIST_AI_RMF,SOC2,ISO_27001 or 'all')")
-  .option("--agent <id>", "agent ID", "default")
+  .option("--agent <id>", "agent ID")
   .option("--framework <name>", "framework name for tailored instructions")
   .option("--json", "emit JSON output", false)
   .action(async (opts: {
@@ -2548,7 +2549,7 @@ program
     status: boolean;
     go: boolean;
     compliance: string | boolean;
-    agent: string;
+    agent?: string;
     framework?: string;
     json: boolean;
   }) => {
@@ -2695,7 +2696,7 @@ program
         overall,
         questionScores,
         targetLevel,
-        agentId: opts.agent,
+        agentId: chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program)),
         framework: opts.framework,
         complianceFrameworks: complianceFws,
       });
@@ -3133,8 +3134,8 @@ program
 
     // ── Auto mode: score from actual evidence in the ledger ──
     if (opts.auto) {
+      const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
       try {
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
         ensureWorkspaceReadyForAgent(process.cwd(), agentId);
         const report = await runDiagnostic({ workspace: process.cwd(), window: "30d", agentId });
         const claim = runClaimEnvelope(report), context = gradeContext(report);
@@ -3168,7 +3169,7 @@ program
         console.log(chalk.bold("\n🧭 AMC Auto-Score — from execution evidence"));
         printClaimResult(claim, opts);
         console.log(chalk.gray(`Agent: ${agentId} | Artifact: ${report.status} | Evidence: ${statusExplanation.evidenceStatus} | Claims: ${statusExplanation.strongClaimsAllowed ? "ELIGIBLE" : "BLOCKED"}`));
-        console.log(chalk.gray(`Integrity: ${report.integrityIndex.toFixed(3)} | ${statusExplanation.claimBoundary}\n${publicAnchorLine(publicAnchorStatus(process.cwd()))}`));
+        console.log(chalk.gray(`Integrity: ${integrityText(report)} | ${statusExplanation.claimBoundary}\n${publicAnchorLine(publicAnchorStatus(process.cwd()))}`));
         console.log("");
         console.log(chalk.bold(context.incompleteReason ?? `  Overall: L${overallLevel} (${report.trustLabel}) · ${context.excludedCount} excluded · ${context.methodologyVersion}`));
         console.log("");
@@ -3198,7 +3199,7 @@ program
       } catch (e: unknown) {
         if (opts.json) {
           console.log(JSON.stringify(withAutoQuickscoreNoEvidenceNotice({
-            agentId: opts.agent ?? activeAgent(program) ?? "default",
+            agentId,
             error: toErrorMessage(e)
           }), null, 2));
           process.exit(1);
@@ -3769,7 +3770,7 @@ program
     const advancedEndpoints = [`Gateway :${state.gatewayPort}`, state.proxyPort > 0 ? `Proxy :${state.proxyPort}` : "", `Dashboard :${state.dashboardPort}`, `Studio API :${state.apiPort}`, `Bridge :${state.apiPort}/bridge`].filter(Boolean).join(" · ");
     console.log(chalk.gray(`  Advanced endpoints (optional): ${advancedEndpoints}`));
     for (const note of state.portNotes ?? []) console.log(chalk.yellow(`  ${note}`));
-    console.log(chalk.gray(latest ? `  Latest run: ${latest.runId} | IntegrityIndex ${latest.integrityIndex.toFixed(3)} (${latest.trustLabel})`
+    console.log(chalk.gray(latest ? `  Latest run: ${latest.runId} | IntegrityIndex ${integrityText(latest)} (${latest.trustLabel})`
       : opts.baseline === false ? "  Latest run: none (baseline skipped with --no-baseline; run `amc run` when ready)" : "  Latest run: none — running your first one below"));
     await runFirstBaselineIfNeeded({
       workspace,
@@ -4026,8 +4027,9 @@ program
         console.log(`Readiness: unavailable (${String(error)})`);
       }
     }
-    const signatureRows = inspectSignatures(workspace, studio.state?.currentAgent);
-    for (const row of signatureRows.statuses) {
+    const moved = workspaceMoved(workspace);
+    if (moved) console.log(`Signatures: NOT CHECKED. ${moved.message}`);
+    else for (const row of inspectSignatures(workspace, studio.state?.currentAgent).statuses) {
       console.log(`Signature ${row.kind}: ${row.valid ? "VALID" : `INVALID (${row.reason ?? "unknown"})`}`);
     }
     const trustSig = verifyTrustConfigSignature(workspace);
@@ -4045,7 +4047,7 @@ program
       lastAttestationTs: null
     }));
     console.log(`Trust mode: ${trustCheck.mode}`);
-    console.log(`Trust config signature: ${trustSig.valid ? "VALID" : `INVALID (${trustSig.reason ?? "unknown"})`}`);
+    if (!moved) console.log(`Trust config signature: ${trustSig.valid ? "VALID" : `INVALID (${trustSig.reason ?? "unknown"})`}`);
     if (trustCheck.mode === "NOTARY") {
       console.log(`Notary reachable: ${trustCheck.notaryReachable ? "yes" : "no"}`);
       console.log(`Notary fingerprint: pinned=${trustCheck.pinnedFingerprint ?? "n/a"} current=${trustCheck.currentFingerprint ?? "n/a"}`);
@@ -5125,7 +5127,7 @@ monitor
     const { createContinuousMonitor, globalDashboardFeed } = await import("./watch/index.js");
     const fmt = await import("./cliFormat.js");
     const workspace = process.cwd();
-    const agentId = resolveAgentId(workspace, options.agent);
+    const agentId = resolveAgentId(workspace, chosenAgentId(workspace, options.agent));
 
     const config = {
       workspace,
@@ -5305,7 +5307,7 @@ monitor
     const { globalDashboardFeed } = await import("./watch/index.js");
     const fmt = await import("./cliFormat.js");
     const workspace = process.cwd();
-    const agentId = resolveAgentId(workspace, options.agent);
+    const agentId = resolveAgentId(workspace, chosenAgentId(workspace, options.agent));
     const metrics = globalDashboardFeed.getAgentMetrics(agentId);
 
     if (!metrics) {
@@ -5378,7 +5380,7 @@ program
         process.stderr.write("warning: --industry-pack-weights is deprecated and has no effect; a licence never changes a score.\n");
       }
       const workspace = process.cwd();
-      const agentId = resolveAgentId(workspace, activeAgent(program));
+      const agentId = resolveAgentId(workspace, chosenAgentId(workspace, activeAgent(program)));
       const regression = opts.failBelow === REGRESSION_GATE;
       if (opts.baselineSha256 !== undefined && (!regression || !/^[a-f0-9]{64}$/.test(opts.baselineSha256))) {
         throw new Error("Use --baseline-sha256 with --fail-below regression and a full lowercase SHA-256 digest.");
@@ -5502,7 +5504,7 @@ program
             evidenceReadiness: report.evidenceReadiness,
             runId: report.runId,
             agentId,
-            ...context, score: context.incomplete ? null : report.integrityIndex, integrityIndex: report.integrityIndex,
+            ...context, score: context.incomplete ? null : measuredEvidence(report).integrityIndex, integrityIndex: measuredEvidence(report).integrityIndex,
             trustLabel: report.trustLabel,
             questionSet: report.questionSet,
             lifecycleArtifactPath: lifecycle.artifactPath,
@@ -5521,7 +5523,7 @@ program
         console.log(chalk.hex('#4AEF79')(`Run ${report.runId} artifact: ${report.status} | evidence: ${statusExplanation.evidenceStatus} | claims: ${claimEligible ? "ELIGIBLE" : "BLOCKED"}`));
         if (proof) console.log(`Observability evaluation proof: ${proof.passed ? "passed" : "failed"} (coverage ${proof.coverage}, samples ${proof.sampleSize}) ${proof.missingSignals.join(", ")}`);
         printClaimResult(claim, opts);
-        console.log(`IntegrityIndex: ${report.integrityIndex.toFixed(3)} (${report.trustLabel})\n${publicAnchorLine(publicAnchorStatus(workspace))}`);
+        console.log(`IntegrityIndex: ${integrityText(report)} (${report.trustLabel})\n${publicAnchorLine(publicAnchorStatus(workspace))}`);
         if (!statusExplanation.strongClaimsAllowed) {
           console.log(chalk.yellow(`Next evidence step: ${statusExplanation.nextStep}`));
         }
@@ -5728,19 +5730,14 @@ program
   .option("--valid-only", "Filter to VALID status only", false)
   .option("--since <hours>", "Filter to runs within last N hours", "")
   .action((opts: { limit: string; validOnly: boolean; since: string }) => {
+    const agentId = resolveAgentId(process.cwd(), chosenAgentId(process.cwd(), activeAgent(program)));
     const ledger = openLedger(process.cwd());
-    const agentId = activeAgent(program);
     try {
-      let runs = ledger.listRuns();
-      if (agentId) {
-        runs = runs.filter((run) => {
-          try {
-            const report = loadRunReport(process.cwd(), run.run_id, agentId);
-            return report.agentId === resolveAgentId(process.cwd(), agentId);
-          } catch {
-            return false;
-          }
-        });
+      const recorded = ledger.listRuns();
+      let runs = runRowsOfAgent(process.cwd(), recorded, agentId);
+      const lost = runIdsWithoutReport(process.cwd(), recorded);
+      if (lost.length > 0) {
+        console.log(chalk.yellow(`${lost.length === 1 ? "1 run in the signed record has" : `${lost.length} runs in the signed record have`} no report file any more, so AMC cannot say whose: ${lost.slice(0, 10).join(", ")}${lost.length > 10 ? ", …" : ""}`));
       }
       // Filter by --valid-only
       if (opts.validOnly) {
@@ -6293,7 +6290,10 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
       return;
     }
 
-    if (!result.chain.ok) {
+    if (result.onlyMoved) {
+      console.log(chalk.red("Ledger verification NOT COMPLETE — this folder was moved or renamed"));
+      console.log(chalk.gray("  No record failed its check; the signed settings cannot be checked at this path."));
+    } else if (!result.chain.ok) {
       console.log(chalk.red("Ledger verification FAILED — evidence chain"));
     } else {
       console.log(chalk.red("Ledger verification FAILED — configuration signatures"));
@@ -7323,7 +7323,7 @@ Use --dry-run to preview the exact capture command and next score step.
 `)
   .action(async (cmd: string[], opts: { firstRun?: boolean; agent?: string; runtime?: string; dryRun?: boolean }) => {
     if (opts.firstRun) {
-      const agentId = opts.agent ?? activeAgent(program) ?? "default";
+      const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
       const runtime = (opts.runtime ?? "any").trim().toLowerCase();
       const supportedRuntimes = new Set(["any", "claude", "gemini", "openclaw"]);
       const command = cmd?.[0];
@@ -7429,7 +7429,7 @@ Use --dry-run to preview the exact capture command and next score step.
       const fmt = await import("./cliFormat.js");
       console.log("");
       console.log(fmt.scoreBox(result.totalScore, result.maxScore, "AMC Quickscore", result.preliminaryLevel));
-      console.log(chalk.gray("\n  Next: Run a full diagnostic with `amc diagnostic run`"));
+      console.log(chalk.gray("\n  Next: Run the full assessment with `amc run`"));
       return;
     }
 
@@ -7495,7 +7495,7 @@ Use --dry-run to preview the exact capture command and next score step.
       }]);
       console.log(chalk.bold.green("\n  ✓ Ready to capture evidence!\n"));
       console.log(chalk.white("  Run this command to start capturing:"));
-      console.log(chalk.hex('#4AEF79')(`    amc adapters run --agent ${activeAgent(program) ?? "default"} --adapter ${runtime} -- ${command}\n`));
+      console.log(chalk.hex('#4AEF79')(`    amc adapters run --agent ${chosenAgentId(process.cwd(), activeAgent(program))} --adapter ${runtime} -- ${command}\n`));
       console.log(chalk.gray("  AMC will intercept all LLM calls, tool invocations, and agent decisions."));
       console.log(chalk.gray("  Stop the agent with Ctrl+C when done, then run:"));
       console.log(chalk.hex('#4AEF79')("    amc score\n"));
@@ -7975,7 +7975,7 @@ incident
     const limit = incidentListLimit(opts.limit);
     if (limit === undefined) throw new Error("limit must be a positive integer");
 
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const ledger = openLedger(process.cwd());
     try {
       const store = createIncidentStore(ledger.db);
@@ -8056,7 +8056,7 @@ incident
   .action((opts: { title: string; severity: string; agent?: string }) => {
     const severity = mapCliIncidentSeverity(opts.severity);
     const workspace = process.cwd();
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const now = Date.now();
 
     const ledger = openLedger(workspace);
@@ -8578,7 +8578,7 @@ cgx
   .option("--json", "emit JSON output", false)
   .action((opts: { change: string; scope: string; id?: string; maxDepth: string; json: boolean }) => {
     const scope = opts.scope.toLowerCase() === "agent"
-      ? { type: "agent" as const, id: opts.id ?? "default" }
+      ? { type: "agent" as const, id: chosenAgentId(process.cwd(), opts.id) }
       : { type: "workspace" as const, id: "workspace" };
     const graph = loadLatestCgxGraph(process.cwd(), scope);
     if (!graph) {
@@ -8606,7 +8606,7 @@ cgx
   .option("--json", "emit JSON output", false)
   .action((opts: { runA: string; runB: string; scope: string; id?: string; json: boolean }) => {
     const scopeType = opts.scope.toLowerCase() === "agent" ? "agent" as const : "workspace" as const;
-    const scopeId = scopeType === "agent" ? (opts.id ?? "default") : "workspace";
+    const scopeId = scopeType === "agent" ? chosenAgentId(process.cwd(), opts.id) : "workspace";
     const diff = loadAndDiffSnapshots({
       workspace: process.cwd(),
       scopeType,
@@ -8960,7 +8960,7 @@ passport
     }
     const attempt = await passportBadgeCli({
       workspace: process.cwd(),
-      agentId: resolveAgentId(process.cwd(), opts.id)
+      agentId: resolveAgentId(process.cwd(), chosenAgentId(process.cwd(), opts.id))
     });
     attempt.assertCurrent(); const out = attempt.result;
     console.log(out.badge);
@@ -9007,7 +9007,7 @@ passport
     }
     const attempt = await passportShareCli({
       workspace: process.cwd(),
-      agentId: resolveAgentId(process.cwd(), opts.agent),
+      agentId: resolveAgentId(process.cwd(), chosenAgentId(process.cwd(), opts.agent)),
       format: format as "url" | "qr" | "json" | "pdf",
       baseUrl: opts.baseUrl,
       outFile: opts.out
@@ -10646,7 +10646,7 @@ ci
       throw new Error("Use a minimum score between 0 and 100 and a level between L0 and L5.");
     }
     const minScore = Number(opts.minScore), minLevelNum = Number(opts.minLevel.replace(/^L/i, ""));
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     ensureWorkspaceReadyForAgent(process.cwd(), agentId);
     const report = await runDiagnostic({ workspace: process.cwd(), window: "30d", agentId });
     const context = gradeContext(report), claim = runClaimEnvelope(report);
@@ -10891,7 +10891,7 @@ exportGroup
       const { runGrcExportCli } = await import("./exports/grcCli.js");
       await runGrcExportCli({
         workspace: process.cwd(),
-        agentId: resolveAgentId(process.cwd(), opts.agent ?? activeAgent(program)),
+        agentId: resolveAgentId(process.cwd(), chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program))),
         framework: opts.framework,
         out: opts.out,
         sarif: opts.sarif,
@@ -11925,7 +11925,7 @@ trust
 trust
   .command("freshness")
   .description("Report temporal trust freshness and half-life decay")
-  .option("--agent <agentId>", "agent ID", "default")
+  .option("--agent <agentId>", "agent ID")
   .option("--lookback-days <n>", "lookback horizon in days", "90")
   .option("--stale-threshold <n>", "stale alert threshold for decay delta", "0.2")
   .option("--half-life-behavioral <days>", "half-life for behavioral evidence (days)")
@@ -11934,7 +11934,7 @@ trust
   .option("--half-life-self-reported <days>", "half-life for self-reported evidence (days)")
   .option("--view <mode>", "summary|freshness|json", "summary")
   .action((opts: {
-    agent: string;
+    agent?: string;
     lookbackDays: string;
     staleThreshold: string;
     halfLifeBehavioral?: string;
@@ -11952,9 +11952,10 @@ trust
       cryptographic: opts.halfLifeCryptographic !== undefined ? Number.parseFloat(opts.halfLifeCryptographic) : undefined,
       selfReported: opts.halfLifeSelfReported !== undefined ? Number.parseFloat(opts.halfLifeSelfReported) : undefined
     });
-    const runs = loadTemporalDecayRuns(process.cwd(), resolveAgentId(process.cwd(), opts.agent), lookbackDays, nowTs);
+    const agentId = resolveAgentId(process.cwd(), chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program)));
+    const runs = loadTemporalDecayRuns(process.cwd(), agentId, lookbackDays, nowTs);
     const evidence = deriveTemporalEvidenceFromRuns(runs);
-    const report = computeTemporalDecayReport(opts.agent, evidence, config, nowTs, Number.isFinite(staleThreshold) ? staleThreshold : 0.2);
+    const report = computeTemporalDecayReport(agentId, evidence, config, nowTs, Number.isFinite(staleThreshold) ? staleThreshold : 0.2);
 
     if (opts.view === "json") {
       console.log(escapeTerminalControls(JSON.stringify(report, null, 2)));
@@ -12605,8 +12606,8 @@ compliance
       ? `Coverage: not evaluated (0 of ${total} categories passed or failed)`
       : `Coverage: ${(coverage.score * 100).toFixed(1)}% (${coverage.evaluated} of ${total} categories evaluated, ${coverage.satisfied} satisfied)`);
     if (coverage.score === null) {
-      console.log(chalk.gray(`  💡 Categories need control-bound AMC runtime evidence (meta.controlIds) in the window;`));
-      console.log(chalk.gray(`     a pass also needs a compiled plan recording that the control applies.`));
+      console.log(chalk.gray(`  💡 Categories need control-bound AMC runtime evidence (meta.controlIds) in the window.`));
+      console.log(chalk.gray(`     ${NO_PASS_YET}.`));
       console.log(chalk.gray(`     Absence of violations is not a pass. Capture evidence first:`));
       console.log(chalk.gray(`     amc adapters run --agent <id> --adapter generic-cli -- <your-agent-command>`));
       console.log(chalk.gray(`     amc evidence collect`));
@@ -15366,7 +15367,7 @@ program
     const ledger = openLedger(process.cwd());
     const db = ledger.db;
     initGovernanceLineageTables(db);
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const report = generateGovernanceLineageReport(db, agentId);
     ledger.close();
     console.log(renderGovernanceLineageMarkdown(report));
@@ -15406,7 +15407,7 @@ program
     const ledger = openLedger(process.cwd());
     const db = ledger.db;
     initGovernanceLineageTables(db);
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const intents = getPolicyIntentsByAgent(db, agentId);
     ledger.close();
     if (intents.length === 0) {
@@ -15433,7 +15434,7 @@ program
   .action(async (opts: { agent?: string }) => {
     const { generateClaimConfidenceReport, recentClaimCitations, renderClaimConfidenceMarkdown } = await import("./claims/claimConfidence.js");
     const workspace = process.cwd();
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const ledger = openLedger(workspace);
     try {
       const report = generateClaimConfidenceReport(ledger.db, agentId, recentClaimCitations(ledger.db, workspace));
@@ -15449,7 +15450,7 @@ program
   .action(async (opts: { agent?: string; questions: string }) => {
     const { checkConfidenceGate, recentClaimCitations } = await import("./claims/claimConfidence.js");
     const workspace = process.cwd();
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const ledger = openLedger(workspace);
     try {
       const check = checkConfidenceGate(ledger.db, agentId, opts.questions.split(","), recentClaimCitations(ledger.db, workspace));
@@ -15503,7 +15504,7 @@ program
   .action(async (opts: { agent?: string }) => {
     const mc = await import("./assurance/microCanary.js");
     mc.registerBuiltInProbes();
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const ctx: import("./assurance/microCanary.js").MicroCanaryContext = {
       ts: Date.now(),
       agentId,
@@ -15664,7 +15665,7 @@ program
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
     const { generatePolicyCanaryReport, renderPolicyCanaryMarkdown } = await import("./governor/policyCanary.js");
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const report = generatePolicyCanaryReport(agentId, process.cwd());
     console.log(renderPolicyCanaryMarkdown(report));
   });
@@ -15678,7 +15679,7 @@ program
   .action(async (opts: { agent?: string; reason: string; policyFile: string }) => {
     const { createRollbackPackAsync } = await import("./governor/policyCanary.js");
     const fs = await import("node:fs");
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     let policyContent = "{}";
     try { policyContent = fs.readFileSync(opts.policyFile, "utf-8"); } catch { /* use default */ }
     const pack = await createRollbackPackAsync(agentId, policyContent, opts.reason, process.cwd());
@@ -15699,7 +15700,7 @@ program
   .option("--session-token-file <file>", "the requester's amc approvals login token (required to request)")
   .action(async (opts: { agent?: string; reason?: string; action?: string; ttl: string } & Record<string, string | undefined>) => {
     const { breakGlassCommand } = await import("./governor/breakGlassCommand.js");
-    console.log(chalk.yellow(await breakGlassCommand(process.cwd(), { ...opts, agent: opts.agent ?? activeAgent(program) ?? "default",
+    console.log(chalk.yellow(await breakGlassCommand(process.cwd(), { ...opts, agent: chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program)),
       reason: [opts.reason, opts.action].filter(Boolean).join(" — "), ttlMs: Number(opts.ttl) })));
   });
 
@@ -15713,7 +15714,7 @@ program
   .option("--created-by <who>", "who created this waiver", "operator")
   .action(async (opts: { agent?: string; requirement: string; justification: string; expires: string; createdBy: string }) => {
     const { registerPolicyDebtAsync } = await import("./governor/policyCanary.js");
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     let expiresTs: number;
     if (/^\d+$/.test(opts.expires)) {
       expiresTs = parseInt(opts.expires, 10);
@@ -15746,7 +15747,7 @@ program
   .option("--all", "include expired entries", false)
   .action(async (opts: { agent?: string; all: boolean }) => {
     const { getActivePolicyDebt, getExpiredPolicyDebt } = await import("./governor/policyCanary.js");
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     // Pass the workspace so waivers persisted by earlier processes are visible.
     const active = getActivePolicyDebt(agentId, process.cwd());
     console.log(chalk.bold(`Active policy debt for ${agentId}: ${active.length}`));
@@ -15768,7 +15769,7 @@ program
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
     const { detectGovernanceDrift } = await import("./governor/policyCanary.js");
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const result = detectGovernanceDrift(agentId, process.cwd());
     if (!result.drifted) {
       console.log(chalk.green("No governance drift detected."));
@@ -15847,7 +15848,7 @@ program
   .action(async (opts: { agent?: string; minEffectiveness: string; provenance?: string }) => {
     const { extractCorrectionLessonsCli } = await import("./learning/correctionMemoryCli.js");
     const lessons = extractCorrectionLessonsCli({
-      workspace: process.cwd(), agentId: opts.agent ?? activeAgent(program) ?? "default",
+      workspace: process.cwd(), agentId: chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program)),
       minEffectiveness: parseFloat(opts.minEffectiveness), provenanceFile: opts.provenance
     });
     if (lessons.length === 0) {
@@ -15869,7 +15870,7 @@ program
     const ledger = openLedger(process.cwd());
     const db = ledger.db;
     initLessonTables(db);
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const advisories = buildLessonAdvisories(db, agentId, undefined, process.cwd());
     ledger.close();
     if (advisories.length === 0) {
@@ -15890,7 +15891,7 @@ program
     const ledger = openLedger(process.cwd());
     const db = ledger.db;
     initLessonTables(db);
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const now = Date.now();
     const windowMs = parseWindowToMs(opts.window);
     const report = generateCorrectionMemoryReport(db, agentId, now - windowMs, now);
@@ -15907,7 +15908,7 @@ program
     const ledger = openLedger(process.cwd());
     const db = ledger.db;
     initLessonTables(db);
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const expired = expireStaleLessons(db, agentId, process.cwd());
     ledger.close();
     if (expired.length === 0) {
@@ -15993,7 +15994,7 @@ program
   .option("--risk-tier <tier>", "low|med|high|critical")
   .action(async (opts: { target: string; riskTier?: "low" | "med" | "high" | "critical" }) => {
     const inputText = await readStdinAll();
-    const agentId = activeAgent(program);
+    const agentId = chosenAgentId(process.cwd(), activeAgent(program));
     const targetProfile = loadTargetProfile(process.cwd(), opts.target, agentId);
     const contextGraph = loadContextGraph(process.cwd(), agentId);
 
@@ -16011,7 +16012,7 @@ program
       severity: result.pass ? "LOW" : "HIGH",
       pass: result.pass,
       targetId: targetProfile.id,
-      agentId: agentId ?? "default",
+      agentId,
       requiredRemediations: result.requiredRemediations,
       requiredEscalations: result.requiredEscalations,
       requiredVerificationSteps: result.requiredVerificationSteps,
@@ -16040,7 +16041,7 @@ program
         },
         receipt: {
           kind: "guard_check",
-          agentId: agentId ?? "default",
+          agentId,
           providerId: "unknown",
           model: null,
           bodySha256: sha256Hex(Buffer.from(guardPayloadText, "utf8"))
@@ -16165,7 +16166,7 @@ bom
     const agentId = opts.agent ?? activeAgent(program);
     let runId = opts.run;
     if (runId === "latest") {
-      const latest = latestRunSummary(workspace, resolveAgentId(workspace, agentId));
+      const latest = latestRunSummary(workspace, resolveAgentId(workspace, chosenAgentId(workspace, agentId)));
       if (!latest) {
         throw new Error("No runs available for agent.");
       }
@@ -17033,6 +17034,7 @@ auditRequest
       reason: opts.reason
     });
     console.log(auditRequestApproveSummary(out));
+    if (!out.created) process.exitCode = 1;
   });
 
 auditRequest
@@ -17658,7 +17660,7 @@ benchmark
     }
 
     const report = runProviderDriftBenchmark({
-      agentId: opts.agent ?? payload.agentId ?? activeAgent(program) ?? "default",
+      agentId: chosenAgentId(process.cwd(), opts.agent ?? payload.agentId ?? activeAgent(program)),
       baseline: payload.baseline,
       candidate: payload.candidate,
       thresholds: payload.thresholds,
@@ -17708,7 +17710,7 @@ benchmark
     }
     const result = runReplayBenchmarkCorpus({
       ...payload,
-      agentId: opts.agent ?? payload.agentId ?? activeAgent(program) ?? "default",
+      agentId: chosenAgentId(process.cwd(), opts.agent ?? payload.agentId ?? activeAgent(program)),
     });
 
     // Corpus rows and scores come from the caller's file: self-reported receipts.
@@ -18054,7 +18056,7 @@ mechanicRca
   .option("--agent <agentId>", "agent ID")
   .option("--json", "output JSON", false)
   .action(async (selector: string, opts: { agent?: string; json: boolean }) => {
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const { writeFixerRcaReport } = await import("./mechanic/fixerRca.js");
     const result = writeFixerRcaReport({
       workspace: process.cwd(),
@@ -18083,7 +18085,7 @@ mechanicRca
   .option("--limit <n>", "maximum reports to show", "10")
   .option("--json", "output JSON", false)
   .action(async (opts: { agent?: string; limit: string; json: boolean }) => {
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const limit = Number.parseInt(opts.limit, 10);
     const { listFixerRcaReports } = await import("./mechanic/fixerRca.js");
     const reports = listFixerRcaReports({
@@ -18112,7 +18114,7 @@ mechanicRca
   .option("--agent <agentId>", "agent ID")
   .option("--json", "output JSON", false)
   .action(async (selector: string, opts: { agent?: string; json: boolean }) => {
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const { loadFixerRcaReport } = await import("./mechanic/fixerRca.js");
     const report = loadFixerRcaReport({
       workspace: process.cwd(),
@@ -18932,7 +18934,7 @@ program
       return;
     }
     const workspace = process.cwd();
-    const agentId = activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), activeAgent(program));
     const currentReport = opts.run && opts.run !== "latest"
       ? namedRunForDisplay(workspace, opts.run, agentId)
       : latestRunOrHint(workspace, agentId);
@@ -18951,7 +18953,7 @@ program
   .action(async (opts: { question?: string }) => {
     const opux = await import("./ops/operatorUx.js");
     const workspace = process.cwd();
-    const agentId = activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), activeAgent(program));
     const report = latestRunOrHint(workspace, agentId);
     // No run: nothing was evaluated, and the claim line says so.
     printClaimResult(report ? runClaimEnvelope(report, workspace) : unverifiedClaim("diagnostic:why-capped", 0), {});
@@ -18979,7 +18981,7 @@ program
   .action(async (opts: { limit: string }) => {
     const opux = await import("./ops/operatorUx.js");
     const workspace = process.cwd();
-    const agentId = activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), activeAgent(program));
     const report = latestRunOrHint(workspace, agentId);
     if (!report) return;
     const whyCaps = opux.computeWhyCaps(report);
@@ -19003,7 +19005,7 @@ program
   .action(async () => {
     const opux = await import("./ops/operatorUx.js");
     const workspace = process.cwd();
-    const agentId = activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), activeAgent(program));
     const report = latestRunOrHint(workspace, agentId);
     if (!report) return;
     const heatmap = opux.computeConfidenceHeatmap(report);
@@ -19146,7 +19148,7 @@ program
     const { findStaleClaims, renderStaleClaimsMarkdown } = await import("./claims/sqliteClaimExpiry.js");
     const ledger = openLedger(process.cwd());
     const db = ledger.db;
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const stale = findStaleClaims(db, agentId);
     ledger.close();
     console.log(renderStaleClaimsMarkdown(stale, agentId));
@@ -19160,7 +19162,7 @@ program
     const { sweepStaleClaims, renderSweepResultMarkdown } = await import("./claims/sqliteClaimExpiry.js");
     const ledger = openLedger(process.cwd());
     const db = ledger.db;
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const result = sweepStaleClaims(db, agentId, process.cwd());
     ledger.close();
     console.log(renderSweepResultMarkdown(result, agentId));
@@ -19176,7 +19178,7 @@ program
     const { analyzeAgentConfidenceDrift, renderConfidenceDriftMarkdown } = await import("./claims/sqliteConfidenceDrift.js");
     const ledger = openLedger(process.cwd());
     const db = ledger.db;
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const windowMs = parseWindowToMs(opts.window);
     const report = analyzeAgentConfidenceDrift(db, agentId, windowMs);
     ledger.close();
@@ -19192,7 +19194,7 @@ program
   .action(async (opts: { scope: string; agent?: string }) => {
     const { listLessons, renderLessonsMarkdown } = await import("./corrections/lessonStore.js");
     const scope = opts.scope === "agent" ? "agent" : "fleet";
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const lessons = listLessons(process.cwd(), scope as 'agent' | 'fleet', agentId);
     console.log(renderLessonsMarkdown(lessons, scope));
   });
@@ -19238,7 +19240,7 @@ program
   .option("--duration <duration>", "canary duration (e.g., 7d)", "7d")
   .action(async (opts: { agent?: string; pack: string; duration: string }) => {
     const { startCanaryMode } = await import("./governor/policyCanaryMode.js");
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const durationMs = parseWindowToMs(opts.duration);
     const config = startCanaryMode(agentId, opts.pack, durationMs);
     console.log(chalk.green(`Canary mode started: ${config.canaryId}`));
@@ -19254,7 +19256,7 @@ program
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
     const { generateCanaryReportForAgent, renderCanaryModeReportMarkdown } = await import("./governor/policyCanaryMode.js");
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const report = generateCanaryReportForAgent(agentId);
     if (!report) {
       console.log(chalk.yellow("No canary mode active or found for this agent."));
@@ -19276,7 +19278,7 @@ program
   .option("--created-by <who>", "who created this", "operator")
   .action(async (opts: { agent?: string; type: string; reason: string; expiry: string; policies: string; risk: string; createdBy: string }) => {
     const { addDebtEntryAsync } = await import("./governor/policyDebt.js");
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     let expiryTs: number;
     if (/^\d+$/.test(opts.expiry)) {
       expiryTs = parseInt(opts.expiry, 10);
@@ -19303,7 +19305,7 @@ program
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
     const { buildDebtDashboard, renderDebtDashboardMarkdown } = await import("./governor/policyDebt.js");
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const dashboard = buildDebtDashboard(process.cwd(), agentId);
     console.log(renderDebtDashboardMarkdown(dashboard));
   });
@@ -19321,7 +19323,7 @@ program
   .option("--session-token-file <file>", "the requester's amc approvals login token (required to request)")
   .action(async (opts: { agent?: string; ttl: string } & Record<string, string | undefined>) => {
     const { breakGlassCommand } = await import("./governor/breakGlassCommand.js");
-    console.log(chalk.yellow(await breakGlassCommand(process.cwd(), { ...opts, agent: opts.agent ?? activeAgent(program) ?? "default", ttlMs: parseWindowToMs(opts.ttl) })));
+    console.log(chalk.yellow(await breakGlassCommand(process.cwd(), { ...opts, agent: chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program)), ttlMs: parseWindowToMs(opts.ttl) })));
   });
 
 program
@@ -19330,7 +19332,7 @@ program
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
     const { getOverrideAlerts, renderOverrideAlertsMarkdown } = await import("./governor/emergencyOverride.js");
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const alerts = getOverrideAlerts(process.cwd(), agentId);
     console.log(renderOverrideAlertsMarkdown(alerts));
   });
@@ -19417,7 +19419,7 @@ program
   .description("List known unknowns for an agent's latest diagnostic run")
   .option("--agent <id>", "agent ID")
   .action(async (opts: { agent?: string }) => {
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const { generateKnownUnknownsReport, renderKnownUnknownsMarkdown } = await import("./diagnostic/knownUnknowns.js");
     const workspace = process.cwd();
     const report = latestRunForDisplay(workspace, agentId);
@@ -19438,7 +19440,7 @@ program
   .option("--agent <id>", "agent ID")
   .option("--run <runId>", "specific run ID")
   .action(async (opts: { agent?: string; run?: string }) => {
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const { computeDiagnosticMetaConfidence, renderMetaConfidenceMarkdown } = await import("./diagnostic/metaConfidence.js");
     const workspace = process.cwd();
     const report = opts.run ? loadRunReport(workspace, opts.run, agentId) : latestRunForDisplay(workspace, agentId);
@@ -19459,7 +19461,7 @@ governor
   .option("--agent <id>", "agent ID")
   .option("--required-level <n>", "required maturity level", "3")
   .action(async (opts: { action: string; agent?: string; requiredLevel: string }) => {
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const { confidenceCheck, renderConfidenceGovernorMarkdown } = await import("./governor/confidenceGovernor.js");
     const workspace = process.cwd();
     const { run: report, refusal } = (await import("./governor/actionPolicyEngine.js")).latestTrustedRun(workspace, agentId);
@@ -19483,7 +19485,7 @@ program
   .description("Show per-component confidence breakdown")
   .option("--agent <id>", "agent ID")
   .action(async (opts: { agent?: string }) => {
-    const agentId = opts.agent ?? activeAgent(program) ?? "default";
+    const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
     const { computeComponentConfidence, renderComponentConfidenceMarkdown } = await import("./diagnostic/componentConfidence.js");
     const workspace = process.cwd();
     const report = loadRunReport(workspace, agentId);
@@ -19514,8 +19516,8 @@ program.action(async (_opts, command: Command) => {
   }
 
   const opts = program.opts<{ agent?: string; json?: boolean; yes?: boolean }>();
-  const agentId = resolveAgentId(process.cwd(), opts.agent ?? activeAgent(program) ?? undefined);
   const workspace = process.cwd();
+  const agentId = resolveAgentId(workspace, chosenAgentId(workspace, opts.agent ?? activeAgent(program)));
   if (isWorkspaceInitialized(workspace)) refuseUnknownAgent(workspace, agentId);
   else if (process.stdin.isTTY !== true && opts.yes !== true) return refuseNewFolderWithoutTerminal(workspace);
   try {
@@ -21511,7 +21513,7 @@ watch
   .option("--json", "Output as JSON")
   .action(async (opts: { agent?: string; json?: boolean }) => {
     const { profileCli } = await import("./watch/profileCli.js");
-    await profileCli(process.cwd(), "status", { ...opts, agent: opts.agent ?? activeAgent(program) ?? "default" });
+    await profileCli(process.cwd(), "status", { ...opts, agent: chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program)) });
   });
 
 watch
@@ -21774,7 +21776,7 @@ score
   .action(async (agentId: string | undefined, opts: { strict?: boolean; json?: boolean }) => {
     try {
       const { assessProductionReadiness } = await import("./score/productionReadiness.js");
-      const resolvedAgentId = resolveAgentId(process.cwd(), agentId ?? activeAgent(program));
+      const resolvedAgentId = resolveAgentId(process.cwd(), chosenAgentId(process.cwd(), agentId ?? activeAgent(program)));
       const result = assessProductionReadiness(resolvedAgentId, { strictMode: !!opts.strict });
       if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🛠  Production Readiness"), result, unverifiedClaim("score:productionReadiness", result.gates.filter((gate) => gate.passed).length, { result: result.ready ? "pass" : "fail" }), opts)) return;
       console.log(chalk.gray("Agent:"), resolvedAgentId);
@@ -22661,7 +22663,7 @@ score
       const dims = Object.keys(model.dimensionWeights);
 
       if (opts.history) {
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const resolvedAgentId = resolveAgentId(process.cwd(), agentId);
         const lookbackDays = Math.max(1, Number.parseInt(opts.lookbackDays ?? "90", 10) || 90);
         const nowTs = Date.now();
@@ -22675,11 +22677,11 @@ score
         const runComparisons = runs.map((run, index) => {
           const rawScore0to1 = Math.max(0, Math.min(1, run.integrityIndex ?? 0));
           const rawDimensionScores = Object.fromEntries(dims.map((dim) => [dim, rawScore0to1]));
-          const evidenceMix = {
-            observed: run.evidenceTrustCoverage?.observed ?? 0,
-            attested: run.evidenceTrustCoverage?.attested ?? 0,
-            selfReported: run.evidenceTrustCoverage?.selfReported ?? 0
-          };
+          const evidenceMix = run.evidenceTrustCoverage ? {
+            observed: run.evidenceTrustCoverage.observed ?? 0,
+            attested: run.evidenceTrustCoverage.attested ?? 0,
+            selfReported: run.evidenceTrustCoverage.selfReported ?? 0
+          } : null;
           const adjusted = computeIndustryAdjustedScore(rawDimensionScores, industryId, run.ts, latestObservedEvidenceShare(process.cwd(), resolvedAgentId, run.runId), nowTs);
           let deltaFromPrevious: number | null = null;
           if (index > 0) {
@@ -22719,7 +22721,8 @@ score
             const delta = row.deltaFromPrevious === null
               ? "baseline"
               : `${row.deltaFromPrevious >= 0 ? "+" : ""}${row.deltaFromPrevious.toFixed(1)}`;
-            const evidenceMix = `obs ${(row.evidenceMix.observed * 100).toFixed(0)}% / att ${(row.evidenceMix.attested * 100).toFixed(0)}% / self ${(row.evidenceMix.selfReported * 100).toFixed(0)}%`;
+            const evidenceMix = row.evidenceMix === null ? "not measured"
+              : `obs ${(row.evidenceMix.observed * 100).toFixed(0)}% / att ${(row.evidenceMix.attested * 100).toFixed(0)}% / self ${(row.evidenceMix.selfReported * 100).toFixed(0)}%`;
             return `| ${oneLineText(row.runId, row.runId.length)} | ${row.scoredAt} | ${row.rawScore?.toFixed(1) ?? "not evaluated"} | ${row.adjustedScore?.toFixed(1) ?? "not evaluated"} | ${delta} | ${row.maturityLevel} | ${row.decayApplied?.toFixed(1) ?? "not evaluated"} | ${evidenceMix} |`;
           });
           return [
@@ -22771,7 +22774,7 @@ score
       let rawScore: number;
       if (!opts.score) {
         try {
-          const agentId = opts.agent ?? activeAgent(program) ?? "default";
+          const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
           const current = readCurrentAgentScore(process.cwd(), agentId);
           if (current) {
             rawScore = current.score0to1;

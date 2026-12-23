@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { ensureLeaseRevocationStore, issueLeaseForCli, revokeLeaseForCli, verifyLeaseForCli } from "../src/leases/leaseCli.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
+import { OTLP_LIMITS } from "../src/watch/otlpReceiver.js";
 import { writeTraceLease } from "../src/watch/otlpSetup.js";
 import { listProjectedSpans, projectionLeaseRoute } from "../src/watch/traceProjection.js";
 
@@ -82,12 +83,28 @@ describe("Studio remote trace admission", () => {
         issue(routes, "hook:observe", "1h"), issue(route + "," + projectionLeaseRoute(projectId, { region: "other-region" }))]) {
         expect(await post(api.url, secure, token)).toBe(403);
       }
-      expect(await post(api.url, secure, lease, "/v1/traces", "x".repeat(1_048_577))).toBe(413);
+      expect(await post(api.url, secure, lease, "/v1/traces", "x".repeat(OTLP_LIMITS.bodyBytes + 1))).toBe(413);
       expect(rows()).toHaveLength(0);
       expect(await post(api.url, secure)).toBe(200);
       expect(await post(api.url, secure)).toBe(200);
       expect(rows()).toHaveLength(1);
       expect(JSON.stringify(rows())).not.toContain("private-summary");
+    } finally { await api.close(); }
+  });
+
+  it("counts telemetry apart from what a person at the same address sends, and says when to try again", async () => {
+    const api = await startStudioApiServer({ ...base, workspace });
+    try {
+      const answers: number[] = [];
+      while (answers.length < 600) answers.push(...await Promise.all(Array.from({ length: 50 }, () => post(api.url, {}, "invalid"))));
+      expect([...new Set(answers)]).toEqual([401]); // the lease is checked after the limit: none of the 600 was over it
+      const button = await fetch(`${api.url}/forecast/scheduler/disable`, { method: "POST", headers: { "x-amc-admin-token": "test-token" } });
+      await button.arrayBuffer();
+      expect(button.status).toBe(200);
+      const over = await fetch(`${api.url}/v1/traces`, { method: "POST", headers: { "x-amc-lease": "invalid" }, body });
+      expect(over.status).toBe(429);
+      expect(Number(over.headers.get("retry-after"))).toBeGreaterThan(0);
+      await over.arrayBuffer();
     } finally { await api.close(); }
   });
 

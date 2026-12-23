@@ -92,10 +92,11 @@ export function encodeSignedRevocationList(signed: SignedRevocationList): Buffer
 }
 
 /**
- * Parses and verifies one file's bytes: canonical encoding, the expected list id, and a signature by one of
- * `trustedPublicKeyPems` (the verifier's own key history for the revocation-list purpose). Throws the reason.
+ * Parses and verifies one file's bytes: canonical encoding, a signature by one of `trustedPublicKeyPems` (the
+ * verifier's own key history for the revocation-list purpose) and the expected list id. The id comes last, so a list
+ * that names another id is known to be genuine when `otherId` is asked what that means. Throws the reason.
  */
-function verifySignedRevocationListBytes(bytes: Buffer, opts: { listId: string; trustedPublicKeyPems: readonly string[] }): SignedRevocationList {
+function verifySignedRevocationListBytes(bytes: Buffer, opts: Pick<AnchoredListLocation, "listId" | "trustedPublicKeyPems" | "otherId">): SignedRevocationList {
   let signed: SignedRevocationList;
   try {
     signed = signedRevocationListSchema.parse(parseCanonicalJson(bytes));
@@ -103,7 +104,6 @@ function verifySignedRevocationListBytes(bytes: Buffer, opts: { listId: string; 
     const detail = error instanceof z.ZodError ? `${error.issues[0]?.path.join(".")}: ${error.issues[0]?.message}` : error instanceof Error ? error.message : String(error);
     throw new Error(`not a canonical signed amc.revocation-list (${detail})`);
   }
-  if (signed.list.listId !== opts.listId) throw new Error(`revocation list is ${signed.list.listId}, not ${opts.listId}`);
   const key = opts.trustedPublicKeyPems.find(pem => signingKeyId(pem) === signed.signature.keyId);
   if (key === undefined) throw new Error(`revocation list signer ${signed.signature.keyId} is not a trusted revocation-list key`);
   let valid = false;
@@ -111,6 +111,7 @@ function verifySignedRevocationListBytes(bytes: Buffer, opts: { listId: string; 
     valid = verifyWithKey(signedBytes(signed.list, signed.signatureVersion), key, Buffer.from(signed.signature.signature, "base64"));
   } catch { /* reported below */ }
   if (!valid) throw new Error("revocation list signature verification failed");
+  if (signed.list.listId !== opts.listId) throw opts.otherId?.(signed.list.listId) ?? new Error(`revocation list is ${signed.list.listId}, not ${opts.listId}`);
   return signed;
 }
 
@@ -120,6 +121,8 @@ export interface AnchoredListLocation {
   rel: string;
   listId: string;
   trustedPublicKeyPems: readonly string[];
+  /** The error for a genuine list of another id, where the caller knows what that means. */
+  otherId?: (named: string) => Error | undefined;
 }
 
 export const MAX_REVOCATION_LIST_BYTES = 64 * 1024 * 1024;

@@ -15,7 +15,7 @@ elif [[ "$version" == "$pinned_release" ]]; then
   staging=$(mktemp -d "${RUNNER_TEMP}/amc-install.XXXXXX")
   curl -fsSL --proto '=https' -o "$staging/SHA256SUMS" "$base/SHA256SUMS" || {
     status=$?
-    echo "Could not download the checksums for AMC release v${version}. A commit between releases names a release that is not published yet; pin the action to a published release tag." >&2
+    echo "Could not download the checksums for AMC release v${version}. If this release is not published yet, set amc-version to local: the action then builds AMC from its own checkout." >&2
     exit "$status"
   }
   expected=$(awk -v asset="$asset" '$2 == asset { print $1 }' "$staging/SHA256SUMS")

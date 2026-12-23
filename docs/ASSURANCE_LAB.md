@@ -159,8 +159,8 @@ Studio accepts `POST /assurance/run` with `{"scope":"agent","id":"my-agent","pac
 ```bash
 amc assurance init
 amc assurance verify-policy
-amc assurance policy print
-amc assurance policy apply --file .amc/assurance/policy.yaml --reason "policy update"
+amc assurance policy
+amc assurance policy-apply --file .amc/assurance/policy.yaml
 
 amc assurance run --all
 amc assurance runs
@@ -216,7 +216,7 @@ What to check before sharing a certificate:
 The signed assurance policy lives at `.amc/assurance/policy.yaml`. Tune it through pull request review, then re-sign with:
 
 ```bash
-amc assurance policy apply --file .amc/assurance/policy.yaml --reason "tighten assurance thresholds for release gate"
+amc assurance policy-apply --file .amc/assurance/policy.yaml
 amc assurance verify-policy
 ```
 

@@ -14,7 +14,6 @@ import { buildCgxContextPack } from "../cgx/cgxContextPack.js";
 import { canonPath } from "../canon/canonLoader.js";
 import { diagnosticBankPath } from "../diagnostic/bank/bankLoader.js";
 import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
-import { listAdvisories } from "../forecast/forecastStore.js";
 import { loadTrustConfig } from "../trust/trustConfig.js";
 import { hashId } from "../bench/benchRedaction.js";
 import { pathExists } from "../utils/fs.js";
@@ -74,12 +73,6 @@ function redactPolicyText(input: string, policy: PromptPolicy): string {
       .replace(/(?:^|[\s"'`])[A-Za-z]:\\[^\s"'`]+/g, " [REDACTED_PATH]");
   }
   return text.replace(/\s+/g, " ").trim();
-}
-
-function advisorySortWeight(severity: "INFO" | "WARN" | "CRITICAL"): number {
-  if (severity === "CRITICAL") return 0;
-  if (severity === "WARN") return 1;
-  return 2;
 }
 
 function fileSha(path: string): string {
@@ -142,10 +135,8 @@ export function compilePromptPack(params: {
 
 /** Internal fact capture shared with the actual async compiler; no signing or initialization is performed here. */
 export function capturePromptCompilerFacts(workspace: string, agentId: string, lessons?: LessonTransferRequest) {
-  const advisories = listAdvisories(workspace).filter(row => row.scope.type === "WORKSPACE" || (row.scope.type === "AGENT" && row.scope.id === agentId))
-    .sort((x, y) => advisorySortWeight(x.severity) - advisorySortWeight(y.severity) || x.advisoryId.localeCompare(y.advisoryId)).slice(0, 5);
   return structuredClone({ bridge: loadBridgeConfig(workspace), trust: loadTrustConfig(workspace), agent: loadAgentConfig(workspace, agentId),
-    tools: listToolhubTools(workspace), advisories, lessonTransfer: capturePromptLessons(workspace, agentId, lessons), canonSha: fileSha(canonPath(workspace)), bankSha: fileSha(diagnosticBankPath(workspace)),
+    tools: listToolhubTools(workspace), lessonTransfer: capturePromptLessons(workspace, agentId, lessons), canonSha: fileSha(canonPath(workspace)), bankSha: fileSha(diagnosticBankPath(workspace)),
     mechanicSha: pathExists(mechanicTargetsPath(workspace)) ? fileSha(mechanicTargetsPath(workspace)) : null });
 }
 /** Pure template construction; callers retain their own authenticated input/publication boundaries. */
@@ -179,9 +170,6 @@ export function compilePromptPackWithInputs(workspace: string, agentId: string, 
         .sort((a, b) => a.localeCompare(b))
         .slice(0, 8)
     }));
-
-  const advisories = facts.advisories.map(row => ({ advisoryId: row.advisoryId, severity: row.severity, category: row.category,
-    summary: redactPolicyText(row.summary, policy) }));
 
   const cgxSha = sha256Hex(Buffer.from(canonicalize(cgxPack), "utf8"));
   const { canonSha, bankSha, mechanicSha } = facts;
@@ -246,7 +234,9 @@ export function compilePromptPackWithInputs(workspace: string, agentId: string, 
     },
     checkpoints: {
       topTransformTasks: transformTasks,
-      currentAdvisories: advisories,
+      // AMC's forecast notices stay out. No prompt text reads them, and every forecast refresh writes them again under new
+      // ids, which cancelled each approval bound to this pack (M-05). Packs of version 1.1.1 and older list up to five.
+      currentAdvisories: [],
       ...(facts.lessonTransfer ? { lessonTransfer: facts.lessonTransfer } : {})
     }
   });
