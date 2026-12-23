@@ -1,3 +1,4 @@
+import { readCaseTar } from "./caseTar.js";
 // Shared by the offline Node verifier and the browser bundle checker. Never extract to disk.
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 const MiB = 1024 * 1024;
@@ -46,7 +47,8 @@ function cleanName(name: string): string {
   return clean;
 }
 
-export function readTarMembers(tar: Uint8Array): TarMembers {
+export function readTarMembers(tar: Uint8Array, mode?: "binder"): TarMembers {
+  if (mode === "binder") return readCaseTar(tar);
   const members = new Map<string, Uint8Array>();
   let appleDouble = 0;
   let longName: string | null = null;

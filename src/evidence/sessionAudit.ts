@@ -330,7 +330,11 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
       const outside = isAbsolute(file) || file === ".." || file.startsWith(".." + sep);
       return { title: "Save a full report for external sharing", complete: true, digest, approveHere: true,
         folder: outside ? "Outside this workspace" : ".",
-        lines: ["Include " + scope + ".", (outside ? "Save outside this workspace at " : "Save to ") + JSON.stringify(file),
+        lines: ["Include " + scope + ".", ...(intent.review ? [
+          "For " + intent.review.reader.name + ".",
+          new Date(intent.review.fromTs).toISOString() + " through " + new Date(intent.review.throughTs).toISOString(),
+          "Papers left out: " + (intent.review.omit.join(", ") || "none"),
+          "Read the exact copy before deciding. Review fingerprint " + intent.review.digest] : []), (outside ? "Save outside this workspace at " : "Save to ") + JSON.stringify(file),
           "An owner and a different reviewer must approve. The requester cannot count.", "Saving the file does not send it."] };
     }
     const call = recordedCall(workspace, request);

@@ -1,9 +1,14 @@
+import { caseMatches } from "./caseMembers.js";
 import {
   cleanupSignedArtifactVerification,
   resolveSignedArtifactRoot,
   readSignedArtifactInclusionProofs,
   verifySignedArtifactPiiScan
 } from "../utils/signedArtifactVerification.js";
+import { inventoryFiles } from "./binderInventoryCache.js";
+import { readExportedBinderBytes } from "./binderExportReader.js";
+import { BinderPrivateText } from "./binderRedaction.js";
+import { dirname } from "node:path";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -43,6 +48,7 @@ interface AuditBinderVerifyError {
 }
 
 export interface AuditBinderVerifyResult {
+  privateText?: ReturnType<BinderPrivateText["response"]>;
   ok: boolean;
   binder: AuditBinderDocument | null;
   errors: AuditBinderVerifyError[];
@@ -71,6 +77,11 @@ export function verifyAuditBinderFile(params: {
   publicKeyPath?: string;
   trust: TrustContext;
 }): AuditBinderVerifyResult {
+  return verifySnapshot(params, false);
+}
+
+function verifySnapshot(params: Parameters<typeof verifyAuditBinderFile>[0], inventory:boolean): AuditBinderVerifyResult {
+  let privateText: AuditBinderVerifyResult["privateText"];
   const file = resolve(params.file);
   const errors: AuditBinderVerifyError[] = [];
   const signatures: IssuerAdmission[] = [];
@@ -83,13 +94,21 @@ export function verifyAuditBinderFile(params: {
   const finish = (): AuditBinderVerifyResult => {
     const report = buildVerifierReport({ artifact: { kind: "audit-binder", path: file, sha256: fileSha256 }, context: params.trust,
       integrityErrors: errors.map((error) => `${error.code}: ${error.message}`), signatures, anchoring });
-    return { ok: report.trusted, binder, errors, fileSha256, report };
+    return { ok: report.trusted, binder, errors, fileSha256, report, ...(privateText ? { privateText } : {}) };
   };
   try {
     const archive = join(tmp, "binder.amcaudit");
-    writeFileSync(archive, bytes, { mode: 0o600 });
     mkdirSync(tree);
-    tarExtract(archive, tree);
+    if (inventory && params.workspace) {
+      for (const [name,row] of inventoryFiles(params.workspace, bytes, AMC_ARCHIVE_LIMITS)) {
+        const path = join(tree,name);
+        mkdirSync(dirname(path), {recursive:true});
+        writeFileSync(path,row.bytes,{flag:"wx",mode:0o600});
+      }
+    } else {
+      writeFileSync(archive, bytes, { mode: 0o600 });
+      tarExtract(archive, tree);
+    }
     const root = resolveSignedArtifactRoot(tree, "amc-audit", "binder.json", "binder.sig");
     const binderPath = join(root, "binder.json");
     const sigPath = join(root, "binder.sig");
@@ -125,11 +144,17 @@ export function verifyAuditBinderFile(params: {
     verifySignedArtifactPiiScan({
       root,
       artifact: "binder",
-      readScan: (path) => binderPiiScanSchema.parse(JSON.parse(readUtf8(path)) as unknown),
+      readScan: (path) => {
+        const scan = binderPiiScanSchema.parse(JSON.parse(readUtf8(path)) as unknown);
+        if (scan.status === "FAIL") privateText = new BinderPrivateText(scan).response();
+        return scan;
+      },
       requireChecksum: true,
       errors
     });
 
+    if (binder.v === 1 && binder.caseFile && !caseMatches(tree,root,binder,signature))
+      errors.push({code:"CASE_MEMBER_MISMATCH",message:"The papers or other files differ from the sealed list."});
     const inclusion = readSignedArtifactInclusionProofs(root);
     if (binder.v === 2 && !disclosureMatchesArchive(tree, root, binder, signature, inclusion))
       errors.push({ code: "DISCLOSURE_MISMATCH", message: "Archive members differ from the signed evidence selection." });
@@ -206,11 +231,13 @@ export function verifyAuditWorkspace(params: {
 
   for (const row of listBinderExports(params.workspace)) {
     // A workspace self-check of its own exports: its own keys are the pins, labelled workspace-self.
-    const verify = verifyAuditBinderFile({
-      file: row.file,
+    const bytes = readExportedBinderBytes(params.workspace, row.file);
+    if (!bytes) { errors.push(`export ${row.file}: unreadable`); continue; }
+    const verify = verifySnapshot({
+      file: row.file, bytes,
       workspace: params.workspace,
       trust: workspaceSelfTrust(params.workspace)
-    });
+    }, true);
     if (!verify.ok) {
       // Integrity messages as before, then each refused signer with its key id (untrustedReasons lists integrity first).
       const refusals = untrustedReasons(verify.report).slice(verify.report.integrity.errors.length);

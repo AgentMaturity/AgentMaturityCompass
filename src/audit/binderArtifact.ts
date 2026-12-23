@@ -1,3 +1,5 @@
+import { caseCode } from "./caseCode.js";
+import { inventoryFiles } from "./binderInventoryCache.js";
 import { cleanupDir } from "../utils/archiveFiles.js";
 import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +11,7 @@ import { scanBinderForPii } from "./binderRedaction.js";
 import type { signBinderJson } from "./binderSigner.js";
 import { parseAuditDocument, type AuditBinderDocument } from "./binderSchema.js";
 import { readExportedBinderBytes } from "./binderExportReader.js";
-import { extractValidatedTarGzipArchive, readTarGzipFiles, type TarArchiveLimits } from "../security/safeTarArchive.js";
+import { extractValidatedTarGzipArchive, type TarArchiveLimits } from "../security/safeTarArchive.js";
 export { createAuditBinderArtifact, createAuditBinderArtifactAttempt, type AuditBinderArtifactAttempt } from "./binderArtifactAsync.js";
 
 const AMC_ARCHIVE_LIMITS: TarArchiveLimits = {
@@ -59,6 +61,7 @@ function scopePathId(scopeId: string): string {
 
 export interface AuditBinderCreateResult {
   outFile: string;
+  checkCode:string;
   sha256: string;
   binder: AuditBinderDocument;
   signature: ReturnType<typeof signBinderJson>;
@@ -99,13 +102,14 @@ export function listExportedAuditBinders(workspace: string): ReturnType<typeof b
   return binderInventory(workspace).exports;
 }
 
-export function binderInventory(workspace: string): {
+export function binderInventory(workspace: string, observe?:(binder:AuditBinderDocument,bytes:Buffer)=>void): {
   unreadable: ReturnType<typeof listBinderExports>;
   exports: Array<{
     file: string;
     scopeType: "WORKSPACE" | "NODE" | "AGENT";
     scopeId: string;
     binderId: string;
+    checkCode:string;
     generatedTs: number;
     sha256: string;
   }>;
@@ -117,18 +121,20 @@ export function binderInventory(workspace: string): {
         // Metadata is for navigation. Verification reads a fresh confined snapshot before showing results.
         const bytes = readExportedBinderBytes(workspace, row.file);
         if (!bytes) return null;
-        const files = readTarGzipFiles(bytes, "audit report", AMC_ARCHIVE_LIMITS);
+        const files = inventoryFiles(workspace, bytes, AMC_ARCHIVE_LIMITS);
         const header = files.get("amc-audit/binder.json") ?? files.get("binder.json");
         if (!header) return null;
         const binder = parseAuditDocument(JSON.parse(header.bytes.toString("utf8")) as unknown);
         if (binder.scope.type !== row.scopeType) return null;
+        const digest = sha256Hex(bytes);
+        observe?.(binder,bytes);
         return {
-          file: row.file,
+          checkCode:caseCode(Buffer.from(digest,"hex")),file: row.file,
           scopeType: row.scopeType,
           scopeId: row.scopeId,
           binderId: binder.binderId,
           generatedTs: binder.generatedTs,
-          sha256: sha256Hex(bytes)
+          sha256:digest
         };
       } catch {
         return null;
@@ -139,6 +145,7 @@ export function binderInventory(workspace: string): {
       scopeType: "WORKSPACE" | "NODE" | "AGENT";
       scopeId: string;
       binderId: string;
+      checkCode:string;
       generatedTs: number;
       sha256: string;
     } => row !== null)

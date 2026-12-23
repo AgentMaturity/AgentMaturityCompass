@@ -47,13 +47,14 @@ footer { margin: 20px 0; color: #465e62; font-size: .93rem; }
 <body>
 <main>
 <header><span>AMC</span> Offline evidence checker</header>
-<h1>Check a saved run</h1>
-<p>Choose a saved run, private reply file, inbox or station exercise. Enter the code you kept separately or received through a trusted channel. Your file stays on this device.</p>
+<h1>Check a saved run or case file</h1>
+<p>Choose a case file (.amcaudit), saved run, private reply file, inbox or station exercise. Enter the code you kept separately or received through a trusted channel. Your file stays on this device. Ask for the code another way, using a contact you know. Anyone who replaces both the file and the code can fool this check.</p>
 <section aria-label="Check a signature">
 <label for="evidence">Evidence file</label>
-<input id="evidence" type="file" accept=".json,application/json">
-<label for="code">Run check code</label>
-<textarea id="code" rows="3" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="AMC1-…" maxlength="156"></textarea>
+<input id="evidence" type="file" accept=".amcaudit,application/gzip,.json,application/json">
+<label for="code">Run check code or case file code</label>
+<textarea id="code" rows="3" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="AMC1-… or AMC2-…" maxlength="156"></textarea>
+<span id="groups" aria-live="polite"></span>
 <details id="recorderCheck">
 <summary>Compare a workspace recorder (optional)</summary>
 <p>Paste the fingerprint you saved from the AMC launcher. AMC compares it with the recorder named in the signed file. You still need a run code you trust.</p>
@@ -110,6 +111,7 @@ const bytes = text => new TextEncoder().encode(text);
 const digest = async text => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(text))),
   byte => byte.toString(16).padStart(2, "0")).join("");
 const type = AMCManifest.MANIFEST_PAYLOAD;
+const damaged = "This file was changed or damaged.";
 const invalid = "This file could not be verified. Choose the original AMC file and try again.";
 function canonical(value) {
   if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
@@ -129,41 +131,44 @@ async function verify(file, code) {
   if (file.size > AMCManifest.runSummaryByteLimit || !file.size) return invalid;
   const fileData = AMCManifest.readRunSummary(new Uint8Array(await file.arrayBuffer()));
   const { manifest, attachment } = AMCManifest.unpackReplyFile(fileData);
-  const result = await verifyManifest(manifest, match);
-  if (typeof result === "string" || !attachment) return result;
-  return { ...result, saved: await AMCManifest.replayReplyAttachment(attachment, result.run, result.verdict) };
+  const result = await verifyManifest(manifest);
+  if (typeof result === "string") return result;
+  const saved = attachment && await AMCManifest.replayReplyAttachment(attachment, result.run, result.verdict);
+  if (result.key !== match[1] || await digest(AMCManifest.unpackPracticeFile(manifest).manifest.envelope.payload) !== match[2])
+    return "The code belongs to another file or was typed incorrectly.";
+  return saved ? { ...result, saved } : result;
 }
-async function verifyManifest(data, match) {
+async function verifyManifest(data) {
   const station = data?.envelope?.payloadType === AMCManifest.stationType;
   const { manifest, proof: inbox } = AMCManifest.unpackPracticeFile(data);
   const { envelope, publicKeyPem } = (station ? AMCManifest.stationProof : AMCManifest.fileSchema).parse(manifest);
   const [signature] = envelope.signatures;
-  if (signature.keyid !== match[1] || await digest(publicKeyPem) !== match[1]) return "This file was signed with a different key or the code is wrong.";
-  if (await digest(envelope.payload) !== match[2]) return "The record and code do not match. Check the run you saved.";
+  const fingerprint = await digest(publicKeyPem);
+  if (signature.keyid !== fingerprint) return damaged;
   if (station) {
     const row = await signedPayload(envelope, publicKeyPem, AMCManifest.stationType);
-    return { exercise: await AMCManifest.replayBoard(row, match[1], digest), row, key: match[1] };
+    return { exercise: await AMCManifest.replayBoard(row, fingerprint, digest), row, key: fingerprint };
   }
   const run = AMCManifest.runManifestSchema.parse(await signedPayload(envelope, publicKeyPem, type));
   if (inbox) {
     const entry = async part => {
-      if (part.signatures[0].keyid !== match[1]) throw new Error();
+      if (part.signatures[0].keyid !== fingerprint) throw new Error();
       return signedPayload(part, publicKeyPem, AMCManifest.PRACTICE_PAYLOAD);
     };
     const begin = await entry(inbox.begin), result = await entry(inbox.result);
     const replay = AMCManifest.prepareInboxReplay(run, begin, result);
-    return { run, key: match[1], receipts: { begin, result }, practice: replay.finish(await Promise.all(replay.inputs.map(digest))) };
+    return { run, key: fingerprint, receipts: { begin, result }, practice: replay.finish(await Promise.all(replay.inputs.map(digest))) };
   }
   const check = run.trial?.check;
-  if (!check) return { run, key: match[1] };
+  if (!check) return { run, key: fingerprint };
   const { setup, proof } = check;
   const id = await digest(setup.verifierKeyPem);
-  AMCManifest.checkReservation(setup, id, match[1], run.monitorFingerprint, run.trial.reviewDigest, run.startedAt);
-  if (!proof) return { run, key: match[1] };
-  if (proof.signatures[0].keyid !== id) return invalid;
+  AMCManifest.checkReservation(setup, id, fingerprint, run.monitorFingerprint, run.trial.reviewDigest, run.startedAt);
+  if (!proof) return { run, key: fingerprint };
+  if (proof.signatures[0].keyid !== id) return damaged;
   const checked = await signedPayload(proof, setup.verifierKeyPem, AMCManifest.REPLY_TYPE);
   const original = await digest(canonical(AMCManifest.withoutReplyProof(run)));
-  return { run, key: match[1], verdict: AMCManifest.checkVerdict(checked, original, run.endedAt, setup) };
+  return { run, key: fingerprint, verdict: AMCManifest.checkVerdict(checked, original, run.endedAt, setup) };
 }
 async function signedPayload(envelope, publicKeyPem, type) {
   const [signature] = envelope.signatures;
@@ -176,7 +181,7 @@ async function signedPayload(envelope, publicKeyPem, type) {
   const message = new Uint8Array(prefix.length + payload.length);
   message.set(prefix);
   message.set(payload, prefix.length);
-  if (!await crypto.subtle.verify("Ed25519", key, decode(signature.sig), message)) throw new Error();
+  if (!await crypto.subtle.verify("Ed25519", key, decode(signature.sig), message)) throw new Error(damaged);
   const body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(payload);
   const run = JSON.parse(body);
   if (canonical(run) !== body) throw new Error();
@@ -392,14 +397,39 @@ function reset() {
 }
 window.addEventListener("pagehide", reset);
 el("evidence").addEventListener("change", reset);
-el("code").addEventListener("input", reset);
+el("code").addEventListener("input", () => {
+  reset();
+  const code = el("code").value.trim();
+  const isCase = /^AMC2/i.test(code), symbols = code.slice(4).replaceAll("-", "");
+  el("check").textContent = isCase ? "Check this case file" : "Check this run";
+  el("groups").textContent = !isCase ? "" : symbols.length > 52 || /[^A-Z2-7]/i.test(symbols)
+    ? "Check the letters and numbers in your code." : Math.floor(symbols.length / 4) + " of 13 groups";
+});
 el("recorder").addEventListener("input", reset);
 el("check").addEventListener("click", async () => {
   reset();
   const attempt = sequence;
   el("check").disabled = true;
   try {
-    const result = await verify(el("evidence").files[0], el("code").value);
+    const file = el("evidence").files[0], code = el("code").value;
+    if (file) {
+      const magic = new Uint8Array(await file.slice(0,2).arrayBuffer());
+      if (attempt !== sequence) return;
+      if (magic[0] === 31 && magic[1] === 139 || /^AMC2/i.test(code.trim())) {
+        const result = await AMCManifest.readCaseFile(file,code);
+        if (attempt !== sequence) return;
+        if (result.checked) {
+          facts(AMCManifest.caseFacts(result.checked),el("facts"));
+          el("reportTitle").textContent = "Case file";
+          el("full").textContent = JSON.stringify(result.checked.binder,null,2).replace(/[\p{Cf}]/gu,c => "\\u"+c.charCodeAt(0).toString(16));
+          el("report").hidden = false;
+          el("status").className = "ok";
+        }
+        el("status").textContent = result.message;
+        return;
+      }
+    }
+    const result = await verify(file,code);
     if (attempt !== sequence) return;
     if (typeof result === "string") { el("status").textContent = result; return; }
     const recorder = result.exercise ? result.exercise.monitor : result.run.monitorFingerprint;
@@ -435,7 +465,7 @@ el("check").addEventListener("click", async () => {
       el("facts").replaceChildren();
       el("full").textContent = "";
       el("status").textContent = error instanceof AMCManifest.UnsupportedRunSummary ? error.message : error.name === "NotSupportedError" ?
-      "This browser cannot verify Ed25519 signatures. Use a current browser." : invalid;
+      "This browser cannot verify Ed25519 signatures. Use a current browser." : error.message === damaged ? damaged : invalid;
     }
   } finally {
     if (attempt === sequence) el("check").disabled = false;
@@ -470,8 +500,8 @@ el("compareButton").addEventListener("click", async () => {
     ], table);
     note.textContent = "This comparison uses fingerprints from both records. It cannot tell you why an answer changed or whether it is right.";
     output.append(heading, table, note);
-  } catch {
-    if (attempt === pairSequence) output.textContent = invalid;
+  } catch (error) {
+    if (attempt === pairSequence) output.textContent = error.message === damaged ? damaged : invalid;
   } finally {
     if (attempt === pairSequence) el("compareButton").disabled = false;
   }

@@ -1,3 +1,4 @@
+import { listTrustedRuns } from "../governor/runTrust.js";
 import { loadVerifiedLatestOrgScorecard, findNodeScorecard } from "../org/orgScorecard.js";
 import type { OrgConfig } from "../org/orgSchema.js";
 import { nodeAgentIds, nodeMembershipDigest } from "../org/orgStore.js";
@@ -27,4 +28,13 @@ export function groupMeasurement({ workspace, scope, start, through }: AuditWind
   if (!times || !Number.isSafeInteger(times.earliest) || !Number.isSafeInteger(times.latest) ||
       times.earliest < start || times.latest < times.earliest || times.latest > scorecard.computedAt) return null;
   return { node, latestRunTs: times.latest, digest: recorded.artifact.sha256 };
+}
+
+export function windowMeasurement({workspace,scope,start,through}:AuditWindow):{
+  run: ReturnType<typeof listTrustedRuns>[number]|null; refusal:string|null
+} {
+  try {
+    const run = listTrustedRuns(workspace,scope.id).find(row => row.ts>=start && row.ts<=through);
+    return {run:run ?? null,refusal:run ? null : "no verified assessment in this period"};
+  } catch { return {run:null,refusal:"the assessment history could not be verified"}; }
 }

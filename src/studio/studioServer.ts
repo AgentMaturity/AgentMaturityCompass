@@ -1,3 +1,4 @@
+import { reviewedPost, sendCase, sendReview, visibleInventory, visibleVerification } from "./caseRoutes.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
@@ -20,9 +21,6 @@ import { autoAnswerFromLatestRun, runAutoAnswer } from "../diagnostic/autoAnswer
 import { runAssurance } from "../assurance/assuranceRunner.js";
 import {
   auditBinderCreateForApi,
-  auditBinderExportExecuteForApi,
-  auditBinderExportForApi,
-  auditBinderExportRequestForApi,
   auditBinderVerifyForApi,
   auditBindersForApi,
   auditMapApplyForApiAsync,
@@ -40,7 +38,7 @@ import {
   auditSchedulerRunNowForApi,
   auditSchedulerStatusForApi
 } from "../audit/auditApi.js";
-import { approvalSelection, auditRequestId, binderSelection, exportSelection, fulfillmentSelection, parseAuditBody, parseScope, requestSelection } from "../audit/auditSelection.js";
+import { approvalSelection, auditRequestId, binderSelection, fulfillmentSelection, parseAuditBody, parseScope, requestSelection } from "../audit/auditSelection.js";
 import { AdminTokenApprovalRefusedError } from "../approvals/adminTokenApproval.js"; import { captureAuditPolicyMapReadiness } from "../audit/auditPolicyMapPublication.js";
 import { verifyAuditMapActiveSignature } from "../audit/auditMapStore.js";
 import { auditBindersExportsDir, verifyAuditPolicySignature } from "../audit/auditPolicyStore.js";
@@ -4118,7 +4116,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
-      if (pathname === "/audit/binder/export" && req.method === "POST") {
+      if (["POST /audit/binder/export", "POST /audit/binder/preview"].includes(method + " " + pathname)) {
         if (denyAuditLeaseAccess()) {
           return;
         }
@@ -4129,43 +4127,17 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
-        const parsed = parseAuditBody(exportSelection, body);
-        const externalShare = parsed.externalShare === true;
-        if ((externalShare || parsed.approvalRequestId) && (auth.isAdmin || !auth.username))
-          throw new AdminTokenApprovalRefusedError("Sign in as an owner to share a full report. A shared token cannot identify the requester.");
-        if (parsed.approvalRequestId) {
-          const out = await auditBinderExportExecuteForApi({
-            workspace: options.workspace,
-            approvalRequestId: parsed.approvalRequestId.trim()
-          }, auditPublication(["OWNER"])).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
-          emitAuditSse({
-            hub: orgSse,
-            type: "AUDIT_BINDER_UPDATED"
+        res.setHeader("Cache-Control","private, no-store");
+        const preview = pathname === "/audit/binder/preview";
+        const reply = await reviewedPost(options.workspace, req, auth, preview, body, auditPublication(["OWNER"]))
+          .catch(error => {
+            if (res.headersSent || respondReportSigningError(error, (status, value) => json(res, status, value))) return null;
+            throw error;
           });
-          json(res, 200, out);
-          return;
+        if (reply) {
+          if (!preview && reply.status === 200) emitAuditSse({ hub: orgSse, type: "AUDIT_BINDER_UPDATED" });
+          json(res, reply.status, reply.body);
         }
-        if (externalShare) {
-          auditPublication(["OWNER"]).beforePublish();
-          const requested = auditBinderExportRequestForApi({
-            workspace: options.workspace, initiator: auth.username!,
-            agentId: resolveAgentId(options.workspace, auth.agentId ?? "default"),
-            ...parseScope(parsed),
-            outFile: parsed.outFile
-          }, { studioExport: true });
-          json(res, 202, requested);
-          return;
-        }
-        const out = await auditBinderExportForApi({
-          workspace: options.workspace,
-          ...parseScope(parsed),
-          outFile: parsed.outFile
-        }, auditPublication(["OWNER"])).catch(error => { if (res.headersSent || respondReportSigningError(error, (status, body) => json(res, status, body))) return null; throw error; }); if (out === null) return;
-        emitAuditSse({
-          hub: orgSse,
-          type: "AUDIT_BINDER_UPDATED"
-        });
-        json(res, 200, out);
         return;
       }
 
@@ -4176,7 +4148,23 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         if (!requireRouteRoles(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"])) {
           return;
         }
-        json(res, 200, auditBindersForApi(options.workspace));
+        res.setHeader("Cache-Control","private, no-store");
+        json(res, 200, visibleInventory(options.workspace,req,auth));
+        return;
+      }
+
+      const caseDownloadMatch = pathname.match(/^\/audit\/binders\/([^/]+)\/file$/);
+      if (caseDownloadMatch && req.method === "GET") {
+        if (denyAuditLeaseAccess()) return;
+        if (!requireRouteRoles(["AUDITOR","OWNER"])) return;
+        sendCase(options.workspace,req,res,auth,caseDownloadMatch[1]!,signingAuthority(["AUDITOR","OWNER"]),json);
+        return;
+      }
+      const caseReviewMatch = pathname.match(/^\/audit\/binder\/reviews\/([^/]+)$/);
+      if (caseReviewMatch && req.method === "GET") {
+        if (denyAuditLeaseAccess()) return;
+        if (!requireRouteRoles(["APPROVER","AUDITOR","OWNER"])) return;
+        sendReview(options.workspace,req,res,auth,caseReviewMatch[1]!,signingAuthority(["APPROVER","AUDITOR","OWNER"]),json);
         return;
       }
 
@@ -4210,7 +4198,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         // P0-09: the server operator's trust context decides, never the workspace's own keys. No public-key path is
         // taken from a request.
         const verify = auditBinderVerifyForApi({ file, workspace: options.workspace, trust: loadTrustContext() });
-        json(res, verify.ok ? 200 : 422, verify);
+        res.setHeader("Cache-Control","private, no-store");
+        json(res, verify.ok ? 200 : 422, visibleVerification(req,auth,verify));
         return;
       }
 

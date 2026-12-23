@@ -23,7 +23,7 @@ import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
 import { loadMechanicTuning } from "../mechanic/tuningStore.js";
 import { loadOpsPolicy, opsPolicyPath, verifyOpsPolicySignature } from "../ops/policy.js";
 import { retentionStatusCli } from "../ops/retention/retentionCli.js";
-import { groupMeasurement } from "./binderGroup.js";
+import { groupMeasurement, windowMeasurement } from "./binderGroup.js";
 import { verifyPluginWorkspace } from "../plugins/pluginApi.js";
 import { promptPolicyPath, verifyPromptPolicySignature } from "../prompt/promptPolicyStore.js";
 import { verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
@@ -377,7 +377,7 @@ export type AuditBinderCollectionInput = {
   scope: ScopeInput;
   policy: AuditPolicy;
   map: AuditMapFile;
-  nowTs?: number;
+  nowTs?: number; fromTs?:number; throughTs?:number;
   request?: EvidenceRequest | null;
   trust?: import("../trust/trustContext.js").TrustContext;
 };
@@ -385,8 +385,8 @@ export type AuditBinderCollectionInput = {
 export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, readOnly = false) {
   const nowTs = Number.isFinite(Number(params.nowTs)) ? Number(params.nowTs) : Date.now();
   const scope = scopeFromInput(params.workspace, params.scope);
-  const windowStartTs = nowTs - parseWindowToMs("30d");
-  const window: AuditWindow = { workspace: params.workspace, scope, start: windowStartTs, through: nowTs };
+  const windowStartTs = params.fromTs ?? nowTs - parseWindowToMs("30d");
+  const window: AuditWindow = { workspace: params.workspace, scope, start: windowStartTs, through: params.throughTs ?? nowTs };
   const ledgerVerify = checkForBinder(params.workspace, () => verifyLedgerForIssuance(params.workspace));
   const { tlogVerify, transparencyEntries, selectedWindowEvents, auditTypeRefs, truthguardCount, toolDeniedCount,
     providerAllowlistEvents, membershipKnown, promptScans, organization } = scopedAuditActivity(window, readOnly, ledgerVerify.ok);
@@ -429,7 +429,7 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
   const assurancePolicy = readOnly ? readAuditAssurancePolicy(params.workspace) : loadAssurancePolicy(params.workspace);
 
   const trust = loadTrustConfig(params.workspace);
-  const conformance = binderConformanceRun(params.workspace, scope.type === "AGENT" ? scope.id : null, params.policy.auditPolicy.privacy.hashTruncBytes, params.trust);
+  const conformance = binderConformanceRun(params.workspace, scope.type === "AGENT" ? scope.id : null, params.policy.auditPolicy.privacy.hashTruncBytes, params.trust, params.fromTs === undefined ? undefined : window);
 
   const opsPolicy = loadOpsPolicy(params.workspace);
 
@@ -638,8 +638,8 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
 
   if (scope.type === "AGENT") {
     // The agent's trusted run only (WP37, run trust); a tampered, copied, unanchored or rolled-back run blocks it.
-    const { run, refusal } = latestTrustedRun(params.workspace, scope.id);
-    if (run && run.ts >= windowStartTs && run.ts <= nowTs) {
+    const { run, refusal } = params.fromTs === undefined ? latestTrustedRun(params.workspace, scope.id) : windowMeasurement(window);
+    if (run && run.ts >= windowStartTs && run.ts <= window.through) {
       measurementTs = run.ts;
       assertNotExample(run, "included in an audit binder");
       maturityOverall = Number((run.layerScores.reduce((sum, row) => sum + row.avgFinalLevel, 0) / Math.max(1, run.layerScores.length)).toFixed(6));
@@ -830,7 +830,7 @@ export function collectAuditBinderLocalData(params: AuditBinderCollectionInput, 
       ? fileSha(cgxLatestPackPath(params.workspace, scope.id))
       : fallbackCgxPackSha(params.workspace);
 
-  const calculationManifest = {
+  const calculationManifest = { ...(params.fromTs === undefined ? {} : { fromTs:window.start,throughTs:window.through }),
     v: 1,
     scope,
     generatedTs: nowTs,

@@ -6,6 +6,7 @@ import { captureOrgFiles, assertOrgPairsCurrent, type OrgPairsSnapshot } from ".
 export interface AuditPublicationOptions {
   /** Studio writes a new, private file in the matching workspace export directory. */
   studioExport?: boolean;
+  terminal?:boolean;
   /** The approved full-report flow spends its grant here after private staging.
    * Selected requests always require the one-use request capability instead. */
   reserveExternalShare?: (assertPrepared: () => void) => Promise<void>;

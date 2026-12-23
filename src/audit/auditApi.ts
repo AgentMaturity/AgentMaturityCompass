@@ -1,3 +1,7 @@
+import { checkShareStatus, recordShare, ShareRefusal } from "./caseShare.js";
+import { readDraft } from "./caseDraft.js";
+import type { ReviewBinding } from "./externalShare.js";
+import { loadApprovalConsumed } from "../approvals/approvalChainStore.js";
 import { visibleApprovalName } from "../utils/terminalEscape.js";
 import { FULL_REPORT_EXPORT } from "./disclosureTools.js";
 import { captureAuditOutputAliases } from "./binderOutputAliases.js";
@@ -10,6 +14,7 @@ import { KeyProviderError } from "../keys/provider.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
 import { assertOrgPairsCurrent, captureOrgFiles } from "../org/preparedOrgPairs.js";
 import { AuditSelectionError, captureStudioDestination, parseScope, requireSeparateFulfillment } from "./auditSelection.js";
+import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { captureAuditApiAuthority, AuditBinderExecutionError } from "./binderRequestBoundary.js";
 import { AuditBinderPublicationError, type AuditPublicationOptions } from "./binderPublication.js";
 import { randomUUID } from "node:crypto";
@@ -38,7 +43,7 @@ import {
   verifyAuditPolicySignature
 } from "./auditPolicyStore.js";
 import {
-  createAuditBinderArtifact,
+  createAuditBinderArtifact, createAuditBinderArtifactAttempt, type AuditBinderCreateResult,
   defaultAuditPublicationPath,
   binderInventory
 } from "./binderArtifact.js";
@@ -251,6 +256,7 @@ export async function auditBinderExportForApi(params: {
 export function auditBinderExportRequestForApi(params: {
   workspace: string;
   agentId: string;
+  review?: ReviewBinding;
   /** The signed-in owner who requested the external report. */
   initiator: string;
   scopeType?: string | null;
@@ -290,6 +296,7 @@ export function auditBinderExportRequestForApi(params: {
     effectiveMode: "EXECUTE",
     riskTier: "high",
     intentPayload: {
+      ...(params.review ? {v:2,review:params.review} : {}),
       requestId,
       scopeType: scope.scopeType,
       scopeId: scope.scopeId,
@@ -303,7 +310,7 @@ export function auditBinderExportRequestForApi(params: {
     }
   });
   savePendingExport(params.workspace, {
-    v: 1,
+    ...(params.review ? {v:2 as const,review:params.review} : {v:1 as const}),
     requestId,
     approvalRequestId: approval.approval.approvalRequestId,
     intentId,
@@ -328,23 +335,27 @@ export async function auditBinderExportExecuteForApi(params: {
   try {
   params = { ...params }; options = { ...options };
   const workspace = params.workspace, approvalRequestId = params.approvalRequestId, original = captureAuditApiAuthority(workspace, options);
+  if (loadApprovalConsumed({workspace,agentId:"default",approvalRequestId})) throw new ShareRefusal("SHARE_USED");
   const { pending, path, before, expectedIntentHash } = capturePendingExport(workspace, approvalRequestId);
   requireSeparateFulfillment(pending.evidenceRequestId);
   parseScope(pending);
+  checkShareStatus(workspace,approvalRequestId,pending.agentId);
+  const snapshot = pending.review ? readDraft(workspace,pending.review,true) : null;
 
   const approval = { workspace, approvalId: pending.approvalRequestId, expectedAgentId: pending.agentId, expectedIntentId: pending.intentId,
     expectedIntentHash, expectedToolName: FULL_REPORT_EXPORT, expectedActionClass: "SECURITY" as const };
   let assertPrepared: (() => void) | undefined;
-  const originalInputs = () => { original(); assertOrgPairsCurrent(before); };
+  const originalInputs = () => { original(); snapshot?.check(); assertOrgPairsCurrent(before); };
   const grant = captureApprovedExecutionConsumptionEntry(workspace).selectGrant({ ...approval, executionId: pending.requestId }, {
     beforePublish() { originalInputs(); assertPrepared?.(); },
     assertOutputsSafe: options.assertOutputsSafe
   });
   disclosureApprovals(grant.request, grant.decisions);
   const beforePublish = () => { originalInputs(); grant.assertCurrent(); originalInputs(); };
-  beforePublish(); let created: Awaited<ReturnType<typeof createAuditBinderArtifact>> | null = null, consumed: boolean | null = null, removed = false;
+  beforePublish(); let created: AuditBinderCreateResult | null = null, consumed: boolean | null = null, removed = false;
   try {
-    created = await createAuditBinderArtifact({ workspace, scopeType: pending.scopeType, scopeId: pending.scopeId,
+    const attempt = await createAuditBinderArtifactAttempt({ workspace, scopeType: pending.scopeType, scopeId: pending.scopeId,
+      ...(snapshot ? {review:snapshot.draft,nowTs:snapshot.draft.binder.generatedTs} : {}),
       outFile: pending.outFile }, { ...options, beforePublish,
         async reserveExternalShare(check) {
           check();
@@ -359,13 +370,16 @@ export async function auditBinderExportExecuteForApi(params: {
         assertOutputsSafe: paths => {
           options.assertOutputsSafe?.(paths); grant.assertOutputsSafe(paths); captureAuditOutputAliases(paths, [path])();
         } });
+    created = attempt.result;
     beforePublish(); grant.assertCommittedCurrent();
 
     original(); assertOrgPairsCurrent(before); removePendingExport(workspace, pending.approvalRequestId); removed = true;
+    if (pending.review) await recordShare(workspace,created,pending.review,approvalRequestId,expectedIntentHash,pending.requestId,
+      () => { options.beforePublish?.(); attempt.assertLogCurrent(); });
     return created;
   } catch (cause) { if (created === null && (cause instanceof KeyProviderError || cause instanceof KeyRevokedError)) throw cause;
     throw new AuditBinderExecutionError("approved-export", created === null ? null : { outFile: created.outFile, sha256: created.sha256 }, consumed, removed, cause); }
-  } catch (cause) { if (cause instanceof AuditSelectionError || cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
+  } catch (cause) { if (cause instanceof ShareRefusal || cause instanceof AuditSelectionError || cause instanceof AuditBinderPublicationError || cause instanceof AuditBinderExecutionError || cause instanceof KeyProviderError || cause instanceof KeyRevokedError) throw cause;
     throw new AuditBinderPublicationError("api-prepare", [], [], cause); }
 
 }
@@ -386,11 +400,25 @@ export function auditBindersForApi(workspace: string) {
  * read under that directory's real path are verified (P0-55). A file reached through a link, or not a regular file,
  * reads as the same generic UNREADABLE as a missing one. A request never names a public key.
  */
-export function auditBinderVerifyForApi(params: { file: string; workspace: string; trust: TrustContext }) {
+type VerificationResponse = ReturnType<typeof auditBinderVerifyFile> & {
+  ownKey?: boolean; keyNotice?: string; code?: string; parts?: string[]; types?: string[]; error?: string
+};
+export function auditBinderVerifyForApi(params: { file: string; workspace: string; trust: TrustContext }): VerificationResponse {
   const file = resolve(params.file);
   const bytes = readExportedBinderBytes(params.workspace, file);
-  if (bytes === null) return unreadableAuditResult(file, params.trust);
-  return auditBinderVerifyFile({ file, bytes, workspace: params.workspace, trust: params.trust });
+  if (bytes === null) return { ...unreadableAuditResult(file, params.trust), ownKey:false };
+  const result = auditBinderVerifyFile({ file, bytes, workspace:params.workspace, trust:params.trust });
+  const seal = result.report.issuerAdmission.signatures.find(item => item.signature === "binder.sig");
+  let ownKey = false;
+  if (result.report.integrity.status === "pass" && seal?.keyId) {
+    try {
+      ownKey = workspaceSelfTrust(params.workspace).explicitPins.some(pin =>
+        pin.keyId === seal.keyId && pin.purposes.includes("artifact-seal"));
+    } catch { /* A missing key history cannot establish ownership. */ }
+  }
+  return { ...result, ownKey,
+    ...(ownKey && seal?.status === "not-pinned" ? { keyNotice: "This workspace sealed the file. The key is absent from your trusted list." } : {}),
+    ...("privateText" in result ? result.privateText : {}) };
 }
 
 /** `amc audit binder verify`: the operator names any file, and may pin a key. */

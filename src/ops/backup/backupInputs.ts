@@ -54,7 +54,7 @@ function isWriterLock(root: string, path: string): boolean {
 export function collectFiles(root: string, include: string[], exclude: string[]): string[] {
   const out = new Set<string>();
   const selection = backupSelection(include, exclude);
-  const isExcluded = (rel: string): boolean => selection.excludes(rel) ||
+  const isExcluded = (rel: string): boolean => selection.excludes(rel) || /(?:^|\/)\.amc\/audit\/reviews(?:\/|$)/.test(rel) ||
     rel.split("/").some(segment => segment.startsWith(".amc-backup-scratch-"));
 
   const walk = (relDir: string): void => {

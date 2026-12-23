@@ -14,6 +14,22 @@ import {
 } from "../src/studio/openapi.js";
 
 describe("full OpenAPI contract", () => {
+  test("only signed-in people can review and download complete case files", () => {
+    const { paths } = generateFullOpenApiSpec();
+    for (const [path, verb, roles] of [
+      ["/audit/binder/preview", "post", ["OWNER"]],
+      ["/audit/binder/export", "post", ["OWNER"]],
+      ["/audit/binder/reviews/{approvalRequestId}", "get", ["APPROVER", "AUDITOR", "OWNER"]],
+      ["/audit/binders/{binderId}/file", "get", ["AUDITOR", "OWNER"]]
+    ] as const) {
+      expect(paths[path]?.[verb]).toMatchObject({ "x-amc-roles": roles, security: [{ sessionCookie: [] }] });
+    }
+    expect(paths["/audit/binders/{binderId}/file"]?.get).toHaveProperty(
+      ["responses", "200", "content", "application/gzip", "schema", "format"], "binary");
+    expect(paths["/audit/binders/{binderId}/verify"]?.get).toHaveProperty(
+      ["responses", "422", "content", "application/json", "schema", "properties", "ownKey", "type"], "boolean");
+  });
+
   test("all OpenAPI documents use the package version and local Studio server port", async () => {
     const { generateBridgeOpenApiSpec } = await import("../src/setup/integrationScaffold.js");
     const { resolveListenPolicy } = await import("../src/studio/listenPolicy.js");

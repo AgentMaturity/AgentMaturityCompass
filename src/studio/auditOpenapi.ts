@@ -1,4 +1,4 @@
-import { controlPaths, operators, owners, readers, type Control } from "./controlOpenapi.js";
+import { auditors, controlPaths, operators, owners, readers, type Control } from "./controlOpenapi.js";
 import { flag, integer, jsonContent, object, stringList, text } from "./protectedOpenapi.js";
 import { exportFilename } from "../audit/evidenceRequestSchema.js";
 import { safeIdSchema } from "../utils/pathSafety.js";
@@ -32,12 +32,31 @@ const request = object({ requestId: id, createdTs: integer, scope: object({ type
   status: { ...text, enum: ["OPEN", "APPROVED", "REJECTED", "FULFILLED", "HELD"] },
   review: object({ state: { ...text, enum: ["NEEDS_OWNER", "PENDING", "READY", "CLOSED", "HELD"] },
     canReview: flag, approvalUsed: flag, received: integer, required: integer, requestSha256: digest, approvalDigestSha256: digest }) });
-const binder = object({ v: { ...integer, enum: [1, 2] }, binderId: text, generatedTs: integer, scope: object({ type: text, idHash: text }),
+const checkCode = { ...text, pattern: "^AMC2-(?:[A-Z2-7]{4}-){12}[A-Z2-7]{3}[AQ]$" };
+const reader = strict({ kind: { enum: ["board", "auditor", "authority"] },
+  name: { ...text, minLength: 1, maxLength: 80 } }, ["kind", "name"]);
+const omit = { type: "array", uniqueItems: true, maxItems: 6,
+  items: { enum: ["agent", "job", "rules", "decisions", "tests", "actions"] } };
+const period = { ...integer, minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
+const previewInput = { ...scoped({ reader, omit, externalShare: flag, fromTs: period, throughTs: period }),
+  required: ["scopeType", "scopeId", "reader", "omit", "externalShare"],
+  anyOf: [{ required: ["fromTs", "throughTs"] }, { not: { anyOf: [{ required: ["fromTs"] }, { required: ["throughTs"] }] } }] };
+const reviewId = { ...text, pattern: "^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$" };
+const confirmation = { reviewId, digest: { ...text, pattern: "^[a-f0-9]{64}$" }, externalShare: flag };
+const csrf = [{ name: "x-amc-native-csrf", in: "header", required: true, schema: text }];
+const member = { path: text, bytes: integer, sha256: digest };
+const caseFile = object({ v: { const: 1 }, reader, fromTs: period, throughTs: period, preparedBy: object({ id, name: text }),
+  example: { const: true }, papers: { type: "array", items: object({ ...member, kind: text }) },
+  members: { type: "array", items: object(member) } });
+const binder = object({ caseFile, terminal: text, v: { ...integer, enum: [1, 2] }, binderId: text, generatedTs: integer, scope: object({ type: text, idHash: text }),
   disclosure: object({ requestId: id, proofIds: stringList, controlIds: stringList }), sections: { type: "object" } });
-const result = object({ binder, outFile: text, sha256: digest });
+const preview = object({ ...confirmation, binder, outFile: text, expiresTs: integer, requestDigestSha256: digest,
+  papers: { type: "array", items: object({ kind: text, state: text, rows: { type: "array", items: { type: "object" } } }) },
+  files: { type: "array", items: object({ ...member, contentBase64: text }) } });
+const result = object({ binder, outFile: text, sha256: digest, checkCode });
 const state = object({ enabled: flag });
 const run = object({ binder, cache: saved, scheduler: state, transparencyHash: digest });
-const verification = object({ ok: flag, binder, report: object({ integrity: object({ status: text }), issuerAdmission: object({ status: text }) }) });
+const verification = object({ ok: flag, ownKey: flag, keyNotice: text, code: text, parts: stringList, types: stringList, error: text, binder, report: object({ integrity: object({ status: text }), issuerAdmission: object({ status: text }) }) });
 const validity = { "400": { description: "Check the selected scope, file and fields." },
   "409": { description: "The request, selected evidence, signed definitions or approval changed or are unavailable." } };
 
@@ -57,16 +76,28 @@ const policy: Control[] = [
 const reports: Control[] = [
   { method: "POST", path: "/audit/binder/create", access: operators, summary: "Refresh the full signed working copy",
     body: scoped(), bodyOptional: true, data: run, responses: validity },
-  { method: "POST", path: "/audit/binder/export", access: owners, summary: "Save a full report or open or complete its sharing approval",
-    description: "To select evidence use request fulfillment instead. External sharing requires a named owner session to request and save the report. With externalShare true, keep the approval ID and submit it alone after two other reviewers including an owner approve.",
+  { method: "POST", path: "/audit/binder/preview", access: owners, sessionOnly: true, headers: csrf,
+    summary: "Read the papers and every public file before sealing",
+    description: "Sign in directly on this computer. Supply both inclusive UTC millisecond bounds or neither. Confirm within 15 minutes.",
+    body: previewInput, data: preview, responses: { ...validity, "404": { description: "Unknown agent or group." },
+      "423": { description: "Unlock the vault." } } },
+  { method: "GET", path: "/audit/binder/reviews/{approvalRequestId}", access: ["APPROVER", "AUDITOR", "OWNER"], sessionOnly: true,
+    summary: "Read an exact draft as an eligible independent reviewer", data: preview, responses: validity },
+  { method: "GET", path: "/audit/binders/{binderId}/file", access: auditors, sessionOnly: true,
+    summary: "Save one complete case file", description: "Only a direct local owner may save without two approvals for these bytes. No query or range.",
+    download: { "application/gzip": { schema: { type: "string", format: "binary" } } },
+    responses: { ...validity, "403": { description: "Sign in or obtain approval for this file (SHARE_REQUIRED)." },
+      "404": { description: "No readable file." }, "409": { description: "More than one file has this ID." } } },
+  { method: "POST", path: "/audit/binder/export", access: owners, sessionOnly: true, headers: csrf, summary: "Save a full report or open or complete its sharing approval",
+    description: "Sign in directly on this computer. Return the review ID, digest and sharing choice unchanged. Older exports lack download approval. External sharing requires a named owner session to request and save the report. With externalShare true, keep the approval ID and submit it alone after two other reviewers including an owner approve.",
     bodyOptional: true, body: { oneOf: [scoped({ outFile: output, externalShare: flag }),
-      strict({ approvalRequestId: id, externalShare: { const: true } }, ["approvalRequestId"])] }, data: result,
+      strict(confirmation, Object.keys(confirmation)), strict({ approvalRequestId: id }, ["approvalRequestId"])] }, data: result,
     responses: { ...validity, "202": { description: "External sharing awaits approval.",
       content: jsonContent(object({ requestId: id, approvalRequestId: id, intentId: text })) } } },
   { method: "GET", path: "/audit/binders", access: readers, summary: "List saved files and the verified working copy",
     description: "A held copy has no visible results. Verify a saved file before relying on its contents.",
     data: object({ unreadable: { type: "array", items: object({ ...scope, file: text }) },
-      exports: { type: "array", items: object({ ...scope, file: text, binderId: text, generatedTs: integer, sha256: digest }) },
+      exports: { type: "array", items: object({ ...scope, file: text, binderId: text, generatedTs: integer, sha256: digest, checkCode }) },
       cache: object({ status: { ...text, enum: ["VERIFIED", "HELD", "MISSING"] }, workspace: { anyOf: [binder, { type: "null" }] } }) }) },
   { method: "GET", path: "/audit/binders/{binderId}/verify", access: readers, summary: "Check file integrity and whether the server trusts the signer",
     query: { file: { ...text, description: "Optional file inside the export directory. When provided, it overrides lookup by ID." } },

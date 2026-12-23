@@ -76,7 +76,7 @@ export const requestSelection = z.strictObject({ ...scope, expectedMapSha256: sh
 export const fulfillmentSelection = z.strictObject({ outFile: exportFilename.optional() });
 export const exportSelection = fulfillmentSelection.extend({ ...scope, externalShare: z.boolean().optional(),
   approvalRequestId: safeIdSchema.optional() }).refine(body => !body.approvalRequestId
-    || (body.scopeType === undefined && body.scopeId === undefined && body.outFile === undefined && body.externalShare !== false));
+    || (body.scopeType === undefined && body.scopeId === undefined && body.outFile === undefined && body.externalShare === undefined));
 export const approvalSelection = z.strictObject({ expectedEvidenceDigestSha256: sha256.optional(), agentId: safeIdSchema.optional(), reason: z.string().trim().min(1).max(4096).optional() });
 export const binderSelection = scopeSelection;
 

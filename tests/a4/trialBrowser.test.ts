@@ -44,7 +44,7 @@ async function compareOffline(browser: Browser, path: string, first: Downloaded,
     await file.setInputFiles(first.file);
     await code.fill(second.code);
     await compare();
-    await check(result).toContainText("record and code do not match");
+    await check(result).toContainText("code belongs to another file");
     await code.fill(first.code);
     await check(result).toBeEmpty();
     await compare();
@@ -61,7 +61,7 @@ async function compareOffline(browser: Browser, path: string, first: Downloaded,
     await file.setInputFiles({ name: "changed.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(tampered)) });
     await check(result).toBeEmpty();
     await compare();
-    await check(result).toContainText("could not be verified");
+    await check(result).toContainText("changed or damaged");
     await file.setInputFiles(second.file);
     await code.fill(second.code);
     await compare();
@@ -764,7 +764,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       if (process.env.AMC_TRIAL_SHOTS) await offline.screenshot({ path: process.env.AMC_TRIAL_SHOTS + "/offline-check.png", fullPage: true, animations: "disabled" });
       await offline.getByLabel("Run check code").fill("AMC1-" + "0".repeat(64) + checkCode.slice(69));
       await verify();
-      await check(match).toContainText("different key");
+      await check(match).toContainText("code belongs to another file");
       await check(offline.locator("#replyFile")).toBeHidden();
       await check(offline.locator("#replyResult")).toBeEmpty();
       await check(offline.locator("#rulesFile")).toBeHidden();
@@ -772,7 +772,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await check(offline.locator("body")).not.toContainText("amc-stub-1");
       await offline.getByLabel("Run check code").fill(checkCode.slice(0, 70) + "0".repeat(64));
       await verify();
-      await check(match).toContainText("record and code do not match");
+      await check(match).toContainText("code belongs to another file");
       await offline.getByLabel("Run check code").fill(checkCode);
       await select(Buffer.from(JSON.stringify({ kind: "amc.signed-run/v1" })));
       await verify();
@@ -811,7 +811,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       changed.envelope.signatures[0].sig = Buffer.alloc(64).toString("base64");
       await select(Buffer.from(JSON.stringify(changed)));
       await verify();
-      await check(match).toContainText("could not be verified");
+      await check(match).toContainText("changed or damaged");
       expect(traffic).toEqual([]);
     } finally { await independent.close(); }
     await see("saved-evidence");

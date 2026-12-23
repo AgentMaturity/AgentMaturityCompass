@@ -1,4 +1,4 @@
-export function toBase32(input: Buffer): string {
+export function toBase32(input: Uint8Array): string {
   const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
   let bits = 0;
   let value = 0;

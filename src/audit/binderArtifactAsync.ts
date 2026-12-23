@@ -1,3 +1,9 @@
+import { caseCode } from "./caseCode.js";
+import { describePolicySigner } from "../crypto/signing/signer.js";
+import { matchReviewed } from "./caseMembers.js";
+import { CaseChanged, type CaseDraft } from "./caseDraft.js";
+import { casePapers } from "./casePapers.js";
+import { stageMembers } from "./binderArtifactMembers.js";
 import { captureAuditOutputAliases } from "./binderOutputAliases.js";
 import { KeyProviderError } from "../keys/provider.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
@@ -17,7 +23,7 @@ import { benchProofFileBytes } from "../bench/benchProofs.js";
 import { captureAuditBinderPolicies, prepareAuditBinderCollection } from "./binderCollectionPlan.js";
 import { binderCachePath, prepareBinderCacheAsync } from "./binderStore.js";
 import { prepareBinderSignatureAsync } from "./binderSigner.js";
-import { scanBinderForPii } from "./binderRedaction.js";
+import { BinderPrivateText, scanBinderForPii } from "./binderRedaction.js";
 import { publishAuditFiles, AuditBinderPublicationError, type AuditPublicationOptions } from "./binderPublication.js";
 import { writeAuditBinderStaging, createStagedAuditTar } from "./binderArtifactMembers.js";
 import type { AuditBinderCreateResult } from "./binderArtifact.js";
@@ -34,11 +40,14 @@ export interface AuditBinderArtifactAttempt {
 }
 function signingEnabled() { if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize policy signing"); }
 async function createAuditBinderArtifactOwned(input: { workspace: string; scopeType: "WORKSPACE" | "NODE" | "AGENT"; scopeId?: string;
-  outFile: string; nowTs?: number; request?: EvidenceRequest | null; trust?: TrustContext }, options: AuditPublicationOptions = {}): Promise<AuditBinderArtifactAttempt> {
+  outFile: string; review?: CaseDraft; nowTs?: number; request?: EvidenceRequest | null; trust?: TrustContext }, options: AuditPublicationOptions = {}): Promise<AuditBinderArtifactAttempt> {
   options = { ...options }; signingEnabled();
   const reserve = input.request ? claimApprovedExport(input.request) : options.reserveExternalShare;
   const params = structuredClone(input), workspace = resolve(params.workspace), scopeType = params.scopeType;
   const scopeId = scopeType === "WORKSPACE" ? "workspace" : (params.scopeId?.trim() || "default"), cacheId = scopeId.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const review = params.review;
+  if (review && (params.request || review.selection.externalShare !== Boolean(reserve) || review.selection.scopeType !== scopeType ||
+      review.selection.scopeId !== scopeId || params.nowTs !== review.binder.generatedTs || review.outFile !== params.outFile)) throw new CaseChanged();
   const actor = options.beforePublish; actor?.(); signingEnabled();
   const originalBundle = captureOrgPairsAuthority(workspace), originalLog = captureWorkspaceLogAuthority(workspace);
   const policies = captureAuditBinderPolicies(workspace, true), original = inCheckPass(() => { originalBundle(); originalLog.assertCurrent(); policies.assertCurrent(); });
@@ -47,15 +56,17 @@ async function createAuditBinderArtifactOwned(input: { workspace: string; scopeT
   const checkPath = options.studioExport ? captureStudioDestination(workspace, scopeType, scopeId, outFile) : undefined;
   const archive = [outFile, `${outFile}.sha256`];
   const cacheFiles = [cachePath, `${cachePath}.sig`];
-  const targets = captureOrgFiles(params.request ? archive : [...archive, ...cacheFiles], options.studioExport ? workspace : undefined);
+  const historical = review?.selection.fromTs !== undefined;
+  const targets = captureOrgFiles(params.request || historical ? archive : [...archive, ...cacheFiles], options.studioExport ? workspace : undefined);
   if ((options.studioExport || reserve) && targets.members.some(row => archive.includes(row.path) && row.bytes !== null))
     throw new AuditSelectionError("That export or its receipt already exists. Choose a new file name.", 409);
   const archiveMode = observedFileMode(0o600);
   const collection = prepareAuditBinderCollection({ workspace, scope: { type: scopeType, id: scopeId }, policy: policies.policy, map: policies.map,
-    nowTs: params.nowTs, request: params.request ?? null, trust: params.trust }, original, true);
+    nowTs: params.nowTs, fromTs:review?.selection.fromTs, throughTs:review?.selection.throughTs, request: params.request ?? null, trust: params.trust }, original, true);
   const destinations = Object.freeze(targets.members.map(row => row.path)), aliases = captureAuditOutputAliases(destinations, [...policies.inputPaths, ...collection.inputPaths, ...(params.request ? cacheFiles : [])]);
   const stableActor = inCheckPass(() => { signingEnabled(); actor?.(); signingEnabled(); options.assertInputsCurrent?.(); signingEnabled(); options.assertOutputsSafe?.(destinations); signingEnabled(); aliases(); checkPath?.(); });
-  const publicationInputs = inCheckPass(() => { stableActor(); original(); collection.assertCurrent(); });
+  let assertPapers = () => {};
+  const publicationInputs = inCheckPass(() => { stableActor(); original(); collection.assertCurrent(); assertPapers(); });
   const inputs = inCheckPass(() => { signingEnabled(); options.assertPreparationInputsCurrent?.(); signingEnabled(); publicationInputs(); assertOrgPairsCurrent(targets); });
   inputs();
   let phase = "collection", published: readonly string[] = [], result: AuditBinderCreateResult | undefined;
@@ -63,35 +74,50 @@ async function createAuditBinderArtifactOwned(input: { workspace: string; scopeT
   let artifactCurrent: (() => void) | undefined, logCurrent: (() => void) | undefined;
   try {
     const collected = await collection.collect(), proofs = collection.proofs!;
-    const proofFiles = benchProofFileBytes(proofs), full = { ...collected.binder, proofBindings: { ...collected.binder.proofBindings,
+    const proofFiles = benchProofFileBytes(proofs), full = { ...collected.binder, ...(options.terminal ? {terminal:"Made in the terminal of this computer" as const} : {}), proofBindings: { ...collected.binder.proofBindings,
       transparencyRootSha256: proofFiles.transparencyRootSha256, merkleRootSha256: proofFiles.merkleRootSha256,
       includedEventProofIds: proofFiles.proofIds, calculationManifestSha256: sha256Hex(canonicalize(collected.calculationManifest)) } };
-    const binder = collection.disclosure ? restrictBinder(full, collection.disclosure, proofFileDigest(proofFiles.files)) : full;
+    const publicKeyPem = review ? describePolicySigner(workspace,"BUNDLE").publicKeyPem : "";
+    const reviewed = review && matchReviewed(workspace,review,{collected,publicKeyPem,scopeId,policy:policies.policy,map:policies.map,proofs});
+    const binder = reviewed ? reviewed.binder : collection.disclosure ? restrictBinder(full, collection.disclosure, proofFileDigest(proofFiles.files)) : full;
     const piiScan = scanBinderForPii(binder);
     if (piiScan.status !== "PASS") {
       phase = "pii-refusal-log";
       const refused = await appendTransparencyEntryAttemptAsync({ workspace, type: "AUDIT_BINDER_VERIFICATION_FAILED", agentId: scopeType === "AGENT" ? scopeId : "workspace",
         artifact: { kind: "policy", sha256: sha256Hex(canonicalize(piiScan)), id: binder.binderId } }, { beforeCommit: inputs, beforeMember() { stableActor(); original(); assertOrgPairsCurrent(targets); } });
-      logs.push(refused.entry.hash); const top = piiScan.findings.filter(row => row.severity === "HIGH").slice(0, 8);
-      throw new Error(`audit binder pii scan failed: ${top.map(row => `${row.type}:${row.path}`).join(", ")}`);
+      logs.push(refused.entry.hash); throw new BinderPrivateText(piiScan);
+    }
+    if (review && reviewed) {
+      const index = reviewed.binder.caseFile!;
+      assertPapers = () => {
+        const papers = casePapers(workspace,review.selection,index.preparedBy,collected,index.fromTs,index.throughTs,policies.policy.auditPolicy.privacy);
+        if (papers.some((p,i) => sha256Hex(canonicalize(p)+"\n") !== index.papers[i]?.sha256)) throw new CaseChanged();
+      };
     }
     phase = "binder-signature";
     const signed = await prepareBinderSignatureAsync(workspace, binder, inputs);
+    if (review && publicKeyPem !== signed.publicKeyPem) throw new CaseChanged();
     const beforeCache = inCheckPass(() => { inputs(); signed.assertCurrent(); });
     phase = "cache-signature";
-    const cache = binder.v === 2 ? null : await prepareBinderCacheAsync({ workspace, scopeType, scopeId: cacheId, binder }, { beforePublish: original, assertInputsCurrent: beforeCache }, targets);
+    const cache = binder.v === 2 || historical ? null : await prepareBinderCacheAsync({ workspace, scopeType, scopeId: cacheId, binder }, { beforePublish: original, assertInputsCurrent: beforeCache }, targets);
     const beforeFiles = inCheckPass(() => { publicationInputs(); signed.assertCurrent(); cache?.assertCurrent(); });
     phase = "private-staging"; tmp = mkdtempSync(join(tmpdir(), "amc-audit-binder-"));
-    writeAuditBinderStaging({ root: join(tmp, "members", "amc-audit"), binder, signature: signed.signature, publicKeyPem: signed.publicKeyPem,
+    if (reviewed) stageMembers(join(tmp,"members","amc-audit"),[...reviewed.files,{path:"binder.sig",bytes:Buffer.from(canonicalize(signed.signature)+"\n")}]);
+    else writeAuditBinderStaging({ root: join(tmp, "members", "amc-audit"), binder, signature: signed.signature, publicKeyPem: signed.publicKeyPem,
       piiScan, policy: policies.policy, map: policies.map, scopeId, collected, proofs });
     const stagedArchive = join(tmp, "archive.amcaudit");
-    createStagedAuditTar(join(tmp, "members"), stagedArchive);
+    createStagedAuditTar(join(tmp, "members"), stagedArchive,Boolean(reviewed));
     const bytes = readFileSync(stagedArchive), sha256 = sha256Hex(bytes);
     const writes = [{ path: outFile, bytes, mode: archiveMode }, { path: `${outFile}.sha256`, bytes: Buffer.from(`${sha256}\n`), mode: archiveMode }, ...(cache?.writes ?? [])];
     if (reserve) {
       phase = "approval-consumption";
       const prepared = inCheckPass(() => { beforeCache(); cache?.assertCurrent(); });
-      await reserve(prepared);
+      // The approval chain briefly has a body without its new sidecar during
+      // consumption. Compare papers on both complete sides of that write.
+      prepared();
+      const completePapers = assertPapers;
+      assertPapers = () => {};
+      try { await reserve(prepared); } finally { assertPapers = completePapers; }
       prepared();
       // The report is the final member. An orphan checksum alone cannot disclose its contents.
       writes.push(writes.shift()!);
@@ -109,7 +135,7 @@ async function createAuditBinderArtifactOwned(input: { workspace: string; scopeT
       artifact: { kind: "amcaudit", sha256, id: binder.binderId } }, { beforeCommit() { continuePublication(); created.assertCurrent(); }, beforeMember: continuePublication }); logs.push(exported.entry.hash);
     continuePublication(); exported.assertCurrent();
     artifactCurrent = intrinsicArtifact; logCurrent = () => { intrinsicArtifact(); exported.assertCurrent(); };
-    result = { outFile, sha256, binder, signature: signed.signature, piiScan, transparencyCreatedHash: created.entry.hash,
+    result = { outFile, sha256, checkCode:caseCode(Buffer.from(sha256,"hex")), binder, signature: signed.signature, piiScan, transparencyCreatedHash: created.entry.hash,
       transparencyExportedHash: exported.entry.hash, cachePath: cache ? cachePath : null, cacheSigPath: cache ? `${cachePath}.sig` : null };
   } catch (cause) { failed = true; failure = cause; if (cause instanceof AuditBinderPublicationError) published = cause.publishedPaths; }
   if (tmp !== undefined) try { cleanupDir(tmp); } catch (cause) { failed = true; failure = failure === undefined ? cause : new AggregateError([failure, cause], "audit publication and private cleanup failed"); phase = "private-cleanup"; }

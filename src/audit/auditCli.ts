@@ -117,7 +117,7 @@ export function auditBinderCreateCli(params: {
       scopeId: params.id,
       outFile: params.outFile,
       requestId: params.requestId
-    }, options);
+    }, {...options,terminal:true});
   }
   return auditBinderCreateForApi({
     workspace: params.workspace,

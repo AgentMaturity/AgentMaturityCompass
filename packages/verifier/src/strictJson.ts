@@ -2,7 +2,7 @@
  * Strict JSON: valid UTF-8, no `__proto__` key and no repeated key in any object (JSON.parse keeps the last of two
  * equal keys, another parser may keep the first). Throws with the reason.
  */
-export function parseJson(bytes: Uint8Array): unknown {
+export function parseJson(bytes: Uint8Array, maxDepth = Infinity): unknown {
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -19,14 +19,15 @@ export function parseJson(bytes: Uint8Array): unknown {
   } catch (error) {
     throw new Error(`not valid JSON (${error instanceof Error ? error.message : String(error)})`);
   }
-  assertNoDuplicateKeys(text);
+  assertNoDuplicateKeys(text, maxDepth);
   return value;
 }
 
-function assertNoDuplicateKeys(text: string): void {
+function assertNoDuplicateKeys(text: string, maxDepth: number): void {
   const open: Array<Set<string> | null> = [];
   for (let at = 0; at < text.length; at += 1) {
     const char = text[at];
+    if (open.length > maxDepth) throw new Error("JSON nesting limit exceeded");
     if (char === "{") open.push(new Set());
     else if (char === "[") open.push(null);
     else if (char === "}" || char === "]") open.pop();

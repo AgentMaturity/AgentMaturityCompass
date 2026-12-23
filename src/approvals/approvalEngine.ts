@@ -475,6 +475,9 @@ export function decideApprovalForIntent(params: {
     || !terminalApproverAllowed(approvalRuleForAction(loadApprovalPolicy(params.workspace), request.actionClass)))) {
     throw new Error(TERMINAL_APPROVER_REFUSAL);
   }
+  if (request.toolName === FULL_REPORT_EXPORT && params.decision === "APPROVED" &&
+      params.expectedRequestDigestSha256 === undefined && reviewedExport(params.workspace,request).review)
+    throw new Error("Open the case file and confirm the request you reviewed.");
   if (params.expectedRequestDigestSha256 !== undefined &&
     (request.approvalRequestId !== params.approvalId || (params.agentId !== undefined && request.agentId !== params.agentId)
       || !/^[a-f0-9]{64}$/.test(params.expectedRequestDigestSha256) || params.expectedRequestDigestSha256 !== approvalRequestBindingDigest(request))) {

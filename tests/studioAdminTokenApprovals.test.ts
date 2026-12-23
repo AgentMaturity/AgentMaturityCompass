@@ -271,6 +271,42 @@ describe("the admin token cannot approve in Studio", () => {
     expect(await result.json()).toMatchObject({ outFile: join(workspace, outFile) });
   }, 60_000);
 
+  it("serves the reviewed bytes only to an eligible session after two other people agree", async () => {
+    const get = (path: string, session: Session) => fetch(origin + path, { headers: { cookie: "amc_session=" + session.token } });
+    const second = createSession({ workspace, user: addUser({ workspace, username: "case-owner", password: "another-review-password", roles: ["OWNER"] }) });
+    const input = { scopeType: "AGENT", scopeId: "default", reader: { name: "Inspector", kind: "auditor" }, omit: [], externalShare: true };
+    const path = "/audit/binder/export";
+    expect((await asAdmin("/audit/binder/preview", input)).status).toBe(403);
+    const preview = await asUser("/audit/binder/preview", owner, input);
+    expect(preview.status, await preview.clone().text()).toBe(200);
+    expect(preview.headers.get("cache-control")).toContain("no-store");
+    const { reviewId, digest, files } = await preview.json();
+    const reply = await asUser(path, owner, { reviewId, digest, externalShare: true });
+    expect(reply.status, await reply.clone().text()).toBe(202);
+    const { approvalRequestId } = await reply.json();
+    const review = "/audit/binder/reviews/" + approvalRequestId;
+    expect((await get(review, owner)).status).toBe(403);
+    for (const reviewer of [auditorA, second]) {
+      const draft = await get(review, reviewer);
+      expect(draft.status).toBe(200);
+      const copy = await draft.json();
+      expect(copy.files).toEqual(files);
+      const vote = await asUser("/approvals/requests/" + approvalRequestId + "/decide", reviewer,
+        { decision: "APPROVE_EXECUTE", reason: "Checked all papers", expectedRequestDigestSha256: copy.requestDigestSha256 });
+      expect(vote.status, await vote.clone().text()).toBe(200);
+    }
+    const result = await asUser(path, owner, { approvalRequestId });
+    expect(result.status, await result.clone().text()).toBe(200);
+    const { binder, outFile, checkCode } = await result.json();
+    expect(checkCode).toMatch(/^AMC2-/);
+    const download = "/audit/binders/" + binder.binderId + "/file";
+    const archive = await get(download, auditorB);
+    expect(archive.status).toBe(200);
+    expect(archive.headers.get("content-type")).toBe("application/gzip");
+    expect(Buffer.from(await archive.arrayBuffer())).toEqual(readFileSync(outFile));
+    expect((await get(download + "?file=elsewhere", owner)).status).toBe(400);
+  }, 90_000);
+
   it("refuses a cross-scope file before inviting reviewers to sign", async () => {
     const result = await asUser("/audit/binder/export", owner, { externalShare: true, scopeType: "AGENT", scopeId: "default",
       outFile: ".amc/audit/binders/exports/workspace/workspace/other-scope.amcaudit" });

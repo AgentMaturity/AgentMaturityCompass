@@ -33,12 +33,12 @@ export async function checkOfflinePilot(browser: Browser, checker: string, file:
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await verify(code.slice(0,70) + "0".repeat(64));
-    await check(status).toContainText("record and code do not match");
+    await check(status).toContainText("code belongs to another file");
     const changed = JSON.parse(await readFile(file, "utf8"));
     changed.envelope.signatures[0].sig = "a".repeat(86) + "==";
     await fileInput.setInputFiles({ name: "changed.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(changed)) });
     await verify(code);
-    await check(status).toContainText("could not be verified");
+    await check(status).toContainText("changed or damaged");
     await check(page.locator("#report")).toBeHidden();
     expect(errors).toEqual([]);
     expect(traffic).toEqual([]);

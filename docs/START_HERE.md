@@ -63,6 +63,15 @@ Review the script and [installation options](INSTALL.md#option-b-from-github-dev
 curl -fsSL https://agentmaturity.co/install-source.sh | sh
 ```
 
+## Check a case file offline
+
+1. Save the current offline checker from a copy of AMC you trust. Get the `.amcaudit` file from the sender. Ask for its **AMC2** code separately, for example by calling a number you already know. Anyone able to replace both the file and code can fool this check.
+2. Open the saved checker in a browser, even with the network off. Choose the file, paste the code and choose **Check this case file**. There are thirteen groups of four characters after AMC2. Lowercase letters and omitted hyphens work.
+3. If the code does not fit, check the file and code with the sender. Even repacking a file changes its code. If AMC reports damage, ask for another copy. A missing or changed paper may be named.
+4. After a match, check the preparation date, scope, reader, signing key and **Missing**. Earlier reports may have no papers. The code covers the whole archive. Some older seals cover only part of it. A match cannot tell you if the records are complete, the key is still trusted, the results are correct or a rule was met.
+
+The browser accepts up to 32 MiB before and after unpacking and 2,048 entries. For larger historical files or an unsupported browser, use `amc audit binder verify report.amcaudit --pubkey auditor.pub` with a public key you obtained independently. This checks the signature and trust. For an exact copy check, compare the printed SHA-256 with a fingerprint the sender supplied separately. The terminal command accepts a key file. Use the offline page to enter an AMC2 code.
+
 ## More ways to use AMC
 
 | What you want to do | Where to start |

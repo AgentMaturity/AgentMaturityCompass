@@ -126,9 +126,38 @@ These names and controls are for a local workspace. What you can change depends 
 
 ## Role restrictions
 
-Studio greys out write actions that require another role. Run a task, Build pack, Run compare and Refresh binder cache require an operator or owner. Publishing benchmarks and exporting binders require an owner. Building a review packet requires an auditor or owner. The server checks the current role again on every request.
+Studio greys out write actions that require another role. Run a task, Build pack, Run compare and Refresh binder cache require an operator or owner. Publishing benchmarks requires an owner. To prepare or export a case file in Studio, sign in as an owner directly on the computer running AMC. Building a review packet requires an auditor or owner. The server checks the current role again on every request.
 
 Viewers can still read the unsigned Monitoring report, refresh a binder view and filter the approvals inbox. If Studio refuses a first task submission for lack of a role, the draft stays in place. A refused retry cannot settle an earlier submission whose response was lost. Refresh status to check that submission.
+
+## Case files
+
+A case file holds the results that one reader needs, and a fingerprint of every record behind them. Read **Missing** for records AMC could not check, unavailable references and papers someone left out. The file includes the required report, even when a separate paper about the same subject is omitted. Removing a paper cannot remove a required result. A blank score means unknown.
+
+### Prepare and save
+
+Use the Studio API on the computer running AMC. Both requests need the signed-in owner's session cookie, the matching Origin and the session's `x-amc-native-csrf` header. Use the console's `apiPost` helper for these requests.
+
+1. Send `POST /audit/binder/preview` with the selection below. Choose a workspace, agent or node and give its ID. The reader can be a board, auditor or authority. Leave out any of `agent`, `job`, `rules`, `decisions`, `tests` and `actions` by listing them in `omit`.
+2. Check the papers, omissions, names, settings, results and fingerprints. The response includes the exact files as Base64, including the public key. AMC will add its seal and pack these files. To change anything, make a new preview.
+3. Within 15 minutes, send only `reviewId`, `digest` and the same `externalShare` choice to `POST /audit/binder/export`. A changed selection needs a fresh preview. If AMC finds private text, leave that paper out or correct the source. Required results must be corrected at the source.
+
+```json
+{"scopeType":"WORKSPACE","scopeId":"workspace","reader":{"kind":"auditor","name":"Inspector"},"omit":[],"externalShare":false}
+```
+
+The default period ends at preparation and covers 30 days. To choose a period, give both `fromTs` and `throughTs` as UTC milliseconds since 1970. Both endpoints count. A custom period leaves the latest report in place. Current settings and rules describe preparation time. Historical rules may be unavailable.
+
+The signed audit policy controls free text. Under `privacy.allowFreeTextFields`, the field names for the papers are `preparedBy.name`, `agent.name`, `job.job`, `decisions.by.name` and `decisions.reason`. They are withheld by default. Even permitted fields must pass the privacy check. The reader label, stable identifiers and fingerprints are public. Use a short reader label without contact details.
+
+### Choose who can save a copy
+
+- **Keep it on this computer** with `externalShare: false`. The local owner can save even a damaged file for inspection. Always check the seal and code.
+- **Send it outside** with `externalShare: true`. Two other people must agree first, including an owner. Set up signed approval rules before preparing this copy. Eligible reviewers read `GET /audit/binder/reviews/{approvalRequestId}` and use its `requestDigestSha256` as `expectedRequestDigestSha256` when deciding. An owner then posts only `approvalRequestId` to the export route. AMC saves the file and sends no email.
+
+Use `GET /audit/binders` to find the file number and `GET /audit/binders/{binderId}/file` to save the complete archive. An auditor or an owner connecting from elsewhere needs approval for those exact bytes on every download. Earlier approvals without a reviewed copy do not grant this access. Anyone with control of the computer can still copy local files or backups.
+
+Use `GET /audit/binders/{binderId}/verify` to check the seal and the server's trust in the signing key separately. A 422 response can mean a whole file with an untrusted key. Check `report.integrity`, `report.issuerAdmission` and `ownKey` before drawing conclusions. Send the file. Give the code another way, using a contact the reader knows. See [Check a case file offline](START_HERE.md#check-a-case-file-offline).
 
 ## Device Access
 

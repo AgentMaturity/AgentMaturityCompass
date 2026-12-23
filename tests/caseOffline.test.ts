@@ -1,0 +1,76 @@
+import { test, expect } from "vitest";
+import { randomUUID } from "node:crypto";
+import { createGzip, gunzipSync, gzipSync } from "node:zlib";
+import { Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { initWorkspace } from "../src/workspace.js";
+import { previewCase, sealCase } from "../src/audit/caseReview.js";
+
+test("reader works from a saved file, has no network and clears papers on input", async () => {
+  const workspace = mkdtempSync(join(tmpdir(), "offline-case-"));
+  process.env.AMC_VAULT_PASSPHRASE = randomUUID();
+  initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+  const actor = { id: "author", name: "Mira" };
+  const review = await previewCase(workspace, actor, {
+    scopeType: "WORKSPACE",
+    scopeId: "workspace",
+    externalShare: false,
+    reader: { name: "<b>Inspector</b>", kind: "auditor" },
+    omit: ["decisions"]
+  });
+  const { outFile, checkCode } = await sealCase(
+    workspace,
+    actor,
+    { reviewId: review.reviewId, digest: review.digest, externalShare: false },
+    {}
+  );
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
+  const browser = await (process.env.AMC_DRAFT_WEBKIT === "1" ? webkit : chromium).launch();
+  try {
+    const page = await browser.newPage({ serviceWorkers: "block" });
+    const requests: string[] = [];
+    await page.route(/^https?:/, (route) => {
+      requests.push(route.request().url());
+      return route.abort();
+    });
+    await page.goto(pathToFileURL(resolve("dist/console/assets/check-evidence.html")).href);
+    await page.locator("#evidence").setInputFiles(outFile);
+    await page.locator("#code").fill(checkCode.toLowerCase().replaceAll("-", ""));
+    await check(page.locator("#groups")).toContainText("13 of 13");
+    await page.locator("#check").click();
+    await check(page.locator("#status")).toContainText("Nothing in this file was changed");
+    await check(page.locator("#facts")).toContainText("<b>Inspector</b>");
+    expect(await page.locator("#facts b").count()).toBe(0);
+    for (const width of [720, 1024, 1366, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 768 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    }
+    await page.locator("#code").fill("AMC2-" + "A".repeat(52));
+    await check(page.locator("#facts")).toBeEmpty();
+    await page.locator("#check").click();
+    await check(page.locator("#status")).toContainText("does not fit");
+    await check(page.locator("#report")).toBeHidden();
+    const fallback = async (bytes: Buffer) => {
+      await page.locator("#evidence").setInputFiles({ name: "test.amcaudit", mimeType: "application/gzip", buffer: bytes });
+      await page.locator("#check").click();
+      await check(page.locator("#status")).toContainText("Use the terminal checker");
+      await check(page.locator("#report")).toBeHidden();
+    };
+    const unsupported = gunzipSync(readFileSync(outFile));
+    const algorithm = unsupported.indexOf('"alg":"ed25519"');
+    expect(algorithm).toBeGreaterThan(0);
+    unsupported.write('"alg":"unknown"', algorithm);
+    await fallback(gzipSync(unsupported));
+    // Reuse one block. Neither the fixture nor the reader allocates a GiB.
+    const block = Buffer.alloc(1024 * 1024);
+    const stream = Readable.from(Array<Buffer>(1024).fill(block)).pipe(createGzip({ level: 1 }));
+    await fallback(await buffer(stream));
+    expect(requests).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 90000);

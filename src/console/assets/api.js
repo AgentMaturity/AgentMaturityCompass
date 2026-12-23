@@ -455,15 +455,15 @@ export async function apiNativeRequest(path, options = {}) {
 /** A file a read route returns as a download (Content-Disposition), saved by the browser under the name it gives. */
 export async function apiDownload(path) {
   const response = await fetch(withBase(path), { credentials: "include", headers: buildHeaders(), cache: "no-store" });
-  const text = await response.text();
   if (!response.ok) {
+    const text = await response.text();
     let error = `HTTP ${response.status}`;
     try { error = JSON.parse(text).error || error; } catch { /* not JSON */ }
     throw new ConsoleApiError(error, response.status, "HTTP_ERROR");
   }
   const named = /filename="([A-Za-z0-9._-]+)"/.exec(response.headers.get("content-disposition") || "");
   const name = named ? named[1] : "amc-export";
-  const url = URL.createObjectURL(new Blob([text], { type: response.headers.get("content-type") || "application/octet-stream" }));
+  const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
@@ -476,9 +476,9 @@ export async function apiDownload(path) {
 
 export async function apiPost(path, body) {
   const headers = { "content-type": "application/json" };
-  // Only existing approval decisions share the native browser intent boundary.
+  // Case reviews and approval decisions share the authenticated browser boundary.
   // Bootstrap admin uses its explicit header; cookie actors need the session proof.
-  if (/^\/approvals\/(?:[^/]+\/(?:approve|deny)|requests\/[^/]+\/(?:decide|cancel))$/.test(path)) {
+  if (path === "/audit/binder/preview" || path === "/audit/binder/export" || /^\/approvals\/(?:[^/]+\/(?:approve|deny)|requests\/[^/]+\/(?:decide|cancel))$/.test(path)) {
     headers["x-amc-native-intent"] = "task-workspace-v1";
     if (!state.adminToken) {
       if (!state.me?.nativeCsrfToken) await whoami();

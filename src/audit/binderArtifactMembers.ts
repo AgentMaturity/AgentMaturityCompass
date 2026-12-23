@@ -102,14 +102,14 @@ export function renderSummaryPdf(markdown: string): Buffer {
 
 
 /** Existing archive member recipes: canonical JSON + LF, pretty proof JSON, and optional original PDF bytes. */
-export function writeAuditBinderStaging(input: { root: string; binder: AuditBinderDocument; signature: ReturnType<typeof signBinderJson>;
+export function auditMembers(input: { binder: AuditBinderDocument; signature?: ReturnType<typeof signBinderJson>;
   publicKeyPem: string; piiScan: ReturnType<typeof scanBinderForPii>; policy: AuditPolicy; map: AuditMapFile;
-  scopeId: string; collected: Awaited<ReturnType<typeof collectAuditBinderData>>; proofs: ReturnType<typeof buildBinderProofs> }) {
-  const { root, binder, signature, publicKeyPem, piiScan, policy, map, scopeId, collected, proofs } = input;
+  scopeId: string; collected: Awaited<ReturnType<typeof collectAuditBinderData>>; proofs: ReturnType<typeof buildBinderProofs> }):Array<{path:string;bytes:Buffer}> {
+  const { binder, signature, publicKeyPem, piiScan, policy, map, scopeId, collected, proofs } = input;
   const prepared = benchProofFileBytes(proofs).files;
   const rows = binder.v === 1 ? prepared : prepared.filter(row => row.path.startsWith("proofs/"));
   const add = (path: string, bytes: string | Buffer) => rows.push({ path, bytes: Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes) });
-  add("binder.json", `${canonicalize(binder)}\n`); add("binder.sig", `${canonicalize(signature)}\n`); add("signer.pub", `${publicKeyPem}\n`);
+  add("binder.json", `${canonicalize(binder)}\n`); if (signature) add("binder.sig", `${canonicalize(signature)}\n`); add("signer.pub", `${publicKeyPem}\n`);
   const scan = `${canonicalize(piiScan)}\n`; add("checks/pii-scan.json", scan); add("checks/pii-scan.sha256", `${sha256Hex(scan)}\n`);
   if (binder.v === 2) {
     add("meta/calculation-manifest.json", canonicalize(disclosureManifest(binder.disclosure)) + "\n");
@@ -121,13 +121,23 @@ export function writeAuditBinderStaging(input: { root: string; binder: AuditBind
     const build = `${canonicalize({ v: 1, generatedTs: binder.generatedTs, binderId: binder.binderId, scopeType: binder.scope.type, scopeId,
       includedEventKinds: collected.includedEventKinds, sourceEventHashes: collected.sourceEventHashes })}\n`;
     add("meta/build.json", build); add("meta/build.sha256", `${sha256Hex(build)}\n`);
-    const summary = markdownSummary({ binder, map }); add("summaries/summary.md", `${summary}\n`);
+    let summary = markdownSummary({ binder, map });
+    if (binder.caseFile) summary = summary.split("## Privacy Notes")[0] + "## Privacy Notes\nRead the papers for names, omissions and the limits of these results.";
+    add("summaries/summary.md", `${summary}\n`);
     if (policy.auditPolicy.export.allowPdfSummary) add("summaries/summary.pdf", renderSummaryPdf(summary));
     if (collected.conformanceFiles) { add("checks/conformance-run.json", collected.conformanceFiles.json); add("summaries/conformance-run.md", collected.conformanceFiles.markdown); }
   }
+  return rows;
+}
+
+export function stageMembers(root:string, rows:readonly {path:string;bytes:Buffer}[]):void {
   for (const row of rows) { const file = join(root, row.path); ensureDir(dirname(file)); writeFileAtomic(file, row.bytes, 0o644); }
 }
-export function createStagedAuditTar(sourceDir: string, outFile: string): void {
-  const files = collectFiles(sourceDir), out = spawnSync("tar", ["-czf", outFile, "-C", sourceDir, ...files], { encoding: "utf8" });
+export function writeAuditBinderStaging(input:Parameters<typeof auditMembers>[0] & {root:string;signature:ReturnType<typeof signBinderJson>}):void {
+  stageMembers(input.root,auditMembers(input));
+}
+export function createStagedAuditTar(sourceDir: string, outFile: string, reviewed = false): void {
+  const files = collectFiles(sourceDir), out = spawnSync("tar", [...(reviewed ? ["--format","ustar"] : []),"-czf", outFile, "-C", sourceDir, ...files],
+    { encoding: "utf8", ...(reviewed ? {env:{...process.env,COPYFILE_DISABLE:"1"}} : {}) });
   if (out.status !== 0) throw new Error("audit binder staging archive failed", { cause: out.error ?? new Error(`${out.stdout ?? ""}${out.stderr ?? ""}`) });
 }

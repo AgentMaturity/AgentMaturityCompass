@@ -16904,7 +16904,7 @@ auditMap
 
 auditBinder
   .command("create")
-  .description("Create deterministic signed .amcaudit artifact")
+  .description("Save a signed .amcaudit report and its separate AMC2 check code")
   .requiredOption("--scope <scope>", "workspace|node|agent")
   .requiredOption("--out <file.amcaudit>", "output artifact path")
   .option("--id <id>", "scope id for node/agent")
@@ -16928,13 +16928,13 @@ auditBinder
     console.log(chalk.green("Audit binder exported"));
     printClaimResult(artifactClaim("audit:binder"), {});
     console.log(`File: ${out.outFile}`);
-    console.log(`sha256: ${out.sha256}`);
+    console.log(`sha256: ${out.sha256}\nCheck code: ${out.checkCode}\nSend the file. Give the code another way, using a contact the reader knows.`);
     console.log(`binderId: ${out.binder.binderId}`);
   });
 
 withTrustFlags(auditBinder
   .command("verify")
-  .description("Verify an .amcaudit binder or a signed industry-pack audit (.json)")
+  .description("Check a case file (.amcaudit) or signed industry audit (.json) against trusted keys")
   .argument("<file>"), { pubkey: "pin the signer public key (artifact-seal)", json: true })
   .action((file: string, opts: TrustFlags) => {
     const verify = auditBinderVerifyCli({ workspace: process.cwd(), file, pubkeyPath: opts.pubkey, trust: trustFromFlags(opts, ["artifact-seal"]) });
@@ -16949,14 +16949,14 @@ withTrustFlags(auditBinder
 
 auditBinder
   .command("list")
-  .description("List exported binders and cached workspace binder")
+  .description("List saved reports, their AMC2 check codes and the latest workspace report")
   .action(() => {
     console.log(JSON.stringify(auditBindersCli(process.cwd()), null, 2));
   });
 
 auditBinder
   .command("export-request")
-  .description("Create dual-control approval request for external binder sharing")
+  .description("Ask two other people to approve a terminal export. Use Studio for remote downloads")
   .requiredOption("--scope <scope>", "workspace|node|agent")
   .requiredOption("--agent <agentId>", "approval agent id")
   .requiredOption("--out <file.amcaudit>", "output artifact path")
@@ -16996,7 +16996,7 @@ auditBinder
     }, { beforePublish: () => assertAuditCliOwnerMode(process.cwd(), "audit binder export-execute") });
     console.log(chalk.green("Audit binder export executed"));
     console.log(`File: ${out.outFile}`);
-    console.log(`sha256: ${out.sha256}`);
+    console.log(`sha256: ${out.sha256}\nCheck code: ${out.checkCode}\nSend the file. Give the code another way, using a contact the reader knows.`);
   });
 
 auditRequest
