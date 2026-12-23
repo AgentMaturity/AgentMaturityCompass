@@ -37,4 +37,3 @@ export function gateRules(state: A4ReadinessState, query: A4ReadinessQuery): Gat
       days: Math.min(rule.ttlDays, query.floor.maxTtlDays ?? 90) };
   }));
 }
-

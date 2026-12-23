@@ -174,7 +174,8 @@ const CLI_COUNT_SURFACES = new Set([
   "website/docs/competitive-analysis.md",
   "website/docs/index.html",
   "website/docs/docs.js",
-  "src/console/assets/app.js"
+  "src/console/assets/app.js",
+  "src/console/assets/toolbox/facts.js"
 ]);
 const ADAPTER_COUNT_SURFACES = new Set([
   "README.md", "website/index.html", "docs/PRICING.md", "docs/PRICING_FAQ.md", "docs/BENCHMARK_GALLERY.md",
@@ -326,6 +327,10 @@ for (const rel of PUBLIC_SURFACES) {
     updated = updated.replace(/(?<=<span class="stat-value">)[\d,]+(?=<\/span><span class="stat-label">test files<\/span>)/g, fileCount);
   }
 
+  // The page "All tools" holds the number as code, so without the comma.
+  if (rel === "src/console/assets/toolbox/facts.js" && counts.cliCommandPaths !== null) {
+    updated = updated.replace(/(?<=export const commands = )\d+/, String(counts.cliCommandPaths));
+  }
   if (CLI_COUNT_SURFACES.has(rel)) {
     const templates = [
       /\b\d[\d,]*(?= (?:(?:registered|public) )?CLI (?:command paths|paths)\b)/gi,

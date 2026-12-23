@@ -345,4 +345,3 @@ function updateScenarioStats() {
   document.getElementById('statFailed').textContent = failed;
   document.getElementById('statScore').textContent = tested > 0 ? score + '%' : '—';
 }
-

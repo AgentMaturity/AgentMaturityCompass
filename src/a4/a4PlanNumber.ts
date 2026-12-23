@@ -20,4 +20,3 @@ export function revisionSummaries({ chain, revisions }: Pick<A4ReadinessState, "
     parentRevisionNo: row.parent_revision_no, specDigest: row.spec_digest, resourceDigestsSha256: row.resource_digests_sha256,
     createdByKey: row.created_by_key, ts: row.ts }));
 }
-

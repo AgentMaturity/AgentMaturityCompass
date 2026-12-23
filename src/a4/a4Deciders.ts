@@ -46,4 +46,3 @@ export function decidersOf(workspace: string, state: A4ReadinessState, query: A4
   return { gate, gateId: row?.gate_id ?? null, count: people.length,
     people: deciderNames(principal, row?.requested_by_key === principal.key, people.some(p => p.key === principal.key), people) };
 }
-
