@@ -13,7 +13,7 @@
 
 ## CLI Commands
 
-AMC provides 1,523 public CLI command paths in the live command inventory.
+AMC provides 1,529 public CLI command paths in the live command inventory.
 
 | # | Command | Description |
 |---|---------|-------------|
