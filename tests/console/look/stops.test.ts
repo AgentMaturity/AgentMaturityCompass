@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { observeStops, stopText, freezeText } from "../../../src/console/assets/look/stops.js";
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const clear = { active: false, kills: [], unverifiable: 0 };
 const record = { scope: { kind: "workspace", id: "workspace" }, mode: "stop_all", reason: "review <b>invoices</b>",
@@ -90,7 +90,28 @@ test("the frame passes on only the three change types, never account data", () =
   expect(heard).toEqual(types.map(type => ({ type })));
 });
 
+import { apiPost } from "../../../src/console/assets/api.js";
 import { onReturn } from "../../../src/console/assets/self/reads.js";
+
+test("news of a change this page just saved does not interrupt the next form", async () => {
+  const target = Object.assign(new EventTarget(), { location: { pathname: "/console/users" } });
+  vi.stubGlobal("window", target);
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { querySelector: () => true, getElementById: () => null }));
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => Response.json({ ok: true })));
+  const toast = vi.fn();
+  const leave = onReturn({ me: { userId: "one", roles: ["OWNER"], issuedTs: 1 }, state: {}, toast }, vi.fn(), ["USERS_CHANGED"]);
+  const change = () => target.dispatchEvent(new CustomEvent("amc-house-changed", { detail: { type: "USERS_CHANGED" } }));
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  const saving = apiPost("/users/full-name", { fullName: "Jo Kay" });
+  change();
+  await saving;
+  change();
+  expect(toast).not.toHaveBeenCalled();
+  clock.mockReturnValue(7_000);
+  change();
+  expect(toast).toHaveBeenCalledWith("This changed. Look again.", { stay: true });
+  leave?.();
+});
 
 test("a form opening during the account read prevents a refresh and a closed page stops listening", async () => {
   const target = Object.assign(new EventTarget(), { location: { pathname: "/console/users" } });

@@ -235,17 +235,25 @@ export class ConsoleApiError extends Error {
   }
 }
 
+let writes = 0, wroteAt = -Infinity;
+/** Whether this page saves something now or did a moment ago. News of that change then tells the reader nothing new. */
+export function justSaved() { return writes > 0 || Date.now() - wroteAt < 5000; }
+
 async function request(path, options) {
+  const write = (options?.method || "GET") !== "GET";
   // A change (an approval decided, a request filed) makes the kept count of open approvals stale: ask again next time.
-  if ((options?.method || "GET") !== "GET") forgetPendingCount();
+  if (write) { forgetPendingCount(); writes += 1; }
   const finished = trackRequest();
   try {
     const result = await requestOnce(path, options);
+    if (write && result.ok) wroteAt = Date.now();
     finished(result.ok !== false);
     return result;
   } catch (error) {
     finished(false);
     throw error;
+  } finally {
+    if (write) writes -= 1;
   }
 }
 

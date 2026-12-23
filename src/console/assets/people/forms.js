@@ -30,12 +30,13 @@ export function instructions(host, address) {
 }
 
 export function ticket(result, host, address) {
-  const name = result.user.username;
+  const login = result.user.username, name = result.user.fullName || login;
   return html`<div class="y-invite"><h2>${name} can sign in now</h2><div class="paper y-ticket"><small>Signs in as</small>
-    <strong>${name}</strong><small>First password</small><strong class="mono">${result.firstPassword}</strong></div>
-    <p>Tell them the first password yourself. Do not put it in a mail. AMC shows it only now.</p>
+    <strong>${login}</strong><small>First password</small><strong class="mono">${result.firstPassword}</strong></div>
+    <p>Tell them the first password yourself. Do not put it in a mail. AMC shows it only now. You can set a new one on this page.</p>
     <h3>Where ${name} signs in</h3><div id="inviteAddress" role="status">${instructions(host, address)}</div>
-    ${result.notes.map(note => html`<p>${note}</p>`)}<div class="actions">${close("I wrote it down")}</div></div>`;
+    <h3>What to do next</h3><p>Add ${name} to a job. Then two people decide there. That is not an independent review.</p>
+    <div class="actions">${btn("I wrote it down", { act: "amc-shut", go: true })}</div></div>`;
 }
 
 export function reset(name) {

@@ -69,7 +69,8 @@ async function create(_, form, api) {
   void api.state.addressCheck.then(host => {
     if (locationBox?.isConnected) fill(locationBox, instructions(host, address));
   });
-  api.set({ selected: username, message: `${username} is invited. Add ${username} to a job for plans and sign-offs.` });
+  const name = result.user.fullName || username;
+  api.set({ selected: username, message: `${name} is invited. Add ${name} to a job for plans and sign-offs.` });
   await refresh(api);
 }
 

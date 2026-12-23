@@ -38,15 +38,14 @@ test("people, including withdrawn accounts, cannot add markup or acquire actions
 });
 
 test("the invitation, ticket, role and password steps escape data", () => {
-  const notes = ["No second copy", "<b>"];
-  const result = ticket({ user: person, notes, firstPassword: "<b>" }, "127.0.0.1", "address");
+  const result = ticket({ user: { ...person, fullName: "Ines <i>" }, firstPassword: "<b>" }, "127.0.0.1", "address");
   for (const form of [invite(), result, reset(person.username), editRoles(person)]) {
     const text = String(form);
     expect(text).not.toMatch(/undefined|null|<b>|NaN/);
     for (const [field] of text.matchAll(/<input\b[^>]*>/g)) expect(field).toMatch(/id="[^"]+".*name="[^"]+"/);
     for (const [, act] of text.matchAll(/data-act="([^"]+)"/g)) expect(act!.startsWith("amc-") || Object.hasOwn(acts, act!)).toBe(true);
   }
-  expect(String(result)).toContain("No second copy");
+  expect(String(result)).toContain("Ines &lt;i&gt; can sign in now");
   expect(String(result)).toContain("&lt;b&gt;");
 });
 

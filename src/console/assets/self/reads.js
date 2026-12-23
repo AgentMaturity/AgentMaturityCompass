@@ -1,5 +1,5 @@
 import { showOwnerNotices } from "../ownerNotices.js";
-import { apiGet, apiPost, apiNativeRequest } from "../api.js";
+import { apiGet, apiPost, apiNativeRequest, justSaved } from "../api.js";
 import { readApi } from "../hpKit.js";
 import { clock } from "./facts.js";
 
@@ -58,7 +58,7 @@ export function onReturn(api, refresh, types = []) {
     const safe = () => {
       if (!active || version !== generation || api.state.signedOut) return false;
       if (api.state.saving || api.state.busy || document.querySelector("dialog[open], .y-drawer, main :is(input,textarea,select,[contenteditable]):focus")) {
-        if (live) api.toast("This changed. Look again.", { stay: true });
+        if (live && !justSaved()) api.toast("This changed. Look again.", { stay: true });
         return false;
       }
       return true;
