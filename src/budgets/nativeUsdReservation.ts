@@ -1,3 +1,5 @@
+import { aiWords } from "../llm/aiFailures.js";
+import { reasoningItem } from "../session/openaiItemMeta.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -50,6 +52,7 @@ function textOnlyRequest(wire: Record<string, unknown>, encoderId: string): bool
   return messages.every(message => {
     if (!message || typeof message !== "object" || Array.isArray(message)) return false;
     const row = message as Record<string, unknown>;
+    if (encoderId === "openai-responses" && row.type === "reasoning") return reasoningItem(JSON.stringify(row)) !== null;
     if (encoderId === "openai-responses" && row.type === "function_call") return typeof row.arguments === "string" && row.content === undefined;
     if (encoderId === "openai-responses" && row.type === "function_call_output") return typeof row.output === "string" && row.content === undefined;
     if (row.type !== undefined && !(encoderId === "openai-responses" && row.type === "message")) return false;
@@ -66,6 +69,9 @@ export function nativeUsdReservation(budget: Budget, headerJson: string, dispatc
   if (!header || !dispatch || sha256Hex(dispatch.body) !== header.requestDigest) throw new Error("USD reservation requires the exact signed request bytes");
   const bounds = budget.nativeUsdBounds?.filter(bound => bound.providerId === header.providerId && bound.model === header.model
     && bound.encoderId === header.encoderId && bound.encoderVersion === header.encoderVersion && bound.endpoint === dispatch.url) ?? [];
+  if (!bounds.length && budget.nativeUsdBounds?.some(bound => bound.providerId === header.providerId && bound.model === header.model
+    && bound.encoderId === header.encoderId && bound.encoderVersion < header.encoderVersion && bound.endpoint === dispatch.url))
+    throw new Error(aiWords({ code: "OLD_SPENDING_LIMIT" }, false));
   if (bounds.length !== 1) throw new Error("USD request bound is missing or ambiguous; indicative catalog prices are not upper bounds");
   const bound = bounds[0]!;
   if (Date.parse(bound.expiresAt) <= now || dispatch.body.length > bound.maxRequestBytes) throw new Error("USD request bound is expired or its byte ceiling is exceeded");

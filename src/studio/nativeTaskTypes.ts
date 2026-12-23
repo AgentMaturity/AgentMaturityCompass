@@ -1,5 +1,5 @@
 import { STUDIO_TRIAL_PROVIDERS, type STUDIO_KEY_PROVIDERS } from "../llm/studioProviders.js";
-export { isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, STUDIO_NATIVE_PROVIDERS } from "../llm/studioProviders.js";
+export { isPersonOnlyProvider, isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, STUDIO_NATIVE_PROVIDERS } from "../llm/studioProviders.js";
 import type { DelegationChainView } from "../agent/delegationChain.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import type { AcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
@@ -28,7 +28,7 @@ export class NativeTaskServiceError extends Error {
 /** The runtime's steering answer, or "pending": sent, and not read by the agent within Studio's answer window. */
 export type NativeTaskSteerResult = SteeringResult | { readonly status: "pending"; readonly turn: null; readonly reason: string };
 export type NativeTaskState = "starting" | "idle" | "running" | "cancel-requested" | "releasing" | "released" | "failed" | "verifying" | "closed";
-export interface NativeTaskActor { readonly principalId: string; readonly agentId: string; readonly demo: boolean }
+export interface NativeTaskActor { readonly plan?: import("./nativePlanChat.js").PersonalPlan; readonly principalId: string; readonly agentId: string; readonly demo: boolean }
 export interface NativeTaskStart {
   readonly detached?: true;
   readonly clientRequestId: string;
@@ -94,6 +94,7 @@ export interface NativeTaskConfiguration {
   readonly providers: readonly { readonly id: NativeTaskProvider; readonly local: boolean;
     /** `fixed`: the provider pins its own model (stub). `required`: the operator names an accessible model, local servers included. */
     readonly model: "fixed" | "required";
+    readonly plan?: true; readonly tools?: false; readonly models?: readonly { id: string; name: string }[];
     readonly input?: NativeTaskInputCapabilities;
     readonly credential: { readonly ref: string; readonly configured: boolean; readonly source: "env" | "file" | null } | null }[];
   readonly scope: NativeTaskToolScope; readonly limits: NativeTaskLimits;
@@ -135,6 +136,8 @@ export interface NativeTaskHistory {
   readonly message: string;
 }
 export interface NativeTaskView {
+  readonly leftOut?: number;
+  readonly failure?: import("../llm/aiFailures.js").AiFailure;
   readonly queue?: import("./taskQueueStore.js").QueueView;
   readonly trial?: TrialBinding;
   /** An approved local example whose reservation has no session. Cancellation prevents the later session handoff. */
@@ -193,6 +196,7 @@ export interface NativeTaskKeys {
 }
 
 export interface NativeTaskService {
+  endPlanChats?(principalId: string): Promise<void>;
   assertDraftCapacity?(): void;
   stopDraftPair?(parentId: string): Promise<void>;
   trialManifest?(actor: NativeTaskActor, taskId: string, sessionId: string, projectId: string):

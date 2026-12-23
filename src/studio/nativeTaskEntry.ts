@@ -10,6 +10,7 @@ import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 export interface Entry {
   descriptor: NativeTaskDescriptor; state: NativeTaskState; error: string | null;
   client?: AMCNativeClient; session?: AMCNativeSession; turn?: AMCNativeTurn; work?: Promise<void>;
+  planStopsAt?: number; forgetPlan?: () => void;
   preparation?: Promise<void>; runtimeStartedAt: number;
   /** P1-67: the lease this process minted for its runtime, until it is revoked (another process may record a newer one). */
   leaseId?: string;

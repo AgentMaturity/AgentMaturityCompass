@@ -1,4 +1,5 @@
 /** Admission refusals in a native task's words (split from nativeTaskService.ts for its line budget). */
+import { aiCodes, aiWords } from "../llm/aiFailures.js";
 import { z } from "zod";
 import { ACP_ERROR } from "../acp/acpErrors.js";
 import { UPDATE_POLICY_REFUSED } from "../lifecycle/updatePolicyEvidence.js";
@@ -56,6 +57,7 @@ const withdrawal = { withdrawn: z.array(z.string().min(1).max(256)).max(32).opti
 export type Withdrawal = { withdrawn?: string[]; withdrawalUnread?: true };
 const revision = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
 export const turnFailureSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("ai"), revision, code: z.enum(aiCodes), returnsAt: z.number().int().nonnegative().max(8640000000000000).optional(), ...withdrawal }),
   z.object({ kind: z.literal("budget"), revision, ...withdrawal }).strict(),
   z.object({ kind: z.literal("hook"), revision, code: z.enum(HOOK_CODES), ...withdrawal }).strict(),
   z.object({ kind: z.literal("unresponsive"), revision, during: z.enum(["work", "person-wait", "person-wait-limit"]),
@@ -89,7 +91,8 @@ export function nativeTurnFailure(error: unknown, revision: number): TurnFailure
 }
 
 /** A kept turn failure in words: which limit or which kind of destination, why and the next step. */
-export function turnFailureWords(failure: TurnFailure): string {
+export function turnFailureWords(failure: TurnFailure, plan = false): string {
+  if (failure.kind === "ai") return withWithdrawal(aiWords(failure, plan), failure);
   if (failure.kind === "hook") { const guidance = nativeFailureGuidance(failure.code); return withWithdrawal(`${guidance.summary} ${guidance.nextAction}`, failure); }
   if (failure.kind === "unresponsive") {
     const withdrawn = withdrawalWords(failure) || "Check the signed approval inbox for any request left pending.";

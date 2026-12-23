@@ -1,6 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
 vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 import { installLayer, removeLayer } from "../helpers/managedLayer.js";
+import { chatgptAdapter } from "../../src/llm/providers/chatgptAdapter.js";
+import { responsesImageStream } from "../fixtures/nativeResponsesImageStream.js";
 import { openAgentSession } from "../../src/agent/agentSession.js";
 import { acpRouteFor } from "../../src/acp/acpStdioMain.js";
 import { paramsFor } from "../../src/cli-agent-options.js";
@@ -61,7 +63,7 @@ test.each([false,true])("a reviewed ChatGPT trial sends one signed input to the 
   } finally { await session.close(); await store.close(); }
 }, 50_000);
 
-test("ChatGPT is trial-only and refuses incomplete, inconsistent and tool-bearing streams", async () => {
+test("A ChatGPT trial requires review and refuses incomplete, inconsistent and tool-bearing streams", async () => {
   const init = trial("fixture");
   for (const changed of [{ trialReview: undefined }, { tools: "workspace" as const }, { baseUrl: "https://example.invalid" },
     { credential: "OPENAI_API_KEY" }, { maxRetries: "1" }]) expect(acpRouteFor({ ...init, ...changed })).toHaveProperty("error");
@@ -84,3 +86,26 @@ test("ChatGPT is trial-only and refuses incomplete, inconsistent and tool-bearin
   await expect(collect(frames.map(f => f.delta ? { ...f, delta: "Different." } : f))).rejects.toThrow();
   await expect(collect([{ type: "response.completed", response: { status: "completed", output: [text, { type: "web_search_call" }] } }])).rejects.toThrow();
 });
+
+test("personal plan chat continues with the prior answer and phase, without the prior thinking item", async () => {
+  const workspace = audioWorkspace();
+  const route = acpRouteFor(trial(workspace));
+  if ("error" in route) throw new Error(route.error);
+  const registry = new AdapterRegistry();
+  registry.register({ ...route, adapter: chatgptAdapter });
+  const credentials = new LocalCredentialsService({ env: { AMC_CHATGPT_ACCESS_TOKEN: token }, projectDir: null, watch: false, includeDotenv: false });
+  const requests: string[] = [];
+  const session = openAgentSession({ workspace, agentId: "default", tools: "none", maxSteps: 2,
+    route: { providerId: "chatgpt", model, params: paramsFor("chatgpt", 1024) }, systemPrompt: instructions,
+    harnessVersion: "chatgpt-chat", compositionDigest: "chat", policyDigest: "chat",
+    makeLlm: writer => new LlmRuntime({ session: writer, registry, credentials, transport: async request => {
+      requests.push(request.body.toString());
+      return responsesImageStream({ text: "Answer", phase: "final_answer", reasoning: "opaque" });
+    } }) });
+  try {
+    for (const q of ["First", "Next"]) expect(await session.prompt(q)).toMatchObject({ ok: true, text: "Answer" });
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).not.toContain("encrypted_content");
+    expect(JSON.parse(requests[1]!).input).toContainEqual({ role: "assistant", content: "Answer", phase: "final_answer" });
+  } finally { await session.close(); await credentials.close(); }
+}, 60_000);

@@ -10,6 +10,7 @@ import { streamLiveWords } from "./nativeTaskLiveStream.js";
 
 /** Supplied only by Studio's authenticated, origin-checked delegation boundary. */
 export interface NativeTaskApiContext {
+  readonly plan?: NativeTaskActor["plan"];
   readonly service: NativeTaskService;
   readonly projectSigner?: ReturnType<typeof import("../studio/studioEsignRoutes.js").projectSigner>;
   readonly principalId: string;
@@ -64,7 +65,7 @@ function assertQuery(params: URLSearchParams, allowed: readonly string[]): void 
 
 function actorFor(workspace: string, context: NativeTaskApiContext, rawAgent?: string | null): NativeTaskActor {
   const explicit = rawAgent === undefined || rawAgent === null ? undefined : agentIdSchema.parse(rawAgent);
-  return { principalId: context.principalId, demo: context.demo, agentId: resolveAgentId(workspace, explicit) };
+  return { ...(context.plan ? { plan: context.plan } : {}), principalId: context.principalId, demo: context.demo, agentId: resolveAgentId(workspace, explicit) };
 }
 
 function sendFailure(res: ServerResponse, error: unknown): void {

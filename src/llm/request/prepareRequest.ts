@@ -153,7 +153,9 @@ export function prepareRequest(session: SessionService, spec: PrepareRequestSpec
 
   assertOwnHistory(resolution.request, spec.providerId, encoder.id);
   spec.assertRequest?.(resolution.request);
+  const leftOutMessages = encoder.leftOut?.(resolution.request);
   return session.recordRequestHeader({
+    ...(leftOutMessages ? { leftOutMessages } : {}),
     ...(spec.modelMetadata === undefined ? {} : { modelMetadata: spec.modelMetadata }),
     ...(spec.physicalRoute === undefined ? {} : { physicalRoute: spec.physicalRoute }),
     ...(spec.routingDecision === undefined ? {} : { routingDecision: spec.routingDecision }),

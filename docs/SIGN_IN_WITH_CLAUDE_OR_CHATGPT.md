@@ -27,19 +27,17 @@ Only the local owner can send a reviewed request. Background tasks, approved loc
 
 [OpenAI describes how sign-in works](https://learn.chatgpt.com/docs/auth) and [how a single Codex request uses the saved login](https://learn.chatgpt.com/docs/non-interactive-mode).
 
-## Use a ChatGPT plan for one draft
+## Chat with your ChatGPT plan
 
-In this development build, an eligible ChatGPT account can run one text example at a time in local, open-source Studio.
+Sign in as the local Studio owner, directly on this computer. Choose **Sign in with ChatGPT**. Clear **Keep me signed in on this computer** on a shared computer. Choose **Connect ChatGPT** and **Continue with ChatGPT**. Review what OpenAI asks at `auth.openai.com` and return to Studio. The link lasts five minutes. Signing in does not give AMC your old chats.
 
-1. Sign in as the local Studio owner. Choose **Build an agent**, pick a fictional example and save the job and limits.
-2. Choose **Sign in with ChatGPT**, then **Connect ChatGPT** and **Continue with ChatGPT**.
-3. Review the request at `auth.openai.com`. Return to Studio after the browser directs you to this computer. The link lasts five minutes.
-4. Select a model from your account. Review the exact text before you press **Send and run once**. OpenAI receives that text. This uses plan allowance. OpenAI controls the response length. This route has no per-request token or price cap.
-5. To end access, choose **Try another run**, select ChatGPT and click **Disconnect**. If Studio cannot confirm revocation, disconnect AMC in ChatGPT settings.
+Choose a model from your account. Each message uses plan allowance. OpenAI receives the instructions, conversation and pictures you send. Some models refuse pictures. OpenAI controls eligibility, usage and answer length. This chat cannot use tools. For work in a folder, choose an AI with a key. The **Build an agent** example still sends one reviewed text request when you press **Send and run once**.
 
-OpenAI decides which accounts and models can use this preview. The app cannot read your chat history. A connection is local to the current Studio sign-in for up to one hour. Studio holds the access and renewal tokens in memory. It keeps an opaque host identifier, the issued app registration and a hash of the verified account identity in the operator home for later sign-ins. After a restart, sign in again. Select **Use another account** to replace the saved registration after a successful sign-in.
+With the box checked, AMC saves a renewal token in the [encrypted key store](VAULT.md) for this person and workspace. OpenAI can require sign-in again, including after 30 days without renewal. A locked store, a regulated workspace or clearing the box gives you at most one hour. Signing out of Studio or stopping it ends running chats and drops temporary access. A saved sign-in remains available. After upgrading from the earlier preview, sign in once more.
 
-The plan route uses the public Responses API with storage disabled, one turn, no tools and no automatic retries. The signed AMC record stays in your own workspace. Check the provider’s terms and your organization's data rules before sending anything. Start with invented details. See [OpenAI’s registration guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [model and request requirements](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+**Disconnect** removes the saved grant and ends running plan chats here. If OpenAI does not confirm revocation, disconnect AMC in ChatGPT settings too. **Use another account** replaces the saved registration after a successful sign-in. AMC keeps a local host identifier, the app registration and a hash of the account identity. Another program running as your computer user with the passphrase can open the store. A program with access to your processes can read the temporary access token from the chat process environment. Use separate computer accounts on a shared machine.
+
+The plan route uses the public Responses API with storage disabled and no automatic retries. The signed AMC record stays in your own workspace. Check the provider’s terms and your organization's data rules before sending anything. Start with invented details. See [OpenAI’s registration guide](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [model and request requirements](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
 ## Run the same job again
 
@@ -66,7 +64,7 @@ Model names come from the [OpenAI](https://developers.openai.com/api/docs/models
 If you have a Claude plan or a ChatGPT plan, sign in to the vendor's coding agent (Claude Code or Codex) and let AMC watch it.
 `amc login` starts the vendor's own sign-in command and reads the vendor's own
 status answer. It never reads a password, a token, a credentials file or a keychain item. AMC's native agent
-(`amc agent-loop run`) uses a provider credential reference or a local model. Only the reviewed Studio draft can use the separate ChatGPT plan connection.
+(`amc agent-loop run`) uses a provider credential reference or a local model. The separate ChatGPT plan connection is available to local Studio chats and the reviewed Studio draft.
 
 ## Shortest path: the start menu
 

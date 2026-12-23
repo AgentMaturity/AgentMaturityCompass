@@ -146,7 +146,7 @@ async function* completedText(response: HttpResponse): AsyncIterable<StreamChunk
 }
 
 export const chatgptTrialAdapter: LlmAdapter = {
-  id: "chatgpt-trial", version: 1, encoderId: openaiResponsesAdapter.encoderId, encoderVersion: openaiResponsesAdapter.encoderVersion,
+  id: "chatgpt-trial", version: 1, encoderId: openaiResponsesAdapter.encoderId, encoderVersion: 3,
   capabilities: CHATGPT_TRIAL_CAPABILITIES, decode: completedText,
   envelope(input) {
     // The managed floor and fallback selector ask for a URL without a credential or body, before admission.

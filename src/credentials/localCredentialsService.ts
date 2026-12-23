@@ -30,7 +30,7 @@ import type { CredentialsService } from "./credentialsService.js";
 import {
   type CredentialsSnapshot,
   credentialLayersFor,
-  reservedCredentialName,
+  reservedCredentialName, planSignInName,
   loadCredentialsSnapshot,
   type ProjectEnvAdmitted,
   type ProjectEnvSkip
@@ -246,15 +246,16 @@ export class LocalCredentialsService implements CredentialsService {
   /**
    * Read-compute-write under the store's cross-process lock (PXA-18). `compute`
    * receives the value as it stands on disk after the lock is held and returns
-   * the value to store, or `undefined` to leave it unchanged. Its awaited work,
+   * the value to store, null to remove it, or `undefined` to leave it unchanged. Its awaited work,
    * a token refresh for example, happens inside the lock, so a concurrent
    * modifier in this or another process sees its result instead of repeating it.
    * The write completes even if the caller stops waiting.
    */
-  async modify<T>(ref: CredentialRef, compute: (current: string | null) => Promise<{ readonly value?: string; readonly result: T }>,
+  async modify<T>(ref: CredentialRef, compute: (current: string | null) => Promise<{ readonly value?: string | null; readonly result: T }>,
     options: { readonly lockTimeoutMs?: number } = {}): Promise<T> {
     const name = credentialRefName(ref);
-    if (reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
+    const plan = planSignInName(name);
+    if (!plan && reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
     assertUnshadowedWrite(ref, this.sourceOf(name));
     ensureCredentialsDirectory(this.paths.homeDir);
     return this.queue.run(() => lockTurn(this.paths.homeDir).run(() => withControlFileLockAsync({
@@ -264,9 +265,9 @@ export class LocalCredentialsService implements CredentialsService {
       operation: async () => {
         this.applySnapshot(this.load(), "reload");
         assertUnshadowedWrite(ref, this.sourceOf(name));
-        const { value, result } = await compute(this.resolve(ref));
+        const { value, result } = await compute(plan ? this.snapshot.file.get(name) ?? null : this.resolve(ref));
         if (value === undefined) return result;
-        const normalized = assertSettableCredentialValue(ref, value);
+        const normalized = value === null ? null : assertSettableCredentialValue(ref, value);
         // Re-judged after the awaited work, as in writeUnderLock.
         this.applySnapshot(this.load(), "reload");
         assertUnshadowedWrite(ref, this.sourceOf(name));

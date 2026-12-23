@@ -49,6 +49,11 @@ describe("signed native prospective USD admission", () => {
     session.open({ agentId: "default", harnessVersion: "test", compositionDigest: "test", policyDigest: "test" });
   });
   afterEach(() => { session.close({ reason: "completed" }); rmSync(workspace, { recursive: true, force: true }); });
+  it("explains an older signed spending limit and reserves nothing", () => {
+    policy([{ ...bound(), encoderVersion: 2 }]);
+    expect(() => reserve(request())).toThrow(/older form.*amc budgets sign/);
+    expect(budgetUsageSnapshot(workspace, "default").daily.llmRequests).toBe(0);
+  });
   it("refuses indicative catalog pricing without a signed request bound", () => {
     policy([]); expect(() => reserve(request())).toThrow(/USD.*bound/i);
     expect(budgetUsageSnapshot(workspace, "default").daily.llmRequests).toBe(0);

@@ -141,7 +141,7 @@ describe("P01 native CLI/ACP selectors", () => {
   });
 
   it("retains the existing provider-specific parameter shapes", () => {
-    expect(paramsFor("openai", 32)).toEqual({ max_tokens: 32 });
+    expect(paramsFor("openai", 32)).toEqual({ max_completion_tokens: 32 });
     expect(paramsFor("openai-responses", 32)).toEqual({ max_output_tokens: 32 });
     expect(paramsFor("anthropic", 32)).toEqual({ max_tokens: 32, stream: true });
     expect(paramsFor("stub", 32)).toEqual({ max_tokens: 32, stream: true });

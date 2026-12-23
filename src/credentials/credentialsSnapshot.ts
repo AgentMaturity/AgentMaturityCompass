@@ -126,6 +126,12 @@ export function credentialLayersFor(input: {
   ];
 }
 
+/** A rotating plan grant is never a bearer key, even with an explicit credential override. */
+export function planSignInName(name: string): boolean {
+  return /^AMC_CHATGPT_SIGN_IN_/i.test(name);
+}
+
 export function reservedCredentialName(name: string): boolean {
+  if (planSignInName(name)) return true;
   return /^AMC_(?:CREDENTIALS_PASSPHRASE(?:_FILE)?|VAULT_PASSPHRASE(?:_FILE)?)$/i.test(name);
 }

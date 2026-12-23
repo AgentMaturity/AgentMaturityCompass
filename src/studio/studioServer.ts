@@ -1692,6 +1692,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         }
         clearSessionCookie(res, "/", requestUsesHttps(req, trustForwarded));
         clearPairingCookie(res);
+        if (payload) await nativeTaskService?.endPlanChats?.("session:LOCAL_USER:" + payload.userId);
         const outcome = payload ? await endSignIns(options.workspace, {
           principalId: "session:LOCAL_USER:" + payload.userId, session: nativeCsrfTokenForSession(payload)
         }) : {};
@@ -5138,7 +5139,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           workspace: options.workspace,
           username: parsed.username
         }, { assertAuthorized: assertUsersMutationAuthorized, actor: sessionActor(auth) });
-        json(res, 200, { user: publicUsersMutationRecord(user) });
+        const { removePlanSignIn } = await import("../identity/chatgpt/session.js");
+        await nativeTaskService?.endPlanChats?.("session:LOCAL_USER:" + user.userId);
+        const notice = await removePlanSignIn(options.workspace, user.userId, nativeTaskService?.openKeyStore);
+        json(res, 200, { user: publicUsersMutationRecord(user), ...(notice ? { notice } : {}) });
         return;
       }
 

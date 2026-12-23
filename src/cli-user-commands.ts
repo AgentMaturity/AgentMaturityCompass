@@ -156,6 +156,7 @@ export function registerUserCommands(program: Command): void {
         workspace: process.cwd(),
         username
       });
+      if (out.notice) process.stderr.write(out.notice + "\n");
       console.log(chalk.green(`User updated: ${out.username} status=${out.status}`));
     });
 

@@ -9,7 +9,7 @@ import { writeFileAtomic } from "../utils/fs.js";
 import { acquireControlFileLock, ControlFileLockError, withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
-import { isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError } from "./nativeTaskTypes.js";
 import { trialBinding } from "./nativeTrial.js";
 import { turnFailureSchema } from "./nativeResidency.js";
 
@@ -57,7 +57,7 @@ export const taskDescriptorSchema = z.object({
     || (value.toolNames && value.tools !== "workspace")
     || (value.dispatchSession && !value.trial?.approvedPlan)
     || (value.trial && (value.demo || value.tools !== "none" || value.revision !== 1 || value.maxSteps !== 1 || value.maxTokens !== 1024 || value.forkedFrom))
-    || (value.detached && (value.demo || value.trial || value.forkedFrom || isTrialOnlyProvider(value.provider)))
+    || (value.detached && (value.demo || value.trial || value.forkedFrom || isPersonOnlyProvider(value.provider)))
     || (value.validation !== undefined && (value.demo || value.tools !== "workspace"))
     || (value.archivedAt !== undefined && (!value.closed || !value.sessionId || value.pendingTurn
       || value.archivedAt < value.createdAt || value.archivedAt > value.updatedAt))

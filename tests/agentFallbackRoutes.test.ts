@@ -34,3 +34,17 @@ describe("fallbackRoutesFor", () => {
     await expect(fallbackRoutesFor(input({ options: { thinking: "enabled" } }))).rejects.toThrow(/Fallback route vllm\/llama in preset "local": --thinking/);
   });
 });
+
+it("uses the Chat length field for each actual origin", async () => {
+  const { paramsFor } = await import("../src/cli-agent-options.js");
+  expect(paramsFor("openai", 256)).toEqual({ max_completion_tokens: 256 });
+  expect(paramsFor("openai", 256, { baseUrl: "https://api.openai.com:443/" })).toEqual({ max_completion_tokens: 256 });
+  const baseUrl = "https://api.openai.com.example.org";
+  for (const id of ["openai", "groq", "xai", "mistral", "openrouter", "together", "fireworks"])
+    expect(paramsFor(id, 256, { baseUrl })).toEqual({ max_tokens: 256 });
+  const result = await fallbackRoutesFor(input({ preset: { ...preset, fallbacks: [
+    { providerId: "openai", model: "custom", baseUrl, credential: "CUSTOM" },
+    { providerId: "openai", model: "other" }
+  ] } }));
+  expect(result.turn.fallbackRoutes?.map(r => r.params)).toEqual([{ max_tokens: 256 }, { max_completion_tokens: 256 }]);
+});

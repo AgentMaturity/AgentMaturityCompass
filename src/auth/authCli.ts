@@ -97,8 +97,11 @@ export async function userAddCliAsync(params: Parameters<typeof userAddCli>[0]):
   const user = await addUserAsync({ ...params, roles: [...params.roles] }, { actor: cliActor() });
   return { username: user.username, roles: user.roles };
 }
-export async function userRevokeCliAsync(params: Parameters<typeof userRevokeCli>[0]): Promise<ReturnType<typeof userRevokeCli>> {
-  const user = await revokeUserAsync({ ...params }, { actor: cliActor() }); return { username: user.username, status: user.status };
+export async function userRevokeCliAsync(params: Parameters<typeof userRevokeCli>[0]): Promise<ReturnType<typeof userRevokeCli> & { notice?: string }> {
+  const user = await revokeUserAsync({ ...params }, { actor: cliActor() });
+  const { removePlanSignIn } = await import("../identity/chatgpt/session.js");
+  const notice = await removePlanSignIn(params.workspace, user.userId);
+  return { username: user.username, status: user.status, ...(notice ? { notice } : {}) };
 }
 export async function userRoleSetCliAsync(params: Parameters<typeof userRoleSetCli>[0]): Promise<ReturnType<typeof userRoleSetCli>> {
   const user = await setUserRolesAsync({ ...params, roles: [...params.roles] }, { actor: cliActor() }); return { username: user.username, roles: user.roles };

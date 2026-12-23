@@ -1,4 +1,5 @@
 import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
+import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
 import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
@@ -76,12 +77,20 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     return closed ? new NativeTaskServiceError("CREDENTIAL_LOCKED", 409, closed.words)
       : new NativeTaskServiceError("CREDENTIAL_MISSING", 409, "The selected provider's operator credential reference is not configured.");
   }
-  async function describeProviders(demo: boolean) {
+  async function describeProviders(demo: boolean, plan?: import("./nativePlanChat.js").PersonalPlan) {
     const providers: NativeTaskConfiguration["providers"][number][] = [{ id: "stub", local: true, model: "fixed", credential: null, input: inputCapabilities("stub") }];
     if (!demo) for (const { id, ref, configured, source } of (await describeKeys()).keys)
       providers.push({ id, local: false, model: "required", input: inputCapabilities(id), credential: { ref, configured: configured === true, source } });
     // A local model server on the Studio host: no credential, but the operator still names the model; nothing is probed here.
     if (!demo) for (const id of STUDIO_LOCAL_PROVIDERS) providers.push({ id, local: true, model: "required", credential: null, input: inputCapabilities(id) });
+    const device = !demo && plan ? onDeviceModel() : null;
+    if (device) providers.push({ id: "ondevice", local: true, tools: false, credential: null, model: "fixed",
+      input: inputCapabilities("ondevice"), models: [{ id: device, name: "Small AI on this Mac" }] });
+    if (!demo && plan && await plan.signedIn()) {
+      const models = plan.models?.();
+      providers.push({ id: "chatgpt", local: false, plan: true, tools: false, credential: null, model: "required",
+        input: inputCapabilities("chatgpt"), ...(models ? { models } : {}) });
+    }
     return providers;
   }
   return { describeProviders, childEnvironment, openKeyStore: () => openKeyStore(), describeKeys, keyRefusal };

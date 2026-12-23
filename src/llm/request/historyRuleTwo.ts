@@ -5,6 +5,7 @@
 import type { EvidenceEvent } from "../../types.js";
 import { extractEnvelope } from "../../session/sessionTypes.js";
 import { failedRequestBlocks } from "../../session/historyRule.js";
+import { readOpenAIItem } from "../../session/openaiItemMeta.js";
 import { readRecordedAnthropicThinking } from "../../session/anthropicThinkingMeta.js";
 import { sha256Hex } from "../../utils/hash.js";
 import type { ReplayedAnthropicThinking } from "./requestSpec.js";
@@ -14,7 +15,8 @@ const ANTHROPIC_ENCODER = "anthropic-messages";
 interface HistoryRuleTwo {
   /** Blocks recorded by a failed request, and whether the loop asked it again (HP-54). */
   readonly failed: ReadonlyMap<string, boolean>;
-  /** Blocks recorded by an `anthropic-messages` request, with that request's header id (HP-53). */
+  /** Maps each recorded block to its originating request header. */
+  readonly openaiBlocks: ReadonlyMap<string, string>;
   readonly anthropicBlocks: ReadonlyMap<string, string>;
   /** The turn of the request being built: the cutoff row's turn. */
   readonly turn: number | null;
@@ -26,27 +28,30 @@ function metaOf(row: EvidenceEvent | undefined): Record<string, unknown> {
 
 export function historyRuleTwo(prefix: readonly EvidenceEvent[]): HistoryRuleTwo {
   const byId = new Map(prefix.map(row => [row.id, row] as const));
+  const openaiBlocks = new Map<string, string>();
   const anthropicBlocks = new Map<string, string>();
   for (const row of prefix) {
     if (row.event_type !== "request/response" && row.event_type !== "request/failure") continue;
     const meta = metaOf(row), headerId = meta.headerEventId;
-    if (typeof headerId !== "string" || metaOf(byId.get(headerId)).encoderId !== ANTHROPIC_ENCODER || !Array.isArray(meta.blocks)) continue;
-    for (const block of meta.blocks as { eventId?: unknown }[]) if (typeof block?.eventId === "string") anthropicBlocks.set(block.eventId, headerId);
+    if (typeof headerId !== "string" || !Array.isArray(meta.blocks)) continue;
+    const encoder = metaOf(byId.get(headerId)).encoderId;
+    const blocks = encoder === ANTHROPIC_ENCODER ? anthropicBlocks : encoder === "openai-responses" ? openaiBlocks : null;
+    if (!blocks) continue;
+    for (const block of meta.blocks as { eventId?: unknown }[]) if (typeof block?.eventId === "string") blocks.set(block.eventId, headerId);
   }
   const cutoff = prefix[prefix.length - 1];
-  return { failed: failedRequestBlocks(prefix), anthropicBlocks, turn: cutoff === undefined ? null : extractEnvelope(cutoff.meta_json)?.turn ?? null };
+  return { failed: failedRequestBlocks(prefix), anthropicBlocks, openaiBlocks, turn: cutoff === undefined ? null : extractEnvelope(cutoff.meta_json)?.turn ?? null };
 }
 
 /**
  * Whether rule 2 keeps this row out of the request: a partial reply the loop asked again (HP-54), a tool call recorded
  * by any failed request (it never ran, so it has no result and would go out as a dangling tool_use, which providers
- * refuse), or an Anthropic thinking block of an earlier turn (HP-53; Anthropic needs thinking back only within the
- * current tool-use turn).
+ * refuse), or an Anthropic or Responses thinking block from an earlier turn.
  */
 export function skippedByRuleTwo(rule: HistoryRuleTwo, row: EvidenceEvent, kind: string): boolean {
   const failed = rule.failed.get(row.id);
   if (failed === true || (failed === false && kind === "tool_use")) return true;
-  if (kind !== "thinking" || !rule.anthropicBlocks.has(row.id)) return false;
+  if (kind !== "thinking" || (!rule.anthropicBlocks.has(row.id) && !rule.openaiBlocks.has(row.id))) return false;
   return rule.turn === null || extractEnvelope(row.meta_json)?.turn !== rule.turn;
 }
 
@@ -72,4 +77,21 @@ export function replayedAnthropicThinking(rule: HistoryRuleTwo, input: {
     anthropic: recorded.signature !== undefined ? { signature: recorded.signature, model } : { redactedData: recorded.redactedData!, model },
     headerEventId: header.id
   };
+}
+
+export function replayedOpenAIItem(rule: HistoryRuleTwo, row: EvidenceEvent, role: string, kind: string,
+  digest: string, bytes: Buffer, events: readonly EvidenceEvent[]):
+  { readonly openai: import("../../session/openaiItemMeta.js").OpenAIItemMeta & { readonly model: string }; readonly headerEventId: string }
+  | { readonly error: string } | null {
+  const raw = metaOf(row).openai;
+  if (raw === undefined) return null;
+  const recorded = readOpenAIItem(raw, kind, bytes.length === 0);
+  const header = events.find(event => event.id === recorded?.headerEventId);
+  const model = metaOf(header).model;
+  if (!recorded || row.event_type !== "assistant/block" || role !== "assistant" || sha256Hex(bytes) !== row.payload_sha256
+      || digest !== row.payload_sha256 || rule.openaiBlocks.get(row.id) !== recorded.headerEventId || !header
+      || header.event_type !== "request/header" || events.indexOf(header) >= events.indexOf(row) || typeof model !== "string")
+    return { error: "OpenAI item does not match its recorded answer and request." };
+  const { headerEventId, ...item } = recorded;
+  return { openai: { ...item, model }, headerEventId };
 }

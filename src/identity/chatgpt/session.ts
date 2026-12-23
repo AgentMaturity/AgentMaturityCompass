@@ -8,6 +8,12 @@ import { sha256Hex } from "../../utils/hash.js";
 import { readBoundedResponseText } from "../../utils/readBoundedResponseText.js";
 import { oidcFetchJson, verifyJwtIdToken } from "../oidc/jwtVerify.js";
 import { AUTHORIZE, authorizeChatGPT, CHATGPT_API, JWKS, OPENAI_ISSUER, REVOKE, TOKEN } from "./authorization.js";
+import { CredentialVaultLockedError } from "../../credentials/credentialsVault.js";
+import { LocalCredentialsService } from "../../credentials/localCredentialsService.js";
+import { regulatedLeaseProfile } from "../../leases/regulatedProfile.js";
+import { a4FloorFor, loadVerifiedApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
+import { ownerKey, signInStore, SignInRequired, TryLater, type KeptSignIn, type OpenStore } from "./keptSignIn.js";
+import { OAuthRefusal } from "../oidc/jwtVerify.js";
 import { registrationFor } from "./registration.js";
 
 const direct = "chatgpt.tokens.use.direct";
@@ -20,15 +26,26 @@ const initial = credentials.extend({ id_token: bearer, scope: z.string().max(409
 const model = z.object({ visibility: z.literal("list"), slug: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:+-]{0,199}$/),
   display_name: z.string().min(1).max(180) });
 type Choice = { id: string; name: string };
-type Token = { client: string; access: string; refresh: string; expires: number; id: string };
-type Pending = { auth: Awaited<ReturnType<typeof authorizeChatGPT>>; profile: ReturnType<typeof registrationFor>; fresh: boolean };
+const hour = 3600_000;
+const thirtyDays = 30 * 24 * hour;
+type Token = { entry: KeptSignIn; access: string; expires: number; started: number; id: string; saved: boolean; until: number; notice?: string };
+type Pending = { auth: Awaited<ReturnType<typeof authorizeChatGPT>>; profile: ReturnType<typeof registrationFor>; fresh: boolean; keep: boolean };
 type Phase = "disconnected" | "waiting" | "denied" | "expired" | "failed" | "connected" | "unavailable";
-type Status = { state: Phase; authorizeUrl?: string; models?: Choice[]; revoked?: boolean };
+type Status = { state: Phase; authorizeUrl?: string; models?: Choice[]; revoked?: boolean; expiresAt?: number; renews?: boolean; notice?: string };
 export type ConnectionAction = "begin" | "different" | "status" | "models" | "disconnect";
-export type OwnerScope = { workspace: string; principalId: string; session: string };
+export type OwnerScope = { workspace: string; principalId: string; session: string; openStore?: OpenStore };
 
 const allowed = (scope: string) => scope.split(/\s+/).includes(direct);
-const key = (scope: OwnerScope) => sha256Hex(JSON.stringify([scope.workspace, scope.principalId, scope.session]));
+const key = (scope: OwnerScope) => ownerKey(scope.workspace, scope.principalId);
+const defaultStore = () => new LocalCredentialsService({ projectDir: null, includeDotenv: false, watch: false });
+const regulatedNotice = "This workspace does not keep sign-ins. You sign in again after one hour.";
+const memoryNotice = "AMC could not save this sign-in. It lasts at most one hour.";
+function regulated(workspace: string): boolean {
+  try {
+    const result = loadVerifiedApprovalPolicy(workspace);
+    return !result.policy || a4FloorFor(result.policy).regulated === true || regulatedLeaseProfile(workspace).regulated;
+  } catch { return true; }
+}
 function permit(workspace: string, url: string) {
   assertManagedDirectModel(loadManagedState(), { providerId: "chatgpt", model: null, url, listing: true });
   checkEgress({ workspace, channel: "provider", url, providerId: "chatgpt" });
@@ -58,7 +75,7 @@ export class ChatGPTSessionEnded extends Error {
   }
 }
 
-/** A short, local, per-owner and per-Studio-session authorization. Only the host and registration survive sign-out. */
+/** Only renewable grants survive a Studio restart. The access token never goes into the store. */
 class ChatGPTSession {
   private pending?: Pending;
   private active?: Token;
@@ -68,7 +85,10 @@ class ChatGPTSession {
   // Consume codes and rotate refresh tokens only once even when two tabs ask together.
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(readonly workspace: string, private readonly principal: string, private readonly sessionKey: string) {}
+  private readonly store: ReturnType<typeof signInStore>;
+  constructor(readonly workspace: string, private readonly principal: string, private readonly sessionKey: string, open: OpenStore) {
+    this.store = signInStore(workspace, principal, open);
+  }
 
   private serialize<T>(work: () => Promise<T>): Promise<T> {
     const result = this.queue.then(work, work);
@@ -79,22 +99,27 @@ class ChatGPTSession {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       void this.serialize(async () => {
-        if (connections.get(this.sessionKey) === this) await this.close();
+        if (connections.get(this.sessionKey) === this) await this.close(false);
       });
     }, ms).unref();
   }
-  private async close(): Promise<Status> {
+  private async close(disconnect: boolean): Promise<Status> {
+    const current = this.active;
+    let grant = current?.saved ? undefined : current?.entry;
+    if (disconnect && !this.pending && (!current || current.saved || current.notice === memoryNotice)) {
+      const stored = await this.store.take();
+      grant ??= stored ?? current?.entry;
+    }
     clearTimeout(this.timer);
     this.pending?.auth.close();
     this.pending = undefined;
-    const current = this.active;
     this.active = undefined;
     this.state = "disconnected";
     this.catalog = undefined;
     if (connections.get(this.sessionKey) === this) connections.delete(this.sessionKey);
-    return { state: this.state, ...(current ? { revoked: await revoke(this.workspace, current.client, current.refresh) } : {}) };
+    return { state: this.state, ...(grant ? { revoked: await revoke(this.workspace, grant.clientId, grant.refreshToken) } : {}) };
   }
-  private async begin(fresh: boolean): Promise<Status> {
+  private async begin(fresh: boolean, keep: boolean): Promise<Status> {
     if (this.active) throw new Error("Disconnect first");
     this.pending?.auth.close();
     this.pending = undefined;
@@ -102,7 +127,7 @@ class ChatGPTSession {
     permit(this.workspace, AUTHORIZE);
     const profile = registrationFor(this.workspace, this.principal);
     const auth = await authorizeChatGPT(profile.host, fresh ? undefined : profile.saved);
-    this.pending = { auth, profile, fresh };
+    this.pending = { auth, profile, fresh, keep };
     this.state = "waiting";
     return { state: this.state, authorizeUrl: auth.authorizeUrl };
   }
@@ -121,6 +146,7 @@ class ChatGPTSession {
       permit(this.workspace, TOKEN);
       const form = new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier,
         client_id: clientId, redirect_uri: redirect, resource: CHATGPT_API });
+      const started = Date.now();
       const pair = initial.parse(await oidcFetchJson(TOKEN, { method: "POST", form }));
       unused = pair.refresh_token;
       permit(this.workspace, JWKS);
@@ -131,28 +157,81 @@ class ChatGPTSession {
       assertCurrent();
       if (!allowed(pair.scope)) { this.state = "unavailable"; return; }
       pending.profile.save({ clientId, subjectHash });
-      this.active = { client: clientId, access: pair.access_token, refresh: pair.refresh_token,
-        expires: Date.now() + pair.expires_in * 1000, id: randomUUID() };
+      const entry: KeptSignIn = { v: 1, clientId, subjectHash, refreshToken: pair.refresh_token, renewedAt: started };
+      let notice: string | undefined, saved = false;
+      if (pending.keep) {
+        if (regulated(this.workspace)) notice = regulatedNotice;
+        else try { await this.store.save(entry); saved = true; }
+        catch (error) {
+          if (error instanceof SignInRequired) return;
+          notice = error instanceof CredentialVaultLockedError ? error.words : memoryNotice;
+        }
+      }
+      const until = started + (saved ? thirtyDays : hour);
+      this.active = { entry, started, access: pair.access_token, expires: started + Math.min(hour, pair.expires_in * 1000),
+        id: randomUUID(), saved, until, ...(notice ? { notice } : {}) };
       unused = undefined;
       this.state = "connected";
-      this.expire(60 * 60_000);
+      this.expire(hour);
     } catch { /* Never surface an authorization URL, code, body, token, JWT claims or identity error. */ }
     finally { if (unused) await revoke(this.workspace, clientId, unused); }
   }
 
+  private async restore(): Promise<void> {
+    if (this.pending || (this.active && !this.active.saved)) return;
+    if (regulated(this.workspace)) {
+      if (this.active?.saved) { this.active = undefined; this.state = "disconnected"; this.catalog = undefined; }
+      return;
+    }
+    let entry: KeptSignIn | null;
+    try { entry = await this.store.read(); }
+    catch (error) {
+      if (error instanceof CredentialVaultLockedError && !this.active) return;
+      throw new TryLater();
+    }
+    if (!entry) {
+      if (this.active) { this.active = undefined; this.catalog = undefined; this.state = "disconnected"; }
+      return;
+    }
+    if (entry.refreshToken === this.active?.entry.refreshToken) return;
+    this.catalog = undefined;
+    this.active = { entry, started: 0, expires: 0, access: "", saved: true, until: entry.renewedAt + thirtyDays, id: randomUUID() };
+    this.state = "connected";
+    this.expire(hour);
+  }
+
   private async current(): Promise<Token> {
-    const token = this.active;
-    if (!token || this.state !== "connected") throw new Error("Reconnect");
-    if (token.expires > Date.now() + 90_000) return token;
-    try {
+    const token = this.active, now = Date.now();
+    if (!token || this.state !== "connected") throw new SignInRequired();
+    if (!token.saved && now >= token.until) throw new ChatGPTSessionEnded(await this.close(false));
+    if (token.access && now >= token.started && token.expires - now >= 50 * 60_000) return token;
+    const exchange = async (entry: KeptSignIn) => {
       permit(this.workspace, TOKEN);
-      const form = new URLSearchParams({ grant_type: "refresh_token", client_id: token.client, refresh_token: token.refresh, resource: CHATGPT_API });
-      const pair = credentials.parse(await oidcFetchJson(TOKEN, { method: "POST", form }));
-      this.active = { ...token, access: pair.access_token, refresh: pair.refresh_token ?? token.refresh, expires: Date.now() + pair.expires_in * 1000 };
-      if (pair.scope !== undefined && !allowed(pair.scope)) throw new Error("Plan access changed");
+      const form = new URLSearchParams({ grant_type: "refresh_token", client_id: entry.clientId, refresh_token: entry.refreshToken, resource: CHATGPT_API });
+      return credentials.extend({ refresh_token: bearer }).parse(await oidcFetchJson(TOKEN, { method: "POST", form, oauthErrors: true }));
+    };
+    try {
+      const started = Date.now();
+      const update = token.saved ? await this.store.renew(token.entry, exchange)
+        : { pair: await exchange(token.entry), started, saved: false, entry: token.entry };
+      const { pair, saved } = update;
+      const until = saved ? update.started + thirtyDays : token.saved ? update.started + hour : token.until;
+      this.active = { ...token, entry: { ...update.entry, refreshToken: pair.refresh_token }, access: pair.access_token,
+        expires: update.started + Math.min(hour, pair.expires_in * 1000), started: update.started, saved, until,
+        ...(token.saved && !saved ? { notice: memoryNotice } : {}) };
+      if (saved || token.saved) this.expire(hour);
+      if (pair.scope !== undefined && !allowed(pair.scope)) throw new ChatGPTSessionEnded(await this.close(true));
       return this.active;
-    } catch {
-      throw new ChatGPTSessionEnded(await this.close());
+    } catch (error) {
+      if (error instanceof ChatGPTSessionEnded) throw error;
+      if (error instanceof SignInRequired || (error instanceof OAuthRefusal && error.status < 500 && error.code)) {
+        if (error instanceof SignInRequired ? error.forgetClient : error.code === "invalid_client")
+          registrationFor(this.workspace, this.principal).forget();
+        this.active = undefined;
+        await this.close(false);
+        throw new SignInRequired();
+      }
+      throw new TryLater();
     }
   }
 
@@ -162,7 +241,7 @@ class ChatGPTSession {
     assertManagedDirectModel(loadManagedState(), { providerId: "chatgpt", model: null, url, listing: true });
     const response = await residencyFetch(this.workspace, "provider", url, { headers: { authorization: "Bearer " + token.access, accept: "application/json" },
       redirect: "error", signal: AbortSignal.timeout(10_000) }, { providerId: "chatgpt" });
-    if (!response.ok) { await response.body?.cancel(); throw new Error("Models unavailable"); }
+    if (!response.ok) { await response.body?.cancel(); if (response.status === 401) this.forget(); throw new TryLater(); }
     const body = JSON.parse(await readBoundedResponseText(response, 4 * 1024 * 1024, { missing: "Missing", overflow: "Too large" }));
     const rows = z.array(z.unknown()).max(4096).parse(body.models);
     const items = rows.flatMap(row => {
@@ -173,15 +252,46 @@ class ChatGPTSession {
     return items;
   }
 
-  action(action: ConnectionAction, assertCurrent: () => void): Promise<Status> {
+  action(action: ConnectionAction | "peek" | "logout", assertCurrent: () => void, keep = false): Promise<Status> {
     return this.serialize(async () => {
       assertCurrent();
       if (connections.get(this.sessionKey) !== this) return { state: "disconnected" };
-      if (action === "disconnect") return this.close();
-      if (action === "begin" || action === "different") return this.begin(action === "different");
+      if (action === "disconnect" || action === "logout") return this.close(action === "disconnect");
+      await this.restore();
+      assertCurrent();
+      if (action === "begin" || action === "different") return this.begin(action === "different", keep);
       if (action === "status") await this.finish(assertCurrent);
-      const models = action === "models" && this.active ? await this.list() : undefined;
-      return { state: this.state, ...(models ? { models } : {}) };
+      const token = this.active;
+      if (!token) {
+        if (!this.pending && this.state === "disconnected") connections.delete(this.sessionKey);
+        return { state: this.state };
+      }
+      const models = action === "models" ? await this.list().catch(error => {
+        if (error instanceof ChatGPTSessionEnded || error instanceof SignInRequired) throw error;
+        throw new TryLater();
+      }) : this.models();
+      const current = this.active!;
+      return { state: "connected", expiresAt: current.until, renews: current.saved,
+        ...(current.notice ? { notice: current.notice } : {}), ...(models ? { models } : {}) };
+    });
+  }
+
+  models(): Choice[] | undefined { return this.catalog && this.catalog.until > Date.now() ? this.catalog.items : undefined; }
+  forget(): void { if (this.active) this.active = { ...this.active, expires: 0, access: "" }; }
+
+  open(modelId: string, assertCurrent: () => void): Promise<{ secret: string; usableForMs: number }> {
+    return this.serialize(async () => {
+      assertCurrent();
+      await this.restore();
+      if (!this.active || connections.get(this.sessionKey) !== this) throw new SignInRequired();
+      const cached = this.models();
+      if (!cached) await this.list();
+      this.binding(modelId);
+      const token = cached ? await this.current() : this.active;
+      assertCurrent();
+      const usableForMs = Math.min(token.until, token.expires) - Date.now();
+      if (usableForMs <= 60_000 || Date.now() < token.started) throw new SignInRequired();
+      return { secret: token.access, usableForMs };
     });
   }
 
@@ -193,6 +303,7 @@ class ChatGPTSession {
   grant(modelId: string, id: string, assertCurrent: () => void) {
     return this.serialize(async () => {
       assertCurrent();
+      await this.restore();
       if (this.binding(modelId) !== id) throw new Error("Connection changed");
       const token = await this.current();
       assertCurrent();
@@ -201,16 +312,15 @@ class ChatGPTSession {
   }
 }
 
-export function chatGPTAction(scope: OwnerScope, action: ConnectionAction, assertCurrent: () => void): Promise<Status> {
+export function chatGPTAction(scope: OwnerScope, action: ConnectionAction | "peek", assertCurrent: () => void, keep = false): Promise<Status> {
   const id = key(scope);
   let session = connections.get(id);
-  if (!session && (action === "begin" || action === "different")) {
+  if (!session) {
     if (connections.size >= 16) throw new Error("Close another connection");
-    session = new ChatGPTSession(scope.workspace, scope.principalId, id);
+    session = new ChatGPTSession(scope.workspace, scope.principalId, id, scope.openStore ?? defaultStore);
     connections.set(id, session);
   }
-  if (!session) return Promise.resolve({ state: "disconnected" });
-  return session.action(action, assertCurrent).catch(error => {
+  return session.action(action, assertCurrent, keep).catch(error => {
     if (error instanceof ChatGPTSessionEnded) return error.status;
     throw error;
   });
@@ -219,12 +329,22 @@ export function chatGPTAction(scope: OwnerScope, action: ConnectionAction, asser
 export async function endChatGPTConnections(workspace: string, owner?: Pick<OwnerScope, "principalId" | "session">) {
   const targets = owner ? [connections.get(key({ workspace, ...owner }))] :
     [...connections.values()].filter(connection => connection.workspace === workspace);
-  const results = await Promise.all(targets.map(connection => connection?.action("disconnect", () => {})));
+  const results = await Promise.all(targets.map(connection => connection?.action("logout", () => {})));
   return results.some(result => result?.revoked === false) ? { chatGPTRevoked: false } : {};
 }
 
-export function chatGPTConnection(scope: OwnerScope) {
+export function chatGPTConnection(scope: OwnerScope): ChatGPTSession {
   const connection = connections.get(key(scope));
   if (!connection) throw new Error("Reconnect");
   return connection;
+}
+
+/** Account revocation is authoritative even when this computer cannot open the encrypted store. */
+export async function removePlanSignIn(workspace: string, userId: string, openStore: OpenStore = defaultStore): Promise<string | undefined> {
+  const scope = { workspace, principalId: "session:LOCAL_USER:" + userId, session: "", openStore };
+  try {
+    const result = await chatGPTAction(scope, "disconnect", () => {});
+    if (result.revoked === false) return "OpenAI did not confirm removal. Disconnect AMC in ChatGPT settings.";
+  } catch { return "AMC could not remove this person's ChatGPT sign-in. Disconnect AMC in ChatGPT settings."; }
+  return undefined;
 }

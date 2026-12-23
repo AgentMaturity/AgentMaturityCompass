@@ -1,8 +1,12 @@
 import { codexTrialRoute, codexTrialTransport } from "../llm/providers/codexApp.js";
 import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
+import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
+import { personTask, personTransport } from "./acpPersonChat.js";
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { checkedResponse } from "../llm/checkedResponse.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
+import { aiWords } from "../llm/aiFailures.js";
+import { onDeviceChatEncoder } from "../llm/request/onDeviceChatEncoder.js";
 import { onDeviceModel, ON_DEVICE_ORIGIN, onDeviceTransport } from "../llm/providers/onDevice.js";
 import { openaiCompatibleAdapter } from "../llm/providers/openaiCompatibleRoutes.js";
 import { fetchTransport, type HttpTransport } from "../llm/adapter/transport.js";
@@ -205,6 +209,13 @@ export interface AcpStdioHandle {
  */
 export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {
   if (init.providerId === "ondevice") {
+    if (!init.trialReview && personTask(init) && init.model === onDeviceModel() && init.credential === undefined && init.maxTokens === 1024) {
+      const adapter = checkedResponse(openaiCompatibleAdapter, init.model);
+      return { providerId: init.providerId, baseUrl: ON_DEVICE_ORIGIN, models: [init.model], credentialRef: null, retry: { mode: "normal", maxRetries: 0 },
+        adapter: { ...adapter, encoderId: onDeviceChatEncoder.id, encoderVersion: onDeviceChatEncoder.version,
+          describeFailure: failure => failure.status === 400 || failure.status === 413
+            ? { code: "INVALID_REQUEST", message: aiWords({ code: "DEVICE_LENGTH" }, false) } : adapter.describeFailure?.(failure) ?? {} } };
+    }
     if (!init.trialReview || !init.model || init.model !== onDeviceModel() || init.baseUrl !== undefined ||
         init.credentialsMode !== "operator-only" || init.credential !== undefined || init.maxRetries !== "0" ||
         init.cacheRetention !== undefined || init.maxSteps !== 1 || init.tools !== "none" || init.maxTokens !== 1024)
@@ -220,10 +231,13 @@ export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly err
     return codexTrialRoute();
   }
   if (init.providerId === "chatgpt") {
+    if (!init.trialReview && personTask(init) && (!init.credential || init.credential === CHATGPT_ACCESS_REF))
+      return { providerId: "chatgpt", adapter: chatgptAdapter, baseUrl: "https://api.openai.com", credentialRef: credentialRef(CHATGPT_ACCESS_REF),
+        models: [init.model!], retry: { mode: "normal", maxRetries: 0 } };
     if (!init.trialReview || !init.model || init.baseUrl !== undefined || init.credentialsMode !== "operator-only" ||
         (init.credential !== undefined && init.credential !== CHATGPT_ACCESS_REF) || init.maxRetries !== "0" ||
         init.cacheRetention !== undefined || init.maxSteps !== 1 || init.tools !== "none")
-      return { error: "ChatGPT requires a reviewed, one-time A4 trial." };
+      return { error: "Use ChatGPT in a personal Studio chat or a reviewed example." };
     return { providerId: "chatgpt", adapter: chatgptTrialAdapter, baseUrl: "https://api.openai.com",
       credentialRef: credentialRef(CHATGPT_ACCESS_REF), models: [init.model], retry: { mode: "normal", maxRetries: 0 } };
   }
@@ -358,7 +372,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
         // (--trust-workspace), so read the file layers again; a failed reload keeps the last good snapshot.
         try { credentials.reload(); } catch { /* the previous snapshot stays, as on a watcher reload */ }
         const guarded: HttpTransport | undefined = steering.trialGuard
-          ? steering.trialGuard.transport(session.sessionId, transport ?? fetchTransport) : transport;
+          ? steering.trialGuard.transport(session.sessionId, transport ?? fetchTransport)
+          : route.providerId === "chatgpt" || route.providerId === "ondevice" ? personTransport(init, session.sessionId, transport ?? fetchTransport) : transport;
         // Every live piece signs a row, so only this chat's own answers have them, and only for a client that shows them.
         const live = agent.liveText && !init.trialReview && !init.detachedTask && session.sessionId === params.sessionId;
         return new LlmRuntime({ session, credentials, registry, ...(guarded ? { transport: guarded } : {}),

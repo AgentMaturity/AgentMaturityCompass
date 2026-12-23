@@ -53,6 +53,7 @@ test("ChatGPT registration is an explicit loopback owner action and a denied cal
 // The OAuth token and model endpoints are test doubles. ID tokens go through AMC's real OpenID signature and nonce verifier.
 test("the local owner verifies ChatGPT authorization, sees only selectable models, and revokes without saving bearer secrets", async () => {
   const f = a4Workspace({ solo: true });
+  vi.stubEnv("AMC_CREDENTIALS_FILE", join(process.env.AMC_HOME!, "trial-keys"));
   const realFetch = globalThis.fetch;
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const keys = createServer((_req, res) => { res.setHeader("Content-Type","application/json"); res.end(JSON.stringify({
@@ -181,3 +182,41 @@ test("the local owner verifies ChatGPT authorization, sees only selectable model
     keys.close();
   }
 }, 45_000);
+
+test("a chosen sign-in survives restart, stays personal, and disconnect removes it", async () => {
+  const f = a4Workspace();
+  vi.stubEnv("AMC_CREDENTIALS_FILE", join(process.env.AMC_HOME!, "plan-keys"));
+  const { endChatGPTConnections } = await import("../../src/identity/chatgpt/session.js");
+  const realFetch = fetch;
+  const access = randomUUID(), renewal = randomUUID();
+  vi.spyOn(oidc, "verifyJwtIdToken").mockResolvedValue({ ok: true, claims: { sub: "one" } });
+  const exchange = vi.spyOn(oidc, "oidcFetchJson").mockImplementation(async (_url, options) => ({
+    access_token: access, expires_in: 3600, token_type: "Bearer",
+    refresh_token: options?.form?.get("grant_type") === "refresh_token" ? randomUUID() : renewal,
+    scope: "chatgpt.tokens.use.direct", id_token: randomUUID()
+  }));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/models")
+    ? Response.json({ models: [{ slug: "model", display_name: "Model", visibility: "list" }] }) : new Response(null)));
+  const connect = await a4(f.workspace, f.owner, "POST", path, { action: "connect", keep: true }, { local: true });
+  const auth = new URL(String(connect.body.data?.authorizeUrl));
+  await realFetch(callbackFor(auth, { code: randomUUID(), client_id: "issued" }));
+  const status = await request(f, "status");
+  expect(status.body.data).toMatchObject({ state: "connected", renews: true, expiresAt: expect.any(Number) });
+  expect(JSON.stringify(status).includes(access) || JSON.stringify(status).includes(renewal)).toBe(false);
+  await endChatGPTConnections(f.workspace);
+  expect((await request(f, "status")).body.data?.renews).toBe(true);
+  expect(exchange).toHaveBeenCalledTimes(1);
+  expect((await a4(f.workspace, f.alice, "POST", path, { action: "status" }, { local: true })).body.data?.state).toBe("disconnected");
+  expect((await request(f, "models")).body.data?.models).toHaveLength(1);
+  expect(exchange).toHaveBeenCalledTimes(2);
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now - 86400_000);
+  await request(f, "models");
+  clock.mockReturnValue(now + 86400_000);
+  await request(f, "models");
+  clock.mockRestore();
+  expect(exchange).toHaveBeenCalledTimes(4);
+  await request(f, "disconnect");
+  await endChatGPTConnections(f.workspace);
+  expect((await request(f, "status")).body.data?.state).toBe("disconnected");
+}, 60_000);

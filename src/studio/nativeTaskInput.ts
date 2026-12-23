@@ -1,3 +1,4 @@
+import { deviceQuestionProblem } from "../llm/request/onDeviceChatEncoder.js";
 import { z } from "zod";
 import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
@@ -10,7 +11,7 @@ import { encodeNativeAudioInput, materializeNativeAudioParts, snapshotNativeAudi
   type NativeAudioPart, type QueuedNativeAudioPart } from "../attachments/nativeAudioInput.js";
 import type { AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
-import { isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskInputCapabilities, type NativeTaskPrompt, type NativeTaskProvider,
+import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskInputCapabilities, type NativeTaskPrompt, type NativeTaskProvider,
   type NativeTaskStartRequest, type NativeTaskTurn } from "./nativeTaskTypes.js";
 
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
@@ -56,7 +57,7 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
     context.addIssue({ code: "custom", message: "Choose individual tools only for an interactive workspace task." });
   if ((value.validation || value.acceptanceChecks) && value.tools !== "workspace") context.addIssue({ code: "custom", message: "Public checks require signed workspace tools." });
   if (value.acceptanceChecks && (!value.detached || value.validation)) context.addIssue({ code: "custom", message: "Choose one signed set of checks for a detached task." });
-  if (value.detached && (value.input || isTrialOnlyProvider(value.provider))) context.addIssue({ code: "custom", message: "Detached tasks require text and an operator connection." });
+  if (value.detached && (value.input || isPersonOnlyProvider(value.provider))) context.addIssue({ code: "custom", message: "Detached tasks require text and an operator connection." });
 }).transform(({ acceptanceChecks, ...value }) => ({ ...value, ...(acceptanceChecks ? { validation: acceptanceChecks } : {}) }) as NativeTaskStartRequest);
 /** Messages are counted from 1, so this is also the number of the last one a caller has seen (`expectedRevision`). */
 export const messageNumber = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
@@ -92,7 +93,7 @@ export function assertNativeTaskData(value: unknown): void {
 
 export function nativeTaskInputCapabilities(provider: NativeTaskProvider): NativeTaskInputCapabilities {
   // deepseek-chat@1 refuses signed image input at its encoder; ollama-chat@1 carries images in its separate array.
-  const images = ["openai", "openai-responses", "anthropic", "gemini", "gemini-audio", "ollama"].includes(provider), audio = provider === "gemini-audio";
+  const images = ["openai", "openai-responses", "chatgpt", "anthropic", "gemini", "gemini-audio", "ollama"].includes(provider), audio = provider === "gemini-audio";
   return { formats: ["text", ...(images ? [NATIVE_ORDERED_INPUT_FORMAT] as const : []), ...(audio ? [NATIVE_AUDIO_INPUT_FORMAT] as const : [])],
     imageMimeTypes: !images ? [] : provider === "gemini" || audio ? ["image/png", "image/jpeg", "image/webp"] : ["image/png", "image/jpeg", "image/gif", "image/webp"],
     audioMimeTypes: audio ? ["audio/wav"] : [], maxParts: 256, maxImages: images ? 8 : 0, maxAudios: audio ? 8 : 0,
@@ -116,6 +117,8 @@ export function prepareNativeTaskInput(request: NativeTaskPrompt, provider: Nati
   if (request.input === undefined) {
     const prompt = payload.prompt.safeParse(request.prompt);
     if (!prompt.success || prompt.data === undefined) throw new NativeTaskServiceError("PROMPT_INVALID", 400, "Enter a task of at most 16 KiB without control characters.");
+    const problem = provider === "ondevice" ? deviceQuestionProblem(prompt.data) : null;
+    if (problem) throw new NativeTaskServiceError("PROMPT_INVALID", 400, problem);
     return Object.freeze({ kind: "text", text: prompt.data });
   }
   if (request.prompt !== undefined) throw new NativeTaskServiceError("INPUT_INVALID", 400, "Prompt and ordered input are mutually exclusive.");

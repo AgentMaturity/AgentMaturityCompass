@@ -36,6 +36,8 @@ export interface RequestEncoder {
    * Never bump for a refactor that cannot change output.
    */
   readonly version: number;
+  /** Count messages read from the signed projection but omitted from the wire request. */
+  leftOut?(request: EncodableRequest): number;
   encode(request: EncodableRequest): Buffer;
 }
 

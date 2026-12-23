@@ -1,3 +1,4 @@
+import { isDirectPerson } from "../studio/directPerson.js";
 import { z } from "zod";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -43,14 +44,8 @@ export function localParticipant(route: A4Route, role: "OWNER" | "APPROVER") {
   route.assertAuthority?.();
   const principal = requirePrincipal(route);
   const { req, native } = route;
-  const { host, origin } = req.headers;
-  const socket = req.socket;
-  const loopback = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
-  if (!route.assertAuthority || principal.authSource !== "LOCAL_USER" || !principal.roles.includes(role) ||
-      native?.principalId !== "session:" + principal.key || native.demo || native.executionAllowed() !== true ||
-      !loopback.includes(socket?.remoteAddress ?? "") || !loopback.includes(socket?.localAddress ?? "") ||
-      !["127.0.0.1", "localhost", "[::1]"].some(name => host === name + ":" + socket.localPort) ||
-      origin !== "http://" + host || Object.keys(req.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-"))) {
+  if (!route.assertAuthority || native?.principalId !== "session:" + principal.key || native.demo || native.executionAllowed() !== true ||
+      !isDirectPerson(req, principal, role)) {
     if (role === "APPROVER") throw a4Fail(403, "A4_LOCAL_REVIEWER_ONLY", "Sign in directly on this computer as the assigned reviewer.");
     throw a4Fail(403, "A4_LOCAL_OWNER_ONLY", "Open Studio directly on this computer and sign in as the workspace owner.");
   }

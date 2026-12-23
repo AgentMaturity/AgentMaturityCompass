@@ -643,7 +643,7 @@
     {
       "siteId": "src/identity/chatgpt/session.ts:residencyFetch:20fe7f228237f6eb:1",
       "path": "src/identity/chatgpt/session.ts",
-      "line": 43,
+      "line": 60,
       "call": "residencyFetch",
       "source": "const response = await residencyFetch(workspace, \"provider\", REVOKE, { method: \"POST\", body, redirect: \"error\",",
       "status": "gated",
@@ -653,7 +653,7 @@
     {
       "siteId": "src/identity/chatgpt/session.ts:residencyFetch:8b9add6003b3ffc0:1",
       "path": "src/identity/chatgpt/session.ts",
-      "line": 163,
+      "line": 242,
       "call": "residencyFetch",
       "source": "const response = await residencyFetch(this.workspace, \"provider\", url, { headers: { authorization: \"Bearer \" + token.access, accept: \"application/json\" },",
       "status": "gated",
@@ -661,9 +661,9 @@
       "reason": "Fetch the current account's models from OpenAI only after verifying its sign-in and plan grant. Managed origin and provider residency checks precede the GET. Redirects are refused."
     },
     {
-      "siteId": "src/identity/oidc/jwtVerify.ts:send:0f645c9f25de4a6d:1",
+      "siteId": "src/identity/oidc/jwtVerify.ts:send:763ebedfbcbe7313:1",
       "path": "src/identity/oidc/jwtVerify.ts",
-      "line": 59,
+      "line": 70,
       "call": "send",
       "source": "const req = send(url, { method: options.method ?? \"GET\", signal, agent: false, lookup: pinned,",
       "status": "blocked-pending",
@@ -763,7 +763,7 @@
     {
       "siteId": "src/llm/providers/onDevice.ts:request:beb6995571db7df1:1",
       "path": "src/llm/providers/onDevice.ts",
-      "line": 46,
+      "line": 45,
       "call": "request",
       "source": "const call = request({ socketPath, agent: false, signal, method: body ? \"POST\" : \"GET\", path: body ? endpoint : \"/health\",",
       "status": "gated",

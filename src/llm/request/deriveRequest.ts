@@ -158,8 +158,9 @@ export function deriveRecordedRequest(input: DeriveRequestInput): RequestDerivat
     );
   }
 
-  let bytes: Buffer;
+  let bytes: Buffer, leftOut: number | undefined;
   try {
+    leftOut = encoder.leftOut?.(resolution.request) || undefined;
     bytes = encoder.encode(resolution.request);
   } catch (error: unknown) {
     const reason = error instanceof RequestEncodingError || error instanceof Error ? error.message : String(error);
@@ -169,6 +170,7 @@ export function deriveRecordedRequest(input: DeriveRequestInput): RequestDerivat
   const derivedDigest = sha256Hex(bytes);
   const inconsistencies = [...resolution.notes, ...commitmentMismatches(meta, resolution.sourceEventIds, resolution.projectionDigest)];
 
+  if (leftOut !== meta.leftOutMessages) inconsistencies.push("leftOutMessages disagrees with the messages omitted by the encoder");
   if (derivedDigest !== meta.requestDigest) {
     return {
       status: "digest-mismatch",

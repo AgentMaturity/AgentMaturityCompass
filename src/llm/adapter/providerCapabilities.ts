@@ -59,6 +59,9 @@ export const ANTHROPIC_CAPABILITIES = contract("anthropic-messages", [...BASE, "
   { usage: "reported-required", cache: "explicit-breakpoints", thinking: "signed-parts-replay", toolErrorRepresentation: "wire-error-flag" });
 export const CODEX_TRIAL_CAPABILITIES = contract("codex-exec-json", ["text-input", "text-output", "usage", "cache-read-usage"],
   { usage: "reported-required", cache: "automatic", thinking: "unsupported", toolErrorRepresentation: "unsupported" });
+export const CHATGPT_CHAT_CAPABILITIES: ProviderCapabilities = contract("openai-responses",
+  ["text-input", "image-input", "text-output", "thinking-output", "usage", "cache-read-usage", "cache-write-usage"],
+  { usage: "reported-required", cache: "automatic", thinking: "output-text-only-no-replay", toolErrorRepresentation: "unsupported" });
 export const CHATGPT_TRIAL_CAPABILITIES = contract("openai-responses", ["text-input", "text-output", "usage", "cache-read-usage"],
   { usage: "reported-required", cache: "automatic", thinking: "unsupported", toolErrorRepresentation: "unsupported" });
 /** Historical openai-responses@1/@2 admission must not inherit new modalities. */
@@ -66,6 +69,9 @@ export const OPENAI_RESPONSES_TEXT_CAPABILITIES = contract("openai-responses", [
   { usage: "reported-required", cache: "automatic", thinking: "unsupported", toolErrorRepresentation: "amc-text-envelope-v1" });
 export const OPENAI_RESPONSES_CAPABILITIES = contract("openai-responses", [...BASE, "image-input", "tool-result-error-text", "cache-read-usage", "cache-write-usage"],
   { usage: "reported-required", cache: "automatic", thinking: "unsupported", toolErrorRepresentation: "amc-text-envelope-v1" });
+export const OPENAI_RESPONSES_REASONING_CAPABILITIES: ProviderCapabilities = contract("openai-responses",
+  [...BASE, "image-input", "thinking-output", "thinking-replay", "tool-result-error-text", "cache-read-usage", "cache-write-usage"],
+  { usage: "reported-required", cache: "automatic", thinking: "signed-parts-replay", toolErrorRepresentation: "amc-text-envelope-v1" });
 export const DEEPSEEK_CAPABILITIES = contract("deepseek-chat-completions", [...BASE, "thinking-output", "thinking-replay", "tool-result-error-text", "cache-read-usage"],
   { usage: "reported-required", cache: "automatic", thinking: "full-text-replay-with-tools", toolErrorRepresentation: "amc-text-envelope-v1" });
 export const GEMINI_CAPABILITIES: ProviderCapabilities = Object.freeze({
@@ -147,6 +153,9 @@ export function assertRequestCapabilities(capabilities: ProviderCapabilities | n
   for (const message of request.messages) {
     if (!["user", "assistant", "tool"].includes(message.role)) throw new LlmCapabilityError("history-role", "unsupported");
     for (const part of message.parts) {
+      if ("openai" in part && part.openai && (message.role !== "assistant" || capabilities?.protocol !== "openai-responses"
+          || (capabilities.thinking !== "signed-parts-replay" &&
+            !(part.kind === "text" && "phase" in part.openai && capabilities.thinking === "output-text-only-no-replay")))) throw new LlmCapabilityError("openai-signed-item-replay", "unsupported");
       if ("gemini" in part && part.gemini !== undefined && capabilities?.protocol !== "gemini-generate-content") {
         throw new LlmCapabilityError("gemini-signed-part-protocol-replay", "unsupported");
       }
@@ -188,6 +197,9 @@ export function assertRequestCapabilities(capabilities: ProviderCapabilities | n
     }
   }
   const p = request.params;
+  if (capabilities?.protocol === "openai-responses" && capabilities.thinking === "signed-parts-replay"
+      && (p.reasoning !== undefined || p.reasoning_effort !== undefined || p.think !== undefined || p.thinking !== undefined))
+    throw new LlmCapabilityError("thinking-output", "unsupported");
   if (p.think !== undefined && p.think !== false) required.add("thinking-output");
   if ((p.thinking !== undefined && (p.thinking as { type?: string })?.type !== "disabled")
       || (p.reasoning_effort !== undefined && p.reasoning_effort !== "none")

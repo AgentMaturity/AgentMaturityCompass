@@ -381,7 +381,7 @@ export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "
 }
 
 /** The flags paramsFor reads. */
-export type ParamsOptions = Pick<RunOptions, "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools">;
+export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools">;
 
 /** The default wire params for each supported adapter, and why each one is there. */
 export function paramsFor(providerId: string, maxTokens: number, options: ParamsOptions = {}): Record<string, unknown> {
@@ -405,14 +405,15 @@ export function paramsFor(providerId: string, maxTokens: number, options: Params
       return deepseekParams({ max_tokens: maxTokens, ...reasoning });
     case "codex": // The CLI selects its own generation budget. No output bound is promised.
     case "chatgpt":
-      return {}; // The one-turn plan endpoint does not accept max_output_tokens.
+      return {}; // The plan endpoint does not accept max_output_tokens.
     case "openai-responses":
       // The Responses encoder owns stream; its output bound has a different name.
       return { max_output_tokens: maxTokens };
     case "openai":
       // The Chat encoder owns stream/include_usage and rejects collisions.
       // Keeping those fields there also guarantees usage on every native surface.
-      return { max_tokens: maxTokens };
+      return options.baseUrl === undefined || new URL(options.baseUrl).origin === "https://api.openai.com"
+        ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens };
     default:
       // `anthropic-messages@1` does not own `stream`, so the caller supplies it;
       // the stub route shares the encoder and is happy with the same shape.

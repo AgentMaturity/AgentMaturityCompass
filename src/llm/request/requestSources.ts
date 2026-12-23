@@ -41,7 +41,7 @@ import { parseRequestHeaderMeta } from "../../session/requestHeaderMeta.js";
 import { bindProviderToolNames, providerToolWireName } from "./providerToolNames.js";
 import { OLLAMA_CALL_KEY_PREFIX, readOllamaCallKey } from "../providers/ollamaToolIdentity.js";
 import type { HistoryRule } from "../../session/historyRule.js";
-import { historyRuleTwo, replayedAnthropicThinking, skippedByRuleTwo } from "./historyRuleTwo.js";
+import { historyRuleTwo, replayedAnthropicThinking, replayedOpenAIItem, skippedByRuleTwo } from "./historyRuleTwo.js";
 import type { EncodableMessage, EncodablePart, EncodableRequest, ToolSchema } from "./requestSpec.js";
 
 /** Why an assembly could not be completed. Each kind means something different. */
@@ -459,6 +459,14 @@ function assembleRequestSources(input: RequestSourceInput,
       if (replay !== null && "error" in replay) return failure("evidence-inconsistent", replay.error, notes);
       if (replay !== null) {
         part = { ...part, anthropic: replay.anthropic };
+        if (!sourceEventIds.includes(replay.headerEventId)) sourceEventIds.push(replay.headerEventId);
+      }
+    }
+    if (ruleTwo && (part.kind === "text" || part.kind === "thinking")) {
+      const replay = replayedOpenAIItem(ruleTwo, row, entry.role, part.kind, entry.part.sha256, bytes, opened);
+      if (replay && "error" in replay) return failure("evidence-inconsistent", replay.error, notes);
+      if (replay) {
+        part = { ...part, openai: replay.openai };
         if (!sourceEventIds.includes(replay.headerEventId)) sourceEventIds.push(replay.headerEventId);
       }
     }

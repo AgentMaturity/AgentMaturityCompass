@@ -1,3 +1,4 @@
+import { aiCodes } from "../llm/aiFailures.js";
 import { completionStatuses, completionReasons } from "../agent/taskCompletion.js";
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
@@ -14,7 +15,7 @@ const bool = { type: "boolean" };
 const strings = { type: "array", items: string };
 const uuid = { type: "string", format: "uuid" };
 const digest = { type: "string", pattern: "^[a-f0-9]{64}$" };
-const provider = { type: "string", enum: STUDIO_NATIVE_PROVIDERS };
+const provider = { type: "string", enum: [...STUDIO_NATIVE_PROVIDERS, "chatgpt", "ondevice"] };
 const tools = { type: "string", enum: ["none", "workspace"] };
 const toolNames = { type: "array", items: { type: "string", pattern: "^[a-z][a-z0-9_.-]{0,127}$" },
   minItems: 1, maxItems: 64, uniqueItems: true, description: "Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting this list keeps the full signed scope." };
@@ -197,11 +198,13 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       verificationScope: { oneOf: [{ type: "null" }, ref("NativeTaskVerificationScope")] },
       approvals: { type: "array", items: ref("NativeTaskApproval") }, approvalError: nullableString,
       nextCursor: integer, firstCursor: integer, droppedEvents: integer, canResume: bool,
+      failure: object({ code: { type: "string", enum: aiCodes }, returnsAt: integer }, ["code"]),
+      leftOut: { type: "integer", minimum: 1, description: "Messages omitted from the latest request to the small AI." },
       resumeBlockedReason: nullableString, runtimeStopsAt: { type: ["integer", "null"] }, history: ref("NativeTaskHistory"),
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason"]),
+    }, undefined, ["failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
@@ -255,7 +258,9 @@ export function nativeTaskSchemas(): Record<string, unknown> {
           egress: object({ allowHosts: strings }), readDeny: strings, maxProcesses: integer }, ["kind", "writableDirectories"])] }
       }) }, message: string }),
     NativeTaskOptions: object({ schemaVersion: { type: "string", const: "2026-09-08" }, agentId: agent, demo: bool,
-      providers: { type: "array", items: object({ id: provider, local: bool, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [
+      providers: { type: "array", items: object({ id: provider, local: bool,
+        plan: { type: "boolean", const: true }, tools: { type: "boolean", const: false },
+        models: { type: "array", items: object({ id: string, name: string }) }, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [
         { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] } })
       ] }, input: ref("NativeTaskInputCapabilities") }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
       limits: object(Object.fromEntries(["maxActive", "maxSteps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),

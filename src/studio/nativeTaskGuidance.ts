@@ -48,7 +48,7 @@ export function workspaceToolBlockers(workspace: string, readinessBlockers: read
 }
 
 /** The kept failure of the descriptor's current revision in words (a refusal, or a runtime stopped as unresponsive), or null. */
-export const keptFailureWords = (d: NativeTaskDescriptor): string | null => d.lastFailure?.revision === d.revision ? turnFailureWords(d.lastFailure) : null;
+export const keptFailureWords = (d: NativeTaskDescriptor): string | null => d.lastFailure?.revision === d.revision ? turnFailureWords(d.lastFailure, d.provider === "chatgpt") : null;
 /** A task's error when no runtime of this process holds it: the kept failure of its latest turn, else a possibly started one. */
 export const restingError = (d: NativeTaskDescriptor): string | null => keptFailureWords(d)
   ?? (!d.sessionId && d.retiringLeaseIds?.length

@@ -15,6 +15,17 @@ type Alg = (typeof ALGS)[number];
 type ObjectJson = Record<string, unknown>;
 const objectJson = (value: unknown): value is ObjectJson => value !== null && typeof value === "object" && !Array.isArray(value);
 class OidcRequestError extends Error {}
+const terminalCodes = new Set(["invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired",
+  "refresh_token_invalidated", "refresh_token_reused", "token_invalidated", "token_reused", "invalid_client"]);
+
+/** Never attach the response, description, or an arbitrary provider string to an identity error. */
+export class OAuthRefusal extends OidcRequestError {
+  readonly code: string | null;
+  constructor(readonly status: number, code: unknown) {
+    super("OAuth request failed");
+    this.code = typeof code === "string" && terminalCodes.has(code) ? code : null;
+  }
+}
 
 /** Runtime admission only: loading an older signed identity config must remain possible. */
 export function validateOidcUrl(raw: string): URL {
@@ -31,7 +42,7 @@ export function validateOidcUrl(raw: string): URL {
 }
 
 /** One bounded, pinned request for discovery, JWKS and the credential-bearing token POST. No redirects. */
-export async function oidcFetchJson(raw: string, options: { method?: "GET" | "POST"; form?: URLSearchParams } = {}): Promise<ObjectJson> {
+export async function oidcFetchJson(raw: string, options: { method?: "GET" | "POST"; form?: URLSearchParams; oauthErrors?: boolean } = {}): Promise<ObjectJson> {
   const signal = AbortSignal.timeout(10_000);
   let onAbort: () => void = () => {};
   const expired = new Promise<never>((_resolve, reject) => {
@@ -60,7 +71,7 @@ export async function oidcFetchJson(raw: string, options: { method?: "GET" | "PO
           headers: { accept: "application/json", ...(body === undefined ? {} : {
             "content-type": "application/x-www-form-urlencoded", "content-length": String(Buffer.byteLength(body)) }) } }, response => {
           const status = response.statusCode ?? 0;
-          if (status < 200 || status >= 300) {
+          if (status < 200 || (status >= 300 && (!options.oauthErrors || status < 400))) {
             response.destroy();
             reject(new OidcRequestError(status >= 300 && status < 400 ? "OIDC redirect refused" : "OIDC endpoint request failed"));
             return;
@@ -79,7 +90,10 @@ export async function oidcFetchJson(raw: string, options: { method?: "GET" | "PO
             if (!objectJson(parsed)) throw new OidcRequestError("OIDC response invalid");
             return parsed;
           };
-          read().then(resolve, reject);
+          read().then(value => {
+            if (status < 400) resolve(value);
+            else reject(new OAuthRefusal(status, objectJson(value.error) ? value.error.code : value.error));
+          }, err => reject(status >= 400 ? new OAuthRefusal(status, null) : err));
         });
         req.once("error", reject);
         req.end(body);

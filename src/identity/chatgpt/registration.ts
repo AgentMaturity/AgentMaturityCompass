@@ -24,7 +24,7 @@ function metadata(path: string): unknown {
   }
 }
 
-/** Only non-secret registration metadata survives a Studio session. Never put credentials in project-controlled state. */
+/** Only non-secret registration metadata goes in this file. Never put credentials in project-controlled state. */
 export function registrationFor(workspace: string, principal: string) {
   const home = resolveCredentialsPaths({ projectDir: null }).homeDir;
   const root = realpathSync(workspace);
@@ -47,7 +47,8 @@ export function registrationFor(workspace: string, principal: string) {
   const file = join(directory, sha256Hex(JSON.stringify([root, principal])) + ".json");
   return {
     host: hostId.parse(metadata(path)),
-    saved: registration.optional().parse(metadata(file)),
+    saved: registration.optional().parse(metadata(file) ?? undefined),
+    forget() { writeCredentialsFileAtomic(file, "null"); },
     save(value: Registration) { writeCredentialsFileAtomic(file, JSON.stringify(registration.parse(value))); }
   };
 }

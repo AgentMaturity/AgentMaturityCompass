@@ -1,3 +1,4 @@
+import { localPlan } from "./nativePlanChat.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { handleApiRoute, isPublicApiRoute } from "../api/index.js";
 import { resolveApiRolePolicy } from "../api/accessPolicy.js";
@@ -189,7 +190,10 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
         // A renamed/recreated username must not inherit another user's task ownership.
         const principalId = apiAuth.isAdmin ? "bootstrap-admin"
           : `session:${apiAuth.sessionAuthSource ?? "LOCAL_USER"}:${actor.userId}`;
-        nativeTasks = { get service() {
+        const plan = service && params.pathname.startsWith("/api/v1/native-tasks") && params.nativeExecutionAllowed
+          ? localPlan(params.req, params.workspace, principalId, service.openKeyStore, () => params.authenticate(params.req, params.workspace, params.token),
+            params.nativeExecutionAllowed) : undefined;
+        nativeTasks = { ...(plan ? { plan } : {}), get service() {
           if (!service) throw new Error("Native execution is unavailable while reviewing a catalog change.");
           return service;
         }, principalId, demo: actor.userId === "local-demo",

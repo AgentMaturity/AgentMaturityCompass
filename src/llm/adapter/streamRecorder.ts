@@ -364,6 +364,7 @@ export class StreamRecorder {
           stopReason,
           content: block.text,
           ...(block.gemini === undefined ? {} : { gemini: { ...block.gemini, headerEventId: this.init.headerEventId } }),
+          ...(block.openai === undefined ? {} : { openai: { ...block.openai, headerEventId: this.init.headerEventId } }),
           ...(block.kind !== "thinking" || block.anthropic === undefined ? {} : { anthropic: { ...block.anthropic, headerEventId: this.init.headerEventId } })
         }).eventId;
       case "tool_use":

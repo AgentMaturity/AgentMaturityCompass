@@ -52,6 +52,7 @@ function operation(summary: string, response: string, options: { write?: boolean
       "409": json("A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items, RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status: BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems)." +
         (options.conflict ? " " + options.conflict : ""), ref("A4Error")),
       "423": json("A4_VAULT_LOCKED: unlock the vault to record this.", ref("A4Error")),
+      ...(options.body === "A4ChatGPTConnection" ? { "503": json("A4_CHATGPT_LATER. Sign-in kept. Try again later.", ref("A4Error")) } : {}),
       "500": json("The outcome is uncertain; reload the project before retrying.", ref("A4Error"))
     }
   };
@@ -97,7 +98,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
         localOwnerResponse: "Local owner only. Review the fingerprint, then explicitly confirm the same choice. The first rule can include the built-in offline rehearsal. A revised profile cannot change destinations or activate a plan." }) },
     "/api/v1/a4/options": { get: operation("A4 vocabularies, limits, question banks and this workspace's signing route", "A4Response") },
     "/api/v1/a4/connections/chatgpt": { post: operation("Connect, list ChatGPT models or end the local Studio owner’s current ChatGPT session",
-      "A4Response", { write: true, localOwnerResponse: "Local owner only. Sign-in status, authorization link or model choices.", body: "A4ChatGPTConnection" }) },
+      "A4ChatGPTStatus", { write: true, conflict: "A4_CHATGPT_SIGN_IN or A4_CHATGPT_UNAVAILABLE.", localOwnerResponse: "Local owner only. Sign-in status, authorization link or model choices.", body: "A4ChatGPTConnection" }) },
     "/api/v1/a4/connections/local-models": { post: operation("List the selected fixed loopback server’s model IDs on the local owner’s request",
       "A4Response", { write: true, localOwnerResponse: "Local owner only. The configured local model choices.", body: "A4LocalModels" }) },
     "/api/v1/a4/starters": { get: operation("Editable fictional tasks and a separate directory of official sources, pack links, review dates and open checks", "A4Response") },
@@ -328,7 +329,16 @@ export function a4Schemas(): Record<string, unknown> {
         reviewDigest: digest, approvalRequestId: { type: "string", minLength: 1, maxLength: 200 }, requestDigest: digest
       }))
     ] },
-    A4ChatGPTConnection: object({ action: { type: "string", enum: ["status", "begin", "different", "models", "disconnect"] } }),
+    A4ChatGPTConnection: { oneOf: [
+      object({ action: { type: "string", enum: ["connect", "begin", "different"] }, keep: { type: "boolean", default: false } }, ["action"]),
+      object({ action: { type: "string", enum: ["status", "models", "disconnect"] } })
+    ] },
+    A4ChatGPTStatus: object({ ok: { type: "boolean", const: true }, data: { oneOf: [
+      object({ state: { type: "string", const: "connected" }, expiresAt: integer, renews: { type: "boolean" }, notice: string,
+        models: { type: "array", items: object({ id: string, name: string }) } }, ["state", "expiresAt", "renews"]),
+      object({ state: { type: "string", enum: ["waiting", "denied", "expired", "failed", "unavailable", "disconnected"] },
+        authorizeUrl: string, revoked: { type: "boolean" } }, ["state"])
+    ] } }),
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
     A4CompanyKeys: { oneOf: [
       object({ action: { const: "status" } }),

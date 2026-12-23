@@ -1,5 +1,5 @@
 /**
- * Optional Apple Silicon preview runtime. Each reviewed text request gets a fresh local process and a private Unix
+ * Optional Apple Silicon preview runtime. Each text request gets a fresh local process and a private Unix
  * socket. The adapter still serializes exactly once, so the signed Chat request is what the local engine receives.
  */
 import { spawn } from "node:child_process";
@@ -60,7 +60,11 @@ async function ready(socketPath: string, signal: AbortSignal): Promise<void> {
   throw new Error("The on-device model could not start.");
 }
 
-export const onDeviceTransport: HttpTransport = input => dispatch(input, review);
+const conversation = review.extend({
+  messages: z.array(z.strictObject({ role: z.enum(["system", "user", "assistant"]), content })).min(2)
+    .refine(rows => rows.length % 2 === 0 && rows.every((row, i) => row.role === (i === 0 ? "system" : i % 2 ? "user" : "assistant")))
+});
+export const onDeviceTransport: HttpTransport = input => dispatch(input, conversation);
 
 const reviewed = new WeakSet<HttpTransport>();
 export const isReviewedDeviceTransport = (transport?: HttpTransport) => !!transport && reviewed.has(transport);

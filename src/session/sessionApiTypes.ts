@@ -18,6 +18,7 @@ import type { ModelMetadataSnapshot } from "../llm/modelCatalog.js";
 import type { PhysicalRouteIdentity, VirtualRoutingDecision } from "../llm/request/routeIdentity.js";
 import type { RuntimeName } from "../types.js";
 import type { RecordedGeminiPart } from "./geminiPartMeta.js";
+import type { RecordedOpenAIItem } from "./openaiItemMeta.js";
 import type { RecordedAnthropicThinking } from "./anthropicThinkingMeta.js";
 import type { WriterTakeover } from "./sessionOwnership.js";
 import type {
@@ -173,6 +174,8 @@ export interface RequestHeaderParams {
   readonly projectionCutoffEventId: string;
   readonly projectionDigest: string;
   readonly sourceEventIds: readonly string[];
+  /** Included in sourceEventIds even when omitted from the wire request. */
+  readonly leftOutMessages?: number;
   /** The session's history rule (./historyRule.ts); 1 or absent writes no field. */
   readonly historyRule?: 1 | 2;
   /**
@@ -192,6 +195,7 @@ export interface AssistantBlockInput {
   readonly gemini?: RecordedGeminiPart;
   /** HP-53: an Anthropic thinking block's signature or redacted data, exactly as received. */
   readonly anthropic?: RecordedAnthropicThinking;
+  readonly openai?: RecordedOpenAIItem;
 }
 
 export interface ToolCallInput {

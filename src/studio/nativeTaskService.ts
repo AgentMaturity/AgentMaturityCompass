@@ -1,3 +1,4 @@
+import { aiView, assertPersonal, endPlanChats, lastAiFailure, personalLaunch, runtimeEnd } from "./nativePlanChat.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { nativeTaskLeases } from "./nativeTaskLeases.js";
 import { superviseNativeTasks, type InternalTaskService } from "./nativeTaskSupervisor.js";
@@ -36,7 +37,7 @@ import { deriveExecutionStatus } from "../execution/executionContract.js";
 import { liveDoor, LiveWords } from "./nativeTaskLive.js";
 import { nativeTaskReads, SETTLE_MS, UNSETTLED } from "./nativeTaskReads.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
-import { isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
+import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxSteps: 8, maxTokens: CHAT_MAX_TOKENS, turnTimeoutMs: 10 * 60_000,
   idleTimeoutMs: 15 * 60_000, lifetimeMs: 60 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
@@ -213,7 +214,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
 
 
-    const result: NativeTaskView = { ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
+    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
@@ -226,7 +227,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       // Only the original, solitary missing-pin verdict at the same authenticated head is actionable as setup.
       verification: entry.verification, verificationScope: entry.verification === "externally-anchored" || entry.verification === "anchored-prefix" ? entry.verificationScope ?? null : null, approvals: p?.approvals ?? [], approvalError: p?.approvalError ?? null,
       nextCursor: p?.nextCursor ?? 0, firstCursor: p?.firstCursor ?? 1, droppedEvents: p?.droppedEvents ?? 0,
-      history, resumeBlockedReason, runtimeStopsAt: entry.client ? entry.runtimeStartedAt + LIMITS.lifetimeMs - SWEEP_MS : null, recovery: recovery ? { eligible: recovery.eligible, state: recovery.state, message: recovery.message } : null,
+      history, resumeBlockedReason, runtimeStopsAt: entry.client ? runtimeEnd(entry, LIMITS.lifetimeMs) - SWEEP_MS : null, recovery: recovery ? { eligible: recovery.eligible, state: recovery.state, message: recovery.message } : null,
       canResume: !d.trial && !!d.sessionId && !!p && (p.history.backend === "sqlite" || recovery?.eligible === true) && !d.closed && !p.closed && !entry.client && entry.state !== "starting" && entry.state !== "verifying",
       execution, delegation: delegationView(entry), ...(entry.session?.orphanSessions === undefined ? {} : {
         orphanSessions: entry.session.orphanSessions, workspaceWarning: sessionOrphanWarning(entry.session.orphanSessions.count)! }) };
@@ -247,7 +248,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       toolBlockers = !supportedTools.length && !unmet.blockers.length ? ["None of the signed tools can run in this Studio session."] : unmet.blockers;
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
-    const providers = await describeProviders(actor.demo);
+    const providers = await describeProviders(actor.demo, actor.plan);
     return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: LIMITS,
       scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true,
         tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
@@ -269,7 +270,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (d.tools === "workspace" && !config.scope.ready) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, config.scope.message);
     // Refuse a provider Studio does not offer, or one whose operator reference is unset; a local server is offered with none.
     const offered = config.providers.find(p => p.id === d.provider);
-    const reviewed = !!trial && isTrialOnlyProvider(d.provider) && mode === "new";
+    const reviewed = !!trial && isPersonOnlyProvider(d.provider) && mode === "new";
+    if (!trial) assertPersonal(actor, d);
+    if (!trial && d.provider === "ondevice" && offered?.models?.[0]?.id !== d.model)
+      throw new NativeTaskServiceError("MODEL_REQUIRED", 400, "Select the small AI installed on this Mac.");
+    if (!trial && !offered && d.provider === "chatgpt") throw new NativeTaskServiceError("CHATGPT_SIGN_IN", 409, "Sign in to ChatGPT again.");
     if (!reviewed && (offered === undefined || (offered.credential?.configured === false && !trial?.secret))) throw await keyRefusal();
     if (shuttingDown || entry.startupCancelled) throw new NativeTaskServiceError("START_CANCELLED", 409, "Native startup was cancelled before dispatch.");
     const previousLeases = taskLeaseIds(entry);
@@ -282,7 +287,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (trial && (!("contextDigest" in agentContext) || agentContext.contextDigest !== trial.binding.contextDigest))
       throw new NativeTaskServiceError("REVIEW_CHANGED", 409, "The instructions changed before startup. Review the example again.");
     const childEnv = childEnvironment(d.provider), credential = operatorRef(d.provider);
-    if (trial?.secret && credential) childEnv[credential] = trial.secret;
+    const secret = trial?.secret ?? await personalLaunch(actor, entry);
+    if (secret && credential) childEnv[credential] = secret;
     assertFolderTrustedForRuntime(workspace, childEnv);
     const lease = runtimeLease(entry, config.scope);
     // This provisional ID is recoverable before the child can receive a token. The old writer
@@ -297,7 +303,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ...(d.model === null ? {} : { model: d.model }), agentId: d.agentId, tools: d.tools,
       ...(credential ? { credential } : {}),
       ...(d.tools === "workspace" ? { approveTools: "WRITE_HIGH", approveRisk: "high" as const } : {}),
-      ...(trial || d.detached ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
+      ...(trial || d.detached || isPersonOnlyProvider(d.provider) ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
       ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
       ...(d.toolNames ? { toolNames: d.toolNames } : {}),
       ...(entry.descriptor.validation ? { validationConfig, validationConfigSha256: entry.descriptor.validation.configSha256, validate: entry.descriptor.validation.checkIds } : {}),
@@ -413,19 +419,23 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const snapshot = entry.projection, reason = snapshot?.ending;
         if (!snapshot || !reason || snapshot.endingId === precedingEndingId) throw new Error("No new authenticated turn ending");
         if (entry.descriptor.revision !== revision) throw new NativeTaskServiceError("TASK_CHANGED", 409, "The task changed while its turn settled; no outcome was recorded from it.");
-        persist(entry, { pendingTurn: false });
-        Object.assign(entry, endedTurnState({ workspace, ...entry.descriptor }, reason)); // review M1-4: a failed ending withdraws and says so
+        const failure = reason === "error" ? lastAiFailure(workspace, entry, precedingEndingId, revision) : null;
+        Object.assign(entry, endedTurnState({ workspace, ...entry.descriptor }, reason));
+        persist(entry, { pendingTurn: false, ...(failure ? { lastFailure: { ...failure, ...entry.withdrawal } } : {}) });
+        if (failure) entry.error = keptFailureWords(entry.descriptor);
       } catch (error) {
         entry.state = "failed";
         // Review M1-4: every failed turn (a crash, a protocol failure, a refusal, a forced close) withdraws from a fresh read.
-        const { failure, ...outcome } = failedTurnOutcome({ workspace, ...entry.descriptor }, error, revision);
+        const { failure: known, ...outcome } = failedTurnOutcome({ workspace, ...entry.descriptor }, error, revision);
+        const failure = known && known.kind !== "budget" ? known : lastAiFailure(workspace, entry, precedingEndingId, revision) ?? known;
         Object.assign(entry, outcome);
         // Kept on the descriptor so a restarted Studio says the same; if the task changed meanwhile (TASK_CHANGED), in memory only.
-        if (failure) try { persist(entry, { lastFailure: failure }); } catch (kept) {
+        if (failure) try { persist(entry, { lastFailure: { ...failure, ...outcome.withdrawal } }); entry.error = keptFailureWords(entry.descriptor); } catch (kept) {
           if (!(kept instanceof NativeTaskServiceError && kept.code === "NATIVE_TASK_CHANGED")) entry.error += " These words could not be kept for after a Studio restart."; }
       }
       finally {
         entry.turn = undefined; entry.touchedAt = Date.now(); entry.projectionAt = 0;
+        if (!entry.descriptor.trial && entry.descriptor.provider === "chatgpt" && entry.state === "failed" && !entry.finishing) queueMicrotask(() => { void stop(entry); });
         // A one-use connection has no follow-up. Seal even if the owner's browser closed during inference.
         try {
           if (entry.descriptor.trial && entry.client && !entry.finishing && !shuttingDown) await verifyEntry(entry);
@@ -438,7 +448,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const sweep = setInterval(() => {
     // One sweep early on lifetime, so a runtime never outlives its lease (minted with the full lifetime).
     for (const entry of entries.values()) if (entry.client && !entry.finishing
-      && (Date.now() - entry.runtimeStartedAt >= LIMITS.lifetimeMs - SWEEP_MS || (!entry.turn && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? lifetimeStopWords : undefined);
+      && (Date.now() >= runtimeEnd(entry, LIMITS.lifetimeMs) - SWEEP_MS || (!entry.turn && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? lifetimeStopWords : undefined);
   }, SWEEP_MS);
   sweep.unref();
   const service: InternalTaskService = {
@@ -460,7 +470,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     shellOptIn: shellOptIn ?? null,
     configuration,
-    openKeyStore, describeKeys,
+    openKeyStore, describeKeys, endPlanChats: id => endPlanChats(entries.values(), id, stop),
     list(actor, includeArchived = false) { assertActor(actor); return descriptors.list(includeArchived).filter(d => d.principalId === actor.principalId && d.agentId === actor.agentId
       && (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"))).map(d => view(remember(d))).sort((a, b) => b.createdAt - a.createdAt); },
     async start(actor, input, trial, source) {
@@ -473,6 +483,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (input.provider !== "stub" && (!input.model?.trim() || /[\x00-\x1f\x7f]/.test(input.model))) throw new NativeTaskServiceError("MODEL_REQUIRED", 400, "Choose an accessible model ID for the selected provider.");
       if (input.provider === "stub" && input.model !== undefined) throw new NativeTaskServiceError("STUB_MODEL_UNUSED", 400, "The local stub does not accept a model override.");
       if ((input.tools === "workspace") !== (input.toolsDigest !== undefined)) throw new NativeTaskServiceError("SCOPE_PIN_REQUIRED", 400, "Workspace tools require the exact reviewed scope digest; no-tools tasks must omit it.");
+      if (!trial) assertPersonal(actor, input);
       if (!trial && isTrialOnlyProvider(input.provider))
         throw new NativeTaskServiceError("REVIEW_REQUIRED", 403, "Use this connection from a reviewed A4 draft.");
       if (input.detached) supervisor.assertAdmission(actor, input, !!trial);
@@ -518,7 +529,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
-          maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null),
+          maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.provider === "ondevice" ? 1024 : input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null),
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: true, closed: false,
           submissions: [{ clientRequestId: input.clientRequestId, bodyHash, revision: 1 }] };
         if (input.detached) supervisor.accept(actor.principalId, input, source);
@@ -593,6 +604,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     async turn(actor, taskId, input) {
       const entry = owned(actor, taskId);
       assertContinuable(entry.descriptor);
+      assertPersonal(actor, entry.descriptor);
+      if (entry.descriptor.provider === "chatgpt" && (!await actor.plan?.signedIn() || Date.now() >= runtimeEnd(entry, LIMITS.lifetimeMs)))
+        throw new NativeTaskServiceError("CHATGPT_SIGN_IN", 409, "Open this chat again to check your ChatGPT sign-in.");
       assertNativeTaskData(input);
       const parsed = nativeTaskTurnSchema.safeParse(input);
       if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "Invalid native task turn.");
@@ -623,7 +637,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       return view(entry);
     },
     async steer(actor, taskId, { expectedRevision, text }) {
-      const entry = control(actor, taskId, expectedRevision);
+      const entry = control(actor, taskId, expectedRevision); assertPersonal(actor, entry.descriptor);
       assertContinuable(entry.descriptor);
       if (entry.state !== "running" || !entry.turn) return { status: "not-consumed", turn: null, reason: "No live native turn can receive this message." };
       const answer = entry.turn.steer(text).catch((error: unknown) => {
@@ -653,7 +667,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       }
       await stop(entry); return view(entry); },
     async resume(actor, taskId, expectedRevision) {
-      const entry = control(actor, taskId, expectedRevision);
+      const entry = control(actor, taskId, expectedRevision); assertPersonal(actor, entry.descriptor);
       assertContinuable(entry.descriptor);
       if (entry.state === "idle" && entry.client) return view(entry);
       if (entry.client || entry.preparation || entry.finishing || entry.state === "starting" || entry.state === "verifying") throw new NativeTaskServiceError("ALREADY_ACTIVE", 409, "This task already has an active native operation.");
@@ -689,7 +703,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       const parsed = nativeTaskForkSchema.safeParse(input);
       if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "Invalid native task fork.");
       const parent = control(actor, taskId, parsed.data.expectedRevision).descriptor;
-      assertContinuable(parent);
+      assertContinuable(parent); assertPersonal(actor, parent);
       const parentSession = parent.sessionId;
       if (!parentSession) throw new NativeTaskServiceError("NO_SESSION", 409, "No native session was recorded to fork.");
       const { clientRequestId } = parsed.data, childId = nativeTaskId(actor.principalId, clientRequestId), bodyHash = taskBodyHash({ fork: taskId, ...parsed.data });

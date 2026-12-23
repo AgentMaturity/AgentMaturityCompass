@@ -1,15 +1,17 @@
 /** OpenAI Responses SSE. Signed user image input; output remains text/function
- * tools only. Opaque reasoning and media OUTPUT explicitly refuse.
+ * tools and opaque reasoning. Media output is refused.
  * Wire references (retrieved 2026-09-08):
  * https://developers.openai.com/api/docs/guides/streaming-responses
  * https://developers.openai.com/api/docs/guides/function-calling
  * https://github.com/openai/openai-node/blob/master/src/resources/responses/responses.ts
  */
+import { reasoningItem } from "../../session/openaiItemMeta.js";
 import { parseProviderFrame } from "../../utils/json.js";
-import { LLM_FAILURE_CODE, LlmError } from "../llmFailure.js";
+import { aiWords, planFailure } from "../aiFailures.js";
+import { LLM_FAILURE_CODE, LlmError, parseProviderRetryAfterMs } from "../llmFailure.js";
 import { toolCallId, type StreamChunk, type StreamTokenUsage } from "../streamChunk.js";
 import type { LlmAdapter } from "../adapter/adapterTypes.js";
-import { OPENAI_RESPONSES_CAPABILITIES } from "../adapter/providerCapabilities.js";
+import { OPENAI_RESPONSES_REASONING_CAPABILITIES } from "../adapter/providerCapabilities.js";
 import { sseEvents } from "../adapter/sse.js";
 import type { HttpResponse } from "../adapter/transport.js";
 import { OPENAI_RESPONSES_ENCODER_ID } from "../request/openaiResponsesEncoder.js";
@@ -28,7 +30,7 @@ function string(value: unknown, label: string, nonempty = false): string {
   return value;
 }
 function assertRepresentableItem(value: Record<string, unknown>): void {
-  if (value.phase != null || value.async === true || value.namespace != null
+  if ((value.phase != null && (value.type !== "message" || (value.phase !== "commentary" && value.phase !== "final_answer"))) || value.async === true || value.namespace != null
       || (value.caller != null && object(value.caller)?.type !== "direct")) {
     throw new LlmError("openai-responses item requires phase, namespace or asynchronous caller replay that AMC cannot preserve", LLM_FAILURE_CODE.INVALID_REQUEST);
   }
@@ -50,10 +52,15 @@ export function responseUsage(value: unknown): StreamTokenUsage | null {
 }
 interface TextPart { index: number; text: string; textDone: boolean; closed: boolean }
 interface Item {
-  id: string; outputIndex: number; type: "message" | "function_call"; closed: boolean;
+  id: string; outputIndex: number; type: "message" | "function_call" | "reasoning"; closed: boolean;
+  phase?: "commentary" | "final_answer"; snapshot?: string;
   parts: Map<number, TextPart>; callId: string; name: string; arguments: string; argumentsDone: boolean; blockIndex: number;
 }
-async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChunk> {
+export async function* decodeResponses(response: HttpResponse, plan = false): AsyncIterable<StreamChunk> {
+  const streamedFailure = (code: unknown) => {
+    const delay = parseProviderRetryAfterMs(response.headers["retry-after"], Date.now());
+    return { ...planFailure(0, code), ...(delay === undefined ? {} : { providerRetryAfterMs: delay, providerDelayHeader: "retry-after" }) };
+  };
   const items = new Map<number, Item>(); const itemIds = new Set<string>(); const callIds = new Set<string>();
   let nextBlock = 0, sequence = -1, responseId: string | null = null;
   function itemFor(frame: Record<string, unknown>, expected?: Item["type"]): Item {
@@ -71,6 +78,14 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
     const value = object(raw);
     if (!value || value.id !== item.id || value.type !== item.type) return fail("output item snapshot identity mismatch");
     assertRepresentableItem(value);
+    if (item.type === "reasoning") {
+      const snapshot = JSON.stringify(value);
+      if (item.snapshot !== undefined && item.snapshot !== snapshot) return fail("reasoning snapshot changed");
+      item.snapshot = snapshot;
+      return;
+    }
+    if (!item.closed && !item.phase && (value.phase === "commentary" || value.phase === "final_answer")) item.phase = value.phase;
+    if (item.phase !== (value.phase ?? undefined)) return fail("message phase changed");
     if (!["completed", "incomplete"].includes(String(value.status))) return fail("closed output item has no terminal status");
     if (item.type === "function_call") {
       if (value.status !== "completed") return fail("incomplete function call cannot be executed");
@@ -103,15 +118,20 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
     }
     if (type === "response.output_item.added") {
       const outputIndex = integer(frame.output_index, "output index"); const value = object(frame.item);
-      if (!value || (value.type !== "message" && value.type !== "function_call")) {
-        throw new LlmError("openai-responses emitted unsupported reasoning, media or hosted-tool output; this adapter supports text and function calls only", LLM_FAILURE_CODE.INVALID_REQUEST);
+      if (!value || (value.type !== "message" && value.type !== "function_call" && value.type !== "reasoning")) {
+        throw new LlmError("openai-responses emitted unsupported media or hosted-tool output", LLM_FAILURE_CODE.INVALID_REQUEST);
       }
+      if (plan && value.type === "function_call") return fail("tools are unavailable for this chat");
       const id = string(value.id, "item ID", true);
       assertRepresentableItem(value);
       if (items.has(outputIndex) || itemIds.has(id)) return fail("duplicate output item"); itemIds.add(id);
       const item: Item = { id, outputIndex, type: value.type, closed: false, parts: new Map(), callId: "", name: "", arguments: "", argumentsDone: false, blockIndex: -1 };
       items.set(outputIndex, item);
-      if (item.type === "message") {
+      if (item.type === "reasoning") {
+        item.blockIndex = nextBlock++;
+        yield { type: "block-start", index: item.blockIndex, blockKind: "thinking" };
+      } else if (item.type === "message") {
+        if (value.phase === "commentary" || value.phase === "final_answer") item.phase = value.phase;
         if (value.role !== "assistant" || !Array.isArray(value.content) || value.content.length !== 0) return fail("message must open as an empty assistant item");
       } else {
         item.callId = string(value.call_id, "function call ID", true); item.name = string(value.name, "function name", true);
@@ -120,6 +140,17 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
         yield { type: "block-start", index: item.blockIndex, blockKind: "tool_use" };
         yield { type: "tool-call-delta", index: item.blockIndex, id: toolCallId(item.callId), name: item.name, argumentsDelta: item.arguments };
       }
+      continue;
+    }
+    if (/^response\.reasoning_(?:summary_part\.(?:added|done)|(?:summary_)?text\.(?:delta|done))$/.test(type)) {
+      itemFor(frame, "reasoning");
+      if (type.includes("summary")) integer(frame.summary_index, "summary index");
+      else integer(frame.content_index, "reasoning index");
+      if (type.includes("_part.")) {
+        const part = object(frame.part);
+        if (part?.type !== "summary_text") return fail("invalid reasoning summary");
+        string(part.text, "reasoning summary");
+      } else string(type.endsWith(".delta") ? frame.delta : frame.text, "reasoning text");
       continue;
     }
     if (type === "response.content_part.added") {
@@ -145,7 +176,8 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
       const part = partFor(frame), value = object(frame.part);
       if (!part.textDone || !value || value.type !== "output_text" || value.text !== part.text) return fail("content part closed before matching text completion");
       if (Array.isArray(value.annotations) && value.annotations.length) return fail("output annotations are unsupported");
-      part.closed = true; yield { type: "block-end", index: part.index, block: { kind: "text", text: part.text } }; continue;
+      part.closed = true;
+      continue;
     }
     if (type === "response.function_call_arguments.delta") {
       const item = itemFor(frame, "function_call"); if (item.argumentsDone) return fail("arguments delta follows completion");
@@ -162,7 +194,17 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
       if (item.type === "function_call") {
         if (!item.argumentsDone) return fail("function item closed before arguments completion");
         yield { type: "block-end", index: item.blockIndex, block: { kind: "tool_use", id: toolCallId(item.callId), name: item.name, arguments: item.arguments } };
-      } else if ([...item.parts.values()].some(part => !part.closed)) return fail("message closed with unfinished content");
+      } else if (item.type === "reasoning") {
+        const raw = item.snapshot!;
+        yield { type: "block-end", index: item.blockIndex, block: { kind: "thinking", text: "",
+          ...(reasoningItem(raw) ? { openai: { version: 1, item: raw } } : {}) } };
+      } else {
+        for (const part of item.parts.values()) {
+          if (!part.closed) return fail("message closed with unfinished content");
+          yield { type: "block-end", index: part.index, block: { kind: "text", text: part.text,
+            ...(item.phase ? { openai: { version: 1, phase: item.phase } } : {}) } };
+        }
+      }
       item.closed = true; continue;
     }
     if (["response.completed", "response.incomplete", "response.failed"].includes(type)) {
@@ -171,10 +213,20 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
       if (responseId !== null && value.id !== responseId) return fail("terminal response identity mismatch");
       const reported = responseUsage(value.usage); if (reported !== null) yield { type: "usage", usage: reported };
       if (type === "response.failed") {
+        if (plan) {
+          yield { type: "finish", reason: { kind: "error", failure: streamedFailure(object(value.error)?.code) } };
+          return;
+        }
         yield { type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.SERVER,
           message: typeof object(value.error)?.message === "string" ? String(object(value.error)?.message) : "OpenAI Responses failed" } } }; return;
       }
       const incomplete = type === "response.incomplete";
+      if (incomplete && plan) return fail("unfinished ChatGPT answer");
+      if (incomplete && object(value.incomplete_details)?.reason === "max_output_tokens" &&
+          [...items.values()].some(item => item.type === "reasoning") && ![...items.values()].some(item => item.parts.size)) {
+        yield { type: "finish", reason: { kind: "error", failure: { code: "INVALID_REQUEST", message: aiWords({ code: "THINKING_LIMIT" }, false) } } };
+        return;
+      }
       const allClosed = [...items.values()].every(item => item.closed);
       if (incomplete && (object(value.incomplete_details)?.reason !== "max_output_tokens" || !allClosed || callIds.size > 0)) {
         // HL-49: the response's own incomplete reason content_filter is a refusal.
@@ -185,26 +237,30 @@ async function* decodeResponses(response: HttpResponse): AsyncIterable<StreamChu
       if (value.status !== (incomplete ? "incomplete" : "completed") || !allClosed || !Array.isArray(value.output) || value.output.length !== items.size) return fail("terminal output is incomplete or disagrees with streamed items");
       value.output.forEach((output, index) => {
         const item = items.get(index); if (!item) return fail("terminal output index missing"); assertSnapshot(item, output);
-        if (!incomplete && object(output)?.status !== "completed") return fail("completed response contains an incomplete output item");
+        if (!incomplete && !(item.type === "reasoning" && object(output)?.status === undefined) && object(output)?.status !== "completed") return fail("completed response contains an incomplete output item");
       });
       // Missing usage stays missing: the shared grammar rejects this successful
       // finish with AMC_LLM_STREAM_USAGE_MISSING rather than inventing zeros.
       yield { type: "finish", reason: { kind: incomplete ? "max_tokens" : callIds.size > 0 ? "tool_calls" : "stop" } }; return;
     }
     if (type === "error") {
+      if (plan) {
+        yield { type: "finish", reason: { kind: "error", failure: streamedFailure(frame.code ?? object(frame.error)?.code) } };
+        return;
+      }
       yield { type: "finish", reason: { kind: "error", failure: { code: LLM_FAILURE_CODE.SERVER,
         message: typeof frame.message === "string" ? frame.message : "OpenAI Responses stream error" } } }; return;
     }
     // Only lifecycle events above are intentionally ignored. Unrecognized
     // content cannot disappear from an apparently successful signed response.
-    return fail(`unsupported event type ${type}`);
+    return fail("unsupported event type");
   }
   return fail("connection ended before a terminal response event");
 }
 export const openaiResponsesAdapter: LlmAdapter = {
   // 4: an incomplete content_filter reply and a refusal part end as REFUSAL (HL-49).
-  id: OPENAI_RESPONSES_ADAPTER_ID, version: 4, encoderId: OPENAI_RESPONSES_ENCODER_ID, encoderVersion: 3,
-  capabilities: OPENAI_RESPONSES_CAPABILITIES,
+  id: OPENAI_RESPONSES_ADAPTER_ID, version: 5, encoderId: OPENAI_RESPONSES_ENCODER_ID, encoderVersion: 5,
+  capabilities: OPENAI_RESPONSES_REASONING_CAPABILITIES,
   envelope(input) {
     return { url: `${input.baseUrl}/v1/responses`, method: "POST", headers: { ...input.extraHeaders,
       "content-type": "application/json", accept: "text/event-stream",
