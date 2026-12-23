@@ -318,6 +318,14 @@ describe("the phone after a reset", () => {
     servers.push(api);
     const signIn = (more: object) => fetch(`${api.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "ada", password: NEW, ...more }) });
     expect((await signIn({})).status).toBe(202);
+    // A link file that somebody writes by hand, without the open vault, shows no key for a new phone, also with the right password.
+    issueOwnerLink(phone.account);
+    const links = join(root, ".amc", "studio", "operator-links"), link = readdirSync(links).find(name => name.endsWith(".json"))!;
+    writeFileSync(join(links, link), JSON.stringify({ digest: createHash("sha256").update("by hand").digest("hex"), issued: Date.now() }));
+    const cookie = (await signIn({ ownerSetup: "by hand" })).headers.getSetCookie().find(value => value.startsWith("amc_owner_check="))!.split(";")[0]!;
+    const shown = await (await fetch(`${api.url}/auth/owner-check`, { headers: { cookie } })).json() as object;
+    expect(shown).toMatchObject({ step: "link" });
+    expect(shown).not.toHaveProperty("manualKey");
     expect(acceptOwnerLink(phone.account, issueOwnerLink(phone.account))).toBe(true);
     const next = linkPhone(root);
     expect((await signIn({ oneTimeCode: next.digits() })).status).toBe(200);

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -8,6 +8,8 @@ import { getVaultSecret, lockVault, unlockVault } from "../src/vault/vault.js";
 import { initHostVault, lockHostVault, unlockHostVault, setHostVaultSecret, getHostVaultSecret, listHostVaultSecrets } from "../src/identity/hostVault.js";
 import { authenticatorCode } from "../src/auth/totp.js";
 import { beginEnrollment, factorGeneration, ownerFactorPath, checkOwnerCode, spareCode, type FactorAccount } from "../src/auth/ownerFactor.js";
+import { acceptOwnerLink, issueOwnerLink } from "../src/auth/ownerLink.js";
+import { sha256Hex } from "../src/utils/hash.js";
 
 const password = "factor-test-passphrase-local";
 const now = 1_850_000_000_000;
@@ -18,6 +20,29 @@ test("the six digit authenticator matches RFC 6238 appendix B SHA-1 vectors", ()
   for (const [second, code] of [[59, "287082"], [1111111109, "081804"], [1111111111, "050471"],
     [1234567890, "005924"], [2000000000, "279037"], [20000000000, "353130"]] as const)
     expect(authenticatorCode(key, second * 1000)).toBe(code);
+});
+
+test.each(["workspace", "host"] as const)("a %s link for a first phone counts only with the seal of the open vault, for one account, once", kind => {
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", password);
+  const root = mkdtempSync(join(tmpdir(), "amc-link-"));
+  if (kind === "workspace") initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+  else initHostVault(root, password);
+  const account: FactorAccount = { root, kind, userId: "user_1", username: "Ada" };
+  const folder = join(root, kind === "host" ? "host-vault/operator-links" : ".amc/studio/operator-links");
+  const files = () => readdirSync(folder).filter(name => name.endsWith(".json")).map(name => join(folder, name));
+  const code = issueOwnerLink(account), file = files()[0]!, real = readFileSync(file, "utf8");
+  const issued = Date.now(), digest = sha256Hex("written by hand"), { seal } = JSON.parse(real) as { seal: string };
+  issueOwnerLink({ ...account, userId: "user_2" }, code);
+  const others = readFileSync(files().find(name => name !== file)!, "utf8");
+  for (const written of [{ digest, issued }, { digest, issued, seal: "" }, { digest, issued, seal }, { ...JSON.parse(real), issued: issued + 1 }]) {
+    writeFileSync(file, JSON.stringify(written));
+    for (const typed of ["written by hand", code]) expect(acceptOwnerLink(account, typed)).toBe(false);
+  }
+  writeFileSync(file, others);
+  expect(acceptOwnerLink(account, code)).toBe(false);
+  writeFileSync(file, real);
+  expect(acceptOwnerLink(account, code)).toBe(true);
+  expect(acceptOwnerLink(account, code)).toBe(false);
 });
 
 test.each(["workspace", "host"] as const)("%s owner enrollment requires the app, rejects replays and supports single-use recovery", kind => {

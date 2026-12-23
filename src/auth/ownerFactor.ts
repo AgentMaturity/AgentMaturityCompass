@@ -33,6 +33,10 @@ function mac(key: KeyObject, account: FactorAccount, domain: string, value: stri
   return createHmac("sha256", key).update(canonicalize(["amc/owner-factor/v1", subject(account), domain, value])).digest();
 }
 
+/** Only a program that opened the vault can write this seal. It fits one account and one use. */
+export const operatorSeal = (account: FactorAccount, use: "link", value: string): string =>
+  mac(rootKey(account, true), account, use, value).toString("hex");
+
 function manualKey(account: FactorAccount, generation: string) {
   return toBase32(mac(rootKey(account, true), account, "totp", generation).subarray(0, 20)).toUpperCase();
 }
