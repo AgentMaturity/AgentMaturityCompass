@@ -9,7 +9,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
       expect(stop.status()).toBe(201);
       for (const width of [1440, 720]) {
         await page.setViewportSize({ width, height: 900 });
-        for (const [path, selector] of [["home", "#ucBanner"], ["chat", ".stop-band"]] as const) {
+        for (const [path, selector] of [["firewall", "#ucBanner"], ["chat", ".stop-band"]] as const) {
           await page.goto(base + "/console/" + path);
           const band = page.locator(selector);
           await band.getByText(reason, { exact: false }).or(band.filter({ hasText: reason })).first().waitFor();

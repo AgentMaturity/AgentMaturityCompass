@@ -44,7 +44,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Stud
     const parts = (selector: string) => page.locator(selector).evaluateAll((all) => all.map((element) => element.id || element.classList[0] || element.tagName));
     expect(await parts("body > *:not(script)")).toEqual(["skip", "world", "pop", "toast", "live"]);
     expect(await parts(".world > *")).toEqual(["sky", "field", "top", "main", "tabs"]);
-    expect(await parts("main > *")).toEqual(["page"]);
+    expect(await parts("main > *")).toEqual(["stop-band", "page"]);
+    expect(await page.locator(".stop-band").isVisible()).toBe(false); // nothing is stopped in a new workspace
     expect(await page.locator(".me").innerText()).toBe("O");
     expect(await page.locator(".count").count()).toBe(0); // nothing waits in a new workspace
     expect(trouble).toEqual([]);
