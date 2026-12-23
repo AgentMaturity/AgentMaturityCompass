@@ -4858,6 +4858,170 @@ components:
             - lmstudio
             - vllm
             - llamacpp
+    A4Channels:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - reviewId
+            - digest
+          properties:
+            action:
+              type: string
+              enum:
+                - apply
+            reviewId:
+              type: string
+              format: uuid
+            digest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - change
+          properties:
+            action:
+              type: string
+              enum:
+                - preview
+            change:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required:
+                    - op
+                    - id
+                    - address
+                    - events
+                    - test
+                  properties:
+                    op:
+                      enum:
+                        - add
+                    id:
+                      type: string
+                    address:
+                      type: string
+                      writeOnly: true
+                    events:
+                      type: array
+                      items:
+                        type: string
+                    test:
+                      type: boolean
+                    linkBaseUrl:
+                      type: string
+                - type: object
+                  additionalProperties: false
+                  required:
+                    - op
+                    - id
+                    - event
+                    - on
+                  properties:
+                    op:
+                      enum:
+                        - event
+                    id:
+                      type: string
+                    event:
+                      type: string
+                    on:
+                      type: boolean
+                - type: object
+                  additionalProperties: false
+                  required:
+                    - op
+                    - id
+                  properties:
+                    op:
+                      enum:
+                        - disable
+                        - remove
+                    id:
+                      type: string
+    A4Watch:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - reviewId
+            - digest
+          properties:
+            action:
+              type: string
+              enum:
+                - apply
+            reviewId:
+              type: string
+              format: uuid
+            digest:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - provider
+            - agentId
+            - mode
+          properties:
+            action:
+              type: string
+              enum:
+                - command
+            provider:
+              enum:
+                - claude-code
+                - codex
+            agentId:
+              type: string
+            mode:
+              enum:
+                - observe
+                - control
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - change
+          properties:
+            action:
+              type: string
+              enum:
+                - preview
+            change:
+              type: object
+              additionalProperties: false
+              required:
+                - op
+                - provider
+                - agentId
+                - mode
+                - programDir
+              properties:
+                op:
+                  enum:
+                    - install
+                    - renew
+                    - mode
+                    - remove
+                provider:
+                  enum:
+                    - claude-code
+                    - codex
+                agentId:
+                  type: string
+                mode:
+                  enum:
+                    - observe
+                    - control
+                programDir:
+                  type: string
     A4CompanyKeys:
       oneOf:
         - type: object
@@ -16622,6 +16786,208 @@ paths:
                 $ref: "#/components/schemas/NativeTaskError"
   # END GENERATED NATIVE TASK PATHS
   # BEGIN GENERATED A4 PATHS
+  /v1/a4/connections/channels:
+    post:
+      summary: Review or apply a Teams channel change
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4Channels"
+      responses:
+        "200":
+          description: Local owner only. Review the changed files, warnings and digest. Apply once within five minutes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).
+            REVIEW_CHANGED, UNTRUSTED, LAST_CHANNEL or UNSUPPORTED_MODE."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "429":
+          description: Too many open reviews.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "503":
+          description: WRITE_INCOMPLETE. Check the saved settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+  /v1/a4/connections/watch:
+    post:
+      summary: Print a command, review or apply a hook change
+      tags:
+        - Studio
+        - A4 Forge
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain nativeCsrfToken from GET /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A4Watch"
+      responses:
+        "200":
+          description: Local owner only. Review the changed files, warnings and digest. Apply once within five minutes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Response"
+        "400":
+          description: Invalid body or query, an identity or trust field in the body, SOD_VIOLATION or
+            HYPOTHESIS_SOURCE_MISMATCH.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "401":
+          description: No authenticated Studio session (A4 routes are served only through native Studio admission).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "403":
+          description: DEMO_REFUSED, ADMIN_TOKEN_REFUSED (the admin token reads only), NATIVE_READ_ONLY, role class or
+            project membership refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "404":
+          description: A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0, or an unknown project, gate or route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "409":
+          description: "A4_STALE_HEAD (with head and diff), A4_GATE_STALE, A4_ON_HOLD or A4_NOT_READY naming the items,
+            RESOURCE_DRIFTED, REQUEST_CONFLICT or an integrity failure (A4_INTEGRITY_FAILED with detail {status:
+            BLOCKED, reasonCodes: [A4_INTEGRITY_FAILED]} and no row named; GET …/verify reports the problems).
+            REVIEW_CHANGED, UNTRUSTED, LAST_CHANNEL or UNSUPPORTED_MODE."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "423":
+          description: "A4_VAULT_LOCKED: unlock the vault to record this."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "429":
+          description: Too many open reviews.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "500":
+          description: The outcome is uncertain; reload the project before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
+        "503":
+          description: WRITE_INCOMPLETE. Check the saved settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A4Error"
   /v1/a4/projects/{projectId}/mechanic/attach:
     post:
       summary: Attach results of the project's executed improvement plan as signed, self-reported evidence (owner)

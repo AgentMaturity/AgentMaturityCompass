@@ -63,7 +63,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc agent run` | Run an AMC-governed agent (content-moderation, data-pipeline, legal-contract) | `--input <input>` | - |
 | `amc agent use` | Set current agent | - | - |
 | `amc agent-loop` | Guide, run, and verify native tasks with signed session evidence for the selected agent | - | - |
-| `amc agent-loop chat` | Interactive native tasks over the existing governed run/resume path for the selected agent | `--agent <id>`<br>`--validation-config <path>`<br>`--validation-config-sha256 <digest>`<br>`--validation-repair <json>`<br>`--validate <id>`<br>`--extension <manifest>`<br>`--extension-pin <sha256>`<br>`--preset <id>`<br>`--no-verify-on-stop`<br>`--persona <text>`<br>`--delegate`<br>`--no-delegate`<br>`--max-delegation-depth <n>`<br>`--max-active-children <n>`<br>`--delegate-scope <classes>`<br>`--delegate-stop <condition>`<br>`--no-delegate-stop`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <origin>`<br>`--credential <ref>`<br>`--credentials-home <dir>`<br>`--credentials-file <path>`<br>`--mcp-config <path>`<br>`--mcp-config-sha256 <digest>`<br>`--mcp <id>`<br>`--approve-tools <actionClass>`<br>`--approve-risk <tier>`<br>`--approval-mode <mode>`<br>`--tools <mode>`<br>`--unsafe-unconfined-shell`<br>`--trust-workspace`<br>`--web-search-searxng <origin>`<br>`--max-tokens <n>`<br>`--effort <level>`<br>`--thinking <mode>`<br>`--reasoning-effort <effort>`<br>`--thinking-budget <tokens>`<br>`--cache-retention <mode>`<br>`--max-retries <n>`<br>`--retry-max-delay <ms>`<br>`--retry-max-provider-delay <ms>`<br>`--max-steps <n>`<br>`--context-window <tokens>`<br>`--compact-threshold <fraction>`<br>`--no-auto-summary`<br>`--no-auto-compact`<br>`--session <id>`<br>`--fork-from <id>`<br>`--continue`<br>`--plan`<br>`--no-plan`<br>`--lease-file <path>` | - |
+| `amc agent-loop chat` | Ask an AI a question and continue the chat here. | `--agent <id>`<br>`--validation-config <path>`<br>`--validation-config-sha256 <digest>`<br>`--validation-repair <json>`<br>`--validate <id>`<br>`--extension <manifest>`<br>`--extension-pin <sha256>`<br>`--preset <id>`<br>`--no-verify-on-stop`<br>`--persona <text>`<br>`--delegate`<br>`--no-delegate`<br>`--max-delegation-depth <n>`<br>`--max-active-children <n>`<br>`--delegate-scope <classes>`<br>`--delegate-stop <condition>`<br>`--no-delegate-stop`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <origin>`<br>`--credential <ref>`<br>`--credentials-home <dir>`<br>`--credentials-file <path>`<br>`--mcp-config <path>`<br>`--mcp-config-sha256 <digest>`<br>`--mcp <id>`<br>`--approve-tools <actionClass>`<br>`--approve-risk <tier>`<br>`--approval-mode <mode>`<br>`--tools <mode>`<br>`--unsafe-unconfined-shell`<br>`--trust-workspace`<br>`--web-search-searxng <origin>`<br>`--max-tokens <n>`<br>`--effort <level>`<br>`--thinking <mode>`<br>`--reasoning-effort <effort>`<br>`--thinking-budget <tokens>`<br>`--cache-retention <mode>`<br>`--max-retries <n>`<br>`--retry-max-delay <ms>`<br>`--retry-max-provider-delay <ms>`<br>`--max-steps <n>`<br>`--context-window <tokens>`<br>`--compact-threshold <fraction>`<br>`--no-auto-summary`<br>`--no-auto-compact`<br>`--session <id>`<br>`--fork-from <id>`<br>`--continue`<br>`--plan`<br>`--no-plan`<br>`--lease-file <path>` | - |
 | `amc agent-loop guide` | Inspect local setup without writes or provider calls and show the next native task command | `--agent <id>`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <origin>`<br>`--credential <ref>`<br>`--credentials-home <dir>`<br>`--credentials-file <path>`<br>`--json` | - |
 | `amc agent-loop mcp-catalog` | Connect to an explicitly configured stdio or Streamable HTTP MCP server, report its catalog, and disconnect | `--config <path>`<br>`--credentials-home <dir>`<br>`--credentials-file <path>`<br>`--json`<br>`--prompts`<br>`--authorize`<br>`--diagnostics` | - |
 | `amc agent-loop providers` | Describe bundled native adapters and usage/cache contracts without provider calls | `--provider <id>`<br>`--json` | - |
@@ -83,12 +83,12 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc api routes` | List all available REST API route families | - | - |
 | `amc api start` | Start the AMC API server (alias for 'amc up') | `--port <port>` | - |
 | `amc api status` | Show API integration status | - | - |
-| `amc approvals` | Signed approval inbox operations | - | - |
-| `amc approvals approve` | - | `--agent <agentId>`<br>`--mode <simulate|execute>`<br>`--reason <text>`<br>`--username <username>`<br>`--roles <roles>`<br>`--user-id <userId>`<br>`--session-token-file <path>`<br>`--expect-request-digest <sha256>`<br>`--sign <meaning>` | - |
-| `amc approvals deny` | - | `--agent <agentId>`<br>`--reason <text>`<br>`--username <username>`<br>`--roles <roles>`<br>`--user-id <userId>`<br>`--session-token-file <path>`<br>`--expect-request-digest <sha256>`<br>`--sign <meaning>` | - |
-| `amc approvals list` | - | `--agent <agentId>`<br>`--status <status>`<br>`--query <requestId>`<br>`--action-class <class>`<br>`--risk-tier <tier>`<br>`--effective-mode <mode>`<br>`--created-after <timestamp>`<br>`--created-before <timestamp>`<br>`--order <order>`<br>`--limit <count>`<br>`--json` | - |
+| `amc approvals` | Read requests and decide what an agent may do. | - | - |
+| `amc approvals approve` | Say yes and record your reason. | `--agent <agentId>`<br>`--mode <simulate|execute>`<br>`--reason <text>`<br>`--username <username>`<br>`--roles <roles>`<br>`--user-id <userId>`<br>`--session-token-file <path>`<br>`--expect-request-digest <sha256>`<br>`--sign <meaning>` | - |
+| `amc approvals deny` | Say no and record your reason. | `--agent <agentId>`<br>`--reason <text>`<br>`--username <username>`<br>`--roles <roles>`<br>`--user-id <userId>`<br>`--session-token-file <path>`<br>`--expect-request-digest <sha256>`<br>`--sign <meaning>` | - |
+| `amc approvals list` | See requests for one agent. | `--agent <agentId>`<br>`--status <status>`<br>`--query <requestId>`<br>`--action-class <class>`<br>`--risk-tier <tier>`<br>`--effective-mode <mode>`<br>`--created-after <timestamp>`<br>`--created-before <timestamp>`<br>`--order <order>`<br>`--limit <count>`<br>`--json` | - |
 | `amc approvals login` | Authenticate an existing local user and write a new private tracked session-token file for native approvals | `--username <name>`<br>`--token-file <newpath>`<br>`--ttl-minutes <n>`<br>`--authenticator-file <path>`<br>`--password-stdin`<br>`--a4-comment-only`<br>`--json` | - |
-| `amc approvals show` | - | `--agent <agentId>`<br>`--session-token-file <file>` | - |
+| `amc approvals show` | Read a request before deciding. | `--agent <agentId>`<br>`--session-token-file <file>` | - |
 | `amc archetype` | Archetype packs | - | - |
 | `amc archetype apply` | Apply archetype context/targets/guardrails/evals to an agent | `--agent <agentId>` | - |
 | `amc archetype describe` | Describe an archetype | - | - |
@@ -281,7 +281,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc cgx verify` | Verify CGX policy/graph/pack signatures | - | - |
 | `amc cgx-integrity` | Run graph integrity check on CGX with semantic overlay | `--max-contradictions <n>` | - |
 | `amc cgx-propagation` | Simulate risk propagation from a source node | `--max-depth <n>` | - |
-| `amc chat` | Interactive native tasks over the existing governed run/resume path for the selected agent | `--agent <id>`<br>`--validation-config <path>`<br>`--validation-config-sha256 <digest>`<br>`--validation-repair <json>`<br>`--validate <id>`<br>`--extension <manifest>`<br>`--extension-pin <sha256>`<br>`--preset <id>`<br>`--no-verify-on-stop`<br>`--persona <text>`<br>`--delegate`<br>`--no-delegate`<br>`--max-delegation-depth <n>`<br>`--max-active-children <n>`<br>`--delegate-scope <classes>`<br>`--delegate-stop <condition>`<br>`--no-delegate-stop`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <origin>`<br>`--credential <ref>`<br>`--credentials-home <dir>`<br>`--credentials-file <path>`<br>`--mcp-config <path>`<br>`--mcp-config-sha256 <digest>`<br>`--mcp <id>`<br>`--approve-tools <actionClass>`<br>`--approve-risk <tier>`<br>`--approval-mode <mode>`<br>`--tools <mode>`<br>`--unsafe-unconfined-shell`<br>`--trust-workspace`<br>`--web-search-searxng <origin>`<br>`--max-tokens <n>`<br>`--effort <level>`<br>`--thinking <mode>`<br>`--reasoning-effort <effort>`<br>`--thinking-budget <tokens>`<br>`--cache-retention <mode>`<br>`--max-retries <n>`<br>`--retry-max-delay <ms>`<br>`--retry-max-provider-delay <ms>`<br>`--max-steps <n>`<br>`--context-window <tokens>`<br>`--compact-threshold <fraction>`<br>`--no-auto-summary`<br>`--no-auto-compact`<br>`--session <id>`<br>`--fork-from <id>`<br>`--continue`<br>`--plan`<br>`--no-plan`<br>`--lease-file <path>` | - |
+| `amc chat` | Ask an AI a question and continue the chat here. | `--agent <id>`<br>`--validation-config <path>`<br>`--validation-config-sha256 <digest>`<br>`--validation-repair <json>`<br>`--validate <id>`<br>`--extension <manifest>`<br>`--extension-pin <sha256>`<br>`--preset <id>`<br>`--no-verify-on-stop`<br>`--persona <text>`<br>`--delegate`<br>`--no-delegate`<br>`--max-delegation-depth <n>`<br>`--max-active-children <n>`<br>`--delegate-scope <classes>`<br>`--delegate-stop <condition>`<br>`--no-delegate-stop`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <origin>`<br>`--credential <ref>`<br>`--credentials-home <dir>`<br>`--credentials-file <path>`<br>`--mcp-config <path>`<br>`--mcp-config-sha256 <digest>`<br>`--mcp <id>`<br>`--approve-tools <actionClass>`<br>`--approve-risk <tier>`<br>`--approval-mode <mode>`<br>`--tools <mode>`<br>`--unsafe-unconfined-shell`<br>`--trust-workspace`<br>`--web-search-searxng <origin>`<br>`--max-tokens <n>`<br>`--effort <level>`<br>`--thinking <mode>`<br>`--reasoning-effort <effort>`<br>`--thinking-budget <tokens>`<br>`--cache-retention <mode>`<br>`--max-retries <n>`<br>`--retry-max-delay <ms>`<br>`--retry-max-provider-delay <ms>`<br>`--max-steps <n>`<br>`--context-window <tokens>`<br>`--compact-threshold <fraction>`<br>`--no-auto-summary`<br>`--no-auto-compact`<br>`--session <id>`<br>`--fork-from <id>`<br>`--continue`<br>`--plan`<br>`--no-plan`<br>`--lease-file <path>` | - |
 | `amc ci` | CI/CD release gate helpers | - | - |
 | `amc ci check` | One-liner CI gate: quickscore + threshold check (exit 1 if below) | `--min-score <n>`<br>`--min-level <level>`<br>`--agent <agentId>`<br>`--json` | `gate` |
 | `amc ci init` | Generate GitHub workflow and gate policy | `--agent <agentId>`<br>`--no-sign` | - |
@@ -320,13 +320,13 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc config provenance` | Show which layer and file set each resolved amcconfig.yaml value; with a JSON Pointer, the winner and every shadowed value | `--config <path>`<br>`--user-config [path]`<br>`--json` | - |
 | `amc config run` | Run the evaluation pipeline declared in amcconfig.yaml | `--config <path>`<br>`--user-config [path]`<br>`--no-user-config`<br>`--window <window>`<br>`--format <format>`<br>`--output <path>`<br>`--dry-run`<br>`--verbose`<br>`--json` | - |
 | `amc config validate` | Validate amcconfig.yaml without running anything | `--config <path>`<br>`--user-config [path]`<br>`--no-user-config`<br>`--json`<br>`--schema [name]` | - |
-| `amc connect` | Connect an agent runtime and track its first action, decision, and evidence | `--agent <agentId>`<br>`--adapter <adapterId>`<br>`--token-file <path>`<br>`--bridge-url <url>`<br>`--mode <mode>`<br>`--status`<br>`--json`<br>`--print-env`<br>`--print-cmd`<br>`--runtime <runtime>` | - |
+| `amc connect` | Choose an agent for AMC to watch. | `--agent <agentId>`<br>`--adapter <adapterId>`<br>`--token-file <path>`<br>`--bridge-url <url>`<br>`--mode <mode>`<br>`--status`<br>`--json`<br>`--print-env`<br>`--print-cmd`<br>`--runtime <runtime>` | - |
 | `amc connect hooks` | Install, inspect, or remove provider-native AMC observation and control hooks | - | - |
-| `amc connect hooks health` | Verify signed hook setup and show the latest verified provider event | `--provider <provider>`<br>`--recover-latch`<br>`--json` | - |
-| `amc connect hooks install` | Install a reversible project hook for Claude Code, Gemini CLI, Pi, DSH (control) or Codex (observe) | `--provider <provider>`<br>`--mode <mode>`<br>`--agent <agentId>`<br>`--bridge-url <url>`<br>`--ttl <ttl>`<br>`--rpm <rpm>`<br>`--dry-run`<br>`--json` | - |
+| `amc connect hooks health` | Verify signed hook setup and show the latest verified provider event | `--provider <provider>`<br>`--recover-latch`<br>`--json`<br>`--workspace <directory>` | - |
+| `amc connect hooks install` | Install a reversible project hook for Claude Code, Gemini CLI, Pi, DSH (control) or Codex (observe) | `--provider <provider>`<br>`--mode <mode>`<br>`--agent <agentId>`<br>`--bridge-url <url>`<br>`--ttl <ttl>`<br>`--rpm <rpm>`<br>`--dry-run`<br>`--json`<br>`--workspace <directory>` | - |
 | `amc connect hooks lifecycle` | Verify one requested, controlled, and terminal provider action lifecycle | `--agent <agentId>`<br>`--action <actionId>`<br>`--json` | - |
-| `amc connect hooks remove` | Remove only the signed AMC-owned hook and revoke its lease | `--provider <provider>`<br>`--dry-run`<br>`--json` | - |
-| `amc connect hooks status` | Verify provider config ownership, mode, signed manifest, and hook lease | `--provider <provider>`<br>`--json` | - |
+| `amc connect hooks remove` | Remove only the signed AMC-owned hook and revoke its lease | `--provider <provider>`<br>`--dry-run`<br>`--json`<br>`--workspace <directory>` | - |
+| `amc connect hooks status` | Verify provider config ownership, mode, signed manifest, and hook lease | `--provider <provider>`<br>`--json`<br>`--workspace <directory>` | - |
 | `amc contract-tests` | Generate and display contract test suite for bridge API | - | - |
 | `amc control-classification` | Show control enforcement classification (ARCHITECTURAL/POLICY_ENFORCED/CONVENTION) | `--json` | - |
 | `amc correction` | Human feedback, corrections, and feedback loop tracking | - | - |
@@ -379,7 +379,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc debug` | Structured evidence debug stream for an agent | `--agent <id>`<br>`--follow`<br>`--dimension <dimension>`<br>`--question <questionId>`<br>`--event-type <eventType>`<br>`--limit <n>`<br>`--poll-ms <ms>`<br>`--no-color` | - |
 | `amc delta-to-l5` | Generate L4→L5 delta report showing what separates current state from L5 | `--agent <id>`<br>`--out <path>`<br>`--format <format>`<br>`--json` | - |
 | `amc demo` | Run interactive demos of AMC capabilities | - | - |
-| `amc demo gap` | Scripted illustration of the 84-point documentation inflation gap (no agent is executed) | `--json`<br>`--fast` | - |
+| `amc demo gap` | Compare written claims with made-up test results. No agent runs. | `--json`<br>`--fast` | - |
 | `amc demo prospect` | Run a guided 5-minute prospect demo flow | `--share`<br>`--out <dir>`<br>`--slug <slug>`<br>`--public-base-url <url>`<br>`--live`<br>`--json` | - |
 | `amc demo run` | Send scripted demo traffic through the AMC gateway; output is a synthetic example, not evidence (~30s) | `--gateway <url>`<br>`--no-vault`<br>`--demo`<br>`--json` | - |
 | `amc demo share` | Generate a static client-facing prospect demo bundle | `--out <dir>`<br>`--slug <slug>`<br>`--public-base-url <url>`<br>`--live`<br>`--json` | - |
@@ -390,7 +390,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc diagnostic render` | Render the contextualized default diagnostic question bank for an agent | `--agent <agentId>`<br>`--format <format>`<br>`--out <file>` | - |
 | `amc dlp` | DLP scanner for PII and secrets | - | - |
 | `amc dlp scan` | Scan text for PII and secrets | `--json`<br>`--redact` | - |
-| `amc doctor` | Check runtime availability and wrap readiness | `--json`<br>`--strict`<br>`--live-probes` | - |
+| `amc doctor` | Check this folder and see what needs fixing. | `--json`<br>`--strict`<br>`--live-probes` | - |
 | `amc doctor-fix` | Auto-repair common setup issues | `--dry-run`<br>`--json` | - |
 | `amc domain` | Domain-specific architecture and compliance operations | - | `sector` |
 | `amc domain apply` | Apply domain-specific guardrails and industry pack rules to an agent | `--agent <id>`<br>`--domain <domain>`<br>`--pack <packId>`<br>`--dry-run`<br>`--compliance <frameworks>`<br>`--file <path>`<br>`--profile-out <path>`<br>`--sign-profile <path>`<br>`--activate-profile <path>`<br>`--allow-widening`<br>`--audit`<br>`--responses <path>`<br>`--framework <id>`<br>`--audit-bundle <path>`<br>`--no-sign`<br>`--json` | `sector apply` |
@@ -637,9 +637,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc fp-submit` | Submit a false positive report for an assurance scenario | `--scenario <id>`<br>`--pack <id>`<br>`--run <id>`<br>`--justification <text>`<br>`--reporter <name>` | - |
 | `amc fp-tuning-report` | Generate false positive tuning report with recommendations | `--window <days>`<br>`--threshold <rate>` | - |
 | `amc framework-guide` | Framework-specific governance guidance | `--framework <name>`<br>`--list`<br>`--json` | - |
-| `amc freeze` | Execution freeze status and controls | - | - |
-| `amc freeze lift` | - | `--agent <agentId>`<br>`--incident <id>`<br>`--reason <text>` | - |
-| `amc freeze status` | - | `--agent <agentId>` | - |
+| `amc freeze` | Check whether an agent must wait or let it work again. | - | - |
+| `amc freeze lift` | Let the agent work again and give a reason. | `--agent <agentId>`<br>`--incident <id>`<br>`--reason <text>` | - |
+| `amc freeze status` | Check whether an agent can work. | `--agent <agentId>` | - |
 | `amc gate` | Evaluate a run bundle against a gate policy | `--bundle <file>`<br>`--policy <path>`<br>`--no-sign` | - |
 | `amc gateway` | AMC universal LLM proxy gateway | - | - |
 | `amc gateway bind-agent` | Bind a gateway route prefix to an agent ID for deterministic attribution | `--route <prefix>`<br>`--agent <agentId>`<br>`--config <path>` | - |
@@ -1195,7 +1195,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc scim init` | Enable SCIM provisioning and optionally create an initial bearer token | `--host-dir <path>`<br>`--token-name <name>`<br>`--out <file>`<br>`--require-https <bool>` | - |
 | `amc scim token` | SCIM bearer token operations | - | - |
 | `amc scim token create` | Create a SCIM bearer token and store hash in host vault | `--host-dir <path>`<br>`--name <name>`<br>`--out <file>` | - |
-| `amc score` | Maturity scoring, adversarial testing, and evidence collection | `--tier <tier>` | - |
+| `amc score` | Answer questions to score your agent yourself. | `--tier <tier>` | - |
 | `amc score a2a-protocol` | Score agent-to-agent protocol maturity: card completeness, lifecycle, auth, format, errors, discovery | `--file <path>`<br>`--json` | - |
 | `amc score adversarial` | Test gaming resistance of scoring | `--json` | - |
 | `amc score alignment-index` | Alignment index requires measured agent evaluation scores for truthfulness, instruction compliance, safety, behavioral consistency, goal integrity, feedback source validation, and resistance to goal misgeneralization, reward hacking, and deceptive alignment | `--json` | - |
@@ -1259,8 +1259,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session verify` | Verify the ledger and report open, released, interrupted, closed, and quarantined sessions | `--orphans`<br>`--quarantine <id>`<br>`--unquarantine <id>`<br>`--session-token-file <file>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--accept-quarantined`<br>`--accept-unanchored-quarantine`<br>`--require-seal-check`<br>`--require-head-anchor` | - |
 | `amc session verify-export` | Check a session export offline against an independently saved fingerprint or run code | `--accept-unverifiable-content`<br>`--expect-artifact <sha256>`<br>`--source-session <id>`<br>`--source-bundle <file>`<br>`--run-code <code>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--require-seal-check` | - |
 | `amc session verify-proof` | Verify a session inclusion proof offline — needs only the bundle and a pinned fingerprint | `--expect-auditor-key <sha256>`<br>`--json`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored` | - |
-| `amc sessions` | View and analyze user sessions | - | - |
-| `amc sessions list` | List native agent-loop sessions (with resume hints) and observability sessions | `--agent <agentId>`<br>`--limit <n>`<br>`--sort <by>`<br>`--json` | - |
+| `amc sessions` | Find chats and see how to continue one. | - | - |
+| `amc sessions list` | List chats and activity reported by other programs. | `--agent <agentId>`<br>`--limit <n>`<br>`--sort <by>`<br>`--json` | - |
 | `amc setup` | Setup wizard for the full-score path and Studio gateway | `--provider <name>`<br>`--auto`<br>`--non-interactive`<br>`--demo` | - |
 | `amc shell` | Interactive AMC session — natural language + commands | `--agent <id>`<br>`--no-color` | - |
 | `amc shield` | Threat detection and security scanning | - | - |
@@ -1307,7 +1307,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc standard schemas` | List generated schemas with digests | - | - |
 | `amc standard validate` | Validate a JSON file or AMC artifact against a standard schema | `--schema <id>`<br>`--file <path>` | - |
 | `amc standard verify` | Verify schema bundle signatures and manifest digests | - | - |
-| `amc status` | Show AMC Studio and vault status | - | - |
+| `amc status` | See whether AMC is running and where to open it. | - | - |
 | `amc strategy` | Compare inference strategies and govern route changes | - | - |
 | `amc strategy compare` | Compare model/provider strategies with score, cost, latency, risk, and evidence | `--file <path>`<br>`--agent <agentId>`<br>`--objective <objective>`<br>`--apply`<br>`--approve`<br>`--json` | - |
 | `amc strategy list` | List inference strategy comparison runs | `--agent <agentId>`<br>`--limit <n>`<br>`--json` | - |
@@ -1435,7 +1435,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc truthguard validate` | Validate structured agent output claims against deterministic truth constraints | `--file <json>` | - |
 | `amc tune` | Mechanic mode tuning wizard | `--target <name>` | - |
 | `amc unknowns` | List known unknowns for an agent's latest diagnostic run | `--agent <id>` | - |
-| `amc up` | Start AMC and its console (Studio, gateway and bridge in one command) | `--demo`<br>`--read-only`<br>`--dry-run`<br>`--no-open`<br>`--no-remember`<br>`--no-baseline` | `start` |
+| `amc up` | Start AMC on this computer and show where to open it. | `--demo`<br>`--read-only`<br>`--dry-run`<br>`--no-open`<br>`--no-remember`<br>`--no-baseline` | `start` |
 | `amc upgrade` | Generate upgrade plan | `--to <destination>` | - |
 | `amc usage` | Usage and cost across native sessions from verified signed rows (tokens, cost, latency; unknowns stay unknown) | `--since <when>`<br>`--until <iso>`<br>`--by <key>`<br>`--agent <agentId>`<br>`--utc`<br>`--expect-monitor <sha256>`<br>`--include-eval`<br>`--json` | - |
 | `amc user` | Multi-user RBAC account management | - | - |
@@ -1504,7 +1504,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc vault status` | Show vault status | - | - |
 | `amc vault unlock` | Check the vault passphrase (the vault stays unlocked only while this command runs) | - | - |
 | `amc vault zk-commit` | Create a Pedersen commitment to a value | `--value <n>` | - |
-| `amc verify` | Verify integrity across AMC artifacts | `--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--json`<br>`--accept-quarantined`<br>`--accept-unanchored-quarantine`<br>`--require-seal-check`<br>`--require-head-anchor`<br>`--repair`<br>`--apply`<br>`--yes`<br>`--sign-config`<br>`--relabel-legacy`<br>`--dry-run`<br>`--path <file>` | - |
+| `amc verify` | Check the signatures and order of the records in this folder. | `--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--json`<br>`--accept-quarantined`<br>`--accept-unanchored-quarantine`<br>`--require-seal-check`<br>`--require-head-anchor`<br>`--repair`<br>`--apply`<br>`--yes`<br>`--sign-config`<br>`--relabel-legacy`<br>`--dry-run`<br>`--path <file>` | - |
 | `amc verify all` | Verify trust/policies/plugins/logs/ledger/artifacts in one pass | `--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--accept-quarantined`<br>`--accept-unanchored-quarantine`<br>`--require-seal-check`<br>`--require-head-anchor` | - |
 | `amc vibe-audit` | Run static safety checks for AI-generated code | `--file <path>`<br>`--json` | - |
 | `amc watch` | Observability, attestation, and safety testing | - | - |
