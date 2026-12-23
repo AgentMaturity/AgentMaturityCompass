@@ -198,7 +198,7 @@ export function casePapers(
       const window = recordWindow(reader, id);
       if (!window || !checkRecord(reader, window).ok) throw new Error();
       const row = opened(workspace, window.row);
-      return { id, sha256: row.event_hash, strength: reader.describe(row, [], false).strength };
+      return { id, sha256: row.event_hash, strength: reader.describe(row).strength };
     }
     if (included("job"))
       try {
@@ -234,7 +234,7 @@ export function casePapers(
           .all(start, through) as Stored[];
         for (const call of selected) {
           if (call.event_type !== "tool/call" || sessions.has(call.session_id)) continue;
-          const detail = reader.describe(opened(workspace, call), [], false);
+          const detail = reader.describe(opened(workspace, call));
           if (!detail.agentId || !agents.includes(detail.agentId)) continue;
           sessions.add(call.session_id);
           const actions = sessionActions(workspace, detail.agentId, call.session_id);
