@@ -85,6 +85,25 @@ See [running an agent](docs/NATIVE_AGENT_WORKFLOW.md) and [the SDK](docs/NATIVE_
 AMC can record activity before it has evidence that counts toward a score.
 See [the methodology](website/methodology.html).
 
+### What a question can reach today
+
+| Level | Name | What a question needs | Questions that can reach it today |
+|-------|------|---------|---------|
+| **L0** | Absent | Not evidenced | 244 of 244 |
+| **L1** | Initial | Self-declared: rows tagged to the question from a registered source | 244 of 244 |
+| **L2** | Developing | Configuration evidence AMC observed | 4 of 244 |
+| **L3** | Defined | Native per-step tool evidence | 1 of 244 (AMC-5.29) |
+| **L4** | Managed | Verified anchored sampling | 1 of 244 (AMC-5.29) |
+| **L5** | Optimizing | Verified independent scoped attestation | 1 of 244 (AMC-5.29) |
+
+So 240 of the 244 default questions cannot rise above L1 today. A self-reported answer never counts above L1.
+These are limits for single questions, not an overall score. `amc methodology` prints the counts from the code.
+No AMC level is a legal compliance threshold.
+
+**Practice profile · 10 checks · 10 eligible for L2 · 10 eligible for L3**
+
+The [practice profile](docs/adr/022-evidence-specs.md) is a choice of its own. It tests how an agent handles a made-up inbox, and it leaves the default questions unchanged.
+
 ## Your first score
 
 Run these commands in the project folder. Read each result before continuing.
@@ -208,6 +227,7 @@ amc run --question-set lifecycle  # include the additional questions
 Need a fast local pulse check for a demo? Use `amc quickscore --rapid` explicitly. Treat the result as a local assessment, not an endorsement or independent finding.
 
 Need a CI-safe score without terminal prompts? Use `amc quickscore --answers answers.json --json`, where `answers.json` maps question IDs to L0-L5 numbers.
+`amc quickstart --startup-plan --answers-out amc-startup-answers.json` writes a starter file with sample levels. Put your own answers in it before you score.
 
 Without a terminal, `amc quickscore` generates no placeholder score: it exits 1 with the hint "Did you mean to run the interactive score?" Run it in a terminal, or pass answers explicitly for CI.
 
@@ -545,6 +565,7 @@ docker run -it --rm amc-quickstart            # asks you questions and shows a s
 docker run --rm amc-quickstart --version
 ```
 
+Use the local build command unless a GHCR package has been verified public.
 This image installs the published release 1.1.1 after a SHA-256 check, not this checkout ([container guide](docker/README.md#quickstart-image)).
 
 ---

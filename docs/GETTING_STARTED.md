@@ -205,12 +205,12 @@ AMC scores agents on a six-level scale:
 |-------|------|---------------|
 | L0 | Absent | Not evidenced |
 | L1 | Initial | Self-declared: rows tagged to the question from a registered source |
-| L2 | Developing | Configuration evidence AMC observed (only a few questions can reach it today) |
+| L2 | Developing | Configuration evidence AMC observed (4 of the 244 questions can reach it today) |
 | L3 | Defined | Native per-step tool evidence (AMC-5.29 only) |
 | L4 | Managed | Verified anchored sampling (AMC-5.29 only) |
 | L5 | Optimizing | Verified independent scoped attestation (AMC-5.29 only) |
 
-Most default questions cannot rise above L1 today. The limits in the table apply to individual questions, not the overall score. Each score shows a range next to the overall level. It shows how much the question levels differ inside each layer, not how far the score could move as AMC sees more evidence. When AMC has no evidence yet, or every question sits at the same level, it says "no range" instead.
+Today 240 of the 244 default questions cannot rise above L1. The limits in the table apply to individual questions, not the overall score. Each score shows a range next to the overall level. It shows how much the question levels differ inside each layer, not how far the score could move as AMC sees more evidence. When AMC has no evidence yet, or every question sits at the same level, it says "no range" instead.
 
 ## What Gets Scored
 

@@ -10,8 +10,8 @@ AMC scores trust maturity from **L0 to L5**.
 
 High level:
 - **L0 — Absent**: not evidenced
-- **L1 — Initial**: self-declared (most questions cannot rise above L1 today)
-- **L2 — Developing**: configuration evidence AMC observed (only a few questions can reach it today)
+- **L1 — Initial**: self-declared (240 of the 244 questions cannot rise above L1 today)
+- **L2 — Developing**: configuration evidence AMC observed (4 of the 244 questions can reach it today)
 - **L3 — Defined**: native per-step tool evidence (AMC-5.29 only)
 - **L4 — Managed**: verified anchored sampling (AMC-5.29 only)
 - **L5 — Optimizing**: verified independent scoped attestation (AMC-5.29 only)

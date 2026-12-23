@@ -76,7 +76,7 @@ These older terms also appear in technical reports and file names.
 | Approver | A person allowed to decide a request. The person who wrote, built or asked for a step cannot approve it. |
 | Pack | A set of questions or tests. An Industry Pack is a questionnaire for one sector (experimental, AI-drafted, not legal advice); an assurance pack is a set of attack tests run against an agent. |
 | Station | One of the seven groups of Industry Packs: health, wealth, education, mobility, technology, environment and governance. |
-| Level (L0 to L5) | How much evidence supports one question. A person’s own answer reaches at most L1. |
+| Level (L0 to L5) | How much evidence supports one question. A person’s own answer reaches at most L1. Today 240 of the 244 default questions cannot rise above L1. |
 | Evidence tier | How much a piece of evidence counts: observed by AMC, attested, or self-reported. The tier decides the highest level a question can reach; a self-reported answer never counts above L1. |
 | Bundle | A `.amcbundle` file: one scored run and its evidence, packed so a reviewer can check it with `amc bundle verify` or the standalone `amc-verify`. |
 | Passport | A `.amcpass` file: a signed summary of an agent's results. It is self-issued: the workspace signs it about its own agent, so the signature shows who wrote it and that it is unchanged, not that its figures are true. |
