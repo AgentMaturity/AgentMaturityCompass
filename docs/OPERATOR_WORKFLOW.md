@@ -27,6 +27,7 @@ A plan an A4 project signed is normally activated from that project's effect gat
 | A4 control results (P1-11 dimensions) | `not_evaluated`, `evidence_missing`, `evidence_stale`, `evidence_contradictory`, `evidence_untrusted`, `review_pending` |
 | Assurance waivers expiring inside the window | `waiver_expiring` |
 | Action receipts left unresolved (P1-03) | `outcome_unknown` |
+| Checks of the records that failed and have not passed since ([more](TROUBLESHOOTING.md#a-check-of-the-records-failed)) | `evidence_untrusted` |
 | Any source that fails | `source_unavailable` |
 
 The inbox never reads "all clear" by default. A source that fails adds a `source_unavailable` item and is named in `sources`. A workspace without an A4 project, or a project without recorded control results, yields `not_evaluated` items. Order: mandatory first, then due time, then age. The expiry window is `operator.inbox.expiryWindowDays` in amc.config.yaml (default 14). P2-24's exceptions join the inbox once that issue lands.

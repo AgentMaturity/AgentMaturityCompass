@@ -12,6 +12,7 @@ import type { ActionClass } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { redactBridgeText } from "./bridgeRedaction.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
+import { countHookCall } from "../governor/agentDailyLimit.js";
 import { resolveProviderHookRequestIdentity } from "./hookActionIdentity.js";
 import {
   canonicalToolRequests, CONTROL_HOOK_EVENTS, controlDecisionSchema, refineControlMapping, HookControlError, hookCall, openHookEnvelope,
@@ -659,6 +660,11 @@ function* evaluateHookControl(input: HookControlInput): Generator<HookApprovalOp
         if (!refusal) try { assertCurrent(); } catch { refusal = "AMC hook context changed during approval consumption; hook call denied."; }
         if (refusal) { requested = { ...requested, decision: "deny", reason: refusal }; authorization = null; approvalPhase = "blocked"; }
       } else approvalPhase ??= "blocked";
+    }
+    const usedUp = requested.decision === "allow" ? countHookCall(ledger, { workspace: input.workspace, agentId: input.authenticatedAgentId, actionId: request.actionId, kinds: requested.kinds ?? [] }) : null;
+    if (usedUp !== null) { // Another call took the last one while a person was asked about this one.
+      requested = { ...requested, decision: "deny", reason: usedUp }; authorization = null;
+      if (signedApprovalExecution) approvalPhase = "blocked";
     }
     if (approvalPhase) {
       const suffix = hookApprovalAttemptSuffix(approvalPhase, request.rawInputSha256);

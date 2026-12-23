@@ -1,7 +1,8 @@
 /**
- * UX-01: `amc init --coding` in a folder bare `amc` already set up. The menu's workspace only simulates edits and
- * commands, and `init --coding` refused any folder with an `.amc` (it was written for a new folder: it replaces
- * users.yaml, tools.yaml and the policies). Here it moves that workspace to the same coding setup in place: the keys,
+ * UX-01: `amc init --coding` in a folder bare `amc` already set up. Such a workspace offers no shell; one made before
+ * the starting rules (./startingRules.ts) also only simulates edits. `init --coding` refused any folder with an `.amc`
+ * (it was written for a new folder: it replaces users.yaml, tools.yaml and the policies). Here it moves that workspace to
+ * the same coding setup in place: the keys,
  * the vault's key ids, the evidence and the history stay. The writing, its signed records and the recovery of an
  * interrupted move are in ./codingMove.ts.
  *
@@ -33,13 +34,14 @@ import { passwordPolicyProblem } from "../auth/passwordHash.js";
 import { actionPolicyPath, defaultActionPolicy, loadActionPolicy, verifyActionPolicySignature } from "../governor/actionPolicyStore.js";
 import { actionPolicySchema } from "../governor/actionPolicySchema.js";
 import { keysetAnchoring } from "../keys/keyset.js";
-import { toolsConfigPath, verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
+import { loadVerifiedToolsConfigSnapshot, toolsConfigPath, verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
 import { defaultToolsConfig, toolsConfigSchema } from "../toolhub/toolsSchema.js";
 import { canonicalize } from "../utils/json.js";
 import { localVaultPassphrasePath } from "../vault/localPassphrase.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { vaultOpensWith } from "../vault/vault.js";
 import { loadAMCConfig } from "../workspace.js";
+import { startingToolsConfig, withWorkingYes } from "./startingRules.js";
 
 /** What the person types to say yes: shown on screen; anything else, an empty line or the end of input is a no. */
 export const CODING_MOVE_PHRASE = "move this folder";
@@ -57,11 +59,12 @@ function codingSetupSummary(webHosts: readonly string[], keepApproval: boolean):
 
 const sameAs = (a: unknown, b: unknown): boolean => canonicalize(a) === canonicalize(b);
 
-/** True when the file is missing or reads as `expected`; a file that cannot be read is named, never dumped. */
-function asWritten(path: string, parse: (value: unknown) => unknown, expected: unknown, name: string, blockers: string[]): void {
+/** Names the file unless it is missing or reads as one of `expected`; a file that cannot be read is named, never dumped. */
+function asWritten(path: string, parse: (value: unknown) => unknown, expected: readonly unknown[], name: string, blockers: string[]): void {
   if (!existsSync(path)) return;
   try {
-    if (!sameAs(parse(YAML.parse(readFileSync(path, "utf8"))), expected)) blockers.push(`${name} was changed (.amc/${path.split("/").at(-1)})`);
+    const found = parse(YAML.parse(readFileSync(path, "utf8")));
+    if (!expected.some((one) => sameAs(found, one))) blockers.push(`${name} was changed (.amc/${path.split("/").at(-1)})`);
   } catch {
     blockers.push(`${name} cannot be read (.amc/${path.split("/").at(-1)})`);
   }
@@ -78,15 +81,16 @@ export function codingAdoptionBlockers(workspace: string): string[] {
   if (accounts) blockers.push("it already has accounts (.amc/users.yaml)");
   // Older 'amc up' workspaces can keep their signed default, including its second approver.
   const previous = blockers.length;
-  asWritten(approvalPolicyPath(workspace), (v) => approvalPolicySchema.parse(v), defaultApprovalPolicy(), "its approval policy", blockers);
+  asWritten(approvalPolicyPath(workspace), (v) => approvalPolicySchema.parse(v), [defaultApprovalPolicy()], "its approval policy", blockers);
   if (previous === blockers.length) {
     const present = existsSync(approvalPolicyPath(workspace));
     if (present ? loadVerifiedApprovalPolicy(workspace).verdict !== "valid" : !canCreateFirstApprovalPolicy(workspace)) {
       blockers.push("its approval policy or signing history needs recovery");
     }
   }
-  asWritten(toolsConfigPath(workspace), (v) => toolsConfigSchema.parse(v), defaultToolsConfig(), "its tool list", blockers);
-  asWritten(actionPolicyPath(workspace), (v) => actionPolicySchema.parse(v), defaultActionPolicy(), "its Action Policy", blockers);
+  // As this version starts a workspace, or as earlier ones did.
+  asWritten(toolsConfigPath(workspace), (v) => toolsConfigSchema.parse(v), [startingToolsConfig(), defaultToolsConfig()], "its tool list", blockers);
+  asWritten(actionPolicyPath(workspace), (v) => actionPolicySchema.parse(v), [withWorkingYes(defaultActionPolicy()), defaultActionPolicy()], "its Action Policy", blockers);
   try { if (loadAMCConfig(workspace).profile !== "dev") blockers.push("its settings use another profile (.amc/amc.config.yaml)"); }
   catch { blockers.push("its settings cannot be read (.amc/amc.config.yaml)"); }
   // A new signature must never bless settings that have lost their original verification.
@@ -98,13 +102,13 @@ export function codingAdoptionBlockers(workspace: string): string[] {
   return blockers;
 }
 
-/** The coding setup is here: an owner account and file edits that run on a person's approval. */
+/** The coding setup is here: an owner account, file edits that run on a person's approval, and the shell, which a new workspace has not. */
 export function hasCodingSetup(workspace: string): boolean {
   try {
     return existsSync(usersConfigPath(workspace))
       && listVerifiedUsers(workspace).users.some(user => user.status === "ACTIVE" && user.roles.includes("OWNER"))
       && verifyActionPolicySignature(workspace).valid && verifyAmcConfigSignature(workspace).valid
-      && verifyToolsConfigSignature(workspace).valid && loadRuntimeFirewallPolicy(workspace) !== null
+      && loadVerifiedToolsConfigSnapshot(workspace).config?.tools.allowedTools.some((tool) => tool.name === "bash") === true && loadRuntimeFirewallPolicy(workspace) !== null
       && loadVerifiedApprovalPolicy(workspace).verdict === "valid"
       && loadActionPolicy(workspace).actions.find((rule) => rule.actionClass === "WRITE_LOW")?.executeOnApproval === true;
   } catch {

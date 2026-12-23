@@ -1,13 +1,13 @@
-import { requesterExcluded } from "./approvalEligibility.js";
+import { currentToolVotes, requesterExcluded } from "./approvalEligibility.js";
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 import { NATIVE_UPDATE_APPROVAL_SCHEMA, planReviewRoute, needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED } from "./approvalSchemas.js";
 import { approvalAssuranceError } from "./approvalAssurance.js";
 import { readFileSync } from "node:fs";
+import { agentApprovalRule } from "../governor/agentRules.js";
 import { managedApprovalRule } from "../managed/managedFloorMerge.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { captureApprovalBoundInputs, captureApprovalRequestPublication, ApprovalRequestContinuationError } from "./approvalRequestPublication.js";
 import { captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent } from "../org/preparedOrgPairs.js";
-import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { ActionClass, ExecutionMode } from "../types.js";
 import { verifyActionPolicySignature } from "../governor/actionPolicyEngine.js";
@@ -71,17 +71,7 @@ export interface ApprovalRequestInput {
   initiator?: string;
 }
 
-/**
- * The OS account running this process (P1-78): the initiator a CLI command records, and a record's principal when nothing
- * else names one. Self-reported, so as an initiator it can only refuse that same user id's approval, never allow anything.
- */
-export function cliInitiator(): string {
-  try {
-    return userInfo().username || "unknown";
-  } catch {
-    return process.env.USER ?? "unknown";
-  }
-}
+export { cliInitiator } from "./approvalEligibility.js";
 
 function fileDigestOrFallback(workspace: string, rel: string, fallback = ""): string {
   const path = join(workspace, rel);
@@ -156,7 +146,7 @@ function requestStatusForRecord(workspace: string, request: ApprovalRequestRecor
   });
   const quorum = evaluateApprovalQuorum({
     request,
-    decisions,
+    decisions: currentToolVotes(workspace, request, decisions),
     policy
   });
   return { status: quorum.status, required: quorum.required, received: quorum.received };
@@ -274,7 +264,7 @@ function approvalCreationRule(input: ApprovalRequestInput, policySig: ReturnType
     ttlMinutes: Math.max(evaluation.rule.ttlMinutes, Math.min(floor.ttlMinutes ?? 0, ttlCap))
   };
   if (floor?.rolesAllowed && rule.requiredApprovals > 0 && rule.rolesAllowed.length === 0) throw new Error("quorumFloor.rolesAllowed leaves no role that may approve");
-  const managed = loadManagedState(), actual = managedApprovalRule(managed, rule, input.toolName, input.actionClass);
+  const managed = loadManagedState(), actual = agentApprovalRule(input, managedApprovalRule(managed, rule, input.toolName, input.actionClass));
   if (!input.classFloor) return actual;
   const other = policy.approvalPolicy.actionClasses[input.classFloor];
   if (!other) throw new Error("Required approval class missing");
@@ -533,16 +523,7 @@ export function decideApprovalForIntent(params: {
     ...(params.expectedRequestDigestSha256 === undefined ? {} : { expectedRequestDigestSha256: params.expectedRequestDigestSha256 }),
     ...(params.esign === undefined ? {} : { esign: params.esign })
   }).decision;
-  const policy = loadApprovalPolicy(params.workspace);
-  const quorum = evaluateApprovalQuorum({
-    request,
-    decisions: listApprovalDecisions({
-      workspace: params.workspace,
-      agentId: request.agentId,
-      approvalRequestId: request.approvalRequestId
-    }),
-    policy
-  });
+  const quorum = requestStatusForRecord(params.workspace, request);
   const nextStatus = quorum.status;
   updateApprovalRequestStatus({
     workspace: params.workspace,

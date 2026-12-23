@@ -144,6 +144,7 @@ export function registerSessionCommands(program: Command): void {
       const checked = await verifyLedgerIntegrity(process.cwd(), {
         trust, blobKeyOptional: true, sessionQuarantine: true, headAnchor: true, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {})
       });
+      await (await import("./incidents/checkIncidents.js")).noteVerification(process.cwd(), checked, opts);
       const result = { ...checked, ...sealCheckVerdict(checked, opts) };
       // An intact ledger proves its rows are unchanged, not that what they record is true: self-reported.
       const { open: openIds, released: releasedIds, interrupted: interruptedIds, closed: closedIds } = result.sessions;

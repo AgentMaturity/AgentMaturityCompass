@@ -83,7 +83,7 @@ export class WorkspaceManager {
     const target = this.activePath(workspaceId);
     const dir = this.resolution.hostMode ? assertWorkspacePathInsideHost(this.resolution.hostDir!, target) : target;
     ensureDir(dir);
-    if (!pathExists(resolve(dir, ".amc"))) initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+    if (!pathExists(resolve(dir, ".amc"))) initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated", startingRules: true });
     return dir;
   }
 

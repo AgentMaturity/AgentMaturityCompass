@@ -1,3 +1,4 @@
+import { STORE_RECOVERY } from "../session/acceptHeadCommand.js";
 import { DataFlowRefused } from "../dataflow/purposePolicy.js";
 import { parseRequestHeaderMeta, type RequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
@@ -20,6 +21,7 @@ const GUIDANCE = {
   EMPTY_RESPONSE: ["The provider returned no usable completed reply.", "Inspect the recorded failed attempt and configured retry policy. No task completion is implied by an empty response."],
   ABORTED: ["The request ended without a completed provider response.", "Inspect the recorded cancellation/termination cause and any partial output before a deliberate continuation. Do not infer zero usage or completion."],
   AMC_NATIVE_BUDGET_REFUSED: ["AMC's signed budget for this agent refused the model request before sending it.", "Run amc budgets status --agent <agent>: it names the limit that was reached and the command, or the wait, that lets you continue (docs/BUDGETS.md, Missing Usage and Recovery)."],
+  AMC_AGENT_RULES_REFUSED: ["AMC could not check the rules of this agent, so nothing runs for it. No question was sent to an AI company.", `Run amc verify all. ${STORE_RECOVERY} If the agent is still refused, an owner must check and save its rules again.`],
   DATA_FLOW_REFUSED: ["Protected-data admission refused this model request before it was sent (P2-02).", "Inspect the recorded refusal reason, processor and purpose, then the signed processor registry (.amc/dataflow/processors.yaml) the operator maintains. Do not retry the same request or remove the registry to bypass admission."],
   AMC_MANAGED_MODEL_REFUSED: ["Your organisation's floor on this machine does not allow this model or provider address, so AMC refused the request before sending it.", "Run amc managed show to see the models your organisation allows, and start the run with one of them (--provider, --model). Only an administrator can change the floor (docs/MANAGED_POLICY.md)."],
   AMC_RESIDENCY_EGRESS_BLOCKED: ["AMC's residency check refused the model request before sending it.", "Run amc residency status in the workspace folder to see what the registry declares; an owner declares the destination, with its region, and signs the registry with amc residency init --file <registry.yaml> (docs/OPS_HARDENING.md, Residency routing). Do not remove the registry to bypass the check."],
@@ -96,7 +98,7 @@ export function nativeFailureGuidance(code: unknown, status?: unknown): NativeFa
 export function liveNativeFailureGuidance(error: unknown): NativeFailureGuidance {
   if (error instanceof DataFlowRefused) return nativeFailureGuidance(error.code);
   const code = own(error, "code");
-  if (code === "AMC_NATIVE_BUDGET_REFUSED" || code === "AMC_MANAGED_MODEL_REFUSED") return nativeFailureGuidance(code);
+  if (code === "AMC_AGENT_RULES_REFUSED" || code === "AMC_NATIVE_BUDGET_REFUSED" || code === "AMC_MANAGED_MODEL_REFUSED") return nativeFailureGuidance(code);
   const failure = own(error, "failure");
   return own(failure, "code") === code && typeof code === "string"
     ? nativeFailureGuidance(code, own(failure, "status")) : nativeFailureGuidance("UNKNOWN");

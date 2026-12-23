@@ -136,6 +136,10 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
       init.pipeline.bindApprovalGate(gate);
     },
 
+    needsPerson(toolName: string) {
+      return init.pipeline.needsPerson(toolName, init.agentId);
+    },
+
     actionClassOf(toolName: string) {
       return init.registry.visible(init.agentId).get(toolName)?.actionClass ?? null;
     },

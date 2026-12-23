@@ -97,7 +97,7 @@ interface CallAuthorization {
   readonly refused: ToolDenial | null;
   readonly context: AuthorizationContext | null;
   readonly bound: BindResult | null;
-  /** A bound gate gates this call, so it needs a signed approval; a string is the organisation floor's reason (HP-22). */
+  /** A bound gate gates this call, so it needs a signed approval; a string is the reason of the organisation floor (HP-22) or of the agent's own rules. */
   readonly required: boolean | string;
 }
 
@@ -149,11 +149,17 @@ export class ToolPipeline {
     const routeDenial = this.init.registry.invocationDenial(input.name, input.agentId, (input.parentToken ?? null) !== null);
     if (routeDenial !== undefined) return { ok: false, failures: ["tool_changed"], reason: routeDenial };
     const definition = this.init.registry.visible(input.agentId).get(input.name);
-    // HP-22: a class the organisation floor requires approval for is bound too, so the person approves this exact call.
-    if (!definition || (!this.authorizes(definition) && (this.init.managedApproval?.({ name: definition.name, actionClass: definition.actionClass } as ToolExecution) ?? null) === null)) return null;
+    // A call the organisation floor (HP-22) or the agent's own rules want a person for is bound too, so the person approves this exact call.
+    if (!definition || (!this.authorizes(definition) && this.needsPerson(definition.name, input.agentId) === null)) return null;
     return authorizationIntentFor({ workspace: this.init.workspace, name: definition.name, actionClass: definition.actionClass,
       // The intent a person is asked to approve is the call as it runs once approved.
       effectiveMode: this.entryMode(definition, input, true), arguments: input.arguments }, this.init.authorizationContext?.());
+  }
+
+  /** Why a person says yes to every call of this tool first, whatever a gate asks about: the organisation floor or the agent's own rules. Null: no such reason. */
+  needsPerson(name: string, agentId: string): string | null {
+    const definition = this.init.registry.visible(agentId).get(name);
+    return definition === undefined ? null : this.init.managedApproval?.({ name: definition.name, agentId, actionClass: definition.actionClass } as ToolExecution) ?? null;
   }
 
   /** UX-03: the guards' refusal before anyone is asked, or null to ask (a route or schema refusal is reported when it runs). */
@@ -191,7 +197,8 @@ export class ToolPipeline {
   }
 
   private authorizes(definition: ToolDefinition): boolean {
-    return definition.requiresActionJournal === true || (this.init.authorizeClasses ?? DEFAULT_AUTHORIZE_CLASSES).has(definition.actionClass);
+    const { authorizeClasses = DEFAULT_AUTHORIZE_CLASSES } = this.init;
+    return definition.requiresActionJournal === true || (typeof authorizeClasses === "function" ? authorizeClasses() : authorizeClasses).has(definition.actionClass);
   }
 
   async execute(input: ToolCallInput): Promise<ToolOutcome> {

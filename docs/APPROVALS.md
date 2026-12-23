@@ -61,6 +61,24 @@ A `FINANCIAL` tool must declare `bindingFields` for `amount`, `currency` and `re
 
 Arguments such as `approvalId`, `approved` or `consent` grant nothing. Only the approval gate names approvals, after a grant. Under a gate, a call in an authorized class needs a signed approval from the approvals engine: an answerer's allow, including an ADR-5 exception, names none and is denied `approval_missing`. Code Mode sub-calls are asked one by one. Each call's tool evidence rows carry `authorizationId` and `authorizationDigest`, and one `AUTHORIZATION_RECORD` audit row holds the full record. The record and its signatures are checked against the workspace's own keys: a local audit trail, not a portable verdict.
 
+## What the answer says
+
+Every answer to a question about a tool call says in one sentence what the answer does. Studio's routes, `amc approvals approve`, `deny` and `show`, and the chat terminal give the same sentence.
+
+| Field | Meaning |
+|---|---|
+| `afterYes` | What a complete yes leads to: `runs`, `next_step` (AMC lets the call through once when it is sent again), `simulated`, `refused` or `unknown`. `null` when the question is closed. |
+| `happened` | What AMC's checked records say about the call now: `waiting`, `allowed`, `ran`, `simulated`, `unclear` or `ended`. |
+| `sentence` | The same in words, for example "It runs when the second person says yes." or "AMC only simulated it, because the rules at that time did not let it run." |
+
+`POST /approvals/requests/:id/decide`, `POST /approvals/:id/approve`, `POST /approvals/:id/deny` and `GET /approvals/requests/:id` carry these fields. The call runs after the answer, so read the request again to see whether it ran.
+
+- AMC says "It ran." only when the signed records of that run verify in this workspace.
+- Whether a yes runs a call depends on the rules of the workspace. See [What a yes does here](GOVERNOR.md#what-a-yes-does-here).
+- A call through ToolHub runs when the agent sends it again after the yes. Another program, such as Claude Code, runs its calls itself, so AMC cannot say how such a call ended.
+- When too few people here may answer, the sentence says so and what to do.
+- A question that is not about a tool call has none of these fields. Examples are a project plan and a question that a person asked with `amc approvals ask`.
+
 ## Scoped exceptions and review records
 
 A scoped exception (`amc.scoped-exception/v1`, `src/governor/scopedExceptions.ts`) is a signed deviation from one control version. It names the workspace, agents, tools and action classes (no wildcards), the resource ids (or `null`, justified in the reason), a maximum amount, and a window of at most 30 days. `requestScopedException` raises an approval under the signed policy's `SECURITY` rule whose intent is the draft's digest. Once the quorum has recorded decisions bound to that request (`expectedRequestDigestSha256`), `issueScopedException` signs and writes the exact approved draft under `.amc/governor/scoped-exceptions/`. The requester is the authenticated user of an `amc approvals login` session (`sessionTokenFile`), never a caller-supplied name; it is recorded as the approval request's initiator, so the engine refuses that user's own decision, and without a valid session the request is refused (`principal_unresolved`). There is no CLI command for requesting an exception yet (TypeScript API only). A missing signing key refuses the operation.
@@ -127,6 +145,8 @@ or role; a deny only ever stops an action. Inbox and Studio displays still list 
 
 ### Approval modes (`--approval-mode`)
 
+No mode lets a call run without the person that an agent's own rules ask for. In `plan`, where nobody is asked, such a call does not run. See [stricter rules for one agent](GOVERNOR.md#stricter-rules-for-one-agent).
+
 `amc agent-loop run` and `agent-loop chat` take `--approval-mode <plan|default|accept-edits|untrusted>`, the
 operator-facing form of the gate, comparable to Claude Code's `plan`/`default`/`acceptEdits` and Codex's
 `untrusted`/`on-request`. A mode only narrows. It sits on top of the signed tools policy, the compiled policy's
@@ -135,9 +155,9 @@ approval classes, every guard, every freeze and the signed Action Policy; none o
 | Mode | What is asked | What executes |
 |---|---|---|
 | `plan` | nothing (no gate is composed) | nothing outside `READ_ONLY`: every other call enters as `SIMULATE` and the tool reports what it would do. The mode is composed with the Action Policy's own narrowing (neither can widen the other) and is inherited by every delegated child, so `--delegate` under `plan` cannot write through a child either |
-| `default` | every call outside `READ_ONLY` (file edits, the shell, network, deploys, secrets) | what a human allows |
-| `accept-edits` | as `default`, except `WRITE_LOW` (the file tools' workspace edits) | `WRITE_LOW` runs without a question; the shell still asks. AMC does not pre-approve "filesystem-looking" shell commands by inspecting their text |
-| `untrusted` | every call, `READ_ONLY` included, except `ask_user` | what a human allows |
+| `default` | every call outside `READ_ONLY` (file edits, the shell, network, deploys, secrets) | what a human allows, where [the signed rules let a yes run it](GOVERNOR.md#what-a-yes-does-here); AMC simulates the rest |
+| `accept-edits` | as `default`, except `WRITE_LOW` (the file tools' workspace edits) | `WRITE_LOW` gets no question, so it runs only where the signed rules run it without a person, and AMC simulates it otherwise; the shell still asks. AMC does not pre-approve "filesystem-looking" shell commands by inspecting their text |
+| `untrusted` | every call, `READ_ONLY` included, except `ask_user` | as `default` |
 
 A call that carries an authorization intent is still asked under its own signed class, as with `--approve-tools`;
 a call without one is raised under `WRITE_HIGH`, risk `high`. A tool whose class the composition cannot name is
@@ -243,7 +263,7 @@ Hosted workspace notifications use the router-aware form `/w/<workspaceId>/conso
 The inbox refreshes on privacy-safe approval SSE events. It opens **For you** and checks again every 15 seconds while visible, supports the same bounded search and filters as the CLI, and shows decision controls only for pending rows whose request, chain, and current context are trusted. The current Studio routes are:
 
 - `GET /approvals/requests?agentId=<id>&query=<requestId-fragment>&status=<status>&actionClass=<class>&riskTier=<tier>&effectiveMode=<mode>&createdAfter=<timestamp>&createdBefore=<timestamp>&order=<newest|oldest>&limit=<1-200>`
-- `GET /approvals/requests/:id`
+- `GET /approvals/requests/:id` (also says what a yes does and what became of the call; see [What the answer says](#what-the-answer-says))
 - `GET /approvals/requests/:id/view` (the same read without observing the expiry, so it writes nothing; the open request uses it to check for changes)
 - `POST /approvals/requests/:id/decide` (an optional `esign` object signs the decision; see `docs/ELECTRONIC_SIGNATURES.md`)
 - `GET /api/approvals/:agentId/:approvalId/signing-statement?meaning=<id>` (the statement a signed-in user signs)

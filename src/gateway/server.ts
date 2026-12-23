@@ -59,6 +59,7 @@ import { selectRoute, textDestination } from "./textDestination.js";
 import { requestModel } from "./inferenceEndpoint.js";
 import { consumeOperationDispatch, DISPATCH_HEADER, gatewayListenerUrl, registerOperationGateway } from "./bridgeOperationDispatch.js";
 import { textRequestHeaders, type TextRequest } from "./textRequest.js";
+import { proxyRefused, questionRefused } from "./gatewayAgentRules.js";
 import { dropHopByHopUnderFloor, forwardFloorRefused, proxyFloorRefused, recordGatewayRefusal } from "./gatewayManagedFloor.js";
 export interface StartGatewayOptions {
   workspace: string;
@@ -695,6 +696,8 @@ function createProxyServer(params: {
     const host = targetUrl.hostname;
     const port = Number(targetUrl.port || (targetUrl.protocol === "https:" ? 443 : 80));
     if (proxyFloorRefused(params.appendEvidence, params.logger, requestId, proxyAgentId, host)) { res.writeHead(403, { "content-type": "text/plain" }).end("blocked by the organisation floor (models.allow)"); return; }
+    const ownRules = proxyRefused({ workspace: params.workspace, agentId: proxyAgentId, requestId, logger: params.logger, append: params.appendEvidence });
+    if (ownRules !== null) { res.writeHead(403, { "content-type": "text/plain" }).end(ownRules); return; }
     // A host outside the allowlist is refused before any DNS query; a listed one is resolved now and checked by address.
     const egress = await hostAllowed(params, host);
     if (!egress.decision.allowed) {
@@ -851,8 +854,14 @@ function createProxyServer(params: {
       clientSocket.destroy();
       return;
     }
-    if (proxyFloorRefused(params.appendEvidence, params.logger, requestId, proxyAgentId, host)) { clientSocket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); clientSocket.destroy(); return; }
-    clientSocket.on("error", () => clientSocket.destroy()); // the client may fail while the target resolves
+    clientSocket.on("error", () => clientSocket.destroy());
+    const refusal = proxyFloorRefused(params.appendEvidence, params.logger, requestId, proxyAgentId, host)
+      ? "blocked by the organisation floor (models.allow)"
+      : proxyRefused({ workspace: params.workspace, agentId: proxyAgentId, requestId, logger: params.logger, append: params.appendEvidence });
+    if (refusal !== null) {
+      clientSocket.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\nContent-Length: ${Buffer.byteLength(refusal)}\r\n\r\n${refusal}`, () => clientSocket.destroy());
+      return;
+    }
     const egress = await hostAllowed(params, host);
     if (!egress.decision.allowed) {
       recordRefusal(requestId, proxyAgentId, host, port, egress, { proxyMode: true });
@@ -1254,6 +1263,8 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
         res.end(JSON.stringify({ error: "budget exceeded" }));
         return;
       }
+      const ownRules = questionRefused({ workspace: options.workspace, agentId: attributedAgentId, requestId, logger, append: appendEvidence });
+      if (ownRules !== null) { res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: ownRules })); return; }
       // HP-22 phase 2: the organisation floor's models.allow on the provider, origin and body model this request is sent with.
       if (forwardFloorRefused(appendEvidence, logger, res, { providerId: upstreamConfigured.providerId ?? route.upstream, url: targetUrl.href, body: requestBody,
         headerNames: Object.keys(req.headers), method, basePath: upstreamUrl.pathname, rawRequestPath: req.url ?? "", requestId, agentId: attributedAgentId })) return;

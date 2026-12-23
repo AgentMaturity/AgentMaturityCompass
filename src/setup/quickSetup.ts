@@ -237,7 +237,7 @@ export async function runQuickSetup(options: QuickSetupOptions): Promise<QuickSe
       generated = generatedPassphraseForInit();
       process.env.AMC_VAULT_PASSPHRASE = generated;
     }
-    initWorkspace({ workspacePath: workspace });
+    initWorkspace({ workspacePath: workspace, startingRules: true });
     await askFolderTrust(workspace, startedEmpty, options.auto === true); // HP-19: `amc setup` is a person's command for this folder; --auto never answers
     if (generated !== null) logger.log(`Vault passphrase generated and remembered in ${rememberVaultPassphrase(workspace, generated).location}.`);
     bootstrapped = true;

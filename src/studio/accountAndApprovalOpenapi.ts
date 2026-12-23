@@ -26,6 +26,13 @@ const decision = {
   ]
 };
 const result = { $ref: "#/components/schemas/DecisionResponse" };
+/** Beside every answer to a question about a tool call: what a yes does, and what became of the call (approvals/approvalOutcome.ts). */
+export const approvalOutcomeProperties = {
+  afterYes: { type: ["string", "null"], enum: ["runs", "next_step", "simulated", "refused", "unknown", null],
+    description: "What a complete yes leads to. next_step: the call is let through once when it is sent again. null: the question is closed. Absent when the question is not about a tool call." },
+  happened: { ...text, enum: ["waiting", "allowed", "ran", "simulated", "unclear", "ended"], description: "What AMC's checked records say about the call now. Read the request again after a yes: the call runs later than the answer." },
+  sentence: { ...text, description: "The same in one plain sentence, for the person who answers." }
+};
 const access = {
   access: decisionRoles, headers: mutationHeaders, data: result,
   responses: {

@@ -46,6 +46,17 @@ describe("published Studio operations", () => {
       expect(resolveApiRolePolicy(url, "POST").roles).toEqual(["OWNER"]);
   });
 
+  test("the switch for the working rules takes a set and the digest of the changes the owner saw, and nothing else", () => {
+    const path = "/policy/working-rules", row = operation(path);
+    expect(row.security).toEqual([{ sessionCookie: [] }]);
+    expect(row.parameters?.filter(p => p.required).map(p => p.name)).toEqual([NATIVE_INTENT_HEADER, NATIVE_CSRF_HEADER]);
+    for (const status of ["201", "409", "423"]) expect(row.responses).toHaveProperty(status);
+    const accepts = body(path);
+    for (const set of ["working", "previous"]) expect([accepts({ set }), accepts({ set, approve: "a".repeat(64) })]).toEqual([true, true]);
+    for (const invalid of [{}, { set: "all" }, { set: "working", approve: true }, { set: "working", approve: "yes" }, { set: "working", force: true }]) expect(accepts(invalid)).toBe(false);
+    expect(resolveApiRolePolicy("/api/v1/policy/working-rules", "POST").roles).toEqual(["OWNER"]);
+  });
+
   test("only a signed-in owner can save the first rules with a session proof", () => {
     const path = "/policy/approval/init";
     const row = operation(path, "post", "201");

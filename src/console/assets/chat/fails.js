@@ -74,6 +74,10 @@ const FAILS = {
   four: () => ["Four chats are being answered right now.", `${KEPT} They can go when one of the four is done.`, AGAIN],
   restarted: ({ closed }) => ["AMC stopped before the answer was complete.", `${KEPT} ${closed
     ? "This chat cannot go on, but a new one can take them." : "Ask again to get a whole answer."}`, closed ? NEW : AGAIN],
+  agentRules: () => ["AMC could not check the rules of this agent.",
+    html`Run <code>amc verify all</code>. If you restored the store on purpose or accepted a repair, run
+      <code>amc session accept-head --reason "&lt;why&gt;"</code> yourself in a terminal with the vault passphrase or an owner sign-in.
+      If the agent is still refused, an owner must check and save its rules again.`, HOUSE],
   rule: () => ["A rule of this workspace stopped the answer.", "The record says which rule it was.",
     ["Open the record", { to: "./evidence?agent=default" }]],
   rules: (at) => [`The rules of this workspace keep your words from ${companyOf(at.ai)}.`,
@@ -135,6 +139,7 @@ export function kindOf(error, ai) {
 export function endedBadly(task, turn) {
   const { state, turnEndReason: end, history, failure, error } = task;
   if (failure) return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
+  if (state === "failed" && typeof error === "string" && error.startsWith("AMC could not check the rules of this agent, so nothing runs for it.")) return "agentRules";
   if (end === "blocked") return "rule";
   if (end === "interrupted" || (end === "cancelled" && error)) return "restarted"; // an error: AMC itself broke off
   if (state === "failed" && history?.status === "not-started") {

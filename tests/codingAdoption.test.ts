@@ -60,16 +60,17 @@ import { breakRowSignatures } from "./helpers/checkpointWorkspace.js";
 import { defaultApprovalPolicy, initApprovalPolicy, loadVerifiedApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { listVerifiedUsers, usersConfigPath } from "../src/auth/authApi.js";
 import { ensureInstantVaultMode } from "../src/cli/instantVaultMode.js";
-import { loadActionPolicy } from "../src/governor/actionPolicyStore.js";
+import { defaultActionPolicy, initActionPolicy, loadActionPolicy } from "../src/governor/actionPolicyStore.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 import { appendOpsAuditEvent } from "../src/ops/audit.js";
 import { inspectRuntimeFirewallPolicy, loadRuntimeFirewallPolicy, writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
-import { assertPersonAdopts, codingAdoptionBlockers, CODING_MOVE_PHRASE, prepareCodingAdoption, readTypedLine, type CodingAdoptionIo } from "../src/setup/codingAdoption.js";
+import { assertPersonAdopts, codingAdoptionBlockers, CODING_MOVE_PHRASE, hasCodingSetup, prepareCodingAdoption, readTypedLine, type CodingAdoptionIo } from "../src/setup/codingAdoption.js";
 import { codingMoveInterrupted } from "../src/setup/codingMove.js";
+import { startingToolsConfig, withWorkingYes } from "../src/setup/startingRules.js";
 import { refuseForceOverCommittedKeys, runStarterInit } from "../src/setup/starterProfiles.js";
-import { toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
+import { initToolsConfig, toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { localVaultPassphrasePath } from "../src/vault/localPassphrase.js";
@@ -153,6 +154,25 @@ describe("moving a menu workspace to the coding setup (UX-01)", () => {
     expect(codingAdoptionBlockers(dir)).toEqual(["its approval policy was changed (.amc/approval-policy.yaml)"]);
     writeFileSync(join(dir, ".amc", "approval-policy.yaml"), "approvalPolicy: {version: 1, junk: true}\n");
     expect(codingAdoptionBlockers(dir)).toEqual(["its approval policy cannot be read (.amc/approval-policy.yaml)"]);
+  });
+
+  it("a workspace that has the starting rules moves too, and is not taken for a coding setup before that", async () => {
+    const dir = menuWorkspace(), rules = () => loadActionPolicy(dir).actions.find((rule) => rule.actionClass === "WRITE_LOW")?.executeOnApproval;
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", readFileSync(localVaultPassphrasePath(dir), "utf8").trim());
+    initToolsConfig(dir, startingToolsConfig());
+    initActionPolicy(dir, withWorkingYes(defaultActionPolicy()));
+    writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
+    expect(rules()).toBe(true);
+    expect(codingAdoptionBlockers(dir)).toEqual([]);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
+    expect((await runStarterInit(dir, "coding", false, [], typed()))?.readiness.ready).toBe(true);
+    expect(hasCodingSetup(dir)).toBe(true);
+    // An owner account, signed rules and a yes that works are what a new workspace has after "amc up". The shell is the difference.
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", NEW_PASSPHRASE);
+    initToolsConfig(dir, startingToolsConfig());
+    expect(hasCodingSetup(dir)).toBe(false);
+    initToolsConfig(dir, { tools: { ...startingToolsConfig().tools, denyByDefault: false } });
+    expect(codingAdoptionBlockers(dir)).toContain("its tool list was changed (.amc/tools.yaml)");
   });
 
   it("keeps the first person through an interrupted move, undo and setup", async () => {

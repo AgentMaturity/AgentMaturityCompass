@@ -424,9 +424,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       };
       await actors[0]!();
       await page.goto(base + "/console/home");
-      await page.locator(".mobile-nav-toggle").click({ timeout: 10000 });
-      await page.getByRole("searchbox", { name: "Find a page" }).fill("Audit");
-      await page.locator('.nav-more a[href="./audit"]').click({ timeout: 7000 });
+      await page.getByRole("button", { name: "Find", exact: true }).click({ timeout: 10000 });
+      await page.getByRole("combobox", { name: "Find a page" }).fill("Audit");
+      await page.locator('#found a[href="./audit"]').click({ timeout: 7000 });
       await page.locator("#auditRefreshCache").waitFor({ timeout: 10000, state: "attached" });
       await shot("request-overview");
       const openRequests = page.locator('#app a[href="./auditRequests"]');

@@ -6,7 +6,7 @@ import { createFreezeIncident } from "../../src/drift/freezeEngine.js";
 afterEach(cleanupGovernanceFixtures);
 test("a simulated call cannot promise execution, even if the action class can run", async () => {
   const { workspace } = governanceFixture();
-  const forecast = await afterYesFor(workspace);
+  const forecast = afterYesFor(workspace);
   const request = { agentId: "default", actionClass: "WRITE_HIGH", effectiveMode: "SIMULATE", intentId: "apr_write" } as const;
   expect(forecast(request)).toBe("simulated");
   expect(forecast({ ...request, intentId: "hook-example", effectiveMode: "EXECUTE" })).toBe("next_step");
@@ -17,7 +17,7 @@ test("a simulated call cannot promise execution, even if the action class can ru
 test("a stop refuses a call in either mode, except a ToolHub simulation, which still runs", async () => {
   const { workspace } = governanceFixture();
   createFreezeIncident({ workspace, agentId: "default", ruleId: "test-stop", previousRunId: null, currentRunId: null, deltas: {}, actionClasses: ["WRITE_HIGH"], reason: "test" } as unknown as Parameters<typeof createFreezeIncident>[0]);
-  const forecast = await afterYesFor(workspace);
+  const forecast = afterYesFor(workspace);
   const request = { agentId: "default", actionClass: "WRITE_HIGH", effectiveMode: "SIMULATE", intentId: "intent_example" } as const;
   expect(forecast(request)).toBe("simulated");
   for (const call of [{ ...request, effectiveMode: "EXECUTE" }, { ...request, intentId: "hook-example" }, { ...request, intentId: "apr_write" }] as const)

@@ -105,15 +105,18 @@ describe("per-rule run-integrity threshold", () => {
     expect(fragmentWeakenings(noted, base)).toEqual([]);
   });
 
-  it("an owner waiver lifts EXECUTE over a sealed, anchored baseline run and names itself", async () => {
+  it("an owner waiver cannot grant a trust tier to a sealed empty run", async () => {
     const dir = workspace();
     signOwnerWaiverPolicy(dir);
-    writeSealedRun(dir, baselineRunReport("default"));
+    const empty = { ...baselineRunReport("default"), evidenceTrustCoverage: { observed: 1, attested: 0, selfReported: 0 } };
+    writeSealedRun(dir, empty);
+    expect(deriveTrustSummaryFromRun(dir, "default", empty)).toMatchObject({ trustTier: null, sandboxEvidence: false });
     const decision = check(dir);
-    expect(decision.effectiveMode).toBe("EXECUTE");
+    expect(decision.effectiveMode).toBe("SIMULATE");
+    expect(decision.conditionResults.find(row => row.conditionId === "trust-tier")).toMatchObject({ passed: false, actual: null, expected: "SELF_REPORTED" });
     expect(decision.reasons).toContain(`RUN INTEGRITY WAIVED: the signed WRITE_LOW rule sets requireRunIntegrityAtLeast 0 (AMC default 0.6); latest trusted run run_baseline has integrity 0.000 (${UNRELIABLE}).`);
     expect(runIntegrity(decision)).toMatchObject({ passed: true, actual: 0, expected: 0 });
-    expect(await nativeWrite(dir)).toBe(true);
+    expect(await nativeWrite(dir)).toBe(false);
 
     // The waiver is per class: WRITE_HIGH keeps the 0.6 default and stays SIMULATE.
     const writeHigh = check(dir, "WRITE_HIGH");
@@ -241,14 +244,14 @@ describe("per-rule run-integrity threshold", () => {
   it("a threshold the run meets lifts EXECUTE and is named; just below it does not", () => {
     const meets = workspace();
     signOwnerWaiverPolicy(meets, ["WRITE_LOW"], 0.3);
-    writeSealedRun(meets, { ...baselineRunReport("default"), runId: "run_x", integrityIndex: 0.3 });
+    writeSealedRun(meets, { ...baselineRunReport("default"), evidenceCoverage: 0.3, evidenceTrustCoverage: { observed: 0, attested: 0, selfReported: 1 }, runId: "run_x", integrityIndex: 0.3 });
     const passed = check(meets);
     expect(passed.effectiveMode).toBe("EXECUTE");
     expect(passed.reasons).toContain(`RUN INTEGRITY WAIVED: the signed WRITE_LOW rule sets requireRunIntegrityAtLeast 0.3 (AMC default 0.6); latest trusted run run_x has integrity 0.300 (${UNRELIABLE}).`);
 
     const below = workspace();
     signOwnerWaiverPolicy(below, ["WRITE_LOW"], 0.3);
-    writeSealedRun(below, { ...baselineRunReport("default"), runId: "run_x", integrityIndex: 0.299 });
+    writeSealedRun(below, { ...baselineRunReport("default"), evidenceCoverage: 0.3, evidenceTrustCoverage: { observed: 0, attested: 0, selfReported: 1 }, runId: "run_x", integrityIndex: 0.299 });
     const failed = check(below);
     expect(failed.effectiveMode).toBe("SIMULATE");
     expect(failed.reasons).toContain(`UNTRUSTED RUN: latest trusted run run_x has integrity 0.299 (${UNRELIABLE}), below 0.3.`);

@@ -29,6 +29,17 @@ export function latestTrustedRun(workspace: string, agentId: string): { run: Dia
   return anchored;
 }
 
+/**
+ * The run a decision about a tool call reads. The first score run of a workspace cannot verify, because nobody has pinned
+ * the recorder's key yet; `ledgerUnpinnedOnly` says that this is its one fault. That is missing evidence, not evidence
+ * against the agent, so it counts as no run: it earns nothing and satisfies no threshold, and a person's yes may stand in
+ * for it as for any missing evidence. Every other run that does not verify stays what it is and closes the gate.
+ */
+export function latestDecisionRun(workspace: string, agentId: string): { run: DiagnosticReport | null; refusal: string | null } {
+  const latest = latestTrustedRun(workspace, agentId);
+  return latest.run?.ledgerUnpinnedOnly === true && latest.run.trustBoundaryViolated === false ? { run: null, refusal: null } : latest;
+}
+
 function incompleteRefusal(run: DiagnosticReport): string {
   return `diagnostic run ${run.runId} is incomplete because too many questions were excluded`;
 }

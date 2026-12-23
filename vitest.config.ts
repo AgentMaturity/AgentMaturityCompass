@@ -22,6 +22,8 @@ export default defineConfig(({ mode }) => ({
     testTimeout: 30_000,
     // Setup hooks that initialise a workspace exceed Vitest's 10 s default on a loaded CI shard.
     hookTimeout: 30_000,
+    // On a Mac the ledger empties the drive's own buffer at each commit, about 5 ms. Tests do not need that; tests/ledgerDurability.test.ts checks it.
+    env: { AMC_LEDGER_FULLFSYNC: "0" },
     include: [testPattern(mode)],
     globalSetup: ["tests/setup/repoWorkspaceGuard.global.ts"],
     setupFiles: ["tests/setup/vaultPassphrase.ts", "tests/setup/guardWorkspace.ts", "tests/setup/repoWorkspaceGuard.ts"],

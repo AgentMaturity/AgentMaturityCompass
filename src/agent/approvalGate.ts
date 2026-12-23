@@ -155,8 +155,9 @@ export function gateToolCallsOnApproval(
     const reviewed = options.reviewedActionClasses;
     return reviewed && Object.hasOwn(reviewed, toolName) ? reviewed[toolName]! : inner.actionClassOf?.(toolName) ?? null;
   };
+  const asks = (toolName: string, actionClass: ActionClass | null): boolean => isGated(options, toolName, actionClass) || (inner.needsPerson?.(toolName) ?? null) !== null;
   inner.bindApprovalGate?.({
-    gates: (call) => isGated(options, call.name, call.actionClass),
+    gates: (call) => asks(call.name, call.actionClass),
     ...(options.forcedQuestions === true ? { forcedQuestions: true } : {}),
     ask: async (execution, intent) => {
       const decision = await ask(approval, options, { callId: execution.callId, toolName: execution.name, intent,
@@ -179,7 +180,7 @@ export function gateToolCallsOnApproval(
     ...(inner.actionClassOf === undefined ? {} : { actionClassOf: (toolName: string) => inner.actionClassOf!(toolName) }),
     ...(inner.denialBeforeApproval === undefined ? {} : { denialBeforeApproval: (request: ToolCallRequest, gated?: boolean) => inner.denialBeforeApproval!(request, gated) }),
     ...(inner.coerceArguments === undefined ? {} : { coerceArguments: (request: ToolCallRequest) => inner.coerceArguments!(request) }),
-    asksBeforeRunning: (toolName: string): boolean => isGated(options, toolName, classOf(toolName)),
+    asksBeforeRunning: (toolName: string): boolean => asks(toolName, classOf(toolName)),
     ...(options.detached ? { stopOnToolFailure: true as const } : {}),
     schemas: (): readonly ToolSchema[] | null => inner.schemas(),
     executionMode: (request: ToolCallRequest): "parallel" | "exclusive" =>
@@ -187,7 +188,7 @@ export function gateToolCallsOnApproval(
     execute: async (request: ToolCallRequest): Promise<ToolCallOutcome> => {
       // A call whose arguments cannot be read as one call (HP-14) fails in the pipeline; nobody is asked about it.
       if (request.argumentRefusal !== undefined) return inner.execute(request);
-      const gated = isGated(options, request.toolName, classOf(request.toolName));
+      const gated = asks(request.toolName, classOf(request.toolName));
       // HP-28: a call no question covers is put to the PermissionRequest hooks, when there are any; "ask" puts it to a person.
       const asked = !gated && inner.supportsEffectGuard === true && inner.extensionHooks?.handles?.("PermissionRequest", request.toolName) === true
         ? await inner.denialBeforeApproval?.(request, false) ?? null : null;

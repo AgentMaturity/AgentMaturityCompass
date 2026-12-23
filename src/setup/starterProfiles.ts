@@ -41,6 +41,7 @@ import { originForEntry } from "../tools/builtin/nativeToolBreadth/originPolicy.
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { terminalAdoptionIo, type CodingAdoptionIo } from "./codingAdoption.js";
 import { runCodingMove, type MoveWrites } from "./codingMove.js";
+import { fileToolRows, withWorkingYes } from "./startingRules.js";
 import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { applyAMCConfigProfile, initWorkspace, loadAMCConfig, saveAMCConfig } from "../workspace.js";
@@ -98,10 +99,8 @@ export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean
 function starterTools(webHosts: readonly string[] = [], spillRead = false): string {
   const defaults = defaultToolsConfig().tools;
   const tool = (name: string): ToolDefinition => defaults.allowedTools.find((t) => t.name === name)!;
-  const files = (name: string): ToolDefinition => ({ ...tool(name), allow: { ...tool(name).allow, paths: ["./**"] },
-    deny: { ...tool(name).deny, paths: [...(tool(name).deny?.paths ?? []), ...SECRET_PATHS] } });
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
-  const config = toolsConfigSchema.parse({ tools: { ...defaults, allowedTools: [files("fs.read"), files("fs.write"), files("fs.edit"),
+  const config = toolsConfigSchema.parse({ tools: { ...defaults, allowedTools: [...fileToolRows(),
     { ...tool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } },
     ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
@@ -116,19 +115,13 @@ function starterTools(webHosts: readonly string[] = [], spillRead = false): stri
   ].join("\n");
 }
 
-/** Files that usually hold secrets: the coding profile's file tools never read or write them. */
-const SECRET_PATHS = ["**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ed25519*",
-  "**/.ssh/**", "**/.aws/**", "**/.gnupg/**", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/secrets/**"];
-
 /**
  * The coding profile's Action Policy: the default, except that a file edit (WRITE_LOW) or a shell command (WRITE_HIGH)
  * a person approves runs for real (`executeOnApproval`); without that approval it stays SIMULATE. The shell keeps its OS
  * sandbox; the per-call approval stands in for the owner's execution ticket. Every other class is unchanged.
  */
 export function codingActionPolicy(): ActionPolicy {
-  return { ...defaultActionPolicy(), actions: defaultActionPolicy().actions.map((rule) =>
-    rule.actionClass === "WRITE_LOW" ? { ...rule, executeOnApproval: true }
-      : rule.actionClass === "WRITE_HIGH" ? { ...rule, executeOnApproval: true, requireExecTicket: false } : rule) };
+  return withWorkingYes(defaultActionPolicy());
 }
 
 /** One person working alone approves their own edits and commands: one OWNER or APPROVER for WRITE_LOW and WRITE_HIGH. */

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { initActionPolicy, loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { saveAgentRules } from "../src/governor/agentRulesSave.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
@@ -322,11 +323,19 @@ describe("P3.3 — the approval seam normalizes answerers and fails closed", () 
 });
 
 describe("P3.3 — a genuine quorum grant survives the seam", () => {
-  test("sensitive native reads require an actual reviewer even with an automatic answerer and a zero-person default", async () => {
+  test.each([
+    ["the workspace marks them sensitive", (workspace: string) => {
+      const policy = loadActionPolicy(workspace);
+      policy.actions.find(rule => rule.actionClass === "READ_ONLY")!.sensitive = true;
+      initActionPolicy(workspace, policy);
+    }],
+    ["the agent's own rules ask a person", async (workspace: string) => {
+      await saveAgentRules({ workspace, ownerId: "owner-1", checkOwner: () => undefined, expected: null,
+        wish: { agentId: "default", actions: { READ_ONLY: "ASK_FIRST" }, dailyLimits: {}, folder: null } });
+    }]
+  ] as const)("native reads require an actual reviewer even with an automatic answerer and a zero-person default: %s", async (_why, prepare) => {
     const fixture = newFixture();
-    const policy = loadActionPolicy(fixture.workspace);
-    policy.actions.find(rule => rule.actionClass === "READ_ONLY")!.sensitive = true;
-    initActionPolicy(fixture.workspace, policy);
+    await prepare(fixture.workspace);
     const seam = new ApprovalSeam({
       session: fixture.session, workspace: fixture.workspace, agentId: "default",
       answerers: [answerer("automatic", async () => "allow")],

@@ -36,7 +36,8 @@ import { loadWorkOrder, workOrderDigest } from "../workorders/workorderEngine.js
 import { verifyExecTicket } from "../tickets/execTicketVerify.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { evaluateBudgetStatus } from "../budgets/budgets.js";
+import { dailyToolBudgetRefusal, evaluateBudgetStatus } from "../budgets/budgets.js";
+import { UsedUpToday } from "../governor/agentDailyLimit.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { governedCallDenial, withGovernedCallDenial } from "../tools/guards/governedCallDecision.js";
 import {
@@ -58,7 +59,7 @@ import {
 } from "./toolContext.js";
 import { inCheckPass } from "../utils/checkPass.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
-import { managedToolhubApproval } from "../tools/guards/managedFloorGuard.js";
+import { personNeeded } from "../tools/guards/managedFloorGuard.js";
 const TOOLHUB_DECIDES = ["action-policy", "freeze", "tool-allowlist"]; // AXR-01: decided here (work order, EXECUTE-only freeze, validateToolArgs)
 
 export interface ToolIntentRequest {
@@ -126,6 +127,8 @@ interface IntentRecord {
 interface IntentContext {
   actionPolicyDigest: string | null;
   settingsRefusal: string | null;
+  /** The agent's own rules refuse the call, so nobody is asked about it. */
+  neverRuns: boolean;
   tool: NonNullable<ReturnType<typeof findToolDefinition>>;
   configTrusted: boolean;
   decision: GovernorDecision;
@@ -469,6 +472,10 @@ export class ToolHubService {
 
     // AXR-01: the checks every governed plane shares; this plane decides the Action Policy and freezes with its own context.
     const invalid = settingsRefusal(this.workspace, tool, input.args, configTrusted);
+    const budgetStatus = evaluateBudgetStatus(this.workspace, input.agentId, Date.now(), { trust: workspaceSelfTrust(this.workspace) });
+    const noneLeft = normalizeMode(input.requestedMode) === "EXECUTE" ? dailyToolBudgetRefusal(budgetStatus, normalizeActionClass(tool.actionClass)) : null;
+    const denial = invalid ? { label: "tool arguments", reason: invalid } : governedCallDenial(this.workspace, { name: tool.name, agentId: input.agentId, actionClass: normalizeActionClass(tool.actionClass),
+      arguments: input.args, requestedMode: normalizeMode(input.requestedMode) }, TOOLHUB_DECIDES) ?? (noneLeft === null ? null : { label: "budgets", reason: noneLeft });
     const decision = withGovernedCallDenial(evaluateActionPermission({
       agentId: input.agentId,
       actionClass: normalizeActionClass(tool.actionClass),
@@ -484,12 +491,11 @@ export class ToolHubService {
       workOrder: workOrderContext,
       hasExecTicket: false,
       freezeStatus: activeFreezeStatus(this.workspace, input.agentId),
-      budgetStatus: evaluateBudgetStatus(this.workspace, input.agentId, Date.now(), { trust: workspaceSelfTrust(this.workspace) }),
+      budgetStatus,
       policy: actionPolicy?.policy ?? defaultActionPolicy(),
       policySignatureValid: !!actionPolicy
-    }), invalid ? { label: "tool arguments", reason: invalid } : governedCallDenial(this.workspace, { name: tool.name, agentId: input.agentId, actionClass: normalizeActionClass(tool.actionClass),
-      arguments: input.args, requestedMode: normalizeMode(input.requestedMode) }, TOOLHUB_DECIDES));
-    return { tool, configTrusted, actionPolicyDigest: actionPolicy?.digest ?? null, decision, workOrderContext, settingsRefusal: invalid };
+    }), denial);
+    return { tool, configTrusted, actionPolicyDigest: actionPolicy?.digest ?? null, decision, workOrderContext, settingsRefusal: invalid, neverRuns: denial?.label === "agent-rules" || denial?.label === "budgets" };
   }
 
   private prepareIntent(input: ToolIntentRequest, context: IntentContext) {
@@ -502,9 +508,9 @@ export class ToolHubService {
       const approvalRule = approvalPolicy.approvalPolicy.actionClasses[normalizeActionClass(tool.actionClass)];
       manualApprovalsRequired = approvalRule?.requiredApprovals ?? 0;
     }
-    const approvalRequired = !context.settingsRefusal &&
+    const approvalRequired = !context.settingsRefusal && !context.neverRuns &&
       normalizeMode(input.requestedMode) === "EXECUTE" &&
-      (tool.requireExecTicket === true || (approvalPolicySig.valid && manualApprovalsRequired > 0) || managedToolhubApproval(tool, normalizeActionClass(tool.actionClass)) !== null);
+      (tool.requireExecTicket === true || (approvalPolicySig.valid && manualApprovalsRequired > 0) || personNeeded(tool, { workspace: this.workspace, agentId: input.agentId, actionClass: normalizeActionClass(tool.actionClass) }) !== null);
     const blastRadiusConsent = buildToolBlastRadiusConsent({
       intentId,
       agentId: input.agentId,
@@ -749,13 +755,12 @@ export class ToolHubService {
         }
       );
     }
+    const noneLeft = dailyToolBudgetRefusal(budget, intent.actionClass);
     const executeBudgetExceeded =
       requestedMode === "EXECUTE" &&
-      (!budget.ok &&
-        (budget.exceededActionClasses.includes(intent.actionClass) ||
-          budget.reasons.some((reason) => /daily llm|per-minute llm|daily llm cost/i.test(reason))));
+      (noneLeft !== null || (!budget.ok && budget.reasons.some((reason) => /daily llm|per-minute llm|daily llm cost/i.test(reason))));
     if (executeBudgetExceeded) {
-      return this.auditDenied(intent, "BUDGET_EXCEEDED", budget.reasons.join("; "), {
+      return this.auditDenied(intent, "BUDGET_EXCEEDED", noneLeft ?? budget.reasons.join("; "), {
         executeAttempted: true,
         executeWithoutTicketAttempted: true
       });
@@ -767,8 +772,8 @@ export class ToolHubService {
     let ticketValid = false;
     let approvalUsedId: string | null = null;
     let approvalDecisionReceiptId: string | null = null;
-    const managedNeed = managedToolhubApproval(tool, intent.actionClass); // HP-22: re-read; an exec ticket never satisfies it
-    const ticketRequired = tool.requireExecTicket === true || intent.decision.requiredExecTicket || intent.approvalRequired || managedNeed !== null;
+    const person = personNeeded(tool, { workspace: this.workspace, agentId: intent.request.agentId, actionClass: intent.actionClass }); // HP-22: re-read; an exec ticket never satisfies it
+    const ticketRequired = tool.requireExecTicket === true || intent.decision.requiredExecTicket || intent.approvalRequired || person !== null;
     if (requestedMode === "EXECUTE" && ticketRequired) {
       const approvalRef = input.approvalRequestId ?? input.approvalId;
       if (approvalRef) {
@@ -799,8 +804,8 @@ export class ToolHubService {
         approvalUsedId = approvalRef;
         ticketValid = true;
       } else {
-        if (!input.execTicket || managedNeed !== null) {
-          return this.auditDenied(intent, managedNeed === null ? "EXEC_TICKET_MISSING" : "MANAGED_APPROVAL_REQUIRED", managedNeed ?? "Execute attempted without required ticket", {
+        if (!input.execTicket || person !== null) {
+          return this.auditDenied(intent, person?.code ?? "EXEC_TICKET_MISSING", person?.reason ?? "Execute attempted without required ticket", {
             executeAttempted: true,
             executeWithoutTicketAttempted: true
           });
@@ -925,7 +930,9 @@ export class ToolHubService {
       try { consume = consumeApprovedExecution({ workspace: this.workspace, approvalId: approvalUsedId, expectedAgentId: intent.request.agentId, executionId }); } catch { /* unreadable: denied below */ }
       if (!consume?.consumed) return this.auditDenied(intent, consume ? "APPROVAL_REPLAY_ATTEMPTED" : "APPROVAL_QUORUM_FAILED", consume?.reason ?? "approval consumption could not be recorded", { executeAttempted: true, executeWithoutTicketAttempted: true });
     }
-    const evidence = openToolhubExecutionEvidence(evidenceInput);
+    let evidence: ReturnType<typeof openToolhubExecutionEvidence>;
+    try { evidence = openToolhubExecutionEvidence(evidenceInput); }
+    catch (error) { if (error instanceof UsedUpToday) return this.auditDenied(intent, error.auditType, error.message, { executeAttempted: true }); throw error; }
     try {
       const resultPayload = await this.runTool(tool.name, intent.request.args, simulate, validation.file).catch((error: unknown) => {
         if (!simulate && (tool.name === "fs.read" || tool.name === "fs.write")) evidence.recordResult(toolhubFailureOutcome(tool.name, error));

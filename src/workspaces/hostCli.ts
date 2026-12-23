@@ -53,7 +53,7 @@ export function hostWorkspaceCreateCli(params: {
   });
   const dir = hostWorkspaceDir(params.hostDir, workspaceId);
   if (!pathExists(join(dir, ".amc"))) {
-    initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+    initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated", startingRules: true });
   }
   appendHostAudit(params.hostDir, "WORKSPACE_CREATED", null, {
     workspaceId

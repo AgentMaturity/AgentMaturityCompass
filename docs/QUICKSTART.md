@@ -82,18 +82,19 @@ Follow the explicit stub/echo command it prints. This exercises local recording,
 
 ### First governed turn in three actions (keyless)
 
-A fresh workspace denies every workspace tool call (`--tools workspace`: `fs.read`,
-`fs.write`, `bash`) with `missing-policy` until its Runtime Firewall policy is signed.
-`amc init` signs `tools.yaml` but leaves that policy to an explicit operator action,
-and prints the three actions below. The keyless stub turn uses the `echo`
-demonstration seam, which the firewall and allowlist do not govern; what it
-demonstrates is signed recording and verification, and the policy is what the
-workspace tools then run under:
+A new workspace starts with signed rules for its tools (`--tools workspace`). `fs.read`,
+`ls` and `glob` run on their own inside the folder. `fs.write` and `fs.edit` ask first and
+run after one person says yes. There is no shell and no network tool, and files that
+usually hold secrets stay closed. See [Starting rules](GOVERNOR.md#starting-rules). A
+workspace made by an earlier version denies every workspace tool call with
+`missing-policy` until `amc firewall enable` has signed its Runtime Firewall policy.
+
+The keyless stub turn uses the `echo` demonstration seam, which the firewall and
+allowlist do not govern. It demonstrates signed recording and verification:
 
 ```bash
 export AMC_VAULT_PASSPHRASE='<a passphrase you keep>'   # every signing command reads it from the shell
-amc init --minimal                                        # 0. workspace, keys, signed tools.yaml
-amc firewall enable                                       # 1. create + sign the Runtime Firewall policy (idempotent; explains what it wrote)
+amc init --minimal                                        # 1. workspace, keys and signed starting rules
 shasum -a 256 .amc/keys/monitor_ed25519.pub              #    record the monitor fingerprint outside the workspace
 amc --agent default agent-loop run "Check recording with a local demonstration." --provider stub --model amc-stub-1 --tools echo --max-steps 2 --max-tokens 512   # 2. governed keyless turn
 amc agent-loop verify <session-id> --expect-monitor <monitor sha256>   # 3. verify the recorded evidence (the run prints the session id)
@@ -111,10 +112,11 @@ amc firewall enable?` (the default is No; answer `y`). Where nothing can keep it
 (`AMC_VAULT_REMEMBER=0`, no terminal, CI, or an agent's shell), `amc init --minimal`
 prints the `export` line once instead; save it, because without it every signing
 command refuses with `Vault locked`.
-`amc firewall enable` run twice writes nothing the second time and says so; changing
-`--mode` writes a new signed revision.
+In a new workspace `amc firewall enable` writes nothing and says so, because the policy
+is there already; changing `--mode` writes a new signed revision.
 
-Measured on 2026-09-14 in the integrating root checkout at commit `d635a5e2` (Darwin
+Measured on 2026-09-14, when a new workspace still started without the firewall policy,
+in the integrating root checkout at commit `d635a5e2` (Darwin
 25.6.0 arm64, Node v25.5.0, `dist/cli.js` built from that source, a fresh temporary
 workspace, stub provider; [receipt](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/AMC_OS/RESEARCH/2026-09-14-fleet-sequential/README.md)):
 `init --minimal` 1.19 s, `amc doctor` before enabling 1.86 s (`runtime-firewall-policy`
@@ -128,7 +130,7 @@ plus this change gave the same shape (1.21 / 0.75 / 0.84 / 0.73 s). Before
 `amc firewall enable`, the same stub turn runs identically: its `echo` tool result is
 recorded `outcome OK, denied false` (read from the ledger row meta at `d635a5e2`),
 because the echo seam is a demonstration outside the firewall and allowlist. The
-deny-by-default behaviour for workspace tools is covered by
+deny-by-default behaviour of a workspace without that policy is covered by
 `tests/firewallDenyByDefault.test.ts` and `tests/agentToolsetWiring.test.ts`, and a
 `--tools workspace` run refuses up front ("the workspace toolset is not ready") naming
 `amc firewall enable`; `amc doctor` names the same fix. These are single measured

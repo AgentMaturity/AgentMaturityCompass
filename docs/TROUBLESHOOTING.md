@@ -137,6 +137,25 @@ amc doctor
 
 If you use Docker, Compose or Helm, see the related deployment docs.
 
+### A check of the records failed
+
+When `amc verify`, `amc verify all`, `amc evidence verify` or `amc session verify` fails, AMC puts the cause into the list of problems. You find it with `amc incident list` and in the operator inbox. Each cause has one entry, however often the check runs, and the entry says what failed.
+
+1. Run `amc verify all` and read what is wrong.
+2. Repair the cause. `amc verify --repair` explains a damaged store and changes nothing without `--apply`. An edited settings file has to be put back or signed again.
+3. Run the same check again. When it passes, AMC closes the entry. When it fails later, AMC opens a new one.
+
+If a message channel is connected, it gets `INCIDENT_CREATED` for a new entry and `INCIDENT_CLOSED` for its end, where `.amc/integrations.yaml` names a channel for them.
+
+Some checks neither open nor close an entry:
+
+- A check that skipped something, or that could not compare where the records end on this computer, closes nothing.
+- A check with `--allow-unanchored`, `--accept-quarantined` or a similar option accepts less, so it changes nothing in the list.
+- "NOT ANCHORED" in a new workspace is not a damage. Nobody has recorded the key outside the workspace yet.
+- AMC signs each entry. With a locked vault it writes nothing and says so: `AMC could not update the list of problems, because the vault is locked.`
+
+If a repair puts another store in place, the old entry stays with the old store.
+
 ### Vault is locked
 
 Commands that sign records need the vault passphrase. In a terminal, a signing command such as `amc firewall enable` asks `Use the vault passphrase saved in <location> to sign amc firewall enable?` when one is remembered (the default is No; answer `y`), or asks you to type the passphrase when none is. In a script, set `AMC_VAULT_PASSPHRASE` first. `amc vault unlock` unlocks only its own process. In `amc agent-loop chat`, a locked vault ends the turn with `VAULT_LOCKED` and the words `The vault is locked, so the turn could not be signed.`; run chat from your own terminal, or export `AMC_VAULT_PASSPHRASE`.

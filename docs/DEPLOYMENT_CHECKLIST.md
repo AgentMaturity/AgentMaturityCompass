@@ -26,7 +26,7 @@ Complete these checks before going live. Every item is a real `amc` command.
 - [ ] Action policy created. `amc policy action init && amc policy action verify`
 - [ ] Approval policy created. `amc policy approval init && amc policy approval verify`
 - [ ] RBAC configured. `amc user init --username <owner> && amc user add --username <admin> --role OWNER`
-- [ ] Runtime Firewall policy signed. `amc firewall enable` (add `--mode block` to enforce). Without a policy every native tool call is denied and `amc doctor --strict` fails.
+- [ ] Runtime Firewall policy signed. A new workspace starts with one in the mode `warn`. An older one needs `amc firewall enable` (add `--mode block` to enforce). Without a policy every native tool call is denied and `amc doctor --strict` fails.
 
 ## Trust & Anti-Cheat
 
@@ -112,6 +112,7 @@ amc verify all --json --expect-monitor <monitor sha256>
     - { apiGroups: ["apps"], resources: ["deployments"], verbs: ["get"] }
   ```
   Bind the Role to the `amc-verify` service account with a RoleBinding. The job execs into the Studio pod instead of mounting the data itself: the workspace claim (`workspace.persistence`, ReadWriteOnce, one replica, `Recreate`) cannot be attached by a second pod, and the `amcHomeState` claim holds this machine's anti-rollback marks, not the ledger, so a separate pod without it would accept a rolled-back revocation list. Never switch the workspace claim to ReadWriteMany or NFS: the ledger is SQLite in WAL mode and needs one host.
+- A failed check also opens one entry in AMC's own list of problems and tells a connected message channel ([A check of the records failed](TROUBLESHOOTING.md#a-check-of-the-records-failed)). Keep your own alert: whoever controls the workspace can change that list too.
 - Exit codes of `amc verify all`; alert on any non-zero exit, and read the reason in the JSON's `checks[].details`:
 
   | Exit | Meaning |

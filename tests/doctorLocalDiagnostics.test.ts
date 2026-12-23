@@ -73,7 +73,7 @@ describe("local doctor and explicit live-probe boundary", () => {
       vi.stubEnv("AMC_LEDGER_SQLITE_SYNCHRONOUS", "FULL");
       vi.stubEnv("AMC_LEDGER_FULLFSYNC", undefined);
       const line = async () => (await runDoctorCli(root)).text.split("\n").find(l => l.includes("fullfsync="));
-      expect(await line()).toMatch(/synchronous=FULL.*fullfsync=off.*crash.*power loss/i);
+      expect(await line()).toMatch(process.platform === "darwin" ? /synchronous=FULL.*fullfsync=on.*macOS/i : /synchronous=FULL.*fullfsync=off.*crash.*power loss/i);
       writeFileSync(join(root, ".amc", "amc.config.yaml"), "security:\n  durability: power-loss\n");
       expect(await line()).toMatch(/fullfsync=on.*macOS/i);
       vi.stubEnv("AMC_LEDGER_FULLFSYNC", "0");

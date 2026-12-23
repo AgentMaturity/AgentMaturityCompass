@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { intersectDelegationScopes } from "../agent/delegationScope.js";
 import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalConsumed, loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import { cliInitiator, consumeApprovedExecution, verifyApprovalForExecution } from "../approvals/approvalEngine.js";
+import { firstPolicyBytes } from "../approvals/approvalPolicyEngine.js";
 import { activeUserRecord } from "../auth/authApi.js";
 import { assertContract } from "../contracts/index.js";
 import { purposeResource } from "../dataflow/purposePolicy.js";
@@ -105,7 +106,7 @@ const message = (error: unknown): string => {
 const failed = (failure: RecheckFailure, reason: string): Failed => ({ ok: false, failures: [failure], reason });
 
 /** The digest of a policy file as the approvals engine binds it; absent is a named sentinel, unreadable throws. */
-function fileDigest(workspace: string, rel: string, missing: string): string {
+function fileDigest(workspace: string, rel: string, missing: string | Buffer): string {
   try {
     return sha256Hex(readFileSync(join(workspace, rel)));
   } catch (error) {
@@ -131,7 +132,8 @@ function actionFacts(call: Call, compiled?: CompiledPolicyFacts): { readonly ok:
       policyRevision: compiled?.revision ?? null,
       toolsConfigDigest: snapshot.digestSha256 ?? fileDigest(call.workspace, ".amc/tools.yaml", "missing-tools"),
       actionPolicyDigest: fileDigest(call.workspace, ".amc/action-policy.yaml", "missing-action-policy"),
-      approvalPolicyDigest: fileDigest(call.workspace, ".amc/approval-policy.yaml", "missing-approval-policy"),
+      // Absent, the first request writes exactly these rules, after this intent is bound: that is no change of them.
+      approvalPolicyDigest: fileDigest(call.workspace, ".amc/approval-policy.yaml", firstPolicyBytes()),
       budgetsDigest: fileDigest(call.workspace, ".amc/budgets.yaml", "missing-budgets")
     };
     const deploymentDigest = sha256Hex(canonicalize({ amcVersion, toolsConfigDigest: policy.toolsConfigDigest,

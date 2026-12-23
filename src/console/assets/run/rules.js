@@ -85,11 +85,15 @@ function plan(s,p) {
     ${btn("Open the plan", { to: planUrl(p) })}</section>`;
 }
 
+function position(rule) {
+  return html`${rule?.sentence || rule?.outcome || "AMC could not read this rule."}${rule?.aDay != null && html` · ${rule.aDay} a day`}`;
+}
+
 function edit(s) {
   const own = s.own;
   if (!own || own.agentId !== s.id || !own.kinds?.length) return "";
   return html`<details id="own"><summary>Rules for this agent</summary><p>${own.sentence} ${own.savedBy}</p>
-    ${own.kinds.map(k => html`<p>${action(k.actionClass)} · House · ${k.house} · This agent · ${k.agent}</p>`)}
+    ${own.kinds.map(k => html`<p>${action(k.actionClass)} · House · ${position(k.house)} · This agent · ${position(k.agent)}</p>`)}
     ${role(s,"OWNER") && s.kill?.active === false && s.freeze?.active === false ? html`<form data-act="reviewRules">
     ${own.kinds.map(({actionClass:k}) => html`<label for="kind-${k}">${action(k)}</label>
       <select id="kind-${k}" name="${k}">${[["","Keep the house rule"],["ASK_FIRST","Asks first"],["NEVER","Never"]]

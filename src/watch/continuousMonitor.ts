@@ -123,7 +123,8 @@ export class ContinuousMonitor extends EventEmitter {
       ensureLocalMonitorVaultPassphrase(this.config.workspace);
       initWorkspace({
         workspacePath: this.config.workspace,
-        agentId: this.config.agentId
+        agentId: this.config.agentId,
+        startingRules: true // only for a workspace made here; an existing one stays as it is
       });
       this.emit("started", { agentId: this.config.agentId, ts: this.startedAt });
 

@@ -42,16 +42,36 @@ export async function recordEnqueueFailure(workspace: string, eventName: SourceE
   process.emitWarning(`Could not queue the connector notification for ${eventName}.`, "AmcConnectorPublicationWarning");
 }
 
+const queueing = new Set<Promise<void>>();
+
+function handOver(message: Promise<void>): void {
+  const queued: Promise<void> = message.finally(() => queueing.delete(queued));
+  queueing.add(queued);
+}
+
+/** Ends when every message handed over so far is in the queue, or its failure is recorded. A command that exits by itself waits for it. */
+export async function connectorMessagesQueued(): Promise<void> {
+  await Promise.all(queueing);
+}
+
 function publish(workspace: string, agentId: string, eventName: SourceEvent, details: Record<string, unknown>, trigger?: string): void {
   if (process.env.AMC_NO_SIGN === "1" || !configured(workspace)) return;
-  void import("./integrationDispatcher.js")
+  handOver(import("./integrationDispatcher.js")
     .then(async ({ enqueueConnectorIntegrationEvent }) => {
       const stopIncident = trigger?.startsWith("kill_switch:") &&
         (await import("./connectionNotices.js")).isWorkspaceStopIncident(workspace, trigger);
-      return enqueueConnectorIntegrationEvent({ workspace, agentId, eventName, stopIncident: !!stopIncident,
+      await enqueueConnectorIntegrationEvent({ workspace, agentId, eventName, stopIncident: !!stopIncident,
         summary: "AMC signed a source event.", details });
     })
-    .catch(() => recordEnqueueFailure(workspace, eventName));
+    .catch(() => recordEnqueueFailure(workspace, eventName)));
+}
+
+/** Slack and plain webhooks hear only what is sent to them; the connectors hear of a signed incident by themselves (above). */
+export function tellWebhooks(workspace: string, agentId: string, eventName: IncidentEvent, summary: string, incidentId: string): void {
+  if (!configured(workspace)) return;
+  handOver(import("./integrationDispatcher.js")
+    .then(async ({ dispatchIntegrationEvent }) => { await dispatchIntegrationEvent({ workspace, agentId, eventName, summary, details: { incidentId } }); })
+    .catch(() => undefined)); // The queue keeps what could not be sent, and publish() records a file of channels that is refused.
 }
 
 /** The original writer's return value and error behavior are preserved. */

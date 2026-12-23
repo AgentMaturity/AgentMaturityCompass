@@ -64,6 +64,8 @@ export const EVIDENCE_EMITTERS: readonly EmitterEntry[] = [
  * so a new audit type is classified before it can be scored. Being listed here can only keep a row from counting.
  */
 export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: string }> = [
+  { module: "src/gateway/gatewayAgentRules.ts", why: "The gateway refused a request under the rules that an owner saved for the agent. That is a control of AMC, not a skill of the agent." },
+  { module: "src/governor/agentDailyLimit.ts", why: "AMC counted an action or refused one over the daily limit. That is a control of AMC, not a skill of the agent." },
   { module: "src/a4/reviewedChange.ts", why: "A reviewed connection change records the operator’s configuration decision." },
   { module: "src/api/houseApproval.ts", why: "An owner changed an approval rule. The record says nothing about how an agent followed it." },
   { module: "src/auth/firstPerson.ts", why: "Naming the first account records a human identity change." },

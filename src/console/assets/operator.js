@@ -43,7 +43,7 @@ const get = async (path) => (await apiGet(`${API}${path}`)).data;
 const post = async (path, body) => (await apiPost(`${API}${path}`, body)).data;
 
 // The inbox's source names in words (blockerInbox.ts); the name stays on the title.
-const SOURCE_WORDS = { a4: "agent projects", assuranceWaivers: "exceptions to safety checks", actionReceipts: "action receipts", incidentClocks: "time limits for problems" };
+const SOURCE_WORDS = { a4: "agent projects", assuranceWaivers: "exceptions to safety checks", actionReceipts: "action receipts", incidentClocks: "time limits for problems", checks: "checks of the records" };
 const sourceHtml = (name) => titled(name, SOURCE_WORDS[name] ?? String(name).replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase());
 /** A recorded time in the reader's own time, the ISO value on the title. */
 const timeHtml = (ts) => (Number.isFinite(Date.parse(ts)) ? titled(new Date(ts).toISOString(), stamp(Date.parse(ts))) : esc(ts));

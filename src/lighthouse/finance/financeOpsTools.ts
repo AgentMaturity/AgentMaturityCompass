@@ -9,6 +9,7 @@ import { loadActiveCompiledPolicy } from "../../catalog/compiler/activate.js";
 import { isEgressRefusal } from "../../residency/checkEgress.js";
 import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import { compiledPolicyGuard } from "../../tools/guards/compiledPolicyGuard.js";
+import { agentRulesGuard, managedApprovalFor } from "../../tools/guards/managedFloorGuard.js";
 import {
   budgetGuard, networkEgressGuard, promptInjectionGuard, runtimeFirewallGuard, toolhubAllowlistGuard
 } from "../../tools/guards/policyGuards.js";
@@ -242,6 +243,7 @@ export function createFinanceOpsTools(options: FinanceOpsOptions): {
   // The guards every governed native call passes (agentToolset.ts), ahead of the finance guards: signed budgets are
   // reserved and counted, and the firewall, injection and policy checks apply to finance calls too.
   registry.guard("compiled-policy", compiledPolicyGuard(workspace, null));
+  registry.guard("agent-rules", agentRulesGuard);
   registry.guard("prompt-injection", promptInjectionGuard());
   registry.guard("runtime-firewall", runtimeFirewallGuard(workspace));
   registry.guard("budgets", budgetGuard(workspace, options.sessionId));
@@ -267,7 +269,7 @@ export function createFinanceOpsTools(options: FinanceOpsOptions): {
     }
   }, options.agentId);
   const pipeline = new ToolPipeline({ registry, workspace, approve: refresh, approvalRequiredFor: financial,
-    boundApprovalRequiredFor: financial, authorizeClasses: DEFAULT_AUTHORIZE_CLASSES,
+    boundApprovalRequiredFor: financial, authorizeClasses: DEFAULT_AUTHORIZE_CLASSES, managedApproval: managedApprovalFor(workspace),
     authorizationContext: options.authorizationContext, journal: options.journal, record: options.record });
   const lookupOnly: ReconcileAdapter = Object.freeze({ adapterId: "native", lookup: readerAdapter.lookup });
   return { registry, pipeline, adapters: new Map([["native", lookupOnly]]) };

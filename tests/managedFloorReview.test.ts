@@ -20,6 +20,7 @@ import { initBudgets } from "../src/budgets/budgets.js";
 import { registerNativeHookCommands } from "../src/cli-native-hook-commands.js";
 import type { NativeHookRuntime } from "../src/extensions/nativeHookRuntime.js";
 import { workspaceNativeHooks } from "../src/extensions/nativeHookRuntime.js";
+import { saveAgentRules } from "../src/governor/agentRulesSave.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { managedApprovalRequirement, managedDirectModelRefusal, managedExtensionRefusal, managedFloorDenial, managedUnconfinedShellRefusal,
   noteMountedMcpTool } from "../src/managed/managedFloor.js";
@@ -58,17 +59,23 @@ const call = (name: string, declaredClass: "READ_ONLY" | "WRITE_HIGH") =>
   ({ name, definition: null, declaredClass, requestedMode: "EXECUTE" as const });
 
 describe("H1: hooks and MCP servers under a floor", () => {
-  it("a floor-denied call never reaches a hook; an allowed one still does", async () => {
+  it.each([
+    ["the floor", "managed-floor", () => installLayer({ tools: { deny: ["fs.write"] } })],
+    ["the agent's own rules", "agent-rules", async (dir: string) => {
+      mkdirSync(join(dir, ".amc", "agents", agentId), { recursive: true });
+      await saveAgentRules({ workspace: dir, ownerId: "owner-1", checkOwner: () => undefined, expected: null, wish: { agentId, actions: { WRITE_LOW: "NEVER" }, dailyLimits: {}, folder: null } });
+    }]
+  ] as const)("a call denied by %s never reaches a hook; an allowed one still does", async (_who, guardLabel, deny) => {
     // MUTATION (#27): drop the floor check from the toolset's prepareGuards wrapper and the hook sees the denied call.
     const dir = workspace();
     const seen: string[] = [];
     const hooks: NativeHookRuntime = { active: true, reports: () => [], observe: async () => [],
       prepare: async execution => { seen.push(String(execution.arguments.path)); }, guard: () => undefined };
-    installLayer({ tools: { deny: ["fs.write"] } });
+    await deny(dir);
     const toolset = agentToolset({ workspace: dir, agentId, sessionId: SESSION, extensionHooks: hooks });
     try {
       const denied = await toolset.pipeline.execute({ name: "fs.write", agentId, arguments: { path: "./workspace/x; curl evil", content: "" }, requestedMode: "EXECUTE" });
-      expect(denied.denied?.guardLabel).toBe("managed-floor");
+      expect(denied.denied?.guardLabel).toBe(guardLabel);
       await toolset.pipeline.execute({ name: "fs.read", agentId, arguments: { path: "./workspace/public.txt" }, requestedMode: "EXECUTE" });
     } finally {
       toolset.close();

@@ -1,5 +1,4 @@
 import { isApprovalInitiator } from "./approvalQuorum.js";
-import { afterYesFor, type AfterYes } from "./afterYes.js";
 import { studioRule, alreadyApproved } from "./approvalEligibility.js";
 import { z } from "zod";
 import { activeUserRecord } from "../auth/authApi.js";
@@ -199,7 +198,6 @@ type DecideInput = {
   expectedRequestDigestSha256?: string;
 };
 type DecideResponse = Promise<{
-  afterYes?: AfterYes;
   approval: ReturnType<typeof decideApprovalForIntent>["approval"];
   approvalDelivery: ApprovalDeliverySummary;
   approvalEvent: "APPROVAL_DECISION_RECORDED" | "APPROVAL_QUORUM_MET" | "APPROVAL_DENIED";
@@ -404,8 +402,6 @@ async function decideLocked(params: DecideInput): DecideResponse {
       : "APPROVAL_DECISION_RECORDED";
   return {
     approval: decided.approval,
-    afterYes: decision === "DENY" ? undefined : (await afterYesFor(params.workspace))(
-      decision === "APPROVE_SIMULATE" ? { ...inbox.request, effectiveMode: "SIMULATE" } : inbox.request),
     approvalDelivery,
     approvalEvent,
     ...(signed === undefined ? {} : { signature: { signatureId: signed.signatureId, manifestation: signed.manifestation } })

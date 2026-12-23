@@ -3430,12 +3430,9 @@ export interface AMCConfig {
     /**
      * Storage durability for the signed ledger.
      *
-     * "crash" (default): commits survive a process or OS crash while the drive
-     * stays powered — SQLite's synchronous=FULL. Fast (~22k commits/s here).
-     * "power-loss": also survives power loss / drive-cache loss by forcing
-     * fcntl(F_FULLFSYNC) on macOS (PRAGMA fullfsync=1). Correct for a
-     * mission-critical regulated deployment on real hardware, but ~96x slower
-     * per commit on this platform, so it is opt-in rather than the default.
+     * "crash" uses SQLite synchronous=FULL. On macOS both settings request
+     * F_FULLFSYNC before AMC publishes the committed head. "power-loss" sets
+     * PRAGMA fullfsync on every platform. AMC_LEDGER_FULLFSYNC overrides both.
      */
     durability?: "crash" | "power-loss";
   };

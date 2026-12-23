@@ -117,6 +117,13 @@ export async function bodyJsonSchema<T>(req: IncomingMessage, schema: ZodType<T>
   }
 }
 
+/** For a route that signs what an owner saw: every option stands in the body, so none can come in through the address. */
+export function bodyWithoutQuery<T>(req: IncomingMessage, schema: ZodType<T>): Promise<T> {
+  if (new URL(req.url ?? "/", "http://studio").searchParams.size > 0)
+    throw new RequestBodyError("Send options in the JSON body. Query options are not accepted.");
+  return bodyJsonSchema(req, schema);
+}
+
 /* ── Query parameter extraction ──────────────────────────────────── */
 
 export function queryParam(url: string, key: string): string | undefined {

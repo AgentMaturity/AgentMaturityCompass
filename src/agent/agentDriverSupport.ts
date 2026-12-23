@@ -29,7 +29,7 @@ export function observedToolSeam(tools: AgentToolSeam, observe: (event: NativeEx
     prepareStep: tools.prepareStep?.bind(tools), authorizationIntent: tools.authorizationIntent?.bind(tools),
     recordUnofferedCall: tools.recordUnofferedCall?.bind(tools),
     bindApprovalGate: tools.bindApprovalGate?.bind(tools), denialBeforeApproval: tools.denialBeforeApproval?.bind(tools),
-    asksBeforeRunning: tools.asksBeforeRunning?.bind(tools), coerceArguments: tools.coerceArguments?.bind(tools),
+    asksBeforeRunning: tools.asksBeforeRunning?.bind(tools), needsPerson: tools.needsPerson?.bind(tools), coerceArguments: tools.coerceArguments?.bind(tools),
     execute: async request => {
       await observe({ kind: "tool-start", turn: request.turn, step: request.step, toolName: request.toolName }, request.signal);
       let settled: { ok: boolean; outputSha256: string; outputBytes: number } | undefined;

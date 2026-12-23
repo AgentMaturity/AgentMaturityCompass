@@ -17,7 +17,8 @@ export function accountEvent(type: string): boolean {
 }
 
 const changes = new Set(["POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
-  "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE"]);
+  "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
+  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
 
 export function recordType(event: string, meta: Fields): string {
@@ -110,6 +111,12 @@ export const sentences: Readonly<Record<string, string>> = {
   CONSOLE_BUDGETS_UPDATED: "The spending limits changed.",
   CONSOLE_APPROVAL_RULE_UPDATED: "An owner changed who must say yes.",
   POLICY_PACK_APPLIED: "A set of rules was applied.",
+  WORKSPACE_RULES_SWITCH_STARTED: "An owner began to switch on a set of rules.",
+  WORKSPACE_RULES_SWITCHED: "An owner switched on a set of rules.",
+  AGENT_RULES_SAVED: "An owner saved the rules of an agent.",
+  AGENT_RULES_REFUSED: "AMC refused a request because of the rules of an agent.",
+  AGENT_ACTION_COUNTED: "AMC counted an action toward a daily limit.",
+  EVIDENCE_STORE_ARCHIVED: "AMC put an old store of records aside and began a new one.",
   HUMAN_POLICY_PACK_APPLY: "A person applied a set of rules.",
   "user/message": "A person sent a message.",
   "user/attachment": "A person attached a file.",

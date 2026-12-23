@@ -279,7 +279,9 @@ removal of the newest evidence cannot be detected here, reports `headAnchor.chec
 code. Add `--require-head-anchor` to any of the commands above to make that case exit 3 with `ok: false` and
 `status: "head-anchor-unavailable"`. Writing the record never fails a write: if it cannot be saved, nothing is
 recorded and verification reports the anchor as not checked. The head anchor never stops a session from being
-read, continued or written; it only changes verification results.
+read, continued or written. It changes verification results, and it stops the calls of agents while the store does not
+hold the recorded place: AMC then cannot tell whether an owner made the rules of an agent stricter (see
+[Stricter rules for one agent](GOVERNOR.md#stricter-rules-for-one-agent)).
 
 Exported session bundles and the standalone verifier carry no machine record, so they behave as before; see
 [Standalone verifier](STANDALONE_VERIFIER.md).

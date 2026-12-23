@@ -1014,7 +1014,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
           name
         });
         const dir = hostWorkspaceDir(options.hostDir, workspaceId);
-        initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
+        initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated", startingRules: true });
         grantMembership({
           hostDir: options.hostDir,
           username: auth.username,

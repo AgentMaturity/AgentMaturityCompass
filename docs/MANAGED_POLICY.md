@@ -368,6 +368,7 @@ Not bound in this version:
 Each effective-policy receipt a native session writes records the floor it claimed: `managedFloor` with the policy
 id, sequence, the SHA-256 of the signed file and the signer key ids (or `null` with no floor). With no floor a receipt
 differs from one written before this feature in two ways only: `managedFloor: null` and the `managed-floor` guard label.
+(The `agent-rules` label after it belongs to the rules of one agent, see `GOVERNOR.md`.)
 A floor that changes during a session writes a new receipt. A session also writes one `MANAGED_FLOOR` row when its
 composition is recorded, so a session that makes no tool call still names its floor. `amc agent-loop verify` prints one line, `managed floor`, listing the floors the
 session's receipts name, or "no managed floor recorded". Receipts written before this feature read as none.

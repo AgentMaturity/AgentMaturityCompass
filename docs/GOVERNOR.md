@@ -15,7 +15,95 @@ Action policy file:
 - `.amc/action-policy.yaml`
 - `.amc/action-policy.yaml.sig`
 
-If signature verification fails, Governor denies `EXECUTE` and returns `SIMULATE` with `UNTRUSTED CONFIG` reasons. The same happens when the agent's run history is untrusted: a planted, tampered, unanchored or rolled-back run file, or a latest trusted run that failed ledger verification or violated the trust boundary; no rule lifts that. A missing or low-integrity run is instead a rule condition: each class's rule carries `requireRunIntegrityAtLeast` (absent means 0.6, the HIGH TRUST line), the decision's `run-integrity` condition shows the threshold, an `UNTRUSTED RUN:` reason names the run and its integrity when it falls short, and a threshold below 0.6 adds `RUN INTEGRITY WAIVED:` to every decision made under it (see [Reaching EXECUTE](#reaching-execute)).
+If signature verification fails, Governor denies `EXECUTE` and returns `SIMULATE` with `UNTRUSTED CONFIG` reasons. The same happens when the agent's run history is untrusted: a planted, tampered, unanchored or rolled-back run file, or a latest trusted run that failed ledger verification or violated the trust boundary; no rule lifts that. One run that did not verify is not held against the agent: a run whose only fault is that nobody has pinned the recorder's key yet counts as a missing run, because that is missing evidence. The first score run of every new workspace is such a run. It earns nothing and satisfies no threshold, and a person's approval still works beside it. A missing or low-integrity run is instead a rule condition: each class's rule carries `requireRunIntegrityAtLeast` (absent means 0.6, the HIGH TRUST line), the decision's `run-integrity` condition shows the threshold, an `UNTRUSTED RUN:` reason names the run and its integrity when it falls short, and a threshold below 0.6 adds `RUN INTEGRITY WAIVED:` to every decision made under it (see [Reaching EXECUTE](#reaching-execute)).
+
+## Starting rules
+
+A new workspace starts with signed rules under which a person's yes makes a call run. It does not matter how the workspace was made: `amc init`, `amc up`, `amc quickstart`, `amc setup`, the Mac or Windows app, a container, a host or `amc monitor start`. No extra command is needed. This is what holds for AMC's own agent:
+
+| Kind of action | What happens |
+| --- | --- |
+| `READ_ONLY`: reading inside the workspace folder | It runs on its own. |
+| `WRITE_LOW`: saving or changing a file inside the folder | It asks first. One person says yes, then it runs. |
+| `WRITE_HIGH`: sending, deleting, running a command | It asks first. Two people say yes, then it runs. The person who started the agent while signed in does not count. |
+| All other kinds | They never run on their own, and a yes does not run them. |
+
+- The tool list offers `fs.read`, `fs.write`, `fs.edit`, `ls` and `glob`, for the whole folder. It has no shell and no tool that uses the network. It has no `grep` either, because `grep` reads the content of every file it finds. No tool of the kind `WRITE_HIGH` is switched on; the rule waits for one that an owner adds.
+- Files that usually hold secrets stay closed for reading and writing, also after a yes: `.env` files, private keys and certificates, `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc` and folders named `secrets`. So does `.amc`.
+- The Runtime Firewall policy is signed in the mode `warn`. It writes down what it finds and blocks nothing.
+- The daily limits in `.amc/budgets.yaml` count calls that run for real, such as 50 small changes a day for each agent. Reading counts only for an agent whose score lets it read as `EXECUTE`, up to 500 a day.
+- AMC signs the approval rules (`.amc/approval-policy.yaml`) with the first question.
+- ToolHub and the hooks of other programs do not use a yes this way. ToolHub only simulates such a call. Through hooks the other program gets a refusal.
+- Through hooks another program may not search the content of files (`Grep` in Claude Code, `grep` in Pi, `search_file_content` in Gemini CLI). Such a search opens every file it finds, also those that stay closed, and AMC sees only the folder. An owner allows it by offering `grep` in the tool list.
+
+`amc init --coding` and `amc init --regulated` sign their own rules, as before. An existing workspace is never changed by an update: it keeps the rules it has until an owner [switches the working rules on](#switching-the-working-rules-on-and-back). If AMC cannot write the Runtime Firewall policy during the set-up, it makes the workspace all the same, says why on the terminal, and every tool stays off until `amc firewall enable` works. That happens when the workspace is the home folder itself.
+
+## Switching the working rules on, and back
+
+In a workspace that an earlier version of AMC made, a yes only leads to a simulation, or no tool works at all. An owner who is signed in to Studio can give it the working rules with `POST /api/v1/policy/working-rules`:
+
+1. Send `{"set":"working"}`. AMC writes nothing. It answers with everything that would change, in full sentences (`words`) and for each kind of action (`kinds`), and with a `digest`.
+2. Send `{"set":"working","approve":"<digest>"}`. AMC signs exactly those changes. If anything changed in between, it refuses, and the owner looks again.
+
+`{"set":"previous"}` goes back to the earlier rules in the same two steps. On the agent’s **Rules** page, an owner can choose **Review working rules**, read the changes for the whole workspace, then choose **Sign and switch on**. Use the two requests above to go back. The **House rules** page also lets an owner change daily limits and who must approve.
+
+- Every value that is stricter stays, and so does a list of tools that somebody wrote. Only a default list that nobody changed gives way to the safer one.
+- Where the approval rules do not ask two different people for `WRITE_HIGH`, that kind stays as it is.
+- A workspace without a Runtime Firewall policy gets one in the mode `warn`. AMC cannot take it away again. After going back, the tools that only read therefore go on working, and the safer list of tools stays.
+- An open question ends, because it is bound to the rules it was asked under. The agent has to ask again. A chat that is open follows the new rules, but it may have to be started again when the list of tools changed.
+- AMC keeps the earlier files in `.amc/rule-copies/`. It writes one signed row before it changes the first file (`WORKSPACE_RULES_SWITCH_STARTED`) and one at the end (`WORKSPACE_RULES_SWITCHED`), each with the owner and the digests. An owner can finish or take back a switch that stopped half-way.
+- Once somebody signs other rules after the switch, AMC does not put the old ones back.
+
+## Stricter rules for one agent
+
+The rules of the workspace hold for every agent. An owner who is signed in to Studio can make them stricter for one agent, never looser:
+
+| Field | What it does |
+| --- | --- |
+| `actions` | For each kind of action `ASK_FIRST` or `NEVER`. With `ASK_FIRST` a person says yes before every call of this kind, also where the workspace lets it run on its own. With `NEVER` it does not run, and nobody is asked. A kind that is missing follows the workspace. |
+| `dailyLimits` | How many calls of a kind may run a day, for every kind but `READ_ONLY`. It can be at most the number of the workspace. When the number is used up, no further call runs that day and nobody is asked. |
+| `folder` | One folder inside the workspace. The agent may use files in this folder only. |
+
+`GET /api/v1/policy/agent-rules?agentId=<id>` shows them. For each kind of action it says what holds for every agent (`house`) and what holds for this one (`agent`). `POST /api/v1/policy/agent-rules` signs new ones:
+
+```json
+{ "agentId": "letter-writer", "actions": { "WRITE_HIGH": "NEVER" }, "dailyLimits": { "WRITE_LOW": 10 }, "folder": "letters", "expected": null }
+```
+
+`expected` is the `digest` from the answer the owner saw, or `null` when there was none. If somebody else saved in between, AMC refuses, and the owner looks again. Empty rules take everything out. Open the agent’s **Rules** page, expand **Rules for this agent**, then choose **Review changes** and **Save the rules**.
+
+AMC keeps the rules in `.amc/agent-rules/<agent>.yaml` with a signature and writes one signed row for each save (`AGENT_RULES_SAVED`). When the file was changed, removed, replaced by an older one or never signed, nothing runs for this agent, and AMC sends no question to an AI company for it, until an owner saves its rules again. The answer then shows the rules that an owner saved last.
+
+Without the store of the signed records (`.amc/evidence.sqlite`) AMC cannot tell whether an owner ever saved rules, so nothing runs for any agent. The same holds when the end of the store was cut off, or when an older or a new store stands in its place. AMC writes down outside the workspace where the store ended last, and compares the two at every call.
+
+`amc verify all` shows what is wrong (`ledger-hash-chain`). If you put an older copy back yourself, or `amc verify --repair --apply` moved the store away, run `amc session accept-head --reason "<why>"` in a terminal. This command requires the vault passphrase or an owner sign-in. It accepts the end of the store. AMC also keeps a separate fingerprint for each agent’s last save on this computer. If a backup contains older rules, nothing runs for that agent until an owner reviews and saves its rules again. Check the contents carefully, since a backup can show an earlier list. Another computer or a new AMC home may have no local record to compare. The signed file and its signed row must still agree.
+
+The rules hold for AMC's own agent, for ToolHub, for programs that connect through hooks and at the gateway. What to know before you rely on them:
+
+- **They belong to a name.** Capital letters and spaces make no difference. A program that works under another agent's name follows the rules of that name.
+- **A command can do more than its kind says.** It can read and change files and use the network. Whoever forbids one of these says `NEVER` to `WRITE_HIGH` too, or sets a folder, because then no command runs.
+- **A folder leaves only some tools.** `fs.read`, `fs.write`, `fs.edit`, `apply_patch`, `ls`, `glob` and `grep` work inside it and have to name a path. Tools that open no file go on, such as `ask_user`, `todo`, `plan`, `web_search` and `web_fetch`. Commands, Git, memory, skills, helpers and tools of other servers do not run, because AMC cannot hold them to the folder. The file tools of Gemini CLI do not run either, because AMC cannot tell for sure which file it opens.
+- **Another program opens the file itself, after AMC's answer.** AMC checks where the path leads at the moment it answers. It cannot see a link that somebody changes after that.
+- **Any rule stops programs that AMC cannot see into.** `run_code`, `acp_delegate` and helpers that are other programs do not start for this agent.
+- **Not every program can wait for a person.** Where Claude Code and Gemini CLI ask, other programs with hooks get a refusal.
+- **The gateway's proxy cannot ask and cannot count.** It lets nothing of this agent through when there is a rule about `NETWORK_EXTERNAL`. Questions to an AI company go on.
+- **Calls through hooks count only for a kind with a number here.** AMC writes a signed row for each one it lets through (`AGENT_ACTION_COUNTED`).
+- `amc governor check` and `amc governor report` know the kinds and the numbers, not the folder.
+- An earlier version of AMC does not know these rules. It uses only those of the workspace.
+
+## What a yes does here
+
+`GET /api/v1/governor/outcomes?agentId=<id>` answers for one agent and each kind of action. It reads and changes nothing. Each row has:
+
+| Field | Meaning |
+| --- | --- |
+| `outcome` | What happens to a call before anybody was asked: `runs`, `asks a person`, `dry run`, `blocked` or `no signed policy`. |
+| `afterYes` | What a complete yes leads to, with everything else that can hold the call back: `runs`, `simulated`, `refused` or `unknown`. |
+| `peopleNeeded`, `peopleHere` | How many people the signed approval rules ask, and how many active accounts here may answer. `null` when AMC cannot say. One person at the terminal can answer without an account where the rules ask one person. |
+| `tools` | The tools of this kind in the signed tool list, without those that an organisation's own rules on this computer or the rules of the agent refuse. |
+| `sentence` | The same in plain words, with the reason, for example: "AMC only simulates it, also after a yes, because the rules of this workspace do not let a yes run it. An owner can switch that on." |
+
+`canSwitchOn` is true when an owner can [switch the working rules on](#switching-the-working-rules-on-and-back). The answer is for AMC's own agent. ToolHub and hooks refuse or simulate more, as the starting rules above say.
 
 ## Action Classes
 
@@ -81,16 +169,16 @@ As of 2026-10-30, no command sequence gets a fresh workspace there on observed e
 
 Importing evaluation results can raise the integrity index and even the trust label: an export that names question ids tags any of the 244 questions (`src/eval/evalImporters.ts`), but those rows are self-reported, count at level 1 only, and lower the observed share the `OBSERVED` tier requires. AMC does not document that as a path to EXECUTE: it is the agent's claim, not observed behaviour.
 
-An owner has three honest choices today: keep the signed policy and accept `SIMULATE` (the default after `amc init`); let a person approve each call (`executeOnApproval`, below); or sign a waiver for the classes to grant.
+An owner has three choices: let a person approve each call (`executeOnApproval`, below), which is how a new workspace starts for `WRITE_LOW` and `WRITE_HIGH`; keep a policy without it and accept `SIMULATE`, which is how workspaces of earlier versions started (an owner can [switch them over](#switching-the-working-rules-on-and-back)); or sign a waiver for the classes to grant.
 
 **`executeOnApproval`.** A rule with `executeOnApproval: true` runs a call in its class as `EXECUTE` only when a person approved that exact call, whether or not the run-integrity, maturity, trust-tier, assurance and sandbox-attestation evidence is met: earned evidence never skips the approval. The approval is a signed per-call approval from the approvals engine (quorum, roles and expiry from `.amc/approval-policy.yaml`), bound to the call's authorization record, rechecked against the call and consumed before its body runs. Without it the call stays `SIMULATE`, and the decision's `person-approval` condition and `requiredApprovals` say how to be asked. It never lifts an untrusted config, a refused, tampered or unanchored run, findings against the agent, a freeze, a budget, an execution ticket, a work order or `allowExecute: false`, and every decision made on it says `EXECUTE ON A PERSON'S APPROVAL`. Only the native agent's pipeline supplies the approval today, so under such a rule ToolHub and hook control keep the class at `SIMULATE`. `amc init --coding` signs it for `WRITE_LOW` (file edits) and `WRITE_HIGH` (the OS-sandboxed shell, whose execution ticket the per-call approval replaces), with an approval policy one OWNER or APPROVER can meet, so a person working alone approves their own edits. The waiver needs a sealed, anchored run that is `VALID`, and a run is `VALID` only inside a declared trust boundary. This is the minimal sequence, checked on a fresh `amc init --minimal` workspace with the vault unlocked:
 
-1. Set `security.trustBoundaryMode: isolated` in `.amc/amc.config.yaml`, but only when the monitor and auditor keys really are isolated from the evaluated agent. `amc init` and `amc up` write `isolated` for the local vault-backed workspace they create, so skip this step unless the workspace says `shared`: only `amc init --trust-boundary shared` writes `shared` (`amc init --coding` and every `amc config profile` write `isolated`), and under `shared` every score run is `INVALID` (the governor then reports "violated the trust boundary").
+1. Set `security.trustBoundaryMode: isolated` in `.amc/amc.config.yaml`, but only when the monitor and auditor keys really are isolated from the evaluated agent. `amc init` and `amc up` write `isolated` for the local vault-backed workspace they create, so skip this step unless the workspace says `shared`. For a new workspace only `amc init --trust-boundary shared` writes `shared` (`amc init --coding` and every `amc config profile` write `isolated`). A workspace that an earlier version made with `amc setup`, `amc quickstart` or `amc monitor start` can say it too. Under `shared` every score run is `INVALID` (the governor then reports "violated the trust boundary").
 2. Re-sign that file: `amc verify --sign-config`. An edited, unsigned `amc.config.yaml` also violates the boundary ("amc.config.yaml signature is not valid (config digest mismatch)"); `amc fix-signatures` and `amc doctor` name it.
-3. Run `amc run --score-only` (or `amc`) once. Its first line must read `artifact: VALID`.
+3. Pin the monitor key once with `amc trust pin-monitor`, from your own terminal. Until then every score run reads `INVALID` for that reason and satisfies no waiver. Then run `amc run --score-only` (or `amc`) once. Its first line must read `artifact: VALID`. The run must include accepted evidence. An empty run meets no trust tier, even when an owner sets the integrity threshold to zero.
 4. Edit `.amc/action-policy.yaml` for the classes to grant: `requireRunIntegrityAtLeast: 0` (any higher value needs a run that reaches it), `requireTrustTierAtLeast: SELF_REPORTED` while the run has no observed rows, empty `minEffectiveQuestionLevels` and `requireAssurancePacks`, and `riskTierDefaults.<tier>.requireSandboxForExecute: false` for the tiers used (native tool calls are checked at tier `med`).
 5. Re-sign it: `amc fix-signatures`. It refuses an edit that does not parse, and it appends a sealed `CONFIG_RESIGNED` audit row that records the activation.
-6. Check: `amc governor check --agent <id> --action WRITE_LOW --risk med --mode execute` now returns `"effectiveMode": "EXECUTE"`, and a native `fs.write` writes its file. Workspace tools also need the Runtime Firewall policy (`amc firewall enable`). Every decision then says `RUN INTEGRITY WAIVED: …`, `amc doctor` warns, `amc policy controls` shows the waiver and profile activation reports it as a widening. A planted, tampered, unanchored, rolled-back or verification-failed run, or a run with findings against the agent, still yields `SIMULATE` at threshold 0. Under a waiver an UNRELIABLE-labelled run can authorise EXECUTE; certificates, passports, READY and the trust label still require HIGH TRUST. A waiver has no expiry: `amc policy action init` re-signs the default and ends it.
+6. Check: `amc governor check --agent <id> --action WRITE_LOW --risk med --mode execute` now returns `"effectiveMode": "EXECUTE"`, and a native `fs.write` writes its file. Workspace tools also need the Runtime Firewall policy. A new workspace has one; in an older one, run `amc firewall enable`. Every decision then says `RUN INTEGRITY WAIVED: …`, `amc doctor` warns, `amc policy controls` shows the waiver and profile activation reports it as a widening. A planted, tampered, unanchored, rolled-back or verification-failed run, or a run with findings against the agent, still yields `SIMULATE` at threshold 0. Under a waiver an UNRELIABLE-labelled run can authorise EXECUTE; certificates, passports, READY and the trust label still require HIGH TRUST. A waiver has no expiry: `amc policy action init` re-signs the default and ends it.
 
 Removing `.amc/action-policy.yaml` and its `.sig` is not a grant. `amc init` always signs an Action Policy, so a workspace whose pair is missing reads as removed after signing: every governed native call is denied, as on ToolHub and the hook plane, and `amc doctor` fails with "action policy removed after signing: restore it from backup or run amc policy action init". Signed approvals also fail, because they bind the signed policy's hash. Only a workspace created without a policy carries `.amc/action-policy.absent.sig`, a declaration signed with the config-signature key, and reads "not configured"; a deleted, edited or copied declaration reads as removed, and every policy signing deletes it.
 

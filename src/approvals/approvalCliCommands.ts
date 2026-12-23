@@ -5,6 +5,7 @@ import type { Command } from "commander";
 import { deliverApprovalLifecycle } from "./approvalDelivery.js";
 import { approvalRequestBindingDigest } from "./approvalChainStore.js";
 import { decideApprovalForIntent } from "./approvalEngine.js";
+import { approvalOutcome, approvalOutcomeFields } from "./approvalOutcome.js";
 import {
   getApprovalInboxItem,
 } from "./approvalInbox.js";
@@ -89,7 +90,8 @@ async function recordReviewerDecision(approvalId: string, opts: ApprovalReviewer
     approvalRequestId: approvalId,
     trigger: "DECISION_RECORDED"
   });
-  return { out, delivery };
+  return { out, lines: [approvalOutcomeFields(process.cwd(), opts.agent, approvalId).sentence ?? [],
+    `Notification: ${delivery.status}${delivery.eventName ? ` (${delivery.eventName})` : ""}`].flat() };
 }
 
 export function registerApprovalCliCommands(program: Command): void {
@@ -188,7 +190,7 @@ export function registerApprovalCliCommands(program: Command): void {
         ? readNativeApprovalActor(process.cwd(), opts.sessionTokenFile) : undefined;
       const call = actor ? (await import("../evidence/sessionAudit.js")).approvalCallField(
         process.cwd(), approval.request, approval.status, { ...actor, isAdmin: false }).call : undefined;
-      console.log(JSON.stringify({ ...approval, call, ...(signatures.length > 0 ? { signatures } : {}) }, null, 2));
+      console.log(JSON.stringify({ ...approval, call, ...approvalOutcome(process.cwd(), approval), ...(signatures.length > 0 ? { signatures } : {}) }, null, 2));
       if (process.stdout.isTTY) process.stderr.write("To say yes: amc approvals approve --help\nTo say no: amc approvals deny --help\n");
       for (const line of signatures) console.error(line);
       // HP-37: an evolve landing leads the reviewer to the persona (on stderr, so stdout stays one JSON document).
@@ -199,16 +201,14 @@ export function registerApprovalCliCommands(program: Command): void {
   reviewerOptions(approvals.command("approve").description("Say yes and record your reason."), true)
     .argument("<approvalId>")
     .action(async (approvalId: string, opts: ApprovalReviewerOptions & { mode: string }) => {
-      const { out, delivery } = await recordReviewerDecision(approvalId, opts, opts.mode);
-      process.stdout.write(`AMC recorded your yes: ${out.approval.approvalId}\n`);
-      process.stdout.write(`Notification: ${delivery.status}${delivery.eventName ? ` (${delivery.eventName})` : ""}\nNext: amc verify\n`);
+      const { out, lines } = await recordReviewerDecision(approvalId, opts, opts.mode);
+      process.stdout.write(`AMC recorded your yes: ${out.approval.approvalId}\n${lines.join("\n")}\nNext: amc verify\n`);
     });
 
   reviewerOptions(approvals.command("deny").description("Say no and record your reason."), false)
     .argument("<approvalId>")
     .action(async (approvalId: string, opts: ApprovalReviewerOptions) => {
-      const { out, delivery } = await recordReviewerDecision(approvalId, opts, null);
-      process.stdout.write(`AMC recorded your no: ${out.approval.approvalId}\n`);
-      process.stdout.write(`Notification: ${delivery.status}${delivery.eventName ? ` (${delivery.eventName})` : ""}\nNext: amc verify\n`);
+      const { out, lines } = await recordReviewerDecision(approvalId, opts, null);
+      process.stdout.write(`AMC recorded your no: ${out.approval.approvalId}\n${lines.join("\n")}\nNext: amc verify\n`);
     });
 }

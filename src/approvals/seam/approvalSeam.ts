@@ -34,6 +34,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { actionPolicyPath, loadActionPolicy } from "../../governor/actionPolicyStore.js";
+import { agentRulesNeedPerson } from "../../governor/agentRules.js";
 import type { SessionService } from "../../session/sessionService.js";
 import { askAnswerer } from "./answerNormalize.js";
 import { decideThroughApprovalsEngine } from "./engineAnswerer.js";
@@ -173,7 +174,8 @@ export class ApprovalSeam {
     });
 
     // This can only raise the quorum. The native guard verifies the signature again before execution.
-    let humanRequired = ask.humanRequired === true;
+    let humanRequired = ask.humanRequired === true
+      || agentRulesNeedPerson({ workspace: this.workspace, agentId: this.agentId, toolName: ask.toolName, actionClass: ask.actionClass }) !== null;
     if (!humanRequired && existsSync(actionPolicyPath(this.workspace))) {
       try {
         humanRequired = loadActionPolicy(this.workspace).actions.some(rule => rule.actionClass === ask.actionClass && rule.sensitive);

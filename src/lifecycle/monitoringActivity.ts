@@ -5,7 +5,7 @@ import { approvalDecisionSchema, approvalRequestSchema } from "../approvals/appr
 import { verifyHexDigestAny } from "../crypto/keys.js";
 import { incidentTransitionDigest } from "../integrations/connectorPublication.js";
 import { getAgentPaths } from "../fleet/paths.js";
-import { computeIncidentHash, createIncidentStore, verifyIncidentSignature } from "../incidents/incidentStore.js";
+import { createIncidentStore, incidentIsAuthentic } from "../incidents/incidentStore.js";
 import type { Incident } from "../incidents/incidentTypes.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -145,11 +145,7 @@ export function monitoringIncidents(scope: MonitoringScope, gaps: MonitoringGap[
         try {
           const bytes = (size.get(id) as { size: number } | undefined)?.size;
           const candidate = bytes !== undefined && bytes <= MAX_INCIDENT_CHARS ? store.getIncident(id) : null;
-          if (candidate?.agentId === scope.agentId && computeIncidentHash(candidate) === candidate.incident_hash
-            && (verifyIncidentSignature(scope.workspace, candidate, keys)
-              // Older POST /incidents signed the recomputed incident hash directly.
-              || (candidate.triggerType === "MANUAL" && candidate.triggerId === "manual"
-                && verifyHexDigestAny(candidate.incident_hash, candidate.signature, keys)))) incident = candidate;
+          if (candidate?.agentId === scope.agentId && incidentIsAuthentic(scope.workspace, candidate, keys)) incident = candidate;
         } catch { /* A malformed incident is unverified. */ }
         verified.set(id, incident);
         return incident;

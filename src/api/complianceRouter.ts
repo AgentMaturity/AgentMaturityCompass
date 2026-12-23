@@ -8,9 +8,10 @@ import * as policyPacks from "../policyPacks/packCli.js";
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fleetSelection, reportComparison, reportSelection } from '../compliance/reportSelection.js';
 import { readReportText, validReportPath } from './complianceFiles.js';
+import { handleRulesRoute } from './rulesRouter.js';
 import { verifyUsersConfigSignature } from '../auth/authApi.js';
-import { z, type ZodType } from 'zod';
-import { bodyJson, bodyJsonSchema, RequestBodyError, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam } from './apiHelpers.js';
+import { z } from 'zod';
+import { bodyJson, bodyJsonSchema, bodyWithoutQuery, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam } from './apiHelpers.js';
 import { verifyTrustConfigSignature } from '../trust/trustConfig.js';
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from '../keys/provider.js';
 import { KeyRevokedError } from '../keys/keyRevocations.js';
@@ -105,12 +106,6 @@ async function sourceError(res: ServerResponse, error: unknown) {
   const { WatchError } = await import('../compliance/regulatory/workspaceWatch.js');
   if (error instanceof WatchError) apiError(res, error.status, error.message);
   else apiRequestError(res, error, 'The source check could not be completed.');
-}
-
-function bodyWithoutQuery<T>(req: IncomingMessage, schema: ZodType<T>): Promise<T> {
-  if (new URL(req.url ?? "/", "http://studio").searchParams.size > 0)
-    throw new RequestBodyError("Send options in the JSON body. Query options are not accepted.");
-  return bodyJsonSchema(req, schema);
 }
 
 export async function handleComplianceRoute(
@@ -259,6 +254,7 @@ export async function handleComplianceRoute(
 
   // ── Policy routes (/api/v1/policy/*) ───────────────────────────
   if (pathname.startsWith('/api/v1/policy')) {
+    if (pathname === '/api/v1/policy/working-rules' || pathname === '/api/v1/policy/agent-rules') return handleRulesRoute(pathname, method, req, res, workspace, revalidateAuthority, browserOwnerId);
     if (pathname === '/api/v1/policy/action/evidence-logic' && method === 'GET') {
       try {
         const actionClass = queryParam(req.url ?? pathname, 'actionClass');

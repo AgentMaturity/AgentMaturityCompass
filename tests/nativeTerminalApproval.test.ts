@@ -6,7 +6,10 @@ import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
-import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { defaultActionPolicy, initActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import type { ActionPolicy } from "../src/governor/actionPolicySchema.js";
+import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
+import { withWorkingYes } from "../src/setup/startingRules.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { cliInitiator, createApprovalForIntent, decideApprovalForIntent, verifyApprovalForExecution } from "../src/approvals/approvalEngine.js";
@@ -40,10 +43,11 @@ type CallArguments = string | Readonly<Record<string, unknown>>;
 const callFor = (toolName: string, args: CallArguments) => ({ toolName,
   ...(typeof args === "string" ? { rawArguments: args } : { arguments: args }) });
 
-function fixture(actionClass: "WRITE_LOW" | "WRITE_HIGH" | "READ_ONLY" = "WRITE_LOW", args: CallArguments = WRITE, toolName = "fs.write") {
+function fixture(actionClass: "WRITE_LOW" | "WRITE_HIGH" | "READ_ONLY" = "WRITE_LOW", args: CallArguments = WRITE, toolName = "fs.write", policy?: ActionPolicy) {
   const workspace = mkdtempSync(join(tmpdir(), "amc-terminal-approval-")); roots.push(workspace);
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
-  initActionPolicy(workspace); initToolsConfig(workspace); initBudgets(workspace, "default");
+  writeRuntimeFirewallPolicy({ workspace, mode: "warn" }); // without it AMC refuses the call before it asks anybody
+  initActionPolicy(workspace, policy); initToolsConfig(workspace); initBudgets(workspace, "default");
   const approvalId = `apr_${randomUUID()}`;
   const intentPayload = callFor(toolName, args);
   const created = createApprovalForIntent({ workspace, agentId: "default", intentId: approvalId, toolName, actionClass,
@@ -85,6 +89,14 @@ describe("terminal approval at the chat terminal", () => {
     expect(verify(sha256Hex(canonicalize({ toolName: "fs.write", rawArguments: '{"path":"notes.txt","content":"other\\n"}' }))).ok).toBe(false);
     markApprovalConsumed({ workspace: f.workspace, agentId: "default", approvalRequestId: f.approvalRequestId, reason: "ran once" });
     expect(verify(f.intentHash).ok).toBe(false);
+  });
+
+  it("says before and after the answer whether the call runs", async () => {
+    const old = await review(fixture(), WRITE, "y");
+    expect(old.logs.match(/AMC only simulates it, also after a yes, because the rules of this workspace do not let a yes run it\./g)).toHaveLength(2);
+    const working = await review(fixture("WRITE_LOW", WRITE, "fs.write", withWorkingYes(defaultActionPolicy())), WRITE, "y");
+    expect(working.logs).toContain("Kind: WRITE_LOW, risk medium. It runs when one person says yes. Asks until");
+    expect(working.logs).toContain("it covers only this call. It can run now. The yes counts for 60 more minutes.");
   });
 
   it("names the requesting MCP server and who receives the model's answer", async () => {

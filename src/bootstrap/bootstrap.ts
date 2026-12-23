@@ -335,7 +335,7 @@ export async function runBootstrap(options: BootstrapOptions): Promise<Bootstrap
     assurance = mature ? captureAssurancePolicyInitialization(workspace, { beforePublish: cold!.assertCurrent }) : null;
     if (mature && !pathExists(opsPolicyPath(workspace))) await initOpsPolicyAsync(workspace, { onlyIfMissing: true, beforePublish: cold!.assertCurrent });
     cold?.assertCurrent();
-    if (cold !== null) await cold.initializeWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    if (cold !== null) await cold.initializeWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated", startingRules: true });
     else await initWorkspaceAsync({ workspacePath: workspace, trustBoundaryMode: "isolated" });
 
     const vault = ensureVault({ ...options, workspace });

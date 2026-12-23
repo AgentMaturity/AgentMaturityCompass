@@ -61,7 +61,7 @@ import { dispatchWithTimeouts } from "./streamTimeouts.js";
 import type { HttpTransport } from "./transport.js";
 import { assertRequestCapabilities, assertRequiredCapabilities, LlmCapabilityError } from "./providerCapabilities.js";
 import { LiveTextPreview, type LiveTextPreviewEvent } from "./liveTextPreview.js";
-import { reserveNativeModelBudget } from "../../budgets/nativeBudgetAdmission.js";
+import { NativeBudgetRefusal, reserveNativeModelBudget } from "../../budgets/nativeBudgetAdmission.js";
 import { connectFailureCode } from "../../utils/connectFailure.js";
 import { BudgetEvidenceIntegrityError } from "../../budgets/nativeBudgetUsage.js";
 import { bindProviderToolNames, usesProviderToolNames } from "../request/providerToolNames.js";
@@ -388,7 +388,9 @@ export class LlmRuntime {
       // AMC's own admission refused before dispatch; no provider was contacted, so this is never provider QUOTA (P0-59).
       // Evidence that fails verification is not a budget decision either: label it so an operator checks the ledger.
       const integrity = error instanceof BudgetEvidenceIntegrityError;
-      throw settle(recorder.fail({ failure: { message: error instanceof Error ? error.message : "native budget admission failed", code: integrity ? "AMC_EVIDENCE_INTEGRITY" : "AMC_NATIVE_BUDGET_REFUSED" }, kind: "error", httpStatus: null, cause: integrity ? "budget_evidence_invalid" : "budget_refused" }));
+      const code = integrity ? "AMC_EVIDENCE_INTEGRITY" : error instanceof NativeBudgetRefusal ? error.code : "AMC_NATIVE_BUDGET_REFUSED";
+      throw settle(recorder.fail({ failure: { message: error instanceof Error ? error.message : "native budget admission failed", code }, kind: "error", httpStatus: null,
+        cause: integrity ? "budget_evidence_invalid" : code === "AMC_AGENT_RULES_REFUSED" ? "agent_rules_refused" : "budget_refused" }));
     }
 
     let response: Awaited<ReturnType<typeof dispatchWithTimeouts>> | undefined;

@@ -80,7 +80,7 @@ Connector channels receive automatic notifications only from events AMC derives 
 
 The existing approval notification path supplies requested and decided events for callers that use it. Cancellation, expiry and consumption follow the same ticket as the initial request. Route both the initial and follow-up notifications to the connector so AMC can find that ticket.
 
-Incident open and close transitions, native guard denials, failed native verification checks and native update-policy refusals enqueue notifications when the corresponding signed source event is committed. Studio passport verification and the explicit `amc incidents alert` command remain available.
+Incident open and close transitions, native guard denials, failed native verification checks and native update-policy refusals enqueue notifications when the corresponding signed source event is committed. Generic and Slack webhooks do not hear of these by themselves, with one exception: a failed check of the records, and its end, go to every webhook that is routed for `INCIDENT_CREATED` and `INCIDENT_CLOSED` ([A check of the records failed](TROUBLESHOOTING.md#a-check-of-the-records-failed)). Studio passport verification and the explicit `amc incidents alert` command remain available.
 
 Manual dispatch and test of a connector require owner mode. The existing generic and Slack webhooks keep their command and signed configuration behavior. Studio drains pending connector deliveries and retries failures. Keep Studio running to send queued source notifications.
 

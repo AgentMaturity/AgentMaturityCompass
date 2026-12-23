@@ -8,9 +8,10 @@
  * build must reproduce it exactly. The organisation folder does not exist on a test machine, so the real loader is used.
  *
  * Receipts (review L9): with no floor, each workspace's effective-policy receipt must equal the base receipt plus exactly
- * two things, `managedFloor: null` and the `managed-floor` guard label right after `compiled-policy`.
+ * three things: `managedFloor: null`, the `managed-floor` guard label right after `compiled-policy`, and after it the
+ * `agent-rules` label of the stricter rules of one agent (none is saved here, so that guard decides nothing).
  * `tests/fixtures/managed/no-layer-receipts.json` holds the base receipts. It was written by this file after HP-22 with
- * those two additions taken out (AMC_RECORD_MANAGED_RECEIPTS=1), because the receipt builder and the guard list differ
+ * the additions of HP-22 taken out (AMC_RECORD_MANAGED_RECEIPTS=1), because the receipt builder and the guard list differed
  * from base by exactly those two (git diff f5677e4a7 -- src/policy/effectivePolicyReceipt.ts src/agent/agentToolset.ts).
  */
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -155,13 +156,13 @@ function receiptOf(root: string): Record<string, unknown> {
 }
 
 describe("no organisation floor: decisions identical to base f5677e4a7", () => {
-  it("writes the base receipt plus managedFloor: null and the managed-floor label, nothing else", () => {
+  it("writes the base receipt plus managedFloor: null, the managed-floor label and the agent-rules label, nothing else", () => {
     const strip = (receipt: Record<string, unknown>) => {
       const { managedFloor, ...rest } = receipt;
       expect(managedFloor).toBeNull();
       const labels = rest.guardLabels as string[];
-      expect(labels.slice(0, 2)).toEqual(["compiled-policy", "managed-floor"]);
-      return { ...rest, guardLabels: labels.filter(label => label !== "managed-floor") };
+      expect(labels.slice(0, 3)).toEqual(["compiled-policy", "managed-floor", "agent-rules"]);
+      return { ...rest, guardLabels: labels.filter(label => label !== "managed-floor" && label !== "agent-rules") };
     };
     const now = Object.fromEntries(KINDS.map(kind => [kind, strip(receiptOf(workspaces.get(kind)!))]));
     if (process.env.AMC_RECORD_MANAGED_RECEIPTS === "1") writeFileSync(RECEIPTS, `${JSON.stringify(now, null, 1)}\n`);

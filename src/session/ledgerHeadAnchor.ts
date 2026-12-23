@@ -21,14 +21,15 @@
  * (on a folder with no evidence store) and seals write it only where none exists yet.
  *
  * Writing a mark never fails a write: any error records nothing and verification reports the anchor as not checked.
- * The anchor never makes a reader or writer refuse; it affects verification verdicts only. A mark only rises, so an
+ * The anchor never makes a reader or writer refuse; it affects verification verdicts, and two gates that decide on signed
+ * rows ask it too (reasoningMemoryGate.ts, governor/agentRules.ts). A mark only rises, so an
  * owner who restores an older copy on purpose moves it with a signed acceptance (`ledgerHeadAcceptance.ts`), which
  * starts a new epoch. Verification requires each epoch after the first to have its signed acceptance row in the ledger.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { basename, join } from "node:path";
 import Database from "better-sqlite3";
-import { highWaterPath, readHighWater, recordHighWater, type HighWaterEntry } from "../keys/highWater.js";
+import { highWaterIds, highWaterKey, highWaterPath, readHighWater, recordHighWater, type HighWaterEntry } from "../keys/highWater.js";
 import { indexAnchoredPath, nativeWorkspacePath, otherAnchoredPaths, ownHeadScope, pathRecordKey, splitFrom } from "./ledgerHeadPaths.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { jsonlEventsPath, visitEventRows } from "../persistence/jsonl/jsonlEventLog.js";
@@ -198,6 +199,17 @@ export function readPathIdentity(workspace: string): HighWaterEntry | null {
 /** Move the path record to `identity` (init of a fresh workspace, or a signed owner acceptance). */
 export function recordPathIdentity(workspace: string, identity: string): boolean {
   const seen = readPathIdentity(workspace);
+  // Acceptance can retire a moved folder from the index. Keep its agent marks here before that happens.
+  if (!seen) {
+    for (const other of otherAnchoredPaths(workspace)) {
+      const prefix = other.scope + ":";
+      for (const id of highWaterIds("agent-rules").filter(name => name.startsWith(prefix))) {
+        const mark = readHighWater(highWaterKey("agent-rules", id));
+        const key = highWaterKey("agent-rules", headScope(workspace) + ":" + id.slice(prefix.length));
+        if (mark && !readHighWater(key) && !recordHighWater(key, mark.sequence, mark.sha256)) return false;
+      }
+    }
+  }
   const recorded = seen?.sha256 === identity || recordHighWater(pathKey(workspace), (seen?.sequence ?? 0) + 1, identity);
   if (recorded) indexAnchoredPath(workspace);
   return recorded;
@@ -231,7 +243,7 @@ export function readHeadMark(workspace: string, backend: HeadAnchorBackend, iden
 }
 
 /** The current mark under a given scope (another path this machine anchored the same store at). */
-function readHeadMarkAt(scope: string, backend: HeadAnchorBackend, identity: string): HeadMark & { epochDigest: string | null } {
+export function readHeadMarkAt(scope: string, backend: HeadAnchorBackend, identity: string): HeadMark & { epochDigest: string | null } {
   const epochMark = readHighWater(epochKeyAt(scope, backend, identity));
   const epoch = epochMark?.sequence ?? 0;
   const mark = readHighWater(headKeyAt(scope, backend, identity, epoch));

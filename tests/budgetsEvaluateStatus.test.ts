@@ -147,6 +147,15 @@ describe("evaluateBudgetStatus denies", () => {
     });
   });
 
+  it("names the class of which none is left, at the limit and not before", () => {
+    withWorkspace((workspace) => {
+      append(workspace, "tool_action", 2, DEPLOY_EXECUTE);
+      expect(evaluateBudgetStatus(workspace, AGENT).usedUpActionClasses).not.toContain("DEPLOY");
+      append(workspace, "tool_action", 1, DEPLOY_EXECUTE);
+      expect(evaluateBudgetStatus(workspace, AGENT).usedUpActionClasses).toContain("DEPLOY");
+    });
+  });
+
   it("counts only EXECUTE, so a simulated action spends no budget", () => {
     withWorkspace((workspace) => {
       // Far past the DEPLOY limit of 3, but simulated.

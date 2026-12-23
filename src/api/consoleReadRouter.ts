@@ -198,7 +198,7 @@ export async function handleConsoleReadRoute(pathname: string, method: string, r
       return true;
     }
     const { afterYesFor } = await import("../approvals/afterYes.js");
-    answer(res, waitingList(workspace, context, await afterYesFor(workspace), query.data));
+    answer(res, waitingList(workspace, context, afterYesFor(workspace), query.data));
     return true;
   }
   const part = (at: number) => decodeURIComponent(rest.split("/")[at] ?? "");

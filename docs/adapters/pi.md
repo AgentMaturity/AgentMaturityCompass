@@ -39,7 +39,8 @@ What step 2 found for these lines:
 | Pi tool | AMC evaluates it as | Lowest class the signed config may give it | Claim in control mode |
 |---|---|---|---|
 | `read` | `fs.read` on every location Pi may open for `input.path` (required), its macOS name variants included | `READ_ONLY` | enforced at Pi's `tool_call` hook |
-| `grep`, `find`, `ls` | `fs.read` on the location Pi opens for `input.path`, else the working directory | `READ_ONLY` | enforced at Pi's `tool_call` hook |
+| `find`, `ls` | `fs.read` on the location Pi opens for `input.path`, else the working directory | `READ_ONLY` | enforced at Pi's `tool_call` hook |
+| `grep` | the same, and denied where the signed tool list does not offer `grep`: it reads the content of every file it finds, and AMC sees only the folder | `READ_ONLY` | enforced at Pi's `tool_call` hook |
 | `write`, `edit` | `fs.write` on the location Pi opens for `input.path` (required) | `WRITE_LOW` | enforced at Pi's `tool_call` hook |
 | `bash` | the shell command plan of `input.command`: `process.spawn` per command, `git.*` for git subcommands | `WRITE_HIGH` for `process.spawn`; `git.*` keep their signed classes | enforced at Pi's `tool_call` hook |
 | `powershell`, `codemode`, `tool_search`, MCP tools, any extension tool, any other name | not mapped | none | denied (the deny is enforced at the hook) |

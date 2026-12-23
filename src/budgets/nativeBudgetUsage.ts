@@ -21,6 +21,8 @@ import { operationalEvidenceProblems, type OperationalEvidenceOptions } from "..
 import { nativeUsdUnits } from "./nativeUsdAmount.js";
 
 export const NATIVE_BUDGET_RESERVATION = "NATIVE_BUDGET_RESERVATION";
+/** A call that another program runs itself after AMC's hooks let it go ahead (governor/agentDailyLimit.ts). Counts once for each kind it names. */
+export const AGENT_ACTION_COUNTED = "AGENT_ACTION_COUNTED";
 /** A signed llm reservation for the local stub route: its dispatch cannot reach a paid provider, so it carries no USD. */
 export const LOCAL_STUB_USD_EXPOSURE = "none-local-stub";
 export const actionClasses: readonly ActionClass[] = ["READ_ONLY", "WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"];
@@ -208,6 +210,8 @@ export function localDayStart(ts: number): number {
 export interface BudgetProjectionOptions {
   /** From the signed budget (`acceptUnknownUsageBefore`): unknown usage recorded before this time no longer blocks. */
   readonly acceptUnknownBefore?: number;
+  /** Whether a name in the records means this agent. Without it, only exactly the same name does. */
+  readonly sameAgent?: (name: unknown) => boolean;
 }
 
 /** Only the gateway owns the charge. The Bridge signs copies before and after the exchange. */
@@ -239,6 +243,7 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
   let budgetCostUnits = 0n, reservedCostUnits = 0n;
   const owners = budgetSessionOwners(rows);
   const owner = (row: EvidenceEvent): unknown => owners.get(row.session_id) ?? budgetMeta(row).agentId ?? "default";
+  const theirs = options.sameAgent ?? ((name: unknown): boolean => name === agentId);
   const periods = (ts: number): BudgetPeriodUsage[] => ts > now ? [] : [
     ...(ts >= dayStart ? [result.daily] : []), ...(ts >= now - 60_000 ? [result.minute] : [])
   ];
@@ -248,7 +253,7 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
   const tools = new Map<string, EvidenceEvent>();
   const toolKey = (row: EvidenceEvent, meta: Record<string, unknown>) => `${row.session_id}:${String(meta.toolToken ?? meta.callId ?? row.id)}`;
   for (const row of rows) {
-    if (row.ts > now || owner(row) !== agentId) continue;
+    if (row.ts > now || !theirs(owner(row))) continue;
     const meta = budgetMeta(row);
     if (row.event_type === "request/header") {
       headers.set(row.id, row);
@@ -359,9 +364,12 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
   // A gateway request carries the client's own body, so no estimate is taken from it: an unanswered one, or one
   // answered without usage, blocks (only a native reservation, whose body AMC wrote, counts at an estimate).
   for (const row of rows) {
-    if (row.ts > now || owner(row) !== agentId) continue;
+    if (row.ts > now || !theirs(owner(row))) continue;
     const meta = budgetMeta(row);
     if (isBridgeReceipt(row, meta)) continue;
+    if (row.event_type === "audit" && meta.auditType === AGENT_ACTION_COUNTED && row.ts >= dayStart && Array.isArray(meta.actionClasses)) {
+      for (const action of actionClasses) if (meta.actionClasses.includes(action)) result.daily.toolExecutes[action]++;
+    }
     const requestKey = row.event_type === "llm_request" ? gatewayRequestKey(row) : null;
     const unanswered = requestKey !== null && !legacyResponses.has(requestKey) && !gatewayNeverSent.has(requestKey);
     if (unanswered) result.daily.llmUnreservedCostRequests++;

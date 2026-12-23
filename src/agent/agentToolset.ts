@@ -50,7 +50,7 @@ import { actionPolicyGuard, actionPolicyMode, executeOnApprovalClasses, simulati
 import { approvalModeGatedClasses, approvalModeNarrowing, type ApprovalMode } from "../approvals/approvalModes.js";
 import { redactionCountsFor, secretRedactionFilter } from "../shield/redaction/toolOutputRedaction.js";
 import { compiledApprovalClasses, compiledPolicyFacts, compiledPolicyGuard, compiledPolicyShows, planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
-import { managedApprovalFor, managedFloorGuard } from "../tools/guards/managedFloorGuard.js";
+import { agentRulesGuard, managedApprovalFor, managedFloorGuard } from "../tools/guards/managedFloorGuard.js";
 import { managedFloorEvidence, managedUnconfinedShellRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { DEFAULT_AUTHORIZE_CLASSES, ToolPipeline } from "../tools/toolPipeline.js";
@@ -594,6 +594,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   });
   // HP-22: after compiled-policy, so its receipt (which names the floor) exists before the floor denies anything.
   registry.guard("managed-floor", managedFloorGuard(toolsThisPass));
+  registry.guard("agent-rules", agentRulesGuard);
   registry.guard("prompt-injection", promptInjectionGuard());
   registry.guard("runtime-firewall", runtimeFirewallGuard(workspace));
   // CLI binds the native writer after constructing the toolset; forks can
@@ -622,9 +623,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
 
   const facts = compiled ? compiledPolicyFacts(compiled) : null;
   pipeline = new ToolPipeline({
-    // HP-22: a call the organisation floor denies never reaches a hook, so no hook sees its arguments.
+    // A call that the organisation floor (HP-22) or the agent's own rules deny never reaches a hook, so no hook sees its arguments.
     prepareGuards: extensionHooks === undefined ? undefined
-      : execution => managedFloorGuard(() => loadVerifiedToolsConfigSnapshot(workspace))(execution) === undefined ? extensionHooks.prepare(execution) : Promise.resolve(),
+      : execution => (managedFloorGuard(() => loadVerifiedToolsConfigSnapshot(workspace))(execution) ?? agentRulesGuard(execution)) === undefined ? extensionHooks.prepare(execution) : Promise.resolve(),
     ...(extensionHooks?.permissionRequest === undefined ? {} : { beforeAsk: (execution: ToolExecution, gated: boolean) => permissionHookDenial(extensionHooks, execution, gated),
       permissionHooksFor: (toolName: string) => extensionHooks.handles?.("PermissionRequest", toolName) === true }),
     registry,
@@ -638,7 +639,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     // Under a compiled policy every call is bound to a record, and its approval classes need a signed approval.
     ...(compiled ? { authorizeClasses: new Set<string>(ACTION_CLASSES), boundApprovalRequiredFor: compiledApprovalClasses(compiled) }
       // All detached calls and every approval-bound class require a journal entry.
-      : { authorizeClasses: new Set<string>([...(options.journalAllCalls ? ACTION_CLASSES : DEFAULT_AUTHORIZE_CLASSES), ...executeOnApprovalClasses(workspace)]) }),
+      : { authorizeClasses: () => new Set<string>([...(options.journalAllCalls ? ACTION_CLASSES : DEFAULT_AUTHORIZE_CLASSES), ...executeOnApprovalClasses(workspace)]) }),
     // Read per call: the CLI binds its session writer after composing.
     managedApproval: managedApprovalFor(workspace),
     authorizationContext: () => {

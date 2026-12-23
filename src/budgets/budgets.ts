@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import YAML from "yaml";
 import { z } from "zod";
 import { getSigningKey, getPublicKeyPem, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
-import { openLedger } from "../ledger/ledger.js";
+import { openLedger, type Ledger } from "../ledger/ledger.js";
 import { writerStore } from "../ledger/ledgerConnection.js";
 import { assertKeysetComplete, boundProviderKey, keysetDeclared } from "../keys/keyset.js";
 import { getPurposeKeyHistory, readHistory, getSigningPublicKeyPem, assertSigningKeyUsable } from "../keys/signingKeys.js";
@@ -363,8 +363,8 @@ export function acceptUnknownOption(budget: AgentBudget | null): BudgetProjectio
 }
 
 /** Counters combine verified native and legacy evidence; numeric usage is a known subtotal. */
-export function budgetUsageSnapshot(workspace: string, agentId: string, now = Date.now(), options: { trust?: TrustContext } & BudgetProjectionOptions = {}): BudgetUsage {
-  return projectBudgetUsage(readBudgetEvents(workspace, undefined, options), agentId, now, options);
+export function budgetUsageSnapshot(workspace: string, agentId: string, now = Date.now(), options: { trust?: TrustContext; ledger?: Ledger } & BudgetProjectionOptions = {}): BudgetUsage {
+  return projectBudgetUsage(readBudgetEvents(workspace, options.ledger, options), agentId, now, options);
 }
 
 /**
@@ -411,7 +411,8 @@ function budgetNextSteps(agentId: string, reasons: readonly string[], unknownBlo
   return next;
 }
 
-export function evaluateBudgetStatus(workspace: string, agentId: string, now = Date.now(), options: { trust?: TrustContext } = {}): BudgetStatus {
+/** `options.ledger`: read through this open ledger, for a caller that decides and writes in one transaction. */
+export function evaluateBudgetStatus(workspace: string, agentId: string, now = Date.now(), options: { trust?: TrustContext; ledger?: Ledger } = {}): BudgetStatus {
   return budgetStatus(workspace, agentId, extra => budgetUsageSnapshot(workspace, agentId, now, { ...options, ...extra }));
 }
 
@@ -437,6 +438,7 @@ function budgetStatus(workspace: string, agentId: string, usageFor: (options?: B
       reasons,
       next: budgetNextSteps(agentId, reasons, false),
       exceededActionClasses: ["DEPLOY", "WRITE_HIGH", "SECURITY"],
+      usedUpActionClasses: [],
       usage: usageFor(),
       budgetConfigValid: false,
       nativeAdmissionPolicy: nativeAdmissionPolicy()
@@ -451,6 +453,7 @@ function budgetStatus(workspace: string, agentId: string, usageFor: (options?: B
       reasons: [],
       next: [],
       exceededActionClasses: [],
+      usedUpActionClasses: [],
       usage: usageFor(),
       budgetConfigValid: true,
       nativeAdmissionPolicy: nativeAdmissionPolicy()
@@ -458,7 +461,7 @@ function budgetStatus(workspace: string, agentId: string, usageFor: (options?: B
   }
   const usage = usageFor(acceptUnknownOption(budget));
   const reasons: string[] = [];
-  const exceededActionClasses: ActionClass[] = [];
+  const exceededActionClasses: ActionClass[] = [], usedUpActionClasses: ActionClass[] = [];
   if (budget.daily.maxCostUsd !== null && usage.daily.llmUnreservedCostRequests > 0) {
     reasons.push("USD exposure is unknown for prior dispatches without request reservations");
   }
@@ -486,6 +489,7 @@ function budgetStatus(workspace: string, agentId: string, usageFor: (options?: B
   }
   for (const [actionClass, max] of Object.entries(budget.daily.maxToolExecutes) as Array<[ActionClass, number]>) {
     const actual = usage.daily.toolExecutes[actionClass] ?? 0;
+    if (actual + (usage.daily.toolPending[actionClass] ?? 0) >= max) usedUpActionClasses.push(actionClass);
     if (actual > max) {
       reasons.push(`daily tool executes exceeded for ${actionClass} (${actual} > ${max})`);
       exceededActionClasses.push(actionClass);
@@ -497,18 +501,26 @@ function budgetStatus(workspace: string, agentId: string, usageFor: (options?: B
     reasons,
     next: budgetNextSteps(agentId, reasons, unknownBlocked),
     exceededActionClasses: [...new Set(exceededActionClasses)],
+    usedUpActionClasses,
     usage,
     budgetConfigValid: true,
     nativeAdmissionPolicy: nativeAdmissionPolicy(budget.unknownTokenUsage, budget.daily.maxCostUsd !== null, budget.acceptUnknownUsageBefore ?? null)
   };
 }
 
+/** Why the next action of this kind is refused by the number of the workspace, in the words AMC's own agent gets, or null. */
+export const dailyToolBudgetRefusal = (status: Pick<BudgetStatus, "usedUpActionClasses">, actionClass: ActionClass): string | null =>
+  status.usedUpActionClasses.includes(actionClass) ? `daily tool budget exhausted for ${actionClass}` : null;
+
 type BudgetStatus = {
   ok: boolean;
   reasons: string[];
   /** What to run or wait for to continue, in plain words; empty when nothing blocks. */
   next: string[];
+  /** The kinds of action that already went past their number. */
   exceededActionClasses: ActionClass[];
+  /** The kinds of which none is left today, so that the next one is refused. Open calls count, as in native admission. */
+  usedUpActionClasses: ActionClass[];
   usage: ReturnType<typeof budgetUsageSnapshot>;
   budgetConfigValid: boolean;
   nativeAdmissionPolicy: { unknownTokenUsage: "BLOCK" | "ALLOW_WITH_WARNING"; tokenLimit: "between-dispatch-threshold"; costLimit: "signed-request-reservations" | "disabled"; acceptUnknownUsageBefore: string | null };

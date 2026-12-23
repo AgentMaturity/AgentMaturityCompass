@@ -37,8 +37,6 @@ const invoke = args => execFileSync(bin, args, { cwd: workspace, env, stdio: ["i
 const init = ["init", "--minimal"];
 next("amc " + init.join(" "));
 invoke(init);
-next("amc firewall enable");
-invoke(["firewall", "enable"]);
 const fingerprint = 'require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(".amc/keys/monitor_ed25519.pub")).digest("hex")';
 next(`pin=$(node -p '${fingerprint}')`);
 const pin = execFileSync("node", ["-p", fingerprint], { cwd: workspace, env, encoding: "utf8" }).trim();

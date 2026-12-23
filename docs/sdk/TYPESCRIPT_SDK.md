@@ -45,11 +45,11 @@ console.log(receipt.state, receipt.scope); // verified externally-anchored
 
 It prints the session id, the governed `fs.write` call's status, the verification result and the sha256 of the verifier
 report, each line labelled `[synthetic]`. The `fs.write` call passes through the same signed allowlist, firewall,
-budgets, signed Action Policy and evidence log a real provider's call does. `amc init` signs the default Action
-Policy, which runs an agent's EXECUTE calls as SIMULATE until it has a trusted diagnostic run at integrity 0.6 or
-above, so on a fresh workspace the call is recorded as SIMULATE and `hello.txt` is not written (see
-"Reaching EXECUTE" in `docs/GOVERNOR.md`). An owner can instead sign a lower `requireRunIntegrityAtLeast` for a class
-once a sealed run exists; every decision made under it names the waiver. `npm run check:packed-install` runs this quickstart against the
+budgets, signed Action Policy and evidence log a real provider's call does. Under the signed rules a file change runs
+only after a person approved that call. The quickstart asks nobody, so its call is recorded as SIMULATE and `hello.txt`
+is not written (see [Starting rules](../GOVERNOR.md#starting-rules) and "Reaching EXECUTE" in `docs/GOVERNOR.md`). An
+owner can also sign a lower `requireRunIntegrityAtLeast` for a class once a sealed run exists; every decision made under
+it names the waiver. `npm run check:packed-install` runs this quickstart against the
 installed package and bin and records its wall time.
 
 ## Local request preview (experimental)

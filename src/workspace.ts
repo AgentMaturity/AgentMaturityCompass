@@ -32,8 +32,9 @@ import {
   verifyAgentConfigSignature,
   verifyFleetConfigSignature
 } from "./fleet/registry.js";
-import { actionPolicyPath, initActionPolicy } from "./governor/actionPolicyEngine.js";
+import { actionPolicyPath, defaultActionPolicy, initActionPolicy } from "./governor/actionPolicyEngine.js";
 import { declareActionPolicyAbsent } from "./governor/actionPolicyStore.js";
+import { startingToolsConfig, switchToolsOn, withWorkingYes } from "./setup/startingRules.js";
 import { initToolsConfig, toolsConfigPath } from "./toolhub/toolhubValidators.js";
 import { budgetsPath, initBudgets } from "./budgets/budgets.js";
 import { adaptersConfigPath, initAdaptersConfig } from "./adapters/adapterConfigStore.js";
@@ -186,6 +187,8 @@ export interface InitWorkspaceOptions {
   trustBoundaryMode?: "isolated" | "shared";
   /** `false`: sign a declaration that this workspace has no Action Policy, the AXR-02 "not configured" state (fixtures). */
   actionPolicy?: false;
+  /** `true`: a workspace made now starts with rules under which a yes works (setup/startingRules.ts). Every product caller passes it; an existing workspace never changes. */
+  startingRules?: boolean;
   /** `false`: no WITNESSING_ENABLED marker, for a scratch ledger that must start empty (Postgres parity) or a pre-2.0 fixture. */
   witnessing?: false;
 }
@@ -268,6 +271,7 @@ function initialize(workspace: string, opts: InitWorkspaceOptions) {
   const isNew = workspaceIsNew(workspace), storeExisted = evidenceStoreExists(workspace); // head anchor: decided before the ledger exists
   // HP-19: noted before any key or signature exists, so a run killed part-way never leaves a signed, un-noted folder.
   if (!folderAlreadyInitialised(workspace)) noteFolderInitialisedWithoutConsent(workspace);
+  const starting = opts.startingRules === true && isNew && opts.actionPolicy !== false && process.env.AMC_NO_SIGN !== "1";
 
   ensureDir(paths.amcDir); ensureAmcGitignore(paths.amcDir); // H1: secrets and runtime state never reach git
   ensureDir(paths.keysDir);
@@ -292,8 +296,10 @@ function initialize(workspace: string, opts: InitWorkspaceOptions) {
   const contextGraphHash = sha256Hex(canonicalize(JSON.parse(contextGraphRaw) as unknown));
 
   const config = loadAMCConfig(workspace);
-  if (opts.trustBoundaryMode) {
-    config.security.trustBoundaryMode = opts.trustBoundaryMode;
+  // `shared` marks every score run INVALID, and then a yes only simulates; a new workspace starts isolated, as amc init writes it.
+  const trustBoundaryMode = opts.trustBoundaryMode ?? (starting ? "isolated" : undefined);
+  if (trustBoundaryMode) {
+    config.security.trustBoundaryMode = trustBoundaryMode;
   }
   saveAMCConfig(workspace, config);
 
@@ -318,10 +324,10 @@ function initialize(workspace: string, opts: InitWorkspaceOptions) {
 
   if (opts.actionPolicy === false) {
     if (!pathExists(actionPolicyPath(workspace))) declareActionPolicyAbsent(workspace);
-  } else if (!pathExists(actionPolicyPath(workspace))) initActionPolicy(workspace);
+  } else if (!pathExists(actionPolicyPath(workspace))) initActionPolicy(workspace, starting ? withWorkingYes(defaultActionPolicy()) : undefined);
 
   if (!pathExists(toolsConfigPath(workspace))) {
-    initToolsConfig(workspace);
+    initToolsConfig(workspace, starting ? startingToolsConfig() : undefined);
   }
 
   if (!pathExists(budgetsPath(workspace))) {
@@ -398,6 +404,7 @@ function initialize(workspace: string, opts: InitWorkspaceOptions) {
 
   // Sign the security config so its trustBoundaryMode claim is verifiable.
   try { signAmcConfig(workspace); } catch { /* vault locked; amc verify --sign-config can sign later */ }
+  if (starting) switchToolsOn(workspace); // last: a start that breaks off before this leaves a workspace that refuses every tool
 
   return {
     workspacePath: workspace,

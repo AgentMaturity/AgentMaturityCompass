@@ -20,13 +20,14 @@ Unsigned/invalid budgets config is treated as untrusted and restricts execute be
 
 - Per-minute and per-day model request allowances. Native admission refuses the next request when the allowance is reached.
 - Per-day tool execution allowances by `ActionClass`. Executed attempts and pending reservations consume slots. Policy-denied calls are reported separately; a tool body that runs and fails still consumes an attempt.
+- A lower number of tool executions a day for one agent, when an owner set one ([stricter rules for one agent](GOVERNOR.md#stricter-rules-for-one-agent)). It also holds for calls that come through hooks, which otherwise do not count.
 - Token thresholds checked between model dispatches. A single admitted request can cross a token threshold because its final usage is not yet known.
 - Native USD admission when `daily.maxCostUsd` is present: reserve an auditor-attested worst-case request ceiling before dispatch. Measured settled spend plus outstanding reservations must fit the signed daily allowance. This limit holds only as far as the auditor's ceiling contract covering the request; indicative catalog pricing is insufficient.
 
 Budget checks run in:
 - Native agent, chat, SDK and ACP sessions (model admission and tool guards)
 - Gateway (LLM path/rate/budget)
-- ToolHub (execute budget guard)
+- ToolHub (execute budget guard: refused before anybody is asked, and checked again in the transaction that records the action)
 - Governor decisions (mode downgrades for exceeded budgets)
 
 ## Commands
@@ -81,7 +82,7 @@ Admission uses integer trillionths of USD, rounding exposure upward and availabl
 | `daily.llmUnreservedCostRequests` | Unknown cost without a USD reservation; blocks hard USD admission |
 | `daily.toolDenied` | Calls refused before tool execution |
 
-Daily and minute model fields use their respective windows. The `ok` field reports whether recorded usage has already exceeded a configured threshold. At an exact request or tool cap, `ok` can still be true while native admission correctly refuses another dispatch. Inspect the counters, limits and `nativeAdmissionPolicy` together.
+Daily and minute model fields use their respective windows. The `ok` field reports whether recorded usage has already exceeded a configured threshold. At an exact request or tool cap, `ok` can still be true while the next dispatch is refused: native admission refuses it, and at a tool cap ToolHub does too. Inspect the counters, limits and `nativeAdmissionPolicy` together. `usedUpActionClasses` names the tool classes of which none is left today, counting open reservations.
 
 ## Missing Usage and Recovery
 

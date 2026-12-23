@@ -650,6 +650,12 @@ export function verifyIncidentSignature(
   return verifyHexDigestAny(digest, incident.signature, publicKeys);
 }
 
+/** Whether AMC signed this incident and no field changed since. AMC signs the whole row, or the hash that covers every field of it. */
+export function incidentIsAuthentic(workspace: string, incident: Incident, publicKeys: string[]): boolean {
+  return computeIncidentHash(incident) === incident.incident_hash
+    && (verifyIncidentSignature(workspace, incident, publicKeys) || verifyHexDigestAny(incident.incident_hash, incident.signature, publicKeys));
+}
+
 export function computeIncidentHash(incident: Omit<Incident, "incident_hash" | "signature">): string {
   return sha256Hex(
     canonicalize({

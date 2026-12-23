@@ -98,11 +98,12 @@ function pushAdapterChecks(checks: DoctorCheck[], workspace: string, includePlug
 }
 
 /**
- * The runtime firewall policy is the precondition `amc init` leaves open:
- * the guard composed onto every native tool call denies with `missing-policy`
+ * A new workspace gets its runtime firewall policy at set-up
+ * (setup/startingRules.ts). One made by an earlier version has none, and the
+ * guard composed onto every native tool call denies with `missing-policy`
  * until a signed policy exists (ADR-0011, tests/firewallDenyByDefault). A
- * workspace in that state cannot run a governed tool turn, so it is a FAIL
- * that names the one command which creates and signs the policy.
+ * workspace in that state cannot run a governed tool turn, so the check
+ * names the one command which creates and signs the policy.
  */
 function pushRuntimeFirewallCheck(checks: DoctorCheck[], workspace: string, strict: boolean): void {
   const id = "runtime-firewall-policy";

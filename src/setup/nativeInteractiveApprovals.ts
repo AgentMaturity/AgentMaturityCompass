@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
 import { approvalRequestBindingDigest } from "../approvals/approvalChainStore.js";
 import { getApprovalInboxItem, type ApprovalInboxItem } from "../approvals/approvalInbox.js";
+import { approvalOutcome, approvalOutcomeFields } from "../approvals/approvalOutcome.js";
 import { approvalRuleForAction, loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { terminalApproverAllowed } from "../approvals/approvalQuorum.js";
 import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngine.js";
@@ -54,7 +55,7 @@ type CallView = ReturnType<typeof describeReportedCall>;
 const harnessCheckTitleOf = (event: Raised, what: CallView | null): string | null =>
   what !== null && typeof event.harnessCheck === "string" && event.harnessCheck.length > 0 ? event.harnessCheck.slice(0, 160) : null;
 /** The request in a few plain lines: what the call would do (or why it cannot be shown), and what the approval needs. */
-function describeAsk(item: ApprovalInboxItem, call: ReportedCall | null, what: CallView | null, check: string | null = null): string[] {
+function describeAsk(workspace: string, item: ApprovalInboxItem, call: ReportedCall | null, what: CallView | null, check: string | null = null): string[] {
   const request = item.request;
   const needs = request.requiredApprovals <= 1 ? "one approval" : `${request.requiredApprovals} approvals`;
   const server = request.toolName === "mcp_sampling" && what !== null && call?.rawArguments === undefined ? call?.arguments?.server : undefined;
@@ -67,7 +68,7 @@ function describeAsk(item: ApprovalInboxItem, call: ReportedCall | null, what: C
       ? [call === null ? "  AMC cannot show this call here: the run did not send its arguments." : "  AMC cannot show this call here: the arguments sent do not match the signed request."]
       : [...what.lines.map(line => `  ${line}`), ...(what.complete ? [] : ["  Part of this call is not shown here, so it cannot be allowed from this terminal alone."])]),
     `Needs ${needs} from ${request.rolesAllowed.map(role => ROLE_WORDS[role] ?? role.toLowerCase()).join(" or ")}${request.requireDistinctUsers ? ", each a different person who did not start this chat" : ""}. ` +
-      `Kind: ${request.actionClass}, risk ${request.riskTier}${request.effectiveMode === "SIMULATE" ? "; if allowed it is only simulated" : ""}. Asks until ${new Date(request.expiresTs).toLocaleTimeString()}. Request ${request.approvalRequestId}.`
+      `Kind: ${request.actionClass}, risk ${request.riskTier}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${new Date(request.expiresTs).toLocaleTimeString()}. Request ${request.approvalRequestId}.`
   ];
 }
 function loadPending(workspace: string, event: Raised): ApprovalInboxItem {
@@ -152,12 +153,12 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     if (current.status !== "PENDING" || current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("The approval changed while you were reviewing it; no decision recorded");
     options.unlockVault?.();
     const account = cliInitiator();
-    const result = decideApprovalForIntent({ workspace, agentId: item.request.agentId, approvalId: item.request.approvalRequestId,
+    decideApprovalForIntent({ workspace, agentId: item.request.agentId, approvalId: item.request.approvalRequestId,
       decision, mode: item.request.effectiveMode, reviewerAuthentication: "terminal", username: account, userId: account, userRoles: ["OWNER"],
       expectedRequestDigestSha256: approvalRequestBindingDigest(item.request),
       reason: `${decision === "APPROVED" ? "Allowed" : "Refused"} by typing at the interactive chat terminal of OS account ${account}; nobody signed in.` });
     options.log(decision === "APPROVED"
-      ? `Allowed once. Recorded as approved at this terminal by ${account} (no sign-in); it covers only this call.${result.approval.status === "PENDING" ? " More approval is still needed." : ""}`
+      ? `Allowed once. Recorded as approved at this terminal by ${account} (no sign-in); it covers only this call. ${approvalOutcomeFields(workspace, item.request.agentId, item.request.approvalRequestId).sentence ?? ""}`
       : "Refused. Recorded at this terminal; the agent is told no and the turn goes on.");
   };
   const handle = async (event: Raised): Promise<void> => {
@@ -171,7 +172,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       const call = event.call === undefined ? null : parseReportedCall(event.call);
       const what = call !== null && callMatchesRequest(workspace, request, call) ? describeReportedCall(workspace, call) : null;
       const shown = what !== null && what.complete;
-      options.log(describeAsk(item, call, what, harnessCheckTitleOf(event, what)).join("\n"));
+      options.log(describeAsk(workspace, item, call, what, harnessCheckTitleOf(event, what)).join("\n"));
       if (request.toolName === "mcp_sampling" && !shown) { options.error("The sampling text could not be shown in full. Sampling was refused."); cancelTurn(); return; }
       if (terminalMayDecide(workspace, item, shown)) { await decideHere(event, item, controller.signal); return; }
       options.log(shown

@@ -45,14 +45,13 @@ Run a local demonstration, then check its signed record. This uses made-up answe
 
 **From the current source checkout**, use Node 22 and pnpm. Run `pnpm install --frozen-lockfile`, `pnpm run build` and `npm pack --ignore-scripts --offline` to create the development archive. This package is for testing. Set `AMC_ARCHIVE` to its absolute path and `AMC_INSTALL` to an empty private installation directory outside the workspace. Use a fresh workspace directory for the commands below. Set `AMC_VAULT_PASSPHRASE` through your private shell or CI secret store before starting.
 
-Review the firewall step before running it. It signs the default policy for this new workspace. Save the monitor fingerprint outside the workspace before the first turn. Both verifiers must report success.
+`amc init` signs the starting rules of this new workspace: AMC's own agent may read the files in it and asks a person before it changes one ([all rules](GOVERNOR.md#starting-rules)). Save the monitor fingerprint outside the workspace before the first turn. Both verifiers must report success.
 
 <!-- first-run:begin -->
 ```sh
 npm install --prefix "$AMC_INSTALL" --no-audit --no-fund --omit=dev "$AMC_ARCHIVE"
 export PATH="$AMC_INSTALL/node_modules/.bin:$PATH"
 amc init --minimal
-amc firewall enable
 pin=$(node -p 'require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(".amc/keys/monitor_ed25519.pub")).digest("hex")')
 amc agent-loop run "Check recording" --provider stub --tools echo --max-steps 2 --max-tokens 512 --json > "$AMC_INSTALL/run.json"
 session=$(node -p 'require(process.argv[1]).sessionId' "$AMC_INSTALL/run.json")

@@ -23,7 +23,8 @@ import { captureWorkspaceColdOrgPrerequisites } from "./workspaceColdOrgPrerequi
  * Fresh, unsigned and unsupported tails keep their existing workspace spelling and entry recipe.
  */
 export async function initWorkspaceAsync(input: InitWorkspaceOptions = {}, consent: { readonly recordConsent?: boolean; readonly noQuestion?: boolean } = {}): Promise<ReturnType<typeof initWorkspace>> {
-  const options = structuredClone(input), workspace = options.workspacePath ?? process.cwd();
+  // Every caller of this function makes a workspace for a person, so a new one starts with rules under which a yes works.
+  const options: InitWorkspaceOptions = { startingRules: true, ...structuredClone(input) }, workspace = options.workspacePath ?? process.cwd();
   options.workspacePath = workspace;
   const matureWorkspace = resolve(workspace), startedEmpty = folderStartedEmpty(workspace);
   const release = acquireWorkspaceSetup(workspace);

@@ -27,6 +27,18 @@ test("one summary and a compact table for simulated actions", () => {
   expect(String(view({...demo,projectsError:500}))).toContain("could not read the projects");
 });
 
+test("the rules for one agent show both sentences and the actual daily limits", () => {
+  const own = { agentId:"agent0", state:"signed", kinds:[{ actionClass:"WRITE_LOW",
+    house:{ outcome:"asks a person", sentence:"One person <checks>.", aDay:20 },
+    agent:{ outcome:"blocked", sentence:"Never here.", aDay:0 } }] };
+  const page = String(view({ ...states()[0], own }));
+  expect(page).not.toContain("[object Object]");
+  expect(page).toContain("One person &lt;checks&gt;.");
+  expect(page).toContain("Never here.");
+  expect(page).toContain("20 a day");
+  expect(page).toContain("0 a day");
+});
+
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("agent-rules", async ({ page, answers, console: base }) => {
   const fallback = answers.instead;
   const digest = "a".repeat(64);

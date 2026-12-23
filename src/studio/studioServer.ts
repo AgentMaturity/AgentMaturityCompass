@@ -151,6 +151,7 @@ import {
   listApprovalInbox,
   projectApprovalInboxSummary
 } from "../approvals/approvalInbox.js";
+import { approvalOutcome, approvalOutcomeFields } from "../approvals/approvalOutcome.js";
 import { parseApprovalActivitySearchParams, searchApprovalActivity } from "../approvals/approvalActivity.js";
 import { deliverApprovalLifecycle } from "../approvals/approvalDelivery.js";
 import {
@@ -6243,7 +6244,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           requestIntegrity: inbox.requestIntegrity,
           chainIntegrity: inbox.chainIntegrity,
           contextIntegrity: inbox.contextIntegrity,
-          executionReady: inbox.executionReady,
+          executionReady: inbox.executionReady, ...(approvalRequestMatch[2] ? {} : approvalOutcome(options.workspace, inbox)),
           ...(observed?.approvalDelivery ? { approvalDelivery: observed.approvalDelivery } : {})
         });
         return;
@@ -6305,7 +6306,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         emitOrgEvent(denied.approvalEvent, orgNodeIdsForAgent(found.agentId));
         json(res, 200, {
           approval: denied.approval,
-          approvalDelivery: denied.approvalDelivery
+          approvalDelivery: denied.approvalDelivery, ...approvalOutcomeFields(options.workspace, found.agentId, approvalId)
         });
         return;
       }

@@ -137,6 +137,7 @@ import {
 } from "./incidents/incidentClockEvents.js";
 import { buildEvidencePacket, renderEvidencePacketMarkdown } from "./incidents/evidencePacket.js";
 import { oversightRecordPath, readOversightRecords, recordWorkspaceOversightAsync, workspaceOversightPublicKeys } from "./incidents/oversightRecord.js";
+import { noteVerification } from "./incidents/checkIncidents.js";
 import { startIncidentClocks } from "./incidents/clockRuntime.js";
 import { printIncidentClocks } from "./cli-incident-clocks.js";
 import {
@@ -1477,7 +1478,7 @@ function ensureInstantWorkspace(workspace: string, agentId: string): InstantWork
       workspacePath: workspace,
       agentId: agentId === "default" ? undefined : agentId,
       agentName: agentId === "default" ? "Agent" : agentId,
-      trustBoundaryMode: "isolated"
+      trustBoundaryMode: "isolated", startingRules: true
     });
   }
   return { createdWorkspace, createdAgentContext, vault };
@@ -2256,7 +2257,7 @@ async function initializeMinimalStartupWorkspace(opts: {
 /** One What's next list: the plain first steps, the optional monitor-key pin last. */
 function printFirstRunActions(fmt: typeof import("./cliFormat.js")): void {
   console.log(fmt.info("What to do next (no account or key needed):"));
-  console.log([fmt.nextSteps(firstRunActions().map((action) => ({ cmd: action.cmd, desc: action.desc }))), ...publicAnchorInitHint(process.cwd()).map((line) => fmt.colors.dim(line))].join("\n"));
+  console.log([fmt.nextSteps(firstRunActions(inspectRuntimeFirewallPolicy(process.cwd()).integrity === "trusted").map((action) => ({ cmd: action.cmd, desc: action.desc }))), ...publicAnchorInitHint(process.cwd()).map((line) => fmt.colors.dim(line))].join("\n"));
 }
 
 program
@@ -6293,6 +6294,7 @@ withTrustFlags(verifyCmd, { expectMonitor: true, ledgerOnly: true, quarantine: t
     const result = await verifyLedgerIntegrity(process.cwd(), { trust, blobKeyOptional: true, sessionQuarantine: !opts.repair && !opts.relabelLegacy, headAnchor: true, ...(opts.expectMonitor ? { expectedMonitorFingerprint: opts.expectMonitor } : {}) });
     if (!opts.repair && !opts.relabelLegacy) {
       recordRecoverySample(process.cwd(), "verify", result.ok && result.trustRoot.anchored && ledgerExitCode(result, trust, opts) === 0);
+      await noteVerification(process.cwd(), result, opts);
     }
     const seal = sealCheckVerdict(result, opts);
     if (opts.json && !opts.repair && !opts.relabelLegacy) { console.log(escapeTerminalControls(JSON.stringify({ ...result, ...seal }, null, 2))); process.exitCode = ledgerExitCode(result, trust, opts); return; }
@@ -6352,6 +6354,7 @@ withTrustFlags(verifyCmd
   .action(async (opts: { json: boolean } & TrustFlags) => {
     const trust = trustFromFlags(opts, ["ledger-row"]);
     const checked = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
+    await noteVerification(process.cwd(), checked, opts);
     const out = { ...checked, ...sealCheckVerdict(checked, opts) };
     const claim = artifactClaim("verify:workspace", { recordCount: out.checks.length });
     if (opts.json) {
@@ -7544,6 +7547,7 @@ withTrustFlags(evidence
   .action(async (opts: { json: boolean } & TrustFlags) => {
     const trust = trustFromFlags(opts, ["ledger-row"]);
     const checked = await verifyAll({ workspace: process.cwd(), trust, sessionQuarantine: true });
+    await noteVerification(process.cwd(), checked, opts);
     const out = { ...checked, ...sealCheckVerdict(checked, opts) };
     if (opts.json) {
       console.log(JSON.stringify(out, null, 2));

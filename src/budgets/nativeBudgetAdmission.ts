@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { agentNumbers } from "../governor/agentDailyLimit.js";
+import { readAgentRules, stopOf } from "../governor/agentRules.js";
 import { openLedger } from "../ledger/ledger.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { ToolExecution } from "../tools/toolTypes.js";
@@ -13,8 +15,7 @@ import { STUB_DISPATCH_URL, STUB_PROVIDER_ID, STUB_PROVIDER_MODEL } from "../age
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 
 export class NativeBudgetRefusal extends Error {
-  readonly code = "AMC_NATIVE_BUDGET_REFUSED";
-  constructor(message: string) { super(message); this.name = "NativeBudgetRefusal"; }
+  constructor(message: string, readonly code: "AMC_NATIVE_BUDGET_REFUSED" | "AMC_AGENT_RULES_REFUSED" = "AMC_NATIVE_BUDGET_REFUSED") { super(message); this.name = "NativeBudgetRefusal"; }
 }
 
 /** The command a person runs to accept earlier unknown usage and continue; it signs the acceptance into budgets.yaml. */
@@ -100,6 +101,9 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
       const header = spend.kind === "llm" ? rows.find(row => row.id === spend.headerEventId && row.session_id === spend.nativeSessionId && row.event_type === "request/header") : undefined;
       const budget = budgetForAgent(config, owner);
       if (!budget) throw new NativeBudgetRefusal("no signed budget applies to this native agent");
+      // The agent's own stricter rules: a lower number of actions a day, and nothing at all while AMC cannot check them.
+      const rules = readAgentRules(workspace, owner), own = spend.kind === "tool" ? agentNumbers(workspace, owner, rules, () => rows)(spend.actionClass) : stopOf(rules);
+      if (own !== null) throw new NativeBudgetRefusal(own, "AMC_AGENT_RULES_REFUSED");
       const now = Date.now();
       const usage = projectBudgetUsage(rows, owner, now, acceptUnknownOption(budget));
       let usd: ReturnType<typeof nativeUsdReservation> | { usdExposure: typeof LOCAL_STUB_USD_EXPOSURE } | undefined;

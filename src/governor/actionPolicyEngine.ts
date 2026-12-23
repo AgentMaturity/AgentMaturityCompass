@@ -1,3 +1,4 @@
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 import { openLedgerToRead } from "../ledger/readLedger.js";
 import {
   type ActionClass,
@@ -8,7 +9,7 @@ import {
   type TrustTier
 } from "../types.js";
 import { DEFAULT_RUN_INTEGRITY_AT_LEAST, runIntegrityAtLeast, type ActionPolicy, type ActionPolicyRule, type TrustTierAtLeast } from "./actionPolicySchema.js";
-import { latestTrustedRun } from "./runTrust.js";
+import { latestDecisionRun, latestTrustedRun } from "./runTrust.js";
 import { isSandboxAttestation } from "./sandboxEvidence.js";
 import { verifiedGovernorAssuranceSummary } from "../assurance/assuranceRunner.js";
 import { defaultActionPolicy } from "./actionPolicyStore.js";
@@ -34,7 +35,7 @@ export interface GovernorAssuranceSummary {
 }
 
 export interface GovernorTrustSummary {
-  trustTier: TrustTier;
+  trustTier: TrustTier | null;
   sandboxEvidence: boolean;
   /**
    * A hard gate no rule waives: the run history is refused (`runRefusal`), or the latest trusted run failed ledger
@@ -517,19 +518,21 @@ function evaluateWorkspaceActionPermission(input: GovernorDecisionInput): Govern
       decision.reasons.push(`RUN INTEGRITY WAIVED: the signed ${input.actionClass} rule sets requireRunIntegrityAtLeast ${threshold} (AMC default ${DEFAULT_RUN_INTEGRITY_AT_LEAST}); ${runState}.`);
     }
 
-    const trustTierSatisfied = compareTrustTier(input.trustSummary.trustTier, rule.requireTrustTierAtLeast);
+    const tier = run && emptyEvidence(run) ? null : input.trustSummary.trustTier;
+    const trustTierSatisfied = tier !== null && compareTrustTier(tier, rule.requireTrustTierAtLeast);
+    const shortfall = tier === null ? "The run has no accepted evidence" : `trust tier ${tier} does not satisfy ${rule.requireTrustTierAtLeast}`;
     addCondition(decision, {
       conditionId: "trust-tier",
       label: "Minimum trust tier",
       passed: trustTierSatisfied,
-      actual: input.trustSummary.trustTier,
+      actual: tier,
       expected: rule.requireTrustTierAtLeast,
-      reason: trustTierSatisfied
-        ? `Trust tier ${input.trustSummary.trustTier} satisfies ${rule.requireTrustTierAtLeast}.`
-        : `Trust tier ${input.trustSummary.trustTier} does not satisfy ${rule.requireTrustTierAtLeast}.`,
+      reason: tier === null ? shortfall + "." : trustTierSatisfied
+        ? `Trust tier ${tier} satisfies ${rule.requireTrustTierAtLeast}.`
+        : `Trust tier ${tier} does not satisfy ${rule.requireTrustTierAtLeast}.`,
     });
     if (!trustTierSatisfied) {
-      missingEvidence.push(`trust tier ${input.trustSummary.trustTier} does not satisfy ${rule.requireTrustTierAtLeast}`);
+      missingEvidence.push(shortfall);
       decision.requiredEvidence.push(`Increase OBSERVED evidence quality to reach trust tier ${rule.requireTrustTierAtLeast}.`);
     }
 
@@ -640,6 +643,12 @@ function evaluateWorkspaceActionPermission(input: GovernorDecisionInput): Govern
   return decision;
 }
 
+function emptyEvidence(run: DiagnosticReport): boolean {
+  const counts = run.evidenceTierCounts;
+  return run.notMeasured?.includes("evidenceTrustCoverage") === true || measuredEvidence(run).shares === null
+    || (counts !== undefined && counts.observed + counts.attested + counts.selfReported === 0);
+}
+
 /**
  * The trust summary a decision reads. `untrustedConfig` is the hard gate no rule waives: a refused run history (G5:
  * `refusal`, resolved here when the caller passes none, so no caller can trust a refused history) or a latest trusted run
@@ -651,6 +660,10 @@ export function deriveTrustSummaryFromRun(workspace: string, agentId: string, ru
     return { trustTier: "SELF_REPORTED", sandboxEvidence: false, untrustedConfig: cause !== null, correlationRatio: null,
       ...(cause === null ? {} : { runRefusal: cause }) };
   }
+
+  const hardGap = runHardGap(run);
+  if (emptyEvidence(run)) return { trustTier: null, sandboxEvidence: false, correlationRatio: null,
+    untrustedConfig: hardGap !== null, ...(hardGap === null ? {} : { runTrustGap: hardGap }) };
 
   let trustTier: TrustTier = "SELF_REPORTED";
   const observed = run.evidenceTrustCoverage?.observed ?? 0;
@@ -687,7 +700,6 @@ export function deriveTrustSummaryFromRun(workspace: string, agentId: string, ru
     trustTier = "OBSERVED_HARDENED";
   }
 
-  const hardGap = runHardGap(run);
   return { trustTier, sandboxEvidence, untrustedConfig: hardGap !== null, correlationRatio: run.correlationRatio,
     ...(hardGap === null ? {} : { runTrustGap: hardGap }) };
 }
@@ -730,7 +742,7 @@ export function summarizeGovernorInput(workspace: string, agentId: string): {
   trust: GovernorTrustSummary;
   assurance: GovernorAssuranceSummary;
 } {
-  const { run, refusal } = latestTrustedRun(workspace, agentId);
+  const { run, refusal } = latestDecisionRun(workspace, agentId);
   const trust = deriveTrustSummaryFromRun(workspace, agentId, run, refusal);
   const assurance = run
     ? verifiedGovernorAssuranceSummary(workspace, agentId, run.windowStartTs, run.windowEndTs)

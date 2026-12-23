@@ -47,11 +47,12 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
       expect(mixed.status).toBe(400);
       expect(mixed.body.code).toBe("INPUT_INVALID");
     }
-    for (const provider of ["ondevice", "chatgpt", "codex"]) {
+    // The first two answer a person in a chat of their own on this computer; this one is an agent's. The third works only on a reviewed draft.
+    for (const [provider, code] of [["ondevice", "NATIVE_PERSON_ONLY"], ["chatgpt", "NATIVE_PERSON_ONLY"], ["codex", "NATIVE_REVIEW_REQUIRED"]] as const) {
       const input = { agentId, clientRequestId: randomUUID(), provider, tools: "none", prompt: "Fictional example", model: "example" };
       const direct = await f.request("/api/v1/native-tasks", { body: input });
       expect(direct.status, JSON.stringify(direct.body)).toBe(403);
-      expect(direct.body.code).toBe("NATIVE_REVIEW_REQUIRED");
+      expect(direct.body.code, provider).toBe(code);
       expect((await f.request("/api/v1/native-tasks", { body: { ...input, detached: true } })).status).toBe(400);
     }
     for (const headers of [{ "x-amc-native-csrf": undefined }, { "x-forwarded-for": "127.0.0.1" }]) {

@@ -125,6 +125,8 @@ export interface AgentToolSeam {
   denialBeforeApproval?(request: ToolCallRequest, gated?: boolean): Promise<ToolDenial | "ask" | null>;
   /** Pipeline-backed seams: a composed approval gate binds itself, so sub-calls are asked and approvals required. */
   bindApprovalGate?(gate: BoundApprovalGate): void;
+  /** Pipeline-backed seams: why a person says yes to every call of this tool first, whatever the gate narrows (the organisation floor or the agent's own rules), or null. */
+  needsPerson?(toolName: string): string | null;
   /** The signed action class of a visible tool, or null when the seam cannot name it (an approval mode then gates it). */
   actionClassOf?(toolName: string): ActionClass | null;
   /** Approval-gated seams: whether a call of this tool would be put to a person before it runs (HP-05 file restore never asks). */

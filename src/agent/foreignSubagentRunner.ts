@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { UNSIGNED_EVIDENCE_STORE } from "../ledger/ledgerConnection.js";
 import { spawnGovernedChild } from "../ledger/monitor.js";
 import { BRIDGE_REDACTED_MARKER } from "../bridge/bridgeRedaction.js";
+import { programRefusal } from "../governor/agentReach.js";
+import { readAgentRules } from "../governor/agentRules.js";
 import { managedForeignChildRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import type { SubagentRunContext, SubagentRunResult, SubagentRunner } from "./subagentSpawn.js";
@@ -131,6 +133,8 @@ export function createForeignRunner(init: ForeignRunnerInit): SubagentRunner {
     // HP-22: another program's own tools are outside the organisation floor, so no foreign child runs under one.
     const floor = managedForeignChildRefusal(loadManagedState());
     if (floor !== null) return refuse(floor);
+    const own = programRefusal(readAgentRules(init.workspace, ctx.toolsetAgentId));
+    if (own !== null) return refuse(own);
 
     const governed = init.governedEnv();
     if (governed.lease.length === 0) {

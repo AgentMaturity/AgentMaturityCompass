@@ -26,12 +26,15 @@ whether a particular hold exists.
 
 ### SQLite ledger durability
 
-The default SQLite ledger is crash durable (`synchronous=FULL`). On macOS,
-power-loss durability requires the full flush switch. A drive cache can lose
-recent commits during a power failure. Set `AMC_LEDGER_FULLFSYNC=1` for every
-writer, or set `security.durability` to `power-loss` in the signed workspace
-configuration. The environment overrides that setting. Keep
-`AMC_LEDGER_SQLITE_SYNCHRONOUS` at `FULL` or `EXTRA`. Full flushes can slow writes.
+SQLite uses a write-ahead log and `synchronous=FULL` by default. On macOS AMC also
+requests a full drive flush before it records the end of the ledger on this computer.
+Recovery can read committed rows in the log before SQLite copies them into the database.
+This depends on the filesystem and drive honoring flush requests. Full flushes can slow writes.
+
+Keep `AMC_LEDGER_SQLITE_SYNCHRONOUS` at `FULL` or `EXTRA` on every writer. Setting
+`AMC_LEDGER_FULLFSYNC=0` overrides both the macOS default and the workspace’s
+`security.durability` setting. With reduced durability a power cut can lose recent
+rows and AMC may stop work until a person checks the store.
 
 Run `amc doctor` in the writer's environment to see both settings. The report
 describes what a new SQLite writer requests. It cannot verify the drive or a

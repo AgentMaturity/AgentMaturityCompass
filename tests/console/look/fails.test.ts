@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { CredentialVaultLockedError } from "../../../src/credentials/credentialsVault.js";
+import { turnFailureWords } from "../../../src/studio/nativeResidency.js";
 import { aiCodes } from "../../../src/llm/aiFailures.js";
 import { endedBadly, failCard, kindOf } from "../../../src/console/assets/chat/fails.js";
 
@@ -12,6 +13,13 @@ const read = (fail: object) => String(failCard({ ai: CLAUDE, text: "My question"
 const presses = (fail: object) => [...String(failCard({ ai: CLAUDE, text: "My question", ...fail } as never)).matchAll(/class="btn[ "]/g)].length;
 
 describe("what a person reads when no answer came", () => {
+  test("a kept agent refusal in Chat gives the terminal command and who can use it", () => {
+    const error = turnFailureWords({ kind: "hook", code: "AMC_AGENT_RULES_REFUSED", revision: 1 });
+    const card = read({ kind: endedBadly(view({ error })) });
+    expect(card).toContain('amc session accept-head --reason "&lt;why&gt;"');
+    expect(card).toContain("vault passphrase or an owner sign-in");
+  });
+
   test("every reason that AMC can give has words of its own, one press that helps, and no code", () => {
     const cards = aiCodes.map((code) => read({ kind: endedBadly(view({ failure: { code } })) }));
     expect(new Set(cards).size).toBe(aiCodes.length);

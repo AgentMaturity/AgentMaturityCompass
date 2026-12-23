@@ -443,7 +443,7 @@ describe("zero-key, leases, budgets, drift, and BOM", () => {
       extra: { windowStartTs: now - 86_400_000, windowEndTs: now } });
 
     const budgets = loadBudgetsConfig(workspace);
-    budgets.budgets.perAgent.default!.daily.maxToolExecutes.WRITE_LOW = 0;
+    budgets.budgets.perAgent.default!.daily.maxToolExecutes.WRITE_LOW = 1;
     writeFileSync(join(workspace, ".amc", "budgets.yaml"), JSON.stringify(budgets, null, 2));
     signBudgetsConfig(workspace);
 

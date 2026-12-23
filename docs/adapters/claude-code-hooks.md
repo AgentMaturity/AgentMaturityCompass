@@ -261,6 +261,10 @@ URLs only) and `Bash` in its pure form only: single-quoted words, the first the 
 syntax (`'/bin/echo' 'hello'`), each word printable ASCII without `\ $ \` * ? [ ] { }` and with `~` only first, since a
 program can expand escapes, patterns or braces itself and a non-ASCII character can be a lookalike. MCP tools and every other tool are denied as unmapped (mapping MCP tools is a follow-up).
 
+`Grep` reads the content of every file it finds, and AMC sees only the folder where it starts. So a path rule for `.env`
+cannot hold it back, and AMC allows `Grep` only where the signed tool list offers `grep`. A new workspace does not offer
+it, and neither does a coding workspace. `Glob` only lists names and stays open.
+
 AMC refuses the calls that name or search its own files ("AMC protects its hook configuration."): `Write` or `Edit` of
 any `.claude/settings*.json` or of `.amc/**`; `Read` of `.amc/**`; a `Grep` or `Glob` whose search root is in, or holds,
 the workspace's `.amc` or `.claude` or the user's `~/.claude` (Claude Code 2.1.296 searches hidden directories, so a

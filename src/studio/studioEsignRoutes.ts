@@ -4,6 +4,7 @@ import type { StudioSignatureInput } from "../approvals/approvalStudioService.js
 import type { UserRole } from "../auth/roles.js";
 import { loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import { ADMIN_TOKEN_REFUSED_CODE } from "../approvals/adminTokenApproval.js";
+import { approvalOutcomeFields } from "../approvals/approvalOutcome.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionKind, type ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 import {
   ApprovalStudioError,
@@ -225,8 +226,8 @@ async function decideRoute(ctx: StudioEsignContext, approvalId: string, explicit
       ...(sign === undefined ? {} : { sign })
     });
     ctx.onDecided(decided.approvalEvent, found.agentId);
-    ctx.json(ctx.res, 200, { approval: decided.approval, afterYes: decided.afterYes, approvalDelivery: decided.approvalDelivery,
-      ...(decided.signature === undefined ? {} : { signature: decided.signature }) });
+    ctx.json(ctx.res, 200, { approval: decided.approval, approvalDelivery: decided.approvalDelivery,
+      ...approvalOutcomeFields(ctx.workspace, found.agentId, approvalId), ...(decided.signature === undefined ? {} : { signature: decided.signature }) });
   } catch (error) {
     if (!answerError(ctx, error)) throw error;
   } finally {

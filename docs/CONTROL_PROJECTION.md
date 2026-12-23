@@ -61,7 +61,7 @@ The simulator calls the owning production evaluator and returns exact matched ru
 
 ## Initialize or repair a family
 
-Review policy changes before running the owning command:
+A new workspace starts with the firewall, action and tool policies ([Starting rules](GOVERNOR.md#starting-rules)). Review policy changes before running the owning command. `amc policy action init` puts the default policy back, under which a person's yes runs nothing:
 
 ```bash
 amc firewall enable --mode warn
