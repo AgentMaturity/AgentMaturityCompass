@@ -37,7 +37,7 @@ import {
   stubProviderTransport
 } from "./agent/stubProvider.js";
 import type { LoopNotification } from "./agent/loopTypes.js";
-import { liveBudgetRefusalCause, liveNativeFailureGuidance } from "./agent/nativeFailureGuidance.js";
+import { liveBudgetRefusalCause, liveNativeFailureGuidance, nativeFailureGuidance } from "./agent/nativeFailureGuidance.js";
 import { nativeUnknownUsageNotice } from "./budgets/nativeBudgetAdmission.js";
 import { missingCredentialGuidance } from "./setup/nativeFirstUseGuide.js";
 import { fallbackRoutesFor } from "./cli/agentFallbackRoutes.js";
@@ -497,6 +497,8 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // selects its own ID inside composition, which binds the actual writer
       // to the prebuilt toolset before dispatch.
       const turnSessionId = opts.session ?? shadow?.sessionId ?? randomUUID();
+      const aboutYou = (await import("./you/aboutYouChat.js")).terminalAboutYou({ workspace: process.cwd(), agentId, sessionId: turnSessionId, goesOn: opts.session !== undefined, amcHome: opts.credentialsHome, ais: [route, ...fallback.routes] });
+      if (aboutYou === null) { const { summary, nextAction } = nativeFailureGuidance("AMC_ABOUT_YOU_REFUSED"); io.error(chalk.red(`${summary} ${nextAction}`)); io.fail(); return; }
       const claimant = {
         pid: process.pid,
         hostId: hostname(),
@@ -692,7 +694,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
             // `literal` exactly as it does for AGENTS.md: one place decides that
             // workspace text is data, not two that could drift.
             ...((plugins: ContextPlugin[]) => plugins.length === 0 ? {} : { extraContextPlugins: plugins })(
-              [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins, ...(await import("./setup/nativeInteractiveMcp.js")).mcpScanPlugins(mcpMounts)])
+              [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins, ...(await import("./setup/nativeInteractiveMcp.js")).mcpScanPlugins(mcpMounts), ...aboutYou])
           },
           ...(gate === undefined
             ? {}

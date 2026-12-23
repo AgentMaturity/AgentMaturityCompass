@@ -47,6 +47,9 @@ describe("turn failures in Studio's words", () => {
       + "the hooks and the files they run, then trust them with the amc native-extension hooks trust command it prints.");
     expect(nativeTurnFailureWords(hookRefusal("AMC_PROMPT_HOOK_REFUSED"))).toContain("A prompt hook in this workspace refused the prompt before it was queued.");
     expect(() => turnFailureSchema.parse({ kind: "hook", revision: 1, code: "AMC_SOMETHING_ELSE" })).toThrow();
+    // A chat with lines about a person that one of its AIs may not get stops at the same place (docs/ABOUT_YOU.md).
+    expect(turnFailureSchema.parse(nativeTurnFailure(hookRefusal("AMC_ABOUT_YOU_REFUSED"), 3))).toEqual({ kind: "hook", revision: 3, code: "AMC_ABOUT_YOU_REFUSED" });
+    expect(nativeTurnFailureWords(hookRefusal("AMC_ABOUT_YOU_REFUSED"))).toContain("so AMC sent nothing. Start a new chat.");
   });
 
   test("any other failure keeps the general sentence", () => {

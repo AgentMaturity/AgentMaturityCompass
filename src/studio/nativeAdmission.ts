@@ -60,10 +60,11 @@ export function nativeAllowedBrowserOrigins(host: string, port: number, extra: r
   return Object.freeze([...new Set(origins.filter((value): value is string => value !== null))]);
 }
 
-/** Native task routes and, since P1-56, A4 Forge routes: both carry a human principal through native admission. */
+/** Native task routes, since P1-56 A4 Forge routes, and a person's own page: all carry a human principal through native admission. */
 export function isNativeStudioPath(pathname: string): boolean {
   return pathname === "/api/v1/native-tasks" || pathname.startsWith("/api/v1/native-tasks/")
-    || pathname === "/api/v1/a4" || pathname.startsWith("/api/v1/a4/");
+    || pathname === "/api/v1/a4" || pathname.startsWith("/api/v1/a4/")
+    || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/");
 }
 
 /** Where an `a4_comment` session credential is admitted: every A4 read, and posting a comment. Nothing else. */

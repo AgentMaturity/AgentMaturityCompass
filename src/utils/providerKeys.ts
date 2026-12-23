@@ -79,13 +79,17 @@ export function commandEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   return out;
 }
 
+/** Set in every command that AMC runs for an AI, so an `amc` in it knows that no person typed it (AGENT_ENV_MARKERS). */
+export const STARTED_BY_AI = "AMC_STARTED_BY_AI";
+
 /**
  * Set for every model-run shell: git and pagers print instead of paging, `git commit` without -m fails at once instead
- * of opening an editor that has no terminal (amend and rebase --continue keep their message), and git never waits on
- * a credential prompt. Not in commandEnv: the runtime child and ACP delegates are not model shells.
+ * of opening an editor that has no terminal (amend and rebase --continue keep their message), git never waits on
+ * a credential prompt, and the command carries the mark of an AI. Not in commandEnv: the runtime child and ACP delegates
+ * are not model shells.
  */
 export const NON_INTERACTIVE_ENV: Readonly<Record<string, string>> =
-  Object.freeze({ PAGER: "cat", GIT_PAGER: "cat", GIT_EDITOR: "true", GIT_TERMINAL_PROMPT: "0" });
+  Object.freeze({ PAGER: "cat", GIT_PAGER: "cat", GIT_EDITOR: "true", GIT_TERMINAL_PROMPT: "0", [STARTED_BY_AI]: "1" });
 
 export function dummyProviderKeyEnv(): Record<string, string> {
   const out: Record<string, string> = {};

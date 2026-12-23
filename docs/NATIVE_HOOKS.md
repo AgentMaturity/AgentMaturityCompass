@@ -80,7 +80,7 @@ JSON on stdin, with Claude Code's field names: `hook_event_name`, `session_id` (
 
 This widens the closed view executable-extension hooks get (metadata only) for `tool_input` and `prompt`. Both go to a local process you configured and accepted by digest.
 
-The process environment is `PATH`, `HOME`, `AMC_HOOK_EVENT` and `AMC_WORKSPACE`: no provider keys, no lease, no credentials.
+The process environment is `PATH`, `HOME`, `AMC_HOOK_EVENT`, `AMC_WORKSPACE` and `AMC_STARTED_BY_AI=1`: no provider keys, no lease, no credentials. With the last one an `amc` command in the hook does not count as typed by a person ([VAULT.md](VAULT.md)).
 
 Answers, on a deny-capable event:
 

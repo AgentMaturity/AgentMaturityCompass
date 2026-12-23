@@ -1,0 +1,93 @@
+import { Option, type Command } from "commander";
+import { aiName } from "./you/aboutYouCompanies.js";
+import { addLines, changeLine, forgetLine, keptText } from "./you/aboutYouLines.js";
+import { assertAboutYouAllowed, terminalPerson } from "./you/aboutYouPerson.js";
+import { workLine } from "./you/aboutYouSignals.js";
+import { ABOUT_YOU_KINDS, changeAboutYou, DAMAGED, removeAboutYou, THIS_COMPUTER, whyDamaged, type AboutYou, type AboutYouKind, type AboutYouLine, type WorkKind } from "./you/aboutYouStore.js";
+import { aboutYouView, type LineView } from "./you/aboutYouView.js";
+import { toErrorMessage } from "./utils/errors.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
+
+/**
+ * `amc me`: what AMC keeps about the person at this terminal (docs/ABOUT_YOU.md), with the file and the rules of
+ * /api/v1/about-you. Pausing everything and switching off an AI company have no command.
+ */
+const OLD_CHATS = "Old chats keep the words they were given.";
+const EVERYTHING = "To delete everything: amc me forget --all";
+
+/** The person whose lines this terminal shows and changes. */
+function whose(workspace: string): string {
+  const person = terminalPerson(workspace);
+  if (person === null) throw new Error("AMC cannot check the accounts of this folder, so it does not know which lines are yours. Look at them with: amc user verify");
+  return person;
+}
+
+function lineAt({ lines }: AboutYou, number: string): AboutYouLine {
+  const line = lines.find(one => String(one.number) === number);
+  if (line === undefined) throw new Error(`There is no line ${number}. Type amc me to see your lines and their numbers.`);
+  return line;
+}
+
+function cameFrom({ because, from, assistant, at }: LineView): string {
+  const did = { you: "You wrote it", asked: "You said yes to it", brought: `You brought it from ${assistant ?? "another assistant"}` }[from];
+  return because ?? `${did} on ${new Date(at).toLocaleDateString("en-GB", { dateStyle: "long" })}.`;
+}
+
+function show(workspace: string, person: string): string {
+  const view = aboutYouView(workspace, person), { lines, on, reason, damaged } = view;
+  const without = view.companies.filter(company => !company.gets).map(company => company.name);
+  const problem = damaged ? whyDamaged(person) : null;
+  const chosen = Object.entries(view.work).map(([kind, { provider }]) => workLine(kind as WorkKind, provider)).filter(text => !lines.some(line => line.text === text));
+  return [
+    person === THIS_COMPUTER ? "About you, for the terminal of this computer. An account in the browser has its own lines."
+      : "About you, for your account in this folder.",
+    ...lines.flatMap(line => [`${line.number}. ${line.text}${line.on ? "" : " (off)"}`, `   ${cameFrom(line)}`]),
+    ...(lines.length === 0 && !damaged ? ['AMC keeps no lines about you yet. Add one: amc me add "Short answers first."'] : []),
+    ...new Set([reason, problem, problem === DAMAGED ? EVERYTHING : null].filter(text => text !== null)),
+    ...(on ? [] : [`You paused your lines, so AMC adds them to no message. ${OLD_CHATS}`]),
+    ...(view.goesAlong === null ? [] : ["In your own chats, the AI gets the lines that are on."]),
+    ...(lines.some(line => line.kind === "tools") ? ["AMC keeps the lines about your tools for itself. No AI gets them."] : []),
+    ...(without.length === 0 ? [] : [`These get no lines: ${without.join(", ")}.`]),
+    ...(view.order.length === 0 ? [] : [`Your AIs, first one first: ${view.order.map(ai => aiName(ai.provider)).join(", ")}.`]),
+    ...chosen.map(text => `Your choice: ${text}`),
+    ...view.noticed.map(({ because }) => `Noticed, not used yet: ${because}`)
+  ].join("\n");
+}
+
+export function registerAboutYouCommands(program: Command): void {
+  /** Runs one command for the person here and prints its answer, or what went wrong. */
+  const answer = (work: (workspace: string, person: string) => string): void => {
+    const workspace = process.cwd();
+    try { console.log(escapeTerminalControls(work(workspace, whose(workspace)))); } catch (error) {
+      console.error(escapeTerminalControls(toErrorMessage(error)));
+      process.exitCode = 1;
+    }
+  };
+  /** One line of the list the person sees. The answer names the words that the number stands for. */
+  const oneLine = (number: string, change: (value: AboutYou, id: string) => AboutYou, said: (text: string) => string): void => answer((workspace, person) => {
+    let text = "";
+    changeAboutYou(person, value => { const line = lineAt(value, number); text = line.text; return change(value, line.id); }, { workspace });
+    return said(text);
+  });
+
+  const me = program.command("me").description("Show what AMC keeps about you and gives to the AIs in your chats").option("--json", "JSON output")
+    .action(({ json }: { json?: boolean }) => answer((workspace, person) => json ? JSON.stringify(aboutYouView(workspace, person), null, 2) : show(workspace, person)));
+  me.command("add <sentence...>").description("Keep one sentence about you, for every AI you chat with")
+    .addOption(new Option("--kind <kind>", "what the sentence is about").choices(ABOUT_YOU_KINDS).default("answers"))
+    .action((words: string[], { kind }: { kind: AboutYouKind }) => answer((workspace, person) => {
+      assertAboutYouAllowed(workspace);
+      const text = keptText(words.join(" ")), { lines } = changeAboutYou(person, value => addLines(value, [{ kind, text }], "you"), { workspace });
+      return `Kept as line ${lines.find(line => line.text === text)!.number}: ${text}`;
+    }));
+  me.command("off <number>").description("Switch one line off. amc me shows the numbers")
+    .action((number: string) => oneLine(number, (value, id) => changeLine(value, id, { on: false }), text => `Off: ${text}\nTo switch it on again, add the same sentence again.`));
+  me.command("forget [number]").description("Delete one line, or everything").option("--all", "delete everything AMC keeps about you here. Companies you switched off stay switched off")
+    .action((number: string | undefined, { all }: { all?: boolean }) => {
+      if (number !== undefined && !all) { oneLine(number, forgetLine, text => `Deleted: ${text}\n${OLD_CHATS}`); return; }
+      answer((workspace, person) => {
+        if (number !== undefined || !all) throw new Error(`Say which line to delete: amc me forget 1. ${EVERYTHING}`);
+        const { hiddenFrom } = removeAboutYou(person, { workspace });
+        return `AMC deleted everything it kept about you here.${hiddenFrom.length === 0 ? "" : " The AI companies you switched off stay switched off."} ${OLD_CHATS}`;
+      });
+    });
+}

@@ -105,6 +105,8 @@ export interface AgentSessionInit {
   readonly approvalGated?: boolean;
   /** Include the agent's validated mission and constraints as attributed runtime context. */
   readonly missionContext?: boolean;
+  /** What the person of an ordinary chat told AMC about themselves (src/you/aboutYouChat.ts). Never with `fixedContext`. */
+  readonly aboutYou?: { readonly part?: ContextPlugin; readonly stops: (rows: readonly EvidenceEvent[]) => boolean };
   readonly harnessVersion: string;
   readonly compositionDigest: string;
   readonly policyDigest: string;
@@ -241,7 +243,7 @@ export interface OrderedAgentSession extends AgentSession {
 }
 
 /** A prompt a UserPromptSubmit hook refused, by its fixed code (src/agent/nativeFailureGuidance.ts). */
-class PromptHookRefused { constructor(readonly code: "AMC_PROMPT_HOOK_UNTRUSTED" | "AMC_PROMPT_HOOK_REFUSED") {} }
+class PromptHookRefused { constructor(readonly code: "AMC_PROMPT_HOOK_UNTRUSTED" | "AMC_PROMPT_HOOK_REFUSED" | "AMC_ABOUT_YOU_REFUSED") {} }
 
 export function openAgentSession(init: AgentSessionInit): OrderedAgentSession {
   refuseTrialKeys(init);
@@ -394,7 +396,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         ...(init.fixedContext === true ? { contextPlugins: [], literalSystemText: true } : {}),
         extraContextPlugins: init.fixedContext === true ? [] : [{ name: "context:operator-skill", order: SKILL_CONTEXT_ORDER,
           collect: async (context) => activeSkill === undefined ? "" : activeSkill.collect(context),
-          findings: () => [...(activeSkill?.findings?.() ?? []), ...(init.untrustedFindings?.() ?? [])] }] });
+          findings: () => [...(activeSkill?.findings?.() ?? []), ...(init.untrustedFindings?.() ?? [])] },
+        ...(init.aboutYou?.part === undefined ? [] : [init.aboutYou.part])] });
       composing = true;
       composed = composeNativeAgent({
         session,
@@ -449,6 +452,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
      * hooks see the submitted text (every text part, as typed) and the skill it names, and may refuse it before it is queued.
      */
     const promptRefusal = async (submitted: string, skill?: string): Promise<PromptHookRefused | undefined> => {
+      if (init.aboutYou?.stops(session.readEvents()) === true) return new PromptHookRefused("AMC_ABOUT_YOU_REFUSED"); // before a hook sees the text
       const refused = await promptHookRefusal({ workspace, prompt: submitted, ...(skill === undefined ? {} : { skill }), sessionId,
         record: row => session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row }) }); // HP-28 row
       return refused === undefined ? undefined : new PromptHookRefused(refused.kind === "untrusted" ? "AMC_PROMPT_HOOK_UNTRUSTED" : "AMC_PROMPT_HOOK_REFUSED");

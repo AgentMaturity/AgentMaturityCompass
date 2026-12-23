@@ -3274,6 +3274,8 @@ components:
                 - AI_BUSY
                 - AI_CANNOT
                 - NO_CONTACT
+                - CHAT_TOO_LONG
+                - AI_REFUSED
                 - KEY_REFUSED
                 - QUOTA
                 - OLD_SPENDING_LIMIT
@@ -4841,6 +4843,8 @@ components:
                   type: string
                 revoked:
                   type: boolean
+                notice:
+                  type: string
     A4LocalModels:
       type: object
       additionalProperties: false

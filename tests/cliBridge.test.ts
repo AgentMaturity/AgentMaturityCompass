@@ -68,6 +68,15 @@ describe("CLI Bridge", () => {
       expect(validateCliExec({ command: "bootstrap" })).toContain("cannot run headless");
     });
 
+    it("leaves amc me to the person at their own terminal", () => {
+      for (const request of [{ command: "me" }, { command: "amc me" }, { command: 'me add "Short answers first."' }, { command: "me off 1" }, { command: "me forget --all" },
+        { command: '"me"  --json' }, { command: "--agent default me forget 1" }, { command: "--no-color", args: { yes: "me" } }]) {
+        expect(validateCliExec({ ...request, confirm: true }), JSON.stringify(request)).toContain("the person at the terminal of this computer");
+      }
+      expect(validateCliExec({ command: "--agent me status" })).toBeNull();
+      expect(validateCliExec({ command: "agent use me" })).toBeNull();
+    });
+
     it("allows normal commands", () => {
       expect(validateCliExec({ command: "amc" })).toBeNull();
       expect(validateCliExec({ command: "amc doctor --json" })).toBeNull();

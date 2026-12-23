@@ -82,7 +82,7 @@ export function composeNativePrompt(profile: AgentPromptProfile, options: Native
     onSnapshot: (input, contexts, snapshot) => {
       const session = input.contextSession ?? options.session;
       if (session !== undefined) recordCompositionSources(session, "context", [
-        ...contexts.map(context => compositionSource("context", context.name, context.text)),
+        ...contexts.flatMap(context => host.sources(context.name) ?? [compositionSource("context", context.name, context.text)]),
         compositionSource("prompt", "runtime-context-source", snapshot)
       ], input);
       // HP-20: what the scan found in this snapshot's outside text (or withheld), once per source and digest.

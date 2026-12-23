@@ -10,7 +10,7 @@ import { bwrapCommandExit, bwrapLaunchEnv, bwrapReadMasks, linuxSocketDenyFilter
 describe("bwrapLaunchEnv: the confined command's whole environment", () => {
   test("git and pagers run non-interactively, and the egress token is set only with a proxy", () => {
     const base = { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8",
-      PAGER: "cat", GIT_PAGER: "cat", GIT_EDITOR: "true", GIT_TERMINAL_PROMPT: "0" };
+      PAGER: "cat", GIT_PAGER: "cat", GIT_EDITOR: "true", GIT_TERMINAL_PROMPT: "0", AMC_STARTED_BY_AI: "1" };
     expect(bwrapLaunchEnv()).toEqual(base);
     expect(bwrapLaunchEnv("tok")).toEqual({ ...base, AMC_EGRESS_TOKEN: "tok" });
   });

@@ -253,6 +253,7 @@ import { loadTrustContext } from "./trust/trustContext.js";
 import { registerSessionCommands } from "./cli-session-commands.js";
 import { registerDsarCommands } from "./cli-subject-rights-commands.js";
 import { registerMemoryCommands } from "./cli-memory-commands.js";
+import { registerAboutYouCommands } from "./cli-about-you-commands.js";
 import { registerSpillCommands } from "./cli-spill-commands.js";
 import { registerWireCommands } from "./wire/wireCli.js";
 import { registerAcpCommands } from "./acp/acpCli.js";
@@ -23746,6 +23747,7 @@ registerCredentialsCommands(program);
 registerModelsCommands(program);
 registerLoginCommands(program);
 registerA4Commands(program);
+registerAboutYouCommands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {
   const args = argv.slice(2);
   if (!args.some((arg) => arg === "--help" || arg === "-h")) {

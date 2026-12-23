@@ -1,0 +1,73 @@
+/** /api/v1/about-you in Studio's API description. src/api/aboutYouRouter.ts answers it and docs/ABOUT_YOU.md explains it. */
+import { ABOUT_YOU_KINDS, ABOUT_YOU_LIMITS, WORK_KINDS } from "../you/aboutYouStore.js";
+import { flag, integer, object, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
+
+type Properties = Record<string, object>;
+/** Every field is there. */
+const full = (properties: Properties) => object(properties, Object.keys(properties));
+/** A request with another field is refused. */
+const only = (properties: Properties, required: string[] = Object.keys(properties)) => ({ ...object(properties, required), additionalProperties: false });
+const some = (properties: Properties) => ({ ...only(properties, []), minProperties: 1 });
+const list = (items: object, maxItems?: number) => ({ type: "array", items, ...(maxItems === undefined ? {} : { maxItems }) });
+const orNull = { type: ["string", "null"] };
+const id = { ...text, pattern: "^[a-f0-9]{32}$" };
+const kind = { ...text, enum: [...ABOUT_YOU_KINDS] };
+const sentence = { ...text, minLength: 1, description: `At most ${ABOUT_YOU_LIMITS.lineCharacters} characters. Words with an address, a number or a key that points to a person are refused.` };
+const choice = only({ provider: text, model: text });
+const byWork = (value: object) => some(Object.fromEntries(WORK_KINDS.map(work => [work, value])));
+const newLine = only({ kind, text: sentence });
+const newList = (item: object) => only({ was: list(item, 40), is: list(item, 40) });
+
+const view = {
+  on: flag, allowed: flag, reason: { ...orNull, description: "Why no AI gets the lines here, or only an AI on this computer does." }, damaged: flag,
+  lines: list(full({ id, number: { ...integer, description: "The number in amc me. It stays with the line, so the list can have gaps." }, kind, text, on: flag, from: { ...text, enum: ["you", "asked", "brought"] }, because: orNull,
+    assistant: { ...orNull, description: "The name of the assistant a line was brought from." }, at: { ...text, format: "date-time" } })),
+  goesAlong: { anyOf: [full({ text, lines: integer, characters: integer }), { type: "null" }],
+    description: "Word for word what goes along with a message now, null when nothing does. A line of the kind tools stays with AMC. characters counts the lines and not the words AMC puts before them. An AI of a company with gets false in companies gets none of it." },
+  noticed: list(full({ signal: text, count: integer, chats: integer, kind, text, because: text, ask: { ...id, description: "The number of the question that waits for an answer." } })),
+  order: list(choice), work: object(Object.fromEntries(WORK_KINDS.map(work => [work, choice]))), hiddenFrom: stringList,
+  companies: list(full({ name: text, ais: stringList,
+    gets: { ...flag, description: "Whether hiddenFrom leaves the lines to the AIs of this company. It stays true during a pause and where allowed is false: goesAlong says what goes along now." } })),
+  limits: full({ lines: integer, lineCharacters: integer, onCharacters: integer })
+};
+const changed = full({ ...view, added: { ...stringList, description: "The numbers of the lines this request added." } });
+const refused = {
+  "400": { description: "The request or its words cannot be kept. The error says why." },
+  "409": { description: "A limit is reached, the words are there already, a list changed after the page had read it, or AMC cannot use the file. The error says which." },
+  "503": { description: "Another window is saving the lines. Try again." }
+};
+const missing = { "404": { description: "It is not there any more." } };
+const write = { sessionOnly: true, nativeIntent: true, data: changed, responses: refused };
+
+export function aboutYouOperations(): Paths {
+  return protectedEndpoints("About you", [
+    { method: "GET", path: "/about-you", summary: "Read what AMC keeps about the signed-in person", data: full(view),
+      description: "Always the own file of the person who signed in. No role reads the file of somebody else. The admin token and the demo read an empty one." },
+    { method: "PATCH", path: "/about-you", ...write, summary: "Pause the lines, hide them from AI companies, or set the first choices",
+      description: "hiddenFrom and order take the whole new list as is, and the list that the page had read as was. When that is not the list of now, nothing changes. work changes the kinds it names, and null takes the choice for a kind away.",
+      body: some({ on: flag, hiddenFrom: newList(text), order: newList(choice), work: byWork({ anyOf: [choice, { type: "null" }] }) }) },
+    { method: "DELETE", path: "/about-you", ...write, summary: "Delete everything AMC keeps about the signed-in person",
+      description: "Only hiddenFrom stays, so that no company reads again without a new yes. Signed records of old chats keep the words that the AI was given.", body: only({ confirmed: { const: true } }) },
+    { method: "POST", path: "/about-you/lines", ...write, summary: "Keep one line, or several together or none of them",
+      description: "Words that are there already are switched on and not kept twice.",
+      body: { oneOf: [newLine, only({ lines: { ...list(newLine, ABOUT_YOU_LIMITS.lines), minItems: 1 }, from: { ...text, enum: ["you", "brought"], default: "you" },
+        assistant: { ...text, pattern: "^[a-z0-9][a-z0-9._-]{0,63}$", description: "Only with brought: the assistant, for example claude-code or codex." } }, ["lines"])] } },
+    { method: "PATCH", path: "/about-you/lines/{id}", ...write, parameters: { id }, summary: "Change the words of a line or switch it on or off",
+      description: "With new words the line is the person's own, from that day. The words of another line are refused.",
+      body: some({ text: sentence, on: flag }), responses: { ...refused, ...missing } },
+    { method: "DELETE", path: "/about-you/lines/{id}", ...write, parameters: { id }, summary: "Delete a line",
+      body: only({}), bodyOptional: true, responses: { ...refused, ...missing } },
+    { method: "POST", path: "/about-you/signals", nativeIntent: true, summary: "Count one press of a button under an answer",
+      description: "AMC keeps the button and the chat, never words of it. The answer holds a question when the same button was pressed in enough chats. AMC asks it once. Until the person answers, it stands in noticed.",
+      body: only({ signal: { ...text, description: "answers.shorter, answers.simpler, answers.steps, answers.table, language.<two letters, for example de> or work.<kind>.<AI>" }, chat: text }),
+      data: full({ ask: { anyOf: [full({ id, kind, text, chats: integer }), { type: "null" }] } }),
+      responses: { ...refused, "404": { description: "This chat is not one of the signed-in person." } } },
+    { method: "POST", path: "/about-you/asked/{id}", ...write, parameters: { id }, summary: "Answer a question with yes or no",
+      description: "The answer counts until the person deletes everything.",
+      body: { oneOf: [only({ answer: { const: "yes" }, text: sentence }, ["answer"]), only({ answer: { const: "no" } })] }, responses: { ...refused, ...missing } },
+    { method: "GET", path: "/about-you/used", query: { chat: text }, requiredQuery: ["chat"], summary: "Read which lines AMC added to each message of a chat",
+      description: "Read from the signed record of the chat. A line stays in the chat, so the AI reads it again with every later message. text is null when the words of the record were removed.",
+      data: full({ turns: list(full({ turn: integer, lines: list(full({ id, kind, text: orNull })) })) }),
+      responses: { "404": { description: "This chat is not one of the signed-in person." }, "409": { description: "AMC cannot confirm the record of this chat." } } }
+  ]);
+}

@@ -2936,6 +2936,16 @@
       "status": "blocked-pending",
       "targetPR": "R3c",
       "reason": "This destructive route is outside the gated P2-01 slice. Trusted workspace, hold target and ownership or publication of the removed data remain blocked pending implementation; no exemption or coverage claim."
+    },
+    {
+      "siteId": "src/you/aboutYouStore.ts:removeContained:21eeb117c96cf34a:1",
+      "path": "src/you/aboutYouStore.ts",
+      "line": 171,
+      "call": "removeContained",
+      "source": "if (closed === null) { removeContained(home, path); return NOTHING_KEPT; }",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "A person deletes everything AMC keeps about them: one file of their own in the AMC home folder, outside every workspace. As long as AMC can read which AI companies are switched off, the file is written over instead and holds only them. The file is not signed and is no evidence; the signed record of each chat keeps the words that its AI was given. The hold taxonomy has no target for the file, so a legal hold does not stop this deletion. Keep this pending R3c without a legal hold coverage claim."
     }
   ]
 }

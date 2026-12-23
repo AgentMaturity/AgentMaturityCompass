@@ -207,6 +207,11 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     return { access: "analyze", roles: [...HUMAN_READ_ROLES] };
   }
 
+  // Everybody who can sign in reads and changes what AMC keeps about themselves. The router opens no other person's file.
+  if (matchesPrefix(pathname, "/api/v1/about-you")) {
+    return { access: "read", roles: [...HUMAN_READ_ROLES] };
+  }
+
   // P2-22: every human reviewer records their own (opt-in) review timing.
   if (method === "POST" && (isA4MemberPath(pathname) || pathname === "/api/v1/operator/review-timing/events")) {
     return { access: "read", roles: [...HUMAN_READ_ROLES] };

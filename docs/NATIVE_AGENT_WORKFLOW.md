@@ -207,6 +207,8 @@ For reusable context files and named prompt commands, see [Native Extensions](NA
 
 Include the selected agent's mission, constraints, forbidden actions and escalation rules with `agent-loop run --mission-context`. The existing system prompt preview supports the same opt-in with its `--context` and `--json` flags. Direct `AgentSessionInit` callers can opt in with `missionContext: true`.
 
+`agent-loop chat` also gives the model the lines that you told AMC about yourself with `amc me`, except lines about tools ([About you](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ABOUT_YOU.md)). `agent-loop run` does not.
+
 The graph is attributed workspace data in the signed runtime snapshot. Its SHA-256 names the exact validated file bytes, and request reconstruction verifies the snapshot was included. It cannot replace harness identity or grant tools. AMC refreshes it before each step; an absent graph contributes nothing, while an invalid, oversized, linked or unreadable graph refuses the step. UTF-8 decoding is strict; the existing JSON loader's refusal of a leading BOM is preserved. The limit is 65,536 bytes.
 
 ## Enable workspace and MCP tools deliberately

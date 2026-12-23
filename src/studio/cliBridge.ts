@@ -131,7 +131,7 @@ export const DANGEROUS_COMMANDS = [
   "eval online cancel", "eval online schedule cancel", "runtime cancel", "trace research-schedule cancel",
   "down",
   "credentials unset", "dataset remove-case", "fleet trust-remove-edge", "native-schedule reset-failures",
-  "ops circuit-breaker-reset", "native-extension hooks untrust", "workorder expire", "a4 retire", "session rewind",
+  "ops circuit-breaker-reset", "native-extension hooks untrust", "workorder expire", "a4 retire", "session rewind", "me forget",
 ];
 
 /** The other spellings of a DANGEROUS_COMMANDS path (Commander aliases); a test fails if one is missing. */
@@ -208,7 +208,7 @@ function fullRefusal(req: CliExecRequest): CliBridgeRefusal | null {
   // Both lists are matched on the argv the spawn receives (buildArgv: quotes removed, whitespace collapsed, args
   // appended) with flags dropped, not on the raw string: `vault  forget`, `"vault" forget`, `--json vault forget` and
   // `--no-color` with args { json: "down" } all reach the same command.
-  const words = buildArgv(req).filter(word => !word.startsWith("-"));
+  const argv = buildArgv(req), words = argv.filter(word => !word.startsWith("-"));
   const at = (phrase: string, start: number): boolean => phrase.split(" ").every((word, i) => words[start + i] === word);
 
   // The phrase as an ordered subsequence of the words, so an option's value ahead of it or inside it
@@ -217,9 +217,14 @@ function fullRefusal(req: CliExecRequest): CliBridgeRefusal | null {
     let from = 0;
     return phrase.split(" ").every(word => { const i = words.indexOf(word, from); from = i + 1; return i >= 0; });
   };
+  // The command is the first word that is not the value of --agent, the one program option that takes a value. `amc me`
+  // finds its person by the computer account, which is Studio's here and not the one of the person who signed in.
+  if (argv.find((word, i) => !word.startsWith("-") && argv[i - 1] !== "--agent") === "me") {
+    return malformed("amc me belongs to the person at the terminal of this computer.");
+  }
   // Only an actual revoke verb can make "protect" an operand here. Never discard option values to decide that.
   if (inOrder("credentials bind-search")) return malformed("Manage private tool credentials from the operator terminal.");
-  if (inOrder("user protect") && buildArgv(req).slice(0, 2).join(" ") !== "user revoke") return malformed("Issue a pairing code from the operator terminal.");
+  if (inOrder("user protect") && argv.slice(0, 2).join(" ") !== "user revoke") return malformed("Issue a pairing code from the operator terminal.");
   const dangerous = [...DANGEROUS_COMMANDS, ...DANGEROUS_COMMAND_ALIASES].find(inOrder);
   if (dangerous && req.confirm !== true) return malformed(`dangerous command "${dangerous}" requires confirm:true`);
 

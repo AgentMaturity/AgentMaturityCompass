@@ -289,7 +289,7 @@ Merge this into the reviewed `allowedTools` list, preserve existing command rest
 
 Existing `allow.paths` and `deny.paths` retain their ordinary per-call meaning and still require path arguments. They are never converted into shell mount grants or bypassed by `nativeSandbox`. Filesystem tool grants remain independent. See [Ubuntu prerequisites and qualification limits](NATIVE_SANDBOX_UBUNTU.md).
 
-The shell runs every command with `PAGER=cat`, `GIT_PAGER=cat`, `GIT_EDITOR=true` and `GIT_TERMINAL_PROMPT=0`, on the host, confined and remote paths alike. Git and pagers print instead of waiting for a key, `git commit` without `-m` stops at once with "Aborting commit due to empty commit message" (pass `-m`), and git fails instead of asking for a username or password.
+The shell runs every command with `PAGER=cat`, `GIT_PAGER=cat`, `GIT_EDITOR=true` and `GIT_TERMINAL_PROMPT=0`, on the host, confined and remote paths alike. Git and pagers print instead of waiting for a key, `git commit` without `-m` stops at once with "Aborting commit due to empty commit message" (pass `-m`), and git fails instead of asking for a username or password. The shell, `git.*` and `process.spawn` also set `AMC_STARTED_BY_AI=1`, so an `amc` command that an AI runs there does not count as typed by a person ([VAULT.md](VAULT.md)).
 
 ### How shell commands are checked
 

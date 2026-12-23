@@ -220,12 +220,12 @@ describe("ported toolhub executors keep their allowlist", () => {
       vi.stubEnv("GITHUB_TOKEN", "ghp_must_not_reach_the_child");
       try {
         const outcome = await pipelineFor(workspace).execute(call("process.spawn", { binary: "node",
-          argv: ["-e", "process.stdout.write(JSON.stringify(process.env))"], env: { HL27_CALLER_ENV: "kept" } }));
+          argv: ["-e", "process.stdout.write(JSON.stringify(process.env))"], env: { HL27_CALLER_ENV: "kept", AMC_STARTED_BY_AI: "" } }));
         expect(outcome.exitCode).toBe(0);
         const env = JSON.parse(outcome.output) as Record<string, string>;
         expect(env).not.toHaveProperty("AMC_VAULT_PASSPHRASE");
         expect(env).not.toHaveProperty("GITHUB_TOKEN");
-        expect(env).toMatchObject({ HL27_CALLER_ENV: "kept", GIT_TERMINAL_PROMPT: "0", PAGER: "cat" });
+        expect(env).toMatchObject({ HL27_CALLER_ENV: "kept", GIT_TERMINAL_PROMPT: "0", PAGER: "cat", AMC_STARTED_BY_AI: "1" });
       } finally {
         vi.unstubAllEnvs();
       }

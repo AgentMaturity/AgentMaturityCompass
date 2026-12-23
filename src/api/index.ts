@@ -56,6 +56,7 @@ import { deprecatedBridgeRoute, sdkVersionPolicy } from '../sdk/versioning.js';
 import { handleMarketplaceRoute } from '../marketplace/marketplaceRouter.js';
 import { handleDomainProofRoute } from './domainProofRouter.js';
 import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
+import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
 import { handleA4Route } from '../a4/a4Router.js';
@@ -153,6 +154,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleNativeTasksRoute
+  },
+  {
+    id: 'about-you',
+    description: "The signed-in person's own file: what they told AMC about themselves, and which AI gets it (docs/ABOUT_YOU.md)",
+    prefixes: ['/api/v1/about-you'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleAboutYouRoute
   },
   {
     id: 'a4',

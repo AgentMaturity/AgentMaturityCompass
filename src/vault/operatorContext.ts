@@ -11,15 +11,17 @@
 import chalk from "chalk";
 import inquirer from "inquirer";
 import { getMode, OWNER_ONLY_COMMAND_PATHS } from "../mode/mode.js";
+import { STARTED_BY_AI } from "../utils/providerKeys.js";
 import { forgetRememberedUnlock, rememberedUnlockLocation } from "./passphraseStore.js";
 import { lockVault, unlockVault, vaultExists, vaultOpensWith, vaultStatus } from "./vault.js";
 
 /**
- * Set by an AMC-launched agent (AMC_LEASE, AMC_TOKEN, AMC_EVALUATED_AGENT) or by a coding-agent harness in the commands
- * it runs: Claude Code (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT), Codex (CODEX_*), Gemini CLI (GEMINI_CLI), pi (PI_CODING_AGENT).
+ * Set by an AMC-launched agent (AMC_LEASE, AMC_TOKEN, AMC_EVALUATED_AGENT), by AMC in the commands and hooks it runs for
+ * an AI (AMC_STARTED_BY_AI), or by a coding-agent harness in the commands it runs: Claude Code (CLAUDECODE,
+ * CLAUDE_CODE_ENTRYPOINT), Codex (CODEX_*), Gemini CLI (GEMINI_CLI), pi (PI_CODING_AGENT).
  */
 export const AGENT_ENV_MARKERS: readonly string[] = [
-  "AMC_LEASE", "AMC_TOKEN", "AMC_EVALUATED_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX",
+  "AMC_LEASE", "AMC_TOKEN", "AMC_EVALUATED_AGENT", STARTED_BY_AI, "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX",
   "CODEX_SANDBOX_NETWORK_DISABLED", "CODEX_CI", "CODEX_THREAD_ID", "CODEX_TOOL_CALL_ID", "GEMINI_CLI", "PI_CODING_AGENT"
 ];
 

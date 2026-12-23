@@ -6,6 +6,7 @@ import { runProcess } from "../exec/runProcess.js";
 import type { ProcessOutcome } from "../exec/processTypes.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { STARTED_BY_AI } from "../utils/providerKeys.js";
 import type { NativeExtensionHookFailure } from "./nativeExtensionHooks.js";
 import type { NativeExtensionHookEvent } from "./nativeExtensionHookSchema.js";
 import type { NativeHookRuntime, PermissionHookAnswer } from "./nativeHookRuntime.js";
@@ -83,7 +84,7 @@ async function spawnHook(handler: NativeCommandHookHandler, input: Record<string
     }
     const argv = script === undefined ? [program] : [program, join(directory, ...script.split("/")), ...handler.argv.slice(2)];
     const running = runProcess({ argv, cwd: directory,
-      env: { PATH: hookChildPath(workspace, process.env.PATH), HOME: process.env.HOME ?? "", AMC_HOOK_EVENT: handler.event, AMC_WORKSPACE: workspace },
+      env: { PATH: hookChildPath(workspace, process.env.PATH), HOME: process.env.HOME ?? "", AMC_HOOK_EVENT: handler.event, AMC_WORKSPACE: workspace, [STARTED_BY_AI]: "1" },
       stdin: "pipe", stdout: "capture", stderr: "capture", maxCaptureBytes: NATIVE_COMMAND_HOOK_LIMITS.outputBytes, scrubValues: [],
       graceMs: 500, timeoutMs: handler.timeoutMs, ...(signal === undefined ? {} : { signal }) });
     try { await running.write(Buffer.from(JSON.stringify(input), "utf8")); } catch { /* a child that exited first still answers through its exit code */ }

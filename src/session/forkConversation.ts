@@ -9,6 +9,7 @@ import { foldSurfaceEntries } from "./surfaceProjection.js";
 import { DEFAULT_SPILL_POLICY, extractSpillRef } from "./spill/spillTypes.js";
 import { OLLAMA_CALL_KEY_PREFIX } from "../llm/providers/ollamaToolIdentity.js";
 import { assertNativeImageBytes } from "../attachments/nativeImageInput.js";
+import { holdsAboutYou } from "../prompt/context/aboutYouContext.js";
 
 function assertForkTurns(rows: readonly EvidenceEvent[]): void {
   let active: number | null = null, last = 0, ended = false;
@@ -63,7 +64,7 @@ interface ForkPart {
 export function prepareForkConversation(workspace: string, rows: readonly EvidenceEvent[]): readonly ForkPart[] {
   const byId = new Map(rows.map(row => [row.id, row]));
   const pending = new Set<string>(), completed = new Set<string>();
-  const parts = foldSurfaceEntries(rows).map((entry, index): ForkPart => {
+  const parts = foldSurfaceEntries(rows).flatMap((entry, index): ForkPart | readonly ForkPart[] => {
     const source = byId.get(entry.sourceEventId);
     if (!source || source.event_hash !== entry.sourceEventHash || source.payload_sha256 !== entry.part.sha256) {
       return historyRefuse("TAMPERED", "Fork surface has inconsistent source provenance.");
@@ -97,6 +98,8 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
       // Keep the byte round trip exact: malformed UTF-8 is not a user message.
       const text = content.toString("utf8");
       if (!Buffer.from(text).equals(content)) return historyRefuse("TAMPERED", "Fork user text is not valid UTF-8.");
+      // The copy can go to an AI that may not see the person's lines. Its first message brings the snapshot of that day.
+      if (holdsAboutYou(text)) return [];
       copy = session => session.recordUserMessage(text);
     } else if (entry.role === "assistant" && ["text", "thinking"].includes(entry.part.kind)) {
       const blockKind = entry.part.kind, blockIndex = Number.isSafeInteger(meta.blockIndex) ? meta.blockIndex as number : index;

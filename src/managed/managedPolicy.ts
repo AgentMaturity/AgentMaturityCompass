@@ -77,6 +77,9 @@ const managedFloorSchema = z.strictObject({
   }).optional(),
   shell: z.strictObject({ allowUnconfined: z.boolean() }).optional(),
   extensions: z.strictObject({ workspaceCommandHooks: z.boolean().optional(), workspaceMcpServers: z.boolean().optional(), unreviewedSkills: z.boolean().optional(), mcpSampling: z.boolean().optional() }).optional(),
+  // What a person tells AMC about themselves (src/you/): false keeps it from every AI on this machine, true also lets a
+  // regulated project use it, where it is off otherwise.
+  person: z.strictObject({ aboutYou: z.boolean() }).optional(),
   signing: z.strictObject({ required: z.boolean() }).optional(),
   folderTrust: z.strictObject({ requirePersonConsent: z.boolean() }).optional(),
   // HP-40: selectors that need an electronic signature whether or not the workspace esign policy names them; only adds.

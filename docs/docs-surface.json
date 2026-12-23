@@ -35,6 +35,7 @@
     "standards": "reference"
   },
   "topLevelReference": [
+    "ABOUT_YOU",
     "ADVERSARIAL_SUITE",
     "AGENT_CONFIG_SECURITY",
     "AGENT_IDENTITY",

@@ -127,14 +127,14 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc attestation-export` | Export attestation bundle for external auditors | `--tenant <id>` | - |
 | `amc audit` | Audit binder and compliance maps | - | - |
 | `amc audit binder` | Audit binder artifact operations | - | - |
-| `amc audit binder create` | Create deterministic signed .amcaudit artifact | `--scope <scope>`<br>`--out <file.amcaudit>`<br>`--id <id>`<br>`--request-id <id>` | - |
+| `amc audit binder create` | Save a signed .amcaudit report and its separate AMC2 check code | `--scope <scope>`<br>`--out <file.amcaudit>`<br>`--id <id>`<br>`--request-id <id>` | - |
 | `amc audit binder export-execute` | Execute previously approved external binder export | `--approval <id>`<br>`--session-token-file <path>` | - |
-| `amc audit binder export-request` | Create dual-control approval request for external binder sharing | `--scope <scope>`<br>`--agent <agentId>`<br>`--out <file.amcaudit>`<br>`--id <id>`<br>`--request-id <id>`<br>`--session-token-file <path>` | - |
-| `amc audit binder list` | List exported binders and cached workspace binder | - | - |
+| `amc audit binder export-request` | Ask two other people to approve a terminal export. Use Studio for remote downloads | `--scope <scope>`<br>`--agent <agentId>`<br>`--out <file.amcaudit>`<br>`--id <id>`<br>`--request-id <id>`<br>`--session-token-file <path>` | - |
+| `amc audit binder list` | List saved reports, their AMC2 check codes and the latest workspace report | - | - |
 | `amc audit binder validation` | Build or verify an evidence package for review | - | - |
 | `amc audit binder validation build` | Build a signed evidence package and printable binder | `--type <type>`<br>`--agent <id>`<br>`--since <date>`<br>`--out <file>`<br>`--not-applicable <control>`<br>`--reason <text>`<br>`--session-token-file <path>`<br>`--release <file>`<br>`--release-pubkey <file>`<br>`--pubkey <file>`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--json` | - |
 | `amc audit binder validation verify` | Check an evidence package offline | `--binder <file>`<br>`--against <workspace>`<br>`--pubkey <file>`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--json` | - |
-| `amc audit binder verify` | Verify an .amcaudit binder or a signed industry-pack audit (.json) | `--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored`<br>`--json` | - |
+| `amc audit binder verify` | Check a case file (.amcaudit) or signed industry audit (.json) against trusted keys | `--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored`<br>`--json` | - |
 | `amc audit export` | Export enterprise audit logs for Splunk, Datadog, CloudTrail, or Azure Monitor | `--format <format>`<br>`--output <path>`<br>`--limit <n>` | - |
 | `amc audit init` | Initialize signed audit policy and compliance maps | - | - |
 | `amc audit map` | Audit compliance map operations | - | - |
@@ -826,6 +826,10 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc mcp remove` | Delete a scoped MCP server config and its signature | `--scope <scope>`<br>`--credentials-home <dir>`<br>`--json` | - |
 | `amc mcp serve` | Start the AMC MCP server (stdio transport for IDE integration) | `--workspace <path>`<br>`--research`<br>`--research-agent <id>`<br>`--research-project <id>`<br>`--session-token-file <path>` | - |
 | `amc mcp sign` | Sign a project config or a pinned user config over its exact bytes with the workspace BUNDLE signing policy (writes <file>.sig); the bytes must have the digest you reviewed | `--scope <scope>`<br>`--expect-digest <sha256>`<br>`--json` | - |
+| `amc me` | Show what AMC keeps about you and gives to the AIs in your chats | `--json` | - |
+| `amc me add` | Keep one sentence about you, for every AI you chat with | `--kind <kind>` | - |
+| `amc me forget` | Delete one line, or everything | `--all` | - |
+| `amc me off` | Switch one line off. amc me shows the numbers | - | - |
 | `amc mechanic` | Mechanic Workbench (targets, plans, simulation) | - | - |
 | `amc mechanic export` | Export latest gap analysis as reward functions, DSPy targets, or fine-tune recipes | `--gap-file <path>`<br>`--format <format>`<br>`--out <path>`<br>`--json` | - |
 | `amc mechanic gap` | - | `--scope <scope>`<br>`--id <id>`<br>`--out <path>` | - |

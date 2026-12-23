@@ -92,6 +92,7 @@ Use this page to reach the shortest evidence-backed path for your task. AMC's pu
 - [Electronic Signatures](ELECTRONIC_SIGNATURES.md): opt-in signatures with a meaning, password re-entry at every signing and a manifest bound to the record; the controls AMC supplies and the customer's part
 - [Tool Output Redaction](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/TOOL_OUTPUT_REDACTION.md): secrets in tool output replaced before the model, the session and evidence see them
 - [Workspace Trust](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WORKSPACE_TRUST.md): a cloned workspace's signed configuration applies only after the operator trusts it on this machine
+- [About You](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ABOUT_YOU.md): what you tell AMC about yourself, which AI gets it, and what deleting does
 
 ## Operate And Deploy
 

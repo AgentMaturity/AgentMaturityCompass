@@ -53,6 +53,7 @@ import type { AcpSink } from "./acpConnection.js";
 import { acpAskUserAnswerer } from "./acpAskUser.js";
 import { searxngSearchProvider } from "../tools/builtin/webSearchProviders.js";
 import { bindAcpSteering } from "./acpSteering.js";
+import { browserAboutYou } from "../you/aboutYouChat.js";
 
 /**
  * Running the ACP agent on stdio (plan P7.1a).
@@ -385,7 +386,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
         params: requestParams
       },
       systemPrompt: init.systemPrompt,
-      ...(init.trialReview || init.detachedTask ? { fixedContext: true } : {}),
+      ...(init.trialReview || init.detachedTask ? { fixedContext: true }
+        : { aboutYou: browserAboutYou({ ...params, principal: init.initiator, ais: [route], amcHome: init.credentialsHome }) }),
       ...(init.trialReview ? { rowStamp: { reviewedExample: true } } : {}),
       ...(init.detachedTask === undefined ? {} : { journalAllCalls: true }),
       harnessVersion: amcVersion,
