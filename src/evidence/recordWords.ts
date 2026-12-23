@@ -225,6 +225,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "EXTERNAL_TARGET_V1": "AMC recorded an outside test target.",
   "FORECAST_CREATED": "AMC made a forecast.",
   "FORECAST_POLICY_APPLIED": "Forecast rules were applied.",
+  "TOOLHUB_GOVERNED_CALL_DENIED": "The rules of the agent did not allow an action.",
   "GATEWAY_OPERATION_DENIED": "AMC refused a request at the gateway.",
   "GATEWAY_PAYLOAD_TOO_LARGE": "A request was too large for the gateway.",
   "GUARD_CHECK": "AMC recorded a rule check.",
