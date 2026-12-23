@@ -34,6 +34,11 @@ function answer(path: string, url: URL, answers: Answers): { status: number; bod
   }
   if (path === "/auth/logout") return { status: 200, body: { ok: true } };
   if (path === "/api/v1/a4/projects") return { status: 200, body: { ok: true, data: { projects: [] } } };
+  if (path === "/api/v1/console/waiting") {
+    if (!answers.me) return { status: 401, body: { error: "missing or invalid token" } };
+    const items = Array.from({ length: answers.waiting }, (_, at) => ({ id: `ask-${at}`, kind: "call", you: "decide", stopped: null }));
+    return { status: 200, body: { ok: true, data: { person: { userId: answers.me.userId, username: answers.me.username }, sources: { approvals: "ok" }, truncated: false, items } } };
+  }
   if (path === "/approvals/requests") {
     const own = url.searchParams.get("agentId") === "default" ? answers.waiting : 0;
     return { status: 200, body: { requests: Array.from({ length: own }, (_, at) => ({ id: `ask-${at}`, status: "PENDING" })), integrity: { valid: true } } };

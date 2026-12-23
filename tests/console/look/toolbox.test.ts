@@ -17,7 +17,7 @@ screen("toolbox", "#yFind", () => ({}), async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 900 });
   await page.getByRole("button", { name: "All parts" }).click();
   await page.getByRole("button", { name: /Compare teams/ }).click();
-  await page.getByText("Two teams side by side", { exact: true }).first().waitFor();
+  await page.locator(".y-names").getByText("Two teams side by side", { exact: true }).first().waitFor();
 }, async page => {
   await page.fill("#yFind", "firewall");
   await page.keyboard.press("Enter");
