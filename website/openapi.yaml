@@ -6733,6 +6733,10 @@ components:
           type: string
           pattern: ^[A-Za-z0-9_-]{8,128}$
           description: Owner-scoped idempotency key; a retry with the same key and body answers the recorded result.
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 256
         username:
           type: string
           pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$
@@ -19711,7 +19715,7 @@ paths:
   /v1/a4/people:
     post:
       summary: "Add a person to the workspace (workspace owner signed in): their account, with a first password
-        shown once; an existing ACTIVE account is left as it is"
+        shown once. A name in use returns 409"
       tags:
         - Studio
         - A4 Forge
@@ -29524,6 +29528,116 @@ paths:
           description: The current identity does not have permission.
         "409":
           description: Review the current owner, settings and signed history.
+  /v1/policy/approval/edit:
+    post:
+      summary: Preview or confirm one approval rule
+      tags:
+        - Workspace policy
+      x-amc-roles:
+        - OWNER
+      security:
+        - amcSessionCookie: []
+      description: Send the digest from the house rules. To save, repeat the change with confirmDigest from the
+        preview. A weaker rule needs confirmWeaker too.
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+        - name: x-amc-native-csrf
+          in: header
+          description: Required for a browser session.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                actionClass:
+                  type: string
+                requiredApprovals:
+                  type: integer
+                ttlMinutes:
+                  type: integer
+                rolesAllowed:
+                  type: array
+                  items:
+                    type: string
+                expectedDigest:
+                  type: string
+                  pattern: ^[0-9a-f]{64}$
+                confirmDigest:
+                  type: string
+                  pattern: ^[0-9a-f]{64}$
+                confirmWeaker:
+                  enum:
+                    - true
+              required:
+                - actionClass
+                - requiredApprovals
+                - ttlMinutes
+                - rolesAllowed
+                - expectedDigest
+              additionalProperties: false
+      responses:
+        "200":
+          description: Preview or confirm one approval rule
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - data
+                properties:
+                  ok:
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    properties:
+                      actionClass:
+                        type: string
+                      name:
+                        type: string
+                      applied:
+                        type: boolean
+                      before:
+                        type: object
+                        properties: {}
+                      after:
+                        type: object
+                        properties: {}
+                      previewDigest:
+                        type: string
+                        pattern: ^[0-9a-f]{64}$
+                      expectedDigest:
+                        type: string
+                        pattern: ^[0-9a-f]{64}$
+                      nextDigest:
+                        type: string
+                        pattern: ^[0-9a-f]{64}$
+                      weaker:
+                        type: array
+                        items:
+                          type: string
+                      auditEventId:
+                        type: string
+        "400":
+          description: Check the required fields and their values.
+        "401":
+          description: Sign in to this workspace.
+        "403":
+          description: The current identity does not have permission.
+        "409":
+          description: Review the current rules, required approvals and confirmation.
   /v1/policy/approval/init:
     post:
       summary: Save the first signed approval rules
