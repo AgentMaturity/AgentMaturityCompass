@@ -221,7 +221,7 @@ export async function* decodeResponses(response: HttpResponse, plan = false): As
           message: typeof object(value.error)?.message === "string" ? String(object(value.error)?.message) : "OpenAI Responses failed" } } }; return;
       }
       const incomplete = type === "response.incomplete";
-      if (incomplete && plan) return fail("unfinished ChatGPT answer");
+      if (incomplete && plan && object(value.incomplete_details)?.reason !== "content_filter") return fail("unfinished ChatGPT answer");
       if (incomplete && object(value.incomplete_details)?.reason === "max_output_tokens" &&
           [...items.values()].some(item => item.type === "reasoning") && ![...items.values()].some(item => item.parts.size)) {
         yield { type: "finish", reason: { kind: "error", failure: { code: "INVALID_REQUEST", message: aiWords({ code: "THINKING_LIMIT" }, false) } } };

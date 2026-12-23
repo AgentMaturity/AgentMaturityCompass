@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import * as oidc from "../../src/identity/oidc/jwtVerify.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
 import { AMCNativeClient } from "../../src/sdk/nativeAgentClient.js";
-import { a4, A4Project, aspireAnswers, a4Workspace, type A4Workspace } from "./a4Harness.js";
+import { a4, A4Project, aspireAnswers, a4Workspace, serviceFor, type A4Workspace } from "./a4Harness.js";
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); cleanupGovernanceFixtures(); });
 
@@ -216,7 +216,9 @@ test("a chosen sign-in survives restart, stays personal, and disconnect removes 
   await request(f, "models");
   clock.mockRestore();
   expect(exchange).toHaveBeenCalledTimes(4);
+  const ended = vi.spyOn(serviceFor(f.workspace) as Required<ReturnType<typeof serviceFor>>, "endPlanChats").mockResolvedValue();
   await request(f, "disconnect");
+  expect(ended.mock.calls).toEqual([["session:LOCAL_USER:" + f.owner.userId]]);
   await endChatGPTConnections(f.workspace);
   expect((await request(f, "status")).body.data?.state).toBe("disconnected");
 }, 60_000);

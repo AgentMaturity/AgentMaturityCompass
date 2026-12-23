@@ -653,7 +653,7 @@
     {
       "siteId": "src/identity/chatgpt/session.ts:residencyFetch:20fe7f228237f6eb:1",
       "path": "src/identity/chatgpt/session.ts",
-      "line": 60,
+      "line": 62,
       "call": "residencyFetch",
       "source": "const response = await residencyFetch(workspace, \"provider\", REVOKE, { method: \"POST\", body, redirect: \"error\",",
       "status": "gated",
@@ -663,7 +663,7 @@
     {
       "siteId": "src/identity/chatgpt/session.ts:residencyFetch:8b9add6003b3ffc0:1",
       "path": "src/identity/chatgpt/session.ts",
-      "line": 242,
+      "line": 248,
       "call": "residencyFetch",
       "source": "const response = await residencyFetch(this.workspace, \"provider\", url, { headers: { authorization: \"Bearer \" + token.access, accept: \"application/json\" },",
       "status": "gated",

@@ -20,6 +20,8 @@ export const openaiResponsesEncoderV5: RequestEncoder = {
         const index = cursor++;
         if (part.kind !== "thinking" && (part.kind !== "text" || !part.openai)) return part;
         const meta = part.openai;
+        // The label belongs to the model that wrote the answer. Another model gets the words alone.
+        if (part.kind === "text" && message.role === "assistant" && meta && meta.model !== request.model) return { kind: "text" as const, text: part.text };
         if (!meta || meta.model !== request.model || meta.version !== 1 || message.role !== "assistant")
           throw new RequestEncodingError("This answer lacks a recorded OpenAI item from the same model.");
         if (part.kind === "thinking") {

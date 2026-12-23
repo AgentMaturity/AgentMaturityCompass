@@ -1,10 +1,13 @@
 /// <reference types="node" />
 import { randomUUID } from "node:crypto";
-import type { IncomingMessage } from "node:http";
+import { createServer, request as httpRequest, type IncomingMessage } from "node:http";
 import { afterEach, expect, test, vi } from "vitest";
 import { isDirectPerson } from "../src/studio/directPerson.js";
 import { a4Workspace, serviceFor } from "./a4/a4Harness.js";
 import { cleanupGovernanceFixtures } from "./governor/governanceFixture.js";
+import { handleStudioApiDelegation, type StudioApiAuthContext } from "../src/studio/apiDelegation.js";
+import { nativeCsrfTokenForSession } from "../src/studio/nativeAdmission.js";
+import type { NativeTaskService } from "../src/studio/nativeTaskTypes.js";
 import { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
 import { acpRouteFor } from "../src/acp/acpStdioMain.js";
 import { nativeRouteFor } from "../src/cli-agent-options.js";
@@ -123,3 +126,61 @@ test("Studio caps the runtime, authorizes each message and stops only this owner
     for (const writer of sessions.values()) writer.disposeWithoutClosing();
   }
 }, 90_000);
+
+test("over HTTP only the owner who sits at this computer is handed the plan", async () => {
+  clearAgentMarkersForTest();
+  const { workspace, owner } = a4Workspace({ solo: true });
+  const person: StudioApiAuthContext = { isAdmin: false, agentId: null, username: "owner", userId: owner.userId, roles: new Set(["OWNER"]),
+    nativeCsrfToken: nativeCsrfTokenForSession({ nonce: randomUUID() }), sessionAuthSource: "LOCAL_USER" };
+  let auth = person, writable = true;
+  const seen = vi.fn();
+  const service = { openKeyStore: () => { throw new Error("closed"); }, configuration: async (actor: { plan?: unknown }) => { seen(!!actor.plan); return {}; } };
+  const server = createServer((req, res) => {
+    void handleStudioApiDelegation({ pathname: new URL(req.url!, "http://local").pathname, method: "GET", req, res, workspace, token: "unused", clientIp: "127.0.0.1",
+      authenticate: () => auth, requireRoles: () => true, json: (to, status, value) => { to.statusCode = status; to.end(JSON.stringify(value)); },
+      apiLimiter: () => ({ allowed: true, limit: 9, remaining: 9, resetTs: 1, retryAfterSeconds: 0 }),
+      privilegedApiLimiter: () => ({ allowed: true, limit: 9, remaining: 9, resetTs: 1, retryAfterSeconds: 0 }),
+      setRateLimitHeaders: () => {}, nativeTaskService: service as unknown as NativeTaskService, nativeExecutionAllowed: () => writable,
+      nativeAllowedOrigins: ["http://" + req.headers.host] });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as { port: number }).port;
+  const plan = async (who: Partial<StudioApiAuthContext> = {}, headers: Record<string, string> = {}) => {
+    auth = { ...person, ...who }; seen.mockClear();
+    await new Promise<void>((resolve, reject) => httpRequest({ port, host: "127.0.0.1", path: "/api/v1/native-tasks/options", headers },
+      res => { res.resume(); res.once("end", resolve); }).once("error", reject).end());
+    return seen.mock.calls[0]?.[0];
+  };
+  try {
+    expect(await plan()).toBe(true);
+    for (const who of [{ isAdmin: true }, { userId: "local-demo" }, { roles: new Set(["APPROVER"]) }, { nativeCsrfToken: null }, { sessionAuthSource: "WORKSPACE_ROUTER" }])
+      expect([who, await plan(who as Partial<StudioApiAuthContext>)]).not.toEqual([who, true]);
+    const away: Record<string, string>[] = [{ "x-forwarded-for": "192.0.2.1" }, { forwarded: "for=192.0.2.1" }, { host: "studio.example" }];
+    for (const headers of away) expect([headers, await plan({}, headers)]).not.toEqual([headers, true]);
+    vi.stubEnv("AMC_EVALUATED_AGENT", "1");
+    expect(await plan()).toBe(false);
+    vi.unstubAllEnvs();
+    writable = false;
+    expect(await plan()).toBe(false);
+  } finally { vi.unstubAllEnvs(); server.close(); }
+}, 60_000);
+
+test("an answer stopped because the pass ended says so and how to go on", async () => {
+  clearAgentMarkersForTest();
+  const { SessionService } = await import("../src/session/sessionService.js");
+  const { workspace, owner } = a4Workspace({ solo: true });
+  const service = serviceFor(workspace), writer = new SessionService(workspace);
+  writer.open({ agentId: "default", harnessVersion: "fixture", compositionDigest: "chat", policyDigest: "chat" });
+  let cancel = () => {};
+  const session = { sessionId: writer.sessionId, release: async () => {}, prompt(text: string) {
+    writer.startTurn({ trigger: "user" }); writer.startStep(); writer.recordUserMessage(text);
+    return { result: new Promise<void>((_, reject) => { cancel = () => reject(new Error("cancelled")); }), cancel: () => cancel() };
+  } };
+  vi.spyOn(AMCNativeClient, "start").mockResolvedValue({ newSession: async () => session, close: async () => {}, capabilities: {} } as unknown as AMCNativeClient);
+  const actor = { principalId: "session:LOCAL_USER:" + owner.userId, agentId: "default", demo: false,
+    plan: { signedIn: async () => true, forget() {}, open: async () => ({ secret: randomUUID(), usableForMs: 65_000 }) } };
+  try {
+    const task = await service.start(actor, { agentId: "default", clientRequestId: randomUUID(), provider: "chatgpt", tools: "none", model: "m", prompt: "First" });
+    await vi.waitFor(() => expect(service.poll(actor, task.taskId).task.error).toMatch(/^The pass from OpenAI for this chat ended/), { timeout: 60_000, interval: 500 });
+  } finally { await service.close(); writer.disposeWithoutClosing(); }
+}, 120_000);

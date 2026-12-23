@@ -340,7 +340,7 @@ export function a4Schemas(): Record<string, unknown> {
       object({ state: { type: "string", const: "connected" }, expiresAt: integer, renews: { type: "boolean" }, notice: string,
         models: { type: "array", items: object({ id: string, name: string }) } }, ["state", "expiresAt", "renews"]),
       object({ state: { type: "string", enum: ["waiting", "denied", "expired", "failed", "unavailable", "disconnected"] },
-        authorizeUrl: string, revoked: { type: "boolean" } }, ["state"])
+        authorizeUrl: string, revoked: { type: "boolean" }, notice: string }, ["state"])
     ] } }),
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
     A4CompanyKeys: { oneOf: [

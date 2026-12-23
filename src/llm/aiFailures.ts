@@ -5,8 +5,10 @@ const words = {
   PLAN_NOT_ALLOWED: "OpenAI does not allow this account to use its plan in AMC. Use a key or another AI.",
   SIGN_IN_AGAIN: "OpenAI did not accept the sign-in. Try once more. If it stays so, sign in again.",
   AI_BUSY: "The AI cannot answer at the moment. Send it again in a minute.",
-  AI_CANNOT: "This model does not take this. Leave out the picture or choose another model.",
-  NO_CONTACT: "The connection to the AI broke. The words above are not a finished answer.",
+  AI_CANNOT: "This model did not accept the request. If it has a picture, leave the picture out, or choose another model.",
+  NO_CONTACT: "AMC did not get the whole answer from the AI. If some words arrived, they are not a finished answer. Send it again.",
+  CHAT_TOO_LONG: "This chat is too long for this model. Start a new chat or choose another AI.",
+  AI_REFUSED: "The AI stopped this answer because of its own rules. Ask in other words or choose another AI.",
   KEY_REFUSED: "The AI company did not accept this key. Check the key in Connections.",
   QUOTA: "This AI has no allowance left right now. Choose another AI.",
   OLD_SPENDING_LIMIT: "Your spending limit was signed for an older form of this request. Look at it and sign it again: amc budgets sign.",
@@ -20,10 +22,13 @@ export type AiFailure = { code: AiCode; returnsAt?: number };
 
 export function aiWords(failure: AiFailure, plan: boolean): string {
   const text = plan && failure.code === "AI_BUSY" ? "OpenAI cannot answer at the moment. Your sign-in stays. Send it again in a minute."
-    : plan && failure.code === "NO_CONTACT" ? "The connection to OpenAI broke. The words above are not a finished answer."
+    : plan && failure.code === "NO_CONTACT" ? "AMC did not get the whole answer from OpenAI. If some words arrived, they are not a finished answer. Send it again."
     : words[failure.code];
-  return failure.returnsAt === undefined ? text : text + (plan ? " OpenAI says: again at " : " Try again at ")
-    + new Date(failure.returnsAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) + ".";
+  if (failure.returnsAt === undefined) return text;
+  const back = new Date(failure.returnsAt);
+  // A plan can come back days later, so a time of another day carries its date.
+  const day = back.toDateString() === new Date().toDateString() ? "" : "on " + back.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) + " ";
+  return text + (plan ? " OpenAI says: again " : " Try again ") + day + "at " + back.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) + ".";
 }
 
 /** Provider error strings are never copied into a plan failure. */
@@ -32,6 +37,7 @@ export function planFailure(status: number, raw: unknown): LlmFailure {
   const failure = (name: AiCode, record: string) => ({ code: record, message: aiWords({ code: name }, true) });
   if (code.endsWith("usage_limit_exceeded")) return failure("PLAN_USED_UP", "QUOTA");
   if (code.endsWith("usage_unavailable") || code.endsWith("user_unavailable") || status >= 500) return failure("AI_BUSY", "SERVER");
+  if (code.endsWith("context_length_exceeded")) return failure("CHAT_TOO_LONG", "CONTEXT_WINDOW_EXCEEDED");
   if (code.endsWith("unsupported_capability")) return failure("AI_CANNOT", "INVALID_REQUEST");
   if (code.endsWith("not_eligible") || code.endsWith("route_not_supported") || code.includes("scope") || status === 403)
     return failure("PLAN_NOT_ALLOWED", "AUTH");
@@ -45,6 +51,8 @@ export function recordedAiFailure(plan: boolean, code: string, message: string):
     case "AMC_NATIVE_BUDGET_REFUSED": return message === words.OLD_SPENDING_LIMIT ? "OLD_SPENDING_LIMIT" : null;
     case "AUTH": return plan ? message?.endsWith(words.PLAN_NOT_ALLOWED) ? "PLAN_NOT_ALLOWED" : "SIGN_IN_AGAIN" : "KEY_REFUSED";
     case "QUOTA": return plan ? "PLAN_USED_UP" : "QUOTA";
+    case "CONTEXT_WINDOW_EXCEEDED": return "CHAT_TOO_LONG";
+    case "REFUSAL": return "AI_REFUSED";
     case "INVALID_REQUEST": return message?.endsWith(words.DEVICE_LENGTH) ? "DEVICE_LENGTH" : message === words.THINKING_LIMIT ? "THINKING_LIMIT" : "AI_CANNOT";
     case "TRANSPORT": case "TIMEOUT": return "NO_CONTACT";
     case "RATE_LIMIT": case "SERVER": return "AI_BUSY";

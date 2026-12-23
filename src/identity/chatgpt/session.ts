@@ -12,7 +12,8 @@ import { CredentialVaultLockedError } from "../../credentials/credentialsVault.j
 import { LocalCredentialsService } from "../../credentials/localCredentialsService.js";
 import { regulatedLeaseProfile } from "../../leases/regulatedProfile.js";
 import { a4FloorFor, loadVerifiedApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
-import { ownerKey, signInStore, SignInRequired, TryLater, type KeptSignIn, type OpenStore } from "./keptSignIn.js";
+import { ControlFileLockError } from "../../lifecycle/controlFileLock.js";
+import { ownerKey, signInStore, SignInRequired, storeFault, TryLater, type KeptSignIn, type OpenStore } from "./keptSignIn.js";
 import { OAuthRefusal } from "../oidc/jwtVerify.js";
 import { registrationFor } from "./registration.js";
 
@@ -39,6 +40,7 @@ const allowed = (scope: string) => scope.split(/\s+/).includes(direct);
 const key = (scope: OwnerScope) => ownerKey(scope.workspace, scope.principalId);
 const defaultStore = () => new LocalCredentialsService({ projectDir: null, includeDotenv: false, watch: false });
 const regulatedNotice = "This workspace does not keep sign-ins. You sign in again after one hour.";
+const closedStoreNotice = "AMC could not open its key store. An older sign-in may still be in it. Disconnect once more when the store opens.";
 const memoryNotice = "AMC could not save this sign-in. It lasts at most one hour.";
 function regulated(workspace: string): boolean {
   try {
@@ -104,12 +106,10 @@ class ChatGPTSession {
     }, ms).unref();
   }
   private async close(disconnect: boolean): Promise<Status> {
-    const current = this.active;
-    let grant = current?.saved ? undefined : current?.entry;
-    if (disconnect && !this.pending && (!current || current.saved || current.notice === memoryNotice)) {
-      const stored = await this.store.take();
-      grant ??= stored ?? current?.entry;
-    }
+    const current = this.active, waiting = this.pending !== undefined;
+    let stored: KeptSignIn | null = null, fault: TryLater | undefined;
+    if (disconnect) try { stored = await this.store.take(); } catch (error) { fault = storeFault(error); }
+    // A store that stays closed must not keep this run signed in, nor the grant alive at OpenAI.
     clearTimeout(this.timer);
     this.pending?.auth.close();
     this.pending = undefined;
@@ -117,7 +117,12 @@ class ChatGPTSession {
     this.state = "disconnected";
     this.catalog = undefined;
     if (connections.get(this.sessionKey) === this) connections.delete(this.sessionKey);
-    return { state: this.state, ...(grant ? { revoked: await revoke(this.workspace, grant.clientId, grant.refreshToken) } : {}) };
+    if (fault && !current && !waiting) throw fault;
+    const grants = [stored, current && (!current.saved || (disconnect && !stored)) ? current.entry : null].filter(grant => grant !== null);
+    const ended: Status = { state: this.state, ...(fault ? { notice: closedStoreNotice } : {}) };
+    if (!grants.length) return ended;
+    const revoked = await Promise.all(grants.map(grant => revoke(this.workspace, grant.clientId, grant.refreshToken)));
+    return { ...ended, revoked: revoked.every(Boolean) };
   }
   private async begin(fresh: boolean, keep: boolean): Promise<Status> {
     if (this.active) throw new Error("Disconnect first");
@@ -186,8 +191,9 @@ class ChatGPTSession {
     let entry: KeptSignIn | null;
     try { entry = await this.store.read(); }
     catch (error) {
-      if (error instanceof CredentialVaultLockedError && !this.active) return;
-      throw new TryLater();
+      // With nothing to go on from, a store that cannot be read only means that the next sign-in will not be kept.
+      if (this.active || error instanceof ControlFileLockError) throw storeFault(error);
+      return;
     }
     if (!entry) {
       if (this.active) { this.active = undefined; this.catalog = undefined; this.state = "disconnected"; }
@@ -231,7 +237,7 @@ class ChatGPTSession {
         await this.close(false);
         throw new SignInRequired();
       }
-      throw new TryLater();
+      throw error instanceof TryLater ? error : new TryLater();
     }
   }
 
@@ -267,7 +273,7 @@ class ChatGPTSession {
         return { state: this.state };
       }
       const models = action === "models" ? await this.list().catch(error => {
-        if (error instanceof ChatGPTSessionEnded || error instanceof SignInRequired) throw error;
+        if (error instanceof ChatGPTSessionEnded || error instanceof SignInRequired || error instanceof TryLater) throw error;
         throw new TryLater();
       }) : this.models();
       const current = this.active!;
@@ -339,12 +345,13 @@ export function chatGPTConnection(scope: OwnerScope): ChatGPTSession {
   return connection;
 }
 
+const removalNotice = "AMC could not open its key store. If this person signed in to ChatGPT here, disconnect AMC in their ChatGPT settings.";
 /** Account revocation is authoritative even when this computer cannot open the encrypted store. */
 export async function removePlanSignIn(workspace: string, userId: string, openStore: OpenStore = defaultStore): Promise<string | undefined> {
   const scope = { workspace, principalId: "session:LOCAL_USER:" + userId, session: "", openStore };
   try {
     const result = await chatGPTAction(scope, "disconnect", () => {});
     if (result.revoked === false) return "OpenAI did not confirm removal. Disconnect AMC in ChatGPT settings.";
-  } catch { return "AMC could not remove this person's ChatGPT sign-in. Disconnect AMC in ChatGPT settings."; }
-  return undefined;
+    return result.notice && removalNotice;
+  } catch { return removalNotice; }
 }

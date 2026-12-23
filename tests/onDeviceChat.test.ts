@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, test, vi } from "vitest";
 import { chatMaxTokens } from "../src/llm/chatOutputLimit.js";
-import { onDeviceChatEncoder as encoder } from "../src/llm/request/onDeviceChatEncoder.js";
+import { deviceQuestionProblem, onDeviceChatEncoder as encoder } from "../src/llm/request/onDeviceChatEncoder.js";
 import { ON_DEVICE_MODEL, ON_DEVICE_ORIGIN, ON_DEVICE_PATH, onDeviceTransport, approvedExampleTransport } from "../src/llm/providers/onDevice.js";
 import type { EncodableMessage } from "../src/llm/request/requestSpec.js";
 
@@ -38,6 +38,9 @@ test("keeps only the newest complete pairs, counting Hindi bytes, and rejects an
   expect(encoder.leftOut?.(unsafe)).toBe(2);
   expect(() => encoder.encode(chat(message("user", "अ".repeat(2300))))).toThrow(/fewer words/);
   expect(() => encoder.encode(chat(message("user", "<|")))).toThrow(/Take them out/);
+  const note = "Current runtime context. " + "x".repeat(450), largest = [12500, 12700, 13700].filter(n => deviceQuestionProblem("a".repeat(n)) === null).at(-1)!;
+  expect(largest).toBe(12500);
+  expect(() => encoder.encode(chat(message("user", "a".repeat(largest) + "\n\n" + note)))).not.toThrow();
 });
 
 test("a stand-in engine receives the signed body unchanged and a reviewed example still refuses a conversation", async () => {

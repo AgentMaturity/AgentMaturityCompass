@@ -9,9 +9,12 @@ function size(text: string): number {
   return 32 + 2 * Buffer.byteLength(text) - text.replace(/[^\x00-\x7F]/g, "").length;
 }
 
-export function deviceQuestionProblem(text: string, system = ""): string | null {
-  if (text.includes("<|") || system.includes("<|")) return aiWords({ code: "DEVICE_MARK" }, false);
-  if (size(text) + size(system) > limit) return aiWords({ code: "DEVICE_LENGTH" }, false);
+// Before a chat starts only the question is known. AMC's own instructions and its note on time and folder need room too.
+const ownWords = 1200;
+
+export function deviceQuestionProblem(text: string, system?: string): string | null {
+  if (text.includes("<|") || system?.includes("<|")) return aiWords({ code: "DEVICE_MARK" }, false);
+  if (size(text) + (system === undefined ? ownWords : size(system)) > limit) return aiWords({ code: "DEVICE_LENGTH" }, false);
   return null;
 }
 

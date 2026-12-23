@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { z } from "zod";
 import { credentialRef } from "../../credentials/credentialRef.js";
+import { CredentialVaultLockedError } from "../../credentials/credentialsVault.js";
 import type { LocalCredentialsService } from "../../credentials/localCredentialsService.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { OAuthRefusal } from "../oidc/jwtVerify.js";
@@ -14,7 +15,12 @@ export class SignInRequired extends Error {
   constructor(readonly forgetClient = false) { super("Sign in to ChatGPT again."); }
 }
 export class TryLater extends Error {
-  constructor() { super("OpenAI cannot be reached. Your sign-in stays. Try again in a minute."); }
+  constructor(message = "AMC could not get an answer from OpenAI. Your sign-in stays. Try again in a minute.") { super(message); }
+}
+/** OpenAI has no part in this fault, so the words name the key store. */
+export function storeFault(error: unknown): TryLater {
+  return new TryLater(error instanceof CredentialVaultLockedError ? error.words
+    : "AMC could not open its key store. Your sign-in stays. Try again in a minute.");
 }
 
 export function ownerKey(workspace: string, principal: string): string {
@@ -37,7 +43,8 @@ export function signInStore(workspace: string, principal: string, open: OpenStor
       return await store.modify(ref, async raw => {
         let current: KeptSignIn | null = null;
         if (raw !== null) {
-          try { current = entry.parse(JSON.parse(raw)); } catch { throw new SignInRequired(); }
+          // An entry that somebody changed is no sign-in. The next sign-in replaces it, and Disconnect removes it.
+          try { current = entry.parse(JSON.parse(raw)); } catch { current = null; }
         }
         return compute(current);
       }, { lockTimeoutMs: 30_000 });
@@ -76,8 +83,7 @@ export function signInStore(workspace: string, principal: string, open: OpenStor
         return result;
       } catch (error) {
         if (exchanged) return exchanged;
-        if (error instanceof SignInRequired) throw error;
-        throw new TryLater();
+        throw error instanceof SignInRequired || error instanceof TryLater ? error : storeFault(error);
       }
     }
   };

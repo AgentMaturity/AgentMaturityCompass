@@ -1,5 +1,6 @@
 import { openaiResponsesEncoderV5 as encoder } from "../src/llm/request/openaiResponsesEncoderV5.js";
 import { openaiResponsesEncoderV3 as old } from "../src/llm/request/openaiResponsesEncoderV3.js";
+import { anthropicMessagesEncoder } from "../src/llm/request/anthropicMessagesEncoder.js";
 import { assertRequestCapabilities, ANTHROPIC_CAPABILITIES } from "../src/llm/adapter/providerCapabilities.js";
 import { expect, test } from "vitest";
 import { openaiResponsesAdapter } from "../src/llm/providers/openaiResponsesAdapter.js";
@@ -43,4 +44,18 @@ test("Responses v5 refuses changed models, missing items, effort and other proto
   const plain = { ...request, messages: [{ role: "user" as const, parts: [{ kind: "text" as const, text: "hello" }] }] };
   expect(encoder.encode(plain)).toEqual(old.encode(plain));
   expect(old.encode(plain).toString()).toBe('{"input":[{"content":"hello","role":"user"}],"model":"a","store":false,"stream":true}');
+});
+
+test("another AI and another OpenAI model get the words of an answer without its label", () => {
+  const request = { system: null, tools: null, params: {}, model: "b", messages: [
+    { role: "user" as const, parts: [{ kind: "text" as const, text: "First" }] },
+    { role: "assistant" as const, parts: [{ kind: "text" as const, text: "Answer", openai: { version: 1 as const, model: "a", phase: "final_answer" as const } }] },
+    { role: "user" as const, parts: [{ kind: "text" as const, text: "Next" }] }
+  ] };
+  expect(() => assertRequestCapabilities(ANTHROPIC_CAPABILITIES, request)).not.toThrow();
+  for (const wire of [encoder.encode(request).toString(), anthropicMessagesEncoder.encode({ ...request, params: { max_tokens: 8 } }).toString()]) {
+    expect(wire).toContain("Answer");
+    expect(wire).not.toContain("final_answer");
+  }
+  expect(encoder.encode({ ...request, model: "a" }).toString()).toContain("final_answer");
 });

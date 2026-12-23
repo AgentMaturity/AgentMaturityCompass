@@ -5,7 +5,7 @@ import { superviseNativeTasks, type InternalTaskService } from "./nativeTaskSupe
 import { NATIVE_DETACHED_TASK_ENV } from "../acp/acpRuntimeContracts.js";
 import { taskConnections, operatorRef } from "./nativeTaskConnections.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
-import { answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, restingError,
+import { answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, planPassStopWords, restingError,
   stopOutcomeWords, workspaceToolBlockers } from "./nativeTaskGuidance.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
 import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput,
@@ -448,7 +448,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const sweep = setInterval(() => {
     // One sweep early on lifetime, so a runtime never outlives its lease (minted with the full lifetime).
     for (const entry of entries.values()) if (entry.client && !entry.finishing
-      && (Date.now() >= runtimeEnd(entry, LIMITS.lifetimeMs) - SWEEP_MS || (!entry.turn && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? lifetimeStopWords : undefined);
+      && (Date.now() >= runtimeEnd(entry, LIMITS.lifetimeMs) - SWEEP_MS || (!entry.turn && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? entry.planStopsAt ? planPassStopWords : lifetimeStopWords : undefined);
   }, SWEEP_MS);
   sweep.unref();
   const service: InternalTaskService = {

@@ -8,7 +8,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
 import { oidcFetchJson, OAuthRefusal } from "../src/identity/oidc/jwtVerify.js";
-import { signInStore, SignInRequired, TryLater } from "../src/identity/chatgpt/keptSignIn.js";
+import { ownerKey, signInStore, SignInRequired, TryLater } from "../src/identity/chatgpt/keptSignIn.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 function fixture() {
@@ -113,3 +113,22 @@ test("a write failure keeps the new grant only in this run", async () => {
   expect(result.entry.refreshToken === replacement).toBe(true);
   expect((await store.read())?.refreshToken === original.refreshToken).toBe(true);
 });
+
+test("an entry that somebody changed is no sign-in: a new one replaces it, disconnect removes it, other keys stay", async () => {
+  const { workspace, open, store, original } = fixture();
+  const ref = credentialRef("AMC_CHATGPT_SIGN_IN_" + ownerKey(workspace, "first").slice(0, 32)), other = credentialRef("UNRELATED");
+  const keys = open();
+  await keys.set(other, randomUUID());
+  const damage = () => keys.modify(ref, async () => ({ value: "{\"v\":2}", result: undefined }));
+  await damage();
+  expect(await store.read()).toBeNull();
+  await expect(store.renew(original, async () => { throw new Error("must not ask"); })).rejects.toBeInstanceOf(SignInRequired);
+  await store.save(original);
+  expect((await store.read())?.refreshToken === original.refreshToken).toBe(true);
+  await damage();
+  expect(await store.take()).toBeNull();
+  expect(await keys.modify(ref, async raw => ({ result: raw }))).toBeNull();
+  keys.reload();
+  expect(!!keys.resolve(other)).toBe(true);
+  await keys.close();
+}, 60_000);

@@ -66,3 +66,25 @@ test("a named grant cannot be sent to an operator-selected address and removing 
   expect(await removePlanSignIn(workspace, owner.userId, open)).toBeUndefined();
   expect(await store.read()).toBeNull();
 }, 60_000);
+
+test("a key store that cannot be read stops neither a new sign-in nor a disconnect", async () => {
+  const { workspace, owner } = a4Workspace({ solo: true });
+  const path = join(process.env.AMC_HOME!, "private");
+  let broken = false;
+  const openStore = () => { if (broken) throw new Error("unreadable"); return new LocalCredentialsService({ path, projectDir: null, watch: false, includeDotenv: false }); };
+  const scope = { workspace, principalId: "session:LOCAL_USER:" + owner.userId, session: "one", openStore };
+  const act = (action: Parameters<typeof chatGPTAction>[1]) => chatGPTAction(scope, action, () => {});
+  await signInStore(workspace, scope.principalId, openStore)
+    .save({ v: 1, renewedAt: Date.now(), subjectHash: "a".repeat(64), clientId: "issued", refreshToken: randomUUID() });
+  const send = vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(null));
+  vi.stubGlobal("fetch", send);
+  expect((await act("status")).state).toBe("connected");
+  broken = true;
+  await expect(act("status")).rejects.toThrow("AMC could not open its key store. Your sign-in stays. Try again in a minute.");
+  const ended = await act("disconnect");
+  expect(ended).toMatchObject({ state: "disconnected", revoked: true, notice: expect.stringContaining("could not open its key store") });
+  expect(send).toHaveBeenCalledTimes(1);
+  await expect(act("disconnect")).rejects.toThrow("key store");
+  expect((await act("begin")).state).toBe("waiting");
+  expect((await act("disconnect")).state).toBe("disconnected");
+}, 60_000);

@@ -153,9 +153,13 @@ export function assertRequestCapabilities(capabilities: ProviderCapabilities | n
   for (const message of request.messages) {
     if (!["user", "assistant", "tool"].includes(message.role)) throw new LlmCapabilityError("history-role", "unsupported");
     for (const part of message.parts) {
-      if ("openai" in part && part.openai && (message.role !== "assistant" || capabilities?.protocol !== "openai-responses"
-          || (capabilities.thinking !== "signed-parts-replay" &&
-            !(part.kind === "text" && "phase" in part.openai && capabilities.thinking === "output-text-only-no-replay")))) throw new LlmCapabilityError("openai-signed-item-replay", "unsupported");
+      if ("openai" in part && part.openai) {
+        // A phase only labels a visible answer: another AI gets the words without the label. Thinking stays with OpenAI.
+        const label = part.kind === "text" && "phase" in part.openai;
+        const accepted = message.role === "assistant" && (capabilities?.protocol !== "openai-responses" ? label
+          : capabilities.thinking === "signed-parts-replay" || (label && capabilities.thinking === "output-text-only-no-replay"));
+        if (!accepted) throw new LlmCapabilityError("openai-signed-item-replay", "unsupported");
+      }
       if ("gemini" in part && part.gemini !== undefined && capabilities?.protocol !== "gemini-generate-content") {
         throw new LlmCapabilityError("gemini-signed-part-protocol-replay", "unsupported");
       }

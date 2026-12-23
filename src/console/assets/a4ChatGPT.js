@@ -60,8 +60,8 @@ export function mountChatGPT(post, previous, { savedTask = false } = {}) {
       }
       const message = data.revoked === false ? "Disconnected here. OpenAI did not confirm revocation. Disconnect the app in ChatGPT settings too." :
         data.revoked === true ? "Disconnected from ChatGPT." : labels[data.state];
-      render(`${message ? `<p role="status">${esc(message)}</p>` : ""}<p>${info}</p>
-        <label><input type="checkbox" data-keep checked> Keep me signed in on this computer.</label>
+      render(`${message ? `<p role="status">${esc(message)}</p>` : ""}${data.notice ? `<p role="status">${esc(data.notice)}</p>` : ""}<p>${info}</p>
+        <label class="a4-storage-confirm"><input type="checkbox" data-keep checked> Keep me signed in on this computer.</label>
         <div class="try-actions">${button("Connect ChatGPT", "connect")}${button("Use another account", "different", true)}</div>`);
     } catch (error) {
       if (!current()) return;

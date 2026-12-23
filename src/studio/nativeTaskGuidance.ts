@@ -62,6 +62,9 @@ export const restingError = (d: NativeTaskDescriptor): string | null => keptFail
 /** A running turn Studio stopped at the end of its runtime's lifetime (the lease it was minted with ends then), with what was withdrawn. */
 export const lifetimeStopWords = (result: Withdrawal): string => ["Studio stopped this task's runtime at the end of its one-hour lifetime, so the running turn was stopped.",
   withdrawalWords(result), "Resume the task to continue; the action is asked for again."].filter(Boolean).join(" ");
+/** A plan chat has no tools, so nothing is withdrawn; its pass from OpenAI ends before the runtime's own hour. */
+export const planPassStopWords = (): string => "The pass from OpenAI for this chat ended, so AMC stopped the answer. If some words arrived, they are not a finished answer. "
+  + "Go on with this chat and send it again. AMC says so if you must sign in first.";
 
 /**
  * Review M1-4: after a failed or force-closed turn, re-read the session's own pending approval requests from the store
