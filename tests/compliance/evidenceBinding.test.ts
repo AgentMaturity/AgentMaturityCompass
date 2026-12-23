@@ -134,6 +134,9 @@ const REVIEWED_RUNTIME_OR_NON_EVIDENCE = new Set([
   // replyFileTarget in src/attest/runManifestSchema.ts labels where a verified reply digest came from.
   // Neither label identifies a ledger producer. Both must remain unknown as a ledger meta.source.
   "check", "block",
+  // src/studio/programTurn.ts says that Codex itself holds the sign-in of a chat. src/evidence/recordList.ts labels a
+  // signed row whose details AMC cannot read. Neither is written as a ledger meta.source.
+  "program", "unreadable",
 ]);
 
 function sourceFiles(dir: string): string[] {
