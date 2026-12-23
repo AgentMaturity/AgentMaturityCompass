@@ -107,7 +107,7 @@ export async function checkDraftFiles(page: Page, browser: Browser, root: string
       await check(reply).toBeHidden();
       await check(result).toBeEmpty();
       await checkRun();
-      await check(offline.locator("#status")).toContainText("do not match");
+      await check(offline.locator("#status")).toContainText("The code does not fit this file.");
       await check(reply).toBeHidden();
     }
     // With a fresh test key, emulate a real older record and an invalid text index.

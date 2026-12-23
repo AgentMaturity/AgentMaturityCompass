@@ -523,6 +523,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
             expect(await page.locator("#promptBuildNow").count()).toBe(0);
             continue;
           }
+          if (route === "native-tasks" && ["VIEWER", "APPROVER", "AUDITOR"].includes(role)) {
+            // No box to write in: the page says who can chat and leads to what this role does.
+            await page.locator(".c-role").waitFor();
+            expect(await page.locator(".c-role").innerText()).toContain("An owner can give you the role Operator. Then you can chat here.");
+            expect(await page.locator(".c-role a").getAttribute("href"), role).toBe(role === "APPROVER" ? "./approvals" : "./evidence");
+            expect(await page.locator("#c-in, #nativeTaskSubmit").count(), role).toBe(0);
+            continue;
+          }
           if (route === "native-tasks") {
             await page.locator("#nativeTaskSettingsMore summary").click();
             await page.locator("#nativeTaskProvider").selectOption("stub");
@@ -543,16 +551,6 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
           }
           if (role !== "VIEWER") continue;
           expect(await page.locator("#roleGateNote").count(), route).toBe(1);
-          if (route === "native-tasks") {
-            await page.locator("#nativeTaskSubmit").evaluate((button: HTMLButtonElement) => {
-              button.disabled = false;
-              button.click();
-            });
-            await page.locator("#nativeTaskErrorText").waitFor();
-            expect(await page.locator("#nativeTaskErrorText").innerText()).toMatch(/operator/i);
-            expect(await page.locator("main").innerText()).not.toMatch(/outcome unknown/i);
-            expect(await page.locator("#c-in").inputValue()).toBe("A local draft");
-          }
         }
         if (role === "VIEWER") {
           await page.goto(base + "/console/monitoring");

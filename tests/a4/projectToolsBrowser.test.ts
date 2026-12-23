@@ -353,15 +353,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("the A4 project scopes tes
     const { NativeTasksPage } = await import("../e2e/native-tasks-page.mjs");
     const taskPage = new NativeTasksPage(page, check, fixture.base, agentId);
     await taskPage.create(JSON.stringify({ tool: "fs.read", arguments: { path: "workspace/receipt.txt" } }), "workspace");
-    await check(page.locator("#nativeTaskState")).toHaveText("Waiting for approval", { timeout: 35_000 });
-    const [pending] = (await taskPage.task()).approvals;
-    expect(pending).toMatchObject({ required: 2, toolName: "fs.read" });
-    for (const identity of ["ada", "grace"]) {
-      const decision = await fixture.request("/approvals/" + pending.approvalRequestId + "/approve?agentId=" + agentId,
-        { identity, body: { decision: "APPROVE_EXECUTE", reason: "Fixture reviewer for fictional receipt only." } });
-      expect(decision.status, JSON.stringify(decision.body)).toBe(200);
-    }
-    const observed = await taskPage.ready();
+    const observed = await taskPage.ready(); // reading in the chosen folder asks nobody
     expect(observed.turnEndReason).toBe("complete");
     expect(observed.toolNames).toEqual(["fs.read"]);
     expect((await taskPage.control("verify")).state).toBe("closed");

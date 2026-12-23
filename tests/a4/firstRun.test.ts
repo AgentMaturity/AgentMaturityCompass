@@ -322,7 +322,7 @@ describe("starting an agent project from an Industry Pack (2026-11-14)", () => {
   });
 });
 
-if (process.env.AMC_PACK_LINK_BROWSER === "1") test("the pack link starts a project and a failed pack read leaves the form empty", async () => {
+if (process.env.AMC_PACK_LINK_BROWSER === "1") test("the pack link starts a project with the job of the pack, also when the pack cannot be read", async () => {
   const { chromium, webkit, expect: check } = await import("@playwright/test");
   const { submitFixtureLogin } = await import("../e2e/fixture-login.mjs");
   const { publicTaskHttpFixture } = await import("../helpers/publicTaskHttpFixture.js");
@@ -343,22 +343,26 @@ if (process.env.AMC_PACK_LINK_BROWSER === "1") test("the pack link starts a proj
       const id = "digital-health-record";
       await page.goto(f.base + "/console/industrypacks?pack=" + id);
       await page.getByRole("link", { name: "Build an agent with this pack" }).click();
-      const form = page.locator("#a4CreateForm");
-      await check(form.locator('select[name="pack"]')).toHaveValue(id);
-      const next = form.getByRole("button", { name: "Next" });
-      await next.click();
-      if (await next.isVisible()) await next.click();
-      await form.getByLabel("Project name").fill("Fictional record helper");
-      await form.getByRole("button", { name: "Start an agent project" }).click();
-      await page.waitForURL(url => url.pathname.endsWith("/a4Project") && url.searchParams.get("pack") === id);
-      const station = page.locator('form[data-a4-answers] [name="stations"]');
-      await check(page.locator(".a4-pack")).toContainText("The signed project records pack " + id);
-      await check(station).toHaveValue("health");
+      // The job of the pack stands in the first question, with where it comes from.
+      const form = page.locator("#a4CreateForm"), job = form.getByRole("textbox", { name: "What should it do?" });
+      await check(form).toContainText("From the idea Digital Health Record.");
+      await check(job).toHaveValue(/Find the one record with no consent reference/);
+      for (const answer of [null, "Nothing yet", "My team", "Change a record", "It fits on one page"]) {
+        if (answer) await form.getByRole("button", { name: answer, exact: true }).click();
+        await page.locator("[data-a4-q-next]").click();
+      }
+      await page.getByRole("textbox", { name: "Its name" }).fill("Fictional record helper");
+      await page.getByRole("button", { name: "Write the plan" }).click();
+      await page.waitForURL(url => url.pathname.endsWith("/a4Project"), { timeout: 30_000 });
+      const project = new URL(page.url()).searchParams.get("project");
+      const saved = (await f.request("/api/v1/a4/projects/" + project)).body.data;
+      expect(saved).toMatchObject({ name: "Fictional record helper", industryPack: { id } });
+      // The pack itself cannot be read: the job of the idea is still there and can be changed.
       await page.route("**/industry-packs/" + id, route => route.fulfill({ status: 503, json: { error: "Unavailable" } }));
-      await page.reload();
-      await check(page.getByText(/That Industry Pack could not be loaded/)).toBeVisible();
-      await check(station).toHaveValue("");
-      await check(page.locator("form[data-a4-answers] [name=agent]")).toBeEditable();
+      await page.goto(f.base + "/console/a4?new=1&pack=" + id);
+      await check(job).toHaveValue(/Find the one record with no consent reference/);
+      await job.fill("Another job");
+      await check(job).toHaveValue("Another job");
       expect(errors).toEqual([]);
     } finally { await browser.close(); }
   } finally { await f.close(); }

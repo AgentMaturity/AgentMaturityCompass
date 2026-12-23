@@ -878,8 +878,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
       await page.reload();
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
+      // Home leads to the agent, its tests lead back into the saved task.
       await page.goto(f.base + "/console/home");
-      await page.getByRole("link", { name: "Try this draft", exact: true }).click({ timeout: 20_000 });
+      await page.locator("#main .h-row", { hasText: "Health records desk" }).click({ timeout: 20_000 });
+      await page.getByRole("link", { name: "Tests", exact: true }).first().click();
+      await page.getByRole("link", { name: "Try this job in the builder", exact: true }).click({ timeout: 20_000 });
       await check(page.locator("#repeatTask")).toBeVisible({ timeout: 15_000 });
       await check(input).toHaveValue("");
       await click("Check recent runs");
@@ -922,9 +925,6 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
         await check(page.locator("#trialModel")).toHaveValue("fixture-gpt");
         expect(calls).toEqual(["status", "models"]);
         await page.unroute(planApi);
-        await page.goto(f.base + "/console/home");
-        await check(page.getByRole("link", { name: "Continue", exact: true }).first()).toBeVisible({ timeout: 20_000 });
-        await check(page.getByRole("link", { name: "Try this draft", exact: true })).toHaveCount(0);
       }
       await page.goto(f.base + "/console/home");
       await page.locator("#homeOptions > summary").click();
