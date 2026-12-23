@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from "vitest";
 const roots: string[] = [];
 
 function workspace(): string {
-  const dir = mkdtempSync(join(tmpdir(), "amc-up-demo-"));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-up-demo-"))); // macOS keeps this folder behind a link
   roots.push(dir);
   return dir;
 }

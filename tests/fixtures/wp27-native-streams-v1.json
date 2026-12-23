@@ -513,9 +513,9 @@
     {
       "key": "openai-responses",
       "adapterId": "openai-responses",
-      "adapterVersion": 4,
+      "adapterVersion": 5,
       "encoderId": "openai-responses",
-      "encoderVersion": 3,
+      "encoderVersion": 5,
       "model": "fixture-model",
       "modelSupport": "not-probed",
       "protocol": "Responses SSE; terminal response includes usage",
