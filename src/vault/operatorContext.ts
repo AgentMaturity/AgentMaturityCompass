@@ -90,6 +90,9 @@ const READS = new Set(["vault status", "vault lock", "vault forget", "user list"
   "policy pack describe", "policy pack diff", "policy scope list", "policy action verify", "policy action logic show", "policy approval verify",
   "workorder list", "workorder show", "workorder verify", "integrations source observe"]);
 
+/** Someone who typed `amc account` asked for exactly this signature and never saw a passphrase: plain words, and Enter goes on. */
+const ACCOUNT_QUESTION = { message: "AMC signs your account with the keys of this folder. Go on?", default: true } as const;
+
 /**
  * D4: a governance command whose vault was opened from the remembered store (not from AMC_VAULT_PASSPHRASE or a prompt)
  * runs only after a y/N answer, default N. N locks the vault, clears the remembered-unlock mark and declines the store for
@@ -103,7 +106,7 @@ export async function confirmRememberedUnlock(workspace: string, path: string): 
   const ask = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
   const confirmed = process.stdin.isTTY === true && (await ask<{ sign: boolean }>([{
     type: "confirm", name: "sign", default: false,
-    message: `Use the vault passphrase saved in ${location} to sign amc ${path}?`
+    message: `Use the vault passphrase saved in ${location} to sign amc ${path}?`, ...(path === "account" && ACCOUNT_QUESTION)
   }])).sign === true;
   if (confirmed) return;
   lockVault(workspace);
@@ -153,7 +156,7 @@ export async function askToUnlockForSigning(workspace: string, path: string, env
   const saved = loadLocalVaultPassphrase(workspace, scratch).loaded ? scratch.AMC_VAULT_PASSPHRASE ?? "" : "";
   if (saved.length > 0 && vaultOpensWith(workspace, saved)) {
     const { useSaved } = await ask<{ useSaved: boolean }>([{ type: "confirm", name: "useSaved", default: false,
-      message: `Use the vault passphrase AMC saved in .amc/local-vault-passphrase to sign amc ${path}?` }]);
+      message: `Use the vault passphrase AMC saved in .amc/local-vault-passphrase to sign amc ${path}?`, ...(path === "account" && ACCOUNT_QUESTION) }]);
     if (useSaved === true) { unlockVault(workspace, saved); return; }
   }
   const { passphrase } = await ask<{ passphrase: string }>([{
