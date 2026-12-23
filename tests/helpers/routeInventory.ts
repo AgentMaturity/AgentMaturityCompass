@@ -174,6 +174,8 @@ function patterns(expression: ts.Expression, ctx: Context, seen = new Set<string
     const binding = ctx.values.get(node.text);
     if (binding && ts.isBinaryExpression(binding) && binding.left.getText() === "pathname" && node.text === "check" &&
         binding.right.getText() === '"/auth/owner-check"') return [];
+    // A second refusal on the A4 part of the computer list does not register an A4 handler.
+    if (ctx.surface === "studio" && node.text === "accountOnly" && binding?.getText() === 'pathname.startsWith("/api/v1/a4/")') return [];
     if (node.text === "refusal" && binding && ts.isConditionalExpression(binding) &&
         binding.condition.getText() === 'pathname === "/cli/batch"' && binding.whenTrue.getText() === "cliBatchRefusal(parsed, access)" &&
         binding.whenFalse.getText() === "cliExecRefusal(parsed, access)") return [];
@@ -182,6 +184,7 @@ function patterns(expression: ts.Expression, ctx: Context, seen = new Set<string
   }
   if (ts.isPrefixUnaryExpression(node) && node.operator === K.ExclamationToken) {
     // A router refusing other families does not add a handler.
+    if (ctx.surface === "studio" && node.operand.getText() === "isThisComputerRoute(pathname, method, req.url)") return [];
     if (ctx.surface === "studio" && node.operand.getText() === "recoveryRoute(pathname, method)") return [];
     if (ts.isIdentifier(node.operand) && Object.hasOwn(ctx.roots, node.operand.text)) return [];
     if (ts.isCallExpression(node.operand) && node.operand.expression.getText().endsWith(".startsWith")) return [];
@@ -393,7 +396,7 @@ function preparation(node: ts.IfStatement): boolean {
   return (node.expression.getText() === '(req.method === "GET" && (pathname === "/audit/policy" || pathname === "/audit/map/active")) || (req.method === "POST" && (pathname === "/audit/policy/apply" || pathname === "/audit/map/apply"))' &&
         /^policyMapReadiness = captureAuditPolicyMapReadiness\(/.test(body))
     || (match !== null && body.trimStart().startsWith("{") && body.includes("const gate = " + match[1] + "ReadinessGate(options.workspace);"))
-    || (node.expression.getText() === 'pathname === "/auth/login" || pathname === "/auth/first-owner" || pathname === "/auth/owner-check"'
+    || (node.expression.getText() === 'pathname === "/auth/start" || pathname === "/auth/login" || pathname === "/auth/first-owner" || pathname === "/auth/owner-check"'
       && /^\{\s*if \(!authLimiter\(/.test(body) && ts.isBlock(node.thenStatement) && node.thenStatement.statements.length === 1);
 }
 

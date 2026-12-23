@@ -23,6 +23,7 @@ import { approvalPolicyPath, approvalPolicySigPath, defaultApprovalPolicy, creat
 import type { ApprovalPolicy } from "../approvals/approvalPolicySchema.js";
 import { defaultActionPolicy, initActionPolicy, initActionPolicyAsync } from "../governor/actionPolicyStore.js";
 import type { ActionPolicy } from "../governor/actionPolicySchema.js";
+import { peopleState } from "../auth/firstPerson.js";
 import { initUsersConfig, usersConfigPath } from "../auth/authApi.js";
 import { passwordPolicyProblem } from "../auth/passwordHash.js";
 import { compileCatalogPlan } from "../catalog/catalogCli.js";
@@ -168,8 +169,8 @@ function compileStarterPlan(workspace: string): NonNullable<StarterProfileReport
 export function applyStarterProfile(workspace: string, kind: StarterProfileKind, owner: StarterOwner, webHosts: readonly string[] = []): StarterProfileReport {
   assertOwnerMode(workspace, "init");
   if (webHosts.length && kind !== "coding") throw new Error("--regulated keeps web_fetch and web_search off.");
-  // Never over an existing users.yaml: it would replace every user and their roles.
-  if (pathExists(usersConfigPath(workspace))) throw new Error(`${usersConfigPath(workspace)} exists; a starter profile only initializes a new workspace.`);
+  // Never over an owner: it would replace every user and their roles.
+  if (peopleState(workspace) === "owner") throw new Error(`${usersConfigPath(workspace)} exists; a starter profile only initializes a new workspace.`);
   writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts, kind === "coding"), 0o644);
   signToolsConfig(workspace);
   const firewallMode = kind === "coding" ? "warn" : "block";
@@ -219,7 +220,7 @@ async function applyStarterProfileAsync(workspace: string, kind: StarterProfileK
   const original = captureOrgPairsAuthority(workspace, () => { caller?.(); assertOwnerMode(workspace, "init"); });
   const completed: string[] = []; let phase = "users-precondition";
   if (webHosts.length && kind !== "coding") throw new Error("--regulated keeps web_fetch and web_search off.");
-  if (pathExists(usersConfigPath(workspace))) throw new Error(`${usersConfigPath(workspace)} exists; a starter profile only initializes a new workspace.`);
+  if (peopleState(workspace) === "owner") throw new Error(`${usersConfigPath(workspace)} exists; a starter profile only initializes a new workspace.`);
   try {
     phase = "tools-body"; writeFileAtomic(toolsConfigPath(workspace), starterTools(webHosts, kind === "coding"), 0o644); completed.push(phase);
     phase = "tools-signature"; signToolsConfig(workspace); completed.push(phase);

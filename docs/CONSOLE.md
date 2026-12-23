@@ -23,9 +23,13 @@ To work with an existing agent, look under **Other ways in** for **Watch an agen
 
 ## Accounts
 
-When you start a new Studio with `amc up` in a local operator terminal, the terminal prints a private setup code. Enter it on the local sign-in page, choose a username and a password of at least 12 characters, and select **Create owner and sign in**. The code expires after ten minutes. Never paste it in a chat, ticket or URL.
+In your home folder, type `amc` to open a browser chat. AMC normally uses `~/AMC`, or `~/AMC-workspace` if the first folder holds other work. In an empty folder it starts there. Choose an AI and ask your question. You can start without an account. Type `amc down` in the same terminal to stop AMC.
 
-This setup works only on the direct loopback listener. It is unavailable in a hosted workspace, demo, LAN mode or through a configured proxy. An existing account file or signature closes setup. If there is no code, leave Studio running and run `amc user init --username owner` from another terminal in the workspace. Use the pairing instructions below. Ask an existing owner to add other people.
+`amc up` prints a private link for chat. It works once for ten minutes. Opening it leaves an existing full sign-in in place. A chat session lasts up to eight hours. A new chat link or restarting Studio ends the previous chat session. Before you create an account you can connect an AI. Only the same session can replace or remove a key it saved. For other saved keys, sign in as an owner.
+
+To keep your work under your name, run `amc account`. Use this separate link within ten minutes. Choose a username and a password of at least 12 characters and select **Create owner and sign in**. Pair your authenticator and save your recovery codes. If interrupted after making the account, run `amc account` again to finish pairing. Keep both links private.
+
+This setup works only on the direct loopback listener. It is unavailable in a hosted workspace, demo, LAN mode or through a configured proxy. A named account closes first setup. Regulated workspaces require named sign-in. For manual setup, leave Studio running and run `amc user init --username owner` from another terminal in the workspace. Use the pairing instructions below. Ask an existing owner to add other people.
 
 ```bash
 amc user init --username <owner> [--password-file <path>] [--force]

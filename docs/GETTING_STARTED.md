@@ -6,7 +6,7 @@ Use AMC to define a job for an AI agent, try it with a model and inspect the sig
 
 **Using Studio?** For the guided trial, sign in directly on this computer as a local owner with permission to save changes. Follow [the no-code walkthrough](START_HERE.md#first-recorded-action) to try one task with fictional data.
 
-**Using a terminal?** Install the current source build below. Open your project folder, type `amc` and choose a task. [Your first five minutes](FIRST_FIVE_MINUTES.md) covers the menu and [common terms](FIRST_FIVE_MINUTES.md#words-you-will-meet). See [Troubleshooting](TROUBLESHOOTING.md#first-run-problems) if setup stops.
+**Using a terminal?** Install the current source build below. In your home folder, type `amc` to open a browser chat. AMC normally uses `~/AMC`, or `~/AMC-workspace` if the first folder holds other work. In an empty folder it starts there. Choose an AI and ask your question. You can start without an account. Type `amc down` in the same terminal to stop AMC. [Your first five minutes](FIRST_FIVE_MINUTES.md) covers the menu and [common terms](FIRST_FIVE_MINUTES.md#words-you-will-meet). See [Troubleshooting](TROUBLESHOOTING.md#first-run-problems) if setup stops.
 
 ---
 
@@ -47,11 +47,12 @@ cd my-agent-project
 amc
 ```
 
-In a terminal, `amc` with no arguments sets up the folder the first time (a hidden `.amc/` workspace) and shows one menu. This is a real run on a computer where Codex is installed but signed out and Claude Code is not installed:
+In a project folder, AMC sets up a hidden `.amc/` workspace and shows a menu. Here is an example with Codex installed and signed out.
 
 ```text
 AMC set up this folder (.amc/).
 ? What do you want to do?
+  Chat with an AI in my browser
   Sign in to Codex first
 ❯ Try a demo chat (no account or key needed)
   Build an agent for my industry (A4 Forge preview)
@@ -379,7 +380,7 @@ amc status
 amc down
 ```
 
-For the first local owner, use the setup code that `amc up` prints in an interactive terminal. Open the local sign-in page, enter that code within ten minutes, create a password and pair an authenticator app. Save the backup codes privately.
+For the first local owner, type `amc account`. Use its private link within ten minutes, choose a name and password and pair an authenticator app. Save the backup codes privately. The account keeps your chats.
 
 If the page offers a command instead and the workspace has no owner, use this fallback in the same workspace.
 
@@ -388,7 +389,7 @@ amc user init --username <you>    # asks for a password; signs .amc/users.yaml
 ```
 
 It signs with the workspace vault. When a passphrase is remembered, it first asks `Use the vault passphrase saved in <location> to sign amc user init?` (the default is No; answer `y`). When none is, it asks you to type the vault passphrase. Without a terminal, set `AMC_VAULT_PASSPHRASE` in that shell and run it again.
-`amc user init` refuses when `.amc/users.yaml` already exists, so on a workspace that already has
+`amc user init` refuses when a named account already exists, so on a workspace that already has
 logins (for example after `amc init --coding`) use `amc user add` instead (`--force` replaces every login). Add more logins with `amc user add --username <name> --role <roles>`
 (see [RBAC](RBAC.md)).
 
@@ -474,7 +475,7 @@ amc ingest ./external-agent-logs/ --type generic_json --agent imported-agent
 ### Lifecycle
 | Command | What it does |
 |---------|-------------|
-| `amc` | Create a workspace if needed; in a terminal, show the start menu, elsewhere run the full score |
+| `amc` | Create a workspace if needed; open chat at home or in an empty folder, show the project menu in a project, print the score in a pipe |
 | `amc --no-menu` | Run the full score in a terminal without the menu (also `AMC_NO_MENU=1`) |
 | `amc login status` | Show whether Claude Code and Codex are installed and signed in |
 | `amc init --minimal` | Startup-friendly workspace setup without vault prompt or immediate full-score prompt |

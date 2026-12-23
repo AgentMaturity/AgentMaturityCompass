@@ -14,6 +14,7 @@ export interface SessionStoreRecord {
   issuedTs: number;
   expiresTs: number;
   revoked: boolean;
+  thisComputer?: true;
   pendingLogin?: true;
   revokedTs?: number;
   tokenSha256?: string;
@@ -59,6 +60,12 @@ function markRevoked(path: string, record: SessionStoreRecord): string {
   const updated = JSON.stringify({ ...record, revoked: true, pendingLogin: undefined, revokedTs: Date.now() }, null, 2);
   writeFileAtomic(path, updated, 0o600);
   return updated;
+}
+
+export function endThisComputerSessions(workspace: string): void {
+  retiring(workspace, () => forEachSessionRecord(workspace, (path, record) => {
+    if (record.thisComputer && !record.revoked) markRevoked(path, record);
+  }));
 }
 
 export function revokeUserSessions(workspace: string, userId: string): void {

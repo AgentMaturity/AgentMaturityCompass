@@ -23,7 +23,7 @@ import { NATIVE_FIRST_USE_PROVIDERS } from "./nativeFirstUseGuide.js";
 import { detectProviderKeys, type DetectedProviderKey } from "./quickSetup.js";
 import { stripAmcSecrets } from "../utils/providerKeys.js";
 
-const FRONT_DOOR_CHOICES = ["watch-claude", "watch-codex", "sign-in-claude", "sign-in-codex", "coding-chat", "coding-setup", "chat", "demo-chat", "build",
+const FRONT_DOOR_CHOICES = ["browser-chat", "watch-claude", "watch-codex", "sign-in-claude", "sign-in-codex", "coding-chat", "coding-setup", "chat", "demo-chat", "build",
   "console", "score"] as const;
 export type FrontDoorChoice = (typeof FRONT_DOOR_CHOICES)[number];
 
@@ -44,7 +44,7 @@ export interface MenuOption {
 
 /** Bare `amc` with no argument at all, AMC_NO_MENU unset, a terminal on both ends, and a person (interactiveOperator). */
 export function shouldShowFrontDoor(input: { args: readonly string[]; env: NodeJS.ProcessEnv; stdinTTY: boolean; stdoutTTY: boolean; operatorOk: boolean }): boolean {
-  return input.args.length === 0 && input.env.AMC_NO_MENU !== "1" && input.stdinTTY && input.stdoutTTY && input.operatorOk;
+  return input.args.length === 0 && !input.env.CI && !input.env.GITHUB_ACTIONS && input.env.AMC_NO_MENU !== "1" && input.stdinTTY && input.stdoutTTY && input.operatorOk;
 }
 
 const AGENTS = {
@@ -63,6 +63,7 @@ function agentOption(report: SignInReport): MenuOption | null {
 export function menuOptions(state: FrontDoorState): MenuOption[] {
   const key = state.providerKeys[0];
   return [
+    { value: "browser-chat", name: "Chat with an AI in my browser" },
     ...state.signIn.map(agentOption).filter((option): option is MenuOption => option !== null),
     ...(state.coding === "ready" ? [{ value: "coding-chat" as const, name: "Work here with an agent that edits files and runs commands (asks you first)" }]
       : state.coding === "can-set-up" ? [{ value: "coding-setup" as const, name: "Set up an agent that edits files and runs commands here (asks you first)" }]
@@ -81,7 +82,7 @@ const BEST: readonly FrontDoorChoice[] = ["watch-claude", "watch-codex", "coding
  * Choices that start AMC's background services, open a browser, or change what an agent may do here (the coding
  * setup): a remembered one is never the pre-selected line.
  */
-const STARTS_SERVICES: readonly FrontDoorChoice[] = ["watch-claude", "watch-codex", "build", "console", "coding-setup"];
+const STARTS_SERVICES: readonly FrontDoorChoice[] = ["browser-chat", "watch-claude", "watch-codex", "build", "console", "coding-setup"];
 
 /**
  * The last choice while it is still offered and does nothing beyond this terminal, else the most useful one that is.
@@ -223,15 +224,23 @@ async function buildAgent(io: FrontDoorIo, wasRunning: boolean): Promise<void> {
   const origin = await ensureStudio(io);
   if (origin === null) return;
   await showInBrowser(io, `${origin}/console/a4?try=1`);
-  io.log("Sign in as the workspace owner. If you see a setup code above, enter it on the local sign-in page and pair your authenticator.");
+  io.log("Sign in as the workspace owner. To make the first account, type amc account and link your authenticator.");
   io.log("First, pick your industry or write a task. Try the example without a key. You can review the reply and save a signed record on your own.");
   io.log("The trial cannot use tools or release an agent. Open the project when you are ready to set up approvals.");
 
   if (wasRunning) io.log("AMC was already running. If the page says agent projects are turned off, it was started with AMC_A4_PREVIEW=0: run amc down, then choose this line again.");
 }
 
+export async function openChat(io: FrontDoorIo): Promise<void> {
+  io.log("AMC starts on this computer and opens a chat in your browser.");
+  const ports = io.studioOrigin() ? null : await io.portsIfDefaultBusy();
+  if (io.runAmc(["up", "--no-baseline"], true, { ...ports, AMC_OPEN_CHAT: "1" }) !== 0)
+    throw new Error("AMC did not start. Check the message above and type amc again.");
+}
+
 async function act(io: FrontDoorIo, choice: FrontDoorChoice, state: FrontDoorState): Promise<"done" | "menu"> {
   switch (choice) {
+    case "browser-chat": await openChat(io); return "done";
     case "watch-claude": await watchAgent(io, AGENTS.claude); return "done";
     case "watch-codex": await watchAgent(io, AGENTS.codex); return "done";
     case "sign-in-claude": io.runAmc(["login", "claude"]); return "menu";

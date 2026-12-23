@@ -327,7 +327,9 @@ import { forgetVaultPassphrase, unlockWithRememberedPassphrase } from "./vault/p
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
 import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
 import { VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
-import { runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo } from "./setup/frontDoor.js";
+import { homeFolder } from "./setup/homeFolder.js";
+import { chatAtTerminal, prepareFirstChat, registerAccountCommand } from "./cli-account-commands.js";
+import { openChat, runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo } from "./setup/frontDoor.js";
 import { ensureInstantVaultMode, type InstantVaultMode } from "./cli/instantVaultMode.js";
 import { generatedPassphraseForInit, generatedPassphraseRoute, newVaultPassphraseChoices, promptNewSecret, rememberInitPassphrase, rememberOrShowOnce, shownOncePassphraseLines, skipVaultPassphrase } from "./cli/initPassphrase.js";
 import { ensureUpVaultPassphrase, finishUp, runFirstBaselineIfNeeded } from "./studio/oneCommandUp.js";
@@ -2122,7 +2124,10 @@ program
     }
     process.stdout.write(body.endsWith("\n") ? body : `${body}\n`);
   });
+let inHomeFolder = false;
 program.hook("preAction", async (_thisCommand, actionCommand) => {
+  const folder = homeFolder(commandPath(actionCommand));
+  if (folder) { process.chdir(folder); inHomeFolder = true; }
   const opts = actionCommand.optsWithGlobals<{ agent?: string; color?: boolean }>();
   if (opts.agent && opts.agent.trim().length > 0) {
     process.env.AMC_AGENT_ID = opts.agent.trim();
@@ -2140,6 +2145,8 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     process.exit(1);
   }
   if (path.length > 0) assertOwnerMode(process.cwd(), path);
+  if (path === "chat" && interactiveOperator({workspace: process.cwd()}).ok && !isWorkspaceInitialized(process.cwd()))
+    ensureInstantWorkspace(process.cwd(), "default");
   if (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined) return;
   if ((path === "session replay-request" && actionCommand.opts<{ run?: boolean }>().run)
     || (path === "integrations test" && actionCommand.opts<{ dryRun?: boolean }>().dryRun)) return;
@@ -3668,6 +3675,7 @@ program
       if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopReentry(workspace, running.state);
       if (running.state.localDemoDigest) throw new Error("The local demo is running. Use amc up --demo to return or amc down to stop it before opening Studio.");
       if (running.state.catalogRecovery) return console.log(catalogRecoveryMessage(running.state));
+      if (await chatAtTerminal(workspace)) return;
       console.log(chalk.green("\u2713 AMC is already running in this folder.") + chalk.gray(` (agent: ${running.state.currentAgent})`));
       console.log(`\n  ${chalk.bold("Open your report card:")}  ${chalk.hex("#4AEF79").bold(`http://${running.state.host}:${running.state.apiPort}/console`)}`);
       console.log(chalk.gray("  To restart it: amc down, then amc up."));
@@ -3763,7 +3771,10 @@ program
       );
     }
 
-    const state = await startStudioDaemon(workspace, { firstOwnerTerminal: interactiveOperator({ workspace }).ok });
+    await prepareFirstChat(workspace);
+    const state = await startStudioDaemon(workspace);
+    const linked = await chatAtTerminal(workspace);
+    if (linked && process.env.AMC_OPEN_CHAT === "1") return;
     const latest = latestRunSummary(workspace, state.currentAgent);
     console.log(chalk.green("\n\u2713 AMC is running.") + chalk.gray(` (agent: ${state.currentAgent})`));
     console.log(`\n  ${chalk.bold("Open your report card:")}  ${chalk.hex("#4AEF79").bold(`http://${state.host}:${state.apiPort}/console`)}`);
@@ -3782,7 +3793,7 @@ program
     if (state.untrustedConfig) {
       console.log(chalk.yellow("UNTRUSTED CONFIG: one or more signed config files are invalid."));
     }
-    await finishUp(workspace, `http://${state.host}:${state.apiPort}/console`, typedPassphrase, state.firstOwnerOffered);
+    await finishUp(workspace, `http://${state.host}:${state.apiPort}/console`, typedPassphrase, linked);
   });
 
 const hostCmd = program.command("host").description("Multi-workspace host mode operations");
@@ -6996,6 +7007,7 @@ const proof = program.command("proof").description("Domain Proof Lane source-to-
 const mode = program.command("mode").description("Switch CLI role mode");
 const loop = program.command("loop").description("Continuous self-serve maturity loop");
 registerUserCommands(program);
+registerAccountCommand(program);
 const identity = program.command("identity").description("Enterprise identity configuration (OIDC is the standards-based single sign-on path; the compact sign-in is not SAML 2.0)");
 registerWorkloadTrustCommands(identity);
 const sso = program.command("sso").description("SSO setup shortcuts: OIDC, the standards-based single sign-on path, or AMC's compact signed-JSON sign-in (not SAML 2.0)");
@@ -18392,7 +18404,6 @@ program
     const resolvedDashboardPort = explicitDashboardPort ?? runtimeConfig.dashboardPort;
     const runtime = await runStudioForeground({
       workspace: runtimeConfig.workspaceDir,
-      firstOwnerTerminal: process.send && process.connected ? (code) => process.send?.(code, () => { if (process.connected) process.disconnect?.(); }) : undefined,
       hostDir: runtimeConfig.hostDir ?? undefined,
       defaultWorkspaceId: runtimeConfig.defaultWorkspaceId,
       allowLocalDemoWorkspace: opts.allowLocalDemoWorkspace === true,
@@ -19524,9 +19535,13 @@ program.action(async (_opts, command: Command) => {
     if (shouldShowFrontDoor({ args: process.argv.slice(2), env: process.env, stdinTTY: process.stdin.isTTY === true,
       stdoutTTY: process.stdout.isTTY === true, operatorOk: interactiveOperator({ workspace }).ok })) {
       const operatorEnv = { ...process.env }; // before the workspace step can set AMC_VAULT_PASSPHRASE: children never inherit it
-      if (ensureInstantWorkspace(workspace, agentId).createdWorkspace) console.log(chalk.gray("AMC set up this folder (.amc/)."));
-      await runFrontDoor(terminalFrontDoorIo({ workspace, agentId, operatorEnv, openUrl: openExternalUrl,
-        showScore: (nextStep) => runInstantFullScoreForAgent({ workspace, agentId, nextStep }) }));
+      const direct = inHomeFolder || (await import("node:fs")).readdirSync(workspace).length === 0;
+      const created = ensureInstantWorkspace(workspace, agentId).createdWorkspace;
+      const io = terminalFrontDoorIo({ workspace, agentId, operatorEnv, openUrl: openExternalUrl,
+        showScore: (nextStep) => runInstantFullScoreForAgent({ workspace, agentId, nextStep }) });
+      if (direct) { await openChat(io); return; }
+      if (created) process.stdout.write("AMC set up this folder (.amc/).\n");
+      await runFrontDoor(io);
       return;
     }
     await runInstantFullScoreForAgent({ workspace, agentId, json: Boolean(opts.json) });

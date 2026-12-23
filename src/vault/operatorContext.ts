@@ -68,7 +68,7 @@ const DSAR_SIGNING_PATHS = [
 const GOVERNANCE_PREFIXES = [
   ...DSAR_SIGNING_PATHS,
   "watch profiler-start", "compliance regulatory-check",
-  "user", "trust", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
+  "account", "user", "trust", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
   "connect hooks remove", "lease issue", "gateway", "ticket issue", "workorder", "notary sign", "mcp add", "mcp sign"
 ];
 

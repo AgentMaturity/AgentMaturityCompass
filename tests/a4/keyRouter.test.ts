@@ -11,7 +11,7 @@ import { LocalCredentialsService } from "../../src/credentials/localCredentialsS
 import { AI_COMPANIES, companyKeyName, guessCompany, type AiCompanyId } from "../../src/llm/aiCompanies.js";
 import { activateKillSwitch } from "../../src/runtime/killSwitch.js";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
-import { a4, a4Workspace, refusal, serviceFor, type A4Workspace, type Reply, type Who } from "./a4Harness.js";
+import { a4, a4Workspace as fixture, refusal, serviceFor, type A4Workspace, type Reply, type Who } from "./a4Harness.js";
 import { companyStandIn, type CompanyStandIn } from "./companyStandIn.js";
 
 const path = "/api/v1/a4/connections/keys";
@@ -22,6 +22,12 @@ beforeEach(async () => {
 });
 afterEach(async () => { await companies.close(); vi.unstubAllGlobals(); cleanupGovernanceFixtures(); });
 
+// Keep the file on the same temporary computer even if the caller sets AMC_CREDENTIALS_FILE.
+function a4Workspace(...args: Parameters<typeof fixture>) {
+  const f = fixture(...args);
+  vi.stubEnv("AMC_CREDENTIALS_FILE", join(process.env.AMC_HOME!, ".credentials.yaml"));
+  return f;
+}
 const ask = (f: A4Workspace, body: object, who: Who = f.owner) => a4(f.workspace, who, "POST", path, body, { local: true });
 /** A made-up key, new in every test, so finding it anywhere means that AMC put it there. */
 const madeUp = (starts = "") => `${starts}${randomBytes(24).toString("hex")}`;
@@ -95,7 +101,8 @@ test("a refused key is not kept, and the key saved before it stays", async () =>
   companies.answer = () => ({ body: { data: [] } });
   expect((await save(f, "mistral", first)).status).toBe(200);
   companies.answer = () => ({ status: 403 });
-  const again = await save(f, "mistral", second);
+  expect(refusal(await save(f, "mistral", second))).toEqual([409, "A4_KEY_REPLACE"]);
+  const again = await ask(f, { action: "save", provider: "mistral", key: second, confirmed: true });
   expect(refusal(again)).toEqual([422, "A4_KEY_REFUSED"]);
   expect(sentence(again)).toMatch(/^Mistral did not let this key in\. .* The key you saved before is still in use\.$/u);
   expect(await stored("mistral")).toBe(first);
@@ -197,7 +204,7 @@ test("a store AMC cannot open is said in plain words, holds everything back, and
   // One key store serves the computer; a second workspace has a passphrase of its own, as `amc up` gives it.
   const second = (over: Record<string, string | undefined>) => {
     const f = a4Workspace({ solo: true });
-    for (const [name, value] of Object.entries({ AMC_HOME: home, AMC_VAULT_PASSPHRASE: "a passphrase of its own", GROQ_API_KEY: madeUp(), ...over })) vi.stubEnv(name, value);
+    for (const [name, value] of Object.entries({ AMC_HOME: home, AMC_CREDENTIALS_FILE: join(home, ".credentials.yaml"), AMC_VAULT_PASSPHRASE: "a passphrase of its own", GROQ_API_KEY: madeUp(), ...over })) vi.stubEnv(name, value);
     return f;
   };
   companies.asked.length = 0;
@@ -263,7 +270,7 @@ test("no answer, no log line and no file ever holds a key, and the request is wi
   expect(await act({ action: "models", provider: "deepseek" })).toBe(200);
   for (const status of [400, 401, 403, 500]) {
     companies.answer = (asked) => ({ status, body: echo(asked) });
-    expect(await act({ action: "save", provider: "deepseek", key: other })).toBe([401, 403].includes(status) ? 422 : 200);
+    expect(await act({ action: "save", provider: "deepseek", key: other, confirmed: true })).toBe([401, 403].includes(status) ? 422 : 200);
     expect(await act({ action: "test", provider: "deepseek" })).toBe(200);
     expect(await act({ action: "models", provider: "deepseek" })).toBeGreaterThan(400);
   }

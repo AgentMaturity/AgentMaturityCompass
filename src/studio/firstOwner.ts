@@ -1,7 +1,10 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { z } from "zod";
-import { assertNoUsers, initUsersConfigAsync } from "../auth/authApi.js";
+import { assertNoOwner } from "../auth/firstPerson.js";
+import { takeStartCode } from "../auth/startCodes.js";
+import { directSameOrigin, mayStartHere } from "./startLink.js";
+import { initUsersConfigAsync } from "../auth/authApi.js";
 import { issueOwnerLink } from "../auth/ownerLink.js";
 import { passwordPolicyProblem } from "../auth/passwordHash.js";
 import { assertNewUsername } from "../auth/userSchema.js";
@@ -34,7 +37,7 @@ export function firstOwnerSetup(options: FirstOwnerChannel & {
   const available = () => {
     if (closed) return false;
     try {
-      assertNoUsers(workspace);
+      assertNoOwner(workspace);
       if (loopback.has(address) && allowed() && getMode(workspace) === "owner") return true;
     } catch { /* an unreadable workspace never gets a claim */ }
     closed = true;
@@ -67,20 +70,20 @@ export function firstOwnerSetup(options: FirstOwnerChannel & {
     if (expired && options.consumeFirstOwnerPermit) {
       return { status: 403, body: { error: "Your setup code expired. Close and reopen AMC to get a new code." } };
     }
-    if (!digest || req.headers.origin !== "http://" + host ||
-        req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json" ||
-        (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")) return refused;
+    if (!directSameOrigin(req, port)) return refused;
     const parsed = claim.safeParse(JSON.parse(await read()));
     if (!parsed.success) return invalid;
     const { username, password, code } = parsed.data;
-    if (!digest || !timingSafeEqual(digest, Buffer.from(sha256Hex(code), "hex"))) return refused;
+    const desktop = !!digest && timingSafeEqual(digest, Buffer.from(sha256Hex(code), "hex"));
+    if (!desktop && (options.firstOwnerTerminal || options.consumeFirstOwnerPermit || !mayStartHere({workspace, host: address}))) return refused;
     try { assertNewUsername(username); } catch { return invalid; }
     if (passwordPolicyProblem(password, username)) return invalid;
     // Consume synchronously before signing. The account writer checks the guard again inside its publication lock.
+    if (creating || !available() || (!desktop && !takeStartCode(workspace, "owner", code))) return refused;
     digest = undefined;
     creating = true;
     const assertAuthorized = () => {
-      if (!available() || Date.now() >= deadline) throw new Error("First account setup closed");
+      if (!available() || (desktop ? Date.now() >= deadline : !mayStartHere({workspace, host: address}))) throw new Error("First account setup closed");
     };
     try {
       // A desktop launcher can require a single persistent setup permit across restarts.
@@ -92,7 +95,7 @@ export function firstOwnerSetup(options: FirstOwnerChannel & {
       const { owner } = await initUsersConfigAsync({ workspace, username, password }, { assertAuthorized, actor: { kind: "terminal-code" } });
       issueOwnerLink({ root: workspace, kind: "workspace", userId: owner.userId, username: owner.username }, code);
     } catch {
-      closed = true;
+      closed = desktop;
       options.firstOwnerResult?.(false);
       return refused;
     } finally {

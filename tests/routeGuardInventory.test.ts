@@ -204,7 +204,7 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     expect(routes.filter(n => n.includes("*") || n.includes("@"))).toEqual([]);
     expect(routes).toEqual(expect.arrayContaining([
       "GET /console", "GET /console/", "GET /console/snapshot", "GET /health", "GET /healthz", "GET /host/events",
-      "GET /auth/first-owner", "POST /auth/first-owner", "POST /v1/logs", "POST /v1/metrics", "POST /v1/traces",
+      "POST /auth/start", "GET /auth/first-owner", "POST /auth/first-owner", "POST /v1/logs", "POST /v1/metrics", "POST /v1/traces",
       "GET /api/v1/marketplace/packs/{}", "GET /api/v1/marketplace/packs/{}/",
       "GET /api/v1/marketplace/packs/{}/ratings", "POST /api/v1/marketplace/packs/{}/ratings",
       "GET /api/v1/crypto/receipts-chain/{}", "GET /api/v1/vault/secret/{}",

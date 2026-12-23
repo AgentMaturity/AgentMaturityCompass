@@ -1,0 +1,71 @@
+"""Run the installed entry with a real terminal. Never echo the private addresses to the test runner."""
+from pathlib import Path
+import fcntl, struct, termios
+import os, pty, re, select, socket, subprocess, sys, time
+
+sockets = []
+for name in ("STUDIO", "GATEWAY", "PROXY", "DASHBOARD", "METRICS", "TOOLHUB"):
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    sockets.append(listener)
+    os.environ["AMC_" + name + "_PORT"] = str(listener.getsockname()[1])
+for listener in sockets:
+    listener.close()
+
+def run(*args):
+    fd, tty = pty.openpty()
+    fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("HHHH", 60, 220, 0, 0))
+    accepted = declined = False
+    child = subprocess.Popen(sys.argv[1:] + list(args), stdin=tty, stdout=tty, stderr=tty, cwd=os.environ["HOME"])
+    os.close(tty)
+    data, deadline = b"", time.monotonic() + 100
+    try:
+        while time.monotonic() < deadline:
+            if not select.select([fd], [], [], 0.2)[0]:
+                if child.poll() is not None:
+                    break
+                continue
+            try:
+                part = os.read(fd, 65536)
+            except OSError:
+                break
+            if not part:
+                break
+            data += part
+            if args[:1] == ("chat",) and b"you> " in data and not accepted:
+                accepted = True
+                os.write(fd, b"/exit\r")
+            if args == ("account",) and not accepted and b"vault passphrase AMC saved" in data:
+                accepted = True
+                os.write(fd, b"y\r")
+            if not declined and b"Type yes to trust" in data:
+                declined = True
+                os.write(fd, b"\r")
+        assert child.wait(timeout=2) == 0, "command failed"
+        return data
+    finally:
+        if child.poll() is None:
+            child.terminate()
+        os.close(fd)
+
+try:
+    started = run()
+    assert b"Folder: ~/AMC" in started and b"remote session" in started and b"amc down" in started
+    link = re.compile(rb"/console/chat#start=([a-zA-Z0-9_-]{32})")
+    first = link.search(started)
+    assert first and b"setup code" not in started
+    again = link.search(run("up"))
+    assert again and again[1] != first[1]
+    assert b"you> " in run("chat", "--provider", "stub", "--tools", "none")
+    owner = re.search(rb"/console/login#owner=([a-zA-Z0-9_-]{32})", run("account"))
+    assert owner
+    for path in (Path.home() / "AMC/.amc/studio/logs").rglob("*"):
+        if path.is_file():
+            output = path.read_bytes()
+            assert all(secret not in output for secret in (first[1], again[1], owner[1]))
+finally:
+    stopped = run("down")
+    if b"Could not read the command line" in stopped:
+        print("pid inspection refused")
+    else:
+        assert b"Sent SIGTERM" in stopped

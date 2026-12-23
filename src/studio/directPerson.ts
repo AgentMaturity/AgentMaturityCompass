@@ -1,10 +1,9 @@
 import type { IncomingMessage } from "node:http";
 
-/** Lane 6 changes eligibility here when a local person may chat before account setup.
- * Keep host, socket, forwarding and same-origin checks for every local identity.
- * Only a read may omit Origin. The caller still checks the session, demo and write authority. */
+/** Host, socket, forwarding and same-origin checks for every local identity: an owner, a reviewer, or the person of this computer (OPERATOR).
+ * Only a read may omit Origin. The caller still checks the session, the mark of this computer, demo and write authority. */
 export function isDirectPerson(req: IncomingMessage, principal: { authSource: string; roles: readonly string[] },
-  role: "OWNER" | "APPROVER"): boolean {
+  role: "OWNER" | "APPROVER" | "OPERATOR"): boolean {
   const { host, origin } = req.headers;
   const socket = req.socket;
   const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];

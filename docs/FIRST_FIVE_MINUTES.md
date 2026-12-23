@@ -17,6 +17,8 @@ See [Words you will meet](#words-you-will-meet) for a short glossary.
 
 For a guided trial, open Studio directly on this computer as the local owner of a writable workspace. From Home choose **Build an agent**. From Agent projects select **Choose a task**. Choose a pack and look for **Use this example**. The public installer can open an older project form. Check your [build options](INSTALL.md#by-hand-development).
 
+In your home folder, type `amc` to open a browser chat. AMC normally uses `~/AMC`, or `~/AMC-workspace` if the first folder holds other work. In an empty folder it starts there. Choose an AI and ask your question. You can start without an account. Type `amc down` in the same terminal to stop AMC.
+
 ## Step 1: type `amc` in your project folder
 
 Open a terminal, go to the folder of the project you want AMC to look at, and type:
@@ -25,11 +27,12 @@ Open a terminal, go to the folder of the project you want AMC to look at, and ty
 amc
 ```
 
-The first time, you see something like this. This is a real run on a computer where Codex is installed but signed out and Claude Code is not installed; the lines you see depend on what is installed on your computer:
+In a project folder, AMC sets up a hidden `.amc/` workspace and shows a menu. Here is an example with Codex installed and signed out.
 
 ```text
 AMC set up this folder (.amc/).
 ? What do you want to do?
+  Chat with an AI in my browser
   Sign in to Codex first
 ❯ Try a demo chat (no account or key needed)
   Build an agent for my industry (A4 Forge preview)
@@ -75,9 +78,9 @@ From the menu, AMC skips the first full check, so no report card is printed yet.
 
 The console is AMC's web page on your own computer. Choose "Open the console in my browser", or open the address AMC printed (it ends in `/console`).
 
-If you chose **Build an agent for my industry**, select **Sign in** on the project page. When AMC displays a private setup code in your terminal, you can create the first owner account on that page.
+If you chose **Build an agent for my industry**, select **Sign in** on the project page. Run `amc account` in the project folder to create the first owner.
 
-1. Enter the setup code within ten minutes. Use it only on the local AMC page you just opened.
+1. Use the private account link within ten minutes, on this computer.
 2. Choose your username and password.
 3. Scan the square code with an authenticator app. On the same phone, you can enter the setup key by hand.
 4. Type the six digits from the authenticator. Save your backup codes somewhere private. You can use each once.
@@ -169,7 +172,7 @@ If you built the macOS app ([Desktop Packages](https://github.com/AgentMaturity/
 ## When you are done
 
 - `amc down` in the project folder stops AMC's background service.
-- `amc` again brings back the menu, with your last choice selected.
+- In a project, `amc` brings back the menu. Choices that start services or open a browser are never preselected.
 - `amc --help` lists the commands you need first; `amc --help --all` lists every command.
 
 ## If something goes wrong

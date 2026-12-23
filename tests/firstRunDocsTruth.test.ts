@@ -53,7 +53,7 @@ describe("the first console login is in the first-run path", () => {
   test("the first-score block explains the login fallback after amc up without running it by default", () => {
     const section = readme.slice(readme.indexOf("## Your first score"));
     const block = section.slice(section.indexOf("```bash"), section.indexOf("```", section.indexOf("```bash") + 7));
-    expect(block).toContain("setup code");
+    expect(block).toContain("amc account");
     expect(block).not.toMatch(/^amc user init/m);
     expect(block).toContain("amc user init --username <you>   # new workspace only: the first console login (asks for a password)");
     expect(block.indexOf("amc user init")).toBeGreaterThan(block.indexOf("amc up"));
@@ -62,7 +62,7 @@ describe("the first console login is in the first-run path", () => {
   test("the website's open-the-console step names amc user init and amc user add", () => {
     const start = website.indexOf('<h2 id="console">');
     const step = website.slice(start, website.indexOf("<h2", start + 4));
-    expect(step).toContain("setup code");
+    expect(step).toContain("amc account");
     expect(step).not.toMatch(/^amc user init/m);
     expect(step).toContain("amc user init --username &lt;you&gt;   # new workspace only: the first console login (asks for a password)");
     expect(step.indexOf("amc user init")).toBeGreaterThan(step.indexOf("amc up"));
@@ -85,8 +85,8 @@ describe("the sign-in paragraphs stay true", () => {
   // LIVE-VAULT-06 made `amc user init` refuse an existing users.yaml without --force; the docs said it replaced the file.
   test("the existing-logins sentence says amc user init refuses, as the command does, and names amc user add and --force", () => {
     expect(read("src/cli-user-commands.ts")).toContain("users.yaml already exists; pass --force to replace every account, or use amc user add");
-    expect(readme).toContain("`amc user init` refuses when `.amc/users.yaml` already exists: if the workspace already has logins (for example after `amc init --coding`), add yours with `amc user add --username <you> --role OWNER` instead (`amc user init --force` replaces every login).");
-    expect(gettingStarted).toContain("`amc user init` refuses when `.amc/users.yaml` already exists, so on a workspace that already has\nlogins (for example after `amc init --coding`) use `amc user add` instead (`--force` replaces every login).");
+    expect(readme).toContain("`amc user init` refuses when a named account already exists: if the workspace already has logins (for example after `amc init --coding`), add yours with `amc user add --username <you> --role OWNER` instead (`amc user init --force` replaces every login).");
+    expect(gettingStarted).toContain("`amc user init` refuses when a named account already exists, so on a workspace that already has\nlogins (for example after `amc init --coding`) use `amc user add` instead (`--force` replaces every login).");
     for (const text of [readme, gettingStarted]) expect(text).not.toMatch(/`amc user init` replaces/);
   });
 
@@ -190,4 +190,15 @@ describe("the first pages tell the current first-run story", () => {
       expect(text).toContain("self-issued, signed summary");
     }
   });
+});
+
+test("the terminal and website explain how to enter chat and how to keep it", () => {
+  for (const source of [readme, gettingStarted, read("docs/CONSOLE.md"), website]) {
+    expect(source).toContain("~/AMC");
+    expect(source).toContain("amc account");
+    expect(source).toContain("amc down");
+    expect(source).not.toMatch(/(?:terminal prints|enter the) (?:a )?private setup code/i);
+  }
+  expect(read("website/install-source.sh")).toContain("Start AMC now and open the chat in your browser? (Y/n)");
+  expect(read("docs/SECURITY.md")).toContain("Cookies are shared across ports");
 });

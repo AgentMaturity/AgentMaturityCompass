@@ -16,6 +16,7 @@ export interface StudioApiAuthContext {
   roles: ReadonlySet<string>;
   userId?: string | null;
   nativeCsrfToken?: string | null;
+  thisComputer?: true;
   sessionAuthSource?: "LOCAL_USER" | "WORKSPACE_ROUTER";
 }
 
@@ -151,7 +152,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
         code: adminToken ? ADMIN_TOKEN_REFUSED_CODE : "PERSON_REQUIRED" });
       return true;
     }
-    const identity = JSON.stringify([apiAuth.isAdmin, apiAuth.userId ?? null, apiAuth.username, apiAuth.agentId, apiAuth.sessionAuthSource ?? null]);
+    const identity = JSON.stringify([apiAuth.isAdmin, apiAuth.userId ?? null, apiAuth.username, apiAuth.agentId, apiAuth.sessionAuthSource ?? null, apiAuth.thisComputer]);
     const signedObservation = isSignedObservation(params.pathname, params.method);
     const ownerSetup = isOwnerSetupWrite(params.pathname, params.method);
     revalidateAuthority = () => {
@@ -168,7 +169,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
         params.json(params.res, 401, { error: "missing or invalid token" });
         return false;
       }
-      const currentIdentity = JSON.stringify([current.isAdmin, current.userId ?? null, current.username, current.agentId, current.sessionAuthSource ?? null]);
+      const currentIdentity = JSON.stringify([current.isAdmin, current.userId ?? null, current.username, current.agentId, current.sessionAuthSource ?? null, current.thisComputer]);
       if (currentIdentity !== identity || (!current.isAdmin && current.agentId)) {
         params.json(params.res, 403, { error: "authenticated authority changed while the request was prepared" });
         return false;
@@ -177,7 +178,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     };
     const removingMemory = params.pathname === "/api/v1/memory" && params.method.toUpperCase() === "DELETE";
     if (isNativeStudioPath(params.pathname) || removingMemory || ownerSetup || signedObservation) {
-      const actor = { isAdmin: apiAuth.isAdmin, userId: apiAuth.userId ?? null, nativeCsrfToken: apiAuth.nativeCsrfToken ?? null };
+      const actor = { thisComputer: apiAuth.thisComputer, isAdmin: apiAuth.isAdmin, userId: apiAuth.userId ?? null, nativeCsrfToken: apiAuth.nativeCsrfToken ?? null };
       try {
         assertNativeBrowserAdmission({ req: params.req, actor, allowedOrigins: params.nativeAllowedOrigins ?? [] });
       } catch (error) {

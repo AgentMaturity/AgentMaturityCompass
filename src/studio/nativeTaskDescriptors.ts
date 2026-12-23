@@ -9,7 +9,7 @@ import { writeFileAtomic } from "../utils/fs.js";
 import { acquireControlFileLock, ControlFileLockError, withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
-import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
 import { trialBinding } from "./nativeTrial.js";
 import { turnFailureSchema } from "./nativeResidency.js";
 
@@ -70,6 +70,13 @@ function withoutExampleSession(task: NativeTaskDescriptor): boolean {
 export function pendingExampleStart(task: NativeTaskDescriptor): boolean {
   return withoutExampleSession(task) && task.pendingTurn;
 }
+/** A person sees only their own tasks. The session of this computer sees plain chats, and the demo its made-up ones. */
+export function visible(actor: NativeTaskActor, d: NativeTaskDescriptor): boolean {
+  return d.principalId === actor.principalId && d.agentId === actor.agentId &&
+    (!actor.thisComputer || (d.tools === "none" && !d.detached && !d.trial)) &&
+    (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"));
+}
+
 export function nativeTaskId(principalId: string, requestId: string): string {
   return sha256Hex(canonicalize(["amc/studio-native-task-id/v1", principalId, requestId]));
 }

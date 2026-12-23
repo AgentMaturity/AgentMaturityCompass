@@ -15,7 +15,7 @@ const sessionPayloadSchema = z.object({
   expiresTs: z.number().int(),
   nonce: z.string().min(8),
   /** A narrowed credential (P1-64 follow-up): verifyTrackedSessionToken refuses it except where a caller accepts this scope. */
-  scope: z.enum(["a4_comment", "user_password"]).optional(),
+  scope: z.enum(["a4_comment", "user_password", "this_computer"]).optional(),
   authSource: z.enum(["LOCAL_USER", "WORKSPACE_ROUTER"]).optional(),
   authentication: z.enum(["operator", "password", "totp", "federated"]).optional(),
   parentSession: z.object({ id: z.string().regex(/^(?:ses|local)_[a-f0-9]{32}$/), digest: z.string().regex(/^[a-f0-9]{64}$/) }).optional(),

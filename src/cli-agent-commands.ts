@@ -110,7 +110,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
 
   registerAgentGuideCommands(group, io);
 
-  withLeaseFileOption(withContinuityChatOptions(withReasoningAndRouteOptions(group
+  for (const parent of [group, program]) withLeaseFileOption(withContinuityChatOptions(withReasoningAndRouteOptions(parent
     .command("chat")
     .option("--agent <id>", "agent identity; defaults to AMC_AGENT_ID, the current agent, then default")
     .description("Interactive native tasks over the existing governed run/resume path for the selected agent")

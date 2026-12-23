@@ -48,21 +48,22 @@ describe("front door gate", () => {
 });
 
 describe("menu options", () => {
-  it("offers only what can work now when nothing is detected: demo chat first", () => {
+  it("offers only what can work now when nothing is detected and keeps the demo selected", () => {
     const s = state();
-    expect(values(s)).toEqual(["demo-chat", "build", "console", "score"]);
+    expect(values(s)).toEqual(["browser-chat", "demo-chat", "build", "console", "score"]);
     expect(defaultChoice(s)).toBe("demo-chat");
+    expect(defaultChoice(state({lastChoice:"browser-chat"}))).toBe("demo-chat");
   });
   it("pre-selects watching a signed-in Claude Code, and offers Codex sign-in when Codex is signed out", () => {
     const s = state({ signIn: [report("claude", "signed-in"), report("codex", "signed-out")] });
-    expect(menuOptions(s)[0]).toEqual({ value: "watch-claude", name: "Watch Claude Code as it works (signed in)" });
-    expect(values(s)).toEqual(["watch-claude", "sign-in-codex", "demo-chat", "build", "console", "score"]);
+    expect(menuOptions(s)[1]).toEqual({ value: "watch-claude", name: "Watch Claude Code as it works (signed in)" });
+    expect(values(s)).toEqual(["browser-chat", "watch-claude", "sign-in-codex", "demo-chat", "build", "console", "score"]);
     expect(defaultChoice(s)).toBe("watch-claude");
   });
   it("pre-selects Codex when only Codex is signed in, and leaves out an agent AMC could not read", () => {
     const s = state({ signIn: [report("claude", "unknown"), report("codex", "signed-in")] });
-    expect(values(s)).toEqual(["watch-codex", "demo-chat", "build", "console", "score"]);
-    expect(menuOptions(s)[0]!.name).toBe("Watch Codex as it works (signed in)");
+    expect(values(s)).toEqual(["browser-chat", "watch-codex", "demo-chat", "build", "console", "score"]);
+    expect(menuOptions(s)[1]!.name).toBe("Watch Codex as it works (signed in)");
     expect(defaultChoice(s)).toBe("watch-codex");
   });
   it("names the key it found for chat and pre-selects chat over the demo", () => {
@@ -175,7 +176,7 @@ describe("the coding setup in the menu (UX-01)", () => {
     expect(defaultChoice(fresh)).toBe("demo-chat");
     expect(defaultChoice(state({ coding: "can-set-up", lastChoice: "coding-setup" })), "a remembered setup is not pre-selected").toBe("demo-chat");
     const ready = state({ coding: "ready" });
-    expect(values(ready)).toEqual(["coding-chat", "demo-chat", "build", "console", "score"]);
+    expect(values(ready)).toEqual(["browser-chat", "coding-chat", "demo-chat", "build", "console", "score"]);
     expect(defaultChoice(ready)).toBe("coding-chat");
     expect(values(state())).not.toContain("coding-setup");
   });
@@ -212,7 +213,7 @@ describe("runFrontDoor", () => {
     expect(f.opened).toEqual(["http://127.0.0.1:4000/console/a4?try=1"]);
     const instructions = f.lines.join("\n");
     expect(instructions).toContain("pick your industry");
-    expect(instructions).toContain("setup code");
+    expect(instructions).toContain("amc account");
     expect(instructions).toContain("authenticator");
     expect(instructions).toContain("without a key");
     expect(instructions).not.toContain("amc user init");

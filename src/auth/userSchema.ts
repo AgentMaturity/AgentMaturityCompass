@@ -14,6 +14,8 @@ export const userRecordSchema = z.object({
   status: userStatusSchema,
   /** Who created this user, when an authenticated principal did (P1-56). Absent or null means self-provisioned. */
   createdBy: z.object({ principalKey: z.string().min(1), admission: z.enum(["browser_csrf", "native_login_token"]) }).strict().nullable().optional(),
+  /** The first person chose a name and became the owner. */
+  namedTs: z.number().int().optional(),
   /** Set by `amc user password`: a session token carries the value it was minted under and stops verifying once it changes. */
   passwordChangedTs: z.number().int().optional(),
   /** Set together with a password that a spare code brought: a phone is linked to this account. Once the file about it is gone, that is a loss and never a first linking. */

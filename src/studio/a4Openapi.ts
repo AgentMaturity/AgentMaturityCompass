@@ -76,8 +76,8 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     "201": json("Attached the result of the signed plan named in the latest tuning step.", ref("A4MechanicAttached"))
   };
   const keys = operation("See, save, test or remove the key of one AI company, list its models, or start a sign-in with OpenRouter", "A4Response", {
-    write: true, body: "A4CompanyKeys", localOwnerResponse: "Local owner only. The companies and whether a key is saved, a test result, the models, or the page to open. No answer holds a key.",
-    conflict: "A4_KEY_FROM_ENVIRONMENT, A4_KEY_MISSING, A4_KEY_STORE_UNUSABLE or A4_MODELS_UNAVAILABLE." });
+    write: true, body: "A4CompanyKeys", localOwnerResponse: "Local owner or first person before account setup. The companies and whether a key is saved, a test result, the models, or the page to open. No answer holds a key.",
+    conflict: "A4_KEY_REPLACE (confirm replacement), A4_KEY_FROM_ENVIRONMENT, A4_KEY_MISSING, A4_KEY_STORE_UNUSABLE or A4_MODELS_UNAVAILABLE." });
   keys.responses = { ...keys.responses,
     "422": json("A4_KEY_REFUSED or A4_KEY_OTHER_COMPANY: the company does not take this key. Nothing was saved, and an older key stays.", ref("A4Error")),
     "423": json("A4_KEY_STORE_LOCKED: this AMC cannot open the key store. The sentence says how to start AMC so that it opens.", ref("A4Error")) };
@@ -97,10 +97,11 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
       "A4Response", { write: true, parameters: [project], body: "A4PlanStorage",
         localOwnerResponse: "Local owner only. Review the fingerprint, then explicitly confirm the same choice. The first rule can include the built-in offline rehearsal. A revised profile cannot change destinations or activate a plan." }) },
     "/api/v1/a4/options": { get: operation("A4 vocabularies, limits, question banks and this workspace's signing route", "A4Response") },
-    "/api/v1/a4/connections/chatgpt": { post: operation("Connect, list ChatGPT models or end the local Studio owner’s current ChatGPT session",
-      "A4ChatGPTStatus", { write: true, conflict: "A4_CHATGPT_SIGN_IN or A4_CHATGPT_UNAVAILABLE.", localOwnerResponse: "Local owner only. Sign-in status, authorization link or model choices.", body: "A4ChatGPTConnection" }) },
-    "/api/v1/a4/connections/local-models": { post: operation("List the selected fixed loopback server’s model IDs on the local owner’s request",
-      "A4Response", { write: true, localOwnerResponse: "Local owner only. The configured local model choices.", body: "A4LocalModels" }) },
+    "/api/v1/a4/connections/chatgpt": { post: operation("Connect, list ChatGPT models or end the current local ChatGPT session",
+      "A4ChatGPTStatus", { write: true, conflict: "A4_CHATGPT_SIGN_IN or A4_CHATGPT_UNAVAILABLE.",
+        localOwnerResponse: "Local owner or first person before account setup. Sign-in status, authorization link or model choices.", body: "A4ChatGPTConnection" }) },
+    "/api/v1/a4/connections/local-models": { post: operation("List the selected fixed loopback server’s model IDs on this computer",
+      "A4Response", { write: true, localOwnerResponse: "Local owner or first person before account setup. The configured local model choices.", body: "A4LocalModels" }) },
     "/api/v1/a4/starters": { get: operation("Editable fictional tasks and a separate directory of official sources, pack links, review dates and open checks", "A4Response") },
     "/api/v1/a4/inbox": { get: operation("This principal's non-READY mandatory readiness items across the projects it reads", "A4Response") },
     "/api/v1/a4/projects": {
@@ -342,11 +343,11 @@ export function a4Schemas(): Record<string, unknown> {
     A4LocalModels: object({ provider: { type: "string", enum: STUDIO_LOCAL_PROVIDERS } }),
     A4CompanyKeys: { oneOf: [
       object({ action: { const: "status" } }),
-      object({ action: { const: "save" }, provider: company, key: { type: "string", maxLength: 16384, description: "Goes in and never comes out." } }),
+      object({ action: { const: "save" }, provider: company, key: { type: "string", maxLength: 16384, description: "Goes in and never comes out." }, confirmed: { const: true } }, ["action", "provider", "key"]),
       object({ action: { const: "test" }, provider: company }),
       object({ action: { const: "models" }, provider: { type: "string", enum: [...AI_COMPANY_IDS, ...STUDIO_LOCAL_PROVIDERS] } }),
       object({ action: { const: "remove" }, provider: company, confirmed: { const: true } }),
-      object({ action: { const: "begin" }, provider: { const: "openrouter" },
+      object({ action: { const: "begin" }, provider: { const: "openrouter" }, confirmed: { const: true },
         limitUsd: { type: "integer", enum: [...KEY_LIMITS_USD], default: 10, description: "The spending limit AMC asks OpenRouter for, in US dollars." },
         days: { type: "integer", enum: [...KEY_DAYS], default: 90, description: "The days after which the key ends." } }, ["action", "provider"])
     ] },

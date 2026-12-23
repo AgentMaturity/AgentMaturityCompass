@@ -54,6 +54,19 @@ export function studioEntryOperations(): Paths {
       summary: "Check Studio liveness", tags: ["Studio"], security: [],
       responses: { "200": { description: "Studio is responding." }, "429": { description: "Slow down the probe." } }
     } },
+    "/auth/start": { post: {
+      summary: "Use a private chat link once on this computer", tags: ["Sign in"], security: [],
+      description: setup + " The link lasts ten minutes. The eight-hour session can chat without tools. A full session stays signed in.",
+      parameters: [{ in: "header", name: "Origin", required: true, schema: text, description: "Same local HTTP origin as Studio." }],
+      requestBody: { required: true, content: jsonContent({ type: "object", additionalProperties: false, required: ["code"],
+        properties: { code: { ...text, minLength: 32, maxLength: 32, writeOnly: true } } }) },
+      responses: {
+        "200": { description: "Session set or kept.", content: jsonContent({ type: "object", required: ["ok"],
+          properties: { ok: { const: true }, kept: { const: true } } }) },
+        "403": { description: "START_LINK_DONE. The link cannot be used. Existing cookies stay in place." },
+        "429": { description: "Too many attempts." }
+      }
+    } },
     "/auth/first-owner": {
       get: { summary: "Check first account setup", tags: ["Sign in"], security: [], description: setup,
         responses: { "200": { description: "First account state. During creation, finish in the original window. If a desktop code expires, reopen the app.", content: jsonContent({
@@ -61,7 +74,7 @@ export function studioEntryOperations(): Paths {
         }) } }
       },
       post: { summary: "Create the first workspace owner with a one-time code", tags: ["Sign in"], security: [],
-        description: setup + " Use the code printed in the Studio terminal and a new password. Studio must be in owner mode with no users.",
+        description: setup + " Use the owner code from amc account or the desktop setup and a new password. Studio must be in owner mode without an account.",
         parameters: [{ in: "header", name: "Origin", required: true, schema: text, description: "Same local HTTP origin as the Studio listener." }],
         requestBody: { required: true, content: jsonContent({
           type: "object", required: ["code", "username", "password"], additionalProperties: false,

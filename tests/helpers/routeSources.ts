@@ -26,6 +26,7 @@ export const reviewedAccess: Exceptions = {
   "before GET /console/snapshot": "Authenticates the snapshot independently",
   "before * @isOtlpPath": "Telemetry receiver applies its own ingress credentials",
   "before * /bridge/*": "Bridge checks its own lease and scope",
+  "before POST /auth/start": "One-use direct local chat link",
   "before * /auth/first-owner": "One-time local owner setup",
   "before POST /pair/create": "The owner or operator may pair an agent. LAN login pairing requires the owner.",
   "before POST /pair/redeem": "Consumes a pairing code",

@@ -1,3 +1,5 @@
+import { peopleState } from "../auth/firstPerson.js";
+import { ACCOUNT_NEEDED } from "../studio/nativeAdmission.js";
 import { isDirectPerson } from "../studio/directPerson.js";
 import { z } from "zod";
 import { canonicalize } from "../utils/json.js";
@@ -41,19 +43,28 @@ export function localOwner(route: A4Route) {
 }
 
 export function localParticipant(route: A4Route, role: "OWNER" | "APPROVER") {
+  return directParticipant(route, role);
+}
+
+export function localPerson(route: A4Route) {
+  if (!route.native?.admissionActor?.thisComputer) return localOwner(route);
+  if (peopleState(route.workspace) !== "first") throw a4Fail(403, ACCOUNT_NEEDED.code, ACCOUNT_NEEDED.error);
+  return directParticipant(route, "OPERATOR");
+}
+
+function directParticipant(route: A4Route, role: "OWNER" | "APPROVER" | "OPERATOR") {
   route.assertAuthority?.();
   const principal = requirePrincipal(route);
   const { req, native } = route;
-  if (!route.assertAuthority || native?.principalId !== "session:" + principal.key || native.demo || native.executionAllowed() !== true ||
-      !isDirectPerson(req, principal, role)) {
+  if (!!native?.admissionActor?.thisComputer !== (role === "OPERATOR") || !route.assertAuthority || native?.principalId !== "session:" + principal.key ||
+      native.demo || native.executionAllowed() !== true || !isDirectPerson(req, principal, role)) {
     if (role === "APPROVER") throw a4Fail(403, "A4_LOCAL_REVIEWER_ONLY", "Sign in directly on this computer as the assigned reviewer.");
     throw a4Fail(403, "A4_LOCAL_OWNER_ONLY", "Open Studio directly on this computer and sign in as the workspace owner.");
   }
   return { principal, native };
 }
 
-export function ownerScope(route: A4Route): OwnerScope {
-  const { native } = localOwner(route);
+export function ownerScope(route: A4Route, { native } = localOwner(route)): OwnerScope {
   if (!native.nativeCsrfToken) throw a4Fail(403, "A4_LOCAL_OWNER_ONLY", "Sign in to Studio on this computer first.");
   return { workspace: route.workspace, principalId: native.principalId, session: native.nativeCsrfToken };
 }

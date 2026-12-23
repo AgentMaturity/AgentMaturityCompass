@@ -112,7 +112,7 @@ describe("the end of amc up", () => {
   it("is what the fresh-start path of the amc up action ends with", () => {
     const cli = readFileSync(join(process.cwd(), "src", "cli.ts"), "utf8");
     const upAction = cli.slice(cli.indexOf('.command("up")'), cli.indexOf('const hostCmd = program.command("host")'));
-    expect(upAction.trimEnd()).toMatch(/await finishUp\(workspace, `http:\/\/\$\{state\.host\}:\$\{state\.apiPort\}\/console`, typedPassphrase, state\.firstOwnerOffered\);\n\s*\}\);$/);
+    expect(upAction.trimEnd()).toMatch(/await finishUp\(workspace, `http:\/\/\$\{state\.host\}:\$\{state\.apiPort\}\/console`, typedPassphrase, linked\);\n\s*\}\);$/);
     // The separate foreground console also prints sign-in help. Up delegates the whole step to finishUp.
     expect(upAction).not.toContain("printConsoleSignInStep(");
   });
@@ -356,15 +356,13 @@ describe("amc up with AMC_VAULT_PASSPHRASE_FILE", () => {
 });
 
 describe("amc up names the console sign-in step (B2)", () => {
-  it("shows a new owner the browser steps without sending them to create a second account", async () => {
+  it("prints no setup or pin instructions after showing a chat link", async () => {
     const workspace = mkdtempSync(join(tmpdir(), "amc-up-browser-"));
     roots.push(workspace);
     const lines = logged();
     await finishUp(workspace, "http://127.0.0.1:3212/console", false, true);
     const printed = lines.join("\n");
-    expect(printed).toContain("setup code");
-    expect(printed).toContain("authenticator");
-    expect(printed).toContain("http://127.0.0.1:3212/console");
+    expect(printed).toBe("");
     expect(printed).not.toContain("amc user init");
     expect(printed).not.toContain("AMC_VAULT_PASSPHRASE");
   });

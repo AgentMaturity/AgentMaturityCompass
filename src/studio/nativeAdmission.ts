@@ -10,6 +10,7 @@ export const NATIVE_CSRF_HEADER = "x-amc-native-csrf";
 
 /** The actor must come from current tracked-session/admin authentication, never request JSON. */
 export interface NativeAdmissionActor {
+  readonly thisComputer?: true;
   readonly isAdmin: boolean;
   readonly userId: string | null;
   readonly nativeCsrfToken: string | null;
@@ -143,10 +144,14 @@ export function assertNativeBrowserAdmission(options: {
 export function assertNativeExecutionIdentity(options: {
   readonly actor: NativeAdmissionActor;
   readonly provider: string;
+  readonly detached?: boolean;
   readonly tools: "none" | "workspace";
 }): void {
   if (!options.actor.isAdmin && !options.actor.userId) {
     throw new NativeAdmissionError(401, "NATIVE_HUMAN_AUTH_REQUIRED", "Native tasks require an authenticated human workspace session.");
+  }
+  if (options.actor.thisComputer && (options.tools !== "none" || options.detached)) {
+    throw new NativeAdmissionError(403, ACCOUNT_NEEDED.code, ACCOUNT_NEEDED.error);
   }
   if (options.actor.userId === "local-demo" && (options.provider !== "stub" || options.tools !== "none")) {
     throw new NativeAdmissionError(403, "NATIVE_DEMO_EXECUTION_DENIED", "Sign in as an existing workspace user to run a live model or workspace tools. The local demo permits only stub with no tools.");
@@ -161,4 +166,25 @@ export function assertNativeApprovalIdentity(actor: NativeAdmissionActor): void 
   if (actor.userId === "local-demo") {
     throw new NativeAdmissionError(403, "NATIVE_DEMO_APPROVAL_DENIED", "Sign in as an existing authorized reviewer before deciding or cancelling an approval. Demo roles do not grant approval authority.");
   }
+}
+
+export const ACCOUNT_NEEDED = { ok: false, code: "ACCOUNT_NEEDED", error: "This needs an account, so that AMC knows who decided." } as const;
+
+/** Exact methods and paths only. An added handler gets no access by default. */
+const THIS_COMPUTER_ROUTES = [
+  // Identity, signing in, signing out and public probes.
+  /^GET \/(?:auth\/(?:me|first-owner|owner-check)|healthz?|readyz)$/,
+  /^POST \/auth\/(?:start|login|logout|first-owner|owner-check)$/,
+  // Home reads in app.js and the project picker.
+  /^GET \/(?:agents|status|benchmarks\/stats|industry-packs\/list|onboarding\/status|api\/v1\/a4\/(?:projects|options))$/,
+  // The chat list, choices, words and recorded history.
+  /^GET \/api\/v1\/native-tasks(?:\/(?:options|[a-f0-9]{64}(?:\/(?:timeline|live))?))?$/,
+  // Chat actions only. The body and stored task get their own execution checks.
+  /^POST \/api\/v1\/native-tasks(?:\/[a-f0-9]{64}\/(?:turn|cancel|resume|fork|archive|verify))?$/,
+  // Choose an AI before an account exists. Each handler checks the live person.
+  /^POST \/api\/v1\/a4\/connections\/(?:keys|local-models|chatgpt)$/
+];
+export function isThisComputerRoute(pathname: string, method: string, rawUrl?: string): boolean {
+  if (rawUrl !== undefined && rawUrl.split("?")[0] !== pathname) return false;
+  return THIS_COMPUTER_ROUTES.some(route => route.test(method + " " + pathname));
 }

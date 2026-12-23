@@ -27,6 +27,7 @@ import { approvalPolicyPath, canCreateFirstApprovalPolicy, defaultApprovalPolicy
 import { approvalPolicySchema } from "../approvals/approvalPolicySchema.js";
 import { verifyAmcConfigSignature } from "../config/amcConfigSignature.js";
 import { loadRuntimeFirewallPolicy } from "../runtime/firewall.js";
+import { peopleState } from "../auth/firstPerson.js";
 import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
 import { passwordPolicyProblem } from "../auth/passwordHash.js";
 import { actionPolicyPath, defaultActionPolicy, loadActionPolicy, verifyActionPolicySignature } from "../governor/actionPolicyStore.js";
@@ -72,7 +73,9 @@ export function codingAdoptionBlockers(workspace: string): string[] {
   // As for .amc/local-vault-passphrase: only a workspace whose keys this computer created, never a clone or a copy.
   if (keysetAnchoring(workspace).state !== "committed") return ["this computer did not create its keys (a copy or a clone)"];
   const blockers: string[] = [];
-  if (existsSync(usersConfigPath(workspace)) || existsSync(usersConfigPath(workspace) + ".sig")) blockers.push("it already has accounts (.amc/users.yaml)");
+  let accounts = true;
+  try { accounts = peopleState(workspace) === "owner"; } catch { /* A damaged list stays closed. */ }
+  if (accounts) blockers.push("it already has accounts (.amc/users.yaml)");
   // Older 'amc up' workspaces can keep their signed default, including its second approver.
   const previous = blockers.length;
   asWritten(approvalPolicyPath(workspace), (v) => approvalPolicySchema.parse(v), defaultApprovalPolicy(), "its approval policy", blockers);

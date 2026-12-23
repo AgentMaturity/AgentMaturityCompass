@@ -1,0 +1,49 @@
+import { randomBytes } from "node:crypto";
+import { assertNoUsers, listUsers, publishFirstPerson } from "./authApi.js";
+import { cliActor } from "./userAudit.js";
+import { writeStudioAuditEvent } from "../studio/studioAudit.js";
+import { hashPassword } from "./passwordHash.js";
+import { createUserRecord, type UserRecord } from "./userSchema.js";
+
+export function firstPerson(users: readonly UserRecord[]): UserRecord | undefined {
+  const user = users[0];
+  return users.length === 1 && user?.status === "ACTIVE" && user.username === "this-computer" &&
+    user.namedTs === undefined && user.roles.length === 1 && user.roles[0] === "OPERATOR" ? user : undefined;
+}
+
+export function peopleState(workspace: string): "nobody" | "first" | "owner" {
+  try { assertNoUsers(workspace); return "nobody"; }
+  catch { return firstPerson(listUsers(workspace)) ? "first" : "owner"; }
+}
+
+export function assertNoOwner(workspace: string): void {
+  if (peopleState(workspace) === "owner") throw new Error("Account files already exist. Use amc user add.");
+}
+
+export function assertAccountMade(users: UserRecord[]): void {
+  if (firstPerson(users)) throw new Error("Make your own account first. Type: amc account");
+}
+
+export function newOwner(input: {username: string; password: string}, users: UserRecord[]): UserRecord {
+  const previous = firstPerson(users);
+  const owner = createUserRecord({ username: input.username, roles: ["OWNER"], passwordHash: hashPassword(input.password, { username: input.username }) });
+  if (!previous) return owner;
+  const namedTs = Date.now();
+  return { ...owner, userId: previous.userId, createdTs: previous.createdTs, namedTs, passwordChangedTs: namedTs };
+}
+
+/** The coding and bootstrap writers finish synchronously. Match the CLI audit without logging a password verifier. */
+export function recordNaming(workspace: string, {username, userId, roles}: UserRecord): void {
+  try { writeStudioAuditEvent({workspace, auditType:"USER_CHANGE", payload:{action:"named", username, userId, roles, actor:cliActor()}}); }
+  catch { process.stderr.write("AMC could not record the account change in the audit log.\n"); }
+}
+
+export async function ensureFirstPerson(workspace: string): Promise<void> {
+  if (peopleState(workspace) !== "nobody") return;
+  const person = createUserRecord({ username: "this-computer", roles: ["OPERATOR"], passwordHash: hashPassword(randomBytes(32).toString("hex")) });
+  try { await publishFirstPerson(workspace, person); }
+  catch (error) {
+    // Another terminal can win the publication lock. Only a verified list counts.
+    if (peopleState(workspace) === "nobody") throw error;
+  }
+}

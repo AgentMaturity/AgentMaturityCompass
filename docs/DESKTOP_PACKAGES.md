@@ -1,5 +1,9 @@
 # AMC Desktop Packages
 
+## Starting from a terminal
+
+The source installer can offer to start a chat. In a terminal, `amc` from home uses a separate workspace and `amc account` creates its first owner. The packaged launchers below have their own setup and workspace.
+
 ## Select your desktop
 
 For Windows 10 or 11, follow [Try AMC Preview on Windows](WINDOWS_PREVIEW.md). Choose the file for your processor. Both private builds still need native Windows acceptance. The [connection guide](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) explains which options use an existing sign-in, a key or a local model.

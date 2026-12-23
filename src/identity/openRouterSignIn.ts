@@ -19,7 +19,7 @@ const KEYS = "https://openrouter.ai/api/v1/auth/keys";
 const { name: NAME, keyPage } = aiCompany("openrouter");
 /** What the person may let AMC ask for: a spending limit in US dollars, and the days until the key ends. */
 export const KEY_LIMITS_USD = [5, 10, 25, 50] as const, KEY_DAYS = [7, 30, 90] as const;
-interface KeyWish { readonly limitUsd: typeof KEY_LIMITS_USD[number]; readonly days: typeof KEY_DAYS[number] }
+interface KeyWish { readonly confirmed?: true; readonly limitUsd: typeof KEY_LIMITS_USD[number]; readonly days: typeof KEY_DAYS[number] }
 /** How long the page can still ask how a sign-in ended. */
 const REMEMBERED_MS = 10 * 60_000;
 
@@ -27,6 +27,7 @@ export type SignInState = { readonly state: "waiting"; readonly expiresAt: numbe
   | { readonly state: "connected" | "denied" | "expired" | "failed"; readonly reason: string };
 
 interface SignIn {
+  readonly confirmed: boolean;
   readonly workspace: string; readonly verifier: string; readonly back: OneTimeReturn<string>; readonly forget: NodeJS.Timeout;
   /** Set once the browser is back or the time is over. Two requests at the same moment share it. */
   end: Promise<SignInState> | null;
@@ -44,12 +45,12 @@ function drop(id: string): void {
 }
 
 /** Opens the return address and gives the page of OpenRouter to open. Throws what `notAllowed` puts into words. */
-export async function beginOpenRouterSignIn(scope: OwnerScope, { limitUsd, days }: KeyWish): Promise<{ readonly open: string; readonly expiresAt: number; readonly says: string }> {
+export async function beginOpenRouterSignIn(scope: OwnerScope, { limitUsd, days, confirmed }: KeyWish): Promise<{ readonly open: string; readonly expiresAt: number; readonly says: string }> {
   assertMayAsk(scope.workspace, "openrouter", APPROVE);
   const id = ownerKey(scope), verifier = generatePkceVerifier();
   const back = await oneTimeReturn({ host: "localhost", path: "/callback", done: `Return to AMC to finish connecting ${NAME}. You may close this tab.`, accept: (code) => code });
   drop(id);
-  signIns.set(id, { workspace: scope.workspace, verifier, back, end: null, forget: setTimeout(() => { drop(id); }, REMEMBERED_MS).unref() });
+  signIns.set(id, { confirmed: confirmed === true, workspace: scope.workspace, verifier, back, end: null, forget: setTimeout(() => { drop(id); }, REMEMBERED_MS).unref() });
   const open = new URL(APPROVE);
   open.search = new URLSearchParams({ callback_url: back.address, code_challenge: pkceChallengeS256(verifier), code_challenge_method: "S256", state: back.state,
     key_label: "Agent Maturity Compass", limit: String(limitUsd), expiration: `${days}-days` }).toString();
@@ -85,13 +86,13 @@ const ENDED = {
 } as const;
 
 /** How the sign-in of this owner stands; null when none was started. The first question after the approval finishes it. */
-export async function openRouterSignIn(scope: OwnerScope, keep: (key: string) => Promise<KeyTest>): Promise<SignInState | null> {
+export async function openRouterSignIn(scope: OwnerScope, keep: (key: string, confirmed: boolean) => Promise<KeyTest>): Promise<SignInState | null> {
   const signIn = signIns.get(ownerKey(scope));
   if (signIn === undefined) return null;
   if (signIn.end === null) {
     const outcome = signIn.back.take();
     if (outcome.state === "waiting") return { state: "waiting", expiresAt: signIn.back.expiresAt };
-    signIn.end = outcome.state === "received" ? redeem(scope.workspace, outcome.grant, signIn.verifier, keep)
+    signIn.end = outcome.state === "received" ? redeem(scope.workspace, outcome.grant, signIn.verifier, key => keep(key, signIn.confirmed))
       : Promise.resolve({ state: outcome.state, reason: ENDED[outcome.state] });
   }
   return signIn.end;

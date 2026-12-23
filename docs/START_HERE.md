@@ -51,7 +51,7 @@ amc agent-loop verify "$session" --json --expect-monitor "$pin"
 ```
 <!-- first-run:end -->
 
-**To open Studio**, run `amc up` in this workspace and keep Studio running. On a new local installation, enter the private setup code printed in your terminal on the sign-in page. If no code appears, follow the [account instructions](CONSOLE.md#accounts). On Home, choose **Try a sample task** or **Run a task**. Review the sample prompt, confirm that the local stand-in and no tools are selected, then press **Run task**.
+**To open Studio**, run `amc up` in this workspace and keep Studio running. Follow the private link for chat. Use `amc account` for the first owner and follow the [account instructions](CONSOLE.md#accounts). On Home, choose **Try a sample task** or **Run a task**. Review the sample prompt, confirm that the local stand-in and no tools are selected, then press **Run task**.
 
 ### Install options
 

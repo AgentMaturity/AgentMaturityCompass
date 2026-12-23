@@ -112,7 +112,7 @@ test("only a local first owner can consume the terminal code, once", async () =>
   });
 }, 45000);
 
-test("an existing account or partial signature closes first-owner setup", async () => {
+test("an existing owner or partial signature closes first-owner setup", async () => {
   await fresh(async ({ workspace, base, code }) => {
     initUsersConfig({ workspace, username: "initial", password: randomUUID() });
     expect((await claim(base, code)).status).toBe(403);
@@ -138,7 +138,7 @@ test("no interactive terminal offers only the copyable local command", async () 
         await page.goto(base + "/console/login");
         await page.locator("#loginForm").waitFor({ timeout: 7000 });
         const card = page.locator(".auth-card");
-        expect(await card.innerText()).toContain("amc user init --username owner");
+        expect(await card.innerText()).toContain("amc account");
         expect(await card.innerText()).not.toContain("Ask an OWNER");
         expect(await page.locator("#firstOwnerCode").count()).toBe(0);
       } finally { await browser.close(); }

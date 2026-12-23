@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { initWorkspaceAsync } from "../workspaceInitializationAsync.js";
 import { captureWorkspaceColdOrgPrerequisites, type WorkspaceColdOrgPrerequisites } from "../workspaceColdOrgPrerequisites.js";
 import { createVault, getVaultSecret, setVaultSecret, unlockVault, vaultExists, vaultStatus } from "../vault/vault.js";
+import { peopleState } from "../auth/firstPerson.js";
 import { initUsersConfig, usersConfigPath, verifyUsersConfigSignature } from "../auth/authApi.js";
 import { actionPolicyPath, initActionPolicy } from "../governor/actionPolicyEngine.js";
 import { initToolsConfig, toolsConfigPath } from "../toolhub/toolhubValidators.js";
@@ -100,7 +101,7 @@ function ensureVault(params: BootstrapOptions): { created: boolean } {
 
 function ensureOwnerUser(params: BootstrapOptions): { created: boolean } {
   const usersPath = usersConfigPath(params.workspace);
-  if (pathExists(usersPath)) {
+  if (pathExists(usersPath) && peopleState(params.workspace) === "owner") {
     const verify = verifyUsersConfigSignature(params.workspace);
     if (!verify.valid) {
       throw new Error(`users config signature invalid: ${verify.reason ?? "unknown"}`);

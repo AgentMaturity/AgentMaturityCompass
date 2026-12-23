@@ -6,7 +6,7 @@ import { CompanyAnswerError, companyOrigin, listCompanyModels, type CompanyModel
 import { nativeTaskInputCapabilities } from "../studio/nativeTaskInput.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
-import { localOwner, modelName } from "./trialRouter.js";
+import { localPerson, modelName } from "./trialRouter.js";
 
 /** Model names are advisory. No user-supplied destination or credential, and no connection until the owner asks. */
 const localBody = z.strictObject({ provider: z.enum(STUDIO_LOCAL_PROVIDERS) });
@@ -39,8 +39,8 @@ export async function modelsOf(route: A4Route, provider: AiCompanyId | LocalServ
 export async function localModels(route: A4Route): Promise<void> {
   assertQuery(route.params, []);
   const { body: { provider } } = await readJson(route, localBody);
-  localOwner(route);
+  localPerson(route);
   const { models } = await modelsOf(route, provider, null);
-  localOwner(route);
+  localPerson(route);
   apiSuccess(route.res, { provider, models: models.map(({ id }) => id).slice(0, 256) });
 }

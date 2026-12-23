@@ -21,7 +21,8 @@ function previousBrowserSignIn(workspace: string, cookies?: string): string | nu
   if (!entries.length) return null;
   const token = parseCookieHeader(cookies, "amc_session");
   if (entries.length !== 1 || !token) throw new SignInChanged();
-  const current = verifyTrackedSessionToken({ workspace, token });
+  const current = verifyTrackedSessionToken({ workspace, token, acceptScope: "this_computer" });
+  if (current.payload?.scope === "this_computer") return null;
   if (current.error === "session expired" || current.error === "session revoked") return null;
   if (!current.ok) throw new SignInChanged();
   return token;

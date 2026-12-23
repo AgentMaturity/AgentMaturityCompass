@@ -6,7 +6,8 @@ import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js"
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
-import { CredentialVaultLockedError } from "../credentials/credentialsVault.js";
+import { patchCredentialsFile } from "../credentials/credentialsFileFormat.js";
+import { CredentialVaultLockedError, openCredentialDocument, writeCredentialDocument } from "../credentials/credentialsVault.js";
 import { isCredentialValuePresent } from "../credentials/credentialValue.js";
 import { nativeTaskInputCapabilities } from "./nativeTaskInput.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
@@ -93,5 +94,19 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     }
     return providers;
   }
-  return { describeProviders, childEnvironment, openKeyStore: () => openKeyStore(), describeKeys, keyRefusal };
+  // modify holds the existing cross-process lock and reloads the file. It supports setting
+  // a value only, so a conditional deletion uses the same encrypted document writer here.
+  async function removeChatKey(name: string, check: (current: string | null) => void): Promise<void> {
+    const env = keyEnvironment(), store = openKeyStore(env);
+    try {
+      await store.modify(credentialRef(name), async current => {
+        check(current);
+        const doc = openCredentialDocument(store.paths, env);
+        const patch = patchCredentialsFile({ path: store.paths.file, raw: doc.text, name, value: null });
+        if (patch.changed) writeCredentialDocument(store.paths, patch.text, env, doc.digest);
+        return { result: undefined };
+      });
+    } finally { await store.close(); }
+  }
+  return { describeProviders, removeChatKey, childEnvironment, openKeyStore: () => openKeyStore(), describeKeys, keyRefusal };
 }

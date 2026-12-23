@@ -65,7 +65,8 @@ function assertQuery(params: URLSearchParams, allowed: readonly string[]): void 
 
 function actorFor(workspace: string, context: NativeTaskApiContext, rawAgent?: string | null): NativeTaskActor {
   const explicit = rawAgent === undefined || rawAgent === null ? undefined : agentIdSchema.parse(rawAgent);
-  return { ...(context.plan ? { plan: context.plan } : {}), principalId: context.principalId, demo: context.demo, agentId: resolveAgentId(workspace, explicit) };
+  return { ...(context.plan ? { plan: context.plan } : {}), principalId: context.principalId, thisComputer: context.admissionActor?.thisComputer, demo: context.demo,
+    agentId: resolveAgentId(workspace, explicit) };
 }
 
 function sendFailure(res: ServerResponse, error: unknown): void {
@@ -112,7 +113,7 @@ export async function handleNativeTasksRoute(
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "Workspace signatures require read-only operation. No native task was started.");
       const actor = actorFor(context.workspace, native, input.agentId);
-      assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools });
+      assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools, detached: input.detached });
       apiSuccess(res, await native.service.start(actor, input), 202);
       return true;
     }

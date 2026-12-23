@@ -24,7 +24,7 @@ export function localPlan(req: IncomingMessage, workspace: string, principalId: 
     const auth = current();
     return !!auth && agentMarker() === null && !auth.isAdmin && !auth.agentId && !!auth.userId && !!auth.nativeCsrfToken && auth.userId !== "local-demo"
       && principalId === "session:LOCAL_USER:" + auth.userId && writable()
-      && isDirectPerson(req, { authSource: auth.sessionAuthSource ?? "LOCAL_USER", roles: [...auth.roles] }, "OWNER");
+      && isDirectPerson(req, { authSource: auth.sessionAuthSource ?? "LOCAL_USER", roles: [...auth.roles] }, auth.thisComputer ? "OPERATOR" : "OWNER");
   }
   if (!eligible()) return undefined;
   const scope = { workspace, principalId, session: "", openStore };

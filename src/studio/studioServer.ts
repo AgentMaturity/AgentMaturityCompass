@@ -426,6 +426,12 @@ import { verifyPassportPolicySignatureForApi as verifyPassportPolicySignature } 
 import { passportPublicationFailure } from "../passport/passportPublication.js";
 import { emitPassportSse } from "../passport/passportSse.js";
 import { handleStudioPassportBadge } from "./passportBadgeRead.js";
+import { listenerProof } from "../setup/openPrivately.js";
+import { startLink, linkDone, mayStartHere } from "./startLink.js";
+import { peopleState } from "../auth/firstPerson.js";
+import { endThisComputerSessions } from "../auth/sessionRecords.js";
+import { ACCOUNT_NEEDED, isThisComputerRoute } from "./nativeAdmission.js";
+import { secretEquals } from "../utils/secretEquals.js";
 import { firstOwnerChannel, firstOwnerSetup, type FirstOwnerChannel } from "./firstOwner.js";
 import {
   standardGenerateForApiAsync as standardGenerateForApi,
@@ -1292,6 +1298,9 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         json(res, 403, { error: "host not allowed" });
         return;
       }
+      if (req.method === "POST" && req.url?.split("?")[0] === "/auth/start" && req.headers.origin !== "http://" + req.headers.host) {
+        json(res, 403, linkDone); return;
+      }
       if (!allowCors(req, res, options)) {
         return;
       }
@@ -1307,7 +1316,32 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       metricRoute = normalizeMetricRoute(pathname);
       bindStudioResultRoute(res, method, pathname, options.workspace);
 
-      if (pathname === "/auth/login" || pathname === "/auth/first-owner" || pathname === "/auth/owner-check") {
+      if (recoveryHead && method === "GET" && ["/", "/console", "/console/", "/console/home"].includes(pathname)) {
+        res.writeHead(302, { location: "/console/a4", "cache-control": "no-store" }).end();
+        return;
+      }
+      // Browsers ask for /favicon.ico by themselves: answer with the console's icon instead of a 401 (C-14).
+      if (pathname === "/favicon.ico" && method === "GET" && serveConsolePath("/console/assets/icons/favicon-32.png", res)) {
+        return;
+      }
+      if (pathname.startsWith("/console")) {
+        if (method === "GET" && serveConsolePath(pathname, res, "/console", url.searchParams.get("agent"))) {
+          return;
+        }
+      }
+
+      // Apply the closed list before public dispatch or write throttling. Page files carry no session authority.
+      const accountOnly = pathname.startsWith("/api/v1/a4/");
+      const outside = !isThisComputerRoute(pathname, method, req.url);
+      if (outside || accountOnly) {
+        const cookie = parseCookieHeader(req.headers.cookie, "amc_session");
+        if (cookie && !secretEquals(req.headers["x-amc-admin-token"], options.token) &&
+            verifyTrackedSessionToken({ workspace: options.workspace, token: cookie, acceptScope: "this_computer" }).payload?.scope === "this_computer" &&
+            (outside || peopleState(options.workspace) !== "first")) {
+          json(res, 403, ACCOUNT_NEEDED); return;
+        }
+      }
+      if (pathname === "/auth/start" || pathname === "/auth/login" || pathname === "/auth/first-owner" || pathname === "/auth/owner-check") {
         if (!authLimiter(`auth:${clientIp}`)) {
           json(res, 429, { error: "too many login attempts" });
           return;
@@ -1328,20 +1362,6 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
-      if (recoveryHead && method === "GET" && ["/", "/console", "/console/", "/console/home"].includes(pathname)) {
-        res.writeHead(302, { location: "/console/a4", "cache-control": "no-store" }).end();
-        return;
-      }
-      // Browsers ask for /favicon.ico by themselves: answer with the console's icon instead of a 401 (C-14).
-      if (pathname === "/favicon.ico" && method === "GET" && serveConsolePath("/console/assets/icons/favicon-32.png", res)) {
-        return;
-      }
-      if (pathname.startsWith("/console")) {
-        if (serveConsolePath(pathname, res, "/console", url.searchParams.get("agent"))) {
-          return;
-        }
-      }
-
       if (recoveryHead && !recoveryRoute(pathname, method)) {
         json(res, 403, { ok: false, code: "CATALOG_RECOVERY_ONLY", error: "Only catalog review is available. Restart Studio after the update." });
         return;
@@ -1351,6 +1371,11 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json(res, 429, { error: "rate limited" });
           return;
         }
+        const nonce = req.headers["x-amc-challenge"];
+        const active = typeof nonce === "string" && /^[a-f0-9]{48}$/.test(nonce) ? bootstrapAuthority() : null;
+        if (active && typeof nonce === "string" && req.socket.localPort && !options.routerSecret && !options.trustedProxyHops &&
+            !options.trustedProxyCidrs?.length && options.host === "127.0.0.1")
+          res.setHeader("x-amc-listener", listenerProof(active.token, nonce, process.pid, req.socket.localPort));
         json(res, 200, buildHealthPayload(options.workspace));
         return;
       }
@@ -1474,6 +1499,12 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
 
       const lanMode = loadLanMode(options.workspace);
       const lanSig = verifyLanModeSignature(options.workspace);
+      if (pathname === "/auth/start" && req.method === "POST") {
+        const result = await startLink(options.workspace, req, res, () => readBody(req, 2048),
+          () => !shuttingDown && !recoveryHead && !requiresReadOnlyMode(options.workspace) && mayStartHere(options));
+        json(res, result ? 200 : 403, result ?? linkDone);
+        return;
+      }
       if (pathname === "/auth/first-owner" && setupOwner) {
         const result = await setupOwner(req, () => readBody(req, Math.min(8192, options.maxRequestBytes ?? 8192)));
         json(res, result.status, result.body);
@@ -1722,8 +1753,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json(res, 401, { error: session.error ?? "not authenticated" });
           return;
         }
-        const ownerNotices = ownerNoticesFor(options.workspace, session.payload.userId);
+        const marked = session.payload.scope === "this_computer";
+        const ownerNotices = marked ? [] : ownerNoticesFor(options.workspace, session.payload.userId);
         json(res, 200, {
+          ...(marked && { thisComputer: true, account: peopleState(options.workspace) === "owner" }),
           userId: session.payload.userId,
           nativeCsrfToken: nativeCsrfTokenForSession(session.payload),
           username: session.payload.username,
@@ -8451,6 +8484,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
     const address = server.address();
     const host = typeof address === "object" && address ? address.address : options.host;
     const port = typeof address === "object" && address ? address.port : options.port;
+    if (!recoveryHead && !options.routerSecret) endThisComputerSessions(options.workspace);
     if (!recoveryHead) setupOwner = firstOwnerSetup({ workspace: options.workspace, address: host, port,
       ...firstOwnerChannel(options),
       allowed: () => !shuttingDown && options.routerSecret === undefined && !options.trustedProxyHops &&

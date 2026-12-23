@@ -84,7 +84,8 @@ export function assertKeyCanBeKept(store: LocalCredentialsService, id: AiCompany
  * Tests a key and keeps it unless its company refuses it; an older key stays until then. `stillAllowed` runs after the
  * company answered and throws when the person signed out in the meantime.
  */
-export async function keepCompanyKey(store: LocalCredentialsService, workspace: string, id: AiCompanyId, typed: string, stillAllowed?: () => void): Promise<KeyTest> {
+export async function keepCompanyKey(store: LocalCredentialsService, workspace: string, id: AiCompanyId, typed: string, stillAllowed?: () => void,
+  save?: (key: string) => Promise<void>): Promise<KeyTest> {
   assertKeyCanBeKept(store, id);
   const { name } = aiCompany(id), ref = credentialRef(companyKeyName(id)), key = typed.trim(), before = store.describe(ref);
   if (!KEY_FORM.test(key)) throw new CompanyKeyRefused(400, "A4_KEY_FORM", `This is not a whole key. A key is one long word without spaces. Copy it again from your ${name} account. Nothing was sent and nothing was saved.`);
@@ -96,7 +97,7 @@ export async function keepCompanyKey(store: LocalCredentialsService, workspace: 
   const tested = await testCompanyKey(workspace, id, key);
   if (tested.test === "refused") throw new CompanyKeyRefused(422, "A4_KEY_REFUSED", `${tested.reason} ${before.configured ? "The key you saved before is still in use." : "Nothing was saved."}`);
   stillAllowed?.();
-  await store.set(ref, key);
+  if (save) await save(key); else await store.set(ref, key);
   return tested;
 }
 

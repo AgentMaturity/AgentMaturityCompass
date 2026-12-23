@@ -65,23 +65,26 @@ The command below builds the **public GitHub branch**. It prints the commit it i
 curl -fsSL https://agentmaturity.co/install-source.sh | sh
 ```
 
-It fetches AMC from GitHub, builds it on your computer (a few minutes, no administrator password) and puts `amc` on your PATH. It prints the commit it built. Open a new terminal, go to your project folder and type `amc`. Run the same command again to update; if an update fails to build, the version you had keeps working. To remove it, delete the folder `~/.amc-source` and the line marked `# AMC source install` in your shell profile. To pin a tag or commit: `curl -fsSL https://agentmaturity.co/install-source.sh | sh -s -- --ref <tag or full commit id>`. On Windows, `irm https://agentmaturity.co/install-source.ps1 | iex` does the same, but it has not been tested on a real Windows machine yet. Details: [INSTALL.md](docs/INSTALL.md#option-b-from-github-development).
+It fetches AMC from GitHub, builds it on your computer (a few minutes, no administrator password) and puts `amc` on your PATH. It prints the commit it built. In a terminal the shell installer offers to open chat. Press Enter to accept, or start later with `amc`. Run the same command again to update; if an update fails to build, the version you had keeps working. To remove it, delete the folder `~/.amc-source` and the line marked `# AMC source install` in your shell profile. To pin a tag or commit: `curl -fsSL https://agentmaturity.co/install-source.sh | sh -s -- --ref <tag or full commit id>`. On Windows, `irm https://agentmaturity.co/install-source.ps1 | iex` does the same, but it has not been tested on a real Windows machine yet. Details: [INSTALL.md](docs/INSTALL.md#option-b-from-github-development).
 
 The older `https://agentmaturity.co/install.sh` installs the published 1.1.1 release, which has no start menu and no A4 Forge. See [other install methods](#install-amc) and [publication evidence](website/publication-status.json).
 
 ## Start
 
-Go to the folder of the project you want AMC to look at, and type:
+In your home folder, type `amc` to open a browser chat. AMC normally uses `~/AMC`, or `~/AMC-workspace` if the first folder holds other work. In an empty folder it starts there. Choose an AI and ask your question. You can start without an account. Type `amc down` in the same terminal to stop AMC.
+
+For chat in the terminal, use `amc chat`. For a project, go to its folder and type
 
 ```bash
 amc
 ```
 
-The first time, AMC sets up the folder (it adds a hidden `.amc/` folder) and shows one menu. This is a real run on a computer where Codex is installed but signed out and Claude Code is not installed:
+In a project folder, AMC sets up a hidden `.amc/` workspace and shows a menu. Here is an example with Codex installed and signed out.
 
 ```text
 AMC set up this folder (.amc/).
 ? What do you want to do?
+  Chat with an AI in my browser
   Sign in to Codex first
 ❯ Try a demo chat (no account or key needed)
   Build an agent for my industry (A4 Forge preview)
@@ -93,7 +96,7 @@ Move with the arrow keys and press Enter. The menu only lists what can work righ
 
 Four short paths:
 
-- **Build an agent for my industry.** Start here to try a small task without writing code. AMC asks to open `/console/a4?try=1` in your browser. For a new workspace, enter the private setup code from your terminal, pair your authenticator and save your backup codes. Pick one of the seven fields or write your own task. Review exactly what you will send. Try a fixed reply for free or [choose a model](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). You can check the result and save signed evidence on your own. A trial cannot use tools or deploy to a live system. [A4 Forge](#a4-forge-preview) explains the release steps.
+- **Build an agent for my industry.** Start here to try a small task without writing code. AMC asks to open `/console/a4?try=1` in your browser. For a new workspace, run `amc account` in that folder, create the owner account, pair your authenticator and save your backup codes. Pick one of the seven fields or write your own task. Review exactly what you will send. Try a fixed reply for free or [choose a model](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). You can check the result and save signed evidence on your own. A trial cannot use tools or deploy to a live system. [A4 Forge](#a4-forge-preview) explains the release steps.
 
 - **Watch my coding agent.** Choose "Watch Claude Code as it works" or "Watch Codex as it works". AMC starts on this computer, asks before it adds a watch hook to this project's settings, and offers to start the agent here. AMC uses the agent's own sign-in; it never sees a password or a plan. Codex records nothing until you trust the folder and the AMC hook inside Codex ([sign-in and trust steps](docs/SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md)).
 - **Chat or run a task.** "Try a demo chat" needs no account or key: the stand-in model gives canned replies, and every turn is recorded. A result on the stand-in model says nothing about a real agent. With an API key in your shell, "Chat with a model" talks to that provider. In the console, "Run a task" (called "Try a demo task" in the demo workspace) runs a task from the browser.
@@ -139,7 +142,7 @@ In the current source build `amc start` is another name for `amc up`. In the run
 
 `amc down` stops the background services. A second `amc up` in the same workspace reuses it, prints the latest run and skips the baseline, because the workspace already has a run (in the 2026-10-11 recorded run it did not yet find that run and ran the baseline again). `amc up --no-baseline` skips the baseline; `amc up --demo` starts a no-vault demo instead. The installers give the published 1.1.1 release: its `amc up` starts Studio and the gateway but runs no baseline, and it has no `amc start` (use [From source](#from-source) for the current build).
 
-When the local terminal shows a setup code, enter it on the Compass Console sign-in page and pair an authenticator. If the page offers a command instead and no owner exists, create the first login with `amc user init --username <you>` (an OWNER account; it asks for a password and signs `.amc/users.yaml` with the workspace vault. With a remembered passphrase it first asks `Use the vault passphrase saved in <location> to sign amc user init?`, default No; otherwise it asks you to type the passphrase. Without a terminal, set `AMC_VAULT_PASSPHRASE` in that shell and run it again.) `amc user init` refuses when `.amc/users.yaml` already exists: if the workspace already has logins (for example after `amc init --coding`), add yours with `amc user add --username <you> --role OWNER` instead (`amc user init --force` replaces every login). Keep `.amc/` out of version control by default (add it to `.gitignore`): it holds the signing keys, the Studio admin token (`.amc/studio/`), the evidence ledger and, when `amc` generated one, `.amc/local-vault-passphrase`. A new workspace also gets `.amc/.gitignore`, which keeps those secrets and per-machine runtime state out of git. `.amc/users.yaml` (console password hashes) is not ignored by that file; keep it out of git unless the repository is private. If you deliberately commit a workspace for CI ([amc-action](amc-action/README.md)), never commit `.amc/local-vault-passphrase` or `.amc/studio/`, supply `AMC_VAULT_PASSPHRASE` from a CI secret, and keep that repository private: the encrypted vault is offline brute-force material.
+Keep the chat link private. It works once for ten minutes on this computer. To keep the same chats under your own name, run `amc account`, set a password and pair an authenticator. If the page offers a command instead and no owner exists, create the first login with `amc user init --username <you>` (an OWNER account; it asks for a password and signs `.amc/users.yaml` with the workspace vault. With a remembered passphrase it first asks `Use the vault passphrase saved in <location> to sign amc user init?`, default No; otherwise it asks you to type the passphrase. Without a terminal, set `AMC_VAULT_PASSPHRASE` in that shell and run it again.) `amc user init` refuses when a named account already exists: if the workspace already has logins (for example after `amc init --coding`), add yours with `amc user add --username <you> --role OWNER` instead (`amc user init --force` replaces every login). Keep `.amc/` out of version control by default (add it to `.gitignore`): it holds the signing keys, the Studio admin token (`.amc/studio/`), the evidence ledger and, when `amc` generated one, `.amc/local-vault-passphrase`. A new workspace also gets `.amc/.gitignore`, which keeps those secrets and per-machine runtime state out of git. `.amc/users.yaml` (console password hashes) is not ignored by that file; keep it out of git unless the repository is private. If you deliberately commit a workspace for CI ([amc-action](amc-action/README.md)), never commit `.amc/local-vault-passphrase` or `.amc/studio/`, supply `AMC_VAULT_PASSPHRASE` from a CI secret, and keep that repository private: the encrypted vault is offline brute-force material.
 
 **What you get:**
 
@@ -197,7 +200,7 @@ curl -fsSL https://agentmaturity.co/install-source.sh | sh
 # Start Studio and the gateway (prints the console URL) and run a first 8-surface baseline
 cd your-agent-project
 amc up
-# Enter the private setup code in your local browser if AMC prints one.
+# Open the chat link. To make the first account, run amc account.
 # Only if the page offers manual setup, replace <you> with your username and run
 # amc user init --username <you>   # new workspace only: the first console login (asks for a password)
 
@@ -520,7 +523,7 @@ amc a4 verify <projectId> --trust-list <file> --allow-unanchored   # the chain's
 ### Score any agent in one line
 
 ```bash
-amc --no-menu                     # full score in a terminal (without the flag, a terminal gets the start menu)
+amc --no-menu                     # full score in a terminal (the project menu opens without this flag)
 amc run                           # explicit 8-surface maturity run
 amc run --question-set lifecycle  # opt-in 264-question lifecycle expansion
 ```

@@ -1,5 +1,6 @@
 import { initUsersConfig, addUser, listUsers, revokeUser, setUserRoles, verifyUsersConfigSignature } from "./authApi.js";
-import { assertNoUsers, initUsersConfigAsync, addUserAsync, revokeUserAsync, setUserPasswordAsync, setUserRolesAsync } from "./authApi.js";
+import { assertNoOwner } from "./firstPerson.js";
+import { initUsersConfigAsync, addUserAsync, revokeUserAsync, setUserPasswordAsync, setUserRolesAsync } from "./authApi.js";
 import { parseUserRoles, type UserRole } from "./roles.js";
 import { withPasswordSession, type PasswordProof } from "./passwordSession.js";
 import { cliActor } from "./userAudit.js";
@@ -90,7 +91,7 @@ export async function userInitCliAsync(params: Parameters<typeof userInitCli>[0]
   const workspace = params.workspace;
   const input = { ...params };
   const create = (assertAuthorized: () => void, by?: { userId: string; username: string }) => initUsersConfigAsync(input, { actor: cliActor(by), assertAuthorized });
-  const out = await (force ? withPasswordSession(workspace, input.username, true, proof, create) : create(() => assertNoUsers(workspace)));
+  const out = await (force ? withPasswordSession(workspace, input.username, true, proof, create) : create(() => assertNoOwner(workspace)));
   return { username: out.owner.username, roles: out.owner.roles, path: out.path, sigPath: out.sigPath };
 }
 export async function userAddCliAsync(params: Parameters<typeof userAddCli>[0]): Promise<ReturnType<typeof userAddCli>> {

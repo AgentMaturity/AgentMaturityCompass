@@ -1,0 +1,50 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "vitest";
+import { dispatchNames, requestInventory } from "../helpers/routeSources.js";
+import { studio } from "./studio.js";
+
+const chats = "/api/v1/native-tasks";
+const id = "a".repeat(64);
+const allowed = new Set([
+  "GET /auth/me", "POST /auth/logout", "POST /auth/login", "POST /auth/start", "GET /auth/first-owner", "POST /auth/first-owner",
+  "GET /auth/owner-check", "POST /auth/owner-check", "GET /health", "GET /healthz", "GET /readyz",
+  "GET /agents", "GET /status", "GET /onboarding/status", "GET /benchmarks/stats", "GET /industry-packs/list",
+  "GET /api/v1/a4/options", "GET /api/v1/a4/projects",
+  ...["keys","chatgpt","local-models"].map(name => "POST /api/v1/a4/connections/" + name),
+  "POST " + chats, ...["","/options","/{}","/{}/timeline","/{}/live"].map(path => "GET " + chats + path),
+  ...["turn","cancel","resume","fork","archive","verify"].map(action => "POST " + chats + "/{}/" + action)
+]);
+
+test("every other Studio operation refuses the computer cookie before dispatch", async () => {
+  const f = await studio();
+  try {
+    const headers = await f.headers();
+    const operations = dispatchNames(requestInventory());
+    // A floor, not a count: a new route joins the walk by itself and must be refused like the others.
+    expect(operations.length).toBeGreaterThanOrEqual(970);
+    for (const operation of [...operations, "GET /AUTH/me", "GET /auth//me", "GET /auth/me/", "GET /auth%2fme",
+      "DELETE /auth/me", "GET " + chats + "//options", "POST " + chats + "/{}/steer", "POST /api/v1/a4/projects/{}/comments"]) {
+      if (allowed.has(operation) || ["GET /console", "GET /console/", "GET /console/home", "GET /console/dashboard", "GET /console/dashboard.html", "GET /console/score", "GET /favicon.ico"].includes(operation)) continue;
+      const [method, path] = operation.split(" ");
+      const answer = await fetch(f.base + path!.replaceAll("{}", id), { method, headers, redirect: "manual" });
+      expect(answer.status, operation).toBe(403);
+      expect((await answer.json() as {code: string}).code, operation).toBe("ACCOUNT_NEEDED");
+    }
+    expect((await fetch(f.base + chats, { headers: await f.headers("a4_comment") })).status).toBe(401);
+    expect((await fetch(f.base + "/users", { headers: { ...headers, "x-amc-admin-token": f.token } })).status).toBe(200);
+  } finally { await f.close(); }
+}, 300000);
+
+test("a computer can chat but cannot start tools or background work", async () => {
+  const f = await studio();
+  try {
+    const headers = await f.headers();
+    const me = await fetch(f.base + "/auth/me", { headers });
+    expect(await me.json()).toMatchObject({ roles: ["OPERATOR"], thisComputer: true, account: false });
+    for (const mode of [{ tools: "workspace", toolsDigest: id }, { tools: "none", detached: true }]) {
+      const result = await f.post(chats, { clientRequestId: randomUUID(), agentId: "default", prompt: "hello", provider: "stub", ...mode }, headers);
+      expect(result.status).toBe(403);
+      expect(await result.json()).toMatchObject({code: "ACCOUNT_NEEDED"});
+    }
+  } finally { await f.close(); }
+}, 300000);

@@ -49,6 +49,7 @@ function passwordFlow(host: boolean): Control[] {
       data: host ? object({ user: object({}), authMode: { ...text, enum: ["IDENTITY", "LEGACY"] } }) :
         object({ userId: text, username: text, roles: { type: "array", items: text }, issuedTs: integer,
           expiresTs: integer, nativeCsrfToken: { type: ["string", "null"] },
+          thisComputer: { const: true }, account: { type: "boolean" },
           ownerNotices: { type: "array", description: "Left out when there is nothing to read. Somebody else set a password, or an owner was made or taken away in a terminal.",
             items: object({ kind: text, ts: integer, username: text, osUser: text, by: text, codesLeft: integer }, ["kind", "ts", "username"]) } },
         ["userId", "username", "roles", "issuedTs", "expiresTs", "nativeCsrfToken"]) }

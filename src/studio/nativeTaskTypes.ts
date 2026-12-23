@@ -28,7 +28,8 @@ export class NativeTaskServiceError extends Error {
 /** The runtime's steering answer, or "pending": sent, and not read by the agent within Studio's answer window. */
 export type NativeTaskSteerResult = SteeringResult | { readonly status: "pending"; readonly turn: null; readonly reason: string };
 export type NativeTaskState = "starting" | "idle" | "running" | "cancel-requested" | "releasing" | "released" | "failed" | "verifying" | "closed";
-export interface NativeTaskActor { readonly plan?: import("./nativePlanChat.js").PersonalPlan; readonly principalId: string; readonly agentId: string; readonly demo: boolean }
+export interface NativeTaskActor { readonly thisComputer?: true; readonly plan?: import("./nativePlanChat.js").PersonalPlan; readonly principalId: string; readonly agentId: string;
+  readonly demo: boolean }
 export interface NativeTaskStart {
   readonly detached?: true;
   readonly clientRequestId: string;
@@ -207,6 +208,7 @@ export interface NativeTaskService {
   configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration>;
   /** The key store Studio's own chats read. Throws while it is locked; the caller closes it. */
   openKeyStore(): LocalCredentialsService;
+  removeChatKey?(name: string, check: (current: string | null) => void): Promise<void>;
   describeKeys(): Promise<NativeTaskKeys>;
   list(actor: NativeTaskActor, includeArchived?: boolean): readonly NativeTaskView[];
   start(actor: NativeTaskActor, input: NativeTaskStartRequest, trial?: TrialLaunch): Promise<NativeTaskView>;

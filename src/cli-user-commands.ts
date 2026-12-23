@@ -4,7 +4,6 @@
  * Moved out of cli.ts whole (LIVE-VAULT-06) when `password`, `--password-file` and `init --force` were added: the ratchet
  * prices growth in cli.ts, and the group is a self-contained unit in the same shape as cli-lease-commands.ts.
  */
-import { existsSync } from "node:fs";
 import { userInfo } from "node:os";
 import chalk from "chalk";
 import inquirer from "inquirer";
@@ -14,7 +13,7 @@ import type { PasswordProof } from "./auth/passwordSession.js";
 import { maskedPrompt, promptNewSecret } from "./cli/initPassphrase.js";
 import { hasSpareCodeForm, recoveryWords } from "./auth/passwordRecoveryWords.js";
 import type { Command } from "commander";
-import { usersConfigPath } from "./auth/authApi.js";
+import { peopleState } from "./auth/firstPerson.js";
 import { MIN_PASSWORD_LENGTH } from "./auth/passwordHash.js";
 import {
   parseRolesCsv,
@@ -99,7 +98,7 @@ export function registerUserCommands(program: Command): void {
     .option("--force", "replace every account after proving your owner session", false)
     .option(...SESSION).option(...CURRENT).option(...ACTOR).option(...AUTHENTICATOR_FILE)
     .action(async (opts: { username?: string; passwordFile?: string; force: boolean } & ProofOptions) => {
-      if (!opts.force && existsSync(usersConfigPath(process.cwd()))) {
+      if (!opts.force && peopleState(process.cwd()) === "owner") {
         throw new Error("users.yaml already exists; pass --force to replace every account, or use amc user add");
       }
       const username = ownerUsername(opts.username);

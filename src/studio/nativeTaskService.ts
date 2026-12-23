@@ -28,7 +28,7 @@ import { loadTrustContext } from "../trust/trustContext.js";
 import { NATIVE_TRIAL_REVIEW_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "../acp/acpRuntimeContracts.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
-import { NativeTaskDescriptors, nativeTaskId, pendingExampleStart, taskBodyHash, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { NativeTaskDescriptors, nativeTaskId, pendingExampleStart, taskBodyHash, type NativeTaskDescriptor, visible } from "./nativeTaskDescriptors.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
 import { completionForTask, readNativeTaskProjection, unavailableTaskHistory, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
 import { inspectJsonlSessionRecovery } from "../session/jsonlContinuation.js";
@@ -75,7 +75,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const queuedInputCap = () => Math.min(NATIVE_TASK_MAX_PARTS_BYTES, sessionSpillCap(workspace));
   const { file } = resolveCredentialsPaths({ env: environment, homeDir: amcHome,
     ...(options.credentialsFile ? { path: options.credentialsFile } : {}) });
-  const { describeProviders, childEnvironment, openKeyStore, describeKeys, keyRefusal } = taskConnections(workspace, environment, { amcHome, file }, queuedInputCap);
+  const { describeProviders, childEnvironment, removeChatKey, openKeyStore, describeKeys, keyRefusal } = taskConnections(workspace, environment, { amcHome, file }, queuedInputCap);
   const command = [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))] as const;
   const entries = new Map<string, Entry>(), openLive = liveDoor();
   let shuttingDown = false, shutdown: Promise<void> | undefined;
@@ -85,7 +85,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   }
   function assertOwner(actor: NativeTaskActor, d: NativeTaskDescriptor): void {
     assertActor(actor);
-    if (d.principalId !== actor.principalId || d.agentId !== actor.agentId || (actor.demo && (!d.demo || d.provider !== "stub" || d.tools !== "none")))
+    if (!visible(actor, d))
       throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "Native task was not found for this owner and selected agent.");
   }
   function remember(d: NativeTaskDescriptor): Entry {
@@ -470,9 +470,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     shellOptIn: shellOptIn ?? null,
     configuration,
-    openKeyStore, describeKeys, endPlanChats: id => endPlanChats(entries.values(), id, stop),
-    list(actor, includeArchived = false) { assertActor(actor); return descriptors.list(includeArchived).filter(d => d.principalId === actor.principalId && d.agentId === actor.agentId
-      && (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"))).map(d => view(remember(d))).sort((a, b) => b.createdAt - a.createdAt); },
+    openKeyStore, removeChatKey, describeKeys, endPlanChats: id => endPlanChats(entries.values(), id, stop),
+    list(actor, includeArchived = false) { assertActor(actor); return descriptors.list(includeArchived).filter(d => visible(actor, d)).map(d => view(remember(d))).sort((a, b) => b.createdAt - a.createdAt); },
     async start(actor, input, trial, source) {
       assertActor(actor);
       assertNativeTaskData(input);

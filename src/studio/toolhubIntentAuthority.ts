@@ -26,6 +26,7 @@ export interface AuthContext {
   userId: string | null;
   nativeCsrfToken: string | null;
   staticGrantId?: string;
+  thisComputer?: true;
   sessionAuthSource?: "LOCAL_USER" | "WORKSPACE_ROUTER";
 }
 
@@ -64,6 +65,7 @@ export function authenticate(req: IncomingMessage, workspace: string, adminToken
       username: session.payload.username,
       userId: session.payload.userId,
       nativeCsrfToken: nativeCsrfTokenForSession(session.payload),
+      ...(session.payload.scope === "this_computer" && { thisComputer: true }),
       sessionAuthSource: session.authSource
     };
   }

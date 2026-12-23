@@ -155,6 +155,23 @@ describe("moving a menu workspace to the coding setup (UX-01)", () => {
     expect(codingAdoptionBlockers(dir)).toEqual(["its approval policy cannot be read (.amc/approval-policy.yaml)"]);
   });
 
+  it("keeps the first person through an interrupted move, undo and setup", async () => {
+    const dir = menuWorkspace();
+    const { ensureFirstPerson } = await import("../src/auth/firstPerson.js");
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", readFileSync(join(dir, ".amc/local-vault-passphrase"), "utf8").trim());
+    await ensureFirstPerson(dir);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
+    const id = listVerifiedUsers(dir).users[0]!.userId;
+    faults.approvalPolicy = true;
+    await expect(runStarterInit(dir, "coding", false, [], typed())).rejects.toThrow("injected crash");
+    expect(listVerifiedUsers(dir).users[0]!.userId).toBe(id);
+    await runStarterInit(dir, "coding", false, [], typed());
+    expect(listVerifiedUsers(dir).users[0]).toMatchObject({userId:id, username:"this-computer"});
+    await runStarterInit(dir, "coding", false, [], typed());
+    expect(listVerifiedUsers(dir).users[0]).toMatchObject({userId:id, username:OWNER.username});
+    expect(verifyLedgerIntegrity(dir).ok).toBe(true);
+  }, 120000);
+
   it("keeps the keys, the earlier records and a verifying chain, and records who moved it, at a terminal, and what was written", async () => {
     const dir = menuWorkspace();
     const monitor = readFileSync(join(dir, ".amc", "keys", "monitor_ed25519.pub"), "utf8");

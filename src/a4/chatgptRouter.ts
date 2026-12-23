@@ -3,7 +3,7 @@ import { SignInRequired, TryLater } from "../identity/chatgpt/keptSignIn.js";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { chatGPTAction } from "../identity/chatgpt/session.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
-import { localOwner, ownerScope } from "./trialRouter.js";
+import { localPerson, ownerScope } from "./trialRouter.js";
 
 const actionBody = z.union([
   z.strictObject({ action: z.enum(["begin", "connect", "different"]), keep: z.boolean().optional() }),
@@ -13,15 +13,15 @@ const actionBody = z.union([
 export async function handleChatGPT(route: A4Route) {
   assertQuery(route.params, []);
   const { body } = await readJson(route, actionBody);
-  const scope = ownerScope(route);
-  const service = localOwner(route).native.service;
+  const person = localPerson(route);
+  const scope = ownerScope(route, person), service = person.native.service;
   const result = await chatGPTAction({ ...scope, openStore: service.openKeyStore }, body.action === "connect" ? "begin" : body.action,
-    () => { localOwner(route); }, "keep" in body && body.keep === true).catch(error => {
+    () => { localPerson(route); }, "keep" in body && body.keep === true).catch(error => {
     if (error instanceof SignInRequired) throw a4Fail(409, "A4_CHATGPT_SIGN_IN", error.message);
     if (error instanceof TryLater) throw a4Fail(503, "A4_CHATGPT_LATER", error.message);
     throw a4Fail(409, "A4_CHATGPT_UNAVAILABLE", "Could not connect to ChatGPT. Check your account and workspace permissions or choose a different connection.");
   });
   if (body.action === "disconnect") await service.endPlanChats?.(scope.principalId);
-  localOwner(route);
+  localPerson(route);
   apiSuccess(route.res, result);
 }

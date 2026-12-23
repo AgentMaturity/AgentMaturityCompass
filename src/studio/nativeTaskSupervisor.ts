@@ -118,7 +118,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     assertNativeStorageAdmission(workspace);
   }
   function assertAdmission(actor: NativeTaskActor, input: NativeTaskStartRequest, trial: boolean): void {
-    if (actor.demo || trial || input.input || isPersonOnlyProvider(input.provider)) no("Use a text task with an operator connection.");
+    if (actor.thisComputer || actor.demo || trial || input.input || isPersonOnlyProvider(input.provider)) no("Use a text task with an operator connection.");
     authority(actor.principalId);
     assertQueueText(input);
     if (killSwitchDenial(workspace, { kind: "model", agentId: actor.agentId, providerId: input.provider }))
@@ -421,6 +421,8 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   }
   function manual(actor: NativeTaskActor, id: string, allow: boolean | "retirement" = false) {
     const d = descriptors.read(id);
+    if (actor.thisComputer && d?.detached)
+      throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "Native task was not found.");
     const after = allow === true || (allow === "retirement" && !d?.sessionId && !!d?.retiringLeaseIds?.length);
     if (d?.detached && d.principalId === actor.principalId && d.agentId === actor.agentId && (!after || !queueTerminal(checked(d).state)))
       throw new NativeTaskServiceError("DETACHED_CONTROL", 409, "Studio controls this detached task. Cancel it or wait for the signed result.");
@@ -436,6 +438,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     ...(enabled ? { triggerWorkflow: workflows.trigger } : {}),
     async configuration(actor) {
       const config = await service.configuration(actor);
+      if (actor.thisComputer) return config;
       try { authority(actor.principalId); return { ...config, detachedAvailable: true }; } catch { return config; }
     },
     async start(actor, input, trial) { return shown(await service.start(actor, input, trial)); },

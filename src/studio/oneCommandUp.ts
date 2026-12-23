@@ -6,6 +6,7 @@
  * prompt, or non-interactive generation — then run the first 8-surface
  * baseline when the workspace has no prior assessment.
  */
+import { peopleState } from "../auth/firstPerson.js";
 import { existsSync } from "node:fs";
 import chalk from "chalk";
 import inquirer from "inquirer";
@@ -185,12 +186,11 @@ function nonInteractivePassphraseError(lead?: string): Error {
  * The Compass Console signs people in with users.yaml accounts; until the first exists, `amc up` ends by saying how to make
  * it. Without a terminal the remembered passphrase is not used (operatorContext.ts), so that shell needs the passphrase too.
  */
-export function printConsoleSignInStep(workspace: string, consoleUrl: string, firstOwnerOffered = false): void {
-  if (existsSync(usersConfigPath(workspace))) return;
-  if (firstOwnerOffered) {
-    console.log(`\n  ${chalk.bold("Sign in to the Compass Console")} (${consoleUrl}). Use the setup code above to create your account. `
-      + "Pair an authenticator app and save the backup codes somewhere private.");
-    return;
+export function printConsoleSignInStep(workspace: string, consoleUrl: string, linked = false): void {
+  if (linked) return;
+  if (existsSync(usersConfigPath(workspace))) {
+    try { if (peopleState(workspace) !== "first") return; }
+    catch { return; }
   }
   console.log(`\n  ${chalk.bold("Sign in to the Compass Console")} (${consoleUrl}): create your owner account once with `
     + `${chalk.bold("amc user init --username <you>")}; it asks for the password you will sign in with. Without a terminal, export `
@@ -198,8 +198,9 @@ export function printConsoleSignInStep(workspace: string, consoleUrl: string, fi
 }
 
 /** The end of a fresh amc up: the sign-in step, then the monitor pin offer last, because the offer clears AMC_VAULT_PASSPHRASE. */
-export async function finishUp(workspace: string, consoleUrl: string, typedPassphrase: boolean, firstOwnerOffered = false): Promise<void> {
-  printConsoleSignInStep(workspace, consoleUrl, firstOwnerOffered);
+export async function finishUp(workspace: string, consoleUrl: string, typedPassphrase: boolean, linked = false): Promise<void> {
+  if (linked) return;
+  printConsoleSignInStep(workspace, consoleUrl);
   await offerMonitorPin(workspace, pinPromptAllowed(typedPassphrase));
 }
 

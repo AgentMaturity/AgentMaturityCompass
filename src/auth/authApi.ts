@@ -1,3 +1,4 @@
+import { assertAccountMade, newOwner, recordNaming } from "./firstPerson.js";
 import { matchesSignedEnrollment } from "./ownerFactor.js";
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
@@ -7,7 +8,7 @@ import YAML from "yaml";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { isA4CommentScopeRoute } from "../studio/nativeAdmission.js";
+import { isA4CommentScopeRoute, isThisComputerRoute } from "../studio/nativeAdmission.js";
 import { currentRequestSession } from "./sessionAuthority.js";
 import { parseCookieHeader, issueSessionToken, issueSessionTokenAsync, verifySessionToken, type SessionPayload } from "./sessionTokens.js";
 import { hashPassword, padFailedVerify, passwordHashNeedsUpgrade, PasswordPolicyError, rehashPassword, verifyPassword } from "./passwordHash.js";
@@ -23,9 +24,9 @@ import { capturePurposePublication, assertPurposePublicationCurrent } from "../k
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { KeyProviderError, KEY_PROVIDER_ERRORS } from "../keys/provider.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
-import { recordUserChange, type UserChange, type UserChangeActor } from "./userAudit.js";
+import { cliActor, recordUserChange, type UserChange, type UserChangeActor } from "./userAudit.js";
 import { pruneSessions } from "./sessionPrune.js";
-import { matchingSessions, pendingLogin, revokeUserSessions, sessionsDir, type SessionStoreRecord } from "./sessionRecords.js";
+import { endThisComputerSessions, matchingSessions, pendingLogin, revokeUserSessions, sessionsDir, type SessionStoreRecord } from "./sessionRecords.js";
 export { forEachSessionRecord, revokeSessionByToken, type SessionStoreRecord } from "./sessionRecords.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { replaceSignedList } from "./signedListFiles.js";
@@ -157,25 +158,16 @@ export function initUsersConfig(params: {
   username: string;
   password: string;
 }): { path: string; sigPath: string; owner: UserRecord } {
-  return withUsersConfigLock(params.workspace, () => {
-  const owner = createUserRecord({
-    username: params.username,
-    roles: ["OWNER"],
-    passwordHash: hashPassword(params.password, { username: params.username })
+  const created = withUsersConfigLock(params.workspace, () => {
+    const owner = newOwner(params, pathExists(usersPath(params.workspace)) ? listUsers(params.workspace) : []);
+    saveUsersConfig(params.workspace, {v:1, updatedTs:Date.now(), users:[owner]});
+    return { path:usersPath(params.workspace), sigPath:signUsersConfig(params.workspace), owner };
   });
-  const config: UsersFile = {
-    v: 1,
-    updatedTs: Date.now(),
-    users: [owner]
-  };
-  saveUsersConfig(params.workspace, config);
-  const sigPath = signUsersConfig(params.workspace);
-  return {
-    path: usersPath(params.workspace),
-    sigPath,
-    owner
-  };
-  });
+  if (created.owner.namedTs !== undefined) {
+    endThisComputerSessions(params.workspace);
+    recordNaming(params.workspace, created.owner);
+  }
+  return created;
 }
 
 export function listUsers(workspace: string): UserRecord[] {
@@ -209,6 +201,7 @@ export function addUser(params: {
 }): UserRecord {
   return withUsersConfigLock(params.workspace, () => {
   const config = loadUsersConfig(params.workspace);
+  assertAccountMade(config.users);
   if (config.users.some((user) => user.username.toLowerCase() === normalizeUsername(params.username).toLowerCase())) {
     throw new Error(`user already exists: ${params.username}`);
   }
@@ -402,14 +395,21 @@ async function mutateUsersConfigAsync<T>(workspace: string, change: (current: Us
   });
 }
 
+export async function publishFirstPerson(workspace: string, person: UserRecord): Promise<void> {
+  const opts = { actor: cliActor(), assertAuthorized: () => assertNoUsers(workspace) };
+  await mutateUsersConfigAsync(workspace, () => ({ config: { v: 1, updatedTs: Date.now(), users: [person] }, result: person }), opts, true);
+  await recorded(workspace, "first-person", opts, person);
+}
+
 export async function initUsersConfigAsync(input: Parameters<typeof initUsersConfig>[0], opts: UsersMutationOptions = {}): Promise<ReturnType<typeof initUsersConfig>> {
   const params = { ...input };
   const created = await mutateUsersConfigAsync(params.workspace, () => {
-    const owner = createUserRecord({ username: params.username, roles: ["OWNER"], passwordHash: hashPassword(params.password, { username: params.username }) });
+    const owner = newOwner(params, pathExists(usersPath(params.workspace)) ? listUsers(params.workspace) : []);
     return { config: { v: 1, updatedTs: Date.now(), users: [owner] },
       result: { path: usersPath(params.workspace), sigPath: usersSigPath(params.workspace), owner } };
   }, opts, true);
-  await recorded(params.workspace, "init", opts, created.owner);
+  if (created.owner.namedTs !== undefined) endThisComputerSessions(params.workspace);
+  await recorded(params.workspace, created.owner.namedTs ? "named" : "init", opts, created.owner);
   return created;
 }
 
@@ -417,6 +417,7 @@ export async function addUserAsync(input: Parameters<typeof addUser>[0], opts: U
   const params = { ...input, roles: [...input.roles] };
   return recorded(params.workspace, "add", opts, await mutateUsersConfigAsync(params.workspace, current => {
     const config = current!;
+    assertAccountMade(config.users);
     if (config.users.some(user => user.username.toLowerCase() === normalizeUsername(params.username).toLowerCase())) throw new Error(`user already exists: ${params.username}`);
     const record = createUserRecord({ username: params.username, roles: params.roles, passwordHash: hashPassword(params.password, { username: params.username }), fullName: params.fullName });
     return { config: { ...config, updatedTs: Date.now(), users: [...config.users, record] }, result: record };
@@ -457,6 +458,17 @@ export async function setUserPasswordAsync(input: { workspace: string; username:
 }
 
 /** What this person has not read yet. A list that cannot be verified says nothing here; the pages report that themselves. */
+export async function recordChatLink(workspace: string, userId: string): Promise<void> {
+  await mutateUsersConfigAsync(workspace, current => {
+    const owner = current?.users.find(user => user.userId === userId);
+    if (!current || !owner?.namedTs || owner.status !== "ACTIVE" || !owner.roles.includes("OWNER")) throw new Error("Account changed");
+    const notices = current.ownerNotices ?? [];
+    const ts = notices.reduce((next, notice) => Math.max(next, notice.ts + 1), Date.now());
+    const notice = {kind:"chat-link", ts, userId, username:owner.username, unread:[userId]};
+    return {config:{ ...current, updatedTs:ts, ownerNotices:[...notices, notice] }, result:undefined};
+  });
+}
+
 export function ownerNoticesFor(workspace: string, userId: string): ShownNotice[] {
   try { return unreadNotices(loadUsersConfig(workspace), userId); } catch { return []; }
 }
@@ -570,6 +582,7 @@ function storeTrackedSession(params: Parameters<typeof createTrackedSession>[0],
     issuedTs: issued.payload.issuedTs,
     expiresTs: issued.payload.expiresTs,
     revoked: waitForAudit,
+    ...(issued.payload.scope === "this_computer" && { thisComputer: true }),
     ...(waitForAudit ? { pendingLogin: true } : {}),
     tokenSha256: sha256Hex(issued.token),
     authSource: params.authSource
@@ -589,7 +602,7 @@ export async function createTrackedSessionAsync(params: Parameters<typeof create
     const current = activeUserRecord(requested.workspace, requested.userId);
     if (current === null || !localSessionAssurance(requested.workspace, issued.payload) ||
         current.username !== requested.username || current.passwordChangedTs !== requested.passwordChangedTs
-      || [...current.roles].sort().join("\n") !== [...issued.payload.roles].sort().join("\n")) {
+      || !sessionRolesMatch(current, issued.payload)) {
       throw new Error("local session authority changed while signing");
     }
   }
@@ -627,6 +640,15 @@ export async function createPasswordSession(params: Parameters<typeof createSess
     waitForAudit: params.waitForAudit, authentication: ownerGeneration ? "totp" : "password" });
 }
 
+function sessionRolesMatch(user: UserRecord, payload: SessionPayload): boolean {
+  if (payload.scope === "this_computer") {
+    return payload.roles.length === 1 && payload.roles[0] === "OPERATOR" &&
+      (user.namedTs !== undefined ? user.roles.includes("OWNER") :
+        user.username === "this-computer" && user.roles.length === 1 && user.roles[0] === "OPERATOR");
+  }
+  return [...user.roles].sort().join("\n") === [...payload.roles].sort().join("\n");
+}
+
 export function localSessionAssurance(workspace: string, payload: Pick<SessionPayload,
   "roles" | "authentication" | "userId" | "username" | "ownerGeneration">) {
   if (!payload.roles.includes("OWNER") || payload.authentication === "operator") return true;
@@ -649,8 +671,8 @@ export function pendingBrowserLoginIsCurrent(params: { workspace: string; token:
 function verifyStoredSession(params: {
   workspace: string;
   token: string;
-  /** The one narrowed scope this caller admits; a scoped token is refused everywhere else (fail closed). */
-  acceptScope?: SessionPayload["scope"];
+  /** The narrowed scope or scopes this caller admits; a scoped token is refused everywhere else (fail closed). */
+  acceptScope?: SessionPayload["scope"] | SessionPayload["scope"][];
 }, requirePending: boolean): {
   ok: boolean;
   payload: SessionPayload | null;
@@ -665,7 +687,7 @@ function verifyStoredSession(params: {
   if (!verified.ok || !verified.payload) {
     return verified;
   }
-  if (verified.payload.scope !== undefined && verified.payload.scope !== params.acceptScope) {
+  if (verified.payload.scope !== undefined && !(Array.isArray(params.acceptScope) ? params.acceptScope : [params.acceptScope]).includes(verified.payload.scope)) {
     return { ok: false, payload: null, error: "session scope not accepted here" };
   }
 
@@ -704,7 +726,7 @@ function verifyStoredSession(params: {
     if (!user || user.status !== "ACTIVE") {
       return { ok: false, payload: null, error: "user revoked" };
     }
-    if (!sameRoles(user.roles, verified.payload.roles)) {
+    if (!sessionRolesMatch(user, verified.payload)) {
       return { ok: false, payload: null, error: "session roles changed" };
     }
     if (!localSessionAssurance(params.workspace, verified.payload)) {
@@ -741,7 +763,8 @@ export function sessionFromRequest(params: {
   // An a4_comment credential reaches only the A4 reads and the comment route (P1-64 follow-up).
   const { pathname } = new URL(params.req.url ?? "/", "http://studio.invalid");
   return currentRequestSession(params.req, verifyTrackedSessionToken({ workspace: params.workspace, token,
-    acceptScope: isA4CommentScopeRoute(pathname, params.req.method ?? "GET") ? "a4_comment" : undefined }));
+    acceptScope: [isA4CommentScopeRoute(pathname, params.req.method ?? "GET") ? "a4_comment" : undefined,
+      isThisComputerRoute(pathname, params.req.method ?? "GET") ? "this_computer" : undefined] }));
 }
 
 export function clearSessionCookie(res: ServerResponse, path = "/", secure = false): void {
