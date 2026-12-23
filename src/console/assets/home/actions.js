@@ -8,7 +8,7 @@ export const acts = {
     if (api.state.writing || api.state.offline || api.state.host || api.state.signedOut ||
       api.me.userId === "local-demo" || !api.me.roles.some(r => ["OWNER", "OPERATOR"].includes(r))) return;
     api.set({ writing: true, ticket: null });
-    const label = button.textContent;
+    const label = [...button.childNodes];
     button.disabled = true;
     button.textContent = "Running baseline…";
     api.say(button.textContent);
@@ -17,7 +17,7 @@ export const acts = {
       await apiPost("/onboarding/run", {});
       api.toast("Baseline finished.");
     } finally {
-      button.textContent = label;
+      button.replaceChildren(...label);
       button.disabled = false;
       api.set({ writing: false });
       await refresh(api, ["setup", "assessment", "inventory"]);

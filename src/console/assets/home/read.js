@@ -1,5 +1,7 @@
 // The frame loads the main fact first. Later reads run in order because several verify the same ledger.
-import { apiGet, installConsoleWorker } from "../api.js";
+import { account } from "../self/facts.js";
+import { greetingName } from "./facts.js";
+import { apiGet, apiNativeRequest, installConsoleWorker } from "../api.js";
 import { confirmedAssessment } from "../firstScore.js";
 
 const routes = {
@@ -116,6 +118,12 @@ export async function read(key, s) {
   }
 }
 
+export async function readGreeting(me) {
+  if (!account(me)) return "";
+  const note = await apiNativeRequest("/api/v1/about-you", { signal: AbortSignal.timeout(3000) }).catch(() => null);
+  return greetingName(me, note);
+}
+
 export async function load({ me }, page, first) {
   void installConsoleWorker();
   const params = new URLSearchParams(location.search);
@@ -125,7 +133,9 @@ export async function load({ me }, page, first) {
   if (page === "home") s.base = new URL("../", location.href).href;
   if (params.get("tool") === "score" && /^a4p_[0-9a-f]{32}$/.test(project)) s.back = project;
   if (id.length > 128 || !/^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/.test(id)) return { ...s, invalid: true };
-  const answers = await Promise.all(first.map(key => read(key, s)));
+  const requests = first.map(key => read(key, s));
+  if (page === "home") requests.push(readGreeting(me).then(greeting => ({ greeting })));
+  const answers = await Promise.all(requests);
   const data = Object.assign({}, ...answers);
   const offset = (Date.parse(data.waiting?.evaluatedAt) || data.inventory?.generatedTs || Date.now()) - Date.now();
   return { ...s, ...data, offset, now: Date.now() + offset, starting: true,

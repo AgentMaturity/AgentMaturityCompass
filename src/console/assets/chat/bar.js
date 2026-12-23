@@ -59,8 +59,8 @@ const round = (busy, stopping, blocked) => (busy
   : html`<button class="c-send" id="nativeTaskSubmit"${blocked && html` title="Requires OPERATOR or OWNER and a ready chat"`} aria-label="Send"${blocked && html` disabled`}>${ico("send", 24)}</button>`);
 
 /** What stands under the field: where the next words go, and what the AI may use. */
-const line = (ai, folder) => (!ai ? "No AI is connected yet. Write first, and choose one then."
-  : `${folder ? "It may use the folder of this workspace, and asks before it changes something. " : ""}${goesTo(ai)}`);
+const line = (ai, folder, web) => (!ai ? "No AI is connected yet. Write first, and choose one then."
+  : `${web ? "It may search the web. " : folder ? "It may use the folder of this workspace, and asks before it changes something. " : ""}${goesTo(ai)}`);
 
 /** What the empty field says. A skill is offered where an owner has allowed one. */
 const hint = (ai, skilled) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${skilled ? ", or type / for a skill" : ""}`;
@@ -83,13 +83,14 @@ export const bar = (view, big) => {
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
     ico("plus", 22)}</button>
     ${ai?.helperId ? html`<i></i>` : html`${folder ? pill("may", "A folder", "What it may use: a folder", { icon: "folder" })
+    : view.web ? pill("may", "The web", "What it may use: the web", { icon: "globe" })
     : pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" })}<i></i>`}
     ${busy && task?.tools === "workspace" && !task.trial && !stopping && html`<button class="c-act" type="submit"
       ${(view.steering || view.stale) && html` disabled`}>Send now</button>`}
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? modelOf(ai) : "Choose an AI", `Which AI answers: ${ai ? modelOf(ai) : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem || badFiles)}</div>
-  ${!ai?.helperId && html`<input type="file" id="c-file" multiple hidden${settings?.detached && html` disabled`}>`}<p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : line(ai, folder)}</p>${problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span></p>`}
+  ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<p class="c-goes">${ai?.helperId
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : line(ai, folder, view.web)}</p>${problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span></p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 

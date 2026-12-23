@@ -1,10 +1,11 @@
-import { read } from "../home/read.js";
+import { greetingName } from "../home/facts.js";
+import { read, readGreeting } from "../home/read.js";
 import { fill, html } from "../look/html.js";
 import { composeNativeTaskInput, nativeTaskMediaCapabilities } from "../nativeTaskSubmission.js";
 import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
 import { offerOf } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
-import { agent, chatLocation } from "./taskAddress.js";
+import { agent, agentLabel, chatLocation } from "./taskAddress.js";
 
 export const withWork = task => Boolean(task && !task.helperId && (task.tools === "workspace" || task.queue || task.trial
   || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default"));
@@ -22,7 +23,21 @@ export function workingRules({ can, agent: id }) {
 const allowed = (can, task, check) => can.validation?.ready && can.scope.ready
   && can.scope.tools.some(t => t.name === check.requiredTool) && (!task?.toolNames || task.toolNames.includes(check.requiredTool));
 
-export function setupProblem({ can, ai, folder, work = false, chat, settings, files, stale, changing, pending, readOnly, resuming = false }) {
+export function webAccess(can, ai) {
+  const web = offerOf(can, ai)?.web;
+  const available = web?.available === true && !can.executionBlocked;
+  const message = can.executionBlocked ? can.boundary || "AMC cannot start work here."
+    : web?.message || (ai ? "This AI cannot search the web here." : "Choose an AI to see if it can search.");
+  return { available, text: available ? [message, "Up to 3 searches for each answer.", web.cost].filter(Boolean).join(" ") : message };
+}
+
+export function checkWeb(api, ai) {
+  if (!api.state.web || webAccess(api.state.can, ai).available) return;
+  api.set({ web: false });
+  api.toast("This AI cannot search here. Only this chat is selected.");
+}
+
+export function setupProblem({ can, ai, folder, web = false, work = false, chat, settings, files, stale, changing, pending, readOnly, resuming = false }) {
   if (!can) return "";
   if (readOnly) return "Only an operator or owner can send messages.";
   if (pending) return "Refresh status before sending.";
@@ -35,6 +50,10 @@ export function setupProblem({ can, ai, folder, work = false, chat, settings, fi
       && (task.state !== "idle" || task.history?.status !== "authenticated"))
     return task.resumeBlockedReason || "Use More to check the record or go on after a break.";
   if (can.executionBlocked) return can.boundary || "AMC cannot start work here.";
+  if (web || task?.tools === "web") {
+    const access = webAccess(can, ai);
+    if (!access.available) return access.text + " Start a new chat with Only this chat.";
+  }
   if (folder || task?.tools === "workspace") {
     if (!can.scope.ready || can.demo || (task?.toolsDigest ?? folder) !== can.scope.digest)
       return "The folder permissions changed. Review the settings in a new chat.";
@@ -48,6 +67,9 @@ export function setupProblem({ can, ai, folder, work = false, chat, settings, fi
   return "";
 }
 
+export const folderRule = "Normally the AI can read and list files without asking, but it asks before changes. "
+  + "A small change needs one yes (your yes counts), and deletions, moves and commands need two other people unless House rules allow one.";
+
 function permissions({ scope, limits, shell }, folder, task, settings) {
   if (!folder) return html`<p>Only this chat. The AI cannot open files in the folder.</p>`;
   if (!scope.ready || task && task.toolsDigest !== scope.digest)
@@ -59,27 +81,27 @@ function permissions({ scope, limits, shell }, folder, task, settings) {
     ["Use the web", ["web_fetch", "web_search"]]
   ].filter(([, tools]) => tools.some(t => names.has(t)));
   const steps = task?.maxSteps ?? settings?.maxSteps ?? limits.maxSteps;
-  return html`<p>The AI must ask before each step in the folder.</p>
+  return html`<p>${folderRule}</p>
     ${actions.length > 0 && html`<ul>${actions.map(([label]) => html`<li>${label}</li>`)}</ul>`}
     ${shell?.unconfined && html`<p>Commands can also reach files outside this folder.</p>`}
     <p>${steps && `Up to ${steps} ${steps === 1 ? "step" : "steps"} per answer.`}
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
 }
 
-export function folderOptions({ can, task, settings = {}, ai, files, folder = true }) {
+export function folderOptions({ can, task, settings = {}, ai, files, web = false, folder = !web }) {
   const { scope, validation: checks, limits } = can, pin = task?.validationSelection ?? settings.validation;
   const tools = scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name));
   const number = (key, label) => html`<label>${label}<input type="number" id="c-${key}" name="${key}"
     min="1" max="${limits[key]}" step="1" placeholder="AMC chooses" value="${settings[key] ?? ""}"></label>`;
   return html`<form data-act="settings" data-config="${checks?.configSha256}" class="c-work c-settings">
-    ${permissions(can, folder, task, settings)}
+    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task, settings)}
     <div class="pro">${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
     ${checks?.checks.map(c => html`<label><input id="check-${c.id}" name="check" type="checkbox" value="${c.id}"
       ${(task || !allowed(can, task, c)) && html` disabled`}${pin?.checkIds.includes(c.id) && html` checked`}>
       ${c.title} · Needs ${c.requiredTool === "fs.read" ? "file access" : "permission to run commands"}</label>`)}
     ${pin && html`<p class="pro">${pin.checkIds.join(", ")} · ${pin.configSha256}</p>`}
     ${pin && pin.configSha256 !== checks?.configSha256 && html`<p>The checks changed. Start a new chat to use them.</p>`}</fieldset>`}
-    ${!task && can.detachedAvailable && html`<label><input type="checkbox" name="detached" id="nativeTaskDetached"
+    ${!task && !web && can.detachedAvailable && html`<label><input type="checkbox" name="detached" id="nativeTaskDetached"
       ${settings.detached && html` checked`}${files.length > 0 && html` disabled`}> Keep working after I leave</label>
       <p>Use made-up text only. Leave AMC running. It saves the request, waits for permission and closes when done.
       After a break it may ask the AI for a summary. Each request can cost money.</p>`}</div>
@@ -88,19 +110,19 @@ export function folderOptions({ can, task, settings = {}, ai, files, folder = tr
       <button class="btn" type="submit">Use these settings</button>`}
     <div class="pro">${folder && html`<p>${scope.message} ${can.shell?.reason}</p>`}
     <details><summary>Permissions and limits</summary><p>${can.boundary}</p>
-      ${!folder ? "Only this chat." : task && task.toolsDigest !== scope.digest ? "Permissions changed. Start a new chat to use the new permissions."
+      ${web ? "The web." : !folder ? "Only this chat." : task && task.toolsDigest !== scope.digest ? "Permissions changed. Start a new chat to use the new permissions."
         : tools.map(t => html`<p>${t.name} · ${t.actionClass}</p><pre>${JSON.stringify(t, null, 2)}</pre>`)}
       <pre>${JSON.stringify(limits, null, 2)}</pre></details></div></form>`;
 }
 
-export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, settings = {} }) {
+export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false, settings = {} }) {
   const offer = offerOf(can, ai);
   return html`<details id="nativeTaskSettingsMore" class="c-work"><summary>Task settings</summary>
     ${agents.length > 1 && html`<form class="simple-only" data-act="agent"><label>Agent<select name="agent" id="c-agent" required>
       ${!agents.some(a => a.agentId === id) && html`<option value="" selected disabled>Choose an agent</option>`}
       ${agents.map(a => html`<option value="${a.agentId}"${a.agentId === id && html` selected`}>${a.agentName || a.agentId}</option>`)}
     </select></label><button class="btn" type="submit">Start a chat with this agent</button></form>`}
-    ${permissions(can, folder, null, settings)}
+    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, null, settings)}
     <button type="button" class="btn" data-act="folder-settings">Choose folder access and limits</button>
     <div class="pro"><form data-act="agent"><label>Agent<input id="nativeTaskAgent" name="agent" value="${id}" required maxlength="128"
       pattern="[a-z0-9][a-z0-9_\\-]*"></label><button class="btn">Check setup</button></form>
@@ -143,7 +165,23 @@ export function fileReview({ can, ai, typed, files }) {
     ${preview}</details>`;
 }
 
+function greet(api) {
+  const heading = document.getElementById("nativeTasksTitle");
+  if (!heading || api.state.signedOut) return;
+  if (api.state.greeting === undefined) {
+    api.set({ greeting: greetingName(api.me) });
+    void readGreeting(api.me).then(greeting => {
+      if (api.state.signedOut) return;
+      api.set({ greeting });
+      greet(api);
+    });
+  }
+  const name = api.state.greeting;
+  heading.textContent = agentLabel(api.state.agent) + "What do you need" + (name ? ", " + name : "") + "?";
+}
+
 export function bindSetup(api) {
+  greet(api);
   const select = document.getElementById("nativeTaskProvider"), model = document.getElementById("nativeTaskModel");
   if (!select) return;
   const ideas = document.querySelector(".c-ideas");
@@ -157,6 +195,7 @@ export function bindSetup(api) {
   select.onchange = () => {
     const provider = select.value, choice = api.state.can.providers.find(p => p.id === provider);
     const ai = choice ? { provider, model: choice.model === "fixed" ? null : choice.models?.[0]?.id || null } : null;
+    checkWeb(api, ai);
     api.draw({ ai, settings: {}, ...(choice?.tools === false && { folder: null }) });
     document.getElementById("nativeTaskSettingsMore").open = true;
     document.getElementById("nativeTaskModel")?.focus();
@@ -177,7 +216,9 @@ export const setupActs = {
   },
   agent(_, form, api) {
     const id = form.elements.agent.value;
-    const q = id === agent() ? chatLocation("new", true) : "?agent=" + encodeURIComponent(id) + "&chat=new&folder=1";
+    // Changing agents starts a new chat with fresh options. A web choice never grants folder access.
+    const folder = Boolean(api.state.folder);
+    const q = id === agent() ? chatLocation("new", folder) : "?agent=" + encodeURIComponent(id) + "&chat=new" + (folder ? "&folder=1" : "");
     if (id === agent()) keepDraft("new", field().value);
     location.assign("./chat" + q);
   },

@@ -1,6 +1,17 @@
 import { canCreate, isOwner } from "../a4Who.js";
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export function greetingName(me, note) {
+  const line = note?.on && note.allowed !== false && !note.damaged && Array.isArray(note.lines)
+    && note.lines.findLast(l => l?.kind === "name" && l.on && typeof l.text === "string" && l.text.trim());
+  if (line) {
+    const name = line.text.trim().replace(/^Call me\s+/i, "").replace(/\.$/, "").trim();
+    if (name) return name;
+  }
+  const name = me?.username || "";
+  return me?.thisComputer || /^(owner|admin|user|operator|viewer|auditor|local|demo|test|root|amc|me)$/i.test(name) ? "" : name;
+}
+
 export const number = n => ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"][n] ?? String(n);
 export const clock = ts => Number.isFinite(ts) ? new Date(ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "time unknown";
 export const stamp = ts => Number.isFinite(ts) ? new Date(ts).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "time unknown";

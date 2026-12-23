@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { view } from "../../../src/console/assets/home/view.js";
-import { day } from "../../../src/console/assets/home/facts.js";
+import { day, greetingName } from "../../../src/console/assets/home/facts.js";
 import { read, refresh } from "../../../src/console/assets/home/read.js";
 import { view as agent } from "../../../src/console/assets/agentPage/view.js";
 import { scoreView } from "../../../src/console/assets/agentPage/score.js";
@@ -125,4 +125,29 @@ test("a score cannot run under a replacement sign-in", async () => {
   await scoreActs.runScore("", null, api);
   expect(paths).toEqual(["/auth/me"]);
   expect(state).toMatchObject({ signedOut: true });
+});
+
+test("the starting score button gets its original icon and label back even after a sign-in change", async () => {
+  const { acts } = await import("../../../src/console/assets/home/actions.js");
+  const icon = {}, label = {}, children = [icon, label];
+  const button = { disabled: false, childNodes: [...children], set textContent(_text: string) { this.childNodes = []; },
+    replaceChildren(...nodes: object[]) { this.childNodes = nodes; } };
+  const state = { signedOut: false };
+  const set = (patch: object) => Object.assign(state, patch);
+  vi.stubGlobal("window", { location: { pathname: "/console/home" } });
+  vi.stubGlobal("fetch", async () => Response.json({ ...me, userId: "other" }));
+  await acts.baseline("", button, { me, state, set, draw: set, say: vi.fn(), toast: vi.fn(), shut: vi.fn() });
+  expect(button.childNodes[0]).toBe(icon);
+  expect(button.childNodes[1]).toBe(label);
+  expect(button.disabled).toBe(false);
+});
+
+test("the shared greeting uses the active About you name and keeps account spelling as a fallback", () => {
+  const user = { ...me, username: "meera.p" };
+  const note = { on: true, allowed: true, lines: [{ kind: "name", text: "Call me mEeRa.", on: true },
+    { kind: "name", text: "Someone Else", on: false }] };
+  expect(greetingName(user, note)).toBe("mEeRa");
+  for (const other of [null, { ...note, allowed: false }, { ...note, on: false }, { ...note, damaged: true }]) {
+    expect(greetingName(user, other)).toBe("meera.p");
+  }
 });

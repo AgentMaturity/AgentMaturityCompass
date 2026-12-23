@@ -25,8 +25,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Home", { timeout: BUS
         await layout(page, "home-first-" + colorScheme);
         expect(await page.locator("#homeBuildTile").getAttribute("href")).toBe("./a4?new=1");
         f.waiting.items.push(f.call);
+        f.data["/about-you"] = { on: true, allowed: true, lines: [{ kind: "name", on: true, text: "Call me mEeRa." }] };
         await page.reload();
         await page.getByText("Read it and decide").waitFor();
+        expect(await page.locator("#homeGreeting").innerText()).toContain(", mEeRa.");
         await layout(page, "home-busy-" + colorScheme);
         await page.locator("main .btn.go").press("Enter");
         await page.waitForURL("**/approvals?agent=notes&approval=req");

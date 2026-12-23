@@ -90,3 +90,15 @@ test("quiet owners see watched agents, a month without calls and one closed list
   expect(String(view({ ...s, agents: [], inventory: { ...base.inventory }, waiting: { ...waiting, items } }))).toContain("Nothing happened yet today.");
   expect(String(view({ ...s, today: { complete: false, agents: [] } }))).not.toContain("Nothing happened yet today.");
 });
+
+test("home uses the chosen name verbatim and draws no dot for an unpriced day", () => {
+  const user = { ...me, username: "meera" };
+  const usage = { known: true, window: { until: "2026-10-04T08:00:00Z" }, day: [{ key: "Monday", requests: 1, usd: null }],
+    model: [], company: [], leftOut: 0, total: { requests: 1, usd: null } };
+  const state = { ...base, me: user, usage, waiting: { ...waiting, person: user, items: items.slice(0, 1) } };
+  const plain = String(view(state));
+  expect(plain).toContain(", meera.");
+  expect(plain).toContain("No price reported");
+  expect(plain).not.toContain('class="bars"');
+  expect(String(view({ ...state, greeting: "mEeRa <b>" }))).toContain(", mEeRa &lt;b&gt;.");
+});

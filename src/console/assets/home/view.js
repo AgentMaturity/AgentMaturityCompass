@@ -4,7 +4,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
 import { keepMyWork } from "../look/parts/account.js";
-import { agentUrl, builder, clock, cost, day, deadline, demo, owner, planUrl, projects, records, stamp } from "./facts.js";
+import { agentUrl, builder, clock, cost, day, deadline, demo, greetingName, owner, planUrl, projects, records, stamp } from "./facts.js";
 import { blocked, jobDoor, notices, stopWords, summary, update } from "./common.js";
 
 const ask = main => html`<a class="pane h-ask" href="./chat">Ask any AI a question
@@ -69,7 +69,8 @@ function stopTitle(s) {
 
 function headline(s, d) {
   const hour = new Date(s.now).getHours();
-  const hello = `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}, ${s.me.username}.`;
+  const name = s.greeting ?? greetingName(s.me);
+  const hello = `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}${name ? ", " + name : ""}.`;
   const notes = d.notes.map(t => html`<p class="sub">${t}</p>`);
   if (d.kind === "first") return first(s, d.title);
   if (["quiet", "partial"].includes(d.kind)) return html`<div class="h-calm">
@@ -94,7 +95,7 @@ function money(u) {
     <p>Nothing asked yet this month.</p><a href="./integrations">See what each AI costs</a></div>`;
   const top = Math.max(...u.day.map(b => b.usd ?? 0), 0.01);
   return html`<div class="h-cost"><h3>AI this month</h3><p class="h-big num">${cost(u.total)}</p>
-    <span class="bars" aria-hidden="true">${u.day.map(b => html`<i style="--v:${(b.usd ?? 0) / top}"></i>`)}</span>
+    ${u.day.some(b => b.usd > 0) && html`<span class="bars" aria-hidden="true">${u.day.map(b => html`<i style="--v:${(b.usd ?? 0) / top}"></i>`)}</span>`}
     <p class="small soft">Estimate through ${stamp(Date.parse(u.window.until))}. ${u.note}</p>
     <details id="prices"><summary>See what each AI costs</summary>${[...u.company, ...u.model, ...u.day].map(b => html`<p>${b.key} · ${cost(b)}</p>`)}
     <p>${u.leftOut} questions from tests left out.</p></details></div>`;
