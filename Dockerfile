@@ -24,6 +24,7 @@ COPY src/ src/
 # The build exports the same Python client as an installed AMC package.
 COPY sdk/python/ sdk/python/
 COPY website/tokens.css website/
+COPY website/look/fonts/OFL.txt website/look/fonts/
 COPY api/ api/
 COPY fixtures/policy/ fixtures/policy/
 # Build inputs read by scripts/copy-build-assets.mjs: the adapter claim manifests and the receipts they name.
