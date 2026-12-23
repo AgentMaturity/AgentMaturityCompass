@@ -112,22 +112,9 @@ function readSignedUsersConfig(workspace: string, captured?: UsersPublicationSna
   }
 }
 
-function signUsersConfig(workspace: string): string {
-  const path = usersPath(workspace);
-  if (!pathExists(path)) {
-    throw new Error(`users config not found: ${path}`);
-  }
-  const digest = sha256Hex(readFileSync(path));
-  const signature = signHexDigest(digest, getSigningKey(workspace, "config-signature"));
-  const payload: UsersSignature = {
-    digestSha256: digest,
-    signature,
-    signedTs: Date.now(),
-    signer: "auditor"
-  };
-  const sigPath = usersSigPath(workspace);
-  writeFileAtomic(sigPath, JSON.stringify(payload, null, 2), 0o600);
-  return sigPath;
+/** The bytes of users.yaml.sig, the same for every writer. */
+function signatureFile(digestSha256: string, signature: string): Buffer {
+  return Buffer.from(JSON.stringify({ digestSha256, signature, signedTs: Date.now(), signer: "auditor" } satisfies UsersSignature, null, 2), "utf8");
 }
 
 function loadUsersConfig(workspace: string, options?: { requireValidSignature?: boolean }): UsersFile {
@@ -146,11 +133,11 @@ function loadSignedUsersConfig(workspace: string, options?: { requireValidSignat
   return { config: usersFileSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown), signerPem };
 }
 
-function saveUsersConfig(workspace: string, users: UsersFile): void {
-  // Compatibility writers must refuse a held/locked key before replacing the authenticated body.
-  getSigningKey(workspace, "config-signature");
-  ensureDir(join(workspace, ".amc"));
-  writeFileAtomic(usersPath(workspace), YAML.stringify(usersFileSchema.parse(users)), 0o600);
+/** The save of the synchronous writers, under the users lock. A held or locked key refuses before anything changes; then both files take their places together. */
+function saveSignedUsers(workspace: string, users: UsersFile): void {
+  const list = Buffer.from(YAML.stringify(usersFileSchema.parse(users)), "utf8"), digest = sha256Hex(list);
+  const signature = signatureFile(digest, signHexDigest(digest, getSigningKey(workspace, "config-signature")));
+  replaceSignedList({ list: usersPath(workspace), signature: usersSigPath(workspace) }, { list, signature, previousList: usersPublicationSnapshot(workspace).bytes });
 }
 
 export function initUsersConfig(params: {
@@ -160,8 +147,8 @@ export function initUsersConfig(params: {
 }): { path: string; sigPath: string; owner: UserRecord } {
   const created = withUsersConfigLock(params.workspace, () => {
     const owner = newOwner(params, pathExists(usersPath(params.workspace)) ? listUsers(params.workspace) : []);
-    saveUsersConfig(params.workspace, {v:1, updatedTs:Date.now(), users:[owner]});
-    return { path:usersPath(params.workspace), sigPath:signUsersConfig(params.workspace), owner };
+    saveSignedUsers(params.workspace, { v: 1, updatedTs: Date.now(), users: [owner] });
+    return { path: usersPath(params.workspace), sigPath: usersSigPath(params.workspace), owner };
   });
   if (created.owner.namedTs !== undefined) {
     endThisComputerSessions(params.workspace);
@@ -216,8 +203,7 @@ export function addUser(params: {
     updatedTs: Date.now(),
     users: [...config.users, record]
   };
-  saveUsersConfig(params.workspace, next);
-  signUsersConfig(params.workspace);
+  saveSignedUsers(params.workspace, next);
   // With a second account the terminal cannot tell who sits there: a session that a link opened ends.
   endThisComputerSessions(params.workspace);
   return record;
@@ -244,8 +230,7 @@ function withChangedUser(config: UsersFile, username: string, change: (user: Use
 function changeUserSync(workspace: string, username: string, change: (user: UserRecord) => UserRecord): UserRecord {
   return withUsersConfigLock(workspace, () => {
     const changed = withChangedUser(loadUsersConfig(workspace), username, change);
-    saveUsersConfig(workspace, changed.config);
-    signUsersConfig(workspace);
+    saveSignedUsers(workspace, changed.config);
     return changed.result;
   });
 }
@@ -357,8 +342,8 @@ export function createUsersMutationGuard<Actor extends UsersMutationActor>(input
   };
 }
 
-/** HTTP user mutations expose record metadata, never its password verifier or what AMC noted about the phone. */
-export function publicUsersMutationRecord({ passwordHash: _passwordHash, phoneLinked: _phoneLinked, ...user }: UserRecord): Omit<UserRecord, "passwordHash" | "phoneLinked"> {
+/** HTTP user mutations expose record metadata, never its password verifier. */
+export function publicUsersMutationRecord({ passwordHash: _passwordHash, ...user }: UserRecord): Omit<UserRecord, "passwordHash"> {
   return user;
 }
 
@@ -385,8 +370,7 @@ async function mutateUsersConfigAsync<T>(workspace: string, change: (current: Us
   const beforeSign = () => { assertAuthorized?.(); assertPredecessorCurrent(); };
   const digest = sha256Hex(prepared.bytes);
   const signed = await signWithPurposeKey(workspace, "config-signature", Buffer.from(digest, "hex"), { beforeSign });
-  const signature = Buffer.from(JSON.stringify({ digestSha256: digest, signature: signed.signature.toString("base64"),
-    signedTs: Date.now(), signer: "auditor" } satisfies UsersSignature, null, 2), "utf8");
+  const signature = signatureFile(digest, signed.signature.toString("base64"));
   return withUsersConfigLock(workspace, () => {
     assertAuthorized?.();
     assertPurposePublicationCurrent(workspace, authority, signed);
@@ -450,8 +434,7 @@ export async function setUserPasswordAsync(input: { workspace: string; username:
   const params = { ...input };
   const updated = await mutateUsersConfigAsync(params.workspace, current => withChangedUser(current!, params.username, (user) => {
     if (user.status !== "ACTIVE") throw new UsersAccountOffError(user.username);
-    return { ...user, passwordHash: hashPassword(params.password, { username: user.username }), passwordChangedTs: Math.max(Date.now(), (user.passwordChangedTs ?? 0) + 1),
-      ...(opts.actor?.kind === "spare-code" && { phoneLinked: true as const }) };
+    return { ...user, passwordHash: hashPassword(params.password, { username: user.username }), passwordChangedTs: Math.max(Date.now(), (user.passwordChangedTs ?? 0) + 1) };
   }, false), opts);
   // The password is saved. What fails from here on must not look like a password that was not.
   try { revokeUserSessions(params.workspace, updated.userId); }
@@ -554,8 +537,7 @@ function maybeRehashOnLogin(workspace: string, user: UserRecord, password: strin
       if (index < 0) return "password-rehash-skipped-user-changed";
       const users = config.users.slice();
       users[index] = { ...users[index]!, passwordHash: rehashPassword(password) };
-      saveUsersConfig(workspace, { ...config, updatedTs: Date.now(), users });
-      signUsersConfig(workspace);
+      saveSignedUsers(workspace, { ...config, updatedTs: Date.now(), users });
       return "password-rehashed";
     });
   } catch { return "password-rehash-failed"; } // the old verifier stays

@@ -18,8 +18,6 @@ export const userRecordSchema = z.object({
   namedTs: z.number().int().optional(),
   /** Set by `amc user password`: a session token carries the value it was minted under and stops verifying once it changes. */
   passwordChangedTs: z.number().int().optional(),
-  /** Set together with a password that a spare code brought: a phone is linked to this account. Once the file about it is gone, that is a loss and never a first linking. */
-  phoneLinked: z.literal(true).optional(),
   /** HP-40 (D3): the printed name on electronic signatures; absent means the username is printed. */
   fullName: z.string().min(1).max(256).optional()
 });

@@ -24,6 +24,9 @@ const secondOwner = "amc user add --username <new name> --role OWNER, then amc u
 const minutes = (seconds: number): string => { const count = Math.max(1, Math.ceil(seconds / 60)); return count === 1 ? "one minute" : `${count} minutes`; };
 
 export const recoveryWords = {
+  /** The command without --spare-code, after a wrong current password: whoever forgot it learns here that there is a way back. */
+  forgotten: (name: string) => `That password does not work for ${name}. Nothing changed. Did you forget it? Run amc user password ${name} --spare-code `
+    + `and type one of the recovery codes you saved when you linked your phone. No codes? An owner can set a new password for ${name}: Users page, New password beside ${name}.`,
   question: (name: string) => `Spare code for ${name} (one of the eight recovery codes you saved when you linked your phone):`,
   empty: "Type a spare code, or press Ctrl-C to stop.",
   unsigned: "AMC_NO_SIGN is set in this terminal, so AMC cannot keep a record of what happens here, and it does not reset a password without one. "
@@ -36,14 +39,15 @@ export const recoveryWords = {
     + "or type yours when AMC asks. A spare code does not replace the vault passphrase.",
   damagedList: "The list of accounts does not match its signature, so AMC does not change it. Put .amc/users.yaml and .amc/users.yaml.sig back from a backup, "
     + "then run the command again. No backup? Move both files out of .amc and run amc user init. That starts a new list: every account has to be made again.",
-  damagedCodes: (name: string) => `AMC cannot read the spare codes of ${name}, because the file with them is missing, changed or damaged. `
-    + "Put .amc/studio/operator-factors back from a backup. Nothing changed.",
+  damagedCodes: (name: string) => `AMC cannot read the spare codes of ${name}, because the file with them was changed or damaged. `
+    + `Put .amc/studio/operator-factors back from a backup. No backup? Make a new owner here: ${secondOwner}. Nothing changed.`,
   noSuchAccount: "There is no account with that name here. amc user list shows the names.",
   codeOnCommandLine: "A spare code stands in the command you typed, so it is now in the history of this terminal, and it still works. AMC did not use it. "
-    + "Run amc user password <your name> --spare-code and type another code when AMC asks. Then link your phone again; that makes every old code useless.",
+    + "Run amc user password <your name> --spare-code and type another code when AMC asks. Then link your phone again; that takes every old code off the list.",
   switchedOff: (name: string) => `The account ${name} is switched off. A new password does not switch it on again.`,
-  noCodes: (name: string) => `${name} has no spare codes. Only an owner who linked a phone has them. Another owner can set a new password for ${name}: `
-    + `Users page, New password beside ${name}.`,
+  noCodes: (name: string) => `AMC finds no spare codes for ${name} on this computer. An owner gets them by linking a phone here, and a copy of the workspace from git does not hold them. `
+    + `Another owner can set a new password for ${name}: Users page, New password beside ${name}. No other owner? Put .amc/studio/operator-factors back from a backup, `
+    + `or make a new owner here: ${secondOwner}.`,
   notWritten: "AMC could not keep a record of this, so it goes no further. Nothing changed. Check the free disk space, then run the command again.",
   tooMany: (seconds: number) => `Too many wrong tries. AMC takes the next one in ${minutes(seconds)}. Nothing changed.`,
   wrong: (name: string) => `That code does not work for ${name}. Check it, or take another one; each code works once. Nothing changed.`,

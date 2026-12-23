@@ -6,7 +6,7 @@ import { activeUserRecord, authenticateUser, clearSessionCookie, createPasswordS
   verifyTrackedSessionToken, type LoginRehashOutcome } from "../auth/authApi.js";
 import { normalizeUsername, type UserRecord } from "../auth/userSchema.js";
 import { nameForRecord } from "../auth/passwordRecoveryWords.js";
-import { checkOwnerCode, factorConfigured, LinkedPhoneMissingError } from "../auth/ownerFactor.js";
+import { checkOwnerCode, factorConfigured } from "../auth/ownerFactor.js";
 import { ownerChecks, type CodeInput } from "../auth/ownerChallenge.js";
 import { sha256Hex } from "../utils/hash.js";
 import { secretEquals } from "../utils/secretEquals.js";
@@ -96,14 +96,7 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
       rehash = auth.rehash;
       if (user.roles.includes("OWNER")) {
         const account = { kind: "workspace" as const, root: workspace, userId: user.userId, username: user.username };
-        let linked: boolean;
-        try { linked = factorConfigured(account); }
-        catch (error) {
-          if (!(error instanceof LinkedPhoneMissingError)) throw error;
-          await recordLogin({ workspace, auditType: "HUMAN_LOGIN_FAILED", severity: "MEDIUM", payload: { username, reason: "the file about the linked phone is missing" } });
-          return send(409, { error: error.message });
-        }
-        if (typeof data.oneTimeCode === "string" && linked) {
+        if (typeof data.oneTimeCode === "string" && factorConfigured(account)) {
           ownerGeneration = checkOwnerCode(account, data.oneTimeCode) ?? undefined;
           if (!ownerGeneration) return fail("second factor refused");
           method = "authenticator";

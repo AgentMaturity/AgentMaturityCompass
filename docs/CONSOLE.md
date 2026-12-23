@@ -73,15 +73,23 @@ Authenticator codes help when a password leaks. They can still be phished. An ad
 
 With a spare code, only the password changes. The used code leaves the list and every sign-in of the account ends. The linked phone, the roles, the signing keys and the vault passphrase stay as they are, and AMC still asks for the six digits from your phone. If it is gone, choose **Use a recovery code** there; that takes a second code. Before it takes the last code, AMC says what follows and waits for your yes.
 
-From then on the signed list of accounts remembers that a phone is linked. If `.amc/studio/operator-factors` is missing later, AMC does not link another phone to that account. This also happens in a copy of the workspace from git, because `studio/` is never in it. Put the folder back from a backup, or make a new owner account.
-
 **What the others see.** When a spare code or somebody else sets a password, that person and every owner read about it at the top of the next page they open: when, how, and what to do if it was not expected. Every owner reads the same way that somebody made or removed an owner in a terminal. The notice stays until the reader presses **I have read it**. It is part of the signed list of accounts, so it is saved with the change itself.
 
-No page and no route takes a spare code for a password. AMC refuses without a terminal, inside a coding agent, in agent mode, inside `amc shell`, in a folder that belongs to another account of the computer, and with `AMC_NO_SIGN=1`. After ten wrong codes in 15 minutes it takes no more until that time is over, also after a restart. After five in a row it waits a minute. AMC records each try before it asks for the code, and what came of it (`PASSWORD_RESET` in the ledger, `HUMAN_PASSWORD_RESET` in `.amc/studio/audit/human.log`). If it cannot record, it does not ask. No code is ever recorded.
+**You do not know who it was?** Whoever did it can open the vault on that computer, so a new password alone does not stop them.
 
-Four things to know:
+1. Run `amc vault passphrase` in the workspace folder there. It also forgets a saved passphrase.
+2. Run `amc down`, then `amc up`. An AMC that keeps running cannot open the vault any more. Can somebody else use your account of that computer? Then say no when AMC offers to remember the new passphrase. The Mac app starts only when it is remembered.
+3. Sign in, choose **Use a recovery code** and link your phone again. You get eight new codes.
+4. Set a new password. On **Users**, look for owners that you do not know.
 
-- Lists saved before this version open this way too. Whoever has a list and can use that computer and its vault can take over the account.
+[When to rotate](VAULT.md#when-to-rotate) says what else to change.
+
+No page and no route takes a spare code for a password. AMC refuses without a terminal, inside a coding agent, in agent mode, inside `amc shell`, in a folder that belongs to another account of the computer, and with `AMC_NO_SIGN=1`. After ten wrong codes in 15 minutes it takes no more until that time is over, also after a restart. After five in a row it waits a minute. AMC records each try before it asks for the code, and what came of it (`PASSWORD_RESET` in the ledger, `HUMAN_PASSWORD_RESET` in `.amc/studio/audit/human.log`). If it cannot record, it does not ask. No code is ever recorded. AMC signs its records with keys from the vault, so a try with a closed vault is refused and leaves no record: for example by a program that does not have the vault passphrase.
+
+Five things to know:
+
+- Somebody with one of your codes, that computer and its open vault can take over the whole account, without your phone. Lists saved before this version open this way too, so keep yours where nobody else can read it.
+- The codes work only where `.amc/studio/operator-factors` is. A copy of the workspace from git does not hold that folder.
 - Type a code only when AMC asks for it. Behind the command it stays in the history of the terminal, so AMC refuses it there. It still works: link your phone again.
 - A backup brings used codes back. After you restore `.amc/studio/operator-factors`, link your phone again.
 - The Mac app has its own steps: see [How the app signs you in](DESKTOP_PACKAGES.md#how-the-app-signs-you-in).

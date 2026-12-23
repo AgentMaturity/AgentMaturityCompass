@@ -7,6 +7,7 @@ import {
   addUser, addUserAsync, authenticateUser, createSession, createSessionAsync, initUsersConfig, listUsers, revokeSessionByToken, revokeUser, revokeUserAsync, setUserPasswordAsync,
   setUserRoles, setUserRolesAsync, usersConfigPath, usersConfigSigPath, verifyTrackedSessionToken, verifyUsersConfigSignature
 } from "../src/auth/authApi.js";
+import { recoveryWords } from "../src/auth/passwordRecoveryWords.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -133,4 +134,16 @@ test("password authority is current, local and restricted to the account or an o
   await userPasswordCliAsync(input, ownerSession);
   expect(verifyTrackedSessionToken({ workspace, token: ownerSession.token }).ok).toBe(false);
   expect(authenticateUser(input).ok).toBe(true);
+});
+
+test("a wrong current password that a person typed names the way back; a file, a program and an account that is switched off get the short refusal", async () => {
+  const workspace = workspaceWithOwner(), wrong = { username: "owner", currentPassword: "incorrect" };
+  addUser({ workspace, username: "member", roles: ["VIEWER"], password: "member-pass-123" });
+  const before = usersFiles(workspace), change = (username: string, proof: Parameters<typeof userPasswordCliAsync>[1]) => userPasswordCliAsync({ workspace, username, password: NEW }, proof);
+  // For somebody else's account too it is the one who types who may have forgotten the password.
+  for (const target of ["owner", "member"]) await expect(change(target, { ...wrong, typed: true })).rejects.toThrow(recoveryWords.forgotten("owner"));
+  await expect(change("owner", wrong)).rejects.toThrow("Prove a current session");
+  expect(usersFiles(workspace)).toEqual(before);
+  revokeUser({ workspace, username: "member" });
+  await expect(change("member", { username: "member", currentPassword: "member-pass-123", typed: true })).rejects.toThrow("Prove a current session");
 });

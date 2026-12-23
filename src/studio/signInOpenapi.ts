@@ -23,7 +23,7 @@ const refused = { "400": { description: "A required field is missing or the sign
 const loginResponses = { ...refused,
   "202": { description: "Sign-in is incomplete. Keep the temporary browser cookie and follow the next owner check.",
     content: { "application/json": { schema: object({ check: { ...flag, enum: [true] } }, ["check"]) } } },
-  "409": { description: "The sign-in changed before it could finish, or the file about a linked phone is missing. The error says which." },
+  "409": { description: "The sign-in changed before it could finish. Sign in again." },
   "429": { description: "Too many attempts. Wait before trying again." } };
 
 function passwordFlow(host: boolean): Control[] {

@@ -158,9 +158,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("in a browser: an owner he
     const helper = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await helper.addCookies([{ name, value, url }]);
     const users = await helper.newPage(), shot = async (page: typeof users, file: string) => {
-      const folder = process.env.AMC_TRIAL_SHOTS;
-      if (folder) await page.screenshot({ path: join(folder, `${file}.png`), fullPage: true });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const folder = process.env.AMC_TRIAL_SHOTS, own = page.viewportSize()!;
+      for (const width of [720, own.width]) {
+        await page.setViewportSize({ ...own, width });
+        if (folder) await page.screenshot({ path: join(folder, `${file}-${width}.png`), fullPage: true });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${file} at ${width}`).toBe(true);
+      }
     };
     await users.goto(`${url}/console/users`);
     const row = (who: string) => users.locator("#userRows tr").filter({ has: users.getByRole("cell", { name: who, exact: true }) });
@@ -180,14 +183,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("in a browser: an owner he
     await person.goto(`${url}/console/login`);
     await person.getByText("Forgot your password?", { exact: true }).click();
     await person.getByText("Ask an owner of this workspace.").waitFor();
-    await shot(person, "login-forgot-mobile");
+    await shot(person, "login-forgot");
     await person.locator("#loginUser").fill("max");
     await person.locator("#loginPass").fill(chosen);
     await person.locator("#loginBtn").click();
     const notice = person.getByRole("region", { name: "An account changed" });
     await notice.waitFor({ timeout: 12_000 });
     expect(await notice.innerText()).toContain("by ada on the Users page.");
-    await shot(person, "notice-mobile");
+    await shot(person, "notice");
     await notice.getByRole("button", { name: "I have read it" }).click();
     await notice.waitFor({ state: "detached" });
     await person.goto(`${url}/console/a4`);

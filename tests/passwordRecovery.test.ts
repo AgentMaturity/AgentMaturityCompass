@@ -2,24 +2,26 @@
  * The way back for an owner who forgot the password, in a real workspace: a spare code of the linked phone, typed at a
  * terminal, sets a new password. The codes come from the linking while the test runs. None is written down here.
  */
-import { createHash, createHmac } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import YAML from "yaml";
 import { addUser, authenticateUser, initUsersConfig, listUsers, publicUsersMutationRecord, revokeUser, usersConfigPath, usersConfigSigPath, verifyUsersConfigSignature } from "../src/auth/authApi.js";
 import { verifyHumanActionLog } from "../src/auth/humanLog.js";
-import { beginEnrollment, factorGeneration, LinkedPhoneMissingError, ownerFactorPath, spareCode, type FactorAccount } from "../src/auth/ownerFactor.js";
+import { beginEnrollment, factorGeneration, ownerFactorPath, spareCode, type FactorAccount } from "../src/auth/ownerFactor.js";
 import { acceptOwnerLink, issueOwnerLink } from "../src/auth/ownerLink.js";
-import { provePasswordOwner } from "../src/auth/ownerProof.js";
 import { setPasswordWithSpareCode } from "../src/auth/passwordRecovery.js";
 import { recoveryWords as words } from "../src/auth/passwordRecoveryWords.js";
 import { authenticatorCode } from "../src/auth/totp.js";
+import { getSigningKey, signHexDigest } from "../src/crypto/keys.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import { setMode } from "../src/mode/mode.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
-import { lockVault } from "../src/vault/vault.js";
+import { rememberVaultPassphrase } from "../src/vault/passphraseStore.js";
+import { lockVault, vaultStatus } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 
 const fault = vi.hoisted(() => ({ save: null as null | "before" | "after-code" | "half", record: null as null | string }));
@@ -41,7 +43,7 @@ vi.mock("../src/studio/studioAudit.js", async importOriginal => {
   return { ...real, writeStudioAuditEventAsync };
 });
 
-const OLD = "ada-old-pass-12345", NEW = "ada-new-pass-67890", recoveryMissing = words.damagedCodes("ada");
+const OLD = "ada-old-pass-12345", NEW = "ada-new-pass-67890";
 const roots: string[] = [], servers: { close: () => Promise<void> }[] = [];
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: Date.now() }); });
 afterEach(async () => {
@@ -169,6 +171,18 @@ describe("back in with a spare code", () => {
     expect(signsIn(root, NEW)).toBe(true);
   });
 
+  test("ten wrong passwords on the sign-in page do not close the terminal, and after the reset the page takes the new password at once", async () => {
+    const root = workspace(), phone = linkPhone(root);
+    const api = await startStudioApiServer({ workspace: root, host: "127.0.0.1", port: 0, token: "way-back-admin-token" });
+    servers.push(api);
+    const signIn = async (password: string): Promise<number> => (await fetch(`${api.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "ada", password, oneTimeCode: phone.digits() }) })).status;
+    for (let i = 0; i < 10; i++) expect(await signIn("not the password")).toBe(401);
+    expect(await signIn(OLD)).toBe(429);
+    expect(await reset(root, person({ code: phone.codes[0] }))).toMatchObject({ codesLeft: 7 });
+    expect(await signIn(NEW)).toBe(200);
+  });
+
   test("two terminals with one code: one wins, the other saves nothing and says that the code is gone", async () => {
     const root = workspace(), phone = linkPhone(root), code = phone.codes[0];
     const passwords = ["first-new-pass-123", "second-new-pass-123"];
@@ -236,6 +250,25 @@ describe("who and where", () => {
     expect(await reset(root, person({ code }))).toMatchObject({ codesLeft: 7 });
   });
 
+  test("a program that brings the passphrase of the vault with it is on record too, and one without it opens nothing", async () => {
+    const root = workspace(), { codes: [code] } = linkPhone(root);
+    const programs = [{ tty: false }, { env: { CLAUDECODE: "1" } }, { env: { AMC_REPL: "1" } }].map(where => person({ code, ...where }));
+    for (const at of programs) { lockVault(root); await expect(reset(root, at)).rejects.toThrow(); }
+    const recorded = ["refused: no person at a terminal: no-tty", "refused: no person at a terminal: agent-marker", "refused: inside amc shell"];
+    expect(steps(root)).toEqual(recorded);
+    // Without it AMC cannot sign a record. A passphrase that is saved on this computer is for a person at a terminal.
+    vi.stubEnv("AMC_VAULT_REMEMBER_FILE", join(root, "remembered.json"));
+    rememberVaultPassphrase(root, process.env.AMC_VAULT_PASSPHRASE!);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
+    for (const at of programs) {
+      lockVault(root);
+      await expect(reset(root, at)).rejects.toThrow();
+      expect(vaultStatus(root).unlocked).toBe(false);
+    }
+    expect(steps(root)).toEqual(recorded);
+    for (const at of programs) expect(at.asked).toEqual([]);
+  });
+
   test("without a record there is no question: unsigned mode, and a ledger that takes nothing", async () => {
     const root = workspace(), phone = linkPhone(root), code = phone.codes[0], at = person({ code });
     const before = { sessions: sessions(root), list: list(root) };
@@ -270,45 +303,31 @@ describe("a code in the wrong field", () => {
   });
 });
 
-describe("one code is not both parts of a sign-in", () => {
-  test("after a reset nobody links another phone by taking the file away, on any of the ways to a first phone", async () => {
-    const root = workspace(), phone = linkPhone(root), token = "way-back-admin-token", file = ownerFactorPath(phone.account), kept = readFileSync(file);
-    const api = await startStudioApiServer({ workspace: root, host: "127.0.0.1", port: 0, token });
-    servers.push(api);
+describe("the phone after a reset", () => {
+  test("a lost file about the phone keeps nobody out: a first phone links as before, and a list with the mark of the version before opens too", async () => {
+    const root = workspace(), phone = linkPhone(root), file = ownerFactorPath(phone.account);
     await reset(root, person({ code: phone.codes[0] }));
-    const after = readFileSync(file);
+    const { users, ...rest } = YAML.parse(readFileSync(usersConfigPath(root), "utf8")) as { users: object[] };
+    writeFileSync(usersConfigPath(root), YAML.stringify({ ...rest, users: users.map(user => ({ ...user, phoneLinked: true })) }));
+    const digestSha256 = digest(usersConfigPath(root)), signature = signHexDigest(digestSha256, getSigningKey(root, "config-signature"));
+    writeFileSync(usersConfigSigPath(root), JSON.stringify({ digestSha256, signature, signedTs: Date.now(), signer: "auditor" }));
+    expect([signsIn(root, NEW), "phoneLinked" in publicUsersMutationRecord(listUsers(root)[0]!)]).toEqual([true, false]);
     rmSync(file);
-    const words = new LinkedPhoneMissingError("ada").message;
-    expect(() => issueOwnerLink(phone.account)).toThrow(words);
-    // A link file written by hand: its form is no secret.
-    const links = join(root, ".amc", "studio", "operator-links"), digest = (text: string) => createHash("sha256").update(text).digest("hex");
-    mkdirSync(links, { recursive: true, mode: 0o700 });
-    writeFileSync(join(links, `${digest(JSON.stringify(["workspace", phone.account.userId, "ada"]))}.json`),
-      JSON.stringify({ digest: digest("written by hand"), issued: Date.now() }), { mode: 0o600 });
-    expect(() => acceptOwnerLink(phone.account, "written by hand")).toThrow(words);
-    await expect(provePasswordOwner(root, listUsers(root)[0]!, async () => "000000")).rejects.toThrow(words);
-    // The page, with the code of the hand-written file, and the way of the Mac app, which needs no code for a first phone.
-    const deviceProof = createHmac("sha256", token).update(JSON.stringify(["amc-device-enrollment/v1", "ada", NEW])).digest("hex");
-    for (const more of [{}, { ownerSetup: "written by hand" }, { deviceProof }, { oneTimeCode: phone.digits() }]) {
-      const answer = await fetch(`${api.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "ada", password: NEW, ...more }) });
-      expect([answer.status, await answer.json(), answer.headers.get("set-cookie")]).toEqual([409, { error: words }, null]);
-    }
-    expect(log(root, "HUMAN_LOGIN_FAILED").map(entry => entry.reason)).toEqual(Array.from({ length: 4 }, () => "the file about the linked phone is missing"));
-    await expect(reset(root, person({ code: phone.codes[1] }))).rejects.toThrow(recoveryMissing);
-    writeFileSync(file, after, { mode: 0o600 });
-    const back = await fetch(`${api.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "ada", password: NEW, oneTimeCode: phone.digits() }) });
-    expect(back.status).toBe(200);
-    // A backup of the file brings the used code back. The documents say so.
-    writeFileSync(file, kept, { mode: 0o600 });
-    expect(spareCode(phone.account, phone.codes[0], false)).toMatchObject({ left: 7 });
+    await expect(reset(root, person({ code: phone.codes[1] }))).rejects.toThrow(words.noCodes("ada"));
+    const api = await startStudioApiServer({ workspace: root, host: "127.0.0.1", port: 0, token: "way-back-admin-token" });
+    servers.push(api);
+    const signIn = (more: object) => fetch(`${api.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "ada", password: NEW, ...more }) });
+    expect((await signIn({})).status).toBe(202);
+    expect(acceptOwnerLink(phone.account, issueOwnerLink(phone.account))).toBe(true);
+    const next = linkPhone(root);
+    expect((await signIn({ oneTimeCode: next.digits() })).status).toBe(200);
   });
 
-  test("the note stays inside the signed list, and an account that never used a spare code links its first phone as before", () => {
-    const root = workspace(), { userId } = listUsers(root)[0]!, account: FactorAccount = { kind: "workspace", root, userId, username: "ada" };
-    linkPhone(root);
-    rmSync(ownerFactorPath(account));
-    expect(acceptOwnerLink(account, issueOwnerLink(account))).toBe(true);
-    expect(publicUsersMutationRecord({ ...listUsers(root)[0]!, phoneLinked: true })).not.toHaveProperty("phoneLinked");
+  test("a kept copy of the file brings used codes back, as the guide says", async () => {
+    const root = workspace(), phone = linkPhone(root), file = ownerFactorPath(phone.account), kept = readFileSync(file);
+    await reset(root, person({ code: phone.codes[0] }));
+    writeFileSync(file, kept, { mode: 0o600 });
+    expect(spareCode(phone.account, phone.codes[0], false)).toMatchObject({ left: 7 });
   });
 });
 
@@ -330,6 +349,13 @@ describe("when it does not go through", () => {
     await expect(reset(root, person({ code: phone.codes[1] }))).rejects.toThrow(`That code is used up. ${words.damagedList}`);
     expect(steps(root).filter(step => step.startsWith("not-saved"))).toEqual(["not-saved: not saved", "not-saved: not saved", "not-saved: no new password",
       "not-saved: not saved", "not-saved: list of accounts damaged"]);
+  });
+
+  test("a code that somebody uses on the sign-in page before the new password is typed sets no password any more", async () => {
+    const root = workspace(), { account, codes: [code] } = linkPhone(root), before = list(root);
+    const newPassword = async (): Promise<string> => { beginEnrollment(account, code); return NEW; };
+    await expect(setPasswordWithSpareCode({ workspace: root, username: "ada", newPassword }, person({ code }))).rejects.toThrow("This run saved nothing. That code is used up. Run the command again with another code.");
+    expect([list(root), signsIn(root, OLD), signsIn(root, NEW)]).toEqual([before, true, false]);
   });
 
   test("the last code, or a phone that is off: AMC says what follows, and only a yes goes on", async () => {

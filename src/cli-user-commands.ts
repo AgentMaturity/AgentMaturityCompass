@@ -63,7 +63,7 @@ async function proofFor(username: string, opts: ProofOptions): Promise<PasswordP
   if (opts.currentPasswordFile !== undefined)
     return { username: actor, readCode, currentPassword: readAccountSecret(opts.currentPasswordFile, "current password") };
   if (process.stdin.isTTY !== true) return undefined;
-  return { username: actor, readCode, currentPassword: await maskedPrompt(`Current password for ${actor}`, value => value.length > 0 || "Enter your current password") };
+  return { username: actor, readCode, typed: true, currentPassword: await maskedPrompt(`Current password for ${actor}`, value => value.length > 0 || "Enter your current password") };
 }
 
 /** The way back for an owner who forgot the password: this terminal, one spare code, a new password. */

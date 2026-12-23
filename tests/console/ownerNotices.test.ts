@@ -1,7 +1,8 @@
 /** The notice at the top of every page about what somebody else did to an account (src/auth/ownerNotices.ts). */
 import { readFileSync } from "node:fs";
+import vm from "node:vm";
 import { describe, expect, test } from "vitest";
-import { noticeWords, showOwnerNotices } from "../../src/console/assets/ownerNotices.js";
+import { noticeWords, passwordSavedText, showOwnerNotices } from "../../src/console/assets/ownerNotices.js";
 import { FakeDocument } from "./fakeDom.js";
 
 const ts = new Date(2026, 11, 23, 14, 5).getTime(), when = "23 December 2026, 14:05";
@@ -16,16 +17,21 @@ function page(name = "home") {
 }
 
 describe("the words of a notice", () => {
-  test("a password that came with a spare code: the others learn what stops a person who holds the list, and ada what makes it useless", () => {
+  test("a password that came with a spare code: everybody closes the vault first, then the password and the codes are replaced", () => {
     const others = noticeWords(code, bob);
     expect(others.title).toBe("A new password was set for ada");
     expect(others.line).toBe(`${when}, with a spare code, in a terminal on the computer that keeps this workspace (computer account: maria). Spare codes left: 7.`);
-    for (const part of ["Did ada not do this?", "The spare codes of ada still work", '"Use a recovery code"', "links the phone again", "Revoke switches the account off for good"]) expect(others.todo).toContain(part);
+    expect(others.todo).toMatch(/^Did ada not do this\? .*amc vault passphrase.*amc down, amc up.*New password beside ada.*The other spare codes of ada still work.*"Use a recovery code".*links the phone again.*Revoke switches the account off for good\.$/);
     const self = noticeWords(code, ada);
     expect(self.title).toBe("A new password was set for you");
-    for (const part of ["Was that not you?", "link your phone again", "amc user password ada"]) expect(self.todo).toContain(part);
-    // After the last code there is no list that could still work.
-    for (const reader of [ada, bob]) expect(noticeWords({ ...code, codesLeft: 0 }, reader).todo).not.toMatch(/still work|recovery code/);
+    expect(self.todo).toMatch(/^Was that not you\? .*amc vault passphrase.*amc down, amc up.*"Use a recovery code".*link your phone again.*amc user password ada\.$/);
+    for (const reader of [ada, bob]) {
+      expect(noticeWords(code, reader).todo).not.toMatch(/Only that|useless/);
+      // After the last code there is no list that could still work.
+      const last = noticeWords({ ...code, codesLeft: 0 }, reader).todo;
+      expect(last).toMatch(/amc vault passphrase.*amc down, amc up.*[Nn]ew password/);
+      expect(last).not.toMatch(/still work|recovery code/);
+    }
   });
 
   test("a password from another owner: the person learns who knows it, whatever the role", () => {
@@ -40,7 +46,7 @@ describe("the words of a notice", () => {
   test("a new owner, an owner who is none any more, and a kind that this version does not know", () => {
     const eve = noticeWords({ kind: "new-owner", ts, username: "eve", osUser: "maria" }, bob);
     expect([eve.title, eve.line]).toEqual(["eve is an owner now", terminal]);
-    for (const part of ["approve, sign and change every account", "Set roles", "Revoke", "amc vault passphrase"]) expect(eve.todo).toContain(part);
+    for (const part of ["approve, sign and change every account", "Set roles", "Revoke", "amc vault passphrase", "amc down, amc up"]) expect(eve.todo).toContain(part);
     const gone = { kind: "owner-gone", ts, username: "ada", osUser: "maria" };
     expect(noticeWords(gone, bob)).toMatchObject({ title: "ada is not an owner any more", line: terminal });
     expect(noticeWords(gone, { ...ada, roles: ["VIEWER"] })).toMatchObject({ title: "You are not an owner here any more", todo: "You did not expect this? Talk to an owner in person." });
@@ -84,5 +90,32 @@ describe("the notice on the page", () => {
   test("every page with the shared session client shows it, also without a network", () => {
     expect(readFileSync("src/console/assets/api.js", "utf8")).toContain('showOwnerNotices(state.me, (seen) => apiPost("/users/notices/read", { seen }))');
     expect(readFileSync("src/console/assets/sw.js", "utf8")).toContain('assetPath("assets/ownerNotices.js")');
+  });
+});
+
+describe("the button New password on the Users page", () => {
+  type Question = { label: string; type?: string; check?: (text: string) => string | null };
+  /** The code of the page with stand-ins around it. ada presses the button beside max; null closes a question. */
+  async function press(password: string | null, digits: string | null) {
+    const app = readFileSync("src/console/assets/app.js", "utf8"), start = app.indexOf("async function renderUsers()");
+    const sent: unknown[] = [], asked: Question[] = [], said: string[] = [], pressed: Array<() => Promise<void>> = [], button = { getAttribute: () => "max" };
+    const rows = { dataset: {}, querySelectorAll: (which: string) => which === "button[data-password]" ? [button] : [] };
+    const page = vm.createContext({ root: {}, window: { location: { pathname: "/console/users" } }, document: { getElementById: (id: string) => id === "userRows" ? rows : {} },
+      getCurrentUser: () => ada, apiGet: async () => ({ users: [max] }), apiPost: async (path: string, body: object) => { sent.push([path, body]); },
+      card: String, htmlEscape: String, plainCodeHtml: String, userRolesSelect: String, pageRows: () => undefined, passwordSavedText, setStatus: (text: string) => { said.push(text); },
+      askInline: async (_beside: object, question: Question) => { asked.push(question); return question.label.startsWith("New password for max") ? password : digits; },
+      onAction: (what: object, _event: string, run: () => Promise<void>) => { if (what === button) pressed.push(run); } });
+    vm.runInContext(app.slice(start, app.indexOf("\n}\n", start) + 2), page);
+    await (page.renderUsers as () => Promise<void>)();
+    await pressed[0]!();
+    return { sent, asked, said };
+  }
+
+  test("sends each answer in its own field, and a closed question sends nothing", async () => {
+    const { sent, asked, said } = await press("max-new-pass-123", "123456");
+    expect(sent).toEqual([["/users/password", { username: "max", password: "max-new-pass-123", oneTimeCode: "123456" }]]);
+    expect([asked[0]!.type, asked[0]!.check!("eleven-char"), asked[0]!.check!("twelve-chars")]).toEqual(["password", "Use at least 12 characters.", null]);
+    expect(said).toEqual([passwordSavedText("max", false)]);
+    for (const [password, digits] of [[null, "123456"], ["max-new-pass-123", null]] as const) expect((await press(password, digits)).sent).toEqual([]);
   });
 });

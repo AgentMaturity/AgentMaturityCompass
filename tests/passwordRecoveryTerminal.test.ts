@@ -64,6 +64,17 @@ test("a person says yes to the saved passphrase, types a code and a new password
   expect([signsIn(root, OLD), signsIn(root, NEW)]).toEqual([false, true]);
 }, 120_000);
 
+test("the command without --spare-code tells somebody who types a wrong current password how to get back in", async () => {
+  const { root, codes } = workspace(), before = readFileSync(usersConfigPath(root), "utf8");
+  const { code, output } = await terminal(root, ["ada"], codes, [
+    { waitFor: "Use the vault passphrase saved in", send: "y\r" },
+    { waitFor: "Password for ada", send: `${NEW}\r` }, { waitFor: "Repeat the password for ada", send: `${NEW}\r` },
+    { waitFor: "Current password for ada", send: "not-the-old-pass-1\r" }, { waitFor: "New password beside ada" }]);
+  expect(code).toBe(1);
+  expect(output).toContain(words.forgotten("ada"));
+  expect(readFileSync(usersConfigPath(root), "utf8")).toBe(before);
+}, 120_000);
+
 test("no to the saved passphrase leaves everything as it was, and the words say that a code does not replace it", async () => {
   const { root, codes, account } = workspace(), before = [usersConfigPath(root), ownerFactorPath(account)].map(path => readFileSync(path, "utf8"));
   const { code, output } = await terminal(root, ["ada", "--spare-code"], codes, [

@@ -49,6 +49,8 @@ async function refuse(workspace: string, reason: string, words: string, person?:
 async function assertPersonHere(workspace: string, io: Terminal): Promise<void> {
   const env = io.env ?? process.env;
   if (process.env.AMC_NO_SIGN === "1") throw new Error(say.unsigned);
+  // Before the first refusal: a record is signed with the keys of the vault. This uses the passphrase of the environment, never a saved one.
+  if (!vaultStatus(workspace).unlocked) try { unlockVault(workspace); } catch { /* A closed vault cannot sign a record. */ }
   if (env.AMC_REPL === "1") await refuse(workspace, "inside amc shell", say.shell);
   const person = interactiveOperator({ workspace, env, ...(io.stdin && { stdin: io.stdin }) });
   if (!person.ok) await (person.reason === "declined" ? refuse(workspace, "vault closed", say.vault)
@@ -56,8 +58,7 @@ async function assertPersonHere(workspace: string, io: Terminal): Promise<void> 
   const folder = lstatSync(join(workspace, ".amc"), { throwIfNoEntry: false });
   if (!folder) throw new Error(say.noWorkspace);
   if (process.platform !== "win32" && folder.uid !== process.getuid?.()) await refuse(workspace, "another account of the computer", say.otherAccount);
-  if (vaultStatus(workspace).unlocked) return;
-  try { unlockVault(workspace); } catch { throw new Error(say.vault); }
+  if (!vaultStatus(workspace).unlocked) throw new Error(say.vault);
 }
 
 /** The owner that the name means, from the signed list, with a phone that was linked once. */

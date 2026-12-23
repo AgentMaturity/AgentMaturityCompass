@@ -1,5 +1,4 @@
 import { createHmac, randomBytes, type KeyObject } from "node:crypto";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import qrcode from "qrcode-generator";
 import { z } from "zod";
@@ -11,7 +10,6 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { secretEquals } from "../utils/secretEquals.js";
 import { workspaceFactorKey } from "../vault/vault.js";
-import { listVerifiedUsers, usersConfigPath } from "./authApi.js";
 import { acceptedStep } from "./totp.js";
 
 export type FactorAccount = { root: string; kind: "workspace" | "host"; userId: string; username: string };
@@ -75,22 +73,8 @@ export function factorGeneration(account: FactorAccount): string | null {
   return current && !current.recovering ? commitment(account, current.generation) : null;
 }
 
-/** A phone was linked, and the file about it is gone. */
-export class LinkedPhoneMissingError extends Error {
-  constructor(username: string) {
-    super(`AMC linked a phone to ${username} before, but the file about it is not here, so AMC does not link another one. Put .amc/studio/operator-factors back from a backup `
-      + `or from the computer where ${username} linked the phone. No copy? Make a new account: amc user add --username <new name> --role OWNER, then amc user protect <new name>.`);
-    this.name = "LinkedPhoneMissingError";
-  }
-}
-
-/** False only when no phone was ever linked: every way to a first phone asks here. The signed list of accounts remembers
- * the phone once a spare code has set a password, so one code and a deleted file do not open the account. */
 export function factorConfigured(account: FactorAccount): boolean {
-  if (load(account) !== null) return true;
-  if (account.kind === "workspace" && existsSync(usersConfigPath(account.root))
-    && listVerifiedUsers(account.root).users.some(user => user.userId === account.userId && user.phoneLinked)) throw new LinkedPhoneMissingError(account.username);
-  return false;
+  return load(account) !== null;
 }
 
 function fail(account: FactorAccount, state: State) {

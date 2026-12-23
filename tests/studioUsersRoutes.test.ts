@@ -166,6 +166,14 @@ describe("an owner sets a new password for somebody else", () => {
     expect(authenticateUser({ workspace, username: "member", password: "member-route-pass-123" }).ok).toBe(true);
   });
 
+  test("an owner who loses the role before the password is saved changes nothing", async () => {
+    const { workspace, ownerCode, usersFiles } = await studio(), before = usersFiles(), owner = listUsers(workspace).find((user) => user.username === "owner")!;
+    const rights = [true]; // The second look comes right before the save.
+    const assertOwner = (): void => { if (!rights.pop()) throw new Error("not an owner any more"); };
+    await expect(setPasswordAsOwner(workspace, owner, { ...memberNew, oneTimeCode: ownerCode() }, assertOwner)).rejects.toThrow("not an owner any more");
+    expect(usersFiles()).toEqual(before);
+  });
+
   test("an approver cannot do it", async () => {
     const { workspace, post, ownerCode, usersFiles } = await studio();
     addUser({ workspace, username: "max", password: "max-route-pass-123", roles: ["APPROVER", "OPERATOR", "AUDITOR"] });
