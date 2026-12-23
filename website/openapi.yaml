@@ -20231,8 +20231,9 @@ paths:
               $ref: "#/components/schemas/A4CompanyKeys"
       responses:
         "200":
-          description: Local owner or first person before account setup. The companies and whether a key is saved, a
-            test result, the models, or the page to open. No answer holds a key.
+          description: Local owner or first person before account setup. A local operator may ask for the models only.
+            The companies and whether a key is saved, a test result, the models, or the page to open. No answer
+            holds a key.
           content:
             application/json:
               schema:
