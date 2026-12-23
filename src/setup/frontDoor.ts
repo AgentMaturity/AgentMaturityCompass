@@ -232,7 +232,7 @@ async function buildAgent(io: FrontDoorIo, wasRunning: boolean): Promise<void> {
 }
 
 export async function openChat(io: FrontDoorIo): Promise<void> {
-  io.log("AMC starts on this computer and opens a chat in your browser.");
+  io.log("AMC starts on this computer. This takes a few seconds.");
   const ports = io.studioOrigin() ? null : await io.portsIfDefaultBusy();
   if (io.runAmc(["up", "--no-baseline"], true, { ...ports, AMC_OPEN_CHAT: "1" }) !== 0)
     throw new Error("AMC did not start. Check the message above and type amc again.");

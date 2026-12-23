@@ -1,6 +1,7 @@
 import inquirer from "inquirer";
 import { canConfirmLocalPin, monitorPinStatus, pinMonitorKey, PinDeclined, PIN_MONITOR_VOUCHING } from "./trust/monitorPin.js";
 import type { Command } from "commander";
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { relative } from "node:path";
 import { listUsers } from "./auth/authApi.js";
@@ -42,7 +43,7 @@ async function showLink(workspace: string, base: string, purpose: "owner" | "cha
   say("Link, for 10 minutes and one use: " + base + page + code);
   if (!open) return;
   if (process.env.SSH_TTY || process.env.SSH_CONNECTION || process.env.SSH_CLIENT) say("This is a remote session, so AMC opens no browser here.");
-  else if (!await openPrivately(base + page + code)) say("Open the link above in your browser.");
+  else say(await openPrivately(base + page + code) ? "It opens in your browser now." : "Open the link above in your browser.");
 }
 
 /** The link of a named account is signed. If the vault stays locked here, the person signs in as before. */
@@ -53,13 +54,19 @@ function canSignLink(workspace: string, person: UserRecord): boolean {
   catch { return false; }
 }
 
+/** The home folder can be a link, as on many servers. The workspace is always the real path, so compare like with like. */
+function realHome(): string {
+  try { return realpathSync(homedir()); }
+  catch { return homedir(); }
+}
+
 /** A repeated amc up can use the running listener without receiving any credential from it. */
 export async function chatAtTerminal(workspace: string): Promise<boolean> {
   if (!linkTerminal(workspace)) return false;
   const open = process.env.AMC_OPEN_CHAT === "1";
   const base = await verifiedStudio(workspace);
   if (!base) { say(restart); return false; }
-  const folder = relative(homedir(), workspace);
+  const folder = relative(realHome(), workspace);
   const home = folder === "AMC" || folder === "AMC-workspace";
   say("Folder: " + (home ? "~/" + folder : workspace));
   if (peopleState(workspace) === "nobody" && eligible(workspace)) { say(restart); return false; }
