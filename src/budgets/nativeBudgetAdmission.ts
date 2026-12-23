@@ -60,6 +60,19 @@ function localStubDispatch(headerJson: string | undefined, dispatch: NativeBudge
     && dispatch.url === STUB_DISPATCH_URL && sha256Hex(dispatch.body) === header.requestDigest;
 }
 
+/**
+ * A ChatGPT plan and the Codex program choose the length of an answer themselves, so nothing AMC sends bounds it. When
+ * one ends without a size (a person pressed Stop), it counts as the bytes sent plus this many tokens. That is an
+ * assumption, not a bound. Without it, one stopped answer would refuse every question for the rest of the day.
+ */
+const ASSUMED_ANSWER_TOKENS = 50_000;
+const CHOOSE_THEIR_LENGTH: ReadonlySet<string> = new Set(["chatgpt", "helper-codex"]);
+
+function assumedTokens(headerJson: string | undefined, body: Buffer): number | null {
+  const header = headerJson === undefined ? null : parseRequestHeaderMeta(headerJson);
+  return header && CHOOSE_THEIR_LENGTH.has(header.providerId) ? body.length + ASSUMED_ANSWER_TOKENS : null;
+}
+
 type Spend = { kind: "llm"; nativeSessionId: string; headerEventId: string } |
   { kind: "tool"; nativeSessionId: string; toolToken: string; callId: string; actionClass: ToolExecution["actionClass"] };
 
@@ -114,7 +127,7 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
         if (usage.minute.llmTokens >= budget.perMinute.maxLlmTokens) {
           throw new NativeBudgetRefusal(capRefusal(`native model token budget exhausted: ${usage.minute.llmTokens} of ${budget.perMinute.maxLlmTokens} tokens counted in the last minute`, owner, false));
         }
-        if (!stub && dispatch) ceiling = requestTokenCeiling(dispatch.body);
+        if (!stub && dispatch) ceiling = requestTokenCeiling(dispatch.body) ?? assumedTokens(header?.meta_json, dispatch.body);
         if (stub) usd = { usdExposure: LOCAL_STUB_USD_EXPOSURE };
         else if (budget.daily.maxCostUsd !== null) {
           if (usage.daily.llmUnreservedCostRequests > 0) throw new NativeBudgetRefusal("USD exposure is unknown for a prior dispatch without a price reservation");

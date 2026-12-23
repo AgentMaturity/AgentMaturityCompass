@@ -11,6 +11,10 @@ const words = {
   AI_REFUSED: "The AI stopped this answer because of its own rules. Ask in other words or choose another AI.",
   KEY_REFUSED: "The AI company did not accept this key. Check the key in Connections.",
   QUOTA: "This AI has no allowance left right now. Choose another AI.",
+  DAY_LIMIT: "This workspace reached its limit for today. An owner can change it in House rules.",
+  MINUTE_LIMIT: "That was too much for one minute. Send it again in a minute.",
+  SIZE_UNKNOWN: "AMC cannot tell how much an earlier question used, so it stopped here. An owner can look at it and go on: amc budgets reset --agent default --accept-unknown.",
+  NO_PRICE: "This workspace has a limit in dollars, and AMC has no signed price for this AI. An owner can change the limit in House rules.",
   OLD_SPENDING_LIMIT: "Your spending limit was signed for an older form of this request. Look at it and sign it again: amc budgets sign.",
   DEVICE_LENGTH: "This is too long for the small AI. Ask in fewer words or choose another AI.",
   DEVICE_MARK: "The small AI cannot read the signs <| . Take them out and send it again.",
@@ -46,9 +50,17 @@ export function planFailure(status: number, raw: unknown): LlmFailure {
   return status === 400 ? failure("AI_CANNOT", "INVALID_REQUEST") : failure("AI_BUSY", "SERVER");
 }
 
+/** The limit that refused a question, read from the sentence of nativeBudgetAdmission.ts (tests/nativeBudgets.test.ts holds both together). */
+function limitReached(message: string): AiCode | null {
+  if (/^native model (request|token) budget exhausted: /.test(message)) return message.includes(" in the last minute") ? "MINUTE_LIMIT" : "DAY_LIMIT";
+  if (message.includes("(unknownTokenUsage: BLOCK)")) return "SIZE_UNKNOWN";
+  if (message.startsWith("USD budget exhausted")) return "DAY_LIMIT";
+  return message.includes("USD") ? "NO_PRICE" : null;
+}
+
 export function recordedAiFailure(plan: boolean, code: string, message: string): AiCode | null {
   switch (code) {
-    case "AMC_NATIVE_BUDGET_REFUSED": return message === words.OLD_SPENDING_LIMIT ? "OLD_SPENDING_LIMIT" : null;
+    case "AMC_NATIVE_BUDGET_REFUSED": return message === words.OLD_SPENDING_LIMIT ? "OLD_SPENDING_LIMIT" : limitReached(message);
     case "AUTH": return plan ? message?.endsWith(words.PLAN_NOT_ALLOWED) ? "PLAN_NOT_ALLOWED" : "SIGN_IN_AGAIN" : "KEY_REFUSED";
     case "QUOTA": return plan ? "PLAN_USED_UP" : "QUOTA";
     case "CONTEXT_WINDOW_EXCEEDED": return "CHAT_TOO_LONG";
@@ -65,6 +77,6 @@ export const helperFailures = {
   TIMEOUT:"Codex took too long. Check your usage before trying again.",
   OUTPUT_LIMIT:"The answer was too long. Ask for a shorter one.",
   PROTOCOL:"Codex did not return one complete text answer. Check your usage before trying again.",
-  STOPPED:"The answer stopped. Check your usage before trying again.",
+  STOPPED:"AMC stopped this answer. Programs that Codex started may still run. Check your usage before trying again.",
   RECORD_FAILED:"AMC could not save the whole answer. Check the record before trying again."
 } as const;
