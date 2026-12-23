@@ -21,26 +21,25 @@ import type { SignKind } from "../crypto/signing/signerTypes.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { runtimeFirewallPolicyPath } from "../runtime/firewall.js";
-import { loadTrustContext } from "../trust/trustContext.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { auditA4 } from "./a4Audit.js";
 import { controlResultsNow } from "./a4Conformance.js";
-import { compactSpec, hydrateSpecJson } from "./a4Derived.js";
+import { loadA4State, stateOf } from "./a4State.js";
+export { loadA4State, storedSpecOf } from "./a4State.js";
 import { memoryRetentionFloor } from "./adaptMemoryPolicy.js";
 import { releaseEntries } from "./a4Transparency.js";
 import { blockingExecutionsIn, engineRequestStatusesIn, unrecordedResolutionsIn } from "./assembleLockout.js";
-import { resolveRefs } from "./a4Evidence.js";
 import { deploymentAssuranceFacts } from "./a4Preflight.js";
-import { hostSessionsSince, leasePrincipalFacts, liveRolesFor, onePersonSince, usersCreatedSince } from "./a4Identity.js";
+import { hostSessionsSince, leasePrincipalFacts, liveRolesFor, usersCreatedSince } from "./a4Identity.js";
 import { verifyA4Chain } from "./a4Verify.js";
 import {
   acknowledgeable, ACKNOWLEDGEABLE_ITEMS, acknowledgedRecords, ACKNOWLEDGEMENT_TTL_MS, evaluateA4Readiness, gateStatus, isRegulated, pendingReviews, PLAN_ACTIVATION_DEFERRED,
   readinessBindingDigest, readinessMoved, riskTierOf, selfApprovalFacts, type A4Action, type A4EffectRow, type A4GateRow, type A4LiveFacts, type A4ReadinessQuery, type A4ReadinessState
 } from "./a4Readiness.js";
 import {
-  A4_STAGES, DEFAULT_A4_GATE_POLICY, a4DecisionRowSchema, a4EvidenceRefRowSchema, a4GatePolicyV1Schema, a4GateRowSchema, a4IntentV1Schema,
-  a4RevisionRowSchema, flatSlots, gatePolicyDigestOf, gatePolicyOf, mapRiskTier, practiceNow, type A4ChainLink, type A4GatePolicyV1, type A4IntentV1, type A4Principal, type A4ReadinessV1, type A4Stage
+  A4_STAGES, DEFAULT_A4_GATE_POLICY, a4GatePolicyV1Schema, a4IntentV1Schema,
+  flatSlots, gatePolicyDigestOf, gatePolicyOf, mapRiskTier, type A4GatePolicyV1, type A4IntentV1, type A4Principal, type A4ReadinessV1, type A4Stage
 } from "./a4Schema.js";
 import { ledgerBackendGap } from "./a4LedgerBackend.js";
 import { notReadyWords } from "./a4Words.js";
@@ -127,35 +126,6 @@ export function driftedSlots(workspace: string, slots: Record<string, string | n
 }
 
 /**
- * The rows of one verified snapshot as readiness reads them; refs resolved against the ledger and the trust list now.
- * `integrity` reuses a ledger row's chain verdict within one governed attempt (resolveLedgerEvent).
- */
-function stateOf(store: A4Store, snapshot: ReturnType<A4Store["snapshot"]>, now: number, integrity?: Map<string, boolean>): A4ReadinessState {
-  const refRows = snapshot.rows.a4_evidence_refs.map((row) => a4EvidenceRefRowSchema.parse(row));
-  const resolved = resolveRefs(store.ledger, refRows, loadTrustContext(), now, undefined, integrity);
-  return {
-    project: snapshot.head, chain: snapshot.links, members: snapshot.members,
-    // Readers see each Adapt plan the row binds by sha256 (a4Derived), checked; GET …/revisions/:n answers the stored form (storedSpecOf).
-    revisions: snapshot.rows.a4_revisions.map((row) => a4RevisionRowSchema.parse(row))
-      .map((row) => ({ ...row, spec_json: hydrateSpecJson(store.workspace, snapshot.head.project_id, row) })),
-    gates: snapshot.rows.a4_gates.map((row) => a4GateRowSchema.parse(row)),
-    decisions: snapshot.rows.a4_decisions.map((row) => a4DecisionRowSchema.parse(row)),
-    refs: resolved.map((ref, index) => ({ ...ref, revisionNo: refRows[index]!.revision_no })), effects: snapshot.effects,
-    practice: practiceNow(snapshot.links) && onePersonSince(store.workspace, createdTsOf(snapshot.links))
-  };
-}
-/** The signed CREATED record's time; 0 when absent, so every user counts as added since (fail closed). */
-const createdTsOf = (chain: readonly A4ChainLink[]): number => {
-  const ts = chain.find((link) => link.kind === "CREATED")?.body.ts;
-  return typeof ts === "number" ? ts : 0;
-};
-/** A revision's spec as its row stores it: state carries Adapt's plans hydrated, so a text that is not its digest's is compacted back (a4Derived). */
-export function storedSpecOf(row: Pick<A4ReadinessState["revisions"][number], "stage" | "spec_json" | "spec_digest">): Record<string, unknown> {
-  const spec = JSON.parse(row.spec_json) as Record<string, unknown>;
-  return sha256Hex(row.spec_json) === row.spec_digest ? spec : compactSpec(row.stage, spec).spec;
-}
-
-/**
  * GET …/revisions/:n/resolved (P2-42): the spec with every derived part put back, as stateOf read and checked it against
  * its ref (a missing or changed part refused the load with 409 A4_INTEGRITY_FAILED). Not content-addressed: `specDigest`
  * is the stored form's, which GET …/revisions/:n answers. The Studio pages read this view.
@@ -163,9 +133,6 @@ export function storedSpecOf(row: Pick<A4ReadinessState["revisions"][number], "s
 export const resolvedRevisionOf = (projectId: string, row: A4ReadinessState["revisions"][number]) => ({ schema: "amc.a4-revision-resolved/v1", projectId,
   revisionNo: row.revision_no, stage: row.stage, specDigest: row.spec_digest, spec: JSON.parse(row.spec_json) as Record<string, unknown>,
   boundary: "The specification with its derived parts resolved and checked against their sha256 refs; specDigest hashes the stored form (GET …/revisions/:n)." });
-
-/** The project's rows, read in one verified snapshot; refs resolved against the ledger and the trust list now. */
-export const loadA4State = (store: A4Store, projectId: string, now: number): A4ReadinessState => stateOf(store, store.snapshot(projectId), now);
 
 /** Attempt ids whose executor promise is pending in this process (a4RouterStages adds one before it runs); see effectOwnerLost. */
 export const pendingExecutors = new Set<string>();

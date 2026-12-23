@@ -1,5 +1,5 @@
 // The frame loads the main fact first. Later reads run in order because several verify the same ledger.
-import { apiGet } from "../api.js";
+import { apiGet, installConsoleWorker } from "../api.js";
 import { confirmedAssessment } from "../firstScore.js";
 
 const routes = {
@@ -117,10 +117,7 @@ export async function read(key, s) {
 }
 
 export async function load({ me }, page, first) {
-  // The old entry script registered the worker. Keep the scope under this workspace.
-  if ("serviceWorker" in navigator) {
-    void navigator.serviceWorker.register("./assets/sw.js", { scope: "./" }).catch(() => {});
-  }
+  void installConsoleWorker();
   const params = new URLSearchParams(location.search);
   const id = params.get("agent") || "default";
   const s = { id, me, page, host: location.pathname.startsWith("/w/"), now: Date.now(), pack: params.get("pack") };

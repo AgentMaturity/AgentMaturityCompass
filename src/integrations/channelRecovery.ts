@@ -4,6 +4,7 @@ import { a4Fail } from "../a4/a4RouterError.js";
 import { changed, fileState, incomplete, type ChangePlan } from "../a4/reviewedChange.js";
 import { captureRawConfigPairForAsync } from "../config/configSignaturePair.js";
 import { captureOrgFiles, orgPairBytes } from "../org/preparedOrgPairs.js";
+import { withDeletionGate } from "../residency/deletionGate.js";
 import { sha256Hex } from "../utils/hash.js";
 import { getVaultSecret, deleteVaultSecret, setVaultSecret } from "../vault/vault.js";
 import { integrationsConfigSchema } from "./integrationSchema.js";
@@ -56,12 +57,13 @@ export function finishChannelWrite(workspace: string, reviewId: string, check: (
     }
   } else if (pair.body !== intent.before || pair.signature !== intent.oldSignature) return incomplete();
   check();
-  const slot = "integrations/" + intent.id + "/credential";
   const remove = saved ? intent.detach : intent.added;
-  if (remove) {
-    const stored = getVaultSecret(workspace,slot);
+  // A legal hold keeps a credential that would go. The note of the running change is AMC's own, and a change that removes nothing always ends.
+  if (remove) withDeletionGate({ workspace, executor: "connections.finish", target: { kind: "token-vault" } }, () => {
+    check();
+    const slot = "integrations/" + intent.id + "/credential", stored = getVaultSecret(workspace,slot);
     if (stored !== null && (sha256Hex(stored) !== remove || !deleteVaultSecret(workspace,slot,stored))) return incomplete();
-  }
+  });
   if (!deleteVaultSecret(workspace,pendingKey,value)) return incomplete();
   return saved;
 }

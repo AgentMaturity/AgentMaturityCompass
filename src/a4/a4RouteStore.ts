@@ -6,10 +6,9 @@ import { readSessionStoreMarker, resolveSessionStoreBackend } from "../persisten
 import { openLedger } from "../ledger/ledger.js";
 import { residencyRefusalWords } from "../residency/admissionWords.js";
 import { EgressBlocked } from "../residency/checkEgress.js";
-import { loadA4State } from "./a4Gates.js";
+import { loadA4State, stageSpecOf } from "./a4State.js";
 import type { A4Member } from "./a4Schema.js";
 import { A4StoreError, openA4Store, readA4Store, type A4StorageHold, type A4Store } from "./a4Store.js";
-import { assembleSpecOf } from "./spec/assemble.js";
 
 function storageHold(error: EgressBlocked, workspace: string): A4StorageHold {
   if (error.decision.detail === "active_policy_unverifiable") {
@@ -90,7 +89,7 @@ export function openA4RouteStore(workspace: string, method: string, project: Reg
     try {
       const state = withA4StoreAccess(store, () => loadA4State(store, project![1]!, Date.now()));
       assertVisible(state.members);
-      if (state.project.stage !== "assemble" || assembleSpecOf(state).spec.path !== "native") throw error;
+      if (state.project.stage !== "assemble" || stageSpecOf(state, "assemble").spec.path !== "native") throw error;
       const { reason, detail } = error.decision;
       throw new A4StoreError(409, "NATIVE_RESIDENCY_REFUSED", residencyRefusalWords(reason, detail), { reason, detail: detail ?? reason });
     } finally { store.close(); }

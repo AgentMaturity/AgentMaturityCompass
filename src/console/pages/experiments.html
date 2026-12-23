@@ -36,7 +36,9 @@
           </form>
           <p id="comparison-status" role="status" aria-live="polite"></p>
           <div id="comparison-output" hidden>
-            <iframe id="comparison-report" title="Verified candidate comparison" sandbox="" style="width:100%;height:36rem"></iframe>
+            <template id="comparison-frame">
+              <iframe id="comparison-report" title="Verified candidate comparison" sandbox="" style="width:100%;height:36rem"></iframe>
+            </template>
             <details id="comparison-sessions" hidden><summary>Export signed session evidence</summary><ul></ul></details>
           </div>
         </section>

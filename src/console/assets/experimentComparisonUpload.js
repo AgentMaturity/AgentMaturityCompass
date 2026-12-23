@@ -3,14 +3,14 @@ import { withBase } from "./api.js";
 const form = document.getElementById("experiment-comparison");
 const status = document.getElementById("comparison-status");
 const output = document.getElementById("comparison-output");
-const report = document.getElementById("comparison-report");
+const frame = document.getElementById("comparison-frame");
 const sessions = document.getElementById("comparison-sessions");
 const limit = 8 * 1024 * 1024;
 let current;
 
 function reset() {
   current?.abort();
-  report.removeAttribute("srcdoc");
+  output.querySelector("#comparison-report")?.remove();
   sessions.querySelector("ul").replaceChildren();
   sessions.hidden = true;
   output.hidden = true;
@@ -93,7 +93,9 @@ form.addEventListener("submit", async (event) => {
     }
     const result = await response.json();
     if (signal.aborted) return;
+    const report = frame.content.firstElementChild.cloneNode(true);
     report.srcdoc = result.html;
+    frame.after(report);
     for (const id of result.sessionIds) {
       const item = document.createElement("li");
       if (/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,255}$/.test(id)) {

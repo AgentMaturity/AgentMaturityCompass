@@ -638,7 +638,7 @@
       "source": "for (const path of waiting) try { rmSync(path, { force: true }); } catch { /* A copy that stays behind changes nothing. */ }",
       "status": "blocked-pending",
       "targetPR": "R3c",
-      "reason": "Final cleanup removes staging paths for the account list, signature and rollback copy. They may contain password verifiers and have no deletion gate."
+      "reason": "Final cleanup removes staging paths for the account list, signature and rollback copy. They may contain password verifiers and have no deletion gate. An owner has to be able to switch a person off while a legal hold is in force, so a gate may keep a copy but never stop the write."
     },
     {
       "siteId": "src/autonomy/scheduleStore.ts:unlinkSync:2b9407c2488c4d44:1",
@@ -1552,22 +1552,21 @@
     {
       "siteId": "src/integrations/channelRecovery.ts:deleteVaultSecret:2ba52cf8d92969e3:1",
       "path": "src/integrations/channelRecovery.ts",
-      "line": 63,
+      "line": 65,
       "call": "deleteVaultSecret",
       "source": "if (stored !== null && (sha256Hex(stored) !== remove || !deleteVaultSecret(workspace,slot,stored))) return incomplete();",
-      "status": "blocked-pending",
-      "targetPR": "R3c",
-      "reason": "Channel recovery removes a detached credential after publication or an added credential after rollback. It checks the stored digest and value but has no deletion gate."
+      "status": "gated",
+      "reason": "Channel publication and recovery use the reviewed workspace. The gate covers the digest check and deletion by expected value of a detached or rolled-back credential. A refused deletion leaves the note of the change, so recovery can finish it after the release.",
+      "gate": "withDeletionGate (connections.finish, token-vault)"
     },
     {
       "siteId": "src/integrations/channelRecovery.ts:deleteVaultSecret:40d447dd7caeb324:1",
       "path": "src/integrations/channelRecovery.ts",
-      "line": 65,
+      "line": 67,
       "call": "deleteVaultSecret",
       "source": "if (!deleteVaultSecret(workspace,pendingKey,value)) return incomplete();",
-      "status": "blocked-pending",
-      "targetPR": "R3c",
-      "reason": "After settling the channel change, recovery deletes the matching pending intent from the vault by value. No deletion gate covers this record."
+      "status": "non-data-exempt",
+      "reason": "This is AMC's own note of a running channel change: a review ID, the channel ID and digests. It ends with that change. A credential that would go is removed before it, inside the gate."
     },
     {
       "siteId": "src/integrations/integrationDeliveryQueue.ts:DELETE FROM:f53456498585bd22:1",

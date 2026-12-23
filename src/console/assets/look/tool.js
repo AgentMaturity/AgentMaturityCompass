@@ -59,7 +59,7 @@ export function startTool(run, subscribe) {
   const content = document.querySelector(".page");
   document.querySelector(".boot-note")?.remove();
   const intro = content.querySelector(".tool-intro");
-  const heading = html`${back("./toolbox", "All tools")}${lede(title, entry.text, intro.textContent.trim())}`;
+  const heading = html`${back("./toolbox", "All tools")}${lede(title, entry.text, (intro.querySelector("p") ?? intro).textContent.trim())}`;
   intro.insertAdjacentHTML("beforebegin", String(heading));
   intro.remove();
   const app = document.getElementById("app");

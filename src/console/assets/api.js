@@ -10,6 +10,16 @@ import { plainErrorText } from "./plainError.js";
 import { showOwnerNotices } from "./ownerNotices.js";
 import { desktopPreview, windowsPreview } from "./a4Html.js";
 
+// A sandbox can expose the property but throw when its getter runs.
+export async function installConsoleWorker(scope = "./") {
+  if (window.top !== window || window.origin === "null" || !("serviceWorker" in navigator)) return;
+  try {
+    await navigator.serviceWorker.register(`${scope}assets/sw.js`, { scope });
+  } catch {
+    // Offline access is optional.
+  }
+}
+
 // Old pages have no frame to render a failed link.
 if (startReady) void startReady.then(kind => {
   if (kind && globalThis.document?.body?.dataset?.look !== "new") showShellNotice(kind);

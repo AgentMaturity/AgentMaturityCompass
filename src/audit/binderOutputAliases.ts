@@ -1,5 +1,6 @@
 import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { inCheckPass } from "../utils/checkPass.js";
 
 interface Location { names: readonly string[]; identity: string | null }
 function location(path: string): Location {
@@ -22,13 +23,13 @@ function overlaps(a: Location, b: Location): boolean {
 /** Refuse only known consumed-input/output collisions; this is not a filesystem authorization boundary. */
 export function captureAuditOutputAliases(outputPaths: readonly string[], inputPaths: readonly string[]) {
   const outputs = [...new Set(outputPaths)], inputs = [...new Set(inputPaths)], originalInputs = inputs.map(location);
-  const assertCurrent = () => {
+  const assertCurrent = inCheckPass(() => {
     const destinations = outputs.map(location), consumed = [...originalInputs, ...inputs.map(location)];
     for (let index = 0; index < destinations.length; index += 1) {
       if (destinations.slice(0, index).some(other => overlaps(destinations[index]!, other))
         || consumed.some(input => overlaps(destinations[index]!, input)))
         throw new Error("audit output aliases another output or a known consumed input");
     }
-  };
+  });
   assertCurrent(); return assertCurrent;
 }

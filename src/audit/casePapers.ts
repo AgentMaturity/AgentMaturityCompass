@@ -16,7 +16,7 @@ import {
 } from "../approvals/approvalChainStore.js";
 import { verifiedActionPolicy } from "../governor/actionPolicyStore.js";
 import { readA4Store } from "../a4/a4Store.js";
-import { loadA4State, storedSpecOf } from "../a4/a4Gates.js";
+import { loadA4State, storedSpecOf } from "../a4/a4State.js";
 import { openLedger } from "../ledger/ledger.js";
 import { recordWindow } from "../evidence/recordDetail.js";
 import { checkRecord } from "../evidence/recordCheck.js";

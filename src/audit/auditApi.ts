@@ -49,6 +49,7 @@ import {
 } from "./binderArtifact.js";
 import { verifyAuditBinderFile, verifyAuditWorkspace } from "./binderVerifier.js";
 import { unreadableAuditResult, verifyIndustryPackAuditFile } from "../domains/industryPackAudit.js";
+import { inCheckPass } from "../utils/checkPass.js";
 import { safeIdSchema } from "../utils/pathSafety.js";
 import { readExportedBinderBytes } from "./binderExportReader.js";
 import { loadBinderCache } from "./binderStore.js";
@@ -345,13 +346,13 @@ export async function auditBinderExportExecuteForApi(params: {
   const approval = { workspace, approvalId: pending.approvalRequestId, expectedAgentId: pending.agentId, expectedIntentId: pending.intentId,
     expectedIntentHash, expectedToolName: FULL_REPORT_EXPORT, expectedActionClass: "SECURITY" as const };
   let assertPrepared: (() => void) | undefined;
-  const originalInputs = () => { original(); snapshot?.check(); assertOrgPairsCurrent(before); };
+  const originalInputs = inCheckPass(() => { original(); snapshot?.check(); assertOrgPairsCurrent(before); });
   const grant = captureApprovedExecutionConsumptionEntry(workspace).selectGrant({ ...approval, executionId: pending.requestId }, {
     beforePublish() { originalInputs(); assertPrepared?.(); },
     assertOutputsSafe: options.assertOutputsSafe
   });
   disclosureApprovals(grant.request, grant.decisions);
-  const beforePublish = () => { originalInputs(); grant.assertCurrent(); originalInputs(); };
+  const beforePublish = inCheckPass(() => { originalInputs(); grant.assertCurrent(); originalInputs(); });
   beforePublish(); let created: AuditBinderCreateResult | null = null, consumed: boolean | null = null, removed = false;
   try {
     const attempt = await createAuditBinderArtifactAttempt({ workspace, scopeType: pending.scopeType, scopeId: pending.scopeId,

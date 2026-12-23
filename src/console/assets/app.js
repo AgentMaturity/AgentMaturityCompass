@@ -1,3 +1,4 @@
+import { startTool } from "./look/tool.js";
 import { observeStops } from "./look/stops.js";
 import { driftResult } from "./driftView.js";
 import { showDriftSetup } from "./driftSetup.js";
@@ -23,7 +24,7 @@ import { toolRatesHtml } from "./runtimeRates.js";
 import { fleetInventoryHtml, wireFleetInventory } from "./fleetInventory.js";
 import { showOwnerCheck } from "./ownerCheck.js";
 import { passwordSavedText } from "./ownerNotices.js";
-import { apiGet, apiPost, applyRoleGates, checkOwner, firstOwnerStatus, forgetPendingCount, getAdminToken, getCurrentUser, login, logout, navigationPending, onClaims, pendingApprovalCount, setAdminToken, waitForPage, whoami } from "./api.js";
+import { apiGet, apiPost, applyRoleGates, checkOwner, firstOwnerStatus, forgetPendingCount, getAdminToken, getCurrentUser, installConsoleWorker, login, logout, navigationPending, onClaims, pendingApprovalCount, setAdminToken, waitForPage, whoami } from "./api.js";
 import { stamp } from "./home/facts.js";
 import { CLAIM_PAGES, installClaimStrip, uncheckedAssessment } from "./components/claimBadge.js";
 import { QUESTIONNAIRE_NOTICE, industryPackDetailHtml, industryPackResultHtml } from "./industryPackView.js";
@@ -4484,19 +4485,6 @@ async function renderPage() {
   }
 }
 
-async function installPwa() {
-  if (!("serviceWorker" in navigator)) {
-    return;
-  }
-  try {
-    await navigator.serviceWorker.register(withConsolePath("/assets/sw.js"), {
-      scope: `${consoleBasePath()}/`
-    });
-  } catch {
-    // Ignore registration errors in unsupported environments.
-  }
-}
-
 window.addEventListener("online", () => {
   renderOfflineBanner(false);
 });
@@ -4505,13 +4493,12 @@ window.addEventListener("offline", () => {
 });
 
 document.addEventListener("DOMContentLoaded", async () => {
-  void installPwa();
+  void installConsoleWorker(`${consoleBasePath()}/`);
   if (root) new MutationObserver(() => applyRoleGates(root)).observe(root, { childList: true, subtree: true });
   // The compliance page places each label beside its own result, including individual agents.
   if (page === "agent" || page === "home") agentStrip = installClaimStrip(page);
   else if (page !== "compliance") installClaimStrip(page, onClaims);
   if (document.body.dataset.look === "new") {
-    const { startTool } = await import("./look/tool.js");
     return startTool(renderPage, handler => subscribeOrgSse(handler, "stops"));
   }
   await renderPage();

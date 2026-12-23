@@ -35,7 +35,7 @@ function pending(workspace: string, agentId: string, approvalRequestId: string, 
 async function projectNotices(workspace: string): Promise<Notice[]> {
   const { openA4RouteStore, withA4StoreAccess } = await import("../a4/a4RouteStore.js");
   const { gateStatus } = await import("../a4/a4Readiness.js");
-  const { loadA4State } = await import("../a4/a4Gates.js");
+  const { loadA4State } = await import("../a4/a4State.js");
   const { defaultApprovalPolicy } = await import("../approvals/approvalPolicyEngine.js");
   const store = openA4RouteStore(workspace, "GET", null, () => undefined);
   const notices: Notice[] = [];

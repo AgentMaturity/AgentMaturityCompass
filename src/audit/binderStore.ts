@@ -3,6 +3,7 @@ import { prepareFileSignatureWithAuditor, signSerializedPayloadWithAuditor } fro
 import { publishAuditFiles, type AuditPublicationOptions } from "./binderPublication.js";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { inCheckPass } from "../utils/checkPass.js";
 import { UnverifiedRecordError } from "../utils/unverifiedRecordError.js";
 import { verifiedExportsDirectory } from "./binderExportReader.js";
 import { readAuditBundlePair, verifyAuditBundlePair } from "./binderFileVerification.js";
@@ -128,7 +129,7 @@ export async function prepareBinderCacheAsync(params: Parameters<typeof saveBind
   const original = captureOrgPairsAuthority(copied.workspace), before = previous ?? captureOrgPairs([path]);
   const body = Buffer.from(JSON.stringify(binderJsonSchema.parse(copied.binder), null, 2));
   const publicationInputs = () => { actor?.(); options.assertInputsCurrent?.(); options.assertOutputsSafe?.(Object.freeze([path, `${path}.sig`])); original(); };
-  const gate = () => { options.assertPreparationInputsCurrent?.(); publicationInputs(); assertOrgPairsCurrent(before); };
+  const gate = inCheckPass(() => { options.assertPreparationInputsCurrent?.(); publicationInputs(); assertOrgPairsCurrent(before); });
   const signature = await prepareFileSignatureWithAuditor(copied.workspace, path, body, "BUNDLE", gate);
   const writes = [{ path, bytes: body }, { path: `${path}.sig`, bytes: Buffer.from(signature.signatureBytes) }];
   const assertCurrent = () => { original(); signature.assertCurrent(); };
