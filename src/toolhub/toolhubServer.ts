@@ -401,16 +401,16 @@ export class ToolHubService {
       raw.assertCurrent();
       if (!state.record.approvalRequired) assertOrgPairsCurrent(approvalBefore);
     });
-    const baseCurrent = () => {
+    const baseCurrent = inCheckPass(() => {
       if (failure !== null) throw failure.cause;
       try { intrinsic(); caller?.(); intrinsic(); }
       catch (cause) { failure = { cause }; throw cause; }
-    };
-    const fullCurrent = () => {
+    });
+    const fullCurrent = inCheckPass(() => {
       if (failure !== null) throw failure.cause;
       try { baseCurrent(); approval?.assertCurrent(); baseCurrent(); }
       catch (cause) { failure = { cause }; throw cause; }
-    };
+    });
     try {
       baseCurrent();
       if (state.approvalInput !== null) approval = await createApprovalForIntentAsync(state.approvalInput,

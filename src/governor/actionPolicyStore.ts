@@ -1,3 +1,4 @@
+import { policyParser } from "../config/policyParser.js";
 import { readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import YAML from "yaml";
@@ -321,11 +322,13 @@ export function verifyActionPolicySignature(workspace: string, explicitPath?: st
 }
 
 
+const parseActionPolicy = policyParser(actionPolicySchema);
+
 /** Never reopen the policy after verification. The digest and decision must cover the same bytes. */
 export function verifiedActionPolicy(workspace: string): { digest: string; policy: ActionPolicy } | null {
   let snapshot: { digest: string; policy: ActionPolicy } | null = null;
   const checked = verifyActionPolicySignature(workspace, undefined, (bytes, digest) => {
-    snapshot = { digest, policy: actionPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown) };
+    snapshot = { digest, policy: parseActionPolicy(workspace, bytes) };
   });
   return checked.valid ? snapshot : null;
 }

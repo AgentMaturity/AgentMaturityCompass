@@ -1,3 +1,4 @@
+import { policyParser } from "../config/policyParser.js";
 import { readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -422,6 +423,8 @@ export function fleetBudgetStatuses(workspace: string, agents: readonly string[]
   return { statuses, latestTs: rows.reduce((latest, row) => Math.max(latest, row.ts), 0) };
 }
 
+const parseBudgets = policyParser(budgetsSchema);
+
 function budgetStatus(workspace: string, agentId: string, usageFor: (options?: BudgetProjectionOptions) => BudgetUsage): BudgetStatus {
   const nativeAdmissionPolicy = (unknownTokenUsage: "BLOCK" | "ALLOW_WITH_WARNING" = "BLOCK", usd = true, acceptUnknownUsageBefore: string | null = null) => ({ unknownTokenUsage, tokenLimit: "between-dispatch-threshold" as const, costLimit: usd ? "signed-request-reservations" as const : "disabled" as const, acceptUnknownUsageBefore });
   let policyBytes: Buffer | undefined;
@@ -440,7 +443,7 @@ function budgetStatus(workspace: string, agentId: string, usageFor: (options?: B
     };
   }
 
-  const config = budgetsSchema.parse(YAML.parse(policyBytes!.toString("utf8")) as unknown);
+  const config = parseBudgets(workspace, policyBytes!);
   const budget = budgetForAgent(config, agentId);
   if (!budget) {
     return {

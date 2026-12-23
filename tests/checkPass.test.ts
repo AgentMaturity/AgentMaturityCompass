@@ -2,6 +2,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { withControlFileLock } from "../src/lifecycle/controlFileLock.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { openLedgerToRead } from "../src/ledger/readLedger.js";
 import { inCheckPass, readFileInPass } from "../src/utils/checkPass.js";
 import { writeFileAtomic } from "../src/utils/fs.js";
 
@@ -63,6 +66,31 @@ describe("check pass reuse never outlives what it answered (security review)", (
     const check = inCheckPass(() => readFileSync(path, "utf8"));
     const outer = inCheckPass((callback: () => void) => { const before = check(); callback(); return [before, check()]; });
     expect(outer(() => writeFileSync(path, "two"))).toEqual(["one", "two"]);
+  });
+
+  test("a lock ends reuse: while this process waited for it, another one may have written", () => {
+    const root = mkdtempSync(join(tmpdir(), "amc-check-pass-")); roots.push(root);
+    let runs = 0;
+    const check = inCheckPass(() => ++runs);
+    const outer = inCheckPass(() => [check(),
+      withControlFileLock({ root, name: "test", queueInRoot: true, operation: () => check() })]);
+    expect(outer()).toEqual([1, 2]);
+  });
+
+  test("the evidence store opened to write ends reuse, and opened to read it does not", () => {
+    const root = mkdtempSync(join(tmpdir(), "amc-check-pass-")); roots.push(root);
+    process.env.AMC_VAULT_PASSPHRASE = "check-pass-fixture";
+    try {
+      openLedger(root).close();
+      let runs = 0;
+      const check = inCheckPass(() => ++runs);
+      const outer = inCheckPass(() => {
+        const before = check(); openLedgerToRead(root).close();
+        const same = check(); openLedger(root).close();
+        return [before, same, check()];
+      });
+      expect(outer()).toEqual([1, 1, 2]);
+    } finally { delete process.env.AMC_VAULT_PASSPHRASE; }
   });
 
   test("an AMC_* environment change inside the pass ends reuse", () => {

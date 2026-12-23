@@ -4,7 +4,8 @@ import { realpathSync } from "node:fs";
 import { connectFailureCode } from "../utils/connectFailure.js";
 import { getPublicKeyHistory, verifyHexDigestAny } from "../crypto/keys.js";
 import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
-import { openLedger, type Ledger } from "../ledger/ledger.js";
+import type { Ledger } from "../ledger/ledger.js";
+import { openLedgerToRead } from "../ledger/readLedger.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
 import { withContainedJsonlReads } from "../persistence/jsonl/containedJsonl.js";
 import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
@@ -63,7 +64,7 @@ function readJsonlBudgetSnapshot(workspace: string): BudgetSessionSnapshot {
 
 /** Reads both the native backend and legacy/journal rows, never a caller's event body. */
 export function readBudgetEvents(workspace: string, existing?: Ledger, options: OperationalEvidenceOptions = {}): EvidenceEvent[] {
-  const ledger = existing ?? openLedger(workspace);
+  const ledger = existing ?? openLedgerToRead(workspace);
   try {
     const sqlite = ledger.db.transaction(() => ({ events: ledger.getAllEvents(), records: ledger.getAllSessions() }))();
     const sources: (readonly EvidenceEvent[])[] = [sqlite.events];

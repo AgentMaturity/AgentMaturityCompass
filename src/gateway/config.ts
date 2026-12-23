@@ -1,3 +1,4 @@
+import { policyParser } from "../config/policyParser.js";
 import { readFileSync, unlinkSync } from "node:fs";
 import { isIP } from "node:net";
 import { join, resolve } from "node:path";
@@ -364,12 +365,13 @@ export function saveGatewayConfig(workspace: string, config: GatewayConfig, expl
   });
 }
 
+const parseGateway = policyParser(gatewayConfigSchema);
+
 function loadGatewayConfigFromPath(configPath: string): GatewayConfig {
   if (!pathExists(configPath)) {
     throw new Error(`Gateway config not found: ${configPath}`);
   }
-  const parsed = YAML.parse(readFileSync(configPath, "utf8")) as unknown;
-  return gatewayConfigSchema.parse(parsed);
+  return parseGateway(configPath, readFileSync(configPath));
 }
 
 export function loadGatewayConfig(workspace: string, explicitPath?: string): GatewayConfig {

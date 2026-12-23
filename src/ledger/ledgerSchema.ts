@@ -732,6 +732,14 @@ export function assertSchemaNotNewer(db: Database.Database, known = migrations.a
   }
 }
 
+/** Whether a reader can use the store as it is: every migration of this AMC is recorded, and none newer. */
+export function schemaIsCurrent(db: Database.Database): boolean {
+  if (!hasTable(db, "schema_migrations")) return false;
+  assertSchemaNotNewer(db);
+  const applied = new Set((db.prepare("SELECT version FROM schema_migrations").all() as { version: number }[]).map(row => row.version));
+  return migrations.every(migration => applied.has(migration.version));
+}
+
 export function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

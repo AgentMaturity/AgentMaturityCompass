@@ -1,4 +1,4 @@
-import { openLedger } from "../ledger/ledger.js";
+import { openLedgerToRead } from "../ledger/readLedger.js";
 import {
   type ActionClass,
   type DiagnosticReport,
@@ -662,7 +662,7 @@ export function deriveTrustSummaryFromRun(workspace: string, agentId: string, ru
   }
 
   let sandboxEvidence = false;
-  const ledger = openLedger(workspace);
+  const ledger = openLedgerToRead(workspace);
   try {
     const events = ledger.getEventsBetween(run.windowStartTs, run.windowEndTs);
     for (const event of events) {

@@ -1,3 +1,4 @@
+import { policyParser } from "../config/policyParser.js";
 import { nativeSandboxPermitMatches, type NativeSandboxValidationPermit } from "../sandbox/nativeSandboxBinding.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
 import { readFileSync, realpathSync } from "node:fs";
@@ -308,6 +309,8 @@ export function toolsSchemaIssue(error: unknown): string | null {
   return null;
 }
 
+const parseTools = policyParser(toolsConfigSchema);
+
 export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?: string,
   options?: { readonly contained?: boolean }): VerifiedToolsConfigSnapshot {
   const verification = verifyToolsConfigBytes(workspace, explicitPath, options?.contained);
@@ -326,7 +329,7 @@ export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?
       signatureExists: true,
       reason: null,
       digestSha256: verification.digestSha256,
-      config: toolsConfigSchema.parse(YAML.parse(verification.bytes.toString("utf8")) as unknown)
+      config: parseTools(workspace, verification.bytes)
     };
   } catch (error) {
     const issue = toolsSchemaIssue(error);
