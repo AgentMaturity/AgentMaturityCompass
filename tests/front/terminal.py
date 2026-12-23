@@ -39,6 +39,7 @@ def run(*args, answer=b"y", code=0):
                 accepted = True
                 os.write(fd, answer + b"\r")
             if not skipped and b"empty to continue without" in data:
+                assert answer != b"n", "declining account setup must not ask for a passphrase"
                 skipped = True
                 os.write(fd, b"\r")
             if not declined and b"Type yes to trust" in data:
@@ -65,6 +66,8 @@ try:
     repeated = run("up")
     assert b"To score this folder: amc run" in repeated
     assert b"AMC Full Assessment" not in repeated
+    assert b"not checked yet" in repeated and b"waiting for approval" in repeated
+    assert len(repeated.strip().splitlines()) <= 6
     again = link.search(repeated)
     assert again and again[1] != first[1]
     assert b"you> " in run("chat", "--provider", "stub", "--tools", "none")

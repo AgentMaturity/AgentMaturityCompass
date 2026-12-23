@@ -72,6 +72,10 @@ export function loadRunReport(workspace: string, runId: string, agentId?: string
   if (report === null || typeof report !== "object" || Array.isArray(report)) {
     throw new RunReportReadError(409, "The stored run report has an invalid format.");
   }
+  // The legacy folder also holds default's reports. A recorded owner must match an explicit selection.
+  if (agentId?.trim() && "agentId" in report && report.agentId !== resolveAgentId(workspace, agentId)) {
+    throw new RunReportReadError(404, "run report not found");
+  }
   return report as DiagnosticReport;
 }
 
@@ -239,17 +243,25 @@ function recordedRunTime(workspace: string, file: string): number | null {
  * file that names no time comes last; equal times fall back to name order. Display only: nothing here is verified.
  * Throws (409) when the folder cannot be listed safely.
  */
-export function runFilesNewestFirst(workspace: string, agentId: string): string[] {
+function orderedRunFiles(workspace: string, agentId: string) {
   const files = agentRunFiles(workspace, agentId), recorded = files.length > 0 ? ledgerRunTimes(workspace) : new Map<string, number>();
-  return files.map((file) => ({ file, ts: recorded.get(basename(file, ".json")) ?? recordedRunTime(workspace, file) ?? -Infinity }))
-    // Two files without a time subtract to NaN, which falls through to the name.
-    .sort((a, b) => b.ts - a.ts || b.file.localeCompare(a.file)).map((row) => row.file);
+  return files.map(file => {
+    const time = recorded.get(basename(file, ".json"));
+    // A report opened for its time has already passed the bounded read during selection.
+    const fromFile = time === undefined ? recordedRunTime(workspace, file) : undefined;
+    return { file, ts: time ?? fromFile ?? -Infinity, fromFile };
+  }).sort((a, b) => b.ts - a.ts || b.file.localeCompare(a.file));
+}
+
+export function runFilesNewestFirst(workspace: string, agentId: string): string[] {
+  return orderedRunFiles(workspace, agentId).map(row => row.file);
 }
 
 /** The newest run file, or undefined when there is none that can be read. */
 export function latestRunFile(workspace: string, agentId: string): string | undefined {
   try {
-    return runFilesNewestFirst(workspace, agentId).find((file) => recordedRunTime(workspace, file) !== null);
+    return orderedRunFiles(workspace, agentId).find(({ file, fromFile }) =>
+      (fromFile === undefined ? recordedRunTime(workspace, file) : fromFile) !== null)?.file;
   } catch {
     return undefined; // Unlistable directories provide no display candidate.
   }

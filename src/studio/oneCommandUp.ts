@@ -187,6 +187,47 @@ function nonInteractivePassphraseError(lead?: string): Error {
   ].join("\n"));
 }
 
+/** Keep the displayed score on the same evidence rules as Studio. Never fall back to an older level. */
+export async function printUpSummary(workspace: string, state: import("./studioState.js").StudioState,
+  linked: boolean, alreadyRunning: boolean): Promise<boolean> {
+  const { currentAgent: agentId } = state;
+  if (!linked) {
+    const host = state.host === "::1" ? "[::1]" : state.host;
+    const message = alreadyRunning ? "AMC is already running in this folder." : "AMC is running.";
+    process.stdout.write(`${message} Open http://${host}:${state.apiPort}/console\n`);
+  }
+  const { latestRunSummary } = await import("../diagnostic/runReportResolution.js");
+  const latest = latestRunSummary(workspace, agentId);
+  if (state.untrustedConfig) {
+    process.stderr.write("AMC could not check some signed settings. Type amc doctor.\n");
+  } else {
+    try {
+      const { listApprovalInbox } = await import("../approvals/approvalInbox.js");
+      let incomplete = false;
+      const rows = listApprovalInbox({ workspace, agentId, status: "PENDING", onInvalidContext: () => { incomplete = true; } });
+      if (incomplete) throw new Error();
+      process.stdout.write(`${agentId} has ${rows.length || "no"} ${rows.length === 1 ? "request" : "requests"} waiting for approval.\n`);
+    } catch { process.stdout.write("AMC could not check which requests need approval. Open Approvals.\n"); }
+    let score = "not checked yet.";
+    let step = latest ? "" : " To score this folder: amc run";
+    if (latest) {
+      const { agentAssessmentStatus } = await import("./agentAssessment.js");
+      const assessment = agentAssessmentStatus(workspace, agentId);
+      const result = assessment.latest;
+      if (result && result.runId === latest.runId && result.level !== null) {
+        score = `L${result.level} (${result.claimKind === "independently_reviewed" ? "checked by an outsider" : "recorded by AMC"})`;
+      } else if ("reason" in assessment && assessment.reason === "MONITOR_UNPINNED") {
+        if (linked) step = " Check the signing key with amc trust pin-monitor.";
+      } else if (!result || result.runId !== latest.runId || !result.reasons.includes("NO_ACCEPTED_EVIDENCE")) {
+        score = "unavailable. Check the records with amc verify";
+      } else step = " To score this folder: amc run";
+    }
+    process.stdout.write(`Latest score for ${agentId}: ${score}${step}\n`);
+  }
+  if (!linked) process.stdout.write("To stop AMC, type amc down. More addresses: amc status.\n");
+  return !!latest;
+}
+
 /**
  * AMC in the browser signs people in with users.yaml accounts; until the first exists, `amc up` ends by saying how to make
  * it. Without a terminal the remembered passphrase is not used (operatorContext.ts), so that shell needs the passphrase too.
@@ -197,7 +238,7 @@ export function printConsoleSignInStep(workspace: string, consoleUrl: string, li
     try { if (peopleState(workspace) !== "first") return; }
     catch { return; }
   }
-  console.log(`\n  ${chalk.bold("Sign in to AMC")} (${consoleUrl}): create your owner account once with `
+  console.log(`${chalk.bold("Sign in to AMC")} (${consoleUrl}): create your owner account once with `
     + `${chalk.bold("amc user init --username <you>")}; it asks for the password you will sign in with. Without a terminal, export `
     + "AMC_VAULT_PASSPHRASE (or set AMC_VAULT_PASSPHRASE_FILE) first, then run amc user init --username <you> --password-file <file>.");
 }
@@ -206,7 +247,7 @@ export function printConsoleSignInStep(workspace: string, consoleUrl: string, li
 export async function finishUp(workspace: string, consoleUrl: string, typedPassphrase: boolean, linked = false): Promise<void> {
   if (linked) return;
   printConsoleSignInStep(workspace, consoleUrl);
-  await offerMonitorPin(workspace, pinPromptAllowed(typedPassphrase));
+  await offerMonitorPin(workspace, pinPromptAllowed(typedPassphrase), true);
 }
 
 export interface BaselineWorkspaceState {

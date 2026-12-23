@@ -48,7 +48,7 @@ export function pinPromptAllowed(typedPassphrase: boolean): boolean {
  * End of `amc init` and `amc up`: nothing when the key is already pinned; otherwise offer the pin when pinPromptAllowed
  * (the pin asks for the passphrase again at its own prompt), or print both routes with the fingerprint.
  */
-export async function offerMonitorPin(workspace: string, canPrompt: boolean): Promise<void> {
+export async function offerMonitorPin(workspace: string, canPrompt: boolean, compact = false): Promise<void> {
   let status: ReturnType<typeof monitorPinStatus> | null = null;
   try { status = monitorPinStatus(workspace); } catch { /* an unreadable key still gets the step, without a fingerprint */ }
   if (status?.pinned) return;
@@ -59,7 +59,10 @@ export async function offerMonitorPin(workspace: string, canPrompt: boolean): Pr
     console.error(chalk.red(`Monitor key not admitted (${status.admission}): ${status.detail ?? "no detail"}. ${MONITOR_PIN_CHECK_LIST}`));
     return;
   }
-  const line = `Verified artefacts (audit packets, binders, proofs, bundles, certificates) need this workspace's monitor key pinned once. ${monitorPinStep(status?.fingerprint ?? null)}`;
+  const line = compact
+    ? "Check the signing key with amc trust pin-monitor." + (process.stdout.isTTY ? "" :
+      ` For scripts, set AMC_EXPECTED_MONITOR_FINGERPRINT from your separate copy.${status ? " This workspace's monitor key fingerprint is " + status.fingerprint : ""}`)
+    : `Verified artefacts (audit packets, binders, proofs, bundles, certificates) need this workspace's monitor key pinned once. ${monitorPinStep(status?.fingerprint ?? null)}`;
   if (!canPrompt || status === null) { console.log(chalk.yellow(line)); return; }
   const { default: inquirer } = await import("inquirer");
   const { pin } = await inquirer.prompt([{ type: "confirm", name: "pin", default: true,

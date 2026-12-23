@@ -335,7 +335,7 @@ import { chatAtTerminal, linkTerminal, prepareFirstChat, registerAccountCommand 
 import { STARTING, openChat, runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo } from "./setup/frontDoor.js";
 import { ensureInstantVaultMode, type InstantVaultMode } from "./cli/instantVaultMode.js";
 import { generatedPassphraseForInit, generatedPassphraseRoute, newVaultPassphraseChoices, promptNewSecret, rememberInitPassphrase, rememberOrShowOnce, shownOncePassphraseLines, skipVaultPassphrase } from "./cli/initPassphrase.js";
-import { ensureUpVaultPassphrase, finishUp, runFirstBaselineIfNeeded } from "./studio/oneCommandUp.js";
+import { ensureUpVaultPassphrase, finishUp, printUpSummary, runFirstBaselineIfNeeded } from "./studio/oneCommandUp.js";
 import { agentRunFiles, latestRunSummary, readRunReportBytes, runIdsWithoutReport, runRowsOfAgent } from "./diagnostic/runReportResolution.js";
 import { buildConnectInstructions, CONNECT_MODE_HELP } from "./studio/connectWizard.js";
 import { registerHookIntegrationCommands } from "./adapters/hookIntegrationCli.js";
@@ -3676,18 +3676,18 @@ program
     }
     const simple = opts.baseline !== false && !program.opts().json && linkTerminal(workspace);
     if (simple) process.stdout.write(STARTING + "\n");
-    const next = () => process.stdout.write(success("To score this folder: amc run") + "\n");
     // CLI-10: a running AMC needs no passphrase from this command; say so before any vault question.
     const running = studioStatus(workspace);
     if (running.running && running.state) {
       if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopReentry(workspace, running.state);
       if (running.state.localDemoDigest) throw new Error("The local demo is running. Use amc up --demo to return or amc down to stop it before opening Studio.");
       if (running.state.catalogRecovery) return console.log(catalogRecoveryMessage(running.state));
-      if (await chatAtTerminal(workspace)) { if (simple) next(); return; }
-      console.log(chalk.green("\u2713 AMC is already running in this folder.") + chalk.gray(` (agent: ${running.state.currentAgent})`));
-      console.log(`\n  ${chalk.bold("Open your report card:")}  ${chalk.hex("#4AEF79").bold(`http://${running.state.host}:${running.state.apiPort}/console`)}`);
-      console.log(chalk.gray("  To restart it: amc down, then amc up."));
-      return offerMonitorPin(workspace, false); // prints the pin step only when the key is not pinned
+      const linked = await chatAtTerminal(workspace);
+      if (linked && process.env.AMC_OPEN_CHAT === "1") return;
+      if (!linked && simple) return;
+      await printUpSummary(workspace, running.state, linked, true);
+      if (!linked) await offerMonitorPin(workspace, false, true);
+      return;
     }
     const typedPassphrase = await ensureUpVaultPassphrase(workspace, opts.remember !== false, simple);
     if (catalogRecoveryHead(workspace, "127.0.0.1", false)) {
@@ -3782,30 +3782,20 @@ program
     await prepareFirstChat(workspace);
     const state = await startStudioDaemon(workspace);
     const linked = await chatAtTerminal(workspace);
-    if (simple) {
+    if (linked && process.env.AMC_OPEN_CHAT === "1") return;
+    if (!linked && simple) {
       if (state.untrustedConfig) process.stderr.write("AMC could not check some signed settings. Type amc doctor.\n");
-      if (linked) next();
       return;
     }
-    if (linked && process.env.AMC_OPEN_CHAT === "1") return;
-    const latest = latestRunSummary(workspace, state.currentAgent);
-    console.log(chalk.green("\n\u2713 AMC is running.") + chalk.gray(` (agent: ${state.currentAgent})`));
-    console.log(`\n  ${chalk.bold("Open your report card:")}  ${chalk.hex("#4AEF79").bold(`http://${state.host}:${state.apiPort}/console`)}`);
-    const advancedEndpoints = [`Gateway :${state.gatewayPort}`, state.proxyPort > 0 ? `Proxy :${state.proxyPort}` : "", `Dashboard :${state.dashboardPort}`, `Studio API :${state.apiPort}`, `Bridge :${state.apiPort}/bridge`].filter(Boolean).join(" · ");
-    console.log(chalk.gray(`  Advanced endpoints (optional): ${advancedEndpoints}`));
-    for (const note of state.portNotes ?? []) console.log(chalk.yellow(`  ${note}`));
-    console.log(chalk.gray(latest ? `  Latest run: ${latest.runId} | IntegrityIndex ${integrityText(latest)} (${latest.trustLabel})`
-      : opts.baseline === false ? "  Latest run: none (baseline skipped with --no-baseline; run `amc run` when ready)" : "  Latest run: none — running your first one below"));
+    const hasLatestRun = await printUpSummary(workspace, state, linked, false);
+    if (simple) return;
     await runFirstBaselineIfNeeded({
       workspace,
       agentId: state.currentAgent,
-      hasLatestRun: Boolean(latest),
+      hasLatestRun,
       baseline: opts.baseline !== false,
       ensureInstantWorkspace
     });
-    if (state.untrustedConfig) {
-      console.log(chalk.yellow("UNTRUSTED CONFIG: one or more signed config files are invalid."));
-    }
     await finishUp(workspace, `http://${state.host}:${state.apiPort}/console`, typedPassphrase, linked);
   });
 
@@ -4033,6 +4023,8 @@ program
       }
       console.log(`Dashboard: http://${studio.state.host}:${studio.state.dashboardPort}`);
       console.log(`Studio API: http://${studio.state.host}:${studio.state.apiPort}`);
+      console.log(`Bridge: http://${studio.state.host}:${studio.state.apiPort}/bridge`);
+      for (const note of studio.state.portNotes ?? []) process.stdout.write(note + "\n");
       console.log(`Untrusted config: ${studio.state.untrustedConfig ? "yes" : "no"}`);
       try {
         const ready = await httpGetJson(`http://${studio.state.host}:${studio.state.apiPort}/readyz`);

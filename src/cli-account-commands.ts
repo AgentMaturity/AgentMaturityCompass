@@ -77,8 +77,7 @@ export async function chatAtTerminal(workspace: string): Promise<boolean> {
   if (person && person.namedTs === undefined && !studio.links) { say(noLinks); return false; }
   if (person && studio.links && canSignLink(workspace, person)) await showLink(workspace, base, "chat", open);
   else {
-    if (regulatedWorkspace(workspace)) say("This workspace requires a named account. Sign in to continue.");
-    say("Sign in at " + base + "/console/login");
+    say((regulatedWorkspace(workspace) ? "Sign in with your named account at " : "Sign in at ") + base + "/console/login");
     if (open) await openPrivately(base + "/console/login");
   }
   say(home ? "AMC runs until you type: amc down" : "AMC runs until you type here: amc down");

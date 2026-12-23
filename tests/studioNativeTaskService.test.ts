@@ -477,7 +477,7 @@ test("real stub turns are committed once, survive release/restart/resume and col
   expect(rows(sessionId).filter(row => row.event_type === "request/header")).toHaveLength(1);
   const firstPoll = s.poll(actor, task.taskId);
   expect(firstPoll.events.some(event => event.kind === "user" && event.text === request.prompt)).toBe(true);
-  expect(firstPoll.events.some(event => event.kind === "assistant" && event.text.includes(request.prompt))).toBe(true);
+  expect(firstPoll.events.some(event => event.kind === "assistant" && event.text === "These words are prepared. No AI read yours.\n\nConnect an AI, and its own answer stands here. AMC records it, and says which AI wrote it.")).toBe(true);
   expect(firstPoll.events.every(event => event.evidence === "committed")).toBe(true);
   expect(s.poll(actor, task.taskId, firstPoll.task.nextCursor).events).toEqual([]);
   const turn = { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Synthetic second native Studio turn." };

@@ -32,7 +32,7 @@ const PROVIDER_HOSTS: Array<{ provider: AMCMobileProvider; host: string }> = [
   { provider: "anthropic", host: "api.anthropic.com" },
   { provider: "gemini", host: "generativelanguage.googleapis.com" },
   { provider: "openrouter", host: "openrouter.ai" },
-  { provider: "xai", host: "api.x.ai" }
+  { provider: "xai", host: "api.grok.com" }
 ];
 
 function makeCorrelationId(): string {

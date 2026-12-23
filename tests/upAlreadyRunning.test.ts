@@ -30,18 +30,23 @@ describe("amc up when AMC already runs in the folder", () => {
     const up = (extra: NodeJS.ProcessEnv = {}) => {
       const run = spawnSync(process.execPath, ["--import", resolve("node_modules/tsx/dist/loader.mjs"), resolve("src/cli.ts"), "up", "--no-open"],
         { cwd: root, env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000, input: "" });
-      return { status: run.status, output: `${run.stdout}\n${run.stderr}` };
+      return { status: run.status, lines: run.stdout.trim().split(/\r?\n/), output: `${run.stdout}\n${run.stderr}` };
     };
-    const { status, output } = up();
+    const { status, output, lines } = up();
     expect(status, output).toBe(0);
     expect(output).toContain("AMC is already running in this folder");
     expect(output).toContain("http://127.0.0.1:3481/console");
     expect(output).not.toContain("passphrase");
+    expect(lines.length).toBeLessThanOrEqual(6);
+    expect(lines).toContain("default has no requests waiting for approval.");
+    expect(lines).toContain("Latest score for default: not checked yet. To score this folder: amc run");
+    expect(output).toContain("amc down");
+    expect(output).not.toMatch(/report card|Advanced endpoints|IntegrityIndex|Verified artefacts/);
     // T-143: an unpinned key gets the pin step (both routes, the fingerprint) after the running notice.
     const fingerprint = workspaceMonitorKey(root).fingerprint;
     expect(output).toContain(`This workspace's monitor key fingerprint is ${fingerprint}`);
     expect(output).toContain("AMC_EXPECTED_MONITOR_FINGERPRINT");
-    expect(output.indexOf("AMC_EXPECTED_MONITOR_FINGERPRINT")).toBeGreaterThan(output.indexOf("To restart it: amc down, then amc up."));
+    expect(output.indexOf("AMC_EXPECTED_MONITOR_FINGERPRINT")).toBeGreaterThan(output.indexOf("amc down"));
     // Pinned (here by the expected fingerprint), nothing about the pin is printed.
     const pinned = up({ AMC_EXPECTED_MONITOR_FINGERPRINT: fingerprint });
     expect(pinned.status, pinned.output).toBe(0);

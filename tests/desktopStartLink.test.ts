@@ -24,7 +24,7 @@ test.skipIf(process.platform !== "darwin")("the packaged helper opens only a lim
   vi.stubEnv("AMC_CREDENTIALS_FILE", join(root, "credentials"));
   vi.stubEnv("AMC_VAULT_PASSPHRASE", randomUUID());
   const run = async (action: string, port = 0) => {
-    const { stdout, stderr } = await promisify(execFile)(process.execPath, [helper, action, root, String(port)], {
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, ["--no-warnings", helper, action, root, String(port)], {
       cwd: workspace, timeout: 20_000
     });
     expect(stderr.includes("#start=")).toBe(false);
@@ -42,7 +42,10 @@ test.skipIf(process.platform !== "darwin")("the packaged helper opens only a lim
     try {
       writeStudioState(workspace, {pid:process.pid, host:"127.0.0.1", apiPort:server.port, startedTs:Date.now(),
         gatewayPort:0, proxyPort:0, dashboardPort:0, currentAgent:"default", vaultUnlocked:true, untrustedConfig:false, logFile:""});
-      await expect(run("chat", 0)).rejects.toThrow();
+      await expect(run("chat", 0)).rejects.toMatchObject({
+        stdout: "", stderr: "AMC could not open this workspace. Quit AMC and open it again on this Mac.\n"
+      });
+      expect(await run("verify", server.port)).toBe("");
       const code = await run("chat", server.port);
       expect(/^[\w-]{32}$/.test(code)).toBe(true);
       const use = () => fetch(server.url + "/auth/start", {method:"POST", redirect:"error",

@@ -87,7 +87,11 @@ it("does not start scheduled deliveries on a failed bind and closes the journal 
     expect(closeTool).toHaveBeenCalledTimes(1);
   } finally { await new Promise<void>(done => occupied.close(() => done())); }
   const api = await startStudioApiServer(options);
-  try { expect(queue).toHaveBeenCalledTimes(1); } finally { await api.close(); }
+  try {
+    // The first drain follows asynchronous notice reconciliation after bind.
+    await vi.waitFor(() => expect(queue).toHaveBeenCalledTimes(1));
+  } finally { await api.close(); }
+  expect(queue).toHaveBeenCalledTimes(1);
   expect(closeTool).toHaveBeenCalledTimes(2);
 }, 60000);
 

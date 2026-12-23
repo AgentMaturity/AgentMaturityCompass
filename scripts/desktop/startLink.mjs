@@ -10,7 +10,8 @@ async function run() {
   if (action === "verify" || action === "chat") {
     const { verifiedStudio } = await load("setup/openPrivately");
     const base = "http://127.0.0.1:" + port;
-    if (await verifiedStudio(workspace) !== base) throw new Error();
+    const studio = await verifiedStudio(workspace);
+    if (studio?.base !== base) throw new Error();
     if (action === "verify") return;
     const { issueStartCode } = await load("auth/startCodes");
     const { mayStartHere } = await load("studio/startLink");
@@ -18,9 +19,10 @@ async function run() {
     const policy = resolveListenPolicy({env:process.env, hostMode:false});
     const allowed = () => policy.apiHost === "127.0.0.1" && mayStartHere({ workspace, host:policy.apiHost,
       trustedProxyHops:Number(process.env.AMC_TRUSTED_PROXY_HOPS || 0), trustedProxyCidrs:policy.trustedProxyCidrs });
-    if (!allowed()) throw new Error();
+    if (!studio.links || !allowed()) throw new Error();
     const code = await issueStartCode(workspace,"chat");
-    if (!allowed() || await verifiedStudio(workspace) !== base) throw new Error();
+    const current = await verifiedStudio(workspace);
+    if (!allowed() || current?.base !== base || !current.links) throw new Error();
     process.stdout.write(code);
     return;
   }
@@ -33,4 +35,7 @@ async function run() {
     if (peopleState(workspace) !== "first") throw new Error();
   } else throw new Error();
 }
-run().catch(() => { process.exitCode = 1; });
+run().catch(() => {
+  process.stderr.write("AMC could not open this workspace. Quit AMC and open it again on this Mac.\n");
+  process.exitCode = 1;
+});

@@ -91,6 +91,7 @@ const READS = new Set(["vault status", "vault lock", "vault forget", "user list"
   "workorder list", "workorder show", "workorder verify", "integrations source observe"]);
 
 /** Someone who typed `amc account` asked for exactly this signature and never saw a passphrase: plain words, and Enter goes on. */
+const ACCOUNT_DECLINED = "AMC left your account unchanged. Type amc account again. Then answer y to continue.";
 const ACCOUNT_QUESTION = { message: "AMC signs your account with the keys of this folder. Go on?", default: true } as const;
 
 /**
@@ -112,6 +113,7 @@ export async function confirmRememberedUnlock(workspace: string, path: string): 
   lockVault(workspace);
   forgetRememberedUnlock(workspace);
   declineRememberedStore();
+  if (path === "account") throw new Error(ACCOUNT_DECLINED);
   process.stderr.write(`${chalk.gray("Vault left locked.")}\n`);
 }
 
@@ -158,6 +160,7 @@ export async function askToUnlockForSigning(workspace: string, path: string, env
     const { useSaved } = await ask<{ useSaved: boolean }>([{ type: "confirm", name: "useSaved", default: false,
       message: `Use the vault passphrase AMC saved in .amc/local-vault-passphrase to sign amc ${path}?`, ...(path === "account" && ACCOUNT_QUESTION) }]);
     if (useSaved === true) { unlockVault(workspace, saved); return; }
+    if (path === "account") throw new Error(ACCOUNT_DECLINED);
   }
   const { passphrase } = await ask<{ passphrase: string }>([{
     type: "password", name: "passphrase", mask: "*",

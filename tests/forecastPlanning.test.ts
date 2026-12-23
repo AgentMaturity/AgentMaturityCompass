@@ -471,7 +471,7 @@ describe("forecast planning", () => {
   test("evidence gates block low-integrity forecasts", () => {
     const workspace = newWorkspace();
     forecastInitCli(workspace);
-    const baseTs = Date.UTC(2026, 0, 1);
+    const baseTs = Date.now() - 10 * 86_400_000; // Keep the measured runs inside the forecast window.
     for (let i = 0; i < 4; i += 1) {
       writeRunFixture({
         workspace,
@@ -495,7 +495,7 @@ describe("forecast planning", () => {
       readFileSync(forecastScopeLatestPath(workspace, { type: "AGENT", id: "default" }), "utf8")
     ) as ForecastArtifact;
     expect(latest.transformPlanInput?.outcome).toBe("not_evaluated");
-    expect(latest.reasons.some((reason) => reason.includes("INTEGRITY_BELOW_MIN"))).toBe(true);
+    expect(latest.reasons.some((reason) => reason.startsWith("INTEGRITY_BELOW_MIN:0.600<"))).toBe(true);
     expect(latest.series.maturityOverall.forecast.short).toBeNull();
   });
 

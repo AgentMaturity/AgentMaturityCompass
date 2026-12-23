@@ -15,11 +15,8 @@ import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { initWorkspace } from "../../src/workspace.js";
 
-/**
- * T-122A: the score run routes score the workspace's current agent when no agent is named, so the routes that read a
- * run report back must resolve the agent the same way, or a client that runs and reads without naming an agent gets
- * a 404 or another agent's run.
- */
+// Exact ids select runs. Only unqualified lists and latest use the chosen agent.
+const exactRoutes = ["run", "reportPath", "reportQuery", "drilldown", "compareGet", "comparePost"];
 const QUESTION = "AMC-5.29";
 const roots: string[] = [];
 
@@ -178,7 +175,7 @@ test("quick scores cannot issue a partial grade for the selected agent", async (
   }
 });
 
-describe("score read routes that name no agent read the workspace's current agent", () => {
+describe("score read routes distinguish exact runs from agent-wide reads", () => {
   test("a run made with no agent named is read back with no agent named on every read route", async () => {
     const workspace = workspaceFixture(["alpha"]);
     setCurrentAgent(workspace, "alpha");
@@ -188,16 +185,32 @@ describe("score read routes that name no agent read the workspace's current agen
 
   test("an agent named by the caller still wins on every read route", async () => {
     const workspace = workspaceFixture(["alpha", "beta"]);
+    for (const result of [await call(workspace, "POST", "/api/v1/score/run", {}),
+      await call(workspace, "GET", "/api/v1/score/latest"), await call(workspace, "GET", "/api/v1/score/runs")]) {
+      expect(result).toMatchObject({ status: 409, code: "AGENT_NOT_NAMED" });
+    }
     setCurrentAgent(workspace, "alpha");
     const [runA, runB] = await twoRuns(workspace, { agentId: "beta" });
-    expectReadsOf(await readAll(workspace, runA, runB, "agentId=beta"), "beta", runA, runB);
+    const named = await readAll(workspace, runA, runB, "agentId=beta");
+    expectReadsOf(named, "beta", runA, runB);
+    const wrong = await readAll(workspace, runA, runB, "agentId=alpha");
     const unnamed = await readAll(workspace, runA, runB, "");
-    for (const route of ["run", "reportPath", "reportQuery", "drilldown", "compareGet", "comparePost"]) {
-      expect.soft(unnamed[route]!.status, `${route} without agentId`).not.toBe(200);
+    for (const route of exactRoutes) {
+      expect.soft(unnamed[route], route).toEqual(named[route]);
+      expect.soft(wrong[route]!.status, route).toBe(404);
     }
     expect.soft(unnamed.latest!.status, "latest without agentId").toBe(404);
     expect.soft(unnamed.runs!.data.runIds, "runs without agentId").toEqual([]);
   }, 240_000);
+
+  test("a default run stored at the workspace root is never returned as another agent's run", async () => {
+    const workspace = workspaceFixture(["alpha"]);
+    const [runA, runB] = await twoRuns(workspace, { agentId: "default" });
+    const wrong = await readAll(workspace, runA, runB, "agentId=alpha");
+    for (const route of exactRoutes) {
+      expect.soft(wrong[route]!.status, route).toBe(404);
+    }
+  });
 
   test("with no current agent and no AMC_AGENT_ID every read route still reads `default`", async () => {
     const workspace = workspaceFixture([]);

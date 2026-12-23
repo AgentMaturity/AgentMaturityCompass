@@ -36,6 +36,7 @@ expectedCalls.splice(123, 0,
   reviewed('pathname === "/users/password" && req.method === "POST"', ["OWNER"]),
   reviewed('pathname === "/users/notices/read" && req.method === "POST"', humanRoles),
   reviewed('pathname === "/leases" && req.method === "GET"', ["VIEWER", "OPERATOR", "AUDITOR", "OWNER"]));
+expectedCalls.splice(119, 0, reviewed('pathname === "/users/full-name" && req.method === "POST"', humanRoles));
 expectedCalls.splice(82, 0,
   reviewed('caseDownloadMatch && req.method === "GET"', ["AUDITOR", "OWNER"], true),
   reviewed('caseReviewMatch && req.method === "GET"', ["APPROVER", "AUDITOR", "OWNER"], true));
@@ -291,7 +292,7 @@ describe("Studio request role context sharing", () => {
   it("never invokes signature IO while merely binding the request", () => {
     events = [];
     const options = { get workspace(): string { throw new Error("eager workspace read"); } };
-    expect(after(actor(["OWNER"]), { statusCode: 0, setHeader() {}, end() {} }, options, () => {})).toHaveLength(237);
+    expect(after(actor(["OWNER"]), { statusCode: 0, setHeader() {}, end() {} }, options, () => {})).toHaveLength(238);
     expect(events).toEqual([]);
   });
   it("retains denial and prevents later domain work at every declared route position", () => {
