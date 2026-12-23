@@ -81,7 +81,6 @@ export function view(s) {
     ${s.status?.placesOpen === false && html`<small class="soft">${s.status.placesReason}</small>`}
     ${s.offerChat && btn("Ask it something", { to:"./chat?chat=new" })}
     ${s.result && html`<p class="l-result" role="status" data-result>${s.result}</p>`}
-    ${s.can?.demo && html`<p>This is the demo. It changes nothing.</p>`}
     ${data.missing.length > 0 && html`<p role="status">AMC could not read ${data.missing.join(", ")}.
       ${btn("Try again", { act:"amc-again", quiet:true })}</p>`}
     ${(s.stop === null || s.stop?.unverifiable > 0) && html`<p>AMC cannot check the stop. It treats everything as stopped.</p>`}

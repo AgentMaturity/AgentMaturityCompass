@@ -26,3 +26,13 @@ test("the queue links to a full review and never offers an inline decision", () 
   }
   expect(String(listView({ ...base, waiting }))).toContain("&lt;b&gt;");
 });
+
+test("demo shows the sample request without offering a decision", () => {
+  const page = String(listView({ me: { userId: "local-demo" } }));
+  expect(page).toContain("May I save this note?");
+  expect(page).toContain("See an agent ask");
+  expect(page).toContain('href="./native-tasks?agent=default&amp;sample=1"');
+  expect(page.match(/<h1\b/g)).toHaveLength(1);
+  expect(page.match(/class="btn go/g)).toHaveLength(1);
+  expect(page).not.toMatch(/Sign in|Made-up data|data-act="decide/);
+});

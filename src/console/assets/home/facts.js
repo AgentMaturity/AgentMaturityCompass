@@ -83,6 +83,18 @@ export function carry(row) {
   return row?.gates?.direction?.status === "QUORUM_MET" && row.allowed?.progress?.allowed && row.allowed?.build?.allowed && !row.hold;
 }
 
+// Sign-in and setup also write records for default. A completed turn can follow a sealed practice turn.
+export function hasWork(s, id = s.id ?? "default") {
+  if (s.tasks?.tasks?.some(t => t.agentId === id && !t.trial && t.provider && t.provider !== "stub" &&
+      t.turnEndReason === "complete" && !t.failure && t.state !== "failed")) return true;
+  const a = s.setup?.activation;
+  const proof = a?.milestones?.find(m => m.id === "observed_action" && m.status === "COMPLETE")?.evidence;
+  return a?.integrity?.valid === true && (a.agentId ?? s.id ?? "default") === id &&
+    (proof?.standIn === false || ["gateway", "hook", "toolhub"].includes(proof?.source));
+}
+
+export const connected = row => row.watchedRuns > 0 || row.hooks?.length > 0;
+
 export function day(s) {
   const d = decisions(s);
   const result = (kind, title, extra = {}) => ({ ...d, kind, title, ...extra });
@@ -99,7 +111,7 @@ export function day(s) {
   if (!d.person) return result("partial", d.list.length === 1 ? "1 request is open." : `${d.list.length} requests are open.`);
   if (d.partial) return result("partial", "Check what’s waiting.");
   if (!d.list.length && !s.kill.active && s.inventory?.lastSeenKnown && s.projects?.projects?.length === 0 &&
-      [...s.inventory.agents, ...s.inventory.unregistered].every(a => a.lastSeenTs === null && !a.freeze?.active)) {
+      [...s.inventory.agents, ...s.inventory.unregistered].every(a => !connected(a) && !a.freeze?.active) && !hasWork(s)) {
     return result("first", "What do you need?");
   }
   return result("quiet", s.me.roles?.every(r => r === "VIEWER") ? "Nothing waits for your decision." : "Nothing needs you.");

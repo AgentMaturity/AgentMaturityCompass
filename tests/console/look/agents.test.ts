@@ -14,7 +14,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Agents", { timeout: B
     try {
       await withLook(browser, async ({ page, console: base, answers }) => {
         const f = fixture();
-        f.inventory.agents.push(f.agent);
+        f.inventory.agents.push({ ...f.agent, agentId: "default", agentName: "Default Agent", role: "assistant", primaryTask: "support" });
+        answers.instead = f.answer;
+        await page.goto(base + "/fleet");
+        await page.getByText("No agent yet").waitFor();
+        expect(await page.getByText("Default Agent").isVisible()).toBe(false);
+        await layout(page, "agents-first-" + colorScheme);
+        f.inventory.agents[0] = f.agent;
         f.data["/a4/projects"] = { projects: [{ agentId: "notes", name: "Visit <b> Notes", projectId: "p", stage: "adapt", step: "proposed" }] };
         answers.instead = f.answer;
         await page.goto(base + "/fleet");
@@ -37,7 +43,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Agents", { timeout: B
   });
   test("opens the project form in Studio", () => withStudio(async (page, base) => {
     await page.goto(base + "/console/fleet");
-    await page.getByRole("link", { name: "New agent" }).click();
+    await page.getByRole("link", { name: /New agent|Give an agent a job/ }).click();
     await page.waitForURL("**/a4?new=1");
   }));
 });

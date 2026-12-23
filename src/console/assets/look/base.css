@@ -222,15 +222,14 @@ button {
   mask-composite: intersect;
 }
 
-/* Without a lamp the light rises from below and stays while the page moves. */
+/* Anchor both layers to the document floor. Keep the canvas bounded on long lists. */
 .world.rise > .sky {
-  position: fixed;
-  background: linear-gradient(0deg, var(--rise-1) 0, var(--rise-2) 24%, transparent 58%), var(--ground);
+  background: linear-gradient(0deg, var(--rise-1) 0, var(--rise-2) 24%, transparent 58%)
+    bottom / 100% min(100%, 1500px) no-repeat var(--ground);
 }
 
 .world.rise > .field {
-  position: fixed;
-  max-height: none;
+  top: auto;
   -webkit-mask: linear-gradient(transparent 20%, rgb(0 0 0 / .6) 70%);
   mask: linear-gradient(transparent 20%, rgb(0 0 0 / .6) 70%);
 }

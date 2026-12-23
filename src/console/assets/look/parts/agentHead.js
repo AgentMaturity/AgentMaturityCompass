@@ -17,7 +17,7 @@ export function agentHead(page, s, a) {
       ${choices.map(choice => html`<option value="${choice}" ${choice === id && html`selected`}>${choice}</option>`)}
     </select></label>`}</div>
     <div class="a-name">${a.done != null && !a.watched && dial({ id: "head", done: a.done, size: 60, look: a.stopped ? "stopped" : "" })}
-      <div>${page === "agent" ? html`<h1>${a.name}</h1>` : html`<p class="a-title">${a.name}</p>`}<p class="soft">${a.job}</p></div>
+      <div>${page === "agent" ? html`<h1>${a.name}</h1>` : html`<p class="a-title">${a.name}</p>`}${a.job && html`<p class="soft">${a.job}</p>`}</div>
       <span class="chip">${a.say}</span>
       ${a.mayStop && html`<button class="btn a-stop" type="button" id="stopAgent" aria-label="Stop ${a.name}" data-act="pause">${ico("stopped")} Stop it</button>`}
       ${!owner(s.me) && !a.watched && html`<span class="tiny">Ask an owner to stop or restart it.</span>`}

@@ -2,7 +2,26 @@
 import { expect, test } from "vitest";
 import { BUSY_MAC, OWNER, startBrowser, withLook } from "./standIn.js";
 
-const browserTest = test.skipIf(process.env.AMC_PUBLIC_TASK_BROWSER !== "1");
+test("a demo deep link never loads a real approval", async () => {
+  const { loadScreen } = await import("../../../src/console/assets/approvals/page.js");
+  const me = { userId: "local-demo", username: "demo", roles: ["VIEWER"] };
+  expect(await loadScreen(me, { screen: "call", id: "apprreq_one" })).toEqual({ me, tab: "you", agent: "" });
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
+test("the demo opens the Home sample from Approvals", async () => {
+  const browser = await startBrowser();
+  try {
+    await withLook(browser, async ({ page, console: base }) => {
+      await page.goto(base + "/approvals");
+      await page.getByText("May I save this note?").waitFor();
+      expect(await page.locator("#roleGateNote").count()).toBe(1);
+      await page.getByRole("link", { name: "See an agent ask" }).click();
+      await page.waitForURL("**/native-tasks?agent=default&sample=1");
+    }, {}, { me: { userId: "local-demo", username: "demo", roles: ["VIEWER"] } });
+  } finally { await browser.close(); }
+}, BUSY_MAC);
+
 const now = Date.now();
 const q = { id: "apprreq_one", kind: "call", status: "PENDING", agentId: "clinic", agentName: "Clinic", toolName: "fs.write",
   askedBy: { username: "Lena", you: false }, createdTs: now, expiresTs: now + 720000, required: 2, received: 0, decided: [],
@@ -11,7 +30,7 @@ const waiting = { evaluatedAt: new Date(now).toISOString(), person: OWNER, probl
   sources: { approvals: "ok", projects: "ok", memory: "ok", evidence: "ok" }, items: [q] };
 const ok = (data: unknown) => ({ status: 200, body: { ok: true, data } });
 
-browserTest("the earliest paper opens its own call, and history and search remain reachable", async () => {
+test("the earliest paper opens its own call, and history and search remain reachable", async () => {
   const browser = await startBrowser();
   try {
     for (const colorScheme of ["light", "dark"] as const) await withLook(browser, async ({ page, console: base, answers }) => {
@@ -50,7 +69,7 @@ const detail = { status: "PENDING", request: { ...q, approvalRequestId: q.id, in
   quorum: { required: 2, received: 0, status: "PENDING" }, decisions: [], executionReady: false,
   call: { title: "Write note", folder: ".", lines: ["New file: note", "One", "Two"], complete: true, approveHere: true, digest: "e".repeat(64) } };
 
-browserTest("a yes and a no bind the reviewed fingerprint even under a workspace prefix", async () => {
+test("a yes and a no bind the reviewed fingerprint even under a workspace prefix", async () => {
   const browser = await startBrowser();
   try {
     for (const step of ["yes", "no"]) await withLook(browser, async ({ page, console: base, answers }) => {
@@ -71,7 +90,7 @@ browserTest("a yes and a no bind the reviewed fingerprint even under a workspace
   } finally { await browser.close(); }
 }, BUSY_MAC);
 
-browserTest("a plan needs a reason for a yes, a no and a request to change it", async () => {
+test("a plan needs a reason for a yes, a no and a request to change it", async () => {
   const browser = await startBrowser();
   const projectId = "a4p_" + "1".repeat(32), gateId = "a4gate_" + "2".repeat(32), specDigest = "c".repeat(64);
   const path = "/api/v1/a4/projects/" + projectId;
@@ -108,7 +127,7 @@ browserTest("a plan needs a reason for a yes, a no and a request to change it", 
   } finally { await browser.close(); }
 }, BUSY_MAC);
 
-browserTest("a reader can decline an unavailable call through Studio and see the decision", async () => {
+test("a reader can decline an unavailable call through Studio and see the decision", async () => {
   const { withStudio } = await import("../withStudio.js");
   const { createApprovalForIntent } = await import("../../../src/approvals/approvalEngine.js");
   await withStudio(async (page, base, workspace) => {
@@ -127,7 +146,7 @@ browserTest("a reader can decline an unavailable call through Studio and see the
   });
 }, BUSY_MAC);
 
-browserTest("a changed signing statement never reaches the password step", async () => {
+test("a changed signing statement never reaches the password step", async () => {
   const browser = await startBrowser();
   try {
     await withLook(browser, async ({ page, console: base, answers }) => {
@@ -149,3 +168,4 @@ browserTest("a changed signing statement never reaches the password step", async
     });
   } finally { await browser.close(); }
 }, BUSY_MAC);
+}

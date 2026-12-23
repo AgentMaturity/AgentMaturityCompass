@@ -39,6 +39,9 @@
 .d-thing { margin-top: 32px; }
 .d-pad, .d-pane, .d-letters .paper { padding: clamp(22px,2.2vw,36px); }
 .d-pane { display: grid; grid-template-columns: minmax(0,1fr); gap: 18px; }
+.d-example .d-pane {gap:14px}
+.d-example .btn {margin-top:10px}
+.d-example .d-to {padding-bottom:14px;margin-bottom:14px}
 .d-pane h2 { letter-spacing: -.028em; font-size: 25px; }
 .d-pane .actions { margin-top: 4px; }
 .d-pane blockquote { margin: 0; padding-left: 16px; border-left: 2px solid var(--line-2); }

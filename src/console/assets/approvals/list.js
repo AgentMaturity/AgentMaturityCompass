@@ -69,12 +69,17 @@ function rows(items, s) {
       <span class="link">${q.button}</span></a></li>`)}</ol>`;
 }
 
-function forYou(q, s) {
-  if (!q.all.length && !q.notes.length && !q.stopped) return html`<div class="d-grid">
+function example(sample) {
+  return html`<div class="d-grid d-example">
     <div class="paper d-pad"><p class="d-to">Example question</p><p class="d-big">May I save this note?</p>
-    <p class="soft">Made-up data. No AI ran.</p></div><div class="pane d-pane" data-lamp>
+    ${!sample && html`<p class="soft">Made-up data. No AI ran.</p>`}</div><div class="pane d-pane" data-lamp>
     <h2>Your agents will ask you here.</h2><p>Read the whole request before you answer. Check back here. Some requests send no message.</p>
-    ${btn("Open Agents", { to: "./fleet", go: true })}</div></div>`;
+    ${sample ? btn("See an agent ask", { to: "./native-tasks?agent=default&sample=1", go: true })
+      : btn("Open Agents", { to: "./fleet", go: true })}</div></div>`;
+}
+
+function forYou(q, s) {
+  if (!q.all.length && !q.notes.length && !q.stopped) return example(false);
   return html`${q.stopped && html`<div class="pane d-pad"><p>Agents are stopped. Their requests can still expire.</p>
     ${btn("See what stopped", { to: "./stop-all" })}</div>`}
     ${q.mine.length > 0 && html`<ol class="d-line">${q.mine.slice(0, 3).map((item, i) => paper(item, i, s.preview))}</ol>
@@ -85,8 +90,9 @@ function forYou(q, s) {
 }
 
 export function listView(s) {
-  if (s.signedOut || demo(s.me) || !s.waiting) return html`<h1>Approvals</h1><div class="pane d-pane" data-lamp>
-    <p>${s.signedOut ? "You are signed out." : demo(s.me) ? "Made-up data. No AI ran. Sign in to decide for real." : s.error || "Reading requests…"}</p>
+  if (!s.signedOut && demo(s.me)) return html`<section id="app" class="d-list"><h1>Approvals</h1>${example(true)}</section>`;
+  if (s.signedOut || !s.waiting) return html`<h1>Approvals</h1><div class="pane d-pane" data-lamp>
+    <p>${s.signedOut ? "You are signed out." : s.error || "Reading requests…"}</p>
     ${s.catalog ? btn("Check the update", { to: "./a4" }) : s.error && btn("Try again", { act: "reload" })}</div>`;
   const q = queue(s);
   const id = s.agent || q.all[0]?.agentId || "default";

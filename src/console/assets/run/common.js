@@ -45,8 +45,7 @@ export function entry(s, title) {
 }
 export const role = (s, ...roles) => !demo(s.me) && !s.readOnly && !s.me?.thisComputer &&
   s.me?.roles?.some(r => roles.includes(r));
-export const note = s => html`${demo(s.me) && html`<p>This is the example. Sign in to do this yourself.</p>`}
-  ${s.readOnly && html`<p>AMC cannot make changes now. Ask an owner to check the list of people.</p>`}
+export const note = s => html`${s.readOnly && html`<p>AMC cannot make changes now. Ask an owner to check the list of people.</p>`}
   ${s.offline && html`<p>AMC did not answer. Start AMC again or end the agents’ own programs.</p>`}`;
 export const again = () => btn("Look again", { act: "again", quiet: true });
 export function requireWords(root) {

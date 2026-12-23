@@ -8,9 +8,23 @@ const waiting = { person: me, sources, items: [] };
 const base = { me, waiting, kill: { active: false, kills: [], unverifiable: 0 }, projects: { projects: [] },
   inventory: { lastSeenKnown: true, agents: [{ agentId: "default", lastSeenTs: null }], unregistered: [] } };
 describe("Home", () => {
-  test("a default config is still the first day, a record makes it a quiet day", () => {
-    expect(day(base).kind).toBe("first");
-    expect(day({ ...base, inventory: { ...base.inventory, agents: [{ lastSeenTs: 10 }] } }).title).toBe("Nothing needs you.");
+  test("sign-in, setup records and practice leave the first day open", () => {
+    const agent = { agentId: "default", lastSeenTs: 10, watchedRuns: 0 };
+    const chat = { agentId: "default", provider: "ollama", turnEndReason: "complete" };
+    const signedIn = { ...base, inventory: { ...base.inventory, agents: [agent] } };
+    expect(day(signedIn).title).toBe("What do you need?");
+    for (const change of [{ provider: "stub" }, { trial: {} }, { turnEndReason: "cancelled" }, { state: "failed" }]) {
+      expect(day({ ...signedIn, tasks: { tasks: [{ ...chat, ...change }] } }).kind).toBe("first");
+    }
+    const setup = (standIn: boolean) => ({ activation: { integrity: { valid: true }, milestones: [
+      { id: "observed_action", status: "COMPLETE", evidence: { source: "native_session", standIn } }
+    ] } });
+    expect(day({ ...signedIn, setup: setup(true) }).kind).toBe("first");
+    for (const patch of [{ projects: { projects: [{ agentId: "notes" }] } }, { tasks: { tasks: [chat] } },
+      { setup: setup(false) }, { inventory: { ...base.inventory, unregistered: [{ hooks: [{ state: "installed" }] }] } },
+      { inventory: { ...base.inventory, agents: [{ ...agent, watchedRuns: 1 }] } }]) {
+      expect(day({ ...signedIn, ...patch }).title).toBe("Nothing needs you.");
+    }
     expect(day({ ...base, inventory: { ...base.inventory, lastSeenKnown: false } }).kind).not.toBe("first");
   });
 });

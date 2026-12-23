@@ -1,4 +1,3 @@
-import { roleGateNoteText } from "./api.js";
 import { mountFinder } from "./a4Finder.js";
 import { builder, demo, owner } from "./home/facts.js";
 import { start } from "./look/frame.js";
@@ -10,11 +9,11 @@ import { view } from "./home/view.js";
 import { agents } from "./agents/facts.js";
 
 let finder;
-const more = ["options", "projects", "inventory", "inbox", "tasks", "setup", "assessment", "today", "reports", "usage", "runtime"];
+const more = ["options", "projects", "inventory", "tasks", "setup", "inbox", "assessment", "today", "reports", "usage", "runtime"];
 void start({
   page: "home", title: "Home",
   load: api => load(api, "home", api.me.thisComputer ? [] : demo(api.me) ? ["kill"] : ["kill", "waiting"]),
-  render: s => view({ ...s, agents: agents(s), demoNote: demo(s.me) && roleGateNoteText(s.me) }),
+  render: s => view({ ...s, agents: agents(s) }),
   acts,
   mount(main, api) {
     const home = main.querySelector("#homeStart");

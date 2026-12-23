@@ -11,6 +11,8 @@ const routes = {
 
 export function path(key, s) {
   const id = encodeURIComponent(s.id);
+  if (s.page === "fleet" && (key === "tasks" || key === "setup") &&
+      !s.inventory?.agents?.some(a => a.agentId === "default" && a.agentName === "Default Agent")) return;
   const project = s.projects?.projects?.find(p => p.agentId === s.id && p.stage !== "retired");
   if (key === "setup") return "/onboarding/status?agentId=" + id;
   if (key === "assessment") return `/agents/${id}/status?view=assessment`;
@@ -25,7 +27,7 @@ export function path(key, s) {
     return latest && project && `/api/v1/a4/projects/${encodeURIComponent(project.projectId)}/revisions/${latest.revisionNo}`;
   }
   const resource = routes[key] ?? {
-    tasks: "/native-tasks?agentId=" + id, freeze: "/fleet/freeze/status?agentId=" + id,
+    tasks: "/native-tasks?agentId=" + id + "&includeArchived=true", freeze: "/fleet/freeze/status?agentId=" + id,
     config: "/fleet/agents/" + id, rules: "/governor/outcomes?agentId=" + id,
     counts: `/agents/${id}/counts?since=release`, limits: "/console/limits-today?agentId=" + id,
     gates: project && `/a4/projects/${encodeURIComponent(project.projectId)}/gates`,
@@ -88,6 +90,12 @@ function usable(key, value, s) {
 }
 
 export async function read(key, s) {
+  // A4 refuses every demo request. There is no project list or inbox for this identity.
+  if (s.me?.userId === "local-demo") {
+    if (key === "projects") return { projects: { projects: [] } };
+    if (key === "inbox") return { inbox: { items: [] } };
+    if (key === "options") return {};
+  }
   const url = path(key, s);
   if (!url) return {};
   try {

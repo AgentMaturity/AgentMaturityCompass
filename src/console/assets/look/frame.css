@@ -284,6 +284,18 @@ main {
   outline: 0;
 }
 
+.demo-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+  padding: 8px 24px;
+  font-size: 15px;
+  color: var(--ink-2);
+  border-block: 1px solid var(--line);
+}
+
 .page {
   flex: 1;
   width: 100%;

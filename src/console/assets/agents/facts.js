@@ -1,5 +1,5 @@
 import { QUARTERS } from "../look/parts/dial.js";
-import { carry, clock, cost, projects, records, request, workspaceStop } from "../home/facts.js";
+import { carry, clock, connected, cost, hasWork, projects, records, request, workspaceStop } from "../home/facts.js";
 
 const stages = ["aspire", "assemble", "adapt", "activate"];
 const steps = ["asked", "understood", "explained", "proposed", "direction_approved", "built", "reviewed", "completion_approved"];
@@ -52,6 +52,18 @@ function state(a, s) {
   return a.last;
 }
 
+export function jobOf(row) {
+  const job = row?.primaryTask || row?.primaryTasks?.[0] || row?.role || row?.domain || "";
+  if ((row?.agentId ?? row?.id) !== "default" || job !== "support") return job;
+  return row?.role && !["assistant", "support"].includes(row.role) ? row.role : "";
+}
+
+export function prepared(s, a) {
+  return a.agentId === "default" && a.name === "Default Agent" && !a.job && !a.project && !connected(a) &&
+    !a.pending && !a.stopped && !a.freeze?.active && !a.alert && !hasWork(s, a.agentId) &&
+    !s.runtime?.tasks?.some(t => t.agentId === a.agentId && t.alive === true);
+}
+
 export function describe(s, row, project, inbox, requests = []) {
   const agentId = row?.agentId ?? project.agentId;
   const freeze = s.id === agentId && s.freeze !== undefined ? s.freeze : row?.freeze;
@@ -68,7 +80,7 @@ export function describe(s, row, project, inbox, requests = []) {
       ? `${last}. Its owner asked for a record every ${row.quiet.everyHours} hours.` : "";
   const a = { ...row, agentId, project, inbox, watched, live, stopped, freeze, last, alert,
     stop: freeze?.incidents?.find(i => ids.includes(i.incidentId)), name: project?.name || row?.agentName || agentId,
-    job: row?.primaryTask || row?.primaryTasks?.[0] || row?.role || row?.domain || "",
+    job: jobOf(row),
     field: watched ? "Only watched" : live ? "Live" : QUARTERS[stages.indexOf(project?.stage)] ?? "At work",
     done: progress(project, inbox), next: nextStep(project, inbox), pending: pending && request(pending),
     price: s.usage?.known && Array.isArray(s.usage.agent) && !price ? "No calls counted" : cost(price) };

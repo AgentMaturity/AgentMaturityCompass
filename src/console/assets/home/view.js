@@ -3,9 +3,8 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
 import { keepMyWork } from "../look/parts/account.js";
-import { dial } from "../look/parts/dial.js";
 import { agentUrl, builder, clock, cost, day, deadline, demo, owner, planUrl, projects, records, stamp } from "./facts.js";
-import { blocked, notices, stopWords, summary, update } from "./common.js";
+import { blocked, jobDoor, notices, stopWords, summary, update } from "./common.js";
 
 const ask = main => html`<a class="pane h-ask" href="./chat">Ask any AI a question
   <span class="btn ${main ? "go" : "quiet"}">Open Chat ${ico("chat")}</span></a>`;
@@ -13,6 +12,8 @@ const build = () => html`<a class="btn" id="homeBuildTile" href="./a4?new=1">${i
 const sample = s => `./native-tasks?agent=${encodeURIComponent(s.id)}&sample=1`;
 
 function first(s, title) {
+  const packs = demo(s.me);
+  const bring = installed("bring") ? "./bring" : "./connect?what=bring";
   return html`<div class="w-top w-day"><h1 id="homeGreeting">${title}</h1>
     <p class="sub">Ask a question, or see how AMC checks an agent’s work.</p>
     <div class="w-bar" data-lamp="1.3">${ask(true)}${keepMyWork(s.me)}</div></div>
@@ -21,10 +22,10 @@ function first(s, title) {
       <span class="w-name"><strong>See an agent at work</strong><small>Start with a sample task</small></span>
       <span class="w-art" aria-hidden="true"><span class="w-lt"><span class="paper"><span>Example</span>
         <b>Write a short note about the change in opening hours.</b></span><span class="pane">Save this note?</span></span></span></a>
-    ${(builder(s) || s.me.thisComputer) && html`<a class="w-stand" id="homeBuildTile" href="./a4?new=1">
-      <span class="w-name"><strong>Give an agent a job</strong><small>Start with the job and its limits</small></span>
-      <span class="w-art" aria-hidden="true"><span class="w-dl">${dial({ id: "start", done: 0, size: 264 })}<i></i></span></span></a>`}
-    <a class="w-stand" href="${installed("bring") ? "./bring" : "./industrypacks"}"><span class="w-name"><strong>${installed("bring") ? "Bring your things" : "Explore industry packs"}</strong><small>${installed("bring") ? "From your other assistants" : "Find examples for your work"}</small></span>
+    ${(builder(s) || s.me.thisComputer) && jobDoor()}
+    <a class="w-stand" href="${packs ? "./industrypacks" : bring}">
+      <span class="w-name"><strong>${packs ? "Explore industry packs" : "Bring your things"}</strong>
+        <small>${packs ? "Find examples for your work" : "From your other assistants"}</small></span>
       <span class="w-art" aria-hidden="true"><span class="w-bx"><i class="paper w-pg w-pa"></i><i class="paper w-pg w-pb"></i>
       <i class="paper w-pg w-pc"></i><i class="w-fa"><i class="paper"></i></i><i class="w-fb">${ico("folder", 74)}</i></span></span></a></nav>`;
 }
@@ -159,13 +160,18 @@ function apiExamples(s) {
 }
 
 function more(s, d) {
+  if (demo(s.me)) return s.me.a4Preview && html`<section class="pane h-pack">
+    <div class="topbar-actions" hidden></div>
+    <div><h2>Choose your field of work</h2><p>Pick a field to see a task an agent could do.</p>
+      <div id="homeIndustry" aria-busy="true"></div></div>
+    <div class="paper" id="homePreview" aria-live="polite"></div></section>`;
   return html`<section class="h-extra"><h2>More ways to start</h2><div class="actions">
     ${d.kind !== "first" && html`<a id="homeRunTile" href="${sample(s)}">See an agent at work</a>`}
     ${!["first", "quiet", "partial"].includes(d.kind) && builder(s) && build()}
     ${s.options && html`<a id="a4NavLink" href="./a4">View agent projects</a>`}
     ${builder(s) && owner(s.me) && html`<a id="homeTrial" href="./a4?try=1">Try a guided example</a>`}
     <a href="${agentUrl(s.id)}">Check my agent</a><a id="guideOpenLink" href="./home?guide=1">How AMC works</a></div>
-    ${(builder(s) || demo(s.me) && s.me.a4Preview) && html`<div class="topbar-actions"></div><div id="homeIndustry" aria-busy="true"></div><div id="homePreview"></div>`}
+    ${builder(s) && html`<div class="topbar-actions"></div><div id="homeIndustry" aria-busy="true"></div><div id="homePreview"></div>`}
     ${!demo(s.me) && html`<div class="actions"><a href="../trace-reviews">My review assignments</a>
       ${owner(s.me) && html`<a href="../trace-investigation?agent=${encodeURIComponent(s.id)}">Investigate project traces</a>`}</div>`}
     ${!demo(s.me) && connections(s)}
@@ -189,5 +195,5 @@ export function view(s) {
   if (s.me.thisComputer) return first(s, "Welcome to AMC.");
   const d = day(s);
   return html`<div class="h-page ${s.offline ? "stale" : ""}" id="homeStart" data-a4-access="${owner(s.me) ? "owner" : "operator"}">
-    ${s.demoNote && html`<p id="roleGateNote">${s.demoNote}</p>`}${notices(s)}${headline(s, d)}${d.kind !== "first" && today(s)}${more(s, d)}${update(s)}</div>`;
+    ${notices(s)}${headline(s, d)}${d.kind !== "first" && today(s)}${more(s, d)}${(!demo(s.me) || s.offline || s.kill === null) && update(s)}</div>`;
 }

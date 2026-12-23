@@ -162,6 +162,12 @@ function drawFrame(now) {
 }
 
 function showPerson(world, me) {
+  world.querySelector("#roleGateNote")?.remove();
+  if (me?.userId === "local-demo") {
+    world.querySelector(".page").insertAdjacentHTML("beforebegin", String(html`<aside id="roleGateNote" class="demo-strip">
+      <span>You are looking at an example. Made-up data. No AI ran.</span>
+      ${btn("Use AMC for real", { act: "amc-real" })}</aside>`));
+  }
   fill(world.querySelector(".me"), face(me?.thisComputer ? "" : me?.username));
   void pendingApprovalCount().then((count) => {
     for (const link of world.querySelectorAll('[data-place="approvals"]')) {
@@ -275,6 +281,11 @@ function keys(event) {
 
 const frameActs = (api, frame, begin) => ({
   "amc-account": value => showAccount(value || "Keep my work", api.me),
+  "amc-real": () => macApp()
+    ? api.ask("Use AMC for real", "Open your own workspace on this Mac.",
+      btn("Open My Workspace", { to: "./open-my-workspace", go: true }))
+    : api.ask("Use AMC for real", html`Type <code>amc</code> in a terminal.`,
+      btn("Copy command", { act: "amc-copy", val: "amc", icon: "copy" })),
   "amc-find": () => openFind(),
   "amc-tools": () => openFind({ typing: false }),
   "amc-person": () => openPersonMenu(api.me),

@@ -25,6 +25,8 @@ export function openPersonMenu(me) {
     ${line("list", "House rules", { to: "./house-rules" })}
     ${line("sliders", "Preferences", { to: "./settings" })}
     ${line("toolbox", "All tools", { to: "./toolbox" })}
+    ${me?.userId === "local-demo" && html`${line("agents", "Check my agent", { to: "./agent?agent=default" })}
+      ${line("list", "How AMC works", { to: "./home?guide=1" })}`}
     ${freeze(me)}
     ${signedIn ? line("lock", "Sign out", { act: "amc-out" }) : line("lock", "Sign in", { to: "./login" })}`,
   { label: "You", look: "menu" });

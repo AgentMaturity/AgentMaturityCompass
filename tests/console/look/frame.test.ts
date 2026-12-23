@@ -67,6 +67,27 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("start()", { timeout: 
   const log = ({ page: at }: Look) => at.evaluate(() => (window as unknown as { log: string[] }).log);
   const button = (look: Look, name: string) => look.page.getByRole("button", { name, exact: true });
 
+  test("the demo has one strip across redraws and one terminal step", () => probe(async look => {
+    const strip = look.page.locator("#roleGateNote");
+    await button(look, "One more").first().click();
+    expect(await strip.count()).toBe(1);
+    expect(await strip.innerText()).toContain("You are looking at an example. Made-up data. No AI ran.");
+    await button(look, "Use AMC for real").click();
+    const box = look.page.getByRole("dialog");
+    expect(await box.locator("code").innerText()).toBe("amc");
+    await look.page.keyboard.press("Escape");
+    expect(await box.count()).toBe(0);
+  }, { me: { userId: "local-demo", username: "demo", roles: ["VIEWER"] } }));
+
+  test("the ground reaches the bottom even below the window", () => probe(async ({ page: at }) => {
+    await at.locator(".world.rise #count").waitFor();
+    const bounds = await at.evaluate(() => [".world", ".sky", ".field"].map(name =>
+      document.querySelector(name)!.getBoundingClientRect().bottom));
+    expect(bounds[0]).toBeGreaterThan(await at.evaluate(() => innerHeight));
+    expect(bounds[1]).toBeCloseTo(bounds[0]!, 0);
+    expect(bounds[2]).toBeCloseTo(bounds[0]!, 0);
+  }));
+
   test("asks who is here, loads, draws and mounts, once each, and names the window", () => probe(async (look) => {
     await button(look, "Slow").waitFor(); // the heading stands there already while the page loads
     expect(await log(look)).toEqual(["load for owner", "render 1", "mount in MAIN"]);

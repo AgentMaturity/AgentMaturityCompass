@@ -48,8 +48,12 @@ dialog::backdrop {
 }
 
 .ask p {
-  margin-top: 8px;
+  margin-top: 14px;
   color: var(--ink-2);
+}
+
+.ask .actions {
+  margin-top: 24px;
 }
 
 .ask .btn {

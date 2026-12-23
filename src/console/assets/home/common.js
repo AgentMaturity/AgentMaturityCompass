@@ -1,3 +1,4 @@
+import { dial } from "../look/parts/dial.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { clock, demo, workspaceStop } from "./facts.js";
@@ -9,14 +10,16 @@ export function blocked(s, title) {
   return note && html`<h1>${title}</h1><p role="status">${note}</p>${btn(s.signedOut ? "Sign in" : "All agents", { to: s.signedOut ? "./login" : "./fleet", go: true })}`;
 }
 
+export const demoRefused = s => demo(s.me) && s.projectsError === "DEMO_REFUSED";
+
 export function notices(s) {
   const projects = { A4_INTEGRITY_FAILED: "AMC cannot check one of the projects, so it shows none.",
     NATIVE_HOST_DENIED: "AMC shows projects only under its own address.", NATIVE_ORIGIN_DENIED: "AMC shows projects only under its own address.",
     A4_PREVIEW_DISABLED: "Projects are switched off.", 403: "Your role cannot see these projects." };
-  const lines = [demo(s.me) && "This is the example. Made-up data. No AI ran.",
+  const lines = [
     s.offline && `As of ${clock(s.now)}. AMC does not answer.`, s.busy && "AMC is busy. These are the last results.",
     s.kill === null && "AMC could not check whether everything is stopped.",
-    s.projects === null && (projects[s.projectsError] || "AMC could not read the projects."),
+    s.projects === null && !demoRefused(s) && (projects[s.projectsError] || "AMC could not read the projects."),
     s.inbox === null && s.projects && "AMC could not check the next steps.",
     s.inventory === null && "AMC could not read the agent list.",
     s.waiting === null && s.page !== "home" && "AMC could not check the requests."].filter(Boolean);
@@ -55,3 +58,7 @@ export function stopWords(s) {
   if (k === true || !k.signature || k.signature === "unsigned") return "AMC found a stop order it cannot check. Ask an owner.";
   return `${k.issuedBy === s.me.username ? "You" : k.issuedBy} stopped ${k.mode === "stop_all" ? "work" : "changes"} through AMC at ${clock(k.issuedTs)}. ${k.reason} Programs AMC only watches can keep working.`;
 }
+
+export const jobDoor = (main = false) => html`<a class="w-stand" id="homeBuildTile" href="./a4?new=1">
+      <span class="w-name"><strong${main && html` class="btn go"`}>Give an agent a job</strong><small>Start with the job and its limits</small></span>
+      <span class="w-art" aria-hidden="true"><span class="w-dl">${dial({ id: "start", done: 0, size: 264 })}<i></i></span></span></a>`;

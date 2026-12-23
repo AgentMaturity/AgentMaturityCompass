@@ -13,3 +13,32 @@ test("every visible agent opens by id and all controls work in each state", () =
   expect(many).toContain("&lt;b&gt;");
   expect(String(view(states()[4]))).not.toContain("New agent");
 });
+
+test("the prepared agent stays in Pro until it works, with both ways to start in Simple", () => {
+  const row = { agentId: "default", agentName: "Default Agent", primaryTask: "support", lastSeenTs: 1, registered: true };
+  const inventory = { agents: [row], unregistered: [], lastSeenKnown: true };
+  const s = { ...states()[0], id: "default", freeze: undefined, inventory };
+  const page = String(view(s));
+  checkPage(page, acts);
+  expect(page).toContain("No agent yet");
+  expect(page).toContain("Give an agent a job");
+  expect(page.match(/class="btn go/g)).toHaveLength(1);
+  expect(page).toContain("./connect?what=agent");
+  expect(page).toMatch(/class="pro"[^]*Prepared by AMC[^]*Default Agent/);
+  expect(page).not.toMatch(/One agent|>support<|At work and watched/);
+  for (const patch of [{ tasks: { tasks: [{ agentId: "default", provider: "ollama", turnEndReason: "complete" }] } },
+    { inventory: { ...inventory, agents: [{ ...row, watchedRuns: 2 }] } },
+    { inventory: { ...inventory, agents: [{ ...row, agentName: "Letters" }] } },
+    { inventory: { ...inventory, agents: [{ ...row, freeze: { active: true, incidentIds: ["incident_a"] } }] } }]) {
+    const active = String(view({ ...s, ...patch }));
+    expect(active).toContain("One agent.");
+    expect(active).not.toContain("Prepared by AMC");
+  }
+});
+
+test("the demo cannot read projects, but a real error still shows", () => {
+  const s = { ...states()[0], me: { userId: "local-demo" }, projects: null, projectsError: "DEMO_REFUSED" };
+  expect(String(view(s))).not.toMatch(/could not read the projects|Only the agents AMC could check|This is the example/);
+  expect(String(view({ ...s, projectsError: 500 }))).toContain("could not read the projects");
+  expect(String(view({ ...states()[0], projects: null, projectsError: 403 }))).toContain("Your role cannot see");
+});

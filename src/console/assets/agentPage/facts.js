@@ -1,4 +1,4 @@
-import { agents, describe, manualIds } from "../agents/facts.js";
+import { agents, describe, jobOf, manualIds } from "../agents/facts.js";
 import { agentUrl, builder, carry, demo, owner, planUrl, workspaceStop } from "../home/facts.js";
 import { stops, workLink } from "../home/routes.js";
 
@@ -15,7 +15,7 @@ export function selected(s) {
     s.freeze.incidentIds.some(id => !/^(?:incident_[a-zA-Z0-9_-]+|kill-switch:[a-zA-Z0-9_-]+)$/.test(id) ||
       id === "kill-switch:unreadable" || id === "kill-switch:unverifiable");
   const name = a.name === s.id ? s.config?.agentName || a.name : a.name;
-  const job = answer(s.aspire, "agent") || a.job || s.config?.primaryTasks?.[0] || s.config?.role;
+  const job = answer(s.aspire, "agent") || a.job || jobOf(s.config);
   const score = !a.watched && (registered || s.id === "default") && !demo(s.me) && !s.me.thisComputer && !s.host && !s.offline &&
     s.me.roles.some(r => ["OPERATOR", "OWNER"].includes(r));
   return { ...a, job, name, registered, unknown, score, stopIds: ids, mayStop: stop && !s.freeze.active && !a.stopped && !partial,

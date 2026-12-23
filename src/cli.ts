@@ -341,7 +341,7 @@ import { registerHookIntegrationCommands } from "./adapters/hookIntegrationCli.j
 import { assertStandaloneWorkspace } from "./workspaces/standaloneWorkspace.js";
 import { catalogRecoveryHead } from "./studio/catalogRecovery.js";
 import { assertDesktopReentry, catalogRecoveryMessage, runStudioForeground, startStudioDaemon, stopStudioDaemon, studioStatus } from "./studio/studioSupervisor.js";
-import { standaloneGatewayAllowList } from "./studio/listenPolicy.js";
+import { resolveListenPolicy, standaloneGatewayAllowList } from "./studio/listenPolicy.js";
 import { installStudioShutdown } from "./studio/studioShutdown.js";
 import { readAdminToken, readStudioState, studioLogsDir, studioProbeBase } from "./studio/studioState.js";
 import { workspaceMoved } from "./keys/keyRevocations.js";
@@ -3632,42 +3632,17 @@ program
     if (demoMode) {
       const demoHostDir = join(workspace, ".amc", "studio-demo-host");
       const defaultWorkspaceId = "demo";
-      if (opts.dryRun) {
-        console.log(chalk.bold("AMC Studio local demo mode"));
-        console.log("No vault passphrase required.");
-        console.log(`Workspace: ${workspace}`);
-        console.log(`Host data: ${demoHostDir}`);
-        console.log("Command: amc up --demo");
-        console.log("Auto-open: Compass Console after startup.");
-        console.log("API examples: Compass Console home > API Quickstart.");
-        console.log("Disable auto-open: amc up --demo --no-open");
-        console.log("Verifier boundary: not verifier-ready; signed artifacts require vault setup and the standard `amc up` path.");
-        return;
-      }
-
-      const state = await startStudioDaemon(workspace, {
-        hostDir: demoHostDir,
-        defaultWorkspaceId,
-        allowLocalDemoWorkspace: true
-      });
-      console.log(chalk.green("AMC Studio local demo mode is running"));
-      console.log(chalk.yellow("No vault passphrase required; outputs are not verifier-ready."));
-      console.log(chalk.yellow("Local demo data is mutable and the no-login session is restricted to loopback."));
-      console.log(`Workspace: ${workspace}`);
-      console.log(`Host data: ${demoHostDir}`);
-      console.log(`Default workspace: ${defaultWorkspaceId}`);
-      const demoHost = state.host === "::1" ? "[::1]" : state.host;
-      console.log(`Studio API: http://${demoHost}:${state.apiPort}`);
-      const consoleUrl = `http://${demoHost}:${state.apiPort}/w/${defaultWorkspaceId}/console/`;
-      console.log(`Compass Console: ${consoleUrl}`);
-      console.log("API examples: Compass Console home > API Quickstart.");
-      if (opts.open !== false) {
-        const opened = openExternalUrl(consoleUrl);
-        console.log(opened ? "Opening Compass Console in browser..." : "Could not open browser automatically; use the Compass Console URL above.");
-      } else {
-        console.log("Auto-open disabled (--no-open). Use the Compass Console URL above.");
-      }
-      console.log("Verifier boundary: use `amc up` with vault setup for signed artifacts.");
+      const preview = opts.dryRun ? resolveListenPolicy({ env: process.env, hostMode: false }) : null;
+      if (preview && !["127.0.0.1", "::1", "[::1]", "localhost"].includes(preview.apiHost.toLowerCase()))
+        throw new Error("The example runs only on this computer. Set AMC_BIND to 127.0.0.1.");
+      const { host, apiPort } = preview ? { host: preview.apiHost, apiPort: preview.apiPort } :
+        await startStudioDaemon(workspace, { hostDir: demoHostDir, defaultWorkspaceId, allowLocalDemoWorkspace: true });
+      const consoleUrl = `http://${host === "::1" ? "[::1]" : host}:${apiPort}/w/${defaultWorkspaceId}/console/`;
+      const opened = !preview && opts.open !== false && openExternalUrl(consoleUrl);
+      console.log(chalk.bold(preview ? "This would start an example with made-up data." : "AMC is running an example with made-up data."));
+      console.log(`Folder  ${workspace}`);
+      console.log(`${preview ? "Planned link" : opened ? "Opening" : "Open"}  ${consoleUrl}`);
+      console.log("To stop it, run amc down in this folder.");
       return;
     }
     if (opts.dryRun) {

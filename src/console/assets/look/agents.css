@@ -14,7 +14,8 @@
 .pin:hover b {text-decoration:underline}
 .a-lists {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:48px}
 .a-page .chip {max-width:40%;color:var(--ink-2);text-align:right}
-.a-page .pro {margin-top:28px}
+.a-page .pro {margin-top:44px}
+.a-page .w-top .actions {margin-top:24px}
 .a-table table {border-collapse:collapse;width:100%;table-layout:fixed}
 .a-table :is(td,th) {padding:14px 8px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line-2)}
 .a-table th a {font-size:18px}

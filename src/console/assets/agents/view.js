@@ -2,10 +2,10 @@ import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { ico } from "../look/icons.js";
 import { QUARTERS, dial } from "../look/parts/dial.js";
-import { agentUrl, builder, number, owner, workspaceStop } from "../home/facts.js";
-import { blocked, notices, update } from "../home/common.js";
+import { agentUrl, builder, demo, number, owner, workspaceStop } from "../home/facts.js";
+import { blocked, demoRefused, jobDoor, notices, update } from "../home/common.js";
 import { installed, stops } from "../home/routes.js";
-import { agents } from "./facts.js";
+import { agents, prepared } from "./facts.js";
 
 function map(list) {
   return html`<div class="map simple-only" data-lamp=".9"><ol class="map-n">
@@ -50,13 +50,29 @@ function tools(s) {
     ${s.kill?.kills?.filter(k => k.signature && k.signature !== "unsigned").map(k => html`<p>${k.scope.id} · ${k.reason}</p>`)}</div></section>`;
 }
 
+function empty(s) {
+  const canBuild = builder(s);
+  return html`<header class="w-top lede"><h1>No agent yet</h1>
+    <p class="sub">Your agents will appear here. See what each one does and when it needs you.</p>
+    ${!canBuild && html`<div class="actions">${demo(s.me)
+      ? btn("See an agent at work", { go: true, to: "./native-tasks?agent=default&sample=1" })
+      : btn("See the records", { go: true, to: "./evidence" })}</div>`}</header>
+    ${canBuild && html`<nav class="w-shelf" aria-label="Ways to start"><i class="w-ledge" aria-hidden="true"></i>
+      ${jobDoor(true)}
+      <a class="w-stand" href="./connect?what=agent"><span class="w-name"><strong>Connect an agent you have</strong>
+        <small>See what your program reports</small></span>
+        <span class="w-art" aria-hidden="true"><span class="w-bx"><i class="paper w-pg w-pa"></i><i class="paper w-pg w-pb"></i>
+        <i class="paper w-pg w-pc"></i><i class="w-fa"><i class="paper"></i></i><i class="w-fb">${ico("connections", 74)}</i></span></span></a>
+    </nav>`}`;
+}
+
 function heading(s, list) {
   const stopped = workspaceStop(s.kill);
   const count = list.length;
   const title = !s.inventory && !count ? "Agents" : `${number(count)} agent${count === 1 ? "" : "s"}.`;
   const totals = [`${list.filter(a => a.live).length} live`, `${list.filter(a => a.stopped).length} stopped`,
     `${list.filter(a => a.watched).length} watched`, `${list.filter(a => a.project && !a.live && !a.watched).length} on their way`];
-  return html`<div class="title-row"><div><h1>${title}</h1><p class="sub">${s.inventory && s.projects ? `Visible to you · ${totals.join(", ")}.`
+  return html`<div class="title-row"><div><h1>${title}</h1><p class="sub">${s.inventory && (s.projects || demoRefused(s)) ? `Visible to you · ${totals.join(", ")}.`
     : s.inventory === undefined ? "Reading the agent list…" : "Only the agents AMC could check are shown."}</p></div>
     <div class="actions">${owner(s.me) && !s.offline && installed("stop-all") && s.kill ?
       btn(stopped && stopped !== true ? "Open work again" : "Stop every agent", { to: stops, go: !!stopped, icon: "stopped" })
@@ -68,18 +84,22 @@ function heading(s, list) {
 export function view(s) {
   const problem = blocked(s, "Agents");
   if (problem) return problem;
-  const list = agents(s);
+  const all = agents(s);
+  const ready = all.find(a => prepared(s, a));
+  const list = all.filter(a => a !== ready);
+  const fresh = !list.length && s.inventory && (s.projects || demoRefused(s)) && s.kill && !s.kill.active && !s.offline;
   const ids = new Set(list.map(a => a.agentId));
   const other = s.inventory?.unregistered?.filter(a => !ids.has(a.agentId)).length;
   const work = list.filter(a => !a.project || a.live || a.watched);
   const way = list.filter(a => a.project && !a.live && !a.watched).sort((a, b) => b.done - a.done);
-  return html`<div class="a-page ${s.offline ? "stale" : ""}">${notices(s)}${heading(s, list)}
+  return html`<div class="a-page ${s.offline ? "stale" : ""}">${notices(s)}${fresh ? empty(s) : heading(s, list)}
     ${s.projects && list.some(a => a.project || a.watched) && map(list)}
-    <section class="simple-only a-list ${work.length && way.length ? "a-lists" : ""}">
-    ${group("At work and watched", work)}${group("On their way", way)}</section>
+    ${list.length > 0 && html`<section class="simple-only a-list ${work.length && way.length ? "a-lists" : ""}">
+    ${group("At work and watched", work)}${group("On their way", way)}</section>`}
     ${other > 0 && html`<details id="unregistered"><summary>Other names in the records (${other})</summary>
     <p>These names are outside the registry. AMC cannot stop them.</p>
     ${s.inventory.unregistered.filter(a => !ids.has(a.agentId)).map(a =>
       html`<p>${a.agentId} · ${a.lastModel || "Model unknown"}</p>`)}</details>`}
-    ${list.length > 0 && expert(list)}${tools(s)}${update(s)}</div>`;
+    ${ready && html`<div class="pro"><h2>Prepared by AMC</h2><a href="${agentUrl(ready.agentId)}">${ready.name}</a></div>`}
+    ${list.length > 0 && expert(list)}${fresh ? html`<div class="pro">${tools(s)}</div>` : tools(s)}${update(s)}</div>`;
 }

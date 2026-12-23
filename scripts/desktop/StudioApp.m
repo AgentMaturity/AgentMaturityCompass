@@ -383,6 +383,12 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     [self isConsoleURL:action.sourceFrame.request.URL] && [self isConsoleURL:webView.URL];
   BOOL link = AMCFollowLink(source, action.navigationType == WKNavigationTypeLinkActivated,
                             action.request.HTTPMethod, action.shouldPerformDownload);
+  if ([self.mode isEqual:@"demo"] && [self.studioURL hasSuffix:@"/w/demo/console/"] &&
+      [url.absoluteString isEqual:[self.studioURL stringByAppendingString:@"open-my-workspace"]]) {
+    decisionHandler(WKNavigationActionPolicyCancel);
+    if (link && action.targetFrame.isMainFrame && !self.window.attachedSheet && self.overlay.hidden) [self switchWorkspace:nil];
+    return;
+  }
   if (AMCAccountLink(url, [NSURL URLWithString:self.studioURL ?: @""])) {
     decisionHandler(WKNavigationActionPolicyCancel);
     if (link && action.targetFrame.isMainFrame) [self keepMyWork:nil];

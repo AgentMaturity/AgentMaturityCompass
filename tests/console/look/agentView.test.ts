@@ -21,3 +21,12 @@ test("the status after a press is authoritative, including a lost reply", () => 
   expect(resultOfStop(true, [], { active: true, incidentIds: ["integrity"] }, false)).toContain("cannot check");
   expect(resultOfStop(false, [], null, false)).toContain("could not check");
 });
+
+test("the default name stays and only the template job drops out", () => {
+  const render = (agentId: string, primaryTask: string) => String(view({ ...states()[0], id: agentId, config: null,
+    inventory: { agents: [{ agentId, agentName: "Default Agent", primaryTask, registered: true }], unregistered: [] } }));
+  expect(render("default", "support")).toContain("Default Agent");
+  expect(render("default", "support")).not.toContain(">support<");
+  expect(render("default", "Write notes")).toContain("Write notes");
+  expect(render("notes", "support")).toContain(">support<");
+});
