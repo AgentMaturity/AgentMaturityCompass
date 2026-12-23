@@ -55,7 +55,7 @@ async function learnNames(api) {
 
 /** "mira.ilic" is called Mira. A name for a role, like "owner", is no name of a person, and nor is "this-computer". */
 function called({ username = "", thisComputer } = {}) {
-  const [first] = thisComputer ? "" : username.split(/[._\-\s]/);
+  const first = thisComputer ? "" : username.split(/[._\-\s]/)[0];
   return /^\p{L}{2,}$/u.test(first) && !/^(?:owner|admin|user|operator|viewer|auditor|local|demo|test|root|amc|me)$/i.test(first)
     ? `, ${first[0].toUpperCase()}${first.slice(1)}` : "";
 }
