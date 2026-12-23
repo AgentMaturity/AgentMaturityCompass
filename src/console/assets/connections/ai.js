@@ -46,6 +46,20 @@ function work(s, list) {
     ${installed("about-you") && btn("About you", { to: "./about-you" })}</section>`;
 }
 
+function helpers(s) {
+  if (s.me.thisComputer) return "";
+  const codex = s.helpers?.helpers.find(row => row.id === "codex");
+  const state = codex?.enabled ? "Available. Codex uses its own sign in." :
+    codex?.reason || (s.helpers === null ? "AMC could not check Codex on this computer." : "An owner can check Codex on this computer.");
+  return html`<section class="block l-helps"><div><h2>Helpers that work by themselves</h2>
+    <p class="soft">These programs write software. AMC can record the actions they report.</p></div>
+    <div class="l-term ${!codex?.enabled && "l-off"}"><h3>Codex on this Mac</h3><p>${state}</p>
+      ${s.pro && codex?.path && info([["Company",codex.company],["Program",codex.path],["Fingerprint",codex.digest]])}
+      <span class="l-side">${btn("Watch Codex",{to:"./connect?what=agent&app=codex"})}</span></div>
+    <div class="l-term l-off"><h3>Claude Code</h3><p>Open Claude Code in your folder. AMC can watch it there.</p>
+      <span class="l-side">${btn("Watch Claude Code",{to:"./connect?what=agent&app=claude-code"})}</span></div></section>`;
+}
+
 export function shelf(s, { ai, known }) {
   const many = ai.length > 4 || ai.some(c => c.ai.length > 18);
   const free = !s.keys ? [] : !ai.length ? doors : ai.length < 4 ? [["","plus","Add one more","Connect another AI."]] : [];
@@ -60,8 +74,7 @@ export function shelf(s, { ai, known }) {
       html`<li class="l-ai l-free" style="--i:${ai.length+i}"><div class="l-face">${ico(icon,44)}
       <a class="l-name" href="./connect?what=ai&amp;way=${way}">${title}</a><i class="l-hole" aria-hidden="true"></i>
       <ul><li>${text}</li></ul></div></li>`)}</ol></div>${work(s,ai)}
-    ${!s.me.thisComputer && html`<section class="block"><h2>Helpers that work by themselves</h2>
-      ${btn("Watch Codex", { to: "./connect?what=agent&app=codex" })} ${btn("Watch Claude Code", { to: "./connect?what=agent&app=claude-code" })}</section>`}
+    ${helpers(s)}
     <div class="block pro">${table(["AI","Exact model","Answer limit"], ai.map(c =>
       [c.name, c.model || "Choose in Chat", c.kind === PLAN ? "Set by OpenAI" : c.provider === SMALL ? "1,024 tokens" :
         s.can?.limits?.maxTokens ? `${s.can.limits.maxTokens} tokens` : "Not known"]))}</div>`;
@@ -115,7 +128,6 @@ export function chooser(s) {
   return html`${back}<div class="l-top" data-lamp="1">${lede("Which AI should answer?", "", "Choose an AI for your next chat.")}
     <div class="actions">${s.can.demo ? chat() : btn("Choose an AI", { act: "choose", val: s.way, go: true })}
     ${btn("Your AIs", { to: "./integrations?view=ais" })}</div></div>
-    ${!s.me.thisComputer && html`<section class="block"><h2>Helpers that work by themselves</h2><div class="actions">
-      ${btn("Watch Codex", { to: "./connect?what=agent&app=codex" })} ${btn("Watch Claude Code", { to: "./connect?what=agent&app=claude-code" })}</div></section>`}
+    ${helpers(s)}
     ${cmd("amc credentials list","Names of keys")}${cmd("ollama list","AIs in Ollama")}`;
 }

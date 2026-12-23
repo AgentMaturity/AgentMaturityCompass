@@ -14,7 +14,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connections", { timeo
     try {
       await withLook(browser, async ({ page, console: base, answers, trouble }) => {
         await page.goto(base + "/integrations");
-        await page.locator(".l-programs").getByText("AMC does not watch it.").waitFor();
+        await page.locator(".l-programs").getByText("Not watched").waitFor();
         for (const width of [1920,1440,1366,1024,720]) {
           await page.setViewportSize({ width, height: 768 });
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -24,6 +24,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connections", { timeo
         await page.getByText("Anthropic accepts this key.").waitFor();
         await page.getByRole("link", { name: "Put them in order" }).click();
         await page.locator(".l-ais").waitFor();
+        await page.getByText("Codex on this Mac").waitFor();
+        expect(await page.locator(".l-page").innerText()).not.toContain("AMC could not read Codex");
         await page.goto(base + "/integrations?view=messages");
         const sent = page.waitForRequest(r => r.url().endsWith("/integrations/test"));
         await page.getByRole("button", { name: "Send a test message" }).click();
@@ -68,7 +70,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connections", { timeo
         });
         await page.getByRole("button",{name:"Show",exact:true}).click();
         expect(await address.getAttribute("type")).toBe("text");
-        await page.locator("#event-PROJECT_WAITING").check();
+        expect(await page.locator('input[name="events"]:checked').count()).toBe(4);
+        for (const key of ["APPROVAL_REQUEST_CREATED","WORKSPACE_STOPPED","AGENT_QUIET"]) {
+          await page.locator("#event-"+key).uncheck();
+        }
         await page.locator("#teams-test").check();
         await page.getByRole("button",{name:"Show me what changes"}).click();
         const clean = () => page.evaluate(()=> ![document.documentElement.outerHTML,location.href,JSON.stringify(sessionStorage),
@@ -103,6 +108,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("channel switches, pause a
         return route.fulfill({json:{ok:true,data:{...review(),op:body.change.op,id:"ops",company:"Microsoft Teams",test:false,routedEvents:[]}}});
       });
       await page.goto(base+"/integrations?open=channel:ops");
+      await page.locator("[data-channel] summary").click();
       await page.getByRole("switch",{name:"A report closes for ops"}).click();
       await page.getByRole("button",{name:"Save this choice"}).waitFor();
       await page.getByRole("button",{name:"Go back"}).click();

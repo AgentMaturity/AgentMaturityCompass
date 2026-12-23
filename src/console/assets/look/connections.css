@@ -650,14 +650,14 @@
 .l-page .lede h1 { line-height:1.08; letter-spacing:-.03em; }
 .l-page .lede h1 span,.l-page .soft,.l-page dt { color:var(--ink-2); }
 .l-page .actions,.l-page .sub,.l-page section>p,.l-page .facts,.l-page .seg,.l-page .table-wrap { margin-block:14px; }
-.l-page .block,.l-page .l-money,.l-page .l-command { margin-top:38px; }
+.l-page .block,.l-page .l-money,.l-page .l-command { margin-top:44px; }
 .l-page :is(button,a,.btn) { min-height:44px; white-space:normal; max-width:100%; }
 .l-page .seg button { min-width:44px; }
 .l-page :is(.l-back,.l-name,.table-wrap a) { display:inline-flex; align-items:center; gap:8px; }
 .l-page .l-back { margin-bottom:14px; }
 .l-page :is(section,div,span,li,ol,dl,dd,pre) { min-width:0; }
 .l-page :is(code,pre,.u-letter p) { white-space:pre-wrap; overflow-wrap:anywhere; }
-.l-command,.l-result,.l-record { padding:20px; border:1px solid var(--line-2); border-radius:var(--r-card); }
+.l-command,.l-result,.l-record { padding:28px; border:1px solid var(--line-2); border-radius:var(--r-card); }
 .l-command { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:12px; }
 .l-command code { flex:1 1 260px; }
 .l-page .facts>div { display:grid; grid-template-columns:minmax(88px,1fr) minmax(0,2fr); gap:16px; padding-block:10px; }
@@ -706,4 +706,65 @@
 }
 @media (prefers-reduced-transparency:reduce), (prefers-contrast:more) {
   .l-page :is(.l-wall,.l-face,.l-strip,.l-hub,.l-jack) { background:var(--solid); border:1px solid var(--edge); }
+}
+
+/* Keep the title below the sticky bar when the frame returns focus after a change. */
+.l-page [data-result],.l-page .l-review { scroll-margin-top:100px; }
+.l-page .l-review { max-width:920px; margin-inline:auto; padding:clamp(28px,4vw,52px) clamp(28px,5vw,64px) 0; }
+.l-page .l-review h1 { font-size:clamp(32px,3.2vw,46px); }
+.l-review h2,.l-review .l-files,.l-page .l-review .facts { margin-top:24px; }
+.l-review .facts>div { border-bottom:1px solid var(--line); }
+.l-page .l-file { border-bottom:1px solid var(--line-2); padding-block:6px; }
+.l-page summary { cursor:pointer; min-height:44px; padding-block:11px; font-weight:600; }
+.l-file summary { display:grid; grid-template-columns:92px minmax(0,1fr) auto; gap:14px; }
+.l-file summary>span:last-child { text-decoration:underline; text-underline-offset:4px; }
+.l-file summary::-webkit-details-marker { display:none; }
+.l-file[open] summary>span:last-child>span:first-child,.l-file:not([open]) summary>span:last-child>span:last-child { display:none; }
+.l-page .l-file pre { max-height:320px; overflow:auto; margin:14px 0; background:var(--sunk); padding:28px; border-radius:var(--r-paper); }
+.l-review .l-warning { color:var(--wait); font-weight:600; white-space:pre-wrap; }
+.l-page .l-review .l-confirm { position:sticky; bottom:0; z-index:2; background:var(--ground); border-top:1px solid var(--line-2); margin:24px -12px 0; padding:18px 12px 28px; }
+.l-confirm [role=timer] { margin-left:auto; color:var(--ink-2); }
+.l-review :is(summary,pre,button) { scroll-margin-block:100px 150px; }
+.l-page .l-watch { display:grid; grid-template-columns:minmax(0,1fr); gap:24px; }
+.l-watch p,.l-sum p,.l-msg p+p { margin-top:14px; }
+.l-watch .l-input,.l-page .l-watch .actions { margin-bottom:0; }
+.l-page .l-watch .actions { margin-top:0; }
+.l-page .l-do>div { gap:14px; }
+.l-page .l-do p { margin-bottom:10px; }
+.l-page .l-do+.btn { margin-top:24px; }
+.l-page .btn.l-stop { color:var(--stop); border-color:var(--stop); }
+.l-page .l-edit,.l-page .l-teams,.l-page .l-msg,.l-page .l-money { padding:clamp(28px,3vw,40px); }
+.l-page .l-money .l-days[aria-hidden] { height:64px; }
+.l-page .l-money .l-days[aria-hidden] i::before { display:none; }
+.l-page .l-result { margin-block:24px; }
+.l-page .block>h2+.actions,.l-page .block>p+.table-wrap,.l-page .block>p+.actions { margin-top:24px; }
+.l-page .l-teams>label,.l-page .l-teams>fieldset,.l-page .l-teams>.btn { display:block; margin-top:24px; }
+.l-page .l-teams>p,.l-page .l-teams>details { margin-top:14px; }
+.l-address { display:flex; align-items:center; gap:14px; margin-top:14px; }
+.l-address .l-input { min-width:0; margin:0; }
+.l-page .l-teams fieldset { min-inline-size:0; padding:0; border:0; }
+.l-teams legend { font-weight:600; }
+.l-teams ol { padding-left:24px; }
+.l-teams li+li { margin-top:14px; }
+.l-teams .actions label { display:flex; gap:12px; align-items:center; min-height:44px; }
+.l-teams .l-sw { position:relative; cursor:pointer; }
+.l-teams .l-sw input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; z-index:1; }
+.l-teams .l-sw input:checked+i { background:var(--ink); box-shadow:none; }
+.l-teams .l-sw input:checked+i::after { transform:translateX(18px); background:var(--ground); }
+.l-teams .l-sw input:focus-visible+i { outline:3px solid var(--focus); outline-offset:4px; }
+.l-helps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:28px; align-items:center; }
+.l-helps h2 { max-width:9em; }
+.l-helps .soft { margin-top:14px; max-width:26em; }
+.l-term { position:relative; display:grid; align-content:space-between; gap:14px; padding:28px; border-radius:14px; background:var(--l-dark); border:1px solid var(--edge); color:var(--l-white); box-shadow:var(--shadow); }
+.l-term::before { content:""; position:absolute; left:18px; top:16px; width:10px; height:10px; border-radius:50%; background:var(--edge); box-shadow:17px 0 var(--edge),34px 0 var(--edge); }
+.l-term h3 { margin:-28px -28px 0; padding:10px 64px; border-bottom:1px solid var(--edge); text-align:center; font-size:15px; }
+.l-term .l-side { display:flex; flex-wrap:wrap; gap:16px; margin-top:10px; }
+.l-term.l-off { border:2px dashed var(--edge); background:var(--hover); color:var(--ink); box-shadow:none; }
+.l-term:not(.l-off) { --ink:var(--l-white); --ink-2:var(--l-fog); --btn-edge:var(--l-grey); --focus:var(--l-white); }
+@media (max-width:980px) {
+  .l-helps { grid-template-columns:minmax(0,1fr); }
+  .l-helps h2 { max-width:none; }
+}
+@media (forced-colors:active) {
+  .l-teams .l-sw input { opacity:1; }
 }

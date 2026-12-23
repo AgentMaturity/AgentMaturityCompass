@@ -7,7 +7,7 @@ import { canManage, ends, problem, reviewPage } from "./review.js";
 import { board } from "./board.js";
 import { aiDetails, chooser, shelf } from "./ai.js";
 import { channelDetails, channels, messages } from "./messages.js";
-import { agent, bring, hookDetails, tool, toolDetails, wall } from "./plug.js";
+import { agent, bring, hookDetails, started, tool, toolDetails, wall } from "./plug.js";
 
 function facts(s) {
   const ai = ais(s), watched = hooks(s), places = tools(s), list = channels(s);
@@ -22,7 +22,7 @@ function facts(s) {
   if (s.status === null && !s.statusError) missing.push("programs and messages");
   if (s.status && !known[3]) missing.push("the signed list of destinations");
   if (s.tools !== undefined && !known[2]) missing.push("the signed list of tools");
-  if (s.health && !s.open && s.view !== "agent") missing.push(...watched.filter(p => !p.h).map(p => p.name));
+  if (s.health && !s.open && !s.view) missing.push(...watched.filter(p => !p.h).map(p => p.name));
   if (s.about === null || s.about?.damaged) missing.push("your choices");
   if (s.usage === null || s.usage?.known === false) missing.push("what AI costs");
   if (s.stop === null || s.stop?.unverifiable) missing.push("which stops apply");
@@ -38,10 +38,10 @@ function one(s,data) {
     return html`${back}${lede(loading ? "Checking records…" : data.missing.length ? "AMC could not read this connection." :
       "AMC does not know this connection.")}${again()}`;
   }
-  const details = ({ hook:hookDetails, tools:toolDetails, channel:channelDetails })[c.kind] ?? aiDetails;
+  const details = ({ hook:hookDetails, started, tools:toolDetails, channel:channelDetails })[c.kind] ?? aiDetails;
   const d = details(s,c);
   return html`${back}<div class="l-one l-board"><svg class="l-wires" aria-hidden="true"></svg>
-    <div class="l-words">${lede(d.title, "", d.text)}<div class="actions">${d.primary}</div></div>
+    <div class="l-words">${lede(d.title, "", d.text)}${d.primary && html`<div class="actions">${d.primary}</div>`}</div>
     ${seat(c)}<div class="l-bank">${d.lines}</div></div>
     ${s.models && html`<section data-result><h2>Which model?</h2>
       ${s.models.complete === false && html`<p>AMC could only read part of this list.</p>`}
@@ -62,12 +62,11 @@ export function view(s) {
   if (s.review && canManage(s)) return html`<div class="l-page">${reviewPage(s)}</div>`;
   if (s.completed) {
     const watch = s.completed === "watch";
+    if (watch && (s.watching || s.watchExpiry)) return html`<div class="l-page">${started(s)}</div>`;
     const to = "hook:" + s.app;
     return html`<div class="l-page">${back}${lede(watch ? "Watching a program" : "Messages to people")}
       <section class="paper l-result" data-result role="status"><p>${s.result}</p>
         ${s.host && html`<p>${s.host}</p>`}
-        ${s.watchExpiry && !s.waitUntil && !s.result.startsWith("Watching ends") && html`<p>${ends(s.watchExpiry)}</p>`}
-        ${s.waitUntil && s.app === "codex" && html`<p>Open Codex in that folder. Type /hooks and trust the AMC hooks.</p>`}
       </section><div class="actions">
         ${btn(watch ? "Open the program" : "Messages to people",{to:watch ? "./integrations?open="+encodeURIComponent(to) : "./integrations?view=messages",go:true})}
       </div></div>`;
@@ -78,7 +77,6 @@ export function view(s) {
     ${s.offline && html`<p role="alert">AMC did not answer. As of ${when(s.now,s.now)}.</p>${again()}`}
     ${(s.failure || s.statusError) && problem({...s,failure:s.failure || s.statusError})}
     ${s.status?.noticeWarning && html`<p role="status">${s.status.noticeWarning}</p>`}
-    ${s.status?.placesOpen === false && html`<small class="soft">${s.status.placesReason}</small>`}
     ${s.offerChat && btn("Ask it something", { to:"./chat?chat=new" })}
     ${s.result && html`<p class="l-result" role="status" data-result>${s.result}</p>`}
     ${data.missing.length > 0 && html`<p role="status">AMC could not read ${data.missing.join(", ")}.

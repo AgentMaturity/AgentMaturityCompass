@@ -35,9 +35,10 @@ export function delivery(c, answer, now) {
 }
 
 export const events = {
-  PROJECT_WAITING: "A project waits for a decision", WORKSPACE_STOPPED: "Somebody stops the workspace",
-  AGENT_QUIET: "An agent misses its expected check in",
-  APPROVAL_REQUEST_CREATED: "Somebody asks for approval",
+  APPROVAL_REQUEST_CREATED: "An agent waits for a yes",
+  PROJECT_WAITING: "A plan or new rules wait for you",
+  WORKSPACE_STOPPED: "Somebody stops every agent",
+  AGENT_QUIET: "An agent gives no contact",
   APPROVAL_DECISION_RECORDED: "Somebody answered a request", APPROVAL_QUORUM_MET: "Enough people agreed",
   APPROVAL_DENIED: "Somebody refused a request", APPROVAL_CANCELLED: "Somebody took a request back",
   APPROVAL_CONSUMED: "The program used the approval",
@@ -51,6 +52,13 @@ const ownerNote = html`<p>Only the owner on the computer running AMC can change 
 export const canSend = (s,c) => canManage(s) && c.enabled && !c.example && Boolean(c.channelId);
 const test = (c,go) => btn("Send a test message", { act:"message", val:c.id, go });
 const overview = go => btn("Messages to people", { to:"./integrations?view=messages", go });
+
+const mainEvents = Object.keys(events).slice(0,4);
+function choices(rows) {
+  const headings = ["What happened","Message"];
+  return html`${table(headings,rows.slice(0,4))}
+    <details><summary>More</summary>${table(headings,rows.slice(4))}</details>`;
+}
 
 function routes(s,c) {
   const old = ["webhook","slack_webhook"].includes(c.type);
@@ -67,7 +75,7 @@ function routes(s,c) {
     <p>${old ? "This address gets the whole event, including details." :
       "A message can take a minute. People decide in AMC. Teams hears about a stop when AMC may send again."}</p>
     ${edit && c.enabled && html`<p>Select a switch to review that change before saving.</p>`}
-    ${table(["What happened","Message"], rows)}
+    ${choices(rows)}
     ${edit && html`<p>Pausing or removing a channel cancels waiting messages. To reconnect, use a new name and address.</p>
       <div class="actions">${c.enabled && btn("Pause this channel",{act:"channel",val:"disable"})}
         ${btn("Remove this channel",{act:"channel",val:"remove"})}</div>`}
@@ -79,18 +87,25 @@ function routes(s,c) {
 
 function add(s,go) {
   if (!canManage(s)) return ownerNote;
-  return html`<form class="block pane" data-act="addChannel" autocomplete="off">
+  const rows = Object.entries(events).map(([key,label])=>[
+    html`<label for="event-${key}">${label}</label>`,
+    html`<label class="l-sw"><input id="event-${key}" role="switch" type="checkbox" name="events" value="${key}" ${mainEvents.includes(key) && "checked"}>
+      <i aria-hidden="true"></i></label>`
+  ]);
+  return html`<form class="block pane l-teams" data-act="addChannel" autocomplete="off">
     <h2>Add a Teams channel</h2>
+    <label for="teams-address">Teams workflow address</label>
+    <div class="l-address"><input class="l-input" name="address" id="teams-address" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="4096">
+    ${btn("Show",{act:"showAddress"})}</div>
+    <p>Copy the private address from your Teams workflow. AMC keeps it in the key store. Only the host appears in the review.</p>
+    <details><summary>Where do I get this address?</summary>
+      <ol><li>In Teams, open the channel menu and choose Workflows.</li>
+        <li>Choose the workflow that posts to a channel when it receives a webhook. Sign in and confirm the channel.</li>
+        <li>Save the workflow. Copy its webhook address and paste it above. Keep it private.</li></ol>
+    </details>
     <label for="teams-name">Name for this channel</label>
     <input class="l-input" name="channel" id="teams-name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_\\-]*" placeholder="Clinic">
-    <label for="teams-address">Teams workflow address</label>
-    <input class="l-input" name="address" id="teams-address" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="4096">
-    ${btn("Show",{act:"showAddress"})}
-    <p>Copy the private address from your Teams workflow. AMC keeps it in the key store. Only the host appears in the review.</p>
-    <fieldset><legend>What should AMC tell people?</legend>
-      ${Object.entries(events).map(([key,label])=>html`<div class="actions"><label for="event-${key}">
-        <input id="event-${key}" type="checkbox" name="events" value="${key}"> ${label}</label></div>`)}
-    </fieldset>
+    <fieldset><legend>What should AMC tell people?</legend>${choices(rows)}</fieldset>
     <div class="actions"><label for="teams-test"><input id="teams-test" name="test" type="checkbox"> Send a test message now</label></div>
     <p>If selected, AMC sends the test only after you save.</p>
     <button type="submit" class="btn${go ? " go" : ""}">Show me what changes</button></form>`;

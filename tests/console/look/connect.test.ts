@@ -19,34 +19,51 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connect something", {
         await page.locator(".l-wall").waitFor();
         expect(await page.locator(".l-way").count()).toBe(5);
         await page.goto(base + "/connect?what=agent&app=codex");
-        await page.getByText("AMC does not watch it.", { exact: false }).first().waitFor();
+        await page.locator(".u-letter").getByText(/AMC keeps the name/).waitFor();
+        expect(await page.locator(".l-page").innerText()).not.toContain("AMC cannot ask first");
         expect(await page.getByRole("button", { name: "Start watching" }).count()).toBe(0);
         const paper = review(), calls: unknown[] = [];
-        const change = {op:"install",provider:"codex",programDir:"/Clinic",agentId:"clinic",mode:"observe"};
+        paper.files[0]!.path = "/Home/Clinic/settings";
+        paper.files[0]!.diff += "\nmore lines".repeat(400);
+        const change = {op:"install",provider:"codex",programDir:"~/Clinic/",agentId:"clinic",mode:"observe"};
         await page.route("**/api/v1/a4/connections/watch", route => {
           const request = route.request();
           calls.push(request.postDataJSON());
           expect(Boolean(request.headers()["x-amc-native-csrf"])).toBe(true);
           return route.fulfill({json:{ok:true,data:calls.length === 1 ?
-            {...paper,...change,workspace:"/AMC",capability:"observe",expiresAt:new Date(Date.now()+604800000).toISOString()} :
+            {...paper,...change,programDir:"/Home/Clinic",workspace:"/AMC",capability:"observe",expiresAt:new Date(Date.now()+604800000).toISOString()} :
             {provider:"codex",agentId:"clinic",mode:"observe",installed:true,expiresAt:new Date(Date.now()+604800000).toISOString()}}});
         });
         await page.route("**/api/v1/watch/hooks/codex/health", route=>route.fulfill({json:{ok:true,data:{...health,
           status:"observed",mode:"observe",agentId:"clinic",installation:{...health.installation,state:"installed"},
           evidence:{state:"verified",eventCount:1,lastEvent:{eventId:"first",observedAt:new Date().toISOString()}}}}}));
-        await page.locator("#program-folder").fill("/Clinic");
+        await page.locator("#program-folder").fill(change.programDir);
         await page.locator("#watch-agent").selectOption("clinic");
         await page.getByRole("button",{name:"Show me what changes"}).click();
+        await page.getByText("AMC adds one file to this folder.").waitFor();
+        expect(await page.locator(".l-review .facts").innerText()).toContain("/Home/Clinic");
+        expect(await page.locator(".l-file pre").isVisible()).toBe(false);
+        await page.getByText("Show the file").click();
         await page.getByText("Add one line",{exact:false}).waitFor();
+        expect(await page.locator(".l-file pre").evaluate(el=>el.clientHeight <= 320 && el.scrollHeight > el.clientHeight)).toBe(true);
+        for (const width of [1440,1024,720]) {
+          await page.setViewportSize({width,height:768});
+          expect(await page.locator(".l-confirm").evaluate(el=>el.getBoundingClientRect().bottom <= innerHeight + 1)).toBe(true);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        }
         expect(calls).toEqual([{action:"preview",change}]);
         await page.getByRole("button",{name:"Start watching"}).evaluate(button=>{(button as HTMLElement).click(); (button as HTMLElement).click();});
+        await page.getByText("The file is in the folder.").waitFor();
         await page.getByText(/First record at/).waitFor();
+        await page.getByRole("link",{name:"Open Evidence"}).waitFor();
+        await page.locator(".u-scene.on").waitFor();
         expect(calls).toEqual([{action:"preview",change},{action:"apply",reviewId:paper.reviewId,digest:paper.digest}]);
         await page.goto(base + "/connect?what=agent&app=codex");
         await page.getByRole("button", { name: "My own program" }).click();
         await page.getByRole("button", { name: "Node" }).click();
         expect(await page.locator(".u-code").innerText()).toContain("node agent.js");
         await page.goto(base + "/connect?what=tool");
+        await page.getByText("AMC cannot ask first for this place yet.").waitFor();
         await page.getByRole("textbox", { name: /Folder inside/ }).fill("Letters");
         await page.keyboard.press("Enter");
         await page.getByText(/Letters\/\*\*/).waitFor();

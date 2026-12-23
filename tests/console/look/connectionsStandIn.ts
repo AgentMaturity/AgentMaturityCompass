@@ -24,6 +24,8 @@ export const answer: NonNullable<Answers["instead"]> = (path, method) => {
       recentDeliveries: [], unresolvedDeadLetters: [], queueDeadLetters: []
     }
   });
+  if (path === "/api/v1/program-chats/helpers") return ok({helpers:[{id:"codex",name:"Codex",company:"OpenAI",enabled:false,
+    reason:"AMC could not verify Codex from the ChatGPT app on this Mac.",path:null,version:null,digest:null,signIn:"unknown",payment:"unknown"}]});
   if (path === "/api/v1/watch/hooks/codex/health") return ok(health);
   if (path === "/api/v1/watch/hooks") return ok({ hooks:[health], checkedTs:Date.now() });
   if (path === "/api/v1/mcp/servers") return ok({servers:[],problems:[]});

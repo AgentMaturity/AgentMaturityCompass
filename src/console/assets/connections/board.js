@@ -35,13 +35,14 @@ const byKind = [["company", "AI company"], ["model", "Model"], ["agent", "Agent"
 function money({ usage, by = "company", now }) {
   if (!usage?.known) return html`<p class="soft">${usage?.reason ?? "The cost is not known."}</p>`;
   const days = [...usage.day].sort((a,b) => a.key.localeCompare(b.key));
+  const empty = usage.total.requests === 0;
   const high = Math.max(0, ...days.map(d => d.usd ?? 0));
   const rows = by === "company" ? buckets(usage.company) : usage[by] ?? [];
   const since = new Date(usage.window?.since ?? now);
   const first = !Number.isFinite(since.getTime()) ? "" : `${since.getFullYear()}-${String(since.getMonth()+1).padStart(2, "0")}-01`;
   return html`<section class="l-money pane"><div class="l-sum"><h2>AI cost, day by day</h2>
-    <p class="l-big num">${amount(usage.total)}</p><p>This month${usage.window && ` through ${when(usage.window.until, now)}`}</p></div>
-    ${days.length > 0 && html`<div><div class="l-days" role="img" aria-label="${days.map(d => `${d.key} ${amount(d)}`).join(", ")}">
+    ${empty ? html`<p>Nothing asked yet this month.</p>` : html`<p class="l-big num">${amount(usage.total)}</p><p>This month${usage.window && ` through ${when(usage.window.until, now)}`}</p>`}</div>
+    ${empty ? html`<div class="l-days" aria-hidden="true">${Array.from({length:31},()=>html`<i class="next"></i>`)}</div>` : days.length > 0 && html`<div><div class="l-days" role="img" aria-label="${days.map(d => `${d.key} ${amount(d)}`).join(", ")}">
       ${days.map(d => html`<i class="${d.usd == null ? "unknown" : ""}" style="grid-column:${Number(d.key.slice(-2))};--v:${high && d.usd/high}"
         data-tip="${d.key} · ${amount(d)}"></i>`)}</div><div class="l-axis">${first}</div></div>`}
     <p class="l-foot soft">${usage.total.estimate && "Estimates use AMC’s price list. "}${usage.total.unknownRequests > 0 && "Some prices are missing. "}
@@ -52,8 +53,16 @@ function money({ usage, by = "company", now }) {
     ${first && cmd(`amc usage --since ${first} --by ${by === "company" ? "provider" : by}`, "This month")}</div></section>`;
 }
 
-function inventory({mcp,passes,now}) {
-  return html`${mcp && html`<section class="block"><h2>Saved tool programs</h2>
+function inventory({mcp,passes,now,pro}, prepared) {
+  const attention = mcp && (mcp.problems.length > 0 || mcp.servers.some(row=>row.state !== "reviewed"));
+  if (!pro) return html`${attention && html`<section class="block"><h2>Check your tool programs</h2>
+    ${mcp.servers.filter(row=>row.state !== "reviewed").map(row=>html`<p>${row.id} · ${row.state === "changed" ? "Changed since review" : "Waiting for review"}</p>`)}
+    ${mcp.problems.map(row=>html`<p>AMC could not read ${row.id || "a program"} in ${row.scope}.</p>`)}
+    ${btn("Open tools",{to:"./toolhub"})}</section>`}
+    ${passes?.warning && html`<p role="status">${passes.warning}</p>`}`;
+  return html`${prepared.length > 0 && html`<section class="block"><h2>Folders AMC prepared</h2>
+    ${prepared.map(place=>plug(place))}</section>`}
+    ${mcp && html`<section class="block"><h2>Saved tool programs</h2>
     ${mcp.servers.length ? table(["Program","Where","Review","Tools"],mcp.servers.map(row=>
       [row.id,row.scope,row.state === "changed" ? "Changed since review" : row.state === "reviewed" ? "Reviewed" : "Waiting for review",row.tools.join(", ") || "None"]))
       : html`<p>No saved program found.</p>`}
@@ -80,12 +89,22 @@ function ways({ ports }) {
     ${cmd("amc connect --print-env --runtime otel", "What a program needs for traces")}</section>`;
 }
 
-export function programs(list, now) {
+function nowWatching(p) {
+  if (!p.h || p.problem) return p.text;
+  if (!p.installed) return "Not watched";
+  const end = p.h.installation.expiresAt;
+  return end ? "Watched until " + new Date(end).toLocaleDateString("en-GB",{day:"numeric",month:"long"}) : "Watched";
+}
+
+export function programs(list, now, pro) {
   return html`<section class="block l-programs"><h2>Programs AMC can watch</h2>
     <p class="soft">Another program reported these actions. AMC did not see them itself.</p>
-    ${table(["Program", "What AMC can do", "Watching now", "Last verified event"], list.map(p => {
+    ${table(["Program", "What AMC can do", pro ? "Watching now" : "Now", pro ? "Last verified event" : "Last action"], list.map(p => {
       const last = p.h?.evidence.lastEvent;
-      return [html`<a href="./connect?what=agent&amp;app=${p.provider}">${p.name}</a>`, p.modes,
+      const link = html`<a href="./connect?what=agent&amp;app=${p.provider}">${p.name}</a>`;
+      if (!pro) return [link,p.control ? "Watch and refuse" : "Watch",nowWatching(p),
+        last ? `${last.eventType} · ${when(last.observedAt,now)}` : "None yet"];
+      return [link, p.modes,
         p.installed ? html`${p.h.mode === "control" ? "Watch and refuse" : "Only watch"} · ${p.text}` : p.text,
         last ? `${last.eventType} · ${when(last.observedAt, now)}` : "No verified event"];
     }))}</section>`;
@@ -101,16 +120,17 @@ function boxes(s) {
 
 export function board(s, { ai, watched, places, channels, missing, known }) {
   // Programs, folders and messages belong to people with an account. Before that, their places stand empty.
-  const groupsNow = s.me.thisComputer ? [ai, [], [], []] : [ai, watched.filter(p => p.installed), places, channels.filter(c => c.enabled)];
+  const prepared = places.filter(p=>p.icon === "folder" && ["./workspace/**","./workspace/output/**"].includes(p.path));
+  const groupsNow = s.me.thisComputer ? [ai, [], [], []] : [ai, watched.filter(p => p.installed), places.filter(p=>!prepared.includes(p)), channels.filter(c => c.enabled && !c.example)];
   const total = groupsNow.flat().length, partial = missing.length || !(s.me.thisComputer ? known[0] : known.every(Boolean));
   const first = !partial && total === 0;
-  const heading = partial ? "Your connections." : first ? "Nothing is connected yet." : `${count(total,"connection")}.`;
+  const heading = partial ? "Your connections." : first ? "Connect your first AI." : `${count(total,"connection")}.`;
   const stop = stopped(s);
   const notice = stop === "Stopped" ? "No agent may use them now." :
     stop === "Only reading" ? "Agents may read and ask an AI. AMC refuses every change." : "";
   const start = !ai.length && s.keys && !s.can?.demo;
-  return html`<div class="title-row l-top">${lede(notice || heading, !notice && first && "Start with an AI.", !notice && first ? "Each dotted line is a free place." :
-    "AMC works between your agents and what they use. Open a connection to see the details.")}
+  return html`<div class="title-row l-top">${lede(notice || heading, "",
+    "AMC works between your agents and what they use." + (first ? "" : " Open a connection to see the details."))}
     ${btn(start ? "Connect an AI" : "Connect something", { to: start ? "./connect?what=ai" : "./connect", go: true, icon: "plus" })}</div>
     <div class="l-board"><svg class="l-wires" aria-hidden="true"></svg>
     <div class="l-bank l-in">${group(0, ai, known[0], s)}</div>
@@ -121,5 +141,5 @@ export function board(s, { ai, watched, places, channels, missing, known }) {
     ${!s.me.thisComputer && btn("Messages to people", { to: "./integrations?view=messages" })}</div>
     ${keepMyWork(s.me)}
     ${!s.me.thisComputer && html`${s.status?.signature?.reason === "integrations config missing" && html`<p class="pro">To set up messages, run <code>amc integrations init</code> in this workspace.</p>`}
-      ${s.me.roles.includes("OWNER") && boxes(s)}${money(s)}${programs(watched, s.now)}${inventory(s)}${ways(s)}`}`;
+      ${s.me.roles.includes("OWNER") && boxes(s)}${money(s)}${programs(watched, s.now, s.pro)}${inventory(s,prepared)}${ways(s)}`}`;
 }

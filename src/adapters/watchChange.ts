@@ -3,7 +3,8 @@ import { verifySignedFileWithAuditor } from "../org/orgSigner.js";
 import { removeContained } from "../utils/containedFs.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
+import { homedir } from "node:os";
 import { z } from "zod";
 import { archive, changed, directoryId, fileState, invalid, original, type ChangePlan, type ReviewFile } from "../a4/reviewedChange.js";
 import { a4Fail } from "../a4/a4RouterError.js";
@@ -73,8 +74,19 @@ export async function liveWatch(workspace: string, change: Watch, id: string): P
 
 function unsupported(): never { throw a4Fail(409, "UNSUPPORTED_MODE", "AMC can only watch this program here."); }
 
+// Accept pasted folder names without resolving dot segments or following links.
+// directoryId must still see and reject every noncanonical component.
+function pastedFolder(value: string): string {
+  const quote = value[0];
+  const raw = (quote === '"' || quote === "'") && value.endsWith(quote) ? value.slice(1, -1) : value;
+  const path = raw.startsWith("~/") ? homedir() + sep + raw.slice(2) : raw;
+  if (path.length > 4096) return invalid();
+  return path.endsWith(sep) ? path.slice(0, -1) : path;
+}
+
 export function planWatch(workspace: string, change: Watch, bridgeBase: string, id: string): ChangePlan {
-  const { programDir, agentId, mode, provider, op } = watchChange.parse(change);
+  const { agentId, mode, provider, op, programDir: input } = watchChange.parse(change);
+  const programDir = pastedFolder(input);
   const workspaceId = directoryId(workspace), programId = directoryId(programDir);
   const base = join(workspace, ".amc", "hooks", provider);
   const config = join(programDir, provider === "codex" ? ".codex/hooks.json" : ".claude/settings.local.json");
@@ -126,7 +138,8 @@ export function planWatch(workspace: string, change: Watch, bridgeBase: string, 
   const options = { workspace, agentId, mode, provider, bridgeBase, ...(claudeCodeInstall && { claudeCodeInstall }) };
   const files: ReviewFile[] = [];
   function file(path: string, diff: string, beforeSha256: string | null = null, afterSha256: string | null = null, operation = removing ? "remove" : "write") {
-    files.push({ path, operation, beforeSha256, afterSha256, diff });
+    const replacing = operation === "write" && installed && [manifest, signature, token].includes(path);
+    files.push({ path, operation: replacing ? "update" : operation, beforeSha256, afterSha256, diff });
   }
   const warnings: string[] = [];
   const expected = { config: "", ignore: "" };
@@ -138,8 +151,8 @@ export function planWatch(workspace: string, change: Watch, bridgeBase: string, 
       removeHookIntegration({workspace, provider, dryRun: true});
       warnings.push("This older installation has no backup. AMC can remove only its own entries.");
     }
-    file(config, "Remove AMC hooks and keep your settings.", hash(previous.config), prior ? hash(initial.config) : null, "restore");
-    if (!keepIgnore) file(ignore, "Restore the original ignore file.", hash(previous.ignore), prior ? hash(originalIgnore) : null, "restore");
+    file(config, "Remove AMC hooks and keep your settings.", hash(previous.config), prior ? hash(initial.config) : null, prior && initial.config.bytes === null ? "remove" : "restore");
+    if (!keepIgnore) file(ignore, "Restore the original ignore file.", hash(previous.ignore), prior ? hash(originalIgnore) : null, prior && originalIgnore.bytes === null ? "remove" : "restore");
   } else {
     const result = installHookIntegration({ ...options, dryRun: true, review: { binding, rotate: true, beforeWrite: changed },
       previewFiles(configBytes, ignoreBytes) { expected.config = sha256Hex(configBytes); expected.ignore = sha256Hex(ignoreBytes);
@@ -169,7 +182,7 @@ export function planWatch(workspace: string, change: Watch, bridgeBase: string, 
   };
   assertCurrent();
   return { identities: [workspaceId, programId, identities, bridgeBase, claudeCodeInstall],
-    display: { ...change, workspace, bridgeBase, warnings, files, capability: mode, expiresAt: removing ? null : new Date(Date.now() + 604800000).toISOString(),
+    display: { ...change, programDir, workspace, bridgeBase, warnings, files, capability: mode, expiresAt: removing ? null : new Date(Date.now() + 604800000).toISOString(),
       command: hookCommand(workspace, provider, mode, agentId, removing ? "remove" : "install") },
     async publish(check) {
       check();

@@ -2,7 +2,7 @@ import { apiGet, apiNativeRequest } from "../api.js";
 import { recall } from "../chat/ais.js";
 import { keys, options, plan } from "../chat/server.js";
 import { installed } from "../home/routes.js";
-import { watchRecord, waiting } from "./review.js";
+import { timeLeft, watchRecord, waiting } from "./review.js";
 import { wires } from "./art.js";
 import { ais, buckets, family, hooks } from "./facts.js";
 
@@ -24,21 +24,23 @@ export function route(page, search) {
 
 async function light({ me, view, open, remote }) {
   const local = me.thisComputer, owner = me.roles.includes("OWNER");
-  const full = !local && !["wall","ai","bring","tool"].includes(view);
-  const board = full && !["messages","agent","ais"].includes(view);
+  const full = !local && !["wall","ai","ais","bring","tool"].includes(view);
+  const board = full && !["messages","agent"].includes(view);
   const ai = !["agent","messages","tool","bring"].includes(view) && !/^(hook|channel|tools):/.test(open);
-  const manage = full && owner && !remote && view !== "ais" && me.userId !== "local-demo"
+  const here = !local && !remote && me.userId !== "local-demo"
     && ["localhost","127.0.0.1","[::1]"].includes(location.hostname) && location.protocol === "http:";
+  const manage = full && owner && here;
   let statusError = "";
   const jobs = {
     ...(view !== "bring" && { can: options() }),
     ...(ai && !local && view !== "wall" && { about: apiNativeRequest("/api/v1/about-you") }),
     ...(!local && (full || view === "tool") && { status: statusOf().catch(error => { statusError = error.code; return null; }) }),
+    ...(here && ["ais","ai"].includes(view) && (owner || me.roles.includes("OPERATOR")) && { helpers:apiNativeRequest("/api/v1/program-chats/helpers") }),
     ...(manage && { mcp:get("mcp/servers") }),
     ...(manage && view === "agent" && { fleet:get("fleet/agents") }),
     ...(full && !view && me.roles.some(r=>["OWNER","OPERATOR","VIEWER","AUDITOR"].includes(r)) && { passes:apiGet("/leases") }),
     ...(board && { tools: apiGet("/toolhub/tools") }),
-    ...(full && view !== "agent" && { stop: get("runtime/kill-switch") })
+    ...(!local && (view === "ais" || full && view !== "agent") && { stop: get("runtime/kill-switch") })
   };
   const seen = await parts(jobs);
   if (ai && view !== "ai" && !remote && (local || owner) && seen.can && !seen.can.demo) {
@@ -63,7 +65,7 @@ async function heavy(s) {
   });
   const {aggregate,...other} = extras;
   const health = Object.fromEntries((aggregate?.hooks ?? []).map(h=>[h.provider,h]));
-  const result = { health, ...other };
+  const result = { ...(watch && {health}), ...other };
   const agent = hooks({ ...s, health }).find(p => p.id === s.open)?.h?.agentId;
   if (agent) Object.assign(result, await parts({ reports: get("incidents?status=open&agent=" + encodeURIComponent(agent)) }));
   const ai = ais(s).find(c => c.id === s.open);
@@ -80,7 +82,7 @@ async function heavy(s) {
 }
 
 export const load = page => async ({ me }) => {
-  const start = { me, ...route(page, location.search) };
+  const start = { me, platform:navigator.platform, ...route(page, location.search) };
   return { ...start, ...await light(start), pro: document.documentElement.dataset.depth === "pro" };
 };
 
@@ -98,6 +100,7 @@ async function refresh(api, force = false) {
       patch.health = {...s.health,[s.app]:h};
       const first = watchRecord(h,s,now);
       if (!h || first) {
+        patch.arrived = Boolean(first);
         patch.waitUntil = 0;
         patch.result = first || "AMC could not check for a record. Look again when AMC is ready.";
       }
@@ -115,15 +118,34 @@ async function refresh(api, force = false) {
 }
 
 const editing = () => document.querySelector("#teams-address")?.value ||
-  document.querySelector("#teams-name")?.value || document.querySelector('form[data-act="addChannel"] input:checked') ||
+  document.querySelector("#teams-name")?.value || [...document.querySelectorAll('form[data-act="addChannel"] input[type="checkbox"]')].some(box=>box.checked !== box.defaultChecked) ||
   document.querySelector("#program-folder")?.value || document.querySelector("#watch-agent")?.selectedIndex > 0;
+
+function mountReview(main, api, clean) {
+  const s = api.state;
+  let timer;
+  const tick = () => {
+    const now = Date.now(), left = s.review.expiresTs - now;
+    if (left <= 0) return api.draw({expired:true,now});
+    main.querySelector('[role="timer"]').textContent = timeLeft(s.review.expiresTs,now);
+    timer = setTimeout(tick, (left - 1) % 60000 + 1);
+  };
+  const depth = new MutationObserver(() => {
+    const pro = document.documentElement.dataset.depth === "pro";
+    api.set({pro});
+    main.querySelectorAll(".l-file").forEach(file => { file.open = pro; });
+  });
+  depth.observe(document.documentElement,{attributes:true,attributeFilter:["data-depth"]});
+  if (!s.expired && s.review.expiresTs > s.now) {
+    main.querySelector(".l-review")?.scrollIntoView({block:"start"});
+    timer = setTimeout(tick,0);
+  }
+  return () => { clearTimeout(timer); depth.disconnect(); clean?.(); };
+}
 
 export function mount(main, api) {
   const clean = wires(main), s = api.state;
-  if (s.review) {
-    const timer = !s.expired && setTimeout(() => api.draw({expired:true}),Math.max(0,s.review.expiresTs - Date.now()));
-    return () => clearTimeout(timer);
-  }
+  if (s.review && main.querySelector(".l-review")) return mountReview(main,api,clean);
   if (s.changing || (s.completed && !s.waitUntil)) return clean;
   const check = () => { if (!editing()) void refresh(api); };
   const clearAddress = () => {
@@ -134,7 +156,11 @@ export function mount(main, api) {
   const visible = () => {
     if (!document.hidden && !editing() && periodic(api.state)) void refresh(api, !!api.state.checked || api.state.view === "messages");
   };
-  const change = new MutationObserver(() => { if (!editing()) api.draw({ pro: document.documentElement.dataset.depth === "pro" }); });
+  const change = new MutationObserver(() => {
+    const pro = document.documentElement.dataset.depth === "pro";
+    if (editing()) api.set({pro});
+    else api.draw({pro});
+  });
   change.observe(document.documentElement, { attributes: true, attributeFilter: ["data-depth"] });
   document.addEventListener("visibilitychange", visible);
   const timer = periodic(s) && setInterval(check, s.waitUntil ? 5000 : 60000);

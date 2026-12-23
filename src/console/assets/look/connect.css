@@ -184,3 +184,31 @@
   .u-ag .u-side { max-width:min(100%,560px); }
   .u-give .u-more { width:100%; }
 }
+
+/* The same program scene before and after the first record. */
+.l-page .u-top .lede h1 { color:var(--ink-2); }
+.l-page .u-top .lede h1 span { display:block; color:var(--ink); }
+[data-depth=pro] .page:not(.mid) .u-ag .u-top .lede h1>span { display:block; }
+.l-page .u-ai .seg { width:fit-content; max-width:100%; gap:2px; border-radius:26px; }
+.l-page .u-ag .u-list { margin-top:24px; gap:24px; }
+.l-page .u-ag .seg { margin:0; overflow:visible; }
+.l-page .u-ag .u-letter { padding:28px 32px; white-space:normal; }
+.l-page .u-letter>p { margin:0; }
+.l-page .u-ag .u-list>.u-steps { grid-area:auto; margin-top:0; }
+.l-page .u-steps .l-done::before { content:"✓"; color:var(--mark-2); }
+.l-page .u-steps li>p { margin-top:14px; }
+.l-page .u-ag .u-list>.actions { margin:0; }
+.l-page .u-ag .u-list>.btn { justify-self:start; }
+.l-page .u-ag .u-bar { flex-wrap:wrap; }
+.l-page .u-give .u-more { gap:14px; }
+.l-page .u-give .seg { margin:24px 0 0; }
+.l-page .u-give .u-more form { display:grid; justify-items:start; grid-template-columns:minmax(0,1fr); }
+.l-page .u-give .u-more form>* { margin:14px 0 0; }
+.l-page .u-give .u-more form>.btn { margin-block:24px 10px; }
+.l-page .u-give .u-more form>.seg { margin-top:0; }
+.l-page .u-give .u-more small { display:block; }
+.l-bring>p { margin:24px 0; }
+@media (prefers-reduced-motion:no-preference) {
+  .u-scene.on .needle { animation:u-arrived 760ms var(--in) both; }
+  @keyframes u-arrived { from { transform:rotate(-82deg); } to { transform:rotate(var(--to)); } }
+}

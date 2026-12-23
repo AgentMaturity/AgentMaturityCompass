@@ -126,3 +126,23 @@ test("the last reviewed program restores the shared ignore file and both passes 
   expect(readFileSync(ignore, "utf8")).toBe(original);
   expect(statSync(ignore).mode & 0o777).toBe(0o600);
 });
+
+test("the watch review resolves pasted paths before checking and binding the folder", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "watch-folder-")));
+  const workspace = join(root, "AMC"), folder = join(root, "Clinic office");
+  mkdirSync(folder);
+  initWorkspace({workspacePath:workspace, trustBoundaryMode:"isolated"});
+  vi.stubEnv("HOME", root);
+  try {
+    const review = (programDir:string) => planWatch(workspace,
+      {op:"install",provider:"codex",programDir,agentId:"default",mode:"observe"}, "http://127.0.0.1:45678", randomUUID());
+    for (const input of ["~/Clinic office", `'${folder}/'`, '"~/Clinic office/"']) {
+      expect(review(input).display).toMatchObject({programDir:folder});
+    }
+    symlinkSync(folder, join(root, "alias"));
+    for (const input of ["~", "~/", "~/alias", "~/./Clinic office", "~//Clinic office", "~/AMC/../Clinic office",
+      "~/Clinic office//", "~/Clinic office\n", "Clinic office", "~other/Clinic office", '"~/Clinic office']) {
+      expect(() => review(input)).toThrow();
+    }
+  } finally { vi.unstubAllEnvs(); }
+});

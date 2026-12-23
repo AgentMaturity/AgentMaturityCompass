@@ -27,6 +27,14 @@ async function once(api,work,kind,id) {
   }
 }
 
+// Only Studio knows the home directory. Match the requested suffix and show the full path.
+function sameFolder(input, path) {
+  if (typeof path !== "string" || !/^(?:\/|[A-Za-z]:\\)/.test(path)) return false;
+  const raw = /^(['"])(.*)\1$/.exec(input)?.[2] ?? input;
+  const name = /^[A-Za-z]:\\/.test(raw) ? raw.replace(/\\$/, "") : raw.replace(/\/$/, "");
+  return name.startsWith("~/") ? path.endsWith(name.slice(1)) : path === name;
+}
+
 function preview(api,kind,change,extra = {}) {
   if (api.state.review) return;
   return once(api,async () => {
@@ -35,7 +43,7 @@ function preview(api,kind,change,extra = {}) {
     if (kind === "watch" && change.mode === "control" && r.capability !== "control") return {failure:"UNSUPPORTED_MODE"};
     if (!r.reviewId || !r.digest || !Number.isFinite(r.expiresTs) || !r.files?.length || !Array.isArray(r.warnings) ||
         (!recovery && (r.op !== change.op || (kind === "channels" ? r.id !== change.id :
-          r.provider !== change.provider || r.mode !== change.mode || r.programDir !== change.programDir || r.agentId !== change.agentId)))) {
+          r.provider !== change.provider || r.mode !== change.mode || !sameFolder(change.programDir,r.programDir) || r.agentId !== change.agentId)))) {
       return {failure:"REVIEW_CHANGED"};
     }
     if (kind === "channels" && (extra.recoveryOnly && !recovery || /\/workflows\/|[?&]sig=/i.test(JSON.stringify(r)))) return {failure:"REVIEW_CHANGED"};
@@ -52,7 +60,7 @@ function applyReview(id,_,api) {
     const answer = await send(api,endpoint(kind),{action:"apply",reviewId:id,digest:r.digest});
     const saved = { result:notice(answer), completed:kind };
     if (kind === "channels") return { ...saved, host:r.op === "add" ? s.host : "" };
-    return { ...saved, app:r.provider, started, previous:s.health?.[r.provider]?.evidence?.lastEvent?.eventId,
+    return { ...saved, app:r.provider, started, watching:answer.installed, arrived:false, previous:s.health?.[r.provider]?.evidence?.lastEvent?.eventId,
       waitUntil:answer.installed ? Date.now() + 600000 : 0, watchExpiry:answer.expiresAt };
   },kind,r.id);
 }
@@ -113,6 +121,7 @@ function message(id,_,api) {
 
 export const changeActs = {
   watch, applyReview, addChannel, channel, message,
+  editWatch: (editWatch,_,api) => api.draw({...clear,editWatch,programDir:""}),
   dismissReview: (_,__,api) => api.draw({...clear,host:""}),
   lookAgain: () => location.reload(),
   showAddress: (_,button) => {

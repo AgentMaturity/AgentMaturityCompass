@@ -28,7 +28,7 @@ export function wall(s, { ai, known }) {
 }
 
 export const bring = () => html`${back}${lede("Bring your things from another assistant.", "", "In Terminal, open the folder with your skills and settings.")}
-  <div class="block" data-lamp="1">${command("amc import . --skills-and-settings")}
+  <div class="block l-bring" data-lamp="1">${command("amc import . --skills-and-settings")}
     <p>This only shows what AMC found. It copies nothing. To copy the skills for review, add <code>--write</code>. Settings stay behind.</p>
     ${btn("Back to Connections", { to: "./integrations", go: true })}</div>`;
 
@@ -36,7 +36,7 @@ const config = { "claude-code": ".claude/settings.local.json", codex: ".codex/ho
   "gemini-cli": ".gemini/settings.json" };
 const languages = [["python-amc-sdk","Python"],["generic-cli","Node"],["langchain-python","LangChain"],["langgraph-python","LangGraph"],["crewai-cli","CrewAI"]];
 const trust = "Start Codex in this folder and trust it. Type /hooks there. Trust the hooks that start with “AMC records”.";
-const keeps = "AMC keeps the tool name, time, a fingerprint and the model when reported. Your prompts and file contents stay out.";
+const keeps = "AMC keeps the name of the tool, for a command the name of the program, the AI when the tool tells it, the time and a fingerprint. It does not keep prompts, the rest of a command, or any text.";
 const folder = "Open Terminal in the folder where this AMC works. Use the program in that same folder.";
 const own = { name: "My own program", provider: "own" };
 
@@ -52,15 +52,16 @@ amc adapters run --agent default --adapter ${id} -- ${id === "generic-cli" ? "no
 }
 
 function scene(s, p, text) {
-  const last = p.h?.evidence.lastEvent;
+  const watch = reviewed(p), last = watch ? s.arrived : p.h?.evidence.lastEvent;
   return html`<div class="u-side"><div class="u-scene ${last && "on"}" data-lamp="1.15"><div class="u-disc">
     ${dial({ id: "watch", done: 2, next: last ? 2 : 24, size: 420, look: last ? "" : "gone" })}</div>
     <svg class="u-cable" viewBox="0 0 200 260" aria-hidden="true"><path d="M44 260C44 214 48 194 92 194"/></svg>
     <i class="u-plug" aria-hidden="true"></i><i class="u-sock" aria-hidden="true">${ico("eye",28)}</i>
-    <section class="u-term" aria-label="Terminal"><div class="u-bar">${ico("computer")} <span>Terminal</span><b>${p.name}</b></div>
-    ${!s.letter && html`<pre class="u-code pro"><code>${text}</code></pre>`}</section></div>
-    ${s.letter && html`<div class="paper u-letter"><p>${text}</p></div>`}
-    ${last && html`<div class="paper l-record">${info([["Last verified event",when(last.observedAt,s.now)],["Fingerprint",last.eventHash]])}</div>`}</div>`;
+    <section class="u-term" aria-label="${p.name}"><div class="u-bar">${ico("computer")} <span>${watch ? p.name : "Terminal"}</span>
+      <b>${watch ? last ? "Record received" : s.waitUntil ? "Waiting for a record" : "What AMC keeps" : p.name}</b></div>
+    ${!watch && !s.letter && html`<pre class="u-code pro"><code>${text}</code></pre>`}</section></div>
+    ${(watch || s.letter) && html`<div class="paper u-letter"><p>${watch ? keeps : text}</p></div>`}
+    ${!watch && last && html`<div class="paper l-record">${info([["Last verified event",when(last.observedAt,s.now)],["Fingerprint",last.eventHash]])}</div>`}</div>`;
 }
 
 function setup(p, control) {
@@ -103,48 +104,60 @@ function terminal(command,provider) {
 function watchForm(s,p) {
   if (!canManage(s)) return ownerOnly;
   if (!p.h) return html`<p>${p.text}</p>${again()}`;
-  const installed = p.installed, control = p.h.mode === "control";
-  const agents = [...new Set(["default", ...s.fleet?.agents.map(a=>a.id) ?? []])];
+  const installed = p.installed;
   const current = p.h.agentId || s.agentId || "default";
+  const agents = [...new Set(["default", ...s.fleet?.agents.map(a=>a.id) ?? [],current])];
+  const op = installed ? s.editWatch : "install";
   const action = (label,val) => btn(label,{act:"watch",val});
-  return html`<form data-act="watch" data-val="${installed ? "renew" : "install"}" data-provider="${p.provider}" autocomplete="off">
-    <h2><label for="program-folder">Which folder?</label></h2>
-    <p>Enter the full path of the folder where you use ${p.name}. For example, <code>/Users/alex/Clinic</code>.</p>
-    <input class="l-input" id="program-folder" name="programDir" required maxlength="4096" pattern="/.+" value="${s.programDir || ""}">
+  return html`<form class="l-watch" data-act="watch" data-val="${op}" data-provider="${p.provider}" autocomplete="off">
+    <div ${installed && "data-result"}><h2><label for="program-folder">Which folder?</label></h2>
+    <p>${installed ? "This page does not keep the program folder. Type it once more." :
+      html`Enter the path of the folder where you use ${p.name}. For example, <code>${s.platform?.startsWith("Win") ? "C:\\Users\\alex\\Clinic" : "~/Clinic"}</code>.`}</p>
+    <input class="l-input" id="program-folder" name="programDir" required maxlength="4096" value="${s.programDir || ""}" aria-describedby="path-help">
+    <p id="path-help" class="soft">${s.platform?.startsWith("Mac") ? "Open the folder in Finder, then press Option, Command and C to copy its path." :
+      s.platform?.startsWith("Win") ? "Shift and right click, then Copy as path." : "Paste the full path or start with ~/ for your home folder."}</p></div>
+    ${installed ? html`<input type="hidden" id="watch-agent" name="agentId" value="${current}">` : html`<div>
     <h2><label for="watch-agent">Which agent?</label></h2>
-    <select id="watch-agent" name="agentId" class="l-input" ${installed && "disabled"}>
-      ${[...new Set([...agents,current])].map(id=>html`<option value="${id}" ${id===current && "selected"}>${id}</option>`)}
+    <select id="watch-agent" name="agentId" class="l-input">
+      ${agents.map(id=>html`<option value="${id}" ${id===current && "selected"}>${id}</option>`)}
     </select>
-    ${s.fleet === null && !installed && html`<p>AMC could not list your agents. You can use default.</p>`}
-    <h2>What may AMC do?</h2>
-    <p>${control ? "Watch and refuse" : "Only watch"}. ${control ? "When the pass ends, AMC refuses every action." :
-      "The program can keep working if AMC stops."}</p>
-    ${!p.control && html`<p>${p.modes}</p>`}
-    ${p.control && !control && html`<p>AMC can refuse actions only in its own trusted folder with a supported version of Claude Code.</p>`}
+    ${s.fleet === null && html`<p>AMC could not list your agents. You can use default.</p>`}</div>
+    <div><h2>What may AMC do?</h2><p>Only watch. The program can keep working if AMC stops.</p>
+    ${!p.control && html`<p>AMC cannot refuse actions here.</p>`}
+    ${p.control && html`<p>AMC can refuse actions only in its own trusted folder with a supported version of Claude Code.</p>`}</div>`}
     <div class="actions">
-      <button type="submit" class="btn go">${installed ? "Renew for seven days" : "Show me what changes"}</button>
-      ${control ? action("Change to Only watch","observe") : p.control && action("Check if AMC can refuse actions here","control")}
-      ${installed && action("Stop watching","remove")}
+      <button type="submit" class="btn go">Show me what changes</button>
+      ${!installed && p.control && action("Check if AMC can refuse actions here","control")}
+      ${installed && btn("Go back",{act:"editWatch",val:""})}
     </div>
-    <p>Review the files before you decide. Nothing changes yet.</p>
     <div class="pro">${action("Show the Terminal command","command")}
       ${terminal(s.command,p.provider)}</div>
   </form>`;
 }
 
 function program(s,p,all) {
-  const editable = canManage(s) && p.h && !p.installed;
-  return html`${back}<div class="title-row l-top">${lede("Let AMC watch " + p.name + ".", "", keeps)}</div>
-    ${seg("app",s.app,all.map(a => [a.provider,a.name]),"Which agent?")}
-    <div class="l-tale"><section data-lamp="1">
+  return html`${back}<div class="u-ai u-ag u-post">
+    <div class="u-top">${lede("You have an agent.", "Let AMC watch it.")}</div>
+    <div class="u-list">${seg("app",s.app,all.map(a => [a.provider,a.name]),"Which program?")}
       ${p.installed ? btn("Open " + p.name,{to:open(p.id),go:true}) : watchForm(s,p)}
       ${!p.installed && !canManage(s) && btn("Back to Connections",{to:"./integrations",go:true})}
-    </section><div class="paper l-result"><h2>What AMC records</h2>
-      ${(editable || p.installed) && html`<p>${p.text} ${ends(p.h.installation.expiresAt)}</p>`}
-      <p>Another program reports these actions. AMC cannot tell whether it is still running.</p>
-      ${s.app === "codex" && html`<p>${trust}</p>`}
-      ${btn("Connect another", {to:"./connect"})}
-    </div></div>`;
+    </div>${scene(s,p)}</div>`;
+}
+
+export function started(s) {
+  const codex = s.app === "codex", name = codex ? "Codex" : "Claude Code";
+  return html`${back}<div class="u-ai u-ag">
+    <div class="u-top">${lede("Watching " + name + ".", "", ends(s.watchExpiry))}</div>
+    <div class="u-list"><ol class="u-steps">
+      <li class="l-done">The file is in the folder.</li>
+      <li class="${s.arrived ? "l-done" : ""}">${codex ?
+        html`Open Codex in that folder and trust the hooks: type <code>/hooks</code>. ${btn("Copy",{act:"amc-copy",val:"/hooks",icon:"copy"})}` :
+        "Open Claude Code in that folder."}</li>
+      <li class="${s.arrived ? "l-done" : ""}" role="status" data-result>${s.arrived ? s.result :
+        html`Ask ${name} something.<p class="soft">${s.waitUntil ? "Nothing has arrived yet." : s.result}</p>`}</li>
+    </ol><div class="actions">${s.arrived && btn("Open Evidence",{to:"./evidence",go:true})}
+      ${btn("Open the program",{to:open("hook:"+s.app),go:!s.arrived})}</div></div>
+    ${scene(s,{provider:s.app,name})}</div>`;
 }
 
 export function agent(s, { watched }) {
@@ -174,15 +187,29 @@ export function agent(s, { watched }) {
     ${btn("Connect another", { to:"./connect" })}`;
 }
 
+function manageWatch(s,p) {
+  if (!canManage(s)) return ownerOnly;
+  if (s.editWatch) return html`<section class="block pane l-edit">${watchForm(s,p)}</section>`;
+  const edit = (label,val,cls) => btn(label,{act:"editWatch",val,cls});
+  return html`<section class="block l-do" aria-label="What you can do">
+    <div><h2>Is it still there?</h2><p class="soft">${p.text}</p>
+      ${btn("Look again",{act:"check",val:p.provider,go:true})}</div>
+    <div><h2>Watch it longer</h2><p class="soft">${ends(p.h.installation.expiresAt) || "Check the current pass."}</p>
+      ${edit("Seven more days","renew")}</div>
+    <div><h2>No longer needed?</h2><p class="soft">AMC keeps earlier records.</p>${edit("Stop watching","remove","l-stop")}</div>
+    </section>${p.h.mode === "control" ? edit("Change to Only watch","observe") :
+      p.control && edit("Check if AMC can refuse actions here","control")}`;
+}
+
 export function hookDetails(s,p) {
   const h = p.h, last = h?.evidence.lastEvent, id = h?.agentId;
   const manage = reviewed(p) && p.installed;
   return { title: p.name + ".", text: [p.text,ends(h?.installation.expiresAt)].filter(Boolean).join(" "),
-    primary: btn("Look for a record", { act:"check", val:p.provider, go:!manage || !canManage(s) }),
+    primary: manage && canManage(s) ? "" : btn("Look for a record", { act:"check", val:p.provider, go:true }),
     lines: html`${id && plug({ icon:"agents", name:id, text:"Agent", to:"./agent?agent="+encodeURIComponent(id) })}
-      ${plug({ icon:"eye", name:h?.mode === "control" ? "Watch and refuse" : "Only watch", text:p.modes })}
+      ${plug({ icon:"eye", name:h?.mode === "control" ? "Watch and refuse" : "Only watch", text:s.pro ? p.modes : "" })}
       ${plug({ icon:"file", name:"Another program reported this.", text:"AMC did not see it itself." })}`,
-    more: html`${manage && watchForm(s,p)}<section class="block"><h2>What AMC keeps</h2><p>${keeps}</p>
+    more: html`${manage && manageWatch(s,p)}<section class="block"><h2>What AMC keeps</h2><p>${keeps}</p>
       ${p.provider === "codex" && html`<p>AMC cannot tell whether Codex is running. Check the folder and its trust settings.</p>`}
       ${h.mode === "control" && html`<p>When the pass ends, AMC refuses actions. After an approval the program must try the action again.</p>`}
       ${!manage && btn("Review how to watch or remove it", { to:"./connect?what=agent&app="+p.provider })}
@@ -215,6 +242,7 @@ export function instructions(kind, value, write) {
 }
 
 const warning = "Until an owner signs the changed file, AMC refuses every tool. Sign it at once. Start open chats that use tools again.";
+const placesNote = s => s.status?.placesOpen === false && html`<small class="soft">${s.status.placesReason}</small>`;
 export function tool(s) {
   const folder = s.kind === "folder", mcp = s.kind === "mcp";
   const label = folder ? "Folder inside this workspace" : mcp ? "Name of your Node program without .js" : "Host name without https://";
@@ -224,7 +252,8 @@ export function tool(s) {
     <div class="u-more"><form data-act="instructions"><label class="field-in" for="place-${s.kind}">${label}</label>
     <input class="l-input" id="place-${s.kind}" name="place" type="text" maxlength="200" required autocomplete="off">
     ${folder && seg("write",s.write || "read",[["read","Only read"],["save","Read and save"]],"File tools")}
-    <button type="submit" class="btn go">Show me the line</button></form>
+    ${folder && placesNote(s)}
+    <button type="submit" class="btn go">Show the line for Terminal</button></form>
     <p>${mcp ? "Only start a program you trust. The terminal shows its tools and asks you to review them." : folder ?
       "The file tools skip closed files. A command you allow may still read them." : "A request can carry text to this address. Each request in Chat asks first."}</p>
     <p>An owner sets this up in Terminal. AMC cannot refuse actions when it only watches a program.</p></div></div>
@@ -238,6 +267,7 @@ export const toolDetails = (s,c) => ({
   title: c.name, text: c.text, primary: btn("Read the house rules", { to:"./house-rules", go:true }),
   lines: c.tools.map(t => plug({ name:t.name, text:c.path || "In the terminal", icon:"tool" })),
   more: html`<section class="block"><h2>What agents may use</h2>
+    ${c.icon === "folder" && placesNote(s)}
     ${btn("Connect a tool", { to:"./connect?what=tool" })}${btn("Tools and open requests", { to:"./toolhub" })}
     ${c.path && html`<p>To remove this place, take the line out of .amc/tools.yaml. ${warning}</p>${command("amc tools sign")}`}
     <div class="pro">${info(c.tools.map(t => [t.name,[t.actionClass,...t.deniedPaths ?? []].join(" · ")]))}

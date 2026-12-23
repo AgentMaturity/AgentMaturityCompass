@@ -1,8 +1,8 @@
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
-import { when } from "./facts.js";
-import { back, lede } from "./parts.js";
+import { count, when } from "./facts.js";
+import { info, lede } from "./parts.js";
 
 export const canManage = s => Boolean(s.direct && s.can && !s.can.demo && !s.remote && !s.offline &&
   !s.me.thisComputer && s.me.userId !== "local-demo" && s.me.roles.includes("OWNER"));
@@ -59,25 +59,64 @@ export function notice(answer) {
 const labels = { install:"Start watching", renew:"Renew for seven days", mode:"Change how AMC watches", remove:"Stop watching",
   add:"Save this channel", event:"Save this choice", disable:"Pause this channel", recover:"Finish the earlier save" };
 
+export function timeLeft(end, now) {
+  const n = Math.ceil((end - now) / 60000);
+  return n <= 0 ? "This look has ended." : `This look ends in ${n} minute${n === 1 ? "" : "s"}.`;
+}
+
+function operation(file) {
+  if (file.operation === "keep") return "Kept";
+  if (file.operation === "remove") return "Taken out";
+  if (file.operation === "create" || (file.operation === "write" && !file.beforeSha256)) return "New";
+  return "Changed";
+}
+
+function fileRow(file, pro) {
+  const name = file.path.split(/[\\/]/).pop();
+  return html`<details ${pro && "open"} class="l-file">
+    <summary><span class="soft">${operation(file)}</span><strong>${name}</strong><span><span>Show the file</span><span>Hide the file</span></span></summary>
+    <code>${file.path}</code><pre tabindex="0" aria-label="${file.path}">${file.diff}</pre>
+  </details>`;
+}
+
+function watchTitle(r) {
+  const separator = r.programDir.includes("/") ? "/" : "\\";
+  const files = r.files.filter(f => f.path.startsWith(r.programDir + separator) && operation(f) !== "Kept");
+  if (!files.length) return "AMC keeps the files in this folder.";
+  const kinds = new Set(files.map(operation));
+  const verb = kinds.size > 1 ? "changes" : ({"Taken out":"takes out",New:"adds",Changed:"changes"})[operation(files[0])];
+  const prep = verb === "adds" ? "to" : verb === "takes out" ? "from" : "in";
+  return `AMC ${verb} ${count(files.length,"file").toLowerCase()} ${prep} this folder.`;
+}
+
+function watchSummary(r) {
+  const name = r.provider === "codex" ? "Codex" : "Claude Code";
+  const at = Math.max(r.programDir.lastIndexOf("/"),r.programDir.lastIndexOf("\\")) + 1;
+  const folder = html`<bdi><span class="soft">${r.programDir.slice(0,at)}</span><strong>${r.programDir.slice(at)}</strong></bdi>`;
+  const sentence = r.op === "remove" ? `AMC stops watching ${name}. It keeps earlier records.` :
+    r.mode === "control" ? `AMC checks each tool before ${name} uses it. If AMC stops, ${name} refuses actions.` :
+    `${name} then tells AMC each time it uses a tool. It can keep working if AMC stops.`;
+  return html`<div data-result>${lede(watchTitle(r),"",sentence)}</div>
+    ${info([["Folder",folder],["Agent",r.agentId],r.expiresAt && ["Until",when(r.expiresAt,0,true)],
+      ["Mode",r.mode === "control" ? "Watch and refuse" : "Only watch"],["AMC folder",r.workspace]])}`;
+}
+
 export function reviewPage(s) {
   const r = s.review, watch = s.reviewKind === "watch";
   const label = !watch && r.op === "remove" ? "Remove this channel" : labels[r.op];
   const expired = s.expired || r.expiresTs <= s.now;
-  return html`${back}<section class="paper block" data-result data-lamp="1">
-    ${lede(r.op === "recover" ? "An earlier save stopped." : "What will change?", "", "This look lasts 5 minutes.")}
-    ${watch ? html`<h2>${r.provider === "codex" ? "Codex" : "Claude Code"} · ${r.mode === "control" ? "Watch and refuse" : "Only watch"}</h2>
-      <p>Agent ${r.agentId}</p><p>Program folder <code>${r.programDir}</code></p><p>AMC folder <code>${r.workspace}</code></p>
-      ${r.expiresAt && html`<p>${ends(r.expiresAt)}</p>`}` :
-      html`<h2>Microsoft Teams · ${r.id}</h2>${s.host && r.op === "add" && html`<p>${s.host}</p>`}
-        ${s.choice && ["add","event"].includes(r.op) && html`<p>${s.choice}</p>`}
-        ${r.test && html`<p>AMC will send a test message when you save.</p>`}`}
-    ${r.warnings.map(word => word.startsWith("amc ") ? cmd(word,"Check the files") : html`<p>${word}</p>`)}
-    ${r.files.map(file => html`<section class="block"><h3>${file.operation} · <code>${file.path}</code></h3>
-      <pre>${file.diff}</pre></section>`)}
+  return html`<section class="paper l-review" data-lamp="1">
+    ${watch ? watchSummary(r) : html`<div data-result>${lede(r.op === "recover" ? "An earlier save stopped." : "What will change?")}</div>
+      <h2>Microsoft Teams · ${r.id}</h2>${s.host && r.op === "add" && html`<p>${s.host}</p>`}
+      ${s.choice && ["add","event"].includes(r.op) && html`<p>${s.choice}</p>`}
+      ${r.test && html`<p>AMC will send a test message when you save.</p>`}`}
+    <div class="l-files">${r.files.map(file => fileRow(file,s.pro))}</div>
+    ${r.warnings.map(word => word.startsWith("amc ") ? cmd(word,"Check the files") : html`<p class="l-warning">${word}</p>`)}
     ${watch && r.command && html`<p class="pro">Paste this in the terminal, in the folder where the program works.</p>${cmd(r.command,"In the program folder")}`}
     ${expired && html`<p role="alert">${refusal("REVIEW_CHANGED")}</p>`}
-    <div class="actions">${!expired && btn(label,{act:"applyReview",val:r.reviewId,go:true})}
-      ${btn(expired ? "Look again" : "Go back",{act:"dismissReview",go:expired})}</div>
+    <div class="actions l-confirm">${!expired && btn(label,{act:"applyReview",val:r.reviewId,go:true})}
+      ${btn(expired ? "Look again" : "Go back",{act:"dismissReview",go:expired})}
+      <span role="timer">${timeLeft(r.expiresTs,s.now)}</span></div>
   </section>`;
 }
 

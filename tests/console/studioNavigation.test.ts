@@ -715,6 +715,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       expect(await page.locator('button[data-act="message"]').count()).toBe(0);
       for (const name of ["Claude Code", "Gemini CLI", "Pi", "Codex"]) {
         const row = page.locator(".l-programs tbody tr").filter({ hasText: name });
+        await row.getByText("Not watched",{exact:true}).waitFor();
+        const action = name === "Codex" || name === "Gemini CLI" ? "Watch" : "Watch and refuse";
+        await row.getByText(action,{exact:true}).waitFor();
+        expect(await row.innerText()).toContain("None yet");
+      }
+      await page.evaluate(()=>{ document.documentElement.dataset.depth = "pro"; });
+      for (const name of ["Claude Code", "Gemini CLI", "Pi", "Codex"]) {
+        const row = page.locator(".l-programs tbody tr").filter({ hasText: name });
         await row.getByText("AMC does not watch it.", { exact: true }).waitFor();
         const mode = name === "Codex" ? "Only watch. AMC cannot refuse here." :
           name === "Gemini CLI" ? "Only watch. No qualified control version." : "Watch or refuse with ";

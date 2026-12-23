@@ -23,9 +23,9 @@ const verify = (state: object): string => {
 };
 
 test("the board counts only known connections", () => {
-  expect(verify(first)).toContain("Nothing is connected yet.");
+  expect(verify(first)).toContain("Connect your first AI.");
   expect(verify(one)).toContain("&lt;b&gt;Claude");
-  expect(verify({ ...first, tools: null })).not.toContain("Nothing is connected");
+  expect(verify({ ...first, tools: null })).not.toContain("Connect your first AI.");
   expect(verify({ ...first, keys: { store: "locked", companies: [], reason: "Unlock first" } })).toContain("Unlock first");
 });
 
@@ -45,7 +45,7 @@ const full = { ...one, direct:true, status: { codingHookProviders: [codex], sign
   can: { providers: [], scope: { ready: true, tools: [{ name: "fs.read", paths: ["./Letters/**"] }] } } };
 
 test("the board and each detail keep working with real answers and partial failures", () => {
-  expect(verify(full)).toContain("Only watch. AMC cannot refuse here.");
+  expect(verify({...full,pro:true})).toContain("Only watch. AMC cannot refuse here.");
   expect(verify({ ...full, status: null })).toContain("programs and messages");
   expect(verify({ ...full, can: null })).toContain("Programs AMC can watch");
   expect(verify({ ...full, view: "one", open: "tools:folder:./Letters/**" })).toContain("fs.read");
@@ -64,7 +64,7 @@ test("a person without an account sees empty places, never folders or programs t
   const me = { roles: ["OPERATOR"], thisComputer: true };
   const tools = { integrity: { status: "trusted" }, groups: [{ name: "fs.read", tools: [{ name: "fs.read", allow: { paths: ["workspace"] } }] }] };
   const text = verify({ ...first, me, tools });
-  expect(text).toContain("Nothing is connected yet.");
+  expect(text).toContain("Connect your first AI.");
   expect(text.match(/This needs an account\./g)).toHaveLength(3);
   expect(text).toContain("Ask a question");
   expect(text).not.toMatch(/Unavailable in Chat|Put them in order/);
@@ -76,7 +76,7 @@ test("a person without an account sees empty places, never folders or programs t
 
 test("connect offers setup instructions without starting a program or granting access", () => {
   for (const view of ["wall","bring","ai"]) verify({ ...full, view });
-  for (const kind of ["folder","web","mcp"]) expect(verify({ ...full, view: "tool", kind })).toContain("Show me the line");
+  for (const kind of ["folder","web","mcp"]) expect(verify({ ...full, view: "tool", kind })).toContain("Show the line for Terminal");
   for (const app of ["codex","own"]) {
     const page = verify({ ...full, view: "agent", app, mode: "control" });
     expect(page).not.toMatch(/Start watching|--mode control/);
@@ -102,7 +102,7 @@ test("every decision shows all changes, warns once and has a single action until
       const paper = {...review(),op,provider:"claude-code",mode:"control",workspace:"/AMC",programDir:"/Clinic",agentId:"doctor",id:"clinic",test:op==="add"};
       const state = {...full,reviewKind,review:paper,now:Date.now()};
       const page = verify(state);
-      expect(page).toContain("This look lasts 5 minutes.");
+      expect(page).toContain("This look ends in 5 minutes.");
       expect(page).toContain("Check the folder.");
       expect(page).toContain("/Clinic/settings");
       expect(page).toContain("Keep &lt;existing&gt; lines\nAdd one line");
@@ -123,7 +123,7 @@ test("messages keep secrets out of every result and show limits and examples onc
   const page = verify(state);
   expect(page).toContain("Example. Not sent.");
   expect(page).not.toContain('data-act="message"');
-  expect(page.match(/Places closed\./g)).toHaveLength(1);
+  expect(page).not.toContain("Places closed.");
   expect(page).toContain("Check the queue.");
   expect(page).toContain('type="password"');
   expect(verify({...state,remote:true})).not.toContain("teams-address");
@@ -144,8 +144,14 @@ test("installed programs can renew, change or stop only with a review, drift off
   const state = {...full,view:"one",open:"hook:claude-code",status:{...full.status,codingHookProviders:[
     {provider:"claude-code",label:"Claude Code",control:true,qualifiedVersions:["2"]}]},health:{"claude-code":h}};
   const page = verify(state);
-  for (const word of ["Stop watching","Renew for seven days","Change to Only watch"]) expect(page).toContain(word);
-  expect(verify({...state,direct:false})).not.toContain("Renew for seven days");
+  for (const word of ["Stop watching","Seven more days","Change to Only watch"]) expect(page).toContain(word);
+  expect(verify({...state,direct:false})).not.toContain("Seven more days");
+  expect(page).not.toContain("program-folder");
+  for (const editWatch of ["renew","remove","observe"]) {
+    const form = verify({...state,editWatch});
+    expect(form).toContain("Type it once more.");
+    expect(form).toContain('data-act="watch" data-val="' + editWatch + '"');
+  }
   const repair = verify({...state,failure:"HOOK_DRIFT",drift:{repair:"amc connect hooks status",differences:[{path:"/Clinic",expected:"before",actual:"after"}]}});
   for (const word of ["These lines changed","before","after","Copy the repair command"]) expect(repair).toContain(word);
 });
@@ -156,7 +162,9 @@ test("the board distinguishes incomplete history, a changed program and the last
     mcp:{servers:[{id:"letters",scope:"project",state:"changed",tools:["read"]}],problems:[]},
     status:{...full.status,status:{channels:full.status.status.channels.map(c=>({...c,lastDeliveredTs:now}))}}};
   const page = verify(state);
-  for (const line of ["AMC cannot list every older pass.","Changed since review","Taken back","Last message 14:03"]) expect(page).toContain(line);
+  for (const line of ["Changed since review","Last message 14:03"]) expect(page).toContain(line);
+  expect(page).not.toContain("Passes for programs");
+  expect(verify({...state,pro:true})).toMatch(/AMC cannot list every older pass\.[\s\S]*Taken back/);
   expect(verify({...state,view:"messages",status:null,statusError:"DELIVERY_STATUS_UNAVAILABLE"})).toContain("AMC could not check message delivery");
 });
 
@@ -167,4 +175,85 @@ test("only a confirmed Claude Code preview offers control, and Pro commands reta
   expect(page).toContain("Check if AMC can refuse actions here");
   expect(page).not.toContain("Watch and refuse");
   for (const op of ["health","status","remove"]) expect(page).toContain(op + " --provider claude-code --workspace &#39;/Clinic One&#39;");
+});
+
+test("the review distinguishes the program folder from AMC and leaves literal lines available", () => {
+  const row = review().files[0]!;
+  const now = Date.now();
+  const state = {...full,now,reviewKind:"watch",review:{...review(),op:"install",provider:"codex",
+    workspace:"/AMC",programDir:"/Clinic",agentId:"default",mode:"observe",expiresTs:now+215000,
+    files:[row,{...row,path:"/AMC/manifest",operation:"update"},{...row,path:"/AMC/old",operation:"remove"}]}};
+  const page = verify(state);
+  expect(page).toContain("AMC adds one file to this folder.");
+  expect(page).toContain("Codex then tells AMC");
+  expect(page).toContain("<strong>Clinic</strong>");
+  expect(page).toContain("This look ends in 4 minutes.");
+  expect(page.match(/Show the file/g)).toHaveLength(3);
+  expect(page).not.toContain("<details open");
+  expect(verify({...state,pro:true}).match(/<details open/g)).toHaveLength(3);
+  expect(verify({...state,now:now+200000})).toContain("ends in 1 minute.");
+});
+
+test("setup explains privacy and pasted folders, then shows three steps and evidence only on arrival", () => {
+  const state = {...full,view:"agent",app:"codex",platform:"MacIntel"};
+  const form = verify(state);
+  expect(form).toContain("You have an agent.");
+  expect(form).toContain("It does not keep prompts");
+  expect(form).toContain("Option, Command and C");
+  expect(form).not.toMatch(/Connect another|AMC does not watch it/);
+  expect(verify({...state,platform:"Win32"})).toContain("Copy as path");
+  const started = {...state,completed:"watch",watchExpiry:"2026-12-30",waitUntil:123,result:"Nothing has arrived yet."};
+  const waiting = verify(started);
+  expect(waiting).toContain("The file is in the folder");
+  expect(waiting).toContain('data-val="/hooks"');
+  expect(waiting).toContain("Ask Codex something");
+  expect(waiting).not.toContain("./evidence");
+  const record = verify({...started,waitUntil:0,arrived:true,result:"First record at 18:52."});
+  expect(record).toContain("./evidence");
+  expect(record).toContain("First record at 18:52.");
+  expect(record).toContain("u-scene on");
+  expect(verify({...started,app:"claude-code",waitUntil:0,result:"Ten minutes passed."})).not.toContain("/hooks");
+});
+
+test("places belong to folder choices, never AI, program, message or board headings", () => {
+  const state = {...full,status:{...full.status,placesOpen:false,placesReason:"Closed here."}};
+  for (const view of ["ais","agent","messages",null]) {
+    const page = verify({...state,view,app:"codex"});
+    expect(page).not.toContain("Closed here.");
+    expect(page).not.toContain("AMC could not read Codex");
+  }
+  for (const route of [{view:"tool",kind:"folder"},{view:"one",open:"tools:folder:./Letters/**"}]) {
+    expect(verify({...state,...route}).match(/Closed here\./g)).toHaveLength(1);
+  }
+});
+
+test("the two template paths and an empty month do not inflate the board", () => {
+  const state = {...first,can:{providers:[],scope:{ready:true,tools:[{name:"fs.read",paths:["./workspace/**","./workspace/output/**"]}]}},
+    passes:{leases:[],complete:true},mcp:{servers:[],problems:[]}};
+  const page = verify(state);
+  expect(page).toContain("Connect your first AI.");
+  expect(page).not.toMatch(/workspace\/output|Passes for programs|Saved tool programs/);
+  expect(page).toContain("Nothing asked yet this month.");
+  expect(page.match(/class="next"/g)).toHaveLength(31);
+  expect(verify({...state,pro:true})).toMatch(/Folders AMC prepared[\s\S]*workspace\/output/);
+  expect(verify(full)).toContain("Not watched");
+  expect(verify(full)).not.toMatch(/No verified event|No qualified/);
+});
+
+test("Teams starts with four switches and exposes twelve more, including on saved channels", () => {
+  const page = verify({...full,view:"messages"});
+  expect(page).toContain("Where do I get this address?");
+  expect(page.match(/name="events"[^>]* checked/g)).toHaveLength(4);
+  expect(page.match(/name="events"/g)).toHaveLength(16);
+  expect(page.match(/<summary>More<\/summary>/g)).toHaveLength(2);
+  expect(page.indexOf("teams-address")).toBeLessThan(page.indexOf("event-PROJECT_WAITING"));
+});
+
+test("local helpers show discovery state without promising a chat or reading hook status", () => {
+  for (const enabled of [true,false]) {
+    const page = verify({...full,view:"ais",health:{},helpers:{helpers:[{id:"codex",enabled,reason:"Cannot verify."}]}});
+    expect(page).toContain("Codex on this Mac");
+    expect(page).toContain(enabled ? "Available" : "Cannot verify.");
+    expect(page).not.toMatch(/AMC could not read Codex|Ask Codex/);
+  }
 });
