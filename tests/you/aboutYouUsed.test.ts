@@ -15,7 +15,7 @@ import { openLedger } from "../../src/ledger/ledger.js";
 import { readNativeSessionEvents } from "../../src/session/readNativeSessionEvents.js";
 import { changeLine, forgetLine } from "../../src/you/aboutYouLines.js";
 import { changeAboutYou, removeAboutYou } from "../../src/you/aboutYouStore.js";
-import { usedAboutYou } from "../../src/you/aboutYouUsed.js";
+import { recentUses, usedAboutYou } from "../../src/you/aboutYouUsed.js";
 import { aboutYouView } from "../../src/you/aboutYouView.js";
 import { browserChat, chatNumber, chatProject, givenMessages, PERSON, tellAmc, toldAmc } from "../helpers/aboutYouChat.js";
 import { clearAgentMarkersForTest } from "../helpers/agentMarkers.js";
@@ -48,6 +48,8 @@ async function threeAnswers(): Promise<{ chat: string; sessionId: string; ids: s
 describe("the lines of each answer", () => {
   test("are the words the AI got then, also after the person changed and deleted them", async () => {
     const { chat, ids } = await threeAnswers();
+    expect(recentUses(project, ME)).toEqual([{ chat, at: expect.any(Number), kinds: ["answers", "work"] }]);
+    expect(recentUses(project, ME + "other")).toEqual([]);
     expect(usedAboutYou(project, ME, chat)).toEqual([
       { turn: 1, lines: [{ id: ids[0], kind: "answers", text: "Short answers first." }, { id: ids[1], kind: "work", text: "I run a bakery." }] },
       { turn: 2, lines: [{ id: ids[0], kind: "answers", text: "Long answers." }] },

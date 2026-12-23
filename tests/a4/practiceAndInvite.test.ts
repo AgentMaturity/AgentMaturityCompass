@@ -135,7 +135,10 @@ describe("inviting the second approver", () => {
 
   test("the projects page's Add a person: one call makes the account and shows the first password once", async () => {
     const { workspace, owner } = a4Workspace({ solo: true });
-    const added = await a4(workspace, owner, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username: "dev", workspaceRoles: ["APPROVER"] });
+    const added = await a4(workspace, owner, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username: "dev", fullName: "Dev Rao", workspaceRoles: ["APPROVER"] });
+    expect(added.body.data).toMatchObject({ user: { fullName: "Dev Rao" }, auditEventId: expect.any(String) });
+    const duplicate = await a4(workspace, owner, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username: "dev" });
+    expect(duplicate.status).toBe(409);
     expect(added.status).toBe(201);
     const data = added.body.data as { memberAdded: boolean; firstPassword: string; notes: string[] };
     expect(data.memberAdded).toBe(false);

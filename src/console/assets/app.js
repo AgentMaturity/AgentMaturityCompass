@@ -4203,7 +4203,8 @@ async function renderPage() {
         } catch (error) {
           throw new Error(`Budgets JSON is invalid, nothing was applied: ${errText(error)}`); // M8: onAction shows it inline
         }
-        const out = await apiPost("/budgets/apply", { config: parsed });
+        const out = await apiPost("/budgets/apply", { config: parsed, expectedDigest: data.digest });
+        data.digest = out.digest;
         document.getElementById("budgetOut").innerHTML = `<p class="status-ok">Budgets saved and signed at ${htmlEscape(new Date().toLocaleTimeString())}.</p>${recordDetails(out)}`;
         await refreshUnifiedBanner();
       });

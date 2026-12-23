@@ -42,6 +42,18 @@ Use the prompts in a terminal. A new password needs at least 12 characters and m
 
 For unattended use, unlock the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `AMC_VAULT_PASSPHRASE`. Use `--password-file` for the new password. For resets and forced setup, supply `--session-file` with an active local session, or `--current-password-file` with your current password. If you are an owner and use the password route, also supply `--authenticator-file` with a fresh six-digit code. A temporary password-change session can only authorize that operation. `--spare-code` has no unattended form: a person types the code. Each file must be your own regular file with mode `0600` and at most 4096 bytes. Links are refused. If the operating system cannot prove these permissions, use the terminal prompts. This also applies to `amc host user add`. On Windows, use the prompt because the file mode alone cannot verify the access list. Never put a password or session token in the command line.
 
+### Names and sign-ins
+
+An owner can include your full name when adding your account. If it is blank, you can set it once through `POST /users/full-name`. Check the spelling first. AMC uses it on signatures. Choose a name different from anyone else's full name or sign-in name.
+
+When signed in to a workspace, `GET /auth/sessions` lists your sign-ins by start and expiry time. The one you are using has `here: true`. Send a listed `id` to `POST /auth/logout` to end that sign-in. Send `{"everywhere":true}` to end the others and stay signed in here. This leaves separate company dashboard sign-ins and API keys in place.
+
+### Change a house rule
+
+Read `GET /api/v1/console/house-rules` to check which files AMC could verify. When saving limits, send the `digest` from the original `GET /budgets` as `expectedDigest` alongside the edited `config` to `POST /budgets/apply`. If someone else saved first, open the limits again and review their changes before editing.
+
+Owners can preview one approval rule through `POST /api/v1/policy/approval/edit`. Check the old and new values and read any warnings. To save, repeat the request with the preview's `previewDigest` as `confirmDigest`. A weaker rule also needs `confirmWeaker: true`. AMC refuses changes that would take a two-person rule down to one.
+
 ### Sign out of a company workspace
 
 **Sign out** on the company dashboard closes the dashboard and each workspace you opened from that sign-in. If you signed in directly on another device or at a workspace sign-in page, sign out there too. After an upgrade, older dashboard cookies may require a new sign-in. Changing someone's role or replacing an owner's authenticator also causes AMC to recheck existing access.

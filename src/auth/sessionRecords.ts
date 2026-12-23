@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
@@ -15,6 +16,7 @@ export interface SessionStoreRecord {
   expiresTs: number;
   revoked: boolean;
   thisComputer?: true;
+  terminalProof?: true;
   pendingLogin?: true;
   revokedTs?: number;
   tokenSha256?: string;
@@ -66,6 +68,56 @@ export function endThisComputerSessions(workspace: string): void {
   retiring(workspace, () => forEachSessionRecord(workspace, (path, record) => {
     if (record.thisComputer && !record.revoked) markRevoked(path, record);
   }));
+}
+
+const signOutRequest = z.union([z.strictObject({}), z.strictObject({ everywhere: z.literal(true) }),
+  z.strictObject({ id: z.string().regex(/^[0-9a-f]{64}$/) })]);
+
+/** A null result means the caller should run its normal current-window logout, including cookie cleanup. */
+export function manageSignIns(workspace: string, token: string | null | undefined, authorized: boolean, body?: string):
+  { status: number; body: unknown } | null {
+  const parsed = signOutRequest.safeParse(body ? JSON.parse(body) : {});
+  if (!parsed.success) return { status: 400, body: { error: "Choose a sign-in or end all other sign-ins." } };
+  const end = "id" in parsed.data ? { id: parsed.data.id } : "everywhere" in parsed.data ? { everywhere: true as const } : undefined;
+  if (body !== undefined && !end) return null;
+  const refused = { status: 401, body: { error: "Sign in with your own account." } };
+  if (!authorized || !token) return refused;
+  try {
+    const result = ownSessions({ workspace, token }, end);
+    if (!end) return { status: 200, body: result.sessions };
+    if (result.logoutHere) return null;
+    if ("id" in end && !result.ended) return { status: 404, body: { error: "AMC cannot find this sign-in." } };
+    return { status: 200, body: { ok: true, ended: result.ended } };
+  } catch (error) {
+    if (error instanceof SignInChanged) return refused;
+    throw error;
+  }
+}
+
+/** A public selector never doubles as the bearer credential or as a filesystem path. */
+function ownSessions(params: Credential, end?: { everywhere: true } | { id: string }): {
+  sessions: { id: string; since: number; until: number; here: boolean }[]; ended: number; logoutHere: boolean;
+} {
+  return retiring(params.workspace, () => {
+    const current = uniqueRecord(params);
+    const now = Date.now(), me = current.record;
+    if (me.revoked || me.pendingLogin || me.expiresTs <= now) throw new SignInChanged();
+    const sessions: { id: string; since: number; until: number; here: boolean }[] = [];
+    let ended = 0, logoutHere = false;
+    forEachSessionRecord(params.workspace, (path, record) => {
+      if (record.userId !== me.userId || record.authSource !== me.authSource || record.username !== me.username ||
+          !Number.isSafeInteger(record.issuedTs) || !Number.isSafeInteger(record.expiresTs) || record.expiresTs <= now ||
+          typeof record.sessionId !== "string" || (record.revoked && !pendingLogin(record))) return;
+      const id = sha256Hex("amc/window/v1:" + record.sessionId), here = path === current.path;
+      const visible = !record.terminalProof && !record.pendingLogin && !record.revoked;
+      if (visible) sessions.push({ id, since: record.issuedTs, until: record.expiresTs, here });
+      if (!end || ("id" in end && (!visible || end.id !== id))) return;
+      if (here) { logoutHere = "id" in end; return; }
+      markRevoked(path, record);
+      ended++;
+    });
+    return { sessions: sessions.sort((a,b) => Number(b.here) - Number(a.here) || b.since - a.since), ended, logoutHere };
+  });
 }
 
 export function revokeUserSessions(workspace: string, userId: string): void {

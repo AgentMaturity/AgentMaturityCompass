@@ -202,6 +202,11 @@ export async function handleConsoleReadRoute(pathname: string, method: string, r
     return true;
   }
   const part = (at: number) => decodeURIComponent(rest.split("/")[at] ?? "");
+  if (rest === "/house-rules") {
+    const { houseRules } = await import("./houseRules.js");
+    answer(res, houseRules(workspace));
+    return true;
+  }
   if (rest === "/evolve/runs") { await evolveRuns(workspace, res); return true; }
   if (/^\/evolve\/runs\/[^/]+$/.test(rest)) { await evolveRun(workspace, part(3), res); return true; }
   if (rest === "/harness/diff") { await harnessDiff(workspace, req, res); return true; }

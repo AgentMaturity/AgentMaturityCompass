@@ -1,3 +1,4 @@
+import { manageSignIns } from "../auth/sessionRecords.js";
 import { writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -1264,8 +1265,15 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
       }
 
       if ((workspacePath === "/logout" || workspacePath === "/api/logout" || workspacePath === "/auth/logout") && req.method === "POST") {
-        passwords.clear(req);
+        const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const token = parseCookieHeader(req.headers.cookie, "amc_session");
+        if (body) {
+          const current = verifyWorkspaceSession(manager, urlWorkspaceId, req.headers.cookie);
+          const authorized = current.ok && !!current.payload && current.payload.userId !== "local-demo" && authorityFor(urlWorkspaceId)(current.payload);
+          const result = manageSignIns(manager.existingWorkspaceDir(urlWorkspaceId), token, authorized, body);
+          if (result) { json(res, result.status, result.body); return; }
+        }
+        passwords.clear(req);
         if (token) {
           const workspace = manager.withWorkspace(urlWorkspaceId, (context) => context.workspaceDir);
           revokeSessionByToken({ workspace, token });

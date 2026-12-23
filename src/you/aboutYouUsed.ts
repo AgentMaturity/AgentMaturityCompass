@@ -64,6 +64,25 @@ export function usedAboutYou(workspace: string, principalId: string, chat: strin
   });
 }
 
+/** Show only kinds, never the words or the titles of other chats. */
+export function recentUses(workspace: string, principalId: string): { chat: string; at: number; kinds: string[] }[] {
+  const chats = new NativeTaskDescriptors(workspace).list().filter(row => row.principalId === principalId && row.sessionId)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  const result: { chat: string; at: number; kinds: string[] }[] = [];
+  const seen = new Set<string>();
+  for (const row of chats) {
+    const first = firstNumberOf(workspace, row);
+    if (seen.has(first)) continue;
+    const turns = usedAboutYou(workspace, principalId, row.taskId);
+    const kinds = [...new Set(turns.flatMap(turn => turn.lines.map(line => line.kind)))];
+    if (!kinds.length) continue;
+    seen.add(first);
+    result.push({ chat: row.taskId, at: row.updatedAt, kinds });
+    if (result.length === 4) break;
+  }
+  return result;
+}
+
 function wordsOf(workspace: string, message: EvidenceEvent | undefined, count: number): readonly string[] | null {
   if (message?.event_type !== "user/message") return null;
   const payload = readEventPayload(workspace, message);

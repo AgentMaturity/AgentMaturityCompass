@@ -10,7 +10,7 @@ import { addLines, changeLine, forgetLine } from "../you/aboutYouLines.js";
 import { aboutYouAllowed, assertAboutYouAllowed, browserPerson, NOBODY } from "../you/aboutYouPerson.js";
 import { answerAsk, assertPress, countPress, type Ask } from "../you/aboutYouSignals.js";
 import { ABOUT_YOU_KINDS, ABOUT_YOU_LIMITS, AboutYouError, changeAboutYou, choiceSchema, providerId, readAboutYou, removeAboutYou, WORK_KINDS, type AboutYou } from "../you/aboutYouStore.js";
-import { firstNumberOf, ownChat, usedAboutYou } from "../you/aboutYouUsed.js";
+import { firstNumberOf, ownChat, recentUses, usedAboutYou } from "../you/aboutYouUsed.js";
 import { aboutYouView } from "../you/aboutYouView.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError, pathParam } from "./apiHelpers.js";
 import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
@@ -123,8 +123,8 @@ export async function handleAboutYouRoute(
       return true;
     }
     if (pathname === "/api/v1/about-you/used" && method === "GET") {
-      if (chat === null) throw notUnderstood();
-      apiSuccess(res, { turns: usedAboutYou(workspace, nativeTasks.principalId, chat) });
+      apiSuccess(res, chat === null ? { chats: recentUses(workspace, nativeTasks.principalId) }
+        : { turns: usedAboutYou(workspace, nativeTasks.principalId, chat) });
       return true;
     }
     apiError(res, 404, "AMC does not know this address.", "NOT_FOUND");

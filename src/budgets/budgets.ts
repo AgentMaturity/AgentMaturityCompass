@@ -183,7 +183,7 @@ export function captureBudgetsPublication(workspace: string, beforePublish: () =
     let returned = false;
     const current = () => { beforePublish(); assertInputsCurrent(); original.assertCurrent(); assertSignature(); assertOrgPairsCurrent(expected); };
     return Object.freeze({ path, sigPath, bytes: Buffer.from(planned.bytes), assertCurrent: current,
-      publish(options: { beforeMember?: (path: string) => void; recorded?: (path: string) => void } = {}) {
+      publish(options: { beforeMember?: (path: string) => void; recorded?: (path: string) => void; afterPublish?: () => void } = {}) {
         if (returned) throw new Error("budget publication handle has already returned; capture a new operation");
         return withControlFileLock({ root: join(workspace, ".amc"), name: "budgets-writer", operation: () => {
           current(); const published: string[] = []; let attemptedPath = relative(workspace, path);
@@ -197,7 +197,18 @@ export function captureBudgetsPublication(workspace: string, beforePublish: () =
               expected = { members: expected.members.map(previous => previous.path === member.path ? actual : previous) };
               options.recorded?.(member.path);
             }
-            current(); returned = true; return { configPath: path, sigPath };
+            current();
+            // The console records the completed pair under the same lock. Restore only our own
+            // bytes on a failed audit, never a later writer's. A process crash can still interrupt the pair.
+            if (options.afterPublish) {
+              try { options.afterPublish(); }
+              catch (error) {
+                assertOrgPairsCurrent(expected);
+                for (const old of before.members) if (old.bytes !== null) writeFileAtomic(old.path, old.bytes, old.mode ?? 0o644);
+                throw error;
+              }
+            }
+            returned = true; return { configPath: path, sigPath };
           } catch (cause) { throw new BudgetsPublicationError(Object.freeze([...published]), attemptedPath, cause); }
         } });
       }

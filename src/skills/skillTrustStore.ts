@@ -1,3 +1,4 @@
+import { houseChanged } from "../org/houseEvents.js";
 import { mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -76,6 +77,7 @@ function writeSkillTrust(opts: SkillTrustOptions, change: (store: SkillTrustStor
     if (current === "corrupt") throw new Error(`the skill review store at ${home}/${STORE_REL} is unreadable; move it aside and review the skills again`);
     writeContained(home, STORE_REL, canonicalize(storeSchema.parse(change(current))), 0o600);
   } });
+  houseChanged(home, "SKILLS_CHANGED");
 }
 
 /** Why this process may not record a person's decision, or null. */

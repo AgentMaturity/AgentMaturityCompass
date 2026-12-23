@@ -34,8 +34,13 @@ function passwordFlow(host: boolean): Control[] {
     access: "public", description: "A 200 response establishes the browser session. A 202 response requires another step on the same device.",
     body: credentials, data: object({ ok: flag, user: object({}) }), responses: loginResponses });
   const logout = (path: string): Control => ({ method: "POST", path, summary: "Sign out of " + where,
-    access: host ? "host" : "session", data: object({ ok: flag }) });
+    access: host ? "host" : "session", data: object({ ok: flag, ended: integer, chatGPTRevoked: flag }, ["ok"]),
+    ...(!host && { bodyOptional: true, body: { oneOf: [{ type: "object", maxProperties: 0 },
+      object({ id: text }, ["id"]), object({ everywhere: { const: true } }, ["everywhere"])] },
+      responses: { "404": { description: "No such sign-in." } } }) });
   return [
+    ...(!host ? [{ method: "GET", path: "/auth/sessions", access: "session", summary: "List your live sign-ins",
+      data: { type: "array", items: object({ id: text, since: integer, until: integer, here: flag }) } } satisfies Control] : []),
     login(prefix + "/auth/login"), logout(prefix + "/auth/logout"),
     ...(host ? [login(prefix + "/login"), logout(prefix + "/logout")] : []),
     { method: "GET", path: challenge, access: "public", summary: "Read the pending sign-in step for " + where,
@@ -47,7 +52,7 @@ function passwordFlow(host: boolean): Control[] {
     { method: "GET", path: prefix + "/auth/me", access: host ? "host" : "signedIn",
       summary: "Check the current session for " + where,
       data: host ? object({ user: object({}), authMode: { ...text, enum: ["IDENTITY", "LEGACY"] } }) :
-        object({ userId: text, username: text, roles: { type: "array", items: text }, issuedTs: integer,
+        object({ userId: text, username: text, fullName: text, createdTs: integer, roles: { type: "array", items: text }, issuedTs: integer,
           expiresTs: integer, nativeCsrfToken: { type: ["string", "null"] },
           thisComputer: { const: true }, account: { type: "boolean" },
           ownerNotices: { type: "array", description: "Left out when there is nothing to read. Somebody else set a password, or an owner was made or taken away in a terminal.",

@@ -25,7 +25,7 @@ export class PasswordRefusedError extends Error {
 }
 
 export async function setPasswordAsOwner(workspace: string, by: { userId: string | null; username: string | null; sessionAuthSource?: string },
-  input: z.infer<typeof passwordFromOwnerSchema>, assertAuthorized: () => void): Promise<UserRecord> {
+  input: z.infer<typeof passwordFromOwnerSchema>, assertAuthorized: () => void, onAudit?: (id: string | null) => void): Promise<UserRecord> {
   assertAuthorized();
   // The phone of a shared-host login belongs to the host, and nobody signs in there with an account of the workspace.
   if (by.sessionAuthSource === "WORKSPACE_ROUTER") throw new PasswordRefusedError(409, "On a shared host people sign in with the login of the host. Ask the host administrator for a new one. Nothing changed.");
@@ -53,7 +53,7 @@ export async function setPasswordAsOwner(workspace: string, by: { userId: string
   }
   throttle.succeed(helper.username, COUNTED_AS);
   try {
-    return await setUserPasswordAsync({ workspace, username: person.username, password: input.password }, { assertAuthorized, actor: sessionActor(helper) });
+    return await setUserPasswordAsync({ workspace, username: person.username, password: input.password }, { assertAuthorized, actor: sessionActor(helper), onAudit });
   } catch (error) {
     await record("not-saved", "not saved").catch((failed: unknown) => { process.stderr.write(`AMC: a password that was not saved is not in the record: ${failed instanceof Error ? failed.message : String(failed)}\n`); });
     throw error;

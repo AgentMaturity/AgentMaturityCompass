@@ -10,6 +10,7 @@ import { pathExists } from "../utils/fs.js";
 import { witnessA4Project } from "../transparency/configWitness.js";
 import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
+import { InvalidName, NameConflict } from "../auth/printedName.js";
 import { addUserAsync, listUsers } from "../auth/authApi.js";
 import { hostingNow } from "./a4Deploy.js";
 import { canCreateFirstApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
@@ -90,7 +91,7 @@ const inviteFields = {
   clientRequestId: clientRequestIdSchema
 };
 const inviteSchema = z.strictObject({ ...inviteFields, expectedHeadSeq: headSeqSchema });
-const peopleSchema = z.strictObject(inviteFields);
+const peopleSchema = z.strictObject({ ...inviteFields, fullName: z.string().max(256).optional() });
 
 /** Five groups of four from an alphabet without look-alikes: about 100 bits, easy to read out. Shown once, never stored in clear. */
 function firstPassword(): string {
@@ -121,13 +122,21 @@ export async function inviteMember(route: A4Route, projectId: string | null): Pr
   if (existing !== undefined && existing.status !== "ACTIVE") {
     throw a4Fail(409, "A4_USER_DISABLED", `The account ${existing.username} was turned off and cannot be used again. Choose another username.`);
   }
+  if (projectId === null && existing) throw a4Fail(409, "NAME_TAKEN", "Someone already signs in with this name. Choose another one.");
+  let auditEventId: string | null = null;
   const password = existing === undefined ? firstPassword() : null;
-  const user = existing ?? await addUserAsync({ workspace: route.workspace, username: body.username, roles: body.workspaceRoles, password: password! }, {
+  const user = existing ?? await addUserAsync({ workspace: route.workspace, username: body.username, roles: body.workspaceRoles,
+    fullName: "fullName" in body ? body.fullName : undefined, password: password! }, {
+    onAudit: id => { auditEventId = id; },
     assertAuthorized: () => {
       route.assertAuthority?.();
       if (!isOwner()) throw a4Fail(403, "PRINCIPAL_ROLE_INSUFFICIENT", "Your owner role changed while the account was being created; nothing was added.");
     },
     actor: { kind: "session", userId: principal.userId, username: principal.username }
+  }).catch((error: unknown) => {
+    if (error instanceof InvalidName) throw a4Fail(400, "INPUT_INVALID", error.message);
+    if (error instanceof NameConflict) throw a4Fail(409, "NAME_TAKEN", error.message);
+    throw error;
   });
   const account = { userId: user.userId, username: user.username, workspaceRoles: user.roles, created: existing === undefined };
   const canApprove = user.roles.some((role) => role === "APPROVER" || role === "OWNER" || role === "AUDITOR");
@@ -142,7 +151,7 @@ export async function inviteMember(route: A4Route, projectId: string | null): Pr
   ];
   if (projectId === null) {
     // The workspace-wide form (the projects page's "Add a person"): the account alone; projects add them on their Members card.
-    apiSuccess(route.res, { memberAdded: false, user: account, firstPassword: password,
+    apiSuccess(route.res, { memberAdded: false, user: { ...account, fullName: user.fullName }, auditEventId, firstPassword: password,
       notes: [...notes, `Add ${user.username} to a project on its Members card, or start the project and add them there.`] }, existing === undefined ? 201 : 200);
     return true;
   }

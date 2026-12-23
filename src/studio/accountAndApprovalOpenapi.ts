@@ -37,15 +37,19 @@ const access = {
 };
 const authority = "A named reviewer must approve. The admin token can only deny. An electronic signature requires a local user session and the reviewed request digest.";
 const roles = { type: "array", minItems: 1, items: { ...text, enum: [...USER_ROLES] } };
-const account = object({ userId: text, username: text, roles, status: text, createdTs: number, namedTs: number });
-const owner = { access: owners, sessionOnly: true, data: object({ user: account }) };
+const fullName = { ...text, minLength: 1, maxLength: 256 };
+const account = object({ userId: text, username: text, fullName, roles, status: text, createdTs: number, namedTs: number }, ["userId","username","roles","status","createdTs"]);
+const owner = { access: owners, sessionOnly: true, data: object({ user: account, auditEventId: { type: ["string","null"] } }) };
 
 export function accountAndApprovalOperations(): Paths {
   return controlPaths("Studio", [
     { method: "GET", path: "/users", summary: "List console accounts and their roles", access: owners,
       data: object({ users: { type: "array", items: account } }), responses: { "404": { description: "Create the first owner." } } },
+    { method: "POST", path: "/users/full-name", ...owner, access: readers, summary: "Set the name on your signatures once",
+      body: object({ fullName }, ["fullName"]), responses: { "409": { description: "Name already set or taken." } } },
     { method: "POST", path: "/users/add", summary: "Create a console account", ...owner,
-      body: object({ username: text, password: { ...password, minLength: 12, description: "Choose a password different from the username." }, roles },
+      responses: { "409": { description: "Name already taken." } },
+      body: object({ username: text, fullName, password: { ...password, minLength: 12, description: "Choose a password different from the username." }, roles },
         ["username", "password", "roles"]) },
     { method: "POST", path: "/users/revoke", summary: "Revoke a console account", ...owner,
       body: object({ username: text }, ["username"]) },

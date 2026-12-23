@@ -12,7 +12,7 @@ import { TransparencyStateChangedError } from "../transparency/workspacePublicat
 
 import { captureRawConfigPairForAsync, withConfigSignaturePairLock, type ConfigSignaturePairOptions } from "../config/configSignaturePair.js";
 import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredentialSignature.js";
-import { captureOrgPairs, captureOrgFiles, assertOrgPairsCurrent, orgPairBytes } from "../org/preparedOrgPairs.js";
+import { captureOrgPairs, captureOrgFiles, assertOrgPairsCurrent, orgPairBytes, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { canonicalize } from "../utils/json.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { appendTransparencyEntryAttemptAsync } from "../transparency/asyncWorkspaceAppend.js";
@@ -290,18 +290,21 @@ export function verifyApprovalPolicySignature(workspace: string, explicitPath?: 
  * and rules only through this). `policy` is null unless the verdict is valid, and a missing file is not the default
  * policy here. A signed file that does not parse throws, as `loadApprovalPolicy` does.
  */
-export function loadVerifiedApprovalPolicy(workspace: string): { policy: ApprovalPolicy | null; verdict: "valid" | "missing" | "unsigned"; reason: string | null } {
+export function loadVerifiedApprovalPolicy(workspace: string, pair?: OrgPairsSnapshot): { policy: ApprovalPolicy | null; digest?: string; verdict: "valid" | "missing" | "unsigned"; reason: string | null } {
   const path = approvalPolicyPath(workspace);
   const unverified = (reason: string) => ({ policy: null, verdict: "unsigned" as const, reason });
   let bytes: Buffer;
   try {
-    bytes = readFileSync(path);
+    const body = pair ? orgPairBytes(pair, path) : readFileSync(path);
+    if (!body) return { policy: null, verdict: "missing", reason: "approval policy missing" };
+    bytes = body;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? { policy: null, verdict: "missing", reason: "approval policy missing" } : unverified(String(error));
   }
-  if (!pathExists(`${path}.sig`)) return unverified("approval policy signature missing");
   try {
-    const sig = JSON.parse(readUtf8(`${path}.sig`)) as SignaturePayload;
+    const sidecar = pair ? orgPairBytes(pair, `${path}.sig`)?.toString("utf8") : readUtf8(`${path}.sig`);
+    if (!sidecar) return unverified("approval policy signature missing");
+    const sig = JSON.parse(sidecar) as SignaturePayload;
     const digest = sha256Hex(bytes);
     if (digest !== sig.digestSha256) return unverified("digest mismatch");
     const legacy = verifyHexDigestAny(digest, sig.signature, getPublicKeyHistory(workspace, "auditor"));
@@ -310,7 +313,7 @@ export function loadVerifiedApprovalPolicy(workspace: string): { policy: Approva
   } catch (error) {
     return unverified(String(error));
   }
-  return { policy: approvalPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown), verdict: "valid", reason: null };
+  return { policy: approvalPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown), digest: sha256Hex(bytes), verdict: "valid", reason: null };
 }
 
 export function evaluateApprovalRequestPolicy(input: {

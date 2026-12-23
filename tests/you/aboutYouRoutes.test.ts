@@ -48,6 +48,9 @@ const texts = (data: { lines: { text: string; on: boolean }[] }) => data.lines.m
 const refused = async (method: string, path: string, body?: unknown, who?: string) => { const { status, code } = await send(method, path, body, who); return [status, code]; };
 
 describe("the page", () => {
+  test("the recent list needs no chat number", async () => {
+    expect(await send("GET", "/used")).toMatchObject({ status: 200, data: { chats: [] } });
+  });
   test("says everything it knows, also when that is nothing, and no store keeps the answer", async () => {
     const { status, headers, data } = await send("GET");
     expect(status).toBe(200);
@@ -230,7 +233,7 @@ describe("a request that AMC does not understand", () => {
       ["PATCH", "", {}], ["PATCH", "", { on: "no" }], ["PATCH", "", { lines: [] }], ["PATCH", "", { hiddenFrom: ["openai"] }], ["PATCH", "", { hiddenFrom: { is: ["openai"] } }],
       ["PATCH", "", { hiddenFrom: { was: [], is: ["nobody-knows-me"] } }], ["PATCH", "", { order: { was: [], is: [{ provider: "nobody-knows-me", model: "x" }] } }],
       ["PATCH", "", { order: { was: [], is: [{ provider: "openai", model: "" }] } }], ["PATCH", "", { work: { cooking: null } }],
-      ["PATCH", `/lines/${line.id}`, {}], ["PATCH", `/lines/${line.id}`, { kind: "work" }], ["DELETE", "", { confirmed: "yes" }], ["GET", "?person=somebody"], ["GET", "/used"], ["GET", "/used?chat=a&chat=b"]
+      ["PATCH", `/lines/${line.id}`, {}], ["PATCH", `/lines/${line.id}`, { kind: "work" }], ["DELETE", "", { confirmed: "yes" }], ["GET", "?person=somebody"], ["GET", "/used?chat=a&chat=b"]
     ];
     for (const [method, path, body] of wrong) {
       const { status, code, error } = await send(method, path, body);

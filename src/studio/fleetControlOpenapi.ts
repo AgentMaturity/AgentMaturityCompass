@@ -19,9 +19,10 @@ const monitoring: Control[] = [
   { method: "POST", path: "/advisories/{advisoryId}/ack", access: operators, summary: "Record that you reviewed an advisory",
     body: object({ note: { ...text, default: "acknowledged" } }), bodyOptional: true, data: object({ advisory, auditEventId: text }) },
   { method: "GET", path: "/budgets", access: reportReaders, summary: "Read spending limits for an agent",
-    query: { agentId: text }, data: object({ agentId: text, config: document }) },
+    query: { agentId: text }, data: object({ agentId: text, config: document, digest: maybe(text) }) },
   { method: "POST", path: "/budgets/apply", access: owners, summary: "Validate and sign the workspace budget",
-    body: apply, data: object({ path: text }), responses: invalid }
+    body: object({ config: document, expectedDigest: text }), data: object({ path: text, digest: text, auditEventId: text, changed: docs }),
+    responses: { ...invalid, "409": { description: "The signed limits changed. Reload before saving." } } }
 ];
 
 const connections: Control[] = [

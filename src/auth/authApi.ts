@@ -1,4 +1,5 @@
 import { assertAccountMade, newOwner, recordNaming } from "./firstPerson.js";
+import { checkNames, InvalidName, NameConflict } from "./printedName.js";
 import { matchesSignedEnrollment } from "./ownerFactor.js";
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
@@ -189,14 +190,11 @@ export function addUser(params: {
   return withUsersConfigLock(params.workspace, () => {
   const config = loadUsersConfig(params.workspace);
   assertAccountMade(config.users);
-  if (config.users.some((user) => user.username.toLowerCase() === normalizeUsername(params.username).toLowerCase())) {
-    throw new Error(`user already exists: ${params.username}`);
-  }
   const record = createUserRecord({
     username: params.username,
     roles: params.roles,
     passwordHash: hashPassword(params.password, { username: params.username }),
-    fullName: params.fullName
+    fullName: checkNames(config.users, params.username, params.fullName)
   });
   const next: UsersFile = {
     ...config,
@@ -267,9 +265,13 @@ const sameUsersBytes = (left: Buffer | null, right: Buffer | null) => left === n
  * that names the actor gets the change recorded in the audit trail after the signed write (LIVE-VAULT-09). `beforeWrite`
  * runs once, when nothing but the renames is left: what it does and the change belong together, and a throw stops both.
  */
-export interface UsersMutationOptions { assertAuthorized?: () => void; actor?: UserChangeActor; beforeWrite?: () => void }
+export interface UsersMutationOptions { onAudit?: (id: string | null) => void; assertAuthorized?: () => void; actor?: UserChangeActor; beforeWrite?: () => void }
 async function recorded<T extends UserRecord>(workspace: string, action: UserChange["action"], opts: UsersMutationOptions, record: T): Promise<T> {
-  if (opts.actor) await recordUserChange(workspace, { action, username: record.username, userId: record.userId, roles: record.roles, actor: opts.actor });
+  if (opts.actor) {
+    const id = await recordUserChange(workspace, { action, username: record.username, userId: record.userId, roles: record.roles,
+      ...(action === "full-name" && { fullName: record.fullName }), actor: opts.actor });
+    opts.onAudit?.(id);
+  }
   return record;
 }
 class UsersAuthorizationChangedError extends Error {
@@ -294,22 +296,22 @@ class UsersAdminTokenRefusedError extends Error {
   constructor() { super("the admin token cannot change console accounts; sign in as an OWNER"); this.name = "UsersAdminTokenRefusedError"; }
 }
 
-/** Only the three existing users-mutation POST routes receive this response mapping. */
+/** Only the account POST routes receive this response mapping. */
 export function respondUsersMutationError(request: Pick<IncomingMessage, "method" | "url">, error: unknown, send: (status: number, body: { error: string; code?: string }) => void): boolean {
   if (request.method !== "POST") return false;
   let path: string;
   try { path = new URL(request.url ?? "/", "http://local.invalid").pathname; } catch { return false; }
-  if (!["/users/add", "/users/revoke", "/users/roles", "/users/password", "/users/notices/read"].includes(path)) return false;
+  if (!["/users/add", "/users/revoke", "/users/roles", "/users/password", "/users/notices/read", "/users/full-name"].includes(path)) return false;
   if (error instanceof UsersAuthorizationChangedError || error instanceof UsersAdminTokenRefusedError) {
     send(403, { error: error.message }); return true;
   }
-  if (error instanceof UsersLastOwnerError || error instanceof UsersAccountOffError) {
+  if (error instanceof NameConflict || error instanceof UsersLastOwnerError || error instanceof UsersAccountOffError) {
     send(409, { error: error.message }); return true;
   }
   if (error instanceof UsersChangedError) {
     send(409, { error: "The accounts changed while AMC was saving. Nothing was saved. Try again." }); return true;
   }
-  if (error instanceof PasswordPolicyError || error instanceof UsernamePolicyError) {
+  if (error instanceof InvalidName || error instanceof PasswordPolicyError || error instanceof UsernamePolicyError) {
     send(400, { error: error.message }); return true;
   }
   if (error instanceof KeyProviderError && Object.hasOwn(KEY_PROVIDER_ERRORS, error.code)) {
@@ -405,12 +407,21 @@ export async function addUserAsync(input: Parameters<typeof addUser>[0], opts: U
   const added = await mutateUsersConfigAsync(params.workspace, current => {
     const config = current!;
     assertAccountMade(config.users);
-    if (config.users.some(user => user.username.toLowerCase() === normalizeUsername(params.username).toLowerCase())) throw new Error(`user already exists: ${params.username}`);
-    const record = createUserRecord({ username: params.username, roles: params.roles, passwordHash: hashPassword(params.password, { username: params.username }), fullName: params.fullName });
+    const record = createUserRecord({ username: params.username, roles: params.roles, passwordHash: hashPassword(params.password, { username: params.username }), fullName: checkNames(config.users, params.username, params.fullName) });
     return { config: { ...config, updatedTs: Date.now(), users: [...config.users, record] }, result: record };
   }, opts);
   endThisComputerSessions(params.workspace);
   return recorded(params.workspace, "add", opts, added);
+}
+
+export async function setOwnFullName(workspace: string, userId: string, fullName: string, opts: UsersMutationOptions): Promise<UserRecord> {
+  return recorded(workspace, "full-name", opts, await mutateUsersConfigAsync(workspace, current => {
+    const person = current?.users.find(user => user.userId === userId && user.status === "ACTIVE");
+    if (!current || !person || opts.actor?.kind !== "session" || opts.actor.userId !== userId) throw new UsersAuthorizationChangedError();
+    if (person.fullName) throw new NameConflict("Your name is already set. AMC uses it on signatures.");
+    const result = { ...person, fullName: checkNames(current.users, person.username, fullName, userId) };
+    return { result, config: { ...current, updatedTs: Date.now(), users: current.users.map(user => user === person ? result : user) } };
+  }, opts));
 }
 
 export async function revokeUserAsync(input: Parameters<typeof revokeUser>[0], opts: UsersMutationOptions = {}): Promise<UserRecord> {
@@ -571,6 +582,7 @@ function storeTrackedSession(params: Parameters<typeof createTrackedSession>[0],
     expiresTs: issued.payload.expiresTs,
     revoked: waitForAudit,
     ...(issued.payload.scope === "this_computer" && { thisComputer: true }),
+    ...(issued.payload.scope === "user_password" && { terminalProof: true }),
     ...(waitForAudit ? { pendingLogin: true } : {}),
     tokenSha256: sha256Hex(issued.token),
     authSource: params.authSource

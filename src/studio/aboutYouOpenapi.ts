@@ -65,9 +65,10 @@ export function aboutYouOperations(): Paths {
     { method: "POST", path: "/about-you/asked/{id}", ...write, parameters: { id }, summary: "Answer a question with yes or no",
       description: "The answer counts until the person deletes everything.",
       body: { oneOf: [only({ answer: { const: "yes" }, text: sentence }, ["answer"]), only({ answer: { const: "no" } })] }, responses: { ...refused, ...missing } },
-    { method: "GET", path: "/about-you/used", query: { chat: text }, requiredQuery: ["chat"], summary: "Read which lines AMC added to each message of a chat",
+    { method: "GET", path: "/about-you/used", query: { chat: text }, summary: "Read the last four chats that used your note or the lines sent in one chat",
       description: "Read from the signed record of the chat. A line stays in the chat, so the AI reads it again with every later message. text is null when the words of the record were removed.",
-      data: full({ turns: list(full({ turn: integer, lines: list(full({ id, kind, text: orNull })) })) }),
+      data: { oneOf: [full({ turns: list(full({ turn: integer, lines: list(full({ id, kind, text: orNull })) })) }),
+        full({ chats: list(full({ chat: text, at: integer, kinds: stringList }), 4) })] },
       responses: { "404": { description: "This chat is not one of the signed-in person." }, "409": { description: "AMC cannot confirm the record of this chat." } } }
   ]);
 }

@@ -16,6 +16,9 @@ export interface OrgSseEvent {
     | "KILL_SWITCH_RELEASED"
     | "INCIDENT_UPDATED"
     | "POLICY_PACK_APPLIED"
+    | "USERS_CHANGED"
+    | "HOUSE_RULES_CHANGED"
+    | "SKILLS_CHANGED"
     | "BENCHMARK_INGESTED"
     | "FEDERATION_IMPORTED"
     | "TRANSFORM_PLAN_CREATED"
@@ -87,7 +90,18 @@ function writeEvent(res: ServerResponse, event: OrgSseEvent): void {
 export class OrgSseHub {
   private clients = new Set<ServerResponse>();
 
-  addClient(res: ServerResponse): void {
+  private authority = new WeakMap<ServerResponse, () => boolean>();
+
+  checkClients(): void {
+    for (const client of this.clients) {
+      try { if (this.authority.get(client)?.() !== false) continue; } catch { /* Fail closed. */ }
+      this.clients.delete(client);
+      client.end();
+    }
+  }
+
+  addClient(res: ServerResponse, current?: () => boolean): void {
+    if (current) this.authority.set(res, current);
     res.statusCode = 200;
     res.setHeader("content-type", "text/event-stream; charset=utf-8");
     res.setHeader("cache-control", "no-cache");
@@ -106,6 +120,7 @@ export class OrgSseHub {
   }
 
   emit(event: Omit<OrgSseEvent, "summaryHash">): OrgSseEvent {
+    this.checkClients();
     const payload = toEventPayload(event);
     for (const client of this.clients) {
       try {

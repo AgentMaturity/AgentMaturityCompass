@@ -420,6 +420,12 @@ export async function handleComplianceRoute(
       return true;
     }
 
+    if (pathname === '/api/v1/policy/approval/edit' && method === 'POST') {
+      const { editHouseApproval } = await import("./houseApproval.js");
+      await editHouseApproval(req, res, workspace, browserOwnerId, revalidateAuthority);
+      return true;
+    }
+
     // POST /api/v1/policy/approval/init — create and sign approval policy
     if (pathname === '/api/v1/policy/approval/init' && method === 'POST') {
       if (!browserOwnerId || !revalidateAuthority) {
