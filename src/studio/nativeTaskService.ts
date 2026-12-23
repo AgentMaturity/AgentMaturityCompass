@@ -3,7 +3,6 @@ import { aiView, assertPersonal, endPlanChats, lastAiFailure, personalLaunch, ru
 import type { Entry } from "./nativeTaskEntry.js";
 import { nativeTaskLeases } from "./nativeTaskLeases.js";
 import { superviseNativeTasks, type InternalTaskService } from "./nativeTaskSupervisor.js";
-import { NATIVE_DETACHED_TASK_ENV } from "../acp/acpRuntimeContracts.js";
 import { assertChosenAi, taskConnections, operatorRef } from "./nativeTaskConnections.js";
 import { nativeTaskFork } from "./nativeTaskFork.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
@@ -28,7 +27,7 @@ import { eligibleStudioTools } from "../agent/nativeToolSelection.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { verificationNotice, verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
 import { loadTrustContext } from "../trust/trustContext.js";
-import { NATIVE_TRIAL_REVIEW_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "../acp/acpRuntimeContracts.js";
+import { NATIVE_DETACHED_TASK_ENV, NATIVE_TRIAL_REVIEW_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "../acp/acpRuntimeContracts.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
 import { folderChatMode, taskApprovalOptions } from "./folderChatApproval.js";

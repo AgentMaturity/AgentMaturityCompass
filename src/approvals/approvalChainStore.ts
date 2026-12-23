@@ -13,10 +13,8 @@ import { sha256Hex } from "../utils/hash.js";
 import type { ActionClass, ExecutionMode } from "../types.js";
 import type { UserRole } from "../auth/roles.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
-import {
-  signatureSchema, approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema, approvalRequestBindingDigest, decisionDigestMatchesIfPresent,
-  NATIVE_UPDATE_APPROVAL_INTENT, NATIVE_UPDATE_APPROVAL_SCHEMA, NATIVE_UPDATE_APPROVAL_TOOL
-} from "./approvalSchemas.js";
+import { signatureSchema, approvalRequestSchema, approvalDecisionSchema, approvalConsumedSchema, approvalRequestBindingDigest, decisionDigestMatchesIfPresent,
+  NATIVE_UPDATE_APPROVAL_INTENT, NATIVE_UPDATE_APPROVAL_SCHEMA, NATIVE_UPDATE_APPROVAL_TOOL } from "./approvalSchemas.js";
 import { inCheckPass, readFileInPass } from "../utils/checkPass.js";
 import { admitSubjectErasureApprovalRecord, type SubjectErasureApprovalAuthority } from "../vault/dsarApprovalAuthority.js";
 import { esignDecisionFields, esignRequirementFor } from "../esign/esignEnforce.js";
