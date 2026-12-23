@@ -27,7 +27,7 @@ test("a genuine outage triggers one shared probe but navigation cancellation sta
     const context = vm.createContext({
       window: page, setTimeout, clearTimeout, reportNoAnswer, Date,
       fetch: vi.fn().mockRejectedValue(new TypeError("Load failed")),
-      withBase: (path: string) => path, buildHeaders: () => ({})
+      withBase: (path: string) => path, buildHeaders: () => ({}), startReady: null
     });
     vm.runInContext(api.slice(api.indexOf("let leaving ="), api.indexOf("const state =")) +
       bodyOf(api, "function navigationPending(") + bodyOf(api, "async function requestOnce("), context);
