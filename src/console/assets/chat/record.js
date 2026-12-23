@@ -1,3 +1,4 @@
+import { stamp } from "../home/facts.js";
 import { html } from "../look/html.js";
 import { completionWords, queueActive, queueWords, taskRouteSteps, taskStateLabel, waitingForPin, usageFacts } from "../nativeTasksView.js";
 import { evidence } from "../run/trials.js";
@@ -89,6 +90,8 @@ export async function loadReviews(api) {
 export function record(view) {
   const { task: t, stale, busy } = view;
   if (!t || !(view.work || withWork(t))) return "";
+  const unread = stale || t.approvalError || t.history?.status === "unavailable" ||
+    t.approvals?.some(p => view.decisions?.[p.approvalRequestId]?.error);
   return html`<div class="c-work" id="nativeTaskRecord" aria-busy="${String(Boolean(view.changing))}">
     ${t.trial && reviews(view.reviews)}
     <strong id="nativeTaskState">${stale ? "Status unconfirmed" : taskStateLabel(t)}</strong>
@@ -99,8 +102,10 @@ export function record(view) {
       ${!busy && html`<p id="nativeTaskOutcome">${t.turnEndReason === "complete" && completionWords(t)}
         A record does not tell you whether the answer is correct.</p>${verdict(t)}`}${detail(t)}`}
     ${busy && html`<button class="c-act" type="button" data-act="latest">Jump to new activity</button>`}
-    ${view.observed && html`<small>Last checked ${date(view.observed)}</small>`}
-    <button type="button" class="c-act" id="nativeTaskRefresh" data-act="recheck">Refresh status</button>
+    <div class="${unread ? "" : "pro"}">
+      ${view.observed && html`<small>Last checked ${stamp(view.observed)}</small>`}
+      <button type="button" class="c-act" id="nativeTaskRefresh" data-act="recheck">Refresh status</button>
+    </div>
     ${t.continuedBy && html`<button class="c-act" data-act="open" data-val="${t.continuedBy}">Open the next chat</button>`}
     </div>`;
 }

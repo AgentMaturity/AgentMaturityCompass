@@ -1,0 +1,73 @@
+import { expect, test } from "vitest";
+import { fileReview, folderOptions, suggestions, taskSetup } from "../../../src/console/assets/chat/setup.js";
+import { record } from "../../../src/console/assets/chat/record.js";
+import { now } from "../../../src/console/assets/chat/flow.js";
+
+const missing = "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable";
+test("a blocked folder offers owners the working rules review and tells others who can help", () => {
+  const notice = (owner: boolean) => String(now({
+    can: { owner, scope: { ready: false, message: missing } }, agent: "clinic", work: true, notice: missing,
+    open: "new", chat: null, sent: null, times: [], fail: null
+  }).notice);
+  expect(notice(true)).toContain("AMC has no working rules here yet");
+  expect(notice(true)).toContain('href="./agent-rules?agent=clinic"');
+  expect(notice(true)).toContain('class="pro"');
+  expect(notice(true)).toContain("amc firewall enable");
+  expect(notice(false)).toContain("Ask an owner");
+  expect(notice(false)).not.toContain("href=");
+});
+
+const can = { providers: [{ id: "stub", model: "fixed" }], scope: { ready: true, message: "WRITE_HIGH", tools: [{ name: "fs.read" }] },
+  limits: { maxSteps: 8, turnTimeoutMs: 600000, maxPromptBytes: 16384, maxTokens: 8192 } };
+const view = { can, ai: { provider: "stub", model: null }, files: [], folder: true, agent: "clinic" };
+test("simple settings name agents only when there is a choice and explain the actual limits", () => {
+  const agents = [{ agentId: "clinic", agentName: "<Clinic>" }, { agentId: "notes", agentName: "Notes" }];
+  const single = String(taskSetup({ ...view, agents: agents.slice(0, 1) }));
+  expect(single).not.toContain('select name="agent"');
+  const many = String(taskSetup({ ...view, agents }));
+  expect(many).toContain('select name="agent"');
+  expect(many).toContain("&lt;Clinic&gt;");
+  expect(many).toContain("Read files");
+  expect(many).toContain("10 minutes");
+  expect(many).toMatch(/class="pro"[\s\S]+id="nativeTaskAgent"[\s\S]+id="nativeTaskProvider"[\s\S]+id="nativeTaskModel"/);
+  const sheet = String(folderOptions({ ...view, task: null }));
+  expect(sheet).toContain("Maximum steps");
+  expect(sheet).toMatch(/class="pro"[\s\S]+Check the work with/);
+  const preview = String(fileReview({ ...view, typed: "Hi", files: [{ name: "a.txt", text: "Notes", bytes: 5 }] }));
+  expect(preview).toContain('id="nativeTaskSubmittedText"');
+  expect(preview).toMatch(/class="pro" id="nativeTaskDraftBytes"/);
+  const invalid = String(fileReview({ ...view, typed: "Hi", files: [{ name: "a.txt", text: "Notes", bytes: 8 }] }));
+  expect(invalid).toContain("Check your files");
+  expect(invalid).not.toContain("Check the input contract");
+});
+
+test("only a selected folder gets ideas for files, notes and open work", () => {
+  const ideas = suggestions(true).map(String).join("");
+  expect(ideas).toContain("What is in this folder?");
+  expect(ideas).toContain("Summarise the newest notes");
+  expect(ideas).toContain("Find what is still open");
+  expect(ideas).not.toContain("Say hello");
+  expect(suggestions(false).map(String).join("")).toContain("Say hello");
+});
+
+
+test("a request has a keyboard starting point for its decision buttons", async () => {
+  const { requests } = await import("../../../src/console/assets/chat/requests.js");
+  const task = { agentId: "default", taskId: "t", revision: 1,
+    approvals: [{ approvalRequestId: "one", toolName: "ls", received: 0, required: 1, expiresTs: Date.now() + 60000 }] };
+  expect(String(requests({ task, stale: false }))).toContain('tabindex="0"');
+});
+
+test("refresh belongs to Pro until a chat or approval status cannot be read", () => {
+  const task = { tools: "workspace", agentId: "default", state: "idle", history: { status: "authenticated" } };
+  const show = (stale: boolean, approvalError = "") => String(record({
+    task: { ...task, approvalError }, stale, observed: Date.now(), busy: false, turns: [{}]
+  }));
+  const hidden = /<div class="pro">\s*<small>Last checked [^<]+<\/small>\s*<button[^>]*id="nativeTaskRefresh"/;
+  expect(show(false)).toMatch(hidden);
+  for (const failed of [show(true), show(false, "Unreadable")]) {
+    expect(failed).not.toMatch(hidden);
+    expect(failed).toContain("Last checked");
+    expect(failed).toContain("Refresh status");
+  }
+});

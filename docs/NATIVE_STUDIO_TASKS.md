@@ -1,6 +1,6 @@
 # Chat in AMC Studio
 
-Open **Chat** and choose **A folder**, or find **Run a task with files** (`/console/chat?chat=new&folder=1`). Existing `/console/native-tasks` bookmarks lead to Chat. Under **Task settings**, enter the agent and choose **Check setup**. Choose an AI. Open **A folder** again to review permissions and checks. Write the job and press **Send**. Return through the chat list. When finished, open More and choose **Close and verify** to check the record. Read the answer separately for mistakes. AMC records the conversation in its evidence ledger. No DSH or Pi installation is required.
+Open **Chat** and choose **A folder**, or find **Run a task with files** (`/console/chat?chat=new&folder=1`). Existing `/console/native-tasks` bookmarks lead to Chat. In **Task settings**, choose an agent by name if several are available. Choose an AI. Open **A folder** again to review access and set a step limit. Pro also offers **Check setup** and optional checks. Write the job and press **Send**. Return through the chat list. When finished, open More and choose **Close and verify** to check the record. Read the answer separately for mistakes. AMC records the conversation in its evidence ledger. No DSH or Pi installation is required.
 
 For a terminal example, run `amc agent-loop run "Check the recording path." --provider stub --tools none`. For a conversation, open **Chat** or run `amc chat`.
 
@@ -24,7 +24,7 @@ Under an active compiled plan whose `identity-binding` requires an agent lease (
 
 **Run a task** cannot grant itself tools or raise limits. An owner can change the daily defaults in **House rules**, or use **Apply budgets** on [Budgets](BUDGETS.md). In **Connect something**, choose **A tool for agents** and then **Show the line for Terminal** after entering the details. Follow the [tool instructions](PLUGINS.md#connect-a-tool-or-message-channel) in the terminal. The page cannot install an MCP server. See [native shell confinement](NATIVE_SANDBOX_UBUNTU.md) before enabling shell execution.
 
-You can use a read-only workspace policy for repository review. The native runtime accepts a signed subset such as `fs.read`, `glob` and `grep` with matching `READ_ONLY` action classes; editing and shell tools need not be granted. **Check setup** shows the supported tools from the signed policy, and explicitly identifies a read-only subset. Studio still requires its configured approval quorum for each workspace tool call. To change an existing policy, review its entries and path restrictions on the host, then use `amc tools sign`; resetting all tool defaults is unnecessary.
+You can use a read-only workspace policy for repository review. The native runtime accepts a signed subset such as `fs.read`, `glob` and `grep` with matching `READ_ONLY` action classes; editing and shell tools need not be granted. In Pro, **Check setup** shows whether the AI can only read files. Open **A folder** and expand **Permissions and limits** to see each tool and its restrictions. Studio still requires its configured approval quorum for each workspace tool call. To change an existing policy, review its entries and path restrictions on the host, then use `amc tools sign`; resetting all tool defaults is unnecessary.
 
 ### If Studio cannot end a temporary permission
 
@@ -59,7 +59,7 @@ Open **View check output** for the exact authenticated check-result payload. AMC
 | Verify evidence | Checks released/closed evidence without creating a new model turn. Other open ledger writers can prevent complete verification. |
 | Put away | Removes an eligible closed task from the current list while retaining its signed descriptor, request identities and native evidence. Active, uncertain or unsealed tasks cannot be archived. |
 | Show archived chats | Includes retained archived tasks in the list for inspection, and chats that go on in a new one. Archiving does not make a sealed session resumable. |
-| Refresh status | Reconciles the displayed state after a disconnected or uncertain request, without resubmitting it. |
+| Refresh status | Checks the current state after a disconnected or uncertain request without sending it again. In Pro you can also refresh a confirmed answer. |
 | Retry original submission | After a successful status refresh leaves admission unconfirmed, explicitly resends the original request and identity. Edited draft text is preserved for a later submission. |
 
 The activity view displays authenticated, committed updates. It does not show an answer word by word; an API client can, see [Live words of an answer](#live-words-of-an-answer). Task ending reasons and evidence verification are separate: a recorded answer can be wrong, and workspace-key consistency is not an external trust anchor.
@@ -74,7 +74,7 @@ The original request may have succeeded even if AMC refuses the retry. A sign-in
 
 Resume checks the signed native session and recorded ledger prefix even while Studio's unrelated gateway session is still open. It does not classify that incomplete archive as fully verified. Existing signatures, present seals, native identity and writer ownership remain admission requirements; complete cold verification remains a separate operation.
 
-When a managed native runtime exits but Studio is still running, **Refresh status**
+When a managed native runtime exits but Studio is still running, **Refresh status** in Pro
 now reconciles the obsolete client only after actual process closure and in-flight
 work settlement. It reports the failed runtime rather than pretending that an
 idle-looking handle is still usable or that a signed release succeeded. Eligible
