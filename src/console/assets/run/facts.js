@@ -1,7 +1,13 @@
-const titles = { READ_ONLY: "Read", WRITE_LOW: "Make a small change", WRITE_HIGH: "Make a change that is hard to undo",
-  DEPLOY: "Put a version into use", SECURITY: "Change security or keys", FINANCIAL: "Spend money",
-  NETWORK_EXTERNAL: "Reach outside this computer", DATA_EXPORT: "Export data", IDENTITY: "Change accounts" };
+const titles = { READ_ONLY: "Read files", WRITE_LOW: "Write a small change", WRITE_HIGH: "Make a major change",
+  DEPLOY: "Release a version", SECURITY: "Change security or keys", FINANCIAL: "Spend money",
+  NETWORK_EXTERNAL: "Use the network", DATA_EXPORT: "Export data", IDENTITY: "Change accounts" };
 export const action = kind => Object.hasOwn(titles, kind) ? titles[kind] : kind;
+export function onlyReads(rows) {
+  return rows.length === Object.keys(titles).length && Object.keys(titles).every(kind =>
+    rows.some(r => r.actionClass === kind && (kind === "READ_ONLY"
+      ? r.lane === "own" && (r.afterYes == null || r.afterYes === "runs")
+      : r.lane === "dry" && (r.afterYes == null || r.afterYes === "simulated"))));
+}
 export function after(row) {
   if (!row?.sentence) return "AMC cannot say yet what happens after a yes.";
   const label = {waiting:"Waiting", allowed:"Allowed", ran:"Ran", simulated:"Simulated", unclear:"Unclear", ended:"Ended"};
@@ -10,8 +16,8 @@ export function after(row) {
 export function boardRows(rules) {
   const lanes = { runs: "own", "asks a person": "ask", blocked: "never", "dry run": "dry" };
   return (rules?.outcomes ?? []).map(row => ({ ...row, name: action(row.actionClass),
-    lane: row.afterYes === "refused" ? "never" : row.afterYes === "simulated" ? "dry" : lanes[row.outcome] || "unknown",
-    words: after(row) }));
+    lane: row.afterYes === "refused" ? "never" : row.afterYes === "simulated" ? "dry" : lanes[row.outcome] || "unknown"
+  }));
 }
 export function version(s,p) {
   if (!p) return "House rules";

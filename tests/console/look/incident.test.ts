@@ -1,6 +1,20 @@
-import { expect } from "vitest";
+import { expect, test } from "vitest";
+import { states } from "./pageStates.js";
+import { view } from "../../../src/console/assets/run/incident.js";
 import { screen, ok } from "./runBrowser.js";
-screen("incident", async ({page,answers,console:base}) => {
+test("an incident keeps the server values behind plain labels", () => {
+  const page = String(view({...states()[0],severity:"HIGH",list:{incidents:[]}}));
+  expect(page).toMatch(/value="workspace"[^>]*>All of AMC/);
+  expect(page).toContain("A little");
+  expect(page).toContain("Medium");
+  expect(page).toContain("Very");
+  expect(page).toContain('name="severity" value="HIGH"');
+  expect(page).toContain("Who must know");
+  expect(page).toContain("By when");
+  expect(page).not.toContain('select name="severity"');
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("incident", async ({page,answers,console:base}) => {
   const fallback = answers.instead;
   const item = {incidentId:"i",agentId:"notes",title:"No records",createdTs:10000,state:"OPEN",transitions:[] as object[]};
   answers.instead = (url,m) => {
@@ -14,6 +28,13 @@ screen("incident", async ({page,answers,console:base}) => {
     if (url.endsWith("/clocks")) return ok({station:"health",incidentId:"i",clocks:[]});
     return fallback?.(url,m) || false;
   };
+  await page.goto(base+"/incident");
+  await page.locator("#headline").fill("Missing record");
+  await page.locator("#forAgent").selectOption("notes");
+  await page.getByRole("button",{name:"Very",exact:true}).click();
+  expect(await page.locator("#severity").inputValue()).toBe("HIGH");
+  expect(await page.locator("#forAgent").inputValue()).toBe("notes");
+  expect(await page.locator("#headline").inputValue()).toBe("Missing record");
   await page.goto(base+"/incident?id=i");
   await page.getByText("Check possible dates").click();
   await page.getByText("I do not know").click();

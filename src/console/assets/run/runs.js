@@ -1,7 +1,7 @@
 import { html, fill } from "../look/html.js";
 import { btn, cmd, seg } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
-import { stamp, clock } from "../home/facts.js";
+import { stamp, clock, planUrl } from "../home/facts.js";
 import { read } from "../home/read.js";
 import { tab, update } from "./agent.js";
 import { dayOf, line } from "./day.js";
@@ -72,13 +72,13 @@ function history(s) {
   if (!list) return html`<p>${s.failedCheck ? "AMC lists nothing here, because its records did not pass their check." :
     "AMC could not list the recorded sessions."}</p>`;
   const rows = list.filter(r => !r.unreadable && r.agentId === s.id);
-  return html`<section><h2>Recorded sessions</h2>
+  return html`<div>
     ${rows.some(r => !r.sealed) && html`<p>An open session has not been closed and sealed yet. It may be working or idle.</p>`}
     ${rows.length !== list.length && html`<p>Some records could not be read. They are left out.</p>`}
     ${list.length === 0 && html`<p>No sessions recorded yet.</p>`}
-    <div class="r-list">${rows.map(r => btn(`${stamp(r.startedAt)} · ${r.sealed ? "Sealed" : "Open"} · ${r.sessionId}`,
+    <div class="r-list glass">${rows.map(r => btn(`${stamp(r.startedAt)} · ${r.sealed ? "Sealed" : "Open"} · ${r.sessionId}`,
       { act:"session",val:r.sessionId }))}</div>
-    ${s.sessions.nextCursor != null && btn("Older sessions",{act:"older"})}</section>`;
+    ${s.sessions.nextCursor != null && btn("Older sessions",{act:"older"})}</div>`;
 }
 
 function pro(s,a) {
@@ -98,30 +98,56 @@ function pro(s,a) {
     ${cmd("amc session show <id> --spine","Read a run step by step")}</section>`;
 }
 
+function firstAction(s,a) {
+  if (a.watched) return btn("How to start watching",{to:"./connect?what=agent",go:true});
+  if (!role(s,"OWNER","OPERATOR") || a.stopped || s.kill?.active !== false || s.freeze?.active !== false) return "";
+  return btn("Give it a job",{to:a.project && !a.live ? planUrl(a.project) : "./native-tasks?agent=" + enc(s.id),go:true});
+}
+
+function runList(s,tasks) {
+  const available = s.sessions?.sessions?.length;
+  if (!tasks.length && s.tasks && (available === 0 || s.sessions === undefined)) return "";
+  const source = s.source || (!tasks.length && s.sessions !== undefined ? "recorded" : "mine");
+  const mine = source === "mine";
+  const shown = tasks.filter(t => !s.only || s.only === "all" || t[s.only]);
+  return html`<section class="r-house"><div class="title-row"><h2>Runs</h2>
+    ${seg("source",source,[["mine","Your runs"],["recorded","Recorded sessions"]],"Which records")}</div>
+    ${!s.tasks && html`<p>AMC could not read your runs.</p>`}
+    ${mine && s.sessions === null && html`<p>AMC could not list the recorded sessions.</p>`}
+    ${mine && s.tasks && html`${tasks.length > 0 && seg("filter",s.only || "all",filters,"Which runs")}
+      ${shown.length ? html`<div class="r-list glass">${shown.map(t =>
+        btn(`${t.label} · ${stamp(t.createdAt)} · ${t.state === "running" ? "Working" : t.state}`,
+          { act:"run",val:t.taskId,cls:"r-pick" }))}</div>` : html`<p>No matching runs yet.</p>`}`}
+    ${!mine && (s.sessions === undefined ? html`<p>Reading the records…</p>` : history(s))}
+  </section>`;
+}
+
 export function view(s) {
   return tab(s,title,a => {
-    const tasks = taskRows(s).filter(t => !s.only || s.only === "all" || t[s.only]);
+    const tasks = taskRows(s);
+    const day = s.day, empty = day?.complete && day.count === 0 && day.marks?.length === 0;
+    const start = !tasks.length && s.tasks && s.sessions?.sessions?.length === 0 && day?.complete;
+    const next = start && firstAction(s,a);
     const c = s.counts;
     return html`<div class="r-lead"><header class="lede"><h1>${a.watched ? a.last : title}</h1>
       ${a.project && !a.live && html`<p>It is not live yet.</p>`}
       ${c && html`<p>${c.sessions} sessions · ${c.actions} actions · ${c.asked} requests since the recorded launch.
         ${!c.complete && "Only part of the work was counted."}</p>`}</header>
-      ${btn("Open Evidence",{to:"./evidence?agent="+enc(s.id),go:true})}</div>
-      ${s.day !== undefined && line(s.day,a.watched)}
+      ${btn("Open Evidence",{to:"./evidence?agent="+enc(s.id),go:!next,quiet:!!next})}</div>
+      ${day !== undefined && line(day,a.watched,undefined,empty && html`<h2>Nothing recorded today</h2>
+        <p>Each mark on this line shows when AMC received a record.</p>${next}`)}
+      ${start && !empty && html`<div class="r-note"><span>There are records for this day, but no runs to open.</span>${next}</div>`}
       ${a.watched && html`<p>AMC only watches ${a.name}. It cannot say whether the program is running.</p>
         ${s.health?.map(h => html`<p>${h.provider} · ${Number.isFinite(h.when) ? "Last verified record " + stamp(h.when) :
           "AMC could not confirm the latest record."} ${Number.isFinite(h.until) && "Watch ends " + stamp(h.until)}</p>`)}
         ${a.hooks.some(h => h.provider?.toLowerCase() === "codex") && html`<p>For Codex, AMC keeps the tool and sometimes the program name, model, time and fingerprint. It does not keep your prompts or the rest of the command.</p>`}
         ${btn("Write a report",{to:"./incident?agent="+enc(s.id)})}`}
       <div id="story">${story(s)}</div>
-      <h2>Your runs</h2>${seg("filter",s.only || "all",filters,"Which runs")}
-      <div class="r-list">${tasks.map(t => btn(`${t.label} · ${stamp(t.createdAt)} · ${t.state === "running" ? "Working" : t.state}`,
-        { act:"run",val:t.taskId,cls:"r-pick" }))}</div>
-      ${!s.tasks ? html`<p>AMC could not read your runs.</p>` : !tasks.length && html`<p>No matching runs yet.</p>`}
+      ${runList(s,tasks)}
       ${s.waiting?.items?.filter(q => q.agentId === s.id && q.kind === "call").map(q =>
         html`<p><a href="./approvals?agent=${enc(s.id)}&amp;approval=${enc(q.id)}">${q.toolName || "Request"}</a> · ${after(s.answer?.id === q.id ? s.answer : q)}
           ${btn("Check this request",{act:"checkRequest",val:q.id,quiet:true})}</p>`)}
-      ${s.sessions !== undefined && history(s)}${pro(s,a)}`;
+      ${pro(s,a)}`;
   });
 }
 
@@ -226,6 +252,7 @@ export const acts = {
     update(api,{answer:{id,happened:row.happened,sentence:row.sentence},message:after(row)});
   },
   step(v,_,api) { walk(api,(api.state.slot || 0)+Number(v)); },
+  source(v,_,api) { api.draw({source:v,poll:null,actions:null,request:null,unavailable:false}); },
   filter(v,_,api) { api.draw({ only:v, poll:null, actions:null, request:null }); },
   session(v,_,api) { return openRun(api,v,true); },
   run(v,_,api) { return openRun(api,v); },

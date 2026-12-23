@@ -5,7 +5,6 @@ import { BUSY_MAC, startBrowser, withLook, type Look } from "./standIn.js";
 import { fixture, layout } from "./homeFixture.js";
 
 export function screen(name: string, exercise: (look: Look) => Promise<void>, real: (page: Page) => Promise<void>): void {
-  if (process.env.AMC_PUBLIC_TASK_BROWSER !== "1") return;
   describe(name, { timeout: BUSY_MAC }, () => {
     for (const colorScheme of ["dark","light"] as const) test(colorScheme, async () => {
       const browser = await startBrowser();
@@ -17,6 +16,14 @@ export function screen(name: string, exercise: (look: Look) => Promise<void>, re
           const errors: string[] = [];
           look.page.on("pageerror", error => errors.push(error.message));
           await exercise(look);
+          const row = look.page.locator(".a-head .title-row");
+          if (await row.count()) {
+            const [left,right] = await row.locator("a,select").evaluateAll(nodes => nodes.map(n => {
+              const box = n.getBoundingClientRect();
+              return box.y + box.height / 2;
+            }));
+            expect(Math.abs(left! - right!)).toBeLessThan(2);
+          }
           await layout(look.page, name + "-" + colorScheme);
           expect(errors).toEqual([]);
           look.answers.me = null;

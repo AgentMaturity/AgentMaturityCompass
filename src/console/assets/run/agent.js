@@ -4,7 +4,7 @@ import { btn } from "../look/kit.js";
 import { selected } from "../agentPage/facts.js";
 import { stopActs } from "../agentPage/actions.js";
 import { load, read } from "../home/read.js";
-import { clock } from "../home/facts.js";
+import { clock, demo } from "../home/facts.js";
 import { again, enc, entry, note, requireWords } from "./common.js";
 
 export function agentPage(page, screen) {
@@ -64,7 +64,7 @@ export function tab(s, title, body) {
     ${a.alert && html`<p>${a.alert}</p>`}
     ${!s.inventory && html`<p>AMC could not check which programs it controls.</p>`}
     ${!s.kill && html`<p>AMC could not check workspace stops.</p>`}
-    ${!s.projects && s.projectsError !== "A4_PREVIEW_DISABLED" && html`<p>AMC could not read the projects.</p>`}
+    ${!s.projects && s.projectsError !== "A4_PREVIEW_DISABLED" && !(demo(s.me) && s.projectsError === "DEMO_REFUSED") && html`<p>AMC could not read the projects.</p>`}
     ${body(a)}<div class="actions"><span class="small soft">As of ${clock(s.now)}</span>${again()}
       ${btn("View stops", { to: "./stop-all", quiet: true })}</div></div>`;
 }

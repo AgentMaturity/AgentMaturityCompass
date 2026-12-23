@@ -5,7 +5,7 @@ import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { ico } from "../look/icons.js";
 import { dial } from "../look/parts/dial.js";
-import { clock, projects, stamp } from "../home/facts.js";
+import { clock, demo, projects, stamp } from "../home/facts.js";
 import { facts, linked, pins } from "./stopFacts.js";
 import { entry, role, get, send, post, projectPath, problem, reports, recordPath, reportLink,
   note, again, submit, requireWords, field, result } from "./common.js";
@@ -81,9 +81,8 @@ function details(s, rows) {
     ${projects(s).filter(p => p.hold).map((p,i) => html`<section class="card pad"><h2>${p.name} is on hold</h2><p>${p.holdReason}</p>
       ${can(s) && s.kill?.active === false && html`<form data-act="resume" data-val="${p.projectId}">
         ${field("resume" + i, "Why may this project go on?")}${submit("Let it go on")}</form>`}</section>`)}
-    ${s.projects === null && html`<p>AMC could not check for projects still on hold.</p>`}
+    ${s.projects === null && !(demo(s.me) && s.projectsError === "DEMO_REFUSED") && html`<p>AMC could not check for projects still on hold.</p>`}
     ${s.reports === null && html`<p>AMC could not read the reports.</p>`}
-    ${btn("Reports", { to: "./incident" })}
     <section class="pro"><h2>Past stops</h2>${(Array.isArray(s.kill?.ended) ? s.kill.ended.filter(Boolean) : []).map(k => html`<p>${k.scope?.id} · ${k.mode} ·
     ${stamp(k.issuedTs)} · ${k.issuedBy} · ${k.reason} · Lifted ${stamp(k.releasedTs)} · ${k.releasedBy} · ${k.releaseReason}</p>`)}
     <h2>In the terminal</h2><p>A stop also refuses an action that already has a yes. No command starts or ends a stop of every agent yet.</p>
@@ -110,7 +109,8 @@ export function view(s) {
     <li>${ico("send")}AMC sends no message about a stop. Tell the people who need to know.</li></ul>
     ${s.inventory === null && html`<p>AMC could not list the agents.</p>`}
     ${s.inventory && !rows.length && html`<p>No agents listed. A stop also affects chats.</p>`}
-    ${s.checked && html`<p>Checked at <span id="stop-time">${clock(s.checked)}</span></p>`}${again()}</div>${ring(rows, halted)}</div>
+    <div class="r-note">${s.checked && html`<span class="soft">Checked at <span id="stop-time">${clock(s.checked)}</span></span>`}
+      ${again()}${btn("Reports",{to:"./incident",quiet:true})}</div></div>${ring(rows, halted)}</div>
     ${details(s, rows)}</div>`;
 }
 

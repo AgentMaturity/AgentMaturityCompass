@@ -1,4 +1,6 @@
-import { expect } from "vitest";
+import { expect, test } from "vitest";
+import { states } from "./pageStates.js";
+import { view } from "../../../src/console/assets/run/stop.js";
 import type { Page } from "@playwright/test";
 import { ok, screen } from "./runBrowser.js";
 
@@ -10,7 +12,19 @@ async function halt(page: Page): Promise<void> {
   await page.locator("#ended").waitFor();
   expect(await page.locator('form[data-act="open"] button').isDisabled()).toBe(true);
 }
-screen("stop-all", async ({ page, answers, console: base }) => {
+test("the last check, refresh and reports share one quiet line", () => {
+  const s = {...states()[0],checked:1000};
+  const page = String(view(s));
+  const footer = page.match(/<div class="r-note">([\s\S]*?)<\/div>/)?.[1];
+  expect(footer).toContain("Checked at");
+  expect(footer).toContain("Look again");
+  expect(footer).toContain("./incident");
+  expect(page).toContain("<summary>All agents (1)");
+  expect(String(view({...s,me:{userId:"local-demo",roles:["VIEWER"]},projects:null,projectsError:"DEMO_REFUSED"})))
+    .not.toContain("could not check for projects");
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("stop-all", async ({ page, answers, console: base }) => {
   const writes: string[] = [];
   let active = false;
   const kill = { v: 1, killId: "k", scope: { kind: "workspace", id: "workspace" }, mode: "stop_all",

@@ -16,10 +16,24 @@ export const title = "Tests";
 const look = status => status === "passed" ? "on" : ["failed","did-not-pass"].includes(status) ? "no" : "unknown";
 const changed = c => look(c.before) === "no" && look(c.status) === "on";
 
+function firstTest(s,a) {
+  const p = a.project;
+  const canTry = role(s,"OWNER") && !a.watched && !s.offline && s.kill?.active === false && s.freeze?.active === false &&
+    (!p || !allowed(s,s.detail));
+  const url = "./a4?try=1" + (p ? "&project=" + enc(p.projectId) : "");
+  return html`<section class="pane r-lamps r-dashed" data-lamp="1">
+    <div class="r-six" aria-hidden="true">${Array.from({length:6},() =>
+      html`<div class="r-case"><i class="r-lamp"></i></div>`)}</div>
+    <h2>No test yet</h2><p>Give the agent a made-up example and write the answer you expect.</p>
+    ${canTry ? btn("Write the first test",{to:url,go:true}) :
+      a.watched ? html`<p>AMC only watches this program.</p>` :
+      !p && html`<p>An owner can write the first test when work is open.</p>`}</section>`;
+}
+
 function lamps(s) {
   const cases = s.cases ?? [], pick = s.pick || 0, c = cases[pick];
-  if (!c) return html`<section class="pane r-lamps r-dashed"><p>${s.writing ? "Waiting for a result." :
-    s.tasks ? "No tests selected." : "AMC could not read your tests."}</p></section>`;
+  if (!c) return html`<section class="pane r-lamps r-dashed" data-lamp="1"><p>${s.writing ? "Waiting for a result." :
+    s.tasks ? "Choose a test run to see its checks." : "AMC could not read your tests."}</p></section>`;
   const pass = cases.filter(item => item.status === "passed").length;
   return html`<section class="pane r-lamps" data-lamp="1"><h2>${pass} of ${cases.length} passed</h2>
     <div class="r-six">${cases.map((row,i) => html`<button class="r-case ${look(row.status)}" type="button"
@@ -47,7 +61,7 @@ function preview(s) {
     <div class="actions">${btn("Run the tests",{go:true,act:"run"})}${btn("Change the examples",{act:"cancel"})}</div></section>`;
 }
 
-function tryCases(s) {
+function tryCases(s,first) {
   const p = s.detail, why = allowed(s,p);
   if (why || !s.choices?.length) return html`<p>${why || "No AI is available for a test."}</p>`;
   const one = p.stage === "activate";
@@ -62,7 +76,7 @@ function tryCases(s) {
     ${Array.from({length:one ? 1 : 6},(_,i) => html`<details id="example-${i}" ${i===0 && html`open`}>
       <summary>Example ${i+1}</summary><label for="case${i}">Question</label><textarea id="case${i}" name="case${i}" maxlength="6000"></textarea>
       <label for="check${i}">Words the answer must include, if any</label><input id="check${i}" name="check${i}" maxlength="240"></details>`)}
-    ${submit("Review the questions",!s.previews && !s.writing)}</form>`;
+    ${submit("Review the questions",!first && !s.previews && !s.writing)}</form>`;
 }
 
 function comparison(s) {
@@ -103,25 +117,24 @@ async function attacks(id) {
 export function view(s) {
   return tab(s,title,a => {
     const t = taskRows(s).filter(t => t.trial && (!a.project || t.trial.projectId === a.project.projectId));
+    const first = !!s.tasks && !t.length && !s.cases?.length && !s.previews && !s.writing && !s.trials?.items?.length;
     return html`<div class="r-lead"><header class="lede"><h1>Tests</h1>
       <p>Tests do not raise the score. A text check cannot judge the whole answer.</p></header>
       ${btn("See the score",{to:scoreUrl(s.id)})}</div>
       ${s.previews && preview(s)}
-      <div class="r-tune"><div>${lamps(s)}</div><aside class="r-tell">
-        ${a.project && tryCases(s)}
-        ${!a.project && html`<p>${a.watched ? "AMC only watches this program." : "Open a job to try your own examples."}</p>`}
-        ${a.project && btn("Open the plan",{to:planUrl(a.project)})}</aside></div>
-      <h2>Your test runs</h2><div class="r-list">${t.map(row => btn(row.label + " · " + stamp(row.createdAt) +
+      <div class="${a.project ? "r-tune" : "r-cases"}"><div>${first ? firstTest(s,a) : lamps(s)}</div>
+        ${a.project && html`<aside class="r-tell">${tryCases(s,first)}
+          ${btn("Open the plan",{to:planUrl(a.project)})}</aside>`}</div>
+      ${t.length > 0 && html`<section class="r-house"><h2>Your test runs</h2><div class="r-list glass">${t.map(row => btn(row.label + " · " + stamp(row.createdAt) +
         (row.trial.answersDigest === s.detail?.aspireAnswersDigest && row.trial.answersDigest ? " · Current job" : ""),
-        {act:"result",val:row.taskId,off:!s.detail || s.writing}))}</div>
-      ${s.tasks && !t.length && html`<p>No tests yet.</p>`}
+        {act:"result",val:row.taskId,off:!s.detail || s.writing}))}</div></section>`}
       ${s.trials?.items?.length > 0 && table(["Version","When","Project checks"],s.trials.items.map(r =>
         [r.revisionNo ?? "Not known",stamp(r.createdTs),(r.sample ? "Made-up data. No AI ran. " : "")+verdict(r.status)]))}
       ${s.detail && role(s,"OWNER","OPERATOR","APPROVER","AUDITOR","VIEWER") && !s.kill?.active &&
         html`<form class="card" data-act="comment">${field("tell","Suggest a change to the job")}
         <p>Project members can read your comment. It does not change the job or end a request.</p>${submit("Leave a comment")}</form>`}
       <div class="actions">${btn("More tests and comparisons",{act:"extras"})}
-      ${btn("Try a job in the builder",{to:"./a4?try=1"})}</div>
+      ${(!first || (a.project && allowed(s,s.detail))) && btn("Try a job in the builder",{to:"./a4?try=1"})}</div>
       ${s.extras && html`${comparison(s)}<h2>Attack tests</h2>
         ${s.attack?.unchecked && html`<p>AMC has not checked the saved reports in this list.</p>`}
         ${s.attack?.runs?.map(r => html`<p>${stamp(r.generatedTs ?? r.ts)} · ${r.status}</p>`)}

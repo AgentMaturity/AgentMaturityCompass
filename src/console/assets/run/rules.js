@@ -5,7 +5,7 @@ import { planUrl, stamp } from "../home/facts.js";
 import { family } from "../self/policy.js";
 import { stillHere } from "../self/reads.js";
 import { tab, update } from "./agent.js";
-import { action, boardRows, version } from "./facts.js";
+import { action, after, boardRows, onlyReads, version } from "./facts.js";
 import { get, projectPath, enc, role, send, problem, submit } from "./common.js";
 
 export const title = "Rules";
@@ -20,32 +20,57 @@ function control(s, kind, prefix) {
   const group = family(s.controls, prefix + "-policy");
   return group?.integrity === "trusted" && group.controls?.find(r => r.controlId === prefix + ":" + kind);
 }
-function rule(s,r) {
+function reasons(s,r) {
   const votes = control(s,r.actionClass,"approval")?.approval;
   const policy = control(s,r.actionClass,"action");
-  return html`<li><strong>${r.name}</strong><p>${r.words}</p>
+  const lines = [...new Set([r.sentence,...(r.reasons ?? [])].filter(Boolean))];
+  return html`<div class="r-reasons">
+    ${lines.length ? lines.map(line => html`<p>${line}</p>`) : html`<p>AMC gave no further reason.</p>`}
     ${r.peopleNeeded != null && r.peopleHere != null && html`<p>${r.peopleNeeded} needed · ${r.peopleHere} here</p>`}
     ${r.lane === "ask" && votes && html`<p>${votes.required} needed · ${votes.ttlMinutes} minutes · ${votes.rolesAllowed.join(", ")}</p>`}
-    <details><summary>Show the reasons</summary>${r.reasons?.map(reason => html`<p>${reason}</p>`)}
     <div class="pro"><code>${r.actionClass}</code> · ${r.outcome} · ${r.afterYes}
-    <p>${r.tools?.join(", ")}</p>${policy?.when?.map(text => html`<p>${text}</p>`)}</div></details></li>`;
+    <p>${r.tools?.join(", ")}</p>${policy?.when?.map(text => html`<p>${text}</p>`)}</div></div>`;
 }
 
-function board(s,a) {
+function rule(s,r) {
+  return html`<li><details id="rule-${r.actionClass}"><summary>${r.name}</summary>${reasons(s,r)}</details></li>`;
+}
+
+function dryRuns(s,rows) {
+  const repeated = rows.length > 1 && rows[0].sentence && rows.every(r => r.sentence === rows[0].sentence);
+  return html`<section class="r-house"><h2>Dry run</h2>
+    <p>AMC only writes down what would happen. Nothing changes.</p>
+    ${repeated && html`<p>${rows[0].sentence}</p>`}
+    ${rows.some(r => !r.sentence && !r.afterYes) && html`<p>${after()}</p>`}
+    <div class="table-wrap glass"><table><thead><tr>
+      <th scope="col">What it would do</th><th scope="col">What AMC says</th><th scope="col">Why</th>
+    </tr></thead>${rows.map(r => {
+      const id = "why-" + r.actionClass, open = s.explained === r.actionClass;
+      return html`<tbody><tr><th scope="row">${r.name}</th><td>${!repeated && r.sentence || "Only simulated"}</td>
+        <td><button class="btn quiet" type="button" data-act="why" data-val="${r.actionClass}"
+          aria-expanded="${String(open)}" aria-controls="${id}" aria-label="Why · ${r.name}">Why</button></td></tr>
+        <tr id="${id}" ${!open && html`hidden`}><td colspan="3">${reasons(s,{...r,sentence:null})}</td></tr></tbody>`;
+    })}</table></div></section>`;
+}
+
+const openWork = s => s.kill?.active === false && s.kill.unverifiable === 0 && s.freeze?.active === false;
+
+function board(s,a,rows) {
   const rules = s.rules;
   if (!rules || rules.agentId !== s.id || !Array.isArray(rules.outcomes)) return html`<p>AMC could not read these rules.</p>`;
   if (rules.policy !== "signed") return html`<p>${rules.policy === "not configured" ?
     "This workspace has no signed rules." : "AMC could not check the rules. Ask an owner to look."}</p>`;
-  const rows = boardRows(rules);
-  if (s.kill?.active || a.stopped || s.freeze?.active !== false || !s.kill) return html`<p>The lanes come back when AMC can confirm work is open again.</p>
+  if (!openWork(s) || a.stopped) return html`<p>The lanes come back when AMC can confirm work is open again.</p>
     <ul>${rows.map(r => rule(s,r))}</ul>`;
-  const list = lane => rows.filter(r => r.lane === lane).map(r => rule(s,r));
+  const list = lane => rows.filter(r => r.lane === lane);
+  const dry = list("dry"), unsure = rows.some(r => ["ask","unknown"].includes(r.lane) && !r.sentence && !r.afterYes);
   return html`<section class="r-stage"><div class="w-board pane">
     ${[["own","On its own"],["ask","Asks first"],["never","Blocked now"]].map(([k,label]) =>
       html`<section class="w-lane w-${k}"><div class="w-way" aria-hidden="true" ${k === "ask" && html`data-lamp="2.2"`}>${ROAD[k]}</div>
-      <h2>${label}</h2><ul>${list(k).length ? list(k) : html`<li class="soft">Nothing here.</li>`}</ul></section>`)}</div>
-    ${list("dry").length > 0 && html`<section class="card"><h2>Dry run</h2><p>AMC only writes down what would happen. Nothing changes.</p><ul>${list("dry")}</ul></section>`}
-    <ul>${list("unknown")}</ul></section>`;
+      <h2>${label}</h2><ul>${list(k).length ? list(k).map(r => rule(s,r)) : html`<li class="soft">Nothing here.</li>`}</ul></section>`)}</div>
+    ${list("unknown").length > 0 && html`<ul>${list("unknown").map(r => rule(s,r))}</ul>`}
+    ${unsure && !dry.some(r => !r.sentence && !r.afterYes) && html`<p>${after()}</p>`}
+    ${dry.length > 0 && dryRuns(s,dry)}</section>`;
 }
 
 function plan(s,p) {
@@ -80,13 +105,20 @@ export function view(s) {
   return tab(s,title,a => {
     if (a.watched) return html`<h1>AMC only watches ${a.name}.</h1><p>AMC cannot stop this program.</p>
       ${role(s,"OWNER","OPERATOR") && btn("Build a new agent", { to:"./a4?new=1", go:true })}`;
-    const pending = s.gates?.gates?.some(g => g.status === "PENDING");
-    return html`<div class="r-lead"><header class="lede"><h1>${version(s,a.project)}</h1>
+    const pending = a.project && s.gates?.gates?.some(g => g.status === "PENDING");
+    const offerSwitch = !pending && !a.stopped && canSwitch(s);
+    const rows = Array.isArray(s.rules?.outcomes) ? boardRows(s.rules) : [];
+    const reads = s.rules?.agentId === s.id && s.rules.policy === "signed" && openWork(s) && !a.stopped &&
+      (a.registered || a.project) && onlyReads(rows);
+    return html`<div class="r-lead"><header class="lede"><h1>${reads ? "This agent may read. Everything else is only tried out." : version(s,a.project)}</h1>
+      ${reads && a.project && html`<p>${version(s,a.project)}</p>`}
       <p>What the agent may do here. Stops and limits can change the answer.</p></header>
       ${pending ? btn("Read the request and decide", { to: planUrl(a.project), go:true }) :
+        offerSwitch ? btn("Review working rules",{act:"previewWorking",go:true}) :
         btn("House rules", { to:"./house-rules", go:true })}</div>
+      ${(pending || offerSwitch) && html`<a class="r-link" href="./house-rules">House rules</a>`}
       ${!a.registered && !a.project && html`<p>AMC could not confirm this agent. These results alone do not show it exists.</p>`}
-      ${a.project && html`<h2>House rules</h2>`}${board(s,a)}
+      ${a.project && html`<h2>House rules</h2>`}${board(s,a,rows)}
       <p>House rules hold for every agent that works through AMC. An agent can have stricter rules.</p>
       ${s.controls === null && html`<p>AMC could not check the approval rules.</p>`}
       ${edit(s)}${plan(s,a.project)}
@@ -111,7 +143,45 @@ export async function more(api,a) {
   update(api,patch);
 }
 
+const working = "/api/v1/policy/working-rules";
+const canSwitch = s => !s.me?.isAdmin && s.me?.userId !== "bootstrap-admin" && !s.offline &&
+  s.rules?.agentId === s.id && s.rules.canSwitchOn === true &&
+  openWork(s) && !s.writing && role(s,"OWNER");
+const changed = "It changed while you were reading. Open it again.";
+
+async function previewWorking(_,__,api) {
+  if (!canSwitch(api.state) || !await stillHere(api)) return;
+  try {
+    const preview = await send(api,working,{set:"working"});
+    if (!api.me || !canSwitch(api.state)) return;
+    if (preview.signed !== false || preview.set !== "working" || !/^[a-f0-9]{64}$/.test(preview.digest) ||
+        !Array.isArray(preview.words) || !preview.words.length || !preview.words.every(w => typeof w === "string" && w.trim())) throw new Error();
+    api.set({workingDigest:preview.digest});
+    api.ask("Change the rules for the whole workspace?", "These rules affect every agent. Read each change before signing.",
+      html`<div class="r-reasons">${preview.words.map(w => html`<p>${w}</p>`)}</div>
+        ${btn("Sign and switch on",{act:"switchWorking"})}${btn("Cancel",{act:"amc-shut"})}`);
+  } catch(e) { api.draw({message:problem(e)}); }
+}
+
+async function switchWorking(_,__,api) {
+  const approve = api.state.workingDigest;
+  if (!approve || !canSwitch(api.state)) return;
+  api.set({workingDigest:null});
+  api.shut();
+  if (!await stillHere(api) || !canSwitch(api.state)) return;
+  try {
+    const signed = await send(api,working,{set:"working",approve});
+    if (signed.signed !== true || signed.set !== "working" || signed.digest !== approve || !signed.eventId) throw new Error();
+    location.reload();
+  } catch(e) {
+    api.draw({rules:null,message:e.code === "RULES_CHANGED" ? changed : problem(e)});
+    if (api.me) api.draw(await read("rules",api.state));
+  }
+}
+
 export const acts = {
+  previewWorking, switchWorking,
+  why(value,_,api) { api.draw({explained:api.state.explained === value ? null : value}); },
   reviewRules(_,form,api) {
     const s = api.state, own = s.own, data = new FormData(form);
     if (!role(s,"OWNER") || !own || own.agentId !== s.id || s.kill?.active !== false || s.freeze?.active !== false) return;
@@ -134,6 +204,6 @@ export const acts = {
     try {
       await send(api,ownPath,body);
       location.reload();
-    } catch(e) { api.draw({ message:e.code === "RULES_CHANGED" ? "It changed while you were reading. Open it again." : problem(e) }); }
+    } catch(e) { api.draw({ message:e.code === "RULES_CHANGED" ? changed : problem(e) }); }
   }
 };
