@@ -706,9 +706,10 @@ test("a NOT PINNED verdict read while a writer appended also says history change
 test("a release that completes the task while its turn waits for settled history wins; the turn is not dispatched (P0-62 review)", async () => {
   const s = service();
   const task = await idle(s, (await s.start(actor, input("Synthetic CAS turn one."))).taskId);
-  const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "evidence.sqlite"));
+  // Rows that other chats add hold nothing up. A signing key that moves while it is read does.
+  const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "keys", "monitor_ed25519.pub"));
   try {
-    ledger.move(1_000_000); // every read meets a moving store, so dispatch waits for settled history
+    ledger.move(1_000_000); // every read meets a moving key, so dispatch waits for settled history
     const submitted = s.turn(actor, task.taskId, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Synthetic CAS turn two." });
     await new Promise(done => setTimeout(done, 200));
     const released = await s.release(actor, task.taskId, 2);
