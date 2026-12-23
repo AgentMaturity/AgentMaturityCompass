@@ -1878,6 +1878,7 @@ Serve the Agent Client Protocol on stdio (for editors; prints nothing but frames
 | `--validation-config-sha256 <digest>` | - |
 | `--validation-repair <json>` | - |
 | `--validate <id>` | - |
+| `--approval-mode <mode>` | - |
 | `--approve-tools <actionClass>` | - |
 | `--approve-risk <tier>` | - |
 | `--reviewer-session-token-file <path>` | - |
