@@ -174,6 +174,11 @@ export abstract class SessionEventWriter {
   // physically unlink a blob but cannot touch canonical_payload_inline, so
   // conversation content — the very material retention exists to delete — must
   // not live inline.
+  //
+  // `sameCommit` is work that must land with this row or not at all (the seal of a
+  // closing session). It runs inside the store's commit where the backend has one
+  // (`together`), else right after the row. A refusal is recorded once that commit
+  // was given up: a record written inside it would be given up with it.
   protected appendSessionEvent(spec: {
     readonly eventType: EvidenceEventType;
     readonly typeMeta: Record<string, unknown>;
@@ -182,7 +187,7 @@ export abstract class SessionEventWriter {
     readonly step: number | null;
     readonly payload?: string | Buffer;
     readonly id?: string;
-  }): SessionEventRef {
+  }, sameCommit?: () => void): SessionEventRef {
     this.ensureUsable();
     const sessionId = this.sessionId;
     const seq = this.seqCounter;
@@ -231,9 +236,11 @@ export abstract class SessionEventWriter {
       ...(spec.payload !== undefined ? { payload: spec.payload } : {})
     };
 
+    const append = () => this.store.appendSessionEvent(input);
+    const oneCommit = sameCommit !== undefined && this.store.together !== undefined;
     let result: ReturnType<SessionEventStore["appendSessionEvent"]>;
     try {
-      result = this.store.appendSessionEvent(input);
+      result = oneCommit ? this.store.together!(() => { const row = append(); sameCommit(); return row; }) : append();
     } catch (error) {
       // A stale or unknown fencing token was refused inside the append transaction: record the refusal (P2-12).
       if (!(error instanceof SessionWriterRefused) || (error.code !== "STALE_EPOCH" && error.code !== "UNSUPPORTED_OWNER")) throw error;
@@ -254,6 +261,7 @@ export abstract class SessionEventWriter {
     if (this.currentTurn !== null && spec.eventType !== "turn/seal") {
       this.window.observe(result.id, result.eventHash);
     }
+    if (!oneCommit) sameCommit?.();
 
     return {
       eventId: result.id,

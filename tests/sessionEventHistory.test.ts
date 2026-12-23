@@ -127,13 +127,13 @@ describe("public complete persisted session history", () => {
       session.open({ sessionId: "closing-chat", agentId: "default", harnessVersion: "synthetic-history-fixture",
         compositionDigest: sha256Hex("fixture composition"), policyDigest: sha256Hex("fixture policy") });
       const open = types();
-      vi.spyOn(store, "sealSession").mockImplementation(id => {
+      const spy = vi.spyOn(store, "sealSession").mockImplementation(id => {
         expect(types()).toEqual(open); // another chat reads in this moment
         if (outcome === "fails") throw new Error("the disk is full");
         return seal(id);
       });
       const close = () => session.close({ reason: "completed" });
-      if (outcome === "fails") { expect(close).toThrow("the disk is full"); expect(types()).toEqual(open); return; }
+      if (outcome === "fails") { expect(close).toThrow("the disk is full"); expect(types()).toEqual(open); spy.mockRestore(); } // and can be closed later
       close();
       expect(loadSessionEventHistory({ workspace, requireSealed: true }).events.map(row => row.event_type)).toEqual([...open, "session/close"]);
     } finally { session.disposeWithoutClosing(); }

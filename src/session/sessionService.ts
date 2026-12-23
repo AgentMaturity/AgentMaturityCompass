@@ -765,30 +765,24 @@ export class SessionService extends SessionEventWriter {
     // finalEventId names the last event of the session, which is this close event
     // itself; its id is minted up front so the meta can commit to it.
     const closeId = randomUUID();
-    const end = (): SessionEventRef => {
-      const last = this.appendSessionEvent({
-        eventType: "session/close",
-        typeMeta: {
-          reason: params.reason,
-          turnCount: this.turnNo,
-          sealCount: this.window.sealCount,
-          sessionMerkleRoot: this.window.sessionMerkleRoot(),
-          finalEventId: closeId
-        },
-        surface: { op: "none" },
-        turn: null,
-        step: null,
-        id: closeId
-      });
-
+    const ref = this.appendSessionEvent({
+      eventType: "session/close",
+      typeMeta: {
+        reason: params.reason,
+        turnCount: this.turnNo,
+        sealCount: this.window.sealCount,
+        sessionMerkleRoot: this.window.sessionMerkleRoot(),
+        finalEventId: closeId
+      },
+      surface: { op: "none" },
+      turn: null,
+      step: null,
+      id: closeId
       // sealSession is NOT idempotent — the contract makes a second seal throw on
       // every backend — so it runs exactly once, guarded by `closed`. The sealed
       // final hash then equals this close event's hash (it is the last event), so
       // the seal and the close event cross-check.
-      this.store.sealSession(sessionId);
-      return last;
-    };
-    const ref = this.store.together ? this.store.together(end) : end();
+    }, () => this.store.sealSession(sessionId));
     this.closed = true;
     this.store.close();
     return ref;
