@@ -14,6 +14,6 @@ export const COMMAND_SETTINGS = {
     help: "AMC leaves out the middle of a longer output. Less can cost less when you pay an AI by use.",
     careful: "The AI can miss an error in the part that is left out.",
     find: "bash shell output tokens truncate cut kilobytes log", pro: true, chat: true, takesEffect: "chat",
-    control: { kind: "choice", values: { 16: "Up to 16 KB", 32: "Up to 32 KB", 64: "Up to 64 KB" }, default: "64" }
+    control: { kind: "choice", values: { 16: "16 KB", 32: "32 KB", 64: "64 KB" }, default: "64" }
   }
 } as const satisfies Record<string, Setting>;

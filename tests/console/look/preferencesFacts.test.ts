@@ -63,6 +63,6 @@ test("the try of the fence has a button for people who may start it, and shows w
   const downloads = (bytes: number, more = {}) => String(view(at({ downloads: { bytes, sentence: `Downloads take ${bytes}.` }, ...more })));
   expect(downloads(5)).toMatch(/Downloads take 5\.[\s\S]*data-act="fence-empty"/);
   expect(downloads(0)).not.toContain("fence-empty");
-  expect(downloads(0, { emptied: "Emptied. That was 5 MB." })).toContain("Emptied. That was 5 MB.");
+  expect(downloads(0, { emptied: "Emptied. That was 5 MB." })).toMatch(/Emptied\. That was 5 MB\.[\s\S]*fence-empty/); // the keyboard keeps its place
   expect(String(view(at({ downloads: null })))).toContain("AMC cannot read the size now.");
 });
