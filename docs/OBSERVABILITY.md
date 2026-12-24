@@ -152,6 +152,8 @@ Requests from sessions stamped as case executions (their rows carry `caseExecuti
 
 Limit: the report scans every row (the verified path); an indexed path is deferred (D-05).
 
+`amc usage --left [--json]` is a different question: what is left at your AI companies. It asks each company whose key AMC has. OpenRouter tells it for the key, DeepSeek for the account. For every other company AMC prints the company's own page, because the company does not tell AMC. AMC never works the number out from its own records, keeps no answer, and shows no number when the answer has another form than expected. The other options do not go with `--left`.
+
 ## `amc trace query`: fixed questions over session rows
 
 ```

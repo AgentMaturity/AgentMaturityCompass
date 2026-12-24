@@ -142,3 +142,12 @@ export async function askWithKey(workspace: string, providerId: string, key: str
   if (response.status !== 400) try { await response.body?.cancel(); } catch { /* only the status counts */ }
   return { status: response.status, says };
 }
+
+/** One question at a fixed path of the company, with this key. Its answer is null unless it is a small piece of JSON. */
+export async function askPath(workspace: string, providerId: string, key: string, path: string): Promise<{ readonly status: number; readonly answer: unknown }> {
+  const request = fixedRequest(workspace, providerId, key);
+  if (request === null) throw new Error("AMC knows no address for this company.");
+  const response = await ask(request, path, {});
+  const text = await readBoundedResponseText(response, 65_536, { missing: "", overflow: "" }).catch(() => "");
+  try { return { status: response.status, answer: JSON.parse(text) as unknown }; } catch { return { status: response.status, answer: null }; }
+}

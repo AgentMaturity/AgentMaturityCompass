@@ -10,4 +10,6 @@ The web can go on or off in a chat that already runs. Open the menu that shows w
 
 AMC works behind the proxy of a firm. `amc up` takes `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and `NODE_EXTRA_CA_CERTS` from your shell, and chats in the browser use them. Programs on this computer, such as Ollama, are still asked directly. When AMC cannot use the proxy, it sends nothing and says why.
 
+AMC shows what is left at OpenRouter and DeepSeek. Open the AI on Connections and press "What is left?", or type `amc usage --left`. The other companies do not tell AMC, so AMC leads to their own page and never guesses. The sheet "Which AI should answer?" says which plans work.
+
 freeze-exception: SH-UI - `amc models first` Choose the AI that new chats begin with, for example: amc models first anthropic claude-opus-5-6.
