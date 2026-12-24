@@ -19,19 +19,19 @@ function page(span: ProjectedSpan, csrf: string): string {
   const params = new URLSearchParams({ project: span.projectId, agent: span.agentId, sourceLease: span.leaseId, event: span.eventId });
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<title>Prompt playground · AMC</title>' + traceHead + '<script defer src="console/assets/tracePromptPlayground.js"></script>' + traceBody
-    + '<h1>Prompt playground</h1><p>Write a candidate persona and compare its rendered instructions locally. Model execution and release require separate operator actions.</p>'
+    + '<header class="lede"><h1>Prompt playground</h1><p class="sub">Write a candidate persona and compare its rendered instructions locally. Model execution and release require separate operator actions.</p></header>'
     + '<p>Source <a href="trace-investigation?' + escape(params.toString()) + '">' + escape(span.projectId) + ' / ' + escape(span.agentId) + ' / span ' + escape(span.spanId) + '</a></p>'
     + '<p><a href="prompt-stages?' + escape(new URLSearchParams({ agent: span.agentId, project: span.projectId }).toString()) + '">Manage prompt stages for this agent</a></p>'
-    + '<form id="prompt-editor" data-csrf="' + escape(csrf) + '" autocomplete="off">'
+    + '<form class="card glass" id="prompt-editor" data-csrf="' + escape(csrf) + '" autocomplete="off">'
     + '<label>Baseline template (optional)<textarea name="baseline" rows="4" maxlength="16384"></textarea></label>'
     + '<label>Open a local candidate text file<input type="file" name="file" accept=".txt,text/plain"></label>'
     + '<label>Candidate template<textarea name="candidate" required rows="6" maxlength="16384"></textarea></label>'
     + '<label>Variables as a JSON object<textarea name="variables" rows="3" maxlength="65536" aria-describedby="variable-help">{}</textarea></label>'
     + '<p id="variable-help">Use {{name}} in a template and supply its string value, for example {"name":"support"}.</p>'
-    + '<p><button type="submit" value="preview">Compare prompts</button> <button type="submit" value="download">Download candidate text</button></p></form>'
+    + '<p><button class="btn go" type="submit" value="preview">Compare prompts</button> <button class="btn" type="submit" value="download">Download candidate text</button></p></form>'
     + '<p role="status" id="prompt-status" tabindex="-1"></p>'
     + '<section id="comparison" hidden><h2>Rendered comparison</h2><p id="difference"></p>'
-    + '<h3>Baseline</h3><pre id="baseline-preview"></pre><h3>Candidate</h3><pre id="candidate-preview"></pre><p id="candidate-digest"></p>'
+    + '<h3>Baseline</h3><pre class="paper" id="baseline-preview"></pre><h3>Candidate</h3><pre class="paper" id="candidate-preview"></pre><p id="candidate-digest"></p>'
     + '</section>' + traceEnd;
 }
 

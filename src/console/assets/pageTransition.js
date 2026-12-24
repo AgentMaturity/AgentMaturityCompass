@@ -7,6 +7,7 @@
     if (localStorage.getItem("amc-glass") === "off") root.dataset.solid = "";
     if (localStorage.getItem("amc-motion") === "off") root.dataset.calm = "";
     if (localStorage.getItem("amc-rail") === "collapsed") root.dataset.rail = "collapsed";
+    if (localStorage.getItem("amc-depth") === "pro") root.dataset.depth = "pro"; // frame.js keeps it in step on its pages
     // The other choices of the look (choices.js): look.text becomes data-look-text.
     for (const [id, value] of Object.entries(JSON.parse(localStorage.getItem("amc-settings") ?? "{}"))) {
       if (id.startsWith("look.")) root.setAttribute(`data-${id.replaceAll(".", "-")}`, String(value));

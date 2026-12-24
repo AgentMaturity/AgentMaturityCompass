@@ -7,3 +7,5 @@ You can make all of AMC larger or smaller. **Settings**, **Look and reading**, *
 You can give AMC another colour: **Colour of AMC** has green, teal, blue, violet, pink and grey. **Easy to tell apart** is for people who mix up red and green. It uses blue for good, yellow for what waits, and orange or brown for stop.
 
 The main pages look calmer. The picture of the dark and the light look in the settings shows its headline whole. The book of all tools is dark in the dark look. What can be opened has the same small arrow on every page.
+
+The pages about traces look like the rest of AMC: **Records you were asked to judge**, **Search the traces of this agent**, project metrics, the prompt playground and prompt stages. They have the same six places on top and follow your colour, your text size and dark or light. **From** and **Until** take a date and a time instead of a long number.

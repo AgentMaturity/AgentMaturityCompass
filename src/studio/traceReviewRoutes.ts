@@ -1,4 +1,4 @@
-import { traceHead, traceBody, traceEnd } from "./traceShell.js";
+import { traceHead, traceBody, traceEnd, traceTable } from "./traceShell.js";
 import { escapeReportHtml } from "../cli/reportRenderers.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -25,9 +25,9 @@ const esc = (value: unknown) => escapeReportHtml(String(value));
 const shell = (title: string, body: string) =>
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
   title +
-  ' · AMC</title>' + traceHead + '<script defer src="console/assets/traceReviewForm.js"></script>' + traceBody + '<h1>' +
+  ' · AMC</title>' + traceHead + '<script defer src="console/assets/traceReviewForm.js"></script>' + traceBody + '<header class="lede"><h1>' +
   title +
-  "</h1>" +
+  "</h1></header>" +
   body +
   traceEnd;
 function renderInbox(data: ReturnType<typeof traceCaseInbox>) {
@@ -46,9 +46,9 @@ function renderInbox(data: ReturnType<typeof traceCaseInbox>) {
   return shell(
     "My review assignments",
     (rows
-      ? '<table><caption>Awaiting your review</caption><thead><tr><th scope="col">Case</th><th scope="col">Expires (UTC)</th></tr></thead><tbody>' +
+      ? traceTable("My review assignments", '<table><caption>Awaiting your review</caption><thead><tr><th scope="col">Case</th><th scope="col">Expires (UTC)</th></tr></thead><tbody>' +
         rows +
-        "</tbody></table>"
+        "</tbody></table>")
       : '<p role="status">No pending assignments on this page.</p>') +
       (data.unavailable
         ? "<p>Evidence unavailable for " +
@@ -93,7 +93,7 @@ function renderCase(
       ? "category"
       : "reference";
   const form =
-    '<form id="trace-review" method="post" data-id="' +
+    '<form class="card glass" id="trace-review" method="post" data-id="' +
     view.id +
     '" data-sequence="' +
     view.sequence +
@@ -105,11 +105,11 @@ function renderCase(
     inputKind +
     '">' +
     control +
-    '<p><button type="submit" name="decision" value="answer">Submit answer</button> ' +
-    '<button type="submit" name="decision" value="reject" formnovalidate>Reject case</button> ' +
-    '<button type="submit" name="decision" value="abstain" formnovalidate>Abstain</button></p>' +
-    '<details><summary>Recuse myself</summary><label for="recusal">Reason for recusal</label><textarea id="recusal" name="recusal" maxlength="8192" rows="2"></textarea>' +
-    '<button type="submit" name="decision" value="recuse" formnovalidate>Record recusal</button></details></form>';
+    '<p><button class="btn go" type="submit" name="decision" value="answer">Submit answer</button> ' +
+    '<button class="btn" type="submit" name="decision" value="reject" formnovalidate>Reject case</button> ' +
+    '<button class="btn" type="submit" name="decision" value="abstain" formnovalidate>Abstain</button></p>' +
+    '<details class="group"><summary>Recuse myself</summary><label for="recusal">Reason for recusal</label><textarea id="recusal" name="recusal" maxlength="8192" rows="2"></textarea>' +
+    '<button class="btn" type="submit" name="decision" value="recuse" formnovalidate>Record recusal</button></details></form>';
   return shell(
     "Review assigned case",
     '<div role="navigation"><a href="trace-reviews">Back to my assignments</a></div><h2>Review question</h2><p>' +

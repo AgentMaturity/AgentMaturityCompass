@@ -66,6 +66,11 @@
   text-decoration: none;
 }
 
+/* The pages about traces write this bar without style="" (src/studio/traceShell.ts), so the size stands here too. */
+.brand .word {
+  --h: 19px;
+}
+
 .space {
   display: flex;
   align-items: center;
