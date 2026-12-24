@@ -55,6 +55,15 @@ export interface FirstWords { readonly eventId: string | null; readonly title: s
 /** A chat, as far as its name needs it. */
 type Named = Pick<Entry, "descriptor" | "words">;
 
+const FILES = "\n\nAttached UTF-8 text (reference data included in this prompt, not separate uploaded objects):\n";
+/** What the person wrote, without the files that Chat put behind it. */
+export function withoutFiles(text: string): string {
+  const at = text.lastIndexOf(FILES);
+  if (at < 0) return text;
+  try { return Array.isArray(JSON.parse(text.slice(at + FILES.length))) ? text.slice(0, at) : text; }
+  catch { return text; /* The person typed this line. */ }
+}
+
 const words = new Intl.Segmenter("en", { granularity: "word" });
 /** The first words of a text on one line, at most 60 characters, never cut inside a word unless one word is longer than that. */
 export function firstWordsOf(text: string): string {
@@ -80,7 +89,7 @@ export function firstWordsIn(workspace: string, messages: Iterable<EvidenceEvent
     const read = readEventPayload(workspace, row);
     if (read.status === "pruned") { removed = true; continue; }
     if (read.status !== "ok") return { eventId: null, title: UNREADABLE };
-    const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(redactSdkText(text));
+    const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(redactSdkText(withoutFiles(text)));
     if (title) return { eventId: row.id, title };
   }
   return { eventId: null, title: removed ? REMOVED : NEW };
