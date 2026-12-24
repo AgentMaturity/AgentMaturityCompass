@@ -1,3 +1,4 @@
+import type { NativeValidationPlan } from "../../agent/nativeValidation.js";
 import type { NativeChatChildSummary } from "../nativeChatResult.js";
 
 /** What a command of the terminal chat sees, and how it speaks. */
@@ -14,6 +15,12 @@ export interface ChatCommandView {
   readonly copyWaits: boolean;
   /** The answers of this chat, what they used and how they ended. */
   readonly summary: NativeChatChildSummary | null;
+  /** Plan mode is on: the AI only reads. */
+  readonly planMode: boolean;
+  /** The checks that decide whether work is finished: the chosen ones, else the signed ones of the folder. Null when there is none. */
+  readonly checks: () => NativeValidationPlan | null;
+  /** One run of its own with the AI, tools and rules of this chat. A question for a yes comes to the person. */
+  readonly run: (flags: readonly string[], prompt: string) => Promise<{ readonly stdout: string }>;
   /** Words for the person, broken at the width of the window. */
   readonly say: (line: string) => void;
   /** A line as it is: an address, a command to copy, a table. */

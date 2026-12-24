@@ -25,6 +25,7 @@ import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
 import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
+import { goalCheckPlan } from "../autonomy/goalChecks.js";
 import { describeTurnCheck, needsCheckWarning } from "../agent/turnVerification.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { NATIVE_INTERACTIVE_COMMANDS, nativeInteractiveCompleter } from "./nativeInteractiveCommands.js";
@@ -614,7 +615,14 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       return false;
     };
     const commandView = (): ChatCommandView => ({ workspace: cwd, agentId: guide.agentId, provider: provider!, model, tools, sessionId, copyWaits: forkFrom !== null, summary: previousSummary,
-      say, log: io.log, error: io.error, question, amc: execute });
+      say, log: io.log, error: io.error, question, amc: execute, planMode,
+      checks: () => goalCheckPlan({ workspace: cwd, ...(validation === undefined ? {} : { validation }), ...(options.verifyOnStop === false ? { verifyOnStop: false as const } : {}) }),
+      run: (flags, prompt) => {
+        assertNativeChatProfileCurrent(profile);
+        const asks = approvalClass !== undefined || modeGated;
+        return execute(["agent-loop", "run", ...routeArgs(), ...nativeExtensionRunArgv(extensions), ...(asks ? ["--interactive-approvals"] : []), "--interactive-ask-user", "--json", ...flags, "--", "-"],
+          { interactiveApprovals: asks, askUser: true, stdin: prompt });
+      } });
     while (!closed) {
       const typedLine = await question("you> ");
       if (typedLine === null) break;
