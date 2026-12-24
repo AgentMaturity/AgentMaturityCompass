@@ -1,6 +1,6 @@
 // What a press on the settings page does. A setting of the person goes to their account or stays in this browser (api.js).
 // A setting of the workspace goes into its signed file, and AMC asks first when the new value makes it less strict.
-import { apiNativeRequest, getCurrentUser, keepChoices } from "../api.js";
+import { adoptView, apiNativeRequest, getCurrentUser, keepChoices } from "../api.js";
 import { chosen, chosenHere, useChoices } from "../choices.js";
 import { readApi } from "../hpKit.js";
 import { fill, html } from "../look/html.js";
@@ -128,7 +128,8 @@ export const acts = {
     const view = getCurrentUser()?.settings === undefined ? null
       : await apiNativeRequest("/api/v1/settings", { method: "DELETE", nativeCsrfToken: api.me.nativeCsrfToken, body: { confirmed: true } });
     const before = Object.fromEntries(rowsOf(api.state).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]));
-    useChoices(Object.fromEntries(Object.keys(chosenHere()).map((id) => [id, null])));
+    if (view) adoptView(view);
+    else useChoices(Object.fromEntries(Object.keys(chosenHere()).map((id) => [id, null])));
     document.querySelectorAll("[data-setting]").forEach(asKept);
     api.shut();
     api.draw({ ...(view && { view }), here: {}, mine: false, before });
