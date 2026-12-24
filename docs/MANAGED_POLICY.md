@@ -192,8 +192,8 @@ The address is the request's own origin (scheme, host and port), worked out from
 
 ### What people see
 
-With a floor installed, everybody who has an account on this computer finds "Rules of your organisation" in Settings,
-under "What an AI may do": one plain sentence for each setting of the floor, and with Pro the name of the setting, the
+With a floor installed, everybody who can open Settings, also without an account, finds "Rules of your organisation"
+there, under "What an AI may do": one plain sentence for each setting of the floor, and with Pro the name of the setting, the
 dates and the keys that signed. A personal setting that the floor fixed has a link to it. Without a floor the part does not
 appear. When AMC cannot use the floor, the part says so and names `amc managed show`.
 

@@ -60,7 +60,7 @@ export const MANAGED_WORDS: Readonly<Record<string, Sentence>> = {
   "message.text": say<string>((text) => text),
   "message.contact": say<string>((contact) => `Ask ${contact}`),
   "tools.deny": say<string[]>((names) => names.length === 0 ? "No tool is forbidden by name." : `Not allowed to an AI: ${tools(names)}.`),
-  "tools.allowOnly": say<string[]>((names) => names.length === 0 ? "An AI may use no tool." : `The only things allowed to an AI: ${tools(names)}.`),
+  "tools.allowOnly": say<string[]>((names) => names.length === 0 ? "An AI may use no tool." : `Allowed to an AI, and nothing else: ${tools(names)}.`),
   "tools.shellEgress": whether("Commands may use the sites that this workspace allows.", "Commands may not use the network."),
   "tools.shellEgressHosts": say<string[]>((hosts) => hosts.length === 0 ? "Commands may reach no site." : `Commands may reach at most these sites: ${and(hosts)}.`),
   "execute.denyClasses": say<string[]>((kinds) => kinds.length === 0 ? "No kind of work is forbidden." : `AMC refuses this to every AI: ${doings(kinds)}.`),
