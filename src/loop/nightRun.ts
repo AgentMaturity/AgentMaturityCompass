@@ -15,7 +15,7 @@ import { nextCalendarOccurrence } from "../autonomy/scheduleCalendar.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { loadAgentConfig } from "../fleet/registry.js";
 import { noteChecks, type CauseSet, type CheckResult } from "../incidents/checkIncidents.js";
-import { planLimit } from "../studio/planAdmission.js";
+import { planLimit, planMonth } from "../studio/planAdmission.js";
 import { killSwitchDenial } from "../runtime/killSwitch.js";
 import { runAmcCommand, type CliExecResult } from "../studio/cliBridge.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
@@ -62,7 +62,8 @@ export function nightWaits(workspace: string, plan: NightPlan): string | null {
       return "Work with the AI of this agent is stopped. An owner can open it again.";
     if (!nightIsCurrent(plan)) return "The table of time zones on this computer is a newer one. Look at the hour and sign the plan again.";
     if (readState(workspace) === null) return "AMC cannot read .amc/night-tests-state.json, so it does not know what ran already. Move this file away.";
-    return noFirstScore(workspace, plan.agentId) ?? (plan.tests === "score" ? null : planLimit(workspace, plan.agentId));
+    return noFirstScore(workspace, plan.agentId) ?? (plan.tests === "score" ? null : planLimit(workspace, plan.agentId)
+      ?? planMonth(workspace, `session:LOCAL_USER:${plan.signedBy}`, loadAgentConfig(workspace, plan.agentId).provider.upstreamId));
   } catch { return "AMC cannot check whether this agent may be tested now, so the tests wait. Type amc doctor in a terminal in this folder."; }
 }
 

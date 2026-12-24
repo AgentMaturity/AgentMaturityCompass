@@ -7,6 +7,10 @@
  * the chat, and the chat shows them under its name. It has a signed record of its own. What it says comes back to the AI
  * as data.
  */
+import { readDisplayEvents } from "../budgets/displayEvents.js";
+import { projectNativeCost, sentRequests } from "../budgets/nativeCostProjection.js";
+import { sessionTokenCounts } from "../session/sessionTokenCounts.js";
+import type { EvidenceEvent } from "../types.js";
 import type { HelperLimits } from "../settings/chat/helpers.js";
 import type { AgentDefinition } from "./agentDefinitions.js";
 import type { AgentSessionInit } from "./agentSession.js";
@@ -17,7 +21,7 @@ import { rootIdentity } from "./delegationIdentity.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "./nativeToolCapabilities.js";
 import { createDriverRunner } from "./subagentRunner.js";
 import { NOT_STARTED, type RunningDelegations, type SubagentRunner } from "./subagentSpawn.js";
-import { childRunLimits, limitFamily } from "./runLimits.js";
+import { childRunLimits, limitFamily, priorTokensOf, type LimitFamily } from "./runLimits.js";
 import { EMPTY_TOOL_SEAM } from "./toolSeam.js";
 
 export interface ReadingHelpers extends HelperLimits {
@@ -34,6 +38,17 @@ export interface ChatWithHelpers<S> {
   readonly init: S;
   /** Ends one helper; the others and the answer go on. The record of the chat says who did it. */
   stop(helperId: string, by: SteeringOwner): "stopped" | "finished";
+}
+
+/** A chat that is opened again goes on with the count of the helpers that it had before. */
+function countEarlier(family: LimitFamily, workspace: string, chat: readonly EvidenceEvent[]): void {
+  const earlier = new Set(chat.filter(row => row.event_type === "agent_delegation_started").map(row => String((JSON.parse(row.meta_json) as { childSessionId?: unknown }).childSessionId)));
+  if (earlier.size === 0) return;
+  const rows = readDisplayEvents(workspace).filter(row => earlier.has(row.session_id)), sent = sentRequests(rows);
+  for (const id of earlier) {
+    family.tokens += priorTokensOf(sessionTokenCounts(rows.filter(row => row.session_id === id))).priorTokens;
+    family.usd += projectNativeCost(sent, id).attributedSubtotalUsd ?? 0;
+  }
 }
 
 /** `approval` is what the chat asks a person about. `waits` hears when a helper waits for one. */
@@ -58,6 +73,7 @@ export function withReadingHelpers<S extends AgentSessionInit & { readonly sessi
     bindTools: context => {
       const { session, toolset } = context;
       chatSession = session;
+      if (init.runLimits !== undefined) countEarlier(family, init.workspace, session.readEvents());
       if (toolset !== null) {
         // The prompt and the control of the chat are ready only after its tools, so the runner is made at the first task.
         let runner: SubagentRunner | undefined;

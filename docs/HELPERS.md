@@ -14,7 +14,7 @@ Usually helpers only read. They list, find and read files, and they have no tool
 
 Pro shows two limits: how many helpers of one chat work at the same time (3, at most 8), and how many minutes one helper has (5). A helper always has less time than the answer, so the AI can still use what the others found.
 
-The limits of the chat in tokens and in dollars count its helpers too. When the chat and its helpers together reach one, all of them stop, and you can press **Go on**. After AMC was closed, the count of an old chat begins again without its earlier helpers.
+The limits of the chat in tokens and in dollars count its helpers too. When the chat and its helpers together reach one, all of them stop, and you can press **Go on**. A helper that you stop, or whose time is over, does not end the others. The company may still count its last question, and AMC cannot.
 
 ### Let helpers change files
 
@@ -178,7 +178,7 @@ Then AMC compares with the run before. When an attack test fails, or the agent d
 - Score the agent once yourself first. AMC needs a run to compare with, and refuses a plan before that.
 - AMC has to run at that time. If it did not, it tests once when it runs again. It never tests twice for one hour, also not after a restart.
 - One agent at a time. When AMC closes, the tests end and start again at the next time.
-- A stopped agent waits, and the page says so. So does a plan whose owner is no owner any more, a locked vault, or a daily limit that is used up.
+- A stopped agent waits, and the page says so. So does a plan whose owner is no owner any more, a locked vault, a daily limit that is used up, or the limit for a month of the person who signed it.
 - **Pause the tests** needs no password. Tests that run at that moment go on to their end.
 
 The plans of all agents stand in one signed file, `.amc/night-tests.yaml`. When its signature does not fit, no tests start, and the page says so. The audit log holds who signed or paused a plan, and when tests began and ended.
