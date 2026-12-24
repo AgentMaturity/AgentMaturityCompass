@@ -843,4 +843,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+  min-width: 0;
+}
+.c-over .btn {
+  max-width: 100%;
+  white-space: normal;
 }

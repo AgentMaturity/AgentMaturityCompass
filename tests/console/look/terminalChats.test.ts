@@ -46,6 +46,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("chats of the terminal
       await picture(page, "terminal-chat-1440-dark");
       await page.setViewportSize({ width: 390, height: 844 });
       await page.emulateMedia({ colorScheme: "light" });
+      expect(await page.locator(".c-over").evaluate((card) => [...card.querySelectorAll(".btn")].every((one) => one.getBoundingClientRect().right <= card.getBoundingClientRect().right - 16))).toBe(true);
       await picture(page, "terminal-chat-390-light");
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.locator(".c-head [data-act=chat-menu]").click();
