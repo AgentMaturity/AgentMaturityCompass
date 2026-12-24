@@ -146,5 +146,7 @@ function closing(workspace: string, text: string, list: ToolsConfig): string[] {
 export function changeTried(workspace: string, kind: "command" | "file", text: string, before: ToolsConfig, after: ToolsConfig): string {
   const [now, then] = [before, after].map((tools) => { return SAID[kind][tryCall(workspace, { kind, text, tools }).rows[0]!.is]; });
   const others = kind === "file" && now === then && then === SAID.file.never ? closing(workspace, text, after) : [];
-  return `${text}: ${now} today, and ${now === then ? "also" : then} after this change.${others.length > 0 ? ` ${others.join(", ")} ${others.length === 1 ? "closes" : "close"} it too.` : ""}`;
+  // A rule for all commands that begin with npm does not cover npm with nothing behind it: such a program takes its orders from somewhere else.
+  const alone = kind === "command" && [before, after].map((list) => byName(list).get("bash")?.allow?.commands?.includes(text) === true).join() === "false,true";
+  return `${text}${alone ? " with nothing behind it" : ""}: ${now} today, and ${now === then ? "also" : then} after this change.${others.length > 0 ? ` ${others.join(", ")} ${others.length === 1 ? "closes" : "close"} it too.` : ""}`;
 }

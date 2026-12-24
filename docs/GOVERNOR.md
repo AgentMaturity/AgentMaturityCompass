@@ -86,7 +86,7 @@ The same list counts for Claude Code, Gemini CLI, pi and DeepSeek Harness when A
 | `amc rules remove "git push"` | Takes every rule for this command away |
 
 Each of them first says what changes, asks for every point that makes AMC less strict, and then asks "Sign this change?". Without a
-yes nothing changes. It needs a person at a terminal: a shell that an AI started cannot sign. Under **Earlier rules** such a change
+yes nothing changes. While AMC runs for agents (`amc mode agent`), nobody changes a rule, here or on the page. It needs a person at a terminal: a shell that an AI started cannot sign. Under **Earlier rules** such a change
 stands as made "in the terminal of this computer", because a terminal does not say which account is typing. `--json` prints the answer
 as JSON. Put a command with options of its own in quotes.
 
@@ -96,7 +96,7 @@ nothing. It follows new rules from your next question on.
 ## Would this run?
 
 On top of **What an AI may do** anybody with an account writes a command, a file or a web address and chooses **Look**. AMC
-answers "Yes", "It asks" or "Never", and says which rule decided. For a file it answers for reading and for changing. It starts
+answers "Yes", "It asks first" or "Never", and says which rule decided. For a file it answers for reading and for changing. It starts
 nothing, keeps nothing, and asks the same rules in the same order as a real call: the list of tools, the organisation, the
 rules of the agent, a stop, the limit of the day and the number of people who have to say yes. "Never" also stands for a call
 that AMC only simulates after a yes.
@@ -187,7 +187,8 @@ write a command: `git -C . push` still asks first. The refused step in a chat na
 With **Pro** on, an owner can also name the only commands that may run: "Only what begins with this may run" and "Only
 exactly this may run". The first entry of these two lists makes AMC stricter. When the last one goes, every command may run
 again, except those under Never, and AMC asks the owner to confirm that. A command that stands under Never and in one of the
-two lists does not run. These rules do not hold in an open terminal.
+two lists does not run. A program with nothing behind it, such as `npm`, and code in the command itself, such as
+`python3 -c "..."`, run only with a rule for exactly this command. These rules do not hold in an open terminal.
 
 In `.amc/tools.yaml` these are `deny.argvRegexDenylist`, `allow.commands` and `allow.exactCommands` of the tool `bash`. A
 pattern that somebody wrote by hand stays as it is, and the page shows it with Pro. AMC refuses text that looks like a key.

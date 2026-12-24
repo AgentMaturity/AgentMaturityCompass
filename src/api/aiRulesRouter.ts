@@ -1,6 +1,7 @@
 /** What an AI may do in this folder: everybody with an account reads it, and an owner switches a tool on or off after seeing what changes. */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { getMode } from "../mode/mode.js";
 import { editClosedNames } from "../rules/closedNames.js";
 import { editCommandRule, letLookAround } from "../rules/commandRules.js";
 import { changeOwnYes, letCommandsRun, rulesNow } from "../rules/commandsOn.js";
@@ -69,6 +70,7 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
   if (pathname === "/api/v1/policy/ai-rules" && method === "POST") {
     const owner = signedInOwner(res, revalidateAuthority, browserOwnerId);
     if (owner === null) return true;
+    if (getMode(workspace) === "agent") { apiError(res, 403, "AMC is running for agents. Open it in owner mode.", "AGENT_MODE"); return true; }
     try {
       const { change: asked, password, lastWeek: week, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer, weekOf: (digest: string) => weekOf(owner.ownerId, digest),
         ...(week ? { lastWeek: (lists: readonly [ToolsConfig, ToolsConfig], digest: string) => lastWeek(workspace, lists, owner.ownerId, digest) } : {}), confirmOwner: () => confirmOwner(signing, owner.ownerId, password) }, about = (kind: "command" | "file", text: string) => ({ tried: (before: ToolsConfig, after: ToolsConfig) => changeTried(workspace, kind, text, before, after) });

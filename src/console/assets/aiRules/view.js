@@ -54,9 +54,8 @@ function which(s, one) {
   if (one.id !== "commands" || !rules) return "";
   const { never, byHand, always, skip, asks, looking, starts, exact, notes } = rules, only = [...starts.map(text => ["starts", text]), ...exact.map(text => ["exact", text])];
   return html`<details class="i-which" id="which-commands"${s.which === "commands" && html` open`}><summary>Which commands</summary>
-    ${mayChangeList(s) && html`<form data-act="addRule" class="i-add"><label for="rule-text">Command</label>
-      <input id="rule-text" name="text" required maxlength="300" autocomplete="off" spellcheck="false" dir="auto" placeholder="git push" aria-describedby="rule-hint">
-      <label for="rule-list">What happens<br><select id="rule-list" name="list">${Object.entries(LISTS).filter(([list]) => list !== "skip" || asks === null).map(option(s.list))}<optgroup class="pro" label="Nothing else may run">${Object.entries(ONLY).map(option(s.list))}</optgroup></select></label>
+    ${mayChangeList(s) && html`<form data-act="addRule" class="i-add"><label class="i-wide" for="rule-text">Command<input id="rule-text" name="text" required maxlength="300" autocomplete="off" spellcheck="false" dir="auto" placeholder="git push" aria-describedby="rule-hint"></label>
+      <label for="rule-list">What happens<select id="rule-list" name="list">${Object.entries(LISTS).filter(([list]) => list !== "skip" || asks === null).map(option(s.list))}<optgroup class="pro" label="Nothing else may run">${Object.entries(ONLY).map(option(s.list))}</optgroup></select></label>
       <button class="btn" type="submit">Add</button>
       <p id="rule-hint">Never and Always asks hold for all commands that begin with these words. The rule git push also catches <code>sudo git push</code>, <code>/usr/bin/git push</code> and <code>bash -c "git push"</code>. It does not catch every way to write it, for example <code>git -C . push</code>.</p></form>`}
     ${mayChangeList(s) && html`${s.sentences > 0 && html`<p>${s.sentences === 1 ? "1 sentence here forbids a command, and no rule holds it." : `${s.sentences} sentences here forbid a command, and no rule holds it.`}</p>`}
@@ -100,9 +99,8 @@ function sites(s, one) {
   const { pages, search, broad } = s.rules.sites ?? { pages: [], search: [], broad: [] };
   if (one.id !== "web" || !s.rules.sites || (!mayChangeList(s) && pages.length + search.length + broad.length === 0)) return "";
   return html`<details class="i-which" id="which-sites"${s.which === "sites" && html` open`}><summary>Which sites</summary>
-    ${mayChangeList(s) && html`<form data-act="addSite" class="i-add"><label for="site-name">Name of the site</label>
-      <input id="site-name" name="name" required maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" dir="auto" placeholder="docs.python.org" aria-describedby="site-hint">
-      <label class="pro" for="site-for">What for<br><select id="site-for" name="for"><option value="pages">Open its pages</option><option value="search"${s.use === "search" && html` selected`}>Search the web with it</option></select></label>
+    ${mayChangeList(s) && html`<form data-act="addSite" class="i-add"><label class="i-wide" for="site-name">Name of the site<input id="site-name" name="name" required maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" dir="auto" placeholder="docs.python.org" aria-describedby="site-hint"></label>
+      <label class="pro" for="site-for">What for<select id="site-for" name="for"><option value="pages">Open its pages</option><option value="search"${s.use === "search" && html` selected`}>Search the web with it</option></select></label>
       <button class="btn" type="submit">Add</button>
       <p id="site-hint">Agents may open pages on this site and on no other. The name counts exactly: docs.python.org does not open python.org.</p></form>`}
     ${pages.length > 0 ? siteList(s, "pages", "Agents may open", pages) : html`<p>No site is on the list, so nothing opens.</p>`}
@@ -119,16 +117,16 @@ function tool(s, one) {
     action(s, one, one.label)];
 }
 
-const ANSWERS = { yes: "Yes.", asks: "It asks.", never: "Never." };
+const ANSWERS = { yes: "Yes.", asks: "It asks first.", never: "Never." };
 /** "Would this run?": AMC looks at the rules and starts nothing. */
 function tryIt(s) {
   const { tried, agents = [] } = s;
   return html`<section class="block" aria-labelledby="try-title"><h2 id="try-title">Would this run?</h2>
     <form data-act="tryIt" class="i-add"><label for="try-text">A command, a file or a web address</label>
       <input id="try-text" name="text" required maxlength="8192" autocomplete="off" autocapitalize="none" spellcheck="false" dir="auto" placeholder="npm test" aria-describedby="try-hint">
-      ${agents.length > 1 && html`<label class="pro" for="try-agent">Agent<br><select id="try-agent" name="agent">${agents.map(({ id }) => html`<option value="${id}"${id === s.agent && html` selected`}>${id}</option>`)}</select></label>`}
+      ${agents.length > 1 && html`<label class="pro" for="try-agent">Agent<select id="try-agent" name="agent">${agents.map(({ id }) => html`<option value="${id}"${id === s.agent && html` selected`}>${id}</option>`)}</select></label>`}
       <button class="btn" type="submit">Look</button><p id="try-hint">AMC starts nothing here. It only looks at the rules.</p></form>
-    ${tried && html`<div data-result>${tried.why ? html`<p>${tried.why}</p>` : html`<p><code dir="auto">${tried.text}</code></p><dl class="i-tried">${tried.rows.map(one => html`<dt>${one.what}</dt><dd><strong>${ANSWERS[one.is]}</strong> ${one.sentence}</dd>`)}</dl>
+    ${tried && html`<div data-result>${tried.why ? html`<p>${tried.why}</p>` : html`<p><code dir="auto">${tried.text}</code></p><dl class="i-tried">${tried.rows.map(one => html`<dt>${one.what}</dt><dd><strong>${ANSWERS[one.is]}</strong> ${one.sentence.replace(/^It asks first\.\s*/, "")}</dd>`)}</dl>
       ${tried.roles.length > 0 && html`<p class="pro">These roles can say yes: ${rolesOf(tried.roles)}.</p>`}`}</div>`}</section>`;
 }
 
@@ -194,7 +192,7 @@ const week = ({ words, shown }) => html`<h3>Last week with this change</h3>${wor
 const comparable = change => !(typeof change.ownYes === "string" || change.closed?.commands !== undefined);
 /** What the owner reads before signing. Every point that is less strict has its own tick, and one yes that is enough needs the password.
  * @param {{ words: readonly string[], weaker: readonly string[], also: readonly string[], password?: boolean, lastWeek?: any }} seen @param {any} change */
-export const review = ({ words, weaker, also, password, lastWeek }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
+export const review = ({ words, weaker, also, password, lastWeek }, change) => html`<form class="y-invite i-said" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
   ${words.map(text => html`<p dir="auto">${text}</p>`)}
   ${also.length > 0 && html`<h3>What else happens</h3><ul>${also.map(text => html`<li>${text}</li>`)}</ul>`}
   ${lastWeek ? week(lastWeek) : comparable(change) && html`<button type="button" class="btn quiet" data-act="week">Compare with last week</button>`}

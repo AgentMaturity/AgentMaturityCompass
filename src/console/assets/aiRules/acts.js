@@ -81,9 +81,10 @@ export const acts = {
     return read({ site: { name: String(fields.get("name")), on: true, for: use } }, api);
   }),
   /** The same change once more, and AMC also looks at the steps of the last seven days. */
-  week: write(async (_value, _button, api) => {
+  week: write(async (_value, button, api) => {
     const { change } = api.state.asked;
-    api.toast("AMC is looking at the last 7 days.");
+    button.textContent = "Looking at the last 7 days…";
+    api.say("AMC is looking at the last 7 days.");
     const seen = await ask(api, { change, lastWeek: true });
     api.set({ asked: { change, seen } });
     api.show(review(seen, change), { label: "Read what changes", look: "ask" });

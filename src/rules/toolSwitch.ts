@@ -56,6 +56,7 @@ export function lineFor(name: string, now: ToolsConfig, earlier: Earlier): Line 
   const { version } = now.tools, before = lastList(earlier, name).list;
   const last: Line | null = before === undefined ? null : { tool: byName(before).get(name)!, version: before.tools.version };
   if (name === "bash") return "Use the button Let agents run commands. It shows what a command can reach first.";
+  if (last === null && (name === "web_fetch" || name === "web_search")) return `${toolName(name)} needs the name of a site first. Add it under Which sites.`;
   // A request to the internet or an outside agent needs more than a switch: a fence, a list of sites, a program.
   if (own.actionClass !== "READ_ONLY" && own.actionClass !== "WRITE_LOW" && last === null) return `${toolName(name)} needs more than a switch. ${BY_HAND}`;
   const fileTools = ["fs.read", "fs.write", "fs.edit", "apply_patch"];

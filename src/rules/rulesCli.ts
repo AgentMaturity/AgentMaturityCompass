@@ -9,7 +9,7 @@ import { listNotTrusted, ListRefusal } from "./listRefusal.js";
 import { rulesView } from "./listView.js";
 import { changeTried, tryCall } from "./tryCall.js";
 
-const ANSWERS = { yes: "Yes.", asks: "It asks.", never: "Never." } as const;
+const ANSWERS = { yes: "Yes.", asks: "It asks first.", never: "Never." } as const;
 const line = (title: string, entries: readonly string[]): string[] => entries.length === 0 ? [] : [`${title}: ${entries.join(", ")}`];
 
 /** The six rows of the page and the words of the rules under them. */
@@ -26,7 +26,7 @@ export function showLines(workspace: string): string[] {
 /** The text goes into no answer, because it may hold a key. */
 export function tryLines(workspace: string, text: string, agentId?: string): string[] {
   const { rows } = tryCall(workspace, { text, agentId });
-  return [...rows.map(({ what, is, sentence }) => `${rows.length > 1 ? `${what}: ` : ""}${ANSWERS[is]} ${sentence}`), "AMC started nothing. It only looked at the rules."];
+  return [...rows.map(({ what, is, sentence }) => `${rows.length > 1 ? `${what}: ` : ""}${ANSWERS[is]} ${sentence.replace(/^It asks first\.\s*/, "")}`), "AMC started nothing. It only looked at the rules."];
 }
 
 /** What a word of `amc rules` does with a command. `remove` takes the command off every list that holds it. */

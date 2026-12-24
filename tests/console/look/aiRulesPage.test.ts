@@ -86,7 +86,7 @@ test("would this run: everybody has the field, and the answer stands beside the 
   expect(draw({ me: me("VIEWER") })).toMatch(/<h2 id="try-title">Would this run\?<\/h2>[\s\S]*data-act="tryIt"/);
   const tried = { text: "<b>x</b>", kind: "file", rows: [{ what: "Read this file", is: "yes", sentence: "It runs without a question." }, { what: "Change this file", is: "asks", sentence: "It asks first." }], roles: ["OWNER", "APPROVER"] };
   const page = draw({ tried, agents: [{ id: "default" }, { id: "writer" }], agent: "writer" });
-  for (const words of ["&lt;b&gt;x&lt;/b&gt;", "<dt>Read this file</dt><dd><strong>Yes.</strong>", "<strong>It asks.</strong>", '<p class="pro">These roles can say yes:', '<option value="writer" selected>']) expect(page).toContain(words);
+  for (const words of ["&lt;b&gt;x&lt;/b&gt;", "<dt>Read this file</dt><dd><strong>Yes.</strong>", "<strong>It asks first.</strong>", '<p class="pro">These roles can say yes:', '<option value="writer" selected>']) expect(page).toContain(words);
   expect(draw({ tried: { why: "Shorten <i>this</i>." } })).toContain("Shorten &lt;i&gt;this&lt;/i&gt;.");
   expect(draw({ agents: [{ id: "default" }] })).not.toContain("try-agent");
 });
