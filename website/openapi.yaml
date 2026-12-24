@@ -17331,6 +17331,7 @@ paths:
         - Studio
         - Native Tasks
       security:
+        - amcAdminToken: []
         - amcSessionCookie: []
       parameters:
         - name: taskId
