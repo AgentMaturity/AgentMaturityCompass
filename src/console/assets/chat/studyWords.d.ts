@@ -7,6 +7,8 @@ export interface Study<T extends StudyTurn> {
   readonly parts: readonly string[] | null;
   readonly offer?: readonly string[] | null;
   readonly answers?: readonly (T | undefined)[];
+  /** All turns that the answered parts took. */
+  readonly read?: readonly T[];
   readonly next?: number;
   readonly report?: T | null;
 }

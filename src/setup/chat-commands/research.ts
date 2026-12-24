@@ -83,7 +83,7 @@ export const research: ChatCommand = {
       study = now;
     }
     chat.say("Now the report.");
-    const files = new Set((study?.answers ?? []).flatMap((turn) => turn?.files ?? []));
+    const files = new Set((study?.read ?? []).flatMap(({ files }) => files));
     await chat.send(reportAsk([...files].filter((file) => !/[\n\r]/.test(file)).map((file) => ({ file })), MOST_BYTES));
     const report = studyNow(chat)?.report;
     if (report) showSources(chat, report); else chat.say(`The report is not complete. ${GO_ON}`);

@@ -3,6 +3,8 @@
 // the page or the server.
 
 export const MOST_PARTS = 8;
+/** What "Go on" asks for after an answer that stopped before its end. */
+export const GO_ON = "Go on where you stopped.";
 const LONGEST = 400, NOTE = 160; // characters of a part, and of the words beside a source
 const HEAD = "Research: ", ALL = "\n\nAll parts of this research:\n", LIST = "\n\nSources:\n";
 const PLAN = "\n\nFirst write only the plan: 3 to 6 short questions that together answer this, as a numbered list, one line for each. "
@@ -95,17 +97,20 @@ export function checkSources(say, known) {
 /* ---- how far it is ---- */
 
 /** The newest search of a chat, or null. next: the part that comes now, or parts.length for the report.
+ *  An answer that stopped at a limit and went on is one answer. `read`: all turns that the answered parts took.
  *  @param {{ you: string, say: string }[]} turns
  *  @param {boolean} whole whether the last answer is complete */
 export function studyIn(turns, whole) {
   const start = turns.findLastIndex(({ you }) => plannedIn(you));
   if (start < 0) return null;
-  const question = plannedIn(turns[start].you), later = turns.slice(start + 1), done = (turn) => Boolean(turn?.say) && (whole || turn !== turns.at(-1));
+  const question = plannedIn(turns[start].you), later = turns.slice(start + 1);
+  const all = (turn) => { const from = turns.indexOf(turn), to = turns.findIndex(({ you }, at) => at > from && you !== GO_ON); return turns.slice(from, to < 0 ? undefined : to); };
+  const done = (turn) => Boolean(turn) && all(turn).some(({ say }) => say) && (whole || !all(turn).includes(turns.at(-1)));
   const parts = planOf(later.findLast(({ you }) => planOf(you))?.you ?? "");
-  if (!parts) return { question, parts: null, offer: done(turns[start]) ? partsIn(turns[start].say) : null };
+  if (!parts) return { question, parts: null, offer: done(turns[start]) ? partsIn(all(turns[start]).map(({ say }) => say).join("\n")) : null };
   const answers = parts.map((_, at) => later.findLast((turn) => turn.you.startsWith(`${head(at, parts)}\n`) && done(turn)));
   const missing = answers.findIndex((turn) => !turn), report = later.findLast(({ you }) => isReport(you));
-  return { question, parts, answers, next: missing < 0 ? parts.length : missing, report: done(report) ? report : null };
+  return { question, parts, answers, read: answers.filter(Boolean).flatMap(all), next: missing < 0 ? parts.length : missing, report: done(report) ? report : null };
 }
 
 /** What a question of a search says to a person, and the rest, which is meant for the AI. null for every other question. */

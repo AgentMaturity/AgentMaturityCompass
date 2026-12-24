@@ -106,7 +106,7 @@ async function send(api, study, words) {
 /** The addresses that the answers name, or the files that the AI opened, each once, with the words that stood there. */
 function sourcesOf(study) {
   const found = new Map(), take = (key, one) => { if (!found.has(key)) found.set(key, one); };
-  for (const { web, blocks, steps } of study.answers.filter(Boolean)) {
+  for (const { web, blocks, steps } of study.read) {
     for (const page of (web?.pages ?? []).filter(({ cited }) => cited).map(pageOf).filter(Boolean)) {
       const { block, start, end } = page.citations?.[0] ?? {};
       take(page.url, { url: page.url, note: [...blocks?.[block] ?? ""].slice(start, end).join("") });
@@ -140,6 +140,7 @@ export function goOnStudy(api) {
 export function studyLine(view) {
   const study = view.task && studyOf(view);
   if (!study?.parts || study.report && !view.busy || view.readOnly || over(view.task)) return "";
+  if ((view.task.stop?.holds || view.changing) && !view.busy) return ""; // first the way past the limit, under the answer (stopAt.js)
   const { parts, next: at } = study, title = at < parts.length ? `Part ${at + 1} of ${parts.length}` : "The report";
   if (view.busy) {
     return view.turns.at(-1).you === going && html`<div class="c-study"><p><strong>Research: ${title}</strong> <span>${
@@ -196,7 +197,7 @@ export const studyActs = {
     const view = now(api.state), study = studyOf(view), parts = cleanParts(rowsNow());
     if (!study?.offer || quiet(view)) return undefined;
     if (!parts.length) return refuse(api, "Write at least one part first.");
-    return next(api, { ...study, parts, answers: [], next: 0 });
+    return next(api, { ...study, parts, answers: [], read: [], next: 0 });
   },
   "study-save"(_, button, api) {
     const { task, turns } = now(api.state), turn = turns[[...document.querySelectorAll(".c-turn")].indexOf(button.closest(".c-turn"))];
