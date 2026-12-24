@@ -1,10 +1,12 @@
 import { html } from "../look/html.js";
-import { checkWords, planLine, stepLine, stopped, summary } from "./workFacts.js";
+import { checkWords, planLine, stepLine, stopped, summary, waitsFor } from "./workFacts.js";
+import { cmd } from "../look/kit.js";
 
 export function steps(list, finished = false) {
   if (!list.length) return "";
   const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
     <details><summary><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}</p>`}
+      ${waitsFor(step) && cmd(`amc action resolve ${waitsFor(step)}`, null)}
       <p class="pro">${step.text} · ${step.status || "No status"}</p>
       ${step.id && html`<code class="pro">${step.id}</code>`}
       ${step.output && html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${step.output}</pre>`}</details></li>`)}</ol>`;

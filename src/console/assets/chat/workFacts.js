@@ -38,9 +38,13 @@ export function callTitle(agent, tool) {
 
 const simulated = step => /^SIMULATE\b/.test(step.output || "");
 
+/** The earlier step that keeps this one from running, because AMC does not know how it ended; "" when there is none. */
+export const waitsFor = (step) => /^\[amc\] authorization denied: (?:blocked_by_unreconciled|possible_duplicate_of):([\w-]+)/.exec(step.output || "")?.[1] ?? "";
+
 /** Why a step did not run, for a person; "" when AMC let it through. The engine writes "[amc] <stage> denied: <reason>". */
 export function stopped(step) {
   const [, stage, reason] = /^\[amc\] (visibility|approval|guard|authorization) denied: ([\s\S]+)$/.exec(step.output || "") ?? [];
+  if (waitsFor(step)) return "AMC does not know how an earlier step ended, so this agent waits. Look at your files. Then an owner says in a terminal how it ended:";
   const unread = /requires reading "([^"\n]+)" first/.exec(reason ?? "")?.[1];
   if (unread) return `The AI had not read ${unread.split(/[\\/]/).at(-1)} in this chat. AMC lets it change a file only after it has read it.`;
   const said = reason === "approval denied" ? "Somebody said no to this step." : "This step needed a yes and did not get one.";
