@@ -3,6 +3,7 @@
  * message to the AI. With `!!` it stays out of the chat.
  */
 import { outputForChat, runPersonCommand, type PersonCommand } from "../sandbox/personCommand.js";
+import { withoutOwnWords } from "../shield/redaction/ownWords.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 
@@ -44,7 +45,7 @@ export function chatOwnCommands(at: { readonly workspace: string; readonly agent
     },
     goAlong: message => {
       if (waiting.length === 0) return message;
-      const output = outputForChat(waiting);
+      const output = withoutOwnWords(outputForChat(waiting), at.workspace);
       waiting = [];
       return `${message}\n\n${output}`;
     }

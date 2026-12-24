@@ -42,7 +42,8 @@ export function settingsView(person: string | null, options: PersonalFileOptions
   const mine = settingsOf(person, options);
   const settings = SETTING_IDS.filter(id => !settingAt(id).once).map(id => {
     const setting = settingAt(id);
-    return { id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect], ...(id === "ai.fallback" ? mayTakeOver(person, options) : {}) };
+    return { id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect], ...(id === "ai.fallback" ? mayTakeOver(person, options) : {}),
+      ...(id === "code.hidden-words" && person === null ? { note: "This needs an account. Without one, AMC hides no words in your chats." } : {}) };
   });
   const groups = (Object.keys(SETTING_GROUPS) as SettingGroup[]).map(id => ({ id, ...SETTING_GROUPS[id] }));
   return { groups, settings, keeps: person !== null && mine.problem === null, problem: mine.problem };

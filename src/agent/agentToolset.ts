@@ -52,7 +52,7 @@ import {
 } from "../tools/guards/policyGuards.js";
 import { actionPolicyGuard, actionPolicyMode, executeOnApprovalClasses, simulationNotice } from "../tools/guards/actionPolicyGuard.js";
 import { approvalModeGatedClasses, approvalModeNarrowing, type ApprovalMode } from "../approvals/approvalModes.js";
-import { redactionCountsFor, secretRedactionFilter } from "../shield/redaction/toolOutputRedaction.js";
+import { chatOutputFilter, hiddenInOutput } from "../shield/redaction/ownWords.js";
 import { compiledApprovalClasses, compiledPolicyFacts, compiledPolicyGuard, compiledPolicyShows, planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
 import { agentRulesGuard, managedApprovalFor, managedFloorGuard } from "../tools/guards/managedFloorGuard.js";
 import { managedFloorEvidence, managedUnconfinedShellRefusal } from "../managed/managedFloor.js";
@@ -644,8 +644,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }),
     ...(options.mode ? { mode: options.mode } : {}),
     journal: () => (journal ??= openActionJournal(workspace)),
-    // Redact secrets and tell callers when policy downgraded execution to simulation.
-    filters: [secretRedactionFilter, simulationNotice(workspace, options.approvalMode === undefined ? null : `approval mode ${options.approvalMode} runs it as SIMULATE`)],
+    // Redact secrets and the person's own words, and tell callers when policy downgraded execution to simulation.
+    filters: [chatOutputFilter, simulationNotice(workspace, options.approvalMode === undefined ? null : `approval mode ${options.approvalMode} runs it as SIMULATE`)],
     narrowMode: composeNarrowing(actionPolicyMode(workspace), options.approvalMode === undefined ? null : approvalModeNarrowing(options.approvalMode)),
     // Under a compiled policy every call is bound to a record, and its approval classes need a signed approval.
     ...(compiled ? { authorizeClasses: new Set<string>(ACTION_CLASSES), boundApprovalRequiredFor: compiledApprovalClasses(compiled) }
@@ -697,7 +697,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       if (outcome.denied?.stage === "guard") publishNativeConnectorEvidence(workspace, execution.agentId, "GUARD_DENIED", committed,
         { actionClass: execution.actionClass, status: "DENIED" });
       // Counts by type only, never the text; written through the same latching path as the call's own rows.
-      const redacted = redactionCountsFor(execution);
+      const redacted = hiddenInOutput(execution);
       if (redacted !== null) {
         recordAudit({ schemaVersion: "2026-11-07", auditType: "TOOL_OUTPUT_REDACTED", tool: execution.name, actionClass: execution.actionClass,
           counts: redacted, sessionId: options.sessionId, agentId: execution.agentId, callId: execution.callId, rootCallId: execution.rootCallId, token: execution.token });

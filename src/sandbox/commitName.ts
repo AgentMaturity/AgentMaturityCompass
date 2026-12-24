@@ -12,13 +12,14 @@ import { terminalPerson } from "../you/aboutYouPerson.js";
 let chatOf: string | null | undefined;
 /** Studio starts the program of a chat and says whose chat it is. Null: nobody with an account. */
 export function commitsFor(person: string | null): void { chatOf = person; }
+export const personOfChat = (workspace: string): string | null => chatOf === undefined ? terminalPerson(workspace) : chatOf;
 
 const WRITTEN = /^([^<>]+?) *<([^<>\s]+@[^<>\s]+)>$/u;
 
 export function commitNames(workspace: string): Readonly<Record<string, string>> {
   let written: RegExpExecArray | null = null;
   try {
-    written = WRITTEN.exec(settingsOf(chatOf === undefined ? terminalPerson(workspace) : chatOf, { workspace }).get("code.chat-name").trim());
+    written = WRITTEN.exec(settingsOf(personOfChat(workspace), { workspace }).get("code.chat-name").trim());
     if (written === null || namedHere(workspace)) return {};
   } catch { return {}; } // Git then says that it does not know the person, and AMC says what to type
   const [, name, address] = written as unknown as readonly [string, string, string];

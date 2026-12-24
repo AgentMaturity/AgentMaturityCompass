@@ -21,6 +21,13 @@ export const CODE_SETTINGS = {
     find: "commits in my chats carry my name git commit author email user.name user.email identity unknown tell me who you are", takesEffect: "now",
     control: { kind: "text", longest: 300, like: "^(?:[^<>]+<[^<>\\s]+@[^<>\\s]+>)?$", example: "Sam Fox <sam@example.org>", default: "" }
   },
+  "code.hidden-words": {
+    group: "privacy", title: "Words that an AI does not see",
+    help: "Write names, places or numbers, one on each line. When a file, a web page or a command in your chats holds one, the AI sees a placeholder there.",
+    careful: "What you write or attach yourself goes to the AI as it is, and so does the name of the folder. This counts for the chats of AMC, not for Claude Code or another program. An AI cannot rewrite a line in which it sees a placeholder.",
+    find: "redact mask hide secret private name customer personal data pii", takesEffect: "now",
+    control: { kind: "list", most: 50, longest: 100, shortest: 3, default: [] }
+  },
   "code.editor": {
     group: "computer", title: "Files open in",
     help: "The page with the changes of a chat has a button for each file. Choose what it does. With more than one JetBrains program, AMC opens the first one that it finds.",
