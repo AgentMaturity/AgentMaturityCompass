@@ -1,16 +1,15 @@
 /**
  * The Linux egress relay's parts that run on any OS: the relay script and the proxy's Unix-socket mode end to end
- * (no Bubblewrap, no namespace, so this is NOT Linux confinement evidence), and the socket-file refusal.
+ * (no Bubblewrap, no namespace, so this is NOT Linux confinement evidence).
  * The generated Bubblewrap arguments and socket filter are compared in confinementNoLooser.test.ts.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { createServer as createSocketServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { RELAY_NODE, RELAY_SOURCE, prepareRelayDirectory, refuseSocketFiles, relayCommand } from "../../src/sandbox/bwrapEgress.js";
+import { RELAY_NODE, RELAY_SOURCE, prepareRelayDirectory, relayCommand } from "../../src/sandbox/bwrapEgress.js";
 import { startPolicyEgress } from "../../src/sandbox/egress/sessionEgress.js";
 import { initWorkspace } from "../../src/workspace.js";
 
@@ -62,20 +61,6 @@ test("the relay passes the command's exit status through", () => {
   writeFileSync(join(dir, "relay.mjs"), RELAY_SOURCE);
   const run = spawnSync(process.execPath, [join(dir, "relay.mjs"), join(dir, "absent.sock"), "/bin/sh", "-c", "exit 7"], { encoding: "utf8" });
   expect(run.status).toBe(7);
-});
-
-test("a workspace holding a socket file is refused; links are not followed", async () => {
-  const tree = join(root, "tree");
-  mkdirSync(join(tree, "a", "b"), { recursive: true });
-  writeFileSync(join(tree, "a", "file.txt"), "x");
-  symlinkSync("/var/run", join(tree, "a", "outside-link"));
-  expect(() => refuseSocketFiles(tree)).not.toThrow();
-  const server = createSocketServer();
-  await new Promise<void>(done => server.listen(join(tree, "a", "b", "s.sock"), done));
-  try {
-    expect(() => refuseSocketFiles(tree)).toThrow(/holds a socket file/);
-  } finally { server.close(); }
-  expect(() => refuseSocketFiles(tree, 3)).toThrow(/too many files/);
 });
 
 test("the relay folder holds the script and an empty mount point for Node; Node itself is bound, never copied", () => {

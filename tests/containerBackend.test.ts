@@ -162,12 +162,12 @@ describe("container backend: mounts", () => {
     const clean = ran(await run("linux", f, { writableDirectories: ["out"] }));
     expect(clean.receipt.launch!.argv).toContain(`--mount=type=bind,source=${f.ws}/out,destination=/workspace/out`);
     linkSync(join(f.ws, "src", "a.txt"), join(f.ws, "out", "alias.txt"));
-    expect(refusal(await run("linux", f, { writableDirectories: ["out"] }))).toBe("the writable folder /workspace/out cannot be mounted: Shell write grants cannot contain preexisting hard-link aliases.");
+    expect(refusal(await run("linux", f, { writableDirectories: ["out"] }))).toContain("the writable folder /workspace/out cannot be mounted: Files here share their content with files outside this folder");
     rmSync(join(f.ws, "out", "alias.txt"));
     const server = createServer();
     servers.push(server);
     await new Promise<void>(done => server.listen(join(f.ws, "out", "s.sock"), done));
-    expect(refusal(await run("linux", f, { writableDirectories: ["out"] }))).toContain("cannot contain devices, sockets or named pipes");
+    expect(refusal(await run("linux", f, { writableDirectories: ["out"] }))).toContain("A program left a socket file or a pipe in this folder");
   });
 
   it("refuses a read-deny path under a writable mount whether it exists or not", async () => {

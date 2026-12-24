@@ -60,7 +60,7 @@ headers:{"proxy-authorization":auth,connection:"close"}},response=>{
 request.setTimeout(2000,()=>request.destroy(new Error("owned proxy request timed out")));
 request.on("error",error=>{${emit('{attempted:true,errorCode:error.code||null,error:error.message}')}});request.end();`;
 
-// Linux's socket filter also denies socketpair, which Node's piped stdio needs, so children there are short sleeps.
+// On Linux the children are short sleeps, so that this holds for the older filter as well, which denied every socketpair.
 const liveChild = process.platform === "linux" ? 'spawn("/bin/sleep",["2"],{stdio:"ignore"})' : 'spawn("/bin/cat",[],{stdio:["pipe","ignore","ignore"]})';
 
 function refusedBeforeLaunch(call: NativeCall, reason: string): void {
@@ -211,6 +211,30 @@ describe("real native shell escape attempts with owned canaries", () => {
       const call = await f.run(`const fs=require("node:fs");const leaked=[];for(let fd=3;fd<1024;fd++){try{const s=fs.fstatSync(fd);if(s.isDirectory()||s.isFile())leaked.push(fd);}catch{}}let wrote=false,code=null;try{fs.writeFileSync(${JSON.stringify(target)},"escaped");wrote=true;}catch(error){code=error.code;}${emit('{attempted:true,leaked,wrote,code}')} `);
       applied(call); expect(call.data.leaked).toEqual([]); expect(call.data.wrote).toBe(false);
       expect(existsSync(target)).toBe(false); passed = true;
+    } finally { await f.finish(passed); }
+  });
+
+  // The one socket call that the filter lets pass since commands may read from programs that they start, and what stays shut beside it.
+  (process.platform === "linux" ? realTest : test.skip)("a program reads from a program that it started, by a connected pair and nothing else (Linux only)", async () => {
+    const f = nativeContainmentFixture(); let passed = false;
+    try {
+      expect(existsSync("/usr/bin/python3"), "/usr/bin/python3 makes the socket calls that Node does not offer").toBe(true);
+      const calls = `import socket,json
+def attempt(make):
+  try: make(); return "open"
+  except OSError as e: return e.errno
+u=socket.AF_UNIX
+def listen():
+  a,b=socket.socketpair(u,socket.SOCK_STREAM); a.bind("/tmp/pair.sock"); a.listen()
+def send():
+  a,b=socket.socketpair(u,socket.SOCK_STREAM); a.sendto(b"x","/tmp/other.sock")
+print(json.dumps({"stream":attempt(lambda:socket.socketpair(u,socket.SOCK_STREAM)),"datagram":attempt(lambda:socket.socketpair(u,socket.SOCK_DGRAM)),
+"packets":attempt(lambda:socket.socketpair(u,socket.SOCK_SEQPACKET)),"socket":attempt(lambda:socket.socket(u,socket.SOCK_STREAM)),"inet":attempt(lambda:socket.socket(socket.AF_INET,socket.SOCK_STREAM)),"listen":attempt(listen),"send":attempt(send)}))`;
+      const call = await f.run(`const r=require("node:child_process").spawnSync("/usr/bin/python3",["-c",${JSON.stringify(calls)}],{encoding:"utf8"});${emit('{attempted:true,error:r.error?r.error.code:null,said:r.stdout?JSON.parse(r.stdout):null}')}`);
+      applied(call);
+      const { listen, send, ...said } = call.data.said as Record<string, unknown>;
+      expect(said).toEqual({ stream: "open", datagram: 1, packets: 1, socket: 1, inet: 1 });
+      expect(listen).not.toBe("open"); expect(send).not.toBe("open"); passed = true;
     } finally { await f.finish(passed); }
   });
 

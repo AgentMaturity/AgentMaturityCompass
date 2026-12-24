@@ -88,7 +88,7 @@ records `boundary`, `hostWrites`, `reads`, `network` (`denied` or
 |---|---|---|
 | Writes | Signed `writableDirectories`; private `/tmp` and `/dev` | Signed `writableDirectories`, a private per-call `TMPDIR` (also `HOME`), `/dev/null` |
 | Reads (`reads`) | Runtime roots and the workspace, read-only; `.amc`, workspace `readDeny` paths and the deny-list's paths inside the workspace masked (`workspace-ro-and-runtime`) | Everything your user can read, except the deny-list below (`open-except-denylist`) |
-| Network | Denied: separate network namespace and a seccomp socket filter; with a signed egress allowlist, only AMC's per-call proxy, through a relay inside the namespace (not yet run on Linux) | Denied, Unix sockets included; with a signed egress allowlist, only AMC's per-call proxy |
+| Network | Denied: separate network namespace and a seccomp socket filter; with a signed egress allowlist, only AMC's per-call proxy, through a relay inside the namespace (not yet run on Linux) | Denied, Unix sockets included, except socket files in the command's own `TMPDIR`; with a signed egress allowlist, also AMC's per-call proxy |
 | Processes | RLIMIT_NPROC of your process count at launch (from `/proc`) plus `maxProcesses` (default 256) | RLIMIT_NPROC of the count the kernel charges to your user at launch (measured from the kernel, not `ps`) plus `maxProcesses`; the shell refuses to run if the kernel does not enforce it |
 | Process cleanup | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Bubblewrap uses a private PID namespace. | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Processes outside the group are undetected. |
 
@@ -172,10 +172,10 @@ per-call argument checks; they are never interpreted as shell mounts or
 silently migrated. Review any old shell path rules when adopting the new
 object. Permissions granted to `fs.write` or `fs.edit` do not also grant shell
 writes. Wildcards, symlink directory grants, paths outside the selected
-workspace, `.amc` grants, existing hard-link aliases and special files are
-refused. Admission is bounded to 20,000 entries per grant, so use dedicated
-output directories. A policy change between admission and execution refuses
-the call rather than changing its authorized write scope.
+workspace, and `.amc` grants are refused. A policy change between admission and
+execution refuses the call rather than changing its authorized write scope.
+[What AMC looks for in a folder before a command](#what-amc-looks-for-in-a-folder-before-a-command)
+says how large a folder may be and which files stay closed.
 
 The shell sees read-only system runtime files and the selected workspace, with
 `.amc` masked. Explicit host write grants are mounted separately. Scratch space
@@ -183,7 +183,11 @@ at `/tmp` and the private `/dev` is not a host write grant. The process receives
 a minimal environment without AMC credentials or the host home directory.
 Network and IPC namespaces are separate, capabilities are dropped, nested user
 namespaces are disabled, and a seccomp filter denies socket creation/connection
-and io_uring entry points, including alternate syscall ABIs. Socket egress is
+and io_uring entry points, including alternate syscall ABIs. One call passes: a
+connected pair (`socketpair`, family AF_UNIX, kind SOCK_STREAM), through which
+Node reads from a program that it started. The pair reaches nothing outside the
+command. This part has unit tests and a case in the escape suite that runs only
+on Linux. Socket egress is
 denied even if other network tools have a signed host allowlist; use the governed
 network tools for those operations. With a signed `nativeSandbox.egress`, the
 shell keeps its empty network namespace and runs under a small relay
@@ -191,9 +195,8 @@ shell keeps its empty network namespace and runs under a small relay
 socket in the launcher's private directory, bound read-only at `/amc-egress`
 with AMC's own Node binary mounted read-only by descriptor (not copied); the relay listens on 127.0.0.1 inside the
 namespace and forwards there. For that call the socket filter allows Unix, IPv4
-and IPv6 sockets only (other families and io_uring stay denied), and the launch
-is refused when the workspace holds a socket file or more than 20,000 entries to
-check for one. This Linux path is unit-tested (its arguments, its socket filter
+and IPv6 sockets only (other families and io_uring stay denied), and AMC covers
+every socket file that it finds in the workspace with `/dev/null`. This Linux path is unit-tested (its arguments, its socket filter
 and the relay on macOS) but has not yet been run on Linux. `readDeny` paths inside the
 workspace are masked; other host paths are not mounted at all, and a `readDeny`
 path under the system runtime roots is refused. The paths the macOS profile
@@ -236,6 +239,37 @@ Bubblewrap's official
 [option reference](https://github.com/containers/bubblewrap/blob/main/bwrap.xml)
 describe the namespace, seccomp, and launcher-status interfaces used here.
 
+## What AMC looks for in a folder before a command
+
+Commands run in ordinary projects: with `node_modules`, in a copy made with
+`git clone`, or beside a socket file of another program. Before a command starts,
+AMC looks through the folders that it may change and closes what leads outside:
+
+- **A file with a second name outside the folder** (a hard link). `git clone` of a
+  local folder and package stores make such files. A command can read it and cannot
+  change it. When it lies in `node_modules`, `.venv` or `venv`, that whole folder is
+  closed for changes. For other files, except the ones in `.git/objects`, AMC looks
+  for the second name in the places that commands may not read, such as `~/.ssh`.
+  When it lies there, or when AMC cannot tell within one second, the command cannot
+  read the file either.
+- **Socket files and pipes of other programs.** A command cannot connect to them,
+  write into them, read from them or move them.
+
+A command that failed because of a closed file gets one line below its output that
+names the reason. The signed row holds the number of closed files and the names of
+closed folders, never the name of a file.
+
+A command does not run, and AMC says why, when there are more than 500,000 files,
+when the look takes more than 10 seconds, when more than 200 files share their
+content with files outside (in a copy made with `git clone`, `git gc` in your own
+terminal ends that), when more than 200 socket files and pipes lie there, when a
+device file lies there, or when AMC may not read one of the folders. A command in a
+container and a terminal that an agent opens do not close single files: they run only
+where AMC finds none.
+
+AMC keeps the answer for one minute, for the same folders and the same signed list.
+What a program outside the fence makes in that minute is not seen.
+
 ## Native macOS shell (Seatbelt)
 
 On macOS the native shell runs `/bin/sh` through `/usr/bin/sandbox-exec` with a
@@ -258,11 +292,12 @@ the user `~/.env` layer, the workspace's `.amc` and the signed `readDeny`
 paths. Seatbelt also prevents renaming or removing a protected path's writable
 ancestors, so a shell cannot move a denied path out of the deny-list. Other
 writes inside those directories still follow the signed write grants. All networking is denied, including Unix
-sockets such as an SSH agent; with a signed egress allowlist the only exception
-is AMC's proxy port on localhost. Every path is resolved first, because Seatbelt
-matches real paths only (`/var` is `/private/var`). Write grants that contain
-preexisting hard links or special files are refused, as on Linux, and the shell
-cannot create hard links. Mach lookups are limited to five system services (the
+sockets such as an SSH agent, with one exception: a program may use socket files
+in the private temporary directory of its own command, because tools such as
+`tsx` talk to themselves that way. With a signed egress allowlist AMC's proxy
+port on localhost is open too. Every path is resolved first, because Seatbelt
+matches real paths only (`/var` is `/private/var`). The shell cannot create hard
+links. Mach lookups are limited to five system services (the
 temporary-directory helper, logging, notifications, user and group lookups),
 and opening apps (`open`), AppleEvents (`osascript`), launchd jobs
 (`launchctl`, `at`), and signals to or inspection of processes outside the

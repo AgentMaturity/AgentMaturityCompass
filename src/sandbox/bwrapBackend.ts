@@ -1,15 +1,17 @@
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, opendirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { runProcess } from "../exec/runProcess.js";
 import { PROCESS_LIMIT_LIMITATION, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, withProcessLimit } from "./processCap.js";
 import type { SandboxBackend, SandboxOutcome, SandboxPolicy } from "./sandboxTypes.js";
 import { rootOwnedDirectories } from "./rootOwnedPath.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
 import { NON_INTERACTIVE_ENV } from "../utils/providerKeys.js";
-import { EGRESS_MOUNT, RELAY_NODE, encodeBpf, linuxSocketEgressFilter, prepareRelayDirectory, refuseSocketFiles, relayCommand, socketDenyList, socketFilterHead } from "./bwrapEgress.js";
+import { EGRESS_MOUNT, RELAY_NODE, SOCKET_CALLS, encodeBpf, linuxSocketEgressFilter, prepareRelayDirectory, relayCommand, socketDenyList, socketFilterHead } from "./bwrapEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
+import { realOrLiteral } from "./seatbeltBackend.js";
+import { FenceStop, WRITE_GRANT_LIMITATION, closedForRecord, closedNote, outermost, within, writeGrant } from "./writeGrant.js";
 
 const BWRAP = "/usr/bin/bwrap";
 const RUNTIME_ROOTS = ["/usr", "/bin", "/lib", "/lib64"] as const;
@@ -24,38 +26,11 @@ type Check = { ok: true } | { ok: false; reason: string; installed?: true };
 const FD_CONSUMING = new Set(["--json-status-fd", "--seccomp", "--bind-fd", "--ro-bind-fd"]);
 let launchProbe: Check | undefined;
 
-export function within(root: string, path: string): boolean {
-  const suffix = relative(root, path);
-  return suffix === "" || (!isAbsolute(suffix) && suffix !== ".." && !suffix.startsWith(`..${sep}`));
-}
-
 /** Launcher fds 3..count+2 that no Bubblewrap option consumes, i.e. that the confined command would inherit. */
 export function unconsumedFds(argv: readonly string[], count: number): number[] {
   const end = argv.indexOf("--");
   const consumed = new Set(argv.slice(0, end < 0 ? argv.length : end).flatMap((arg, i, all) => FD_CONSUMING.has(arg) ? [all[i + 1]] : []));
   return Array.from({ length: count }, (_, i) => i + 3).filter(fd => !consumed.has(String(fd)));
-}
-
-export function admitWritableDirectory(root: string): void {
-  const pending = [root];
-  let remaining = 20_000;
-  while (pending.length) {
-    const path = pending.pop()!;
-    if (--remaining < 0) throw new Error("The shell write grant exceeds its admission budget; use a narrower directory.");
-    const info = lstatSync(path);
-    if (info.isSymbolicLink()) continue; // Links resolve inside the new mount namespace at use time.
-    if (info.isFile()) {
-      if (info.nlink !== 1) throw new Error("Shell write grants cannot contain preexisting hard-link aliases.");
-    } else if (info.isDirectory()) {
-      const directory = opendirSync(path);
-      try {
-        for (let entry = directory.readSync(); entry !== null; entry = directory.readSync()) {
-          if (pending.length >= remaining) throw new Error("The shell write grant exceeds its admission budget.");
-          pending.push(join(path, entry.name));
-        }
-      } finally { directory.closeSync(); }
-    } else throw new Error("Shell write grants cannot contain devices, sockets or named pipes.");
-  }
 }
 
 /**
@@ -107,14 +82,29 @@ function prerequisites(): Check {
   return installed.ok ? bwrapHostChecks.namespaceLaunch() : installed;
 }
 
-/** Original classic-BPF filter: reject other syscall ABIs and socket creation/connection. */
+/**
+ * Original classic-BPF filter: reject other syscall ABIs and socket creation/connection.
+ *
+ * One call passes: socketpair() for a connected pair of the family AF_UNIX and the kind SOCK_STREAM. Node reads through
+ * such a pair from a program that it started. The pair reaches nothing outside: connect() stays denied, and a connected
+ * stream cannot be sent to another address. A program may still give its end a name with bind(), but nobody can connect
+ * to it, because a connected socket cannot listen. A pair of the datagram kind stays denied: it could send to a socket file.
+ */
 export function linuxSocketDenyFilter(arch: "x64" | "arm64"): Buffer {
   // io_uring can perform socket operations without invoking the corresponding
   // syscall, so its entry points are denied too.
-  return encodeBpf([...socketFilterHead(arch, socketDenyList(arch)), [0x06, 0, 0, 0x7fff0000]]); // SECCOMP_RET_ALLOW
+  const socketpair = SOCKET_CALLS[arch][1], allow = [0x06, 0, 0, 0x7fff0000] as const, refuse = [0x06, 0, 0, 0x00050001] as const; // SECCOMP_RET_ALLOW, EPERM
+  return encodeBpf([...socketFilterHead(arch, socketDenyList(arch).filter(call => call !== socketpair)),
+    [0x15, 0, 6, socketpair], // every other call passes
+    [0x20, 0, 0, 16], // args[0], low word: the family
+    [0x15, 0, 3, 1], // AF_UNIX
+    [0x20, 0, 0, 24], // args[1], low word: the kind and two flags
+    [0x54, 0, 0, 0xfff7f7ff], // without SOCK_CLOEXEC and SOCK_NONBLOCK
+    [0x15, 1, 0, 1], // SOCK_STREAM
+    [...refuse], [...allow]]);
 }
 
-const EGRESS_RELAY_LIMITATION = "Network goes only through AMC's proxy, by a relay inside the sandbox; the relay's filter allows Unix and IP sockets, so launch is refused when the workspace holds a socket file, and a socket file a host process creates there during the call is outside this boundary. Tools that ignore HTTP_PROXY, HTTPS_PROXY and ALL_PROXY have no network.";
+const EGRESS_RELAY_LIMITATION = "Network goes only through AMC's proxy, by a relay inside the sandbox; the relay's filter allows Unix and IP sockets, so AMC covers every socket file that it finds in the workspace, and one that a host process creates there afterwards is outside this boundary. Tools that ignore HTTP_PROXY, HTTPS_PROXY and ALL_PROXY have no network.";
 
 /** One mount the launcher pinned by descriptor; bind i is passed as fd 5 + i (3 is status, 4 the filter). */
 export interface BwrapBind { readonly destination: string; readonly writable: boolean }
@@ -227,7 +217,6 @@ export function bwrapBackend(): SandboxBackend {
         const filterPath = join(temporary, "sockets.bpf");
         const egressDirectory = join(temporary, "egress");
         if (policy.allowHosts) {
-          try { refuseSocketFiles(workspace); } catch (error) { return declined(`${error instanceof Error ? error.message : "The workspace could not be checked for socket files."} Nothing was run.`); }
           mkdirSync(egressDirectory, { mode: 0o700 });
           // Loaded only here: its import chain reaches back to this module through the native binding.
           const egress = await import("./egress/sessionEgress.js");
@@ -242,7 +231,7 @@ export function bwrapBackend(): SandboxBackend {
         descriptors.push(openSync(filterPath, constants.O_RDONLY));
         const binds: BwrapBind[] = [];
         const readonlyRoots: string[] = [];
-        const bind = (path: string, destination: string, writable: boolean): void => {
+        const bind = (path: string, destination: string, writable: boolean, listed = true): string => {
           const canonical = realpathSync(path);
           const fd = openSync(canonical, constants.O_RDONLY | constants.O_NOFOLLOW);
           descriptors.push(fd);
@@ -250,15 +239,27 @@ export function bwrapBackend(): SandboxBackend {
           if (readlinkSync(`/proc/self/fd/${fd}`) !== canonical) throw new Error("A mount source changed during admission.");
           const info = fstatSync(fd);
           if (!info.isFile() && !info.isDirectory()) throw new Error("A Linux shell mount source is not a regular file or directory.");
-          if (writable) admitWritableDirectory(`/proc/self/fd/${fd}/.`);
           binds.push({ destination, writable });
-          if (!writable) readonlyRoots.push(destination);
+          if (!writable && listed) readonlyRoots.push(destination);
+          return `/proc/self/fd/${fd}/.`;
         };
         for (const root of RUNTIME_ROOTS) if (existsSync(root)) bind(root, root, false);
         for (const file of RUNTIME_FILES) if (existsSync(file)) bind(file, file, false);
-        bind(workspace, workspace, false);
+        const whole = bind(workspace, workspace, false), pinned = new Map<string, string>();
         // Nested writable binds are applied from outermost to innermost.
-        for (const root of writableRoots.sort((a, b) => a.length - b.length)) bind(root, root, true);
+        for (const root of writableRoots.sort((a, b) => a.length - b.length)) pinned.set(root, bind(root, root, true));
+        // With a relay a command can connect to a socket file anywhere in the workspace, so AMC then looks through all of it.
+        const grant = await writeGrant({ writable: writableRoots, policySha256: policy.sourcePolicySha256, signal: policy.signal,
+          places: proxy ? [{ at: whole, as: workspace }] : outermost(writableRoots).map(root => ({ at: pinned.get(root)!, as: root })),
+          denied: [join(workspace, ".amc"), ...[...shellSecretPaths(), ...(policy.readDeny ?? [])].map(realOrLiteral)] });
+        if (policy.signal?.aborted) return { ...declined("The shell was cancelled before launch."), cancelled: true };
+        // Something that went away in the last minute gets no mount: Bubblewrap would leave an empty file in its place.
+        const there = (paths: readonly string[]): string[] => paths.filter(path => existsSync(path));
+        for (const path of there([...grant.folders, ...grant.files])) {
+          if (realpathSync(path) !== path) throw new Error("A closed path changed during admission.");
+          bind(path, path, false, false);
+        }
+        const covered = there([...grant.hidden, ...grant.pipes, ...(proxy ? grant.sockets : [])]).flatMap(path => ["--ro-bind", "/dev/null", path]);
         if (proxy) {
           bind(egressDirectory, EGRESS_MOUNT, false);
           // AMC's own Node, pinned by descriptor over the empty file prepareRelayDirectory left; nothing is copied.
@@ -268,7 +269,7 @@ export function bwrapBackend(): SandboxBackend {
         if (!masks.ok) return declined(masks.reason);
         const limit = policy.maxProcesses === undefined ? null : processLimit(policy.maxProcesses);
         const capped = limit !== null && process.geteuid?.() !== 0 ? limit : null; // the kernel exempts root from RLIMIT_NPROC
-        const args = bwrapArgv({ binds, masks: masks.args, workspace, command: proxy ? relayCommand(command) : command });
+        const args = bwrapArgv({ binds, masks: [...masks.args, ...covered], workspace, command: proxy ? relayCommand(command) : command });
         if (unconsumedFds(args, descriptors.length).length) throw new Error("A launcher fd would reach the command.");
         launched = true;
         // The limit goes on the launcher, before it creates the user namespace: the kernel then holds this user's
@@ -287,23 +288,24 @@ export function bwrapBackend(): SandboxBackend {
           failure: !applied ? { kind: "runner-failure", reason: "Bubblewrap did not provide a complete command-exit receipt; execution and confinement are unconfirmed." }
             : !outcome.treeExitProven ? { kind: "runner-failure", reason: "The launcher exited but process-group cleanup could not be confirmed." } : null,
           exitCode: applied ? status : null, timedOut: outcome.terminatedBy === "timeout", cancelled: outcome.terminatedBy === "cancel",
-          stdout: outcome.stdout.text, stderr: refusals(outcome.stderr.text, proxy), writableRoots: applied ? writableRoots : [],
+          stdout: outcome.stdout.text, stderr: closedNote(grant, workspace, status !== 0, refusals(outcome.stderr.text, proxy)), writableRoots: applied ? writableRoots : [],
           treeExitProven: outcome.treeExitProven, leftoverCleanup, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
           ...(applied ? { enforcement: {
             boundary: "linux-bwrap" as const, hostWrites: "declared-roots-only" as const, reads: "workspace-ro-and-runtime" as const,
             network: proxy ? "proxy-allowlist" as const : "denied" as const, allowHosts: proxy ? [...(policy.allowHosts ?? [])] : [],
             processLimit: capped === null ? null : { mechanism: "rlimit-nproc" as const, max: capped },
-            readonlyRoots, privateWritableRoots: ["/tmp", "/dev"], launcherStatus: "command-exited" as const,
+            ...closedForRecord(grant, workspace), readonlyRoots, privateWritableRoots: ["/tmp", "/dev"], launcherStatus: "command-exited" as const,
             sourcePolicySha256: policy.sourcePolicySha256 ?? null,
             limitations: ["No procfs or host environment is exposed; process-introspection tools may fail.",
               "This confines a shell subprocess, not AMC or worker-thread Code Mode.",
-              "Existing hard-link aliases and special files in write grants are refused; concurrent trusted host writers are outside this subprocess boundary.",
+              WRITE_GRANT_LIMITATION,
               "A successful command does not establish a count of denied operations.",
               ...(proxy ? [EGRESS_RELAY_LIMITATION] : []),
               ...(limit === null ? [] : [capped !== null ? PROCESS_LIMIT_LIMITATION : ROOT_PROCESS_LIMIT_LIMITATION])]
           } } : {})
         };
-      } catch {
+      } catch (error) {
+        if (error instanceof FenceStop) return { ...declined(error.message), cancelled: policy.signal?.aborted ?? false };
         // Do not put arbitrary host paths, command text or launcher exceptions into an audit reason.
         return { ...declined("Linux shell admission or launcher execution failed; no unconfined fallback was attempted."), treeExitProven: !launched, leftoverCleanup };
       } finally {

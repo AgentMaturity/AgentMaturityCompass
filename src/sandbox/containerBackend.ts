@@ -5,9 +5,9 @@ import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { runProcess } from "../exec/runProcess.js";
 import { resolveHookProgram } from "../extensions/nativeCommandHookArgv.js";
 import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
-import { admitWritableDirectory } from "./bwrapBackend.js";
 import type { RemoteContainmentReceipt, RemoteExecutionBackend, RemoteExecutionRequest, RemoteExecutionResult } from "./remoteExecution.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
+import { refuseWhatLeadsOutside, writeGrant } from "./writeGrant.js";
 
 /**
  * HP-17: the `container` remote execution backend. It runs the admitted shell script in a local OCI container through
@@ -112,7 +112,8 @@ function refuseOutsideLinks(workspace: string, source: string, skip: readonly st
 /**
  * The workdir (read-only) and the signed writable folders (read-write), each resolved with the contained-path helper
  * that refuses symbolic links on the way, with no link inside pointing out of the workspace, and each writable folder
- * through the same hard-link and special-file admission the local backends use.
+ * through the same look for files that lead outside as in the local backends (writeGrant.ts). A container runs only where
+ * AMC found none: it does not close single files.
  *
  * Paths the shell may not read (AMC's .amc, the shell secret paths, the signed readDeny): one that is or contains a
  * mount refuses. Inside a writable mount a name-based mask could be sidestepped by renaming a parent or by creating the
@@ -121,7 +122,7 @@ function refuseOutsideLinks(workspace: string, source: string, skip: readonly st
  * every spelling, so any denied path inside any mount refuses. Otherwise (a read-only mount on a case-sensitive host)
  * the path is covered by an empty read-only folder or file.
  */
-function mountPlan(workspace: string, request: RemoteExecutionRequest, readDeny: readonly string[], scratch: string): Mount[] {
+async function mountPlan(workspace: string, request: RemoteExecutionRequest, readDeny: readonly string[], scratch: string): Promise<Mount[]> {
   const granted = [...new Set(request.writableDirectories)].map(rel => mountSource(workspace, rel));
   // A folder inside another writable folder is already writable there, and mounting it apart would let the container
   // swap it between AMC's check and the mount; drop it.
@@ -162,7 +163,7 @@ function mountPlan(workspace: string, request: RemoteExecutionRequest, readDeny:
   for (const mount of mounts) {
     refuseOutsideLinks(workspace, mount.source, masked);
     if (mount.writable) {
-      try { admitWritableDirectory(mount.source); }
+      try { refuseWhatLeadsOutside(await writeGrant({ places: [{ at: mount.source, as: mount.source }], writable: writable.map(dir => dir.full), denied, signal: request.signal })); }
       catch (error) { throw new Refusal(`the writable folder ${mount.destination} cannot be mounted: ${message(error)}`); }
     }
   }
@@ -221,7 +222,7 @@ async function runContainer(settings: { readonly cli: string; readonly image: st
     if (inspect.exitCode !== 0) {
       throw new Refusal(`the image ${settings.image} is not on this machine or the container service did not answer (${firstLine(inspect.stderr) || "no output"}). AMC never pulls images; a person can fetch it with: ${cli} pull ${settings.image}`);
     }
-    const mounts = mountPlan(local.workspace, request, local.readDeny, scratch);
+    const mounts = await mountPlan(local.workspace, request, local.readDeny, scratch);
     const script = join(scratch, "script.sh");
     writeFileSync(script, request.script, { mode: 0o444 });
     chmodSync(script, 0o444);

@@ -106,6 +106,8 @@ export interface SandboxOutcome {
     readonly network: "denied" | "proxy-allowlist";
     readonly allowHosts: readonly string[];
     readonly processLimit: { readonly mechanism: "rlimit-nproc"; readonly max: number } | null;
+    /** Files and folders of the write grants that AMC closed, because they share content with a file outside (writeGrant.ts). */
+    readonly closed?: { readonly files: number; readonly folders: readonly string[]; readonly folderCount: number };
     readonly readonlyRoots: readonly string[];
     readonly privateWritableRoots: readonly string[];
     readonly launcherStatus: "command-exited";
