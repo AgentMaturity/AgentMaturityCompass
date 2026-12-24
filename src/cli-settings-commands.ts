@@ -92,11 +92,13 @@ export function registerSettingsCommands(program: Command): void {
     return row;
   };
   const change = (id: string, value: SettingValue | null, yes = false): Promise<void> => answer(async (person, { workspace }) => {
-    if ("file" in one(person, workspace, id)) await changeHere(workspace, id, value, yes);
+    const row = one(person, workspace, id);
+    if ("file" in row) await changeHere(workspace, id, value, yes);
+    else if (row.asks !== undefined && value !== null && value !== row.control.default && !yes) throw new Error(`${row.asks} To do it anyway, add --yes.`);
     else changeSettings(person, { [id]: value }, { workspace });
     return short(one(person, workspace, id));
   });
-  const YES = ["--yes", "change it also when that makes AMC less strict"] as const;
+  const YES = ["--yes", "change it also when AMC would ask first"] as const;
 
   const settings = program.command("settings").description("Show and change how AMC looks and works for you").option("--json", "JSON output")
     .action(({ json }: { json?: boolean }) => answer((person, { workspace }) => {

@@ -5,7 +5,7 @@
 //   everybody   true when it also counts for a person without an account
 //   group   where it stands (SETTING_GROUPS in src/settings/settingTypes.ts)
 //   lines   (data, s) => [{ title, text, control, find, result }]. `find` holds more words for the search. `result` is what
-//           the button found out: it stands in place of the text and is read aloud
+//           the button found out: it stands in place of the text and is read aloud. `pro`: Simple leaves the line out
 //   more    (data, s) => what stands below the lines, for example a table or a command
 //   load    async (me) => data. AMC runs it when the part comes on the screen, and again when the person comes back.
 //           Until it has answered `data` is undefined. An error becomes null: AMC cannot read it now
@@ -14,13 +14,17 @@ import { code } from "./parts/code.js";
 import { copies } from "./parts/copies.js";
 import { fence } from "./parts/fence.js";
 import { here } from "./parts/here.js";
+import { holds } from "./parts/holds.js";
+import { locks } from "./parts/locks.js";
 import { mac } from "./parts/mac.js";
 import { models } from "./parts/models.js";
 import { places } from "./parts/places.js";
+import { requests } from "./parts/requests.js";
 import { rules } from "./parts/rules.js";
 import { stranger } from "./parts/stranger.js";
+import { times } from "./parts/times.js";
 
-export const PARTS = [rules, fence, stranger, copies, mac, here, models, code, places];
+export const PARTS = [rules, fence, stranger, copies, times, holds, locks, requests, mac, here, models, code, places];
 export const partsFor = (me) => me.thisComputer ? PARTS.filter(({ everybody }) => everybody) : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

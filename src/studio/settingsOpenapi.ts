@@ -6,7 +6,7 @@ const full = (properties: Record<string, object>) => object(properties, Object.k
 const list = (items: object) => ({ type: "array", items });
 const value = { description: "A yes or no, a number, words, a list of words, or words by name. The control says which." };
 const words = {
-  id: { ...text, enum: [...SETTING_IDS] }, group: text, title: text, help: text, careful: text, find: text, value, takesEffect: text,
+  id: { ...text, enum: [...SETTING_IDS] }, group: text, title: text, help: text, careful: text, asks: { ...text, description: "What to ask the person before anything but the default is kept." }, find: text, value, takesEffect: text,
   pro: { const: true }, page: { const: true }, chat: { const: true, description: "One chat can have its own value." },
   control: object({ kind: { ...text, enum: ["switch", "choice", "number", "text", "list", "map"] }, default: value }, ["kind", "default"])
 };

@@ -8,6 +8,7 @@ import { addonsOperations } from "../plugins/addonsOpenapi.js";
 import { aboutYouOperations } from "./aboutYouOpenapi.js";
 import { fenceOperations } from "./fenceOpenapi.js";
 import { mcpServersOperations } from "./mcpServersOpenapi.js";
+import { keepingOperations } from "./keepingOpenapi.js";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "./nativeTaskOpenapi.js";
 import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
 import { programPassOperations } from "./programPassOpenapi.js";
@@ -36,6 +37,7 @@ export function studioExtensionPaths() {
     ...settingsOperations(),
     ...keptSettingsOperations(),
     ...fenceOperations(),
+    ...keepingOperations(),
   };
 }
 

@@ -148,6 +148,8 @@ export const INTERACTIVE_COMMANDS = [
   "host bootstrap",
   "target set",
   "session delete",
+  "backup open",
+  "backup try",
 ];
 
 const UNSAFE_SHELL_FLAG = "--unsafe-unconfined-shell";
