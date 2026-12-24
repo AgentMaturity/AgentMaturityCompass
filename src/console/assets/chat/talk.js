@@ -8,6 +8,7 @@ import { html } from "../look/html.js";
 import { ico, needle } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { words } from "../look/words.js";
+import { lastWords } from "./aloud.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
 import { failCard } from "./fails.js";
 import { clock, costOf, over } from "./turns.js";
@@ -114,8 +115,9 @@ function writingNow(turn, view) {
 function answer(turn, index, now, last) {
   const { task, used, ask, fresh, fail, halted } = now, ai = turn.provider ? known(turn) : now.writer;
   const end = !task.trial && !task.queue && last && !fail && cut(task, turn.say, halted);
-  // What is read aloud when it is new: the answer, and not the buttons below it.
-  return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
+  // What is read aloud when it is new: the answer, and not the buttons below it. aloud.js knows what the person chose.
+  const told = last && fresh ? lastWords(`${task.taskId}/${task.revision}`, turn.say, { name: nameOf(ai), plain: Boolean(task.helperId), end: end ? end[0] : "" }) : null;
+  return html`<div class="c-say"><div${last && fresh && html` data-result`}${told !== null && html` data-say="${told}"`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
     madeUpNote(ai)}</p>${steps(turn.steps, true)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${

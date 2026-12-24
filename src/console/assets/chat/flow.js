@@ -2,6 +2,7 @@
 // `now` makes of it what the parts draw. ask.js sends the questions.
 import { btn } from "../look/kit.js";
 import { grow } from "../look/words.js";
+import { hush, listen } from "./aloud.js";
 import { COMPANIES, PLAN, known, madeUp, offerOf, recall } from "./ais.js";
 import { draft, write } from "./bar.js";
 import { endedBadly } from "./fails.js";
@@ -107,12 +108,14 @@ const poured = pour((text, more) => {
   if (following?.id.startsWith("program:")) place.textContent = text;
   else grow(place, text, true);
   tail(place, more);
+  if (following?.turn) listen(following.turn, text, following.id.startsWith("program:"));
 });
 
 export function leave() {
   following?.stop();
   following = null;
   poured.stop();
+  hush();
 }
 /** Reads the open chat now, and not only after the usual pause. */
 export const look = () => following?.look();
@@ -185,7 +188,7 @@ export function followOpen(api) {
   }
   if (api.state.pending || api.state.stale || !chat || !writing(chat.task) || following?.id === open) return;
   leave();
-  following = { id: open, ...follow(open, {
+  following = { id: open, turn: `${open}/${chat.task.revision}`, ...follow(open, {
     words: (text) => poured.to(text),
     waiting: (yes) => { following.waiting = yes; showNote("c-complete", yes); },
     held: (yes) => showNote("c-held", yes),

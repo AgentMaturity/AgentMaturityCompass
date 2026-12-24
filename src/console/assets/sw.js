@@ -364,6 +364,7 @@ function staticAssets() {
     assetPath("assets/look/work.css"),
     assetPath("assets/taskRedirect.js"),
     assetPath("assets/chat/ais.js"),
+    assetPath("assets/chat/aloud.js"),
     assetPath("assets/chat/answers.js"),
     assetPath("assets/chat/ask.js"),
     assetPath("assets/chat/sources.js"),
