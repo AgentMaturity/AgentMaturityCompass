@@ -18,7 +18,7 @@ func TestWorkspaceOnlyOpensTheLocalApp(t *testing.T) {
 		t.Fatal("setup must stay in AMC")
 	}
 	const root = "http://127.0.0.1:33232"
-	if workspaceAddress() != root+"/console/a4?try=1" {
+	if workspaceAddress() != root+"/console/chat" {
 		t.Fatal("unexpected workspace page")
 	}
 	for _, address := range []string{workspaceAddress(), root + "/console/login?return=%2Fconsole%2Fa4", root + "/console/a4Project?project=one#stage"} {

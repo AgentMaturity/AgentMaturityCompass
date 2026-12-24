@@ -86,8 +86,8 @@ Each archive contains the AMC npm tarball built from this repository, a platform
 Each archive also contains a Studio launcher:
 
 - macOS: `AMC.app`
-- Windows: `Open AMC.cmd`, `Open AMC.ps1` and `amc-studio.ico` (the icon of the Start menu shortcut the launcher makes)
-- Linux: `amc-studio.sh` (the launcher), `launch-studio.sh` (the steps it runs, shared with the macOS app) and `icons/hicolor/{48x48,128x128,256x256,512x512}/apps/agent-maturity-compass-studio.png`
+- Windows: `Open AMC.cmd`, `Open AMC.ps1`, `startLink.mjs` (it opens the chat) and `amc-studio.ico` (the icon of the Start menu shortcut the launcher makes)
+- Linux: `amc-studio.sh` (the launcher), `launch-studio.sh` (the steps it runs, shared with the macOS app), `startLink.mjs` (it opens the chat) and `icons/hicolor/{48x48,128x128,256x256,512x512}/apps/agent-maturity-compass-studio.png`
 
 Each launcher app verifies the included tarball digest, installs that exact AMC package into a version-pinned per-user runtime, and runs its private `amc` executable. It never falls back to an older global `amc` install. Studio binds only to loopback, on the app's own ports (below), and every launcher starts your own workspace by default, with A4 Forge on (it is on by default; only `AMC_A4_PREVIEW=0` turns it off) and the console's home page first.
 
@@ -242,8 +242,24 @@ The launcher files live in `scripts/desktop/`: `StudioApp.m` (the macOS window),
 
 Both are generated and unit-tested on macOS only; neither has been run on a real Windows or Linux machine yet.
 
-- **Windows.** Double-click `Open AMC.cmd` (add `-Demo` for the view-only demo, `-Stop` to stop it). It checks Node.js, installs the runtime under `%LOCALAPPDATA%\Agent Maturity Compass`, starts your own workspace on the app's ports (so a terminal `amc up` on 3210 to 3212 can run beside it), and on first launch asks in its window for the password of your owner account (`amc user init`). The first run adds a Start menu shortcut, `AMC`, with `amc-studio.ico` as its icon (`-NoShortcut` skips it); the shortcut runs the `.cmd` file from the extracted folder, so keep that folder, and a problem's message stays on screen until you press a key.
-- **Linux.** `sh ./amc-studio.sh` in a terminal does the same, with data under `~/.local/share/agent-maturity-compass`, and opens the console with `xdg-open`. `sh ./amc-studio.sh --add-to-menu` writes `~/.local/share/applications/agent-maturity-compass-studio.desktop` (it runs the launcher in a terminal, so AMC can ask for the owner password) and copies the PNG icons into `~/.local/share/icons/hicolor`.
+Both check Node.js, install the runtime, start your own workspace on the app's ports and open a chat in your browser. A terminal `amc up` on 3210 to 3212 can run beside them. You need no password for the first chat, as in the Mac app.
+
+- **Windows.** Double-click `Open AMC.cmd`. The runtime and your workspace are under `%LOCALAPPDATA%\Agent Maturity Compass`. The first run adds a Start menu shortcut, `AMC`, with `amc-studio.ico` as its icon (`-NoShortcut` skips it). A problem's message stays on screen until you press a key.
+- **Linux.** Run `sh ./amc-studio.sh` in a terminal. The data is under `~/.local/share/agent-maturity-compass`. `sh ./amc-studio.sh --add-to-menu` adds AMC, with its icons, to your applications menu.
+
+| What you want | Windows | Linux |
+| --- | --- | --- |
+| Open your chat | `Open AMC.cmd` | `sh ./amc-studio.sh` |
+| Make an account and keep your chats | `Open AMC.cmd -Account` | `sh ./amc-studio.sh --account` |
+| Start AMC with the computer | `Open AMC.cmd -StartWithComputer` | `sh ./amc-studio.sh --start-with-computer` |
+| Not start AMC with the computer | `Open AMC.cmd -NotWithComputer` | `sh ./amc-studio.sh --not-with-computer` |
+| Look at the demo, view only | `Open AMC.cmd -Demo` | `sh ./amc-studio.sh --demo` |
+| Stop AMC | `Open AMC.cmd -Stop` | `sh ./amc-studio.sh --stop` |
+
+- The launcher hands the chat to your browser with a link that works once, for ten minutes. The link stands in the terminal only when no browser opens. It is in no log.
+- Some workspaces need a named owner, for example one with rules for regulated work or one behind a proxy. The launcher then asks for the owner's password in its window (`amc user init`) and opens the page for signing in.
+- Starting with the computer is off until you choose it, and AMC must have been opened once. It then starts without a page and without a question. On Windows it is a shortcut in your Startup folder. On Linux it is `~/.config/autostart/agent-maturity-compass-studio.desktop`.
+- The shortcuts and menu entries run the launcher from the extracted folder, so keep the folder where it is.
 
 ## Why the app does not carry its dependencies
 

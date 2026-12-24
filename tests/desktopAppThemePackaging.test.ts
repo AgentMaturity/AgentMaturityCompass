@@ -93,6 +93,9 @@ describe("desktop app packaging and visual identity", () => {
     expect(script).not.toContain('up --demo --no-open >>"$LOG_FILE" 2>&1 || true');
     expect(script).not.toContain("open \\\"http://127.0.0.1:3212/w/demo/console/\\\"");
     expect(script).toContain("writeWindowsStudioApp");
+    // Both launchers open the chat through the helper, so it lies beside them in the package and the release check looks for it.
+    expect(script.match(/"startLink\.mjs"\), join\(targetDir, "startLink\.mjs"\)/g)).toHaveLength(2);
+    expect(read("scripts/verify-desktop-installers.mjs").match(/`\$\{base\}\/startLink\.mjs`/g)).toHaveLength(2);
     expect(script).toContain("Open AMC.cmd");
     // The launchers open the console on the port Studio bound (state.json apiPort), not an assumed 3212.
     expect(script).not.toContain("http://127.0.0.1:3212/");

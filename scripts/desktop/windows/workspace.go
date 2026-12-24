@@ -15,7 +15,7 @@ var runtimeVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$`)
 func evergreenRuntime(version string) bool { return runtimeVersion.MatchString(version) }
 
 func studioHost() string       { return "127.0.0.1:" + strconv.Itoa(studioPort) }
-func workspaceAddress() string { return "http://" + studioHost() + "/console/a4?try=1" }
+func workspaceAddress() string { return "http://" + studioHost() + "/console/chat" }
 
 // Only the app's supervised Studio belongs in the workspace. A different port
 // on the same PC can belong to an entirely different application.

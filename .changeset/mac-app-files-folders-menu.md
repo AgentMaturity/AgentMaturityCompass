@@ -23,3 +23,5 @@ Links open the Mac app at one place: `amc://chat/new`, `amc://chat/<number>`, `a
 **File**, **New Window** (Shift-Command-N) opens another window with a chat, up to eight. Hold Command and press a link to open its page in a new window.
 
 Double-click a case file (`.amcaudit`) and the Mac app opens its checker with the file in it. You type the check code and read whether the file was changed. **File**, **Check a File** does the same.
+
+On Windows and Linux the launcher opens a chat in your browser without a password, as the Mac app does. `-Account` and `--account` make your account when you want one. `-StartWithComputer` and `--start-with-computer` start AMC with the computer. It is off until you choose it.

@@ -401,6 +401,7 @@ It needs macOS ${MACOS_MINIMUM} or later. It does not bundle Electron, Chromium,
 
 function writeWindowsStudioApp(targetDir, tarballName, tarballDigest) {
   writeUpdateCheck(targetDir);
+  cpSync(join(root, "scripts", "desktop", "startLink.mjs"), join(targetDir, "startLink.mjs"));
   const ps1Name = studioWindowsPs1Name;
   const cmdName = studioWindowsCmdName;
   const ps1 = desktopFile("studio-windows.ps1", { PACKAGE_NAME: tarballName, PACKAGE_SHA256: tarballDigest, NODE_MIN_MAJOR: nodeMajor });
@@ -428,6 +429,7 @@ function writeWindowsStudioApp(targetDir, tarballName, tarballDigest) {
 // with a .desktop file).
 function writeLinuxStudioApp(targetDir, tarballName, tarballDigest) {
   writeUpdateCheck(targetDir);
+  cpSync(join(root, "scripts", "desktop", "startLink.mjs"), join(targetDir, "startLink.mjs"));
   writeFileSync(join(targetDir, "launch-studio.sh"), launchStudioScript("linux", tarballName, tarballDigest), { mode: 0o755 });
   writeFileSync(join(targetDir, "amc-studio.sh"), desktopFile("amc-studio-linux.sh", {}), { mode: 0o755 });
   for (const [size, source] of [[48, "amc-studio-48.png"], [128, "amc-studio-128.png"], [256, "amc-studio-256.png"], [512, "amc-studio.png"]]) {
@@ -467,14 +469,14 @@ When you quit the app it offers to stop AMC, and stops the one it started unless
     },
     "windows-x64": {
       command: `& ".\\${studioWindowsCmdName}"`,
-      about: `The ${studioAppName} launcher starts AMC in your own workspace and opens ${studioUrl} in your browser. On first launch it creates the workspace in %LOCALAPPDATA%\\Agent Maturity Compass, asks you in its window for the password of your owner account, and adds a Start menu shortcut with the AMC icon. Add \`-Demo\` for the view-only demo. It uses the app's own ports (3230 to 3232), so a Studio started with \`amc up\` in a terminal can run beside it. It does not bundle Electron or a browser runtime. Not yet tested on a Windows machine.
+      about: `The ${studioAppName} launcher starts AMC in your own workspace and opens ${studioUrl} in your browser. On first launch it creates the workspace in %LOCALAPPDATA%\\Agent Maturity Compass, opens a chat without a password, and adds a Start menu shortcut with the AMC icon. Add \`-Account\` to make your account, \`-StartWithComputer\` or \`-NotWithComputer\` to choose if AMC starts with this computer, and \`-Demo\` for the view-only demo. It uses the app's own ports (3230 to 3232), so a Studio started with \`amc up\` in a terminal can run beside it. It does not bundle Electron or a browser runtime. Not yet tested on a Windows machine.
 
 AMC keeps running after you close the browser tab or the launcher window. Stop it with:`,
       stop: studioWindowsStopCommand
     },
     "linux-x64": {
       command: "sh ./amc-studio.sh",
-      about: `\`amc-studio.sh\` starts AMC in your own workspace (in ~/.local/share/agent-maturity-compass) and opens ${studioUrl} in your browser. On first launch it asks in the terminal for the password of your owner account. Add \`--demo\` for the view-only demo. \`sh ./amc-studio.sh --add-to-menu\` adds AMC, with its icon, to your applications menu. It does not bundle Electron or a browser runtime. Not yet tested on a Linux desktop.
+      about: `\`amc-studio.sh\` starts AMC in your own workspace (in ~/.local/share/agent-maturity-compass) and opens ${studioUrl} in your browser. The first launch opens a chat without a password. Add \`--account\` to make your account, \`--start-with-computer\` or \`--not-with-computer\` to choose if AMC starts with this computer, and \`--demo\` for the view-only demo. \`sh ./amc-studio.sh --add-to-menu\` adds AMC, with its icon, to your applications menu. It does not bundle Electron or a browser runtime. Not yet tested on a Linux desktop.
 
 AMC keeps running after you close the browser tab or the terminal. Stop it with:`,
       stop: studioLinuxStopCommand

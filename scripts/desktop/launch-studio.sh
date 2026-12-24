@@ -3,7 +3,7 @@
 # The macOS app runs it and reads the KEY=value lines it prints on stdout; on Linux amc-studio.sh runs it in a terminal.
 # Lines: AMC_STATUS (progress), AMC_ERROR (why it stopped), AMC_INSTANCE (pid and start time for Quit),
 # AMC_STUDIO_URL, AMC_SESSION (the owner's console session cookie, macOS only), AMC_TITLE, AMC_STARTED,
-# AMC_PACKAGE_DIGEST, AMC_NODE (the Node.js it uses), AMC_STAYS and AMC_FOLDER_NEW (own-folder.sh) and the info paths.
+# AMC_PACKAGE_DIGEST, AMC_NODE (the Node.js it uses), AMC_STAYS and AMC_FOLDER_NEW (own-folder.sh), AMC_NO_ACCOUNT (Linux) and the info paths.
 # No secret goes to the log, to a file or into a process's arguments: secrets move through pipes, the environment of
 # amc itself, and the macOS Keychain (security -i reads its command from stdin).
 # Every network step has a time limit, and a signal (the app quitting) stops what this run started before it exits.
@@ -160,9 +160,7 @@ read_console_user() {
 
 # ---- Processes: time limits, and nothing left running when this script is stopped ----------------------------------
 
-CHILD=""
-WATCHDOG=""
-STARTING_DIR=""
+CHILD="" WATCHDOG="" STARTING_DIR=""
 
 # Stops a process and every process under it (npm starts node, prebuild-install, node-gyp and compilers).
 kill_tree() {
@@ -524,8 +522,7 @@ preview_require_empty() {
 
 preview_create_secret() {
   # No -U. An entry created between checking and writing wins, even when its value cannot be read.
-  printf 'add-generic-password -a %s -s %s -w %s
-' "$KEY" "$1" "$2" | security -i >/dev/null 2>&1 || return 1
+  printf 'add-generic-password -a %s -s %s -w %s\n' "$KEY" "$1" "$2" | security -i >/dev/null 2>&1 || return 1
   [ "$(keychain_read "$1" "$KEY")" = "$2" ]
 }
 
@@ -634,18 +631,20 @@ sign_in() {
   say "AMC_SESSION=$SESSION"
 }
 
-# ---- Linux: the owner account is made at the terminal, with a password the person types -------------------------------
-
-create_owner_at_terminal() {
-  if ! (: </dev/tty) 2>/dev/null; then
-    fail "Your workspace needs an owner account, and AMC asks for its password in a terminal. Open AMC from your applications menu, or run amc-studio.sh in a terminal."
-  fi
-  CONSOLE_USER=$(console_user_name)
+# ---- Linux: the chat opens from the terminal, so its link passes no script and no log -------------------------------
+at_terminal() {
+  if (: </dev/tty) 2>/dev/null; then (in_dir "$WORKSPACE_DIR" "$@") </dev/tty >/dev/tty 2>&1
+  else (in_dir "$WORKSPACE_DIR" "$@") </dev/null >/dev/null 2>>"$LOG_FILE"; fi
+}
+open_chat() {
+  at_terminal node "$APP_RESOURCES_DIR/startLink.mjs" open "$RUNTIME_DIR" "$PORT" && return 0 || STATUS=$?
+  [ "$STATUS" = 4 ] && [ -z "${1:-}" ] || fail "AMC could not open your chat. Stop AMC with amc-studio.sh --stop. Then start it from your applications menu or in a terminal."
+  CONSOLE_USER=$(console_user_name) # This workspace needs a named owner.
   say "AMC_STATUS=Create the owner account you will sign in with ($CONSOLE_USER). AMC asks for its password now."
-  if ! (cd "$WORKSPACE_DIR" && "$AMC_BIN" user init --username "$CONSOLE_USER") </dev/tty >/dev/tty 2>&1; then
-    fail "AMC could not create your owner account; what amc said is shown above. Then $AGAIN."
-  fi
+  at_terminal "$AMC_BIN" user init --username "$CONSOLE_USER" \
+    || fail "AMC could not create your owner account. Open AMC from your applications menu, or run amc-studio.sh in a terminal."
   printf '%s\n' "$CONSOLE_USER" > "$USER_FILE"
+  open_chat again
 }
 
 # ---- Modes ----------------------------------------------------------------------------------------------------------
@@ -706,10 +705,7 @@ run_workspace() {
     KEY=$(workspace_key)
     if [ "$PREVIEW" = 1 ]; then preview_workspace
     elif [ -f "$WORKSPACE_DIR/.amc/users.yaml" ]; then start_studio "$WORKSPACE_DIR" ${OWN:+--no-baseline}; else first_run_setup; fi
-  else
-    start_studio "$WORKSPACE_DIR"
-    [ -f "$WORKSPACE_DIR/.amc/users.yaml" ] || create_owner_at_terminal
-  fi
+  else start_studio "$WORKSPACE_DIR"; fi
   PORT=$(studio_port "$WORKSPACE_DIR" "$AMC_STUDIO_PORT")
   [ "$PREVIEW" != 1 ] || [ "$PORT" = "$AMC_STUDIO_PORT" ] || fail "The console address changed. Please restart AMC Preview."
   [ -z "$OWN" ] || [ "$PORT" = "$AMC_STUDIO_PORT" ] || say "AMC_STAYS=1"
@@ -742,6 +738,10 @@ run_workspace() {
       person verify || fail "AMC could not confirm which program opened your local console, so it kept your password in Keychain."
       [ "$TERMINAL_OWNER" = 1 ] || sign_in
     fi
+  fi
+  if [ "$STUDIO_OS" = linux ] && [ "${AMC_AT_LOGIN:-}" != 1 ]; then
+    if [ "$MODE" = account ]; then at_terminal "$AMC_BIN" account || fail "AMC did not make your account. Run amc-studio.sh --account in a terminal to try again."
+    else open_chat; [ "$(person state)" != first ] || say "AMC_NO_ACCOUNT=1"; fi
   fi
   STARTING_DIR=""
   if [ -n "$OWN" ]; then say "AMC_TITLE=${OWN##*/}"; else say "AMC_TITLE=My workspace"; fi
