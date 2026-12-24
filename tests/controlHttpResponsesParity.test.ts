@@ -215,13 +215,17 @@ const routerCases: Array<[string, string, string, string, number, () => Record<s
   ["login JSON parse error", "/host/api/login", "POST", "{", 400, () => ({})],
   ["login body limit", "/host/api/login", "POST", " ".repeat(257), 413, () => ({})],
   ["native authentication", "/w/alpha/api/v1/native-tasks", "POST", "{", 401, () => ({})],
-  ["invalid workspace native error", "/w/x/readyz", "GET", "", 500, () => ({})],
   ["default alias query redirect", "/api/status?agentId=default", "GET", "", 307, () => ({})],
   ["not found", "/unmatched", "GET", "", 404, () => ({})]
 ];
 describe("actual public workspace router HTTP parity", () => {
   it.each(routerCases)("%s", async (_name, path, method, body, status, headers) => {
     expect((await parity(routerUrls, path, method, body, headers())).status).toBe(status);
+  });
+  it("a workspace id of the wrong form gets a sentence, where the frozen router only failed", async () => {
+    expect((await wire(routerUrls[0]!, "/w/x/readyz", "GET", "", {})).status).toBe(500);
+    const current = await wire(routerUrls[1]!, "/w/x/readyz", "GET", "", {});
+    expect(current.status).toBe(400); expect(current.body).toContain("That is not a workspace id.");
   });
   it("tenant membership refusal remains independent of response sharing", async () => {
     const result = await parity(routerUrls, "/w/beta/console", "GET", "", { cookie: memberCookie });
