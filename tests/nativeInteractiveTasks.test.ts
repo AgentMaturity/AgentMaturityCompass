@@ -162,19 +162,17 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     const root = workspace(), sessionId = seedSession(root);
     const result = await terminal(root, route(root), [
       { waitFor: "you> ", send: "/resume\r" },
-      { waitFor: "Session number to inspect \\(blank cancels\\): ", send: "1\r" },
-      { waitFor: "Type resume to select this session \\(blank cancels\\): ", send: "resume\r" },
+      { waitFor: "Go on with which chat\\? Type a number \\(Enter cancels\\): ", send: "1\r" },
       { waitFor: "you> ", send: "WP30 explicit resumed task\r" },
       { waitFor: "reply recorded" },
       { waitFor: "you> ", send: "/exit\r" }
     ]);
     expect(result.code, result.output).toBe(0);
-    expect(result.output).toContain(`Session selected: ${sessionId}.`);
-    expect(result.output).toContain("Transcript (what the model saw)");
+    expect(result.output).toContain("/inspect shows all of it. Your next question goes on from here.");
     const events = readNativeSessionEvents(root, sessionId);
     expect(events.filter(row => row.event_type === "session/resume")).toHaveLength(1);
     expect(events.filter(row => row.event_type === "turn/start")).toHaveLength(2);
-    measured("find-inspect-resume-without-id-copy", result, 5);
+    measured("find-inspect-resume-without-id-copy", result, 4);
   }, 110_000);
 
   test("cancel session selection without acquiring its writer or changing its native history", async () => {
@@ -182,8 +180,8 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     const before = readNativeSessionEvents(root, sessionId).map(row => row.event_hash);
     const result = await terminal(root, route(root), [
       { waitFor: "you> ", send: "/resume\r" },
-      { waitFor: "Session number to inspect \\(blank cancels\\): ", send: "\r" },
-      { waitFor: "Session selection cancelled; no writer acquired\\." },
+      { waitFor: "Go on with which chat\\? Type a number \\(Enter cancels\\): ", send: "\r" },
+      { waitFor: "Nothing was changed\\." },
       { waitFor: "you> ", send: "/exit\r" }
     ]);
     expect(result.code, result.output).toBe(0);
@@ -253,13 +251,20 @@ test.skipIf(process.platform === "win32")("creates and navigates a signed bookma
 }, 110_000);
 
 test.skipIf(process.platform === "win32")("a chat that is shown again keeps its colours and shows no signs in place of them", async () => {
-  const root = workspace(); seedSession(root);
+  const root = workspace(), id = seedSession(root);
   const result = await terminal(root, route(root), [
-    { waitFor: "you> ", send: "/resume 1\r" },
-    { waitFor: "Type resume to select this session \\(blank cancels\\): ", send: "\r" },
+    { waitFor: "you> ", send: "/resume\r" },
+    { waitFor: "Go on with which chat", send: "navigation" },
+    { waitFor: "\u276f Seed released session for navigation", send: "\r" },
+    { waitFor: "You asked: Seed released session for navigation" },
+    { waitFor: "you> ", send: "/inspect\r" },
+    { waitFor: "Transcript \\(what the model saw\\)" },
+    { waitFor: "you> ", send: "a question in the old chat\r" },
+    { waitFor: "reply recorded" },
     { waitFor: "you> ", send: "/quit\r" }
   ], { term: "xterm-256color", colour: true });
   expect(result.code, result.output).toBe(0);
+  expect(readNativeSessionEvents(root, id).filter(row => row.event_type === "turn/start")).toHaveLength(2);
   expect(result.output).toContain("Transcript (what the model saw)");
   expect(result.output).not.toContain("\\u001b");
 }, 110_000);

@@ -45,6 +45,8 @@ export interface ChatBox {
   readonly stash: () => () => void;
   /** Writes something above the box and draws the box again below it. */
   readonly above: (write: () => void) => void;
+  /** Gives every key to a list until the person has chosen; Esc ends the signal. Null when this terminal shows no such list. */
+  readonly choose: <T>(ask: (signal: AbortSignal) => Promise<T>) => Promise<T> | null;
   /** Tells the terminal again to say what is pasted; an approval switches that off. */
   readonly listen: () => void;
   readonly close: () => void;
@@ -149,21 +151,20 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
     const known = new Set(editor.history?.map(unfold));
     editor.history?.push(...earlier().map(words => words.replace(CONTROLS, "")).filter(words => words !== "" && !known.has(words)).map(fold));
   };
-  const find = async () => {
+  const choose = async <T>(ask: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     const wanted = new AbortController();
     searching = wanted;
-    try {
-      load();
-      const questions = editor.history?.map(unfold) ?? [];
-      if (questions.length === 0) { above(() => { say("There are no earlier questions yet."); }); return; }
-      erase();
-      terminal.pause();
-      const taken = await search(questions, wanted.signal);
-      // The list switched the keys of the terminal back; without this the next Enter is lost.
-      setRaw(); terminal.resume();
-      editor.prevRows = 0;
-      if (taken === null) editor._refreshLine(); else fill(taken);
-    } finally { searching = null; }
+    try { terminal.pause(); return await ask(wanted.signal); }
+    // The list switched the keys of the terminal back; without this the next Enter is lost.
+    finally { setRaw(); terminal.resume(); editor.prevRows = 0; searching = null; }
+  };
+  const find = async () => {
+    load();
+    const questions = editor.history?.map(unfold) ?? [];
+    if (questions.length === 0) { above(() => { say("There are no earlier questions yet."); }); return; }
+    erase();
+    const taken = await choose(signal => search(questions, signal));
+    if (taken === null) editor._refreshLine(); else fill(taken);
   };
 
   /** A key while the AI works. True when it is done with. */
@@ -222,6 +223,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
   listen();
   return {
     above, listen,
+    choose: ask => base === undefined ? null : choose(ask),
     open: words => {
       if (base === undefined) return words.length === 0;
       const mine = editor.line;

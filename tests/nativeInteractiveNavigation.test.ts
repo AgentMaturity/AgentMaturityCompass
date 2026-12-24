@@ -41,20 +41,20 @@ it("never treats an active writer as released, even after its turn was sealed", 
   try {
     const selected = listNativeInteractiveSessions(workspace, "default")[0]!;
     expect(selected).toMatchObject({ state: "active", canResume: false });
-    expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow(/released/);
+    expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow(/open in another window/);
   } finally { service.releaseWithoutClosing(); }
 });
 it("shows sealed sessions as inspect/fork only", () => {
   const service = session("sealed"); service.close({ reason: "completed" }); service.disposeWithoutClosing();
   const selected = listNativeInteractiveSessions(workspace, "default")[0]!;
   expect(selected).toMatchObject({ state: "sealed", canResume: false });
-  expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow(/released/);
+  expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow(/closed for good/);
 });
 it("keeps imported or foreign runtime history browse-only", () => {
   const service = session("foreign", "jsonl", "claude"); service.releaseWithoutClosing();
   const selected = listNativeInteractiveSessions(workspace, "default")[0]!;
   expect(selected).toMatchObject({ source: "imported", canResume: false });
-  expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow(/Only native history/);
+  expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow(/made by another program/);
 });
 it("refuses stale selection when new signed rows have changed the selected session", () => {
   const service = session("changed"); service.releaseWithoutClosing();

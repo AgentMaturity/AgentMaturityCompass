@@ -110,6 +110,10 @@ export function loadChatSettings(workspace: string, sessionId: string, amcHome =
   } catch { return null; }
 }
 
+/** The choices of the chat before go when an old chat brings its own. */
+export const withoutChatSettings = <T extends object>(options: T): T =>
+  ({ ...options, ...Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact"].map(key => [key, undefined])) });
+
 /**
  * Fill in what the person did not pass from a session's saved settings; anything passed on the command line wins. The tool
  * level is left out here: chat uses a saved one as its default (chatDefaults), so it never counts as the person's own

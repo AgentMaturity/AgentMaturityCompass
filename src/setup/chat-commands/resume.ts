@@ -1,50 +1,41 @@
-import { escapeTerminalControls } from "../../tools/builtin/askUserTool.js";
-import { assertNativeInteractiveSelection, listNativeInteractiveSessions, renderNativeInteractiveSession, type NativeInteractiveSessionSummary } from "../nativeInteractiveNavigation.js";
-import { escapeExceptColour } from "../../utils/terminalEscape.js";
+import { hasWords } from "../nativeChatHistory.js";
+import { listChats, renderChatRow, renderNativeInteractiveSession, type NativeChatRow } from "../nativeInteractiveNavigation.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
-function list({ workspace, agentId, log }: ChatCommandView): NativeInteractiveSessionSummary[] {
-  const rows = listNativeInteractiveSessions(workspace, agentId);
-  log("Recent sessions (metadata checked; payloads not read; no writer acquired):");
-  rows.forEach((row, at) => log(`${at + 1}. ${renderNativeInteractiveSession(row)}`));
-  if (!rows.length) log("No recorded conversations are available.");
-  return rows;
+/** A number of the list, words of a name, or a list to choose from. Null when the person takes nothing. */
+async function find(words: string, rows: readonly NativeChatRow[], { say, pick }: ChatCommandView): Promise<NativeChatRow | null> {
+  const numbered = /^[1-9][0-9]*$/.test(words) ? rows[Number(words) - 1] : undefined;
+  if (numbered !== undefined) return numbered;
+  const found = words === "" ? rows : rows.filter(row => row.name !== null && hasWords(row.name, words));
+  if (found.length === 0) { say("No chat has these words."); return null; }
+  if (found.length === 1 && words !== "") return found[0]!;
+  const taken = await pick("Go on with which chat?", found.map(row => ({ name: renderChatRow(row), value: row })));
+  if (taken === null) say("Nothing was changed.");
+  return taken;
 }
-
-/** A list that cannot be read is said, and the chat goes on. */
-const orSay = (work: (words: string, chat: ChatCommandView) => Promise<void>): ChatCommand["run"] => async (words, chat) => {
-  try { await work(words, chat); }
-  catch (error) { chat.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }
-};
-
-export const sessions: ChatCommand = {
-  name: "sessions",
-  group: "chat",
-  pro: true,
-  description: "List the last chats of this folder",
-  run: orSay(async (_, chat) => { list(chat); })
-};
 
 export const resume: ChatCommand = {
   name: "resume",
+  also: ["sessions"],
   group: "chat",
-  words: "[number]",
+  words: "[words]",
   description: "Go on with an earlier chat",
-  run: orSay(async (words, chat) => {
-    const { workspace, agentId, log, error, question, amc, change } = chat;
-    const rows = list(chat);
-    if (!rows.length) return;
-    const choice = words || await question("Session number to inspect (blank cancels): ");
-    if (!choice?.trim()) { log("Session selection cancelled; no writer acquired."); return; }
-    const selected = /^[1-9][0-9]*$/.test(choice.trim()) ? rows[Number(choice.trim()) - 1] : undefined;
-    if (!selected) { error("Choose a listed session number; no writer acquired."); return; }
-    log(renderNativeInteractiveSession(selected));
-    const report = await amc(["session", "show", "--", selected.sessionId]);
-    if (report.stdout.trim()) log(escapeExceptColour(report.stdout.trimEnd()));
-    if (report.code !== 0 || report.truncated || report.cancelRequested) { error("Session inspection did not settle completely; no selection was changed."); return; }
-    assertNativeInteractiveSelection(workspace, agentId, selected);
-    if (await question("Type resume to select this session (blank cancels): ") !== "resume") { log("Session selection cancelled; no writer acquired."); return; }
-    change({ chat: assertNativeInteractiveSelection(workspace, agentId, selected) });
-    log(`Session selected: ${selected.sessionId}. The next explicit task verifies history before acquiring its writer.`);
-  })
+  async run(words, chat) {
+    const { workspace, agentId, log, say, question, own } = chat, rows = listChats(workspace, agentId);
+    if (rows.length === 0) { say("There is no earlier chat in this folder."); return; }
+    if (words === "all") {
+      rows.forEach((row, at) => { log(`${at + 1}. ${renderChatRow(row)}`); log(`   ${renderNativeInteractiveSession(row.chat)}`); });
+      return;
+    }
+    const row = await find(words, rows, chat);
+    if (row === null) return;
+    const { sessionId, state } = row.chat;
+    if (sessionId === chat.sessionId && !chat.copyWaits) { say("You are in this chat already."); return; }
+    const copy = state === "active" || state === "sealed";
+    if (copy) {
+      say(state === "active" ? "This chat is open in another window. Close it there, or go on in a copy of it here." : "This chat is closed for good. A copy of it can go on.");
+      if ((await question("Make a copy? Type y (Enter cancels): "))?.trim().toLowerCase() !== "y") { say("Nothing was changed."); return; }
+    }
+    await own.open(row, copy);
+  }
 };

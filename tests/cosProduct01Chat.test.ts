@@ -131,7 +131,8 @@ vi.mock("../src/setup/nativeInteractiveNavigation.js", () => {
   const row = { sessionId: "known-session", source: "native", state: "released", canResume: true, agentId: "reviewer",
     parentSessionId: null, headEventId: "head", headEventHash: "a".repeat(64), updatedAt: 1, turns: 1 };
   return {
-    listNativeInteractiveSessions: () => [row], renderNativeInteractiveSession: () => "Session known-session · released",
+    listChats: () => [{ chat: row, name: "March invoice", ai: null }], renderChatRow: () => "March invoice · today", renderNativeInteractiveSession: () => "Session known-session · released",
+    lastWords: () => ["You asked: How much is it?", "It is 12."],
     assertNativeInteractiveSelection: () => {
       seam.selectionChecks++;
       if (seam.changedSelectionAt === seam.selectionChecks) throw new Error("Session changed since selection. Use /resume again; no task was sent.");
@@ -261,13 +262,12 @@ describe("P01 connected native chat behavior", () => {
   });
 
   it("rechecks selected history before task dispatch and refuses a newly stale session", async () => {
-    seam.answers = ["/resume", "1", "resume", "explicit task", "/exit"];
-    seam.changedSelectionAt = 3;
-    seam.results = [{ code: 0, body: { inspected: true } }];
+    seam.answers = ["/resume", "1", "explicit task", "/exit"];
+    seam.changedSelectionAt = 2;
     await run();
-    expect(seam.selectionChecks).toBe(3);
-    expect(seam.commands).toHaveLength(1);
-    expect(seam.commands[0]).toEqual(expect.arrayContaining(["session", "show", "--", "known-session"]));
+    expect(seam.selectionChecks).toBe(2);
+    expect(seam.commands).toEqual([]);
+    expect(logs).toEqual(expect.arrayContaining(["You asked: How much is it?", "It is 12."]));
     expect(errors.join("\n")).toContain("Session changed since selection");
     expect(logs.join("\n")).not.toContain("Running stub/");
   });
@@ -284,7 +284,7 @@ describe("P01 connected native chat behavior", () => {
     seam.answers = ["/help", "/exit"];
     await run();
     expect(seam.commands).toEqual([]);
-    expect(logs.join("\n")).toMatch(/\/resume \[number\] +Go on with an earlier chat/);
+    expect(logs.join("\n")).toMatch(/\/resume \[words\] +Go on with an earlier chat/);
     expect(logs.join("\n")).toContain("Tab completes");
     expect(fail).not.toHaveBeenCalled();
   });

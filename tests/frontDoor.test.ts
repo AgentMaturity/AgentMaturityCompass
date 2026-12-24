@@ -27,6 +27,16 @@ function state(over: Partial<FrontDoorState> = {}): FrontDoorState {
     hasRun: false, lastChoice: null, ...over };
 }
 
+it("offers to go on with the last chat only when there is one, by its first words, and starts it", async () => {
+  expect(menuOptions(state()).map(option => option.value)).not.toContain("last-chat");
+  expect(menuOptions(state({ lastChat: null })).map(option => option.value)).not.toContain("last-chat");
+  expect(menuOptions(state({ lastChat: "The March invoice\u001b[2J" }))[1]).toEqual({ value: "last-chat", name: "Go on with your last chat: The March invoice\\u001b[2J" });
+  expect(menuOptions(state({ lastChat: "" }))[1]!.name).toBe("Go on with your last chat");
+  const f = fake(["last-chat"]);
+  await runFrontDoor(f.io);
+  expect(f.amc).toEqual([["(chat env)", "agent-loop", "chat", "--continue"]]);
+});
+
 const values = (s: FrontDoorState): FrontDoorChoice[] => menuOptions(s).map((option) => option.value);
 
 describe("front door gate", () => {

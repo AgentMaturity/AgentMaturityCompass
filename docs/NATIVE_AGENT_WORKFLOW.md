@@ -84,7 +84,7 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | In chat | Behavior |
 |---|---|
 | `/clear`, `/new` | Clears the screen and starts a new chat with the next question. The earlier chat is kept and can be resumed. |
-| `/resume` | Lists the last chats, shows the one you choose and goes on with it. `/resume 2` takes the second one. |
+| `/resume`, `/sessions` | Lists the earlier chats of this folder by their first words, with the time, the number of answers and the AI. Type a word and the list gets shorter. `/resume invoice` looks for a word at once, `/resume 2` takes the second chat, `/resume all` shows the ids. The chat goes on with the AI, the tools and the limits it was begun with, and its last question and answer appear. A chat that is open in another window goes on in a copy, after your yes. |
 | `/fork`, `/branch` | The next question goes on in a copy of this chat. This chat stays as it is. `/fork cancel` takes it back. |
 | `/model` | Shows the AI. `/model NAME` uses another AI of the same company from the next question, which goes on in a copy of the chat; the stand-in AI has no others. |
 | `/plan` | Switches planning on or off: the AI only reads and hands you a plan. |
@@ -102,6 +102,10 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | Ctrl-C | While the AI works, asks AMC to cancel. In a box with words, empties the box. On an empty box, leaves the chat. Read the resulting status; cancellation is not successful task completion. |
 
 A message can have several lines. Ctrl+J, Alt+Enter, or `\` and then Enter start a new line; Shift+Enter does too in a terminal that sends it. A pasted text is one message. When it has more than ten lines or more than 1,000 letters, the box shows a short form such as `[pasted text 1, 48 lines]`, and AMC sends the whole text. A pasted text is never a command, an `@path` in it attaches no file, and control signs are left out. The up arrow brings back your earlier questions to this agent in this folder, also those of earlier chats, and Ctrl+R searches them. AMC reads them from the signed record. When a folder has several accounts, only an owner gets the questions of other chats. A message that you did not send is not kept. With `TERM=dumb` the box takes single lines.
+
+When a folder has several accounts, only an owner sees the words of other chats. An earlier chat of another AI company needs the saved key of that company; its address is the usual one, not the `--base-url` of the chat you are in. When the program of a chat ended in the middle of an answer, `/resume` names the command that repairs it.
+
+In the menu of `amc`, **Go on with your last chat** starts `amc agent-loop chat --continue`. It stands there when this folder has a chat that can go on.
 
 While chat waits for your question, it keeps one AMC program loaded, so the answer starts sooner. That program reads nothing of the folder and records nothing until your question is there, and a changed rule counts for that question. It ends when you choose another AI, after ten minutes, and when you leave.
 

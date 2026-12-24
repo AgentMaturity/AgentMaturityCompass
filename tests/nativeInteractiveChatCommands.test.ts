@@ -68,7 +68,7 @@ test("/help shows ten commands in groups, /help all every one, and each line fit
   expect(names(false)).toEqual(["clear", "fork", "resume", "exit", "model", "plan", "help", "inspect", "verify", "cost"]);
   expect(names(true).sort()).toEqual(own.map(one => one.name).sort());
   for (const line of helpLines(own, true).filter(one => one.startsWith("  "))) { expect(line.length, line).toBeLessThanOrEqual(60); expect(line).not.toMatch(/[—–]/); }
-  expect(helpLines(own, true).at(-1)).toBe("Other names: /new is /clear, /branch is /fork, /usage is /cost, /quit is /exit.");
+  expect(helpLines(own, true).at(-1)).toBe("Other names: /new is /clear, /branch is /fork, /sessions is /resume, /usage is /cost, /quit is /exit.");
   const { said, problems } = await chat("?", "/help all");
   expect(problems).toEqual([]);
   expect(said).toContain("/help all shows every command.");
@@ -140,7 +140,7 @@ test("/extensions, /load, /unload, /sessions, /mcp, /plan, /status and /steer an
   expect(questions).toEqual([]);
   expect(said).toContain("\"loaded\": []");
   expect(said).toContain("No add-on is loaded in this chat.");
-  expect(said).toContain("No recorded conversations are available.");
+  expect(said).toContain("There is no earlier chat in this folder.");
   expect(said).toContain("Limits per question:");
   expect(problems).toHaveLength(3);
   expect(problems[1]).toContain("Plan mode narrows the workspace tools");

@@ -1,4 +1,5 @@
 import type { NativeExtensionManager } from "../../extensions/nativeExtensionRuntime.js";
+import type { NativeChatRow } from "../nativeInteractiveNavigation.js";
 import type { ChatCommand } from "./command.js";
 
 /** The inside of the chat that its own commands show and switch. Other commands use the rest of ChatCommandView. */
@@ -16,5 +17,7 @@ export interface ChatOwn {
   readonly waiting: () => readonly string[];
   /** The record of the answer that is being written, or of the last one. */
   readonly record: () => string | null;
+  /** Goes on with an old chat or a copy of it, with the AI, the tools and the limits that it was begun with, and shows its last words. Throws when AMC refuses it. */
+  readonly open: (row: NativeChatRow, copy: boolean) => Promise<void>;
   readonly leave: () => void;
 }
