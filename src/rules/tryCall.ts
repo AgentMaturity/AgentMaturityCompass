@@ -38,7 +38,7 @@ const REFUSED: Readonly<Record<string, string>> = {
 const never = (sentence: string): Judged => ({ is: "never", sentence });
 
 /** Why the signed line itself refuses the call, or null. */
-function lineRefuses(workspace: string, tool: ToolDefinition, args: Readonly<Record<string, unknown>>): string | null {
+export function lineRefuses(workspace: string, tool: ToolDefinition, args: Readonly<Record<string, unknown>>): string | null {
   if (tool.name === "bash") {
     const verdict = commandVerdict(tool, args);
     if (verdict.ok) return null;

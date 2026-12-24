@@ -184,11 +184,18 @@ export const broughtForm = ({ file, rules, without, had, allowed }) => html`<for
   <div class="actions">${rules.length > 0 && html`<button class="btn go" type="submit">Read what changes</button>`}${close(rules.length > 0 ? "Cancel" : "Close")}</div></form>`;
 
 const question = ({ on, commands, rule, looking, back, closed: files, site, sentences, bring, ownYes: own }) => sentences || bring ? "Add these rules?" : site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
+const ANSWERED = { never: "refused", asks: "asks first", free: "runs without a question", open: "not refused" };
+/** Last week again. The numbers come first, and each step is for Pro. Its words are text and nothing else. */
+const week = ({ words, shown }) => html`<h3>Last week with this change</h3>${words.map(text => html`<p>${text}</p>`)}
+  ${shown.length > 0 && html`<details class="pro"><summary>See the steps</summary><ul>${shown.map(one => html`<li><small>${time(one.at)} · ${one.tool}</small><br>${one.text && html`<code dir="auto">${one.text}</code><br>`}Now: ${ANSWERED[one.was]}. With this change: ${ANSWERED[one.would]}.</li>`)}</ul></details>`}`;
+/** A question to one person or two, and what a command finds inside the fence, stand in no list that AMC could compare. */
+const comparable = change => !(typeof change.ownYes === "string" || change.closed?.commands !== undefined);
 /** What the owner reads before signing. Every point that is less strict has its own tick, and one yes that is enough needs the password.
- * @param {{ words: readonly string[], weaker: readonly string[], also: readonly string[], password?: boolean }} seen @param {any} change */
-export const review = ({ words, weaker, also, password }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
+ * @param {{ words: readonly string[], weaker: readonly string[], also: readonly string[], password?: boolean, lastWeek?: any }} seen @param {any} change */
+export const review = ({ words, weaker, also, password, lastWeek }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
   ${words.map(text => html`<p dir="auto">${text}</p>`)}
   ${also.length > 0 && html`<h3>What else happens</h3><ul>${also.map(text => html`<li>${text}</li>`)}</ul>`}
+  ${lastWeek ? week(lastWeek) : comparable(change) && html`<button type="button" class="btn quiet" data-act="week">Compare with last week</button>`}
   ${weaker.map((text, i) => html`<label class="y-warning"><bdi>${text}</bdi>
     <span><input required type="checkbox" id="weaker-${i}" name="weaker" value="${i}"> Yes, allow this</span></label>`)}
   ${password && html`<label class="field-in" for="rules-word">Your password</label><input id="rules-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">`}

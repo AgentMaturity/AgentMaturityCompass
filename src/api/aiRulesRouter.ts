@@ -5,6 +5,7 @@ import { editClosedNames } from "../rules/closedNames.js";
 import { editCommandRule, letLookAround } from "../rules/commandRules.js";
 import { changeOwnYes, letCommandsRun, rulesNow } from "../rules/commandsOn.js";
 import { earlierRules, putBack } from "../rules/earlierRules.js";
+import { lastWeek, weekOf } from "../rules/lastWeek.js";
 import { changeList, ListRefusal } from "../rules/listChange.js";
 import { broughtChange, rulesInFile } from "../rules/ruleImport.js";
 import { rulesView } from "../rules/listView.js";
@@ -31,7 +32,7 @@ const change = z.union([z.strictObject({ names: z.array(z.string().min(1).max(12
   z.strictObject({ bring: z.strictObject({ ...chosen, rules: z.array(z.string().min(1).max(300)).min(1).max(200) }) }),
   z.strictObject({ back: z.string().regex(/^[a-f0-9]{64}$/) })]);
 const tried = z.strictObject({ text: z.string().max(65_536), agentId: z.string().min(1).max(128).optional() });
-const body = z.strictObject({ change, approve: z.string().regex(/^[a-f0-9]{64}$/).optional(), confirmed: z.array(z.string().max(4096)).max(256).optional(), password: z.string().min(1).max(1024).optional() });
+const body = z.strictObject({ change, lastWeek: z.literal(true).optional(), approve: z.string().regex(/^[a-f0-9]{64}$/).optional(), confirmed: z.array(z.string().max(4096)).max(256).optional(), password: z.string().min(1).max(1024).optional() });
 
 export async function handleAiRulesRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, workspace: string,
   revalidateAuthority?: () => boolean, browserOwnerId?: string, signing?: SigningRequest): Promise<boolean> {
@@ -69,7 +70,8 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
     const owner = signedInOwner(res, revalidateAuthority, browserOwnerId);
     if (owner === null) return true;
     try {
-      const { change: asked, password, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer, confirmOwner: () => confirmOwner(signing, owner.ownerId, password) }, about = (kind: "command" | "file", text: string) => ({ tried: (before: ToolsConfig, after: ToolsConfig) => changeTried(workspace, kind, text, before, after) });
+      const { change: asked, password, lastWeek: week, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer, weekOf: (digest: string) => weekOf(owner.ownerId, digest),
+        ...(week ? { lastWeek: (lists: readonly [ToolsConfig, ToolsConfig], digest: string) => lastWeek(workspace, lists, owner.ownerId, digest) } : {}), confirmOwner: () => confirmOwner(signing, owner.ownerId, password) }, about = (kind: "command" | "file", text: string) => ({ tried: (before: ToolsConfig, after: ToolsConfig) => changeTried(workspace, kind, text, before, after) });
       const result = "names" in asked ? await changeList({ ...input, edit: switchTools(workspace, asked.names, asked.on) })
         : "rule" in asked ? await changeList({ ...input, ...(asked.rule.on ? about("command", asked.rule.text.trim()) : {}), edit: editCommandRule(workspace, asked.rule) })
         : "looking" in asked ? await changeList({ ...input, edit: letLookAround(workspace) })

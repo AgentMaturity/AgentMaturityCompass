@@ -107,6 +107,20 @@ An owner who adds a rule reads the same answer before signing: "git pull: asks t
 In a terminal: `amc enforce check default bash "git push"`, or `amc enforce check default fs.read docs/a.md`. `--json` gives
 `allow`, `ask` or `deny` with the reason.
 
+## Compare a change with last week
+
+Before you sign a change on the page What an AI may do, press "Compare with last week". AMC looks at what agents did in chats of AMC in the last seven days, and says how many of these steps would have had another answer:
+
+> Agents took 41 steps with a tool in chats of AMC in the last 7 days. 2 of them would have been refused.
+
+AMC runs none of the steps again. With Pro on, the page also shows the steps themselves, up to 50. It shows only steps from your own chats on this page. Steps from chats of other people, and from a chat in the terminal, count in the numbers, and AMC does not show their words. A key in a command is cut out.
+
+- It compares two lists of rules, not two weeks. A stop, or a limit for a day that was used up, changes nothing here.
+- AMC looks at the newest 2,000 steps, for five seconds at most. When it did not see all of them, it says so.
+- A chat whose words were deleted is not counted, and neither is one whose records do not check out. AMC says how many there are.
+- When you sign after comparing, the signed record of the change holds the numbers.
+- The button is missing where the lists of rules are the same before and after: how many people have to say yes, and whether commands keep to the closed files.
+
 ## Let agents run commands
 
 Choose **Let agents run commands** on the same page. The form says what a command can reach: it changes files in this

@@ -22,6 +22,7 @@ import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { OWN_YES_TOOLS } from "./callRule.js";
+import type { LastWeek, WeekCounts } from "./lastWeek.js";
 import { LIST_CHANGED, LIST_STARTED, parseList } from "./listRows.js";
 import { changeWords, shortOutcome, weakerWords } from "./ruleWords.js";
 
@@ -50,6 +51,8 @@ export interface ListPreview {
   readonly also: readonly string[];
   /** The owner types the password once more to sign this. */
   readonly password?: true;
+  /** What the change would have done to the calls of the last seven days, when the owner asked for it. */
+  readonly lastWeek?: LastWeek;
 }
 export interface ListSigned extends Omit<ListPreview, "signed"> { readonly signed: true; readonly eventId: string; readonly listDigest: string }
 /** The file that a rule came from. The signed row holds its name and its fingerprint, never what it says. */
@@ -67,6 +70,10 @@ export interface ListChangeInput {
   readonly from?: readonly RuleSource[];
   /** What else the owner reads first, about the list now and then. */
   readonly tried?: (before: ToolsConfig, after: ToolsConfig) => string;
+  /** Looks at the last seven days again, under the list now and then. */
+  readonly lastWeek?: (lists: readonly [ToolsConfig, ToolsConfig], digest: string) => Promise<LastWeek>;
+  /** What the owner read about the last seven days before signing. The signed row holds the numbers. */
+  readonly weekOf?: (digest: string) => WeekCounts | undefined;
   /** What the words say about a call of a tool that comes on, when a second change follows and alters the answer. */
   readonly outcomeOf?: () => string;
 }
@@ -140,8 +147,9 @@ export async function changeList(input: ListChangeInput): Promise<ListPreview | 
   const allowed = (): void => { input.checkOwner(); assertOwnerMode(workspace, "tools sign"); };
   allowed();
   if (approve === undefined) {
-    const { before, digest, words, weaker, lists } = plan(input);
-    return { signed: false, digest, words, weaker, also: [...(input.tried === undefined ? [] : [input.tried(...lists)]), ...alsoChanges(workspace, sha256Hex(before))] };
+    const { before, digest, words, weaker, lists } = plan(input), week = await input.lastWeek?.(lists, digest);
+    if (week !== undefined) allowed(); // that took a while
+    return { signed: false, digest, words, weaker, also: [...(input.tried === undefined ? [] : [input.tried(...lists)]), ...alsoChanges(workspace, sha256Hex(before))], ...(week === undefined ? {} : { lastWeek: week }) };
   }
   if (process.env.AMC_NO_SIGN === "1") throw new ListRefusal("RULES_NOT_TRUSTED", "AMC runs without signing here, so it changed nothing.");
   try {
@@ -164,8 +172,8 @@ function asSeen(input: ListChangeInput, approve: string): Planned {
   return planned;
 }
 
-async function publish({ workspace, ownerId, from = [] }: ListChangeInput, { held, before, next, digest, words, weaker }: Planned, allowed: () => void): Promise<string> {
-  const row = { ownerUserId: ownerId, approvedDigest: digest, previousDigest: sha256Hex(before), digest: sha256Hex(next), words, weaker, ...(from.length > 0 ? { from } : {}) };
+async function publish({ workspace, ownerId, from = [], weekOf }: ListChangeInput, { held, before, next, digest, words, weaker }: Planned, allowed: () => void): Promise<string> {
+  const lastWeek = weekOf?.(digest), row = { ownerUserId: ownerId, approvedDigest: digest, previousDigest: sha256Hex(before), digest: sha256Hex(next), words, weaker, ...(from.length > 0 ? { from } : {}), ...(lastWeek === undefined ? {} : { lastWeek }) };
   let startedEventId = "";
   try {
     const list = await prepareToolsConfigPair(workspace, next, { beforePublish: allowed });

@@ -26,6 +26,8 @@ The same rules stand in the terminal: `amc rules show`, `try`, `never`, `only`, 
 
 An owner can bring rules over from Claude Code, Codex or another folder with AMC: what never runs, what always asks, and files that stay closed. AMC shows each rule with what it becomes here, and the owner ticks and signs. In a terminal: `amc rules bring`.
 
+Before an owner signs a change of these rules, "Compare with last week" says how many steps of agents in the last seven days would have been refused, or would have run without a question. AMC runs nothing again and shows only the words of the owner's own chats.
+
 freeze-exception: SH-UI - `amc rules show` prints what an AI may do in this folder.
 freeze-exception: SH-UI - `amc rules try` says whether a command, a file or a web address would run.
 freeze-exception: SH-UI - `amc rules never` adds a command that never runs.

@@ -80,6 +80,14 @@ export const acts = {
     api.set({ use });
     return read({ site: { name: String(fields.get("name")), on: true, for: use } }, api);
   }),
+  /** The same change once more, and AMC also looks at the steps of the last seven days. */
+  week: write(async (_value, _button, api) => {
+    const { change } = api.state.asked;
+    api.toast("AMC is looking at the last 7 days.");
+    const seen = await ask(api, { change, lastWeek: true });
+    api.set({ asked: { change, seen } });
+    api.show(review(seen, change), { label: "Read what changes", look: "ask" });
+  }),
   sign: write(async (_value, form, api) => {
     const { change, seen } = api.state.asked, ticked = new FormData(form).getAll("weaker");
     if (!seen.weaker.every((_, i) => ticked.includes(String(i)))) return api.toast("Confirm each point first.");
