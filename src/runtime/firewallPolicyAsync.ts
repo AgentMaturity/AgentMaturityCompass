@@ -8,14 +8,21 @@ import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import {
-  defaultRuntimeFirewallPolicy, inspectRuntimeFirewallPolicy, migrationReceiptFromMetadata,
+  inspectRuntimeFirewallPolicy, migrationReceiptFromMetadata, nextRuntimeFirewallPolicy,
   readRuntimeFirewallPolicyJournal, runtimeFirewallPolicyJournalDir, runtimeFirewallPolicyPath,
   validateRuntimeFirewallPolicy, withRuntimeFirewallPolicyLock,
-  type RuntimeFirewallPolicy, type RuntimeFirewallMode, type RuntimeFirewallMigrationReceipt
+  type RuntimeFirewallPolicy, type RuntimeFirewallChange, type RuntimeFirewallMigrationReceipt
 } from "./firewall.js";
 import type { SignedControlJournalSnapshot } from "../lifecycle/signedControlJournal.js";
 
-type WriteInput = { workspace: string; mode?: RuntimeFirewallMode; enabled?: boolean; failClosedOnMissingPolicy?: boolean };
+type WriteInput = RuntimeFirewallChange & { workspace: string;
+  /** The digest of the policy that the owner looked at. Another policy in force refuses the write. */
+  seen?: string;
+  /** Runs once everything is checked and signed, right before the policy changes. */
+  beforePublish?: () => void };
+/** The policy as one text, the same for its file and for the digest of what an owner looked at. */
+export const firewallPolicyBytes = (policy: RuntimeFirewallPolicy): Buffer => Buffer.from(JSON.stringify(policy, null, 2) + "\n");
+export class FirewallPolicyChanged extends Error { constructor() { super("Somebody changed the filter meanwhile. Look at it again."); this.name = "FirewallPolicyChanged"; } }
 type MigrateInput = { workspace: string; approveLegacyArtifactKind: boolean; beforeLegacyCommit?: () => void;
   afterPendingCommit?: () => void; beforeCheckpointCommit?: () => void;
   afterTrustPinCommit?: () => void; afterCheckpointCommit?: () => void };
@@ -49,7 +56,7 @@ function refresh(workspace: string, command: Command, policy: RuntimeFirewallPol
 }
 function mirrorFor(workspace: string, policy: RuntimeFirewallPolicy, beforeSign: () => void) {
   try { return { mirror: captureControlMirror(workspace, runtimeFirewallPolicyPath(workspace), "runtime-firewall-policy",
-    Buffer.from(JSON.stringify(policy, null, 2) + "\n"), beforeSign), failure: undefined as unknown }; }
+    firewallPolicyBytes(policy), beforeSign), failure: undefined as unknown }; }
   catch (failure) { return { mirror: undefined, failure }; }
 }
 function write(input: WriteInput, currentActor?: () => boolean) {
@@ -62,19 +69,21 @@ async function writeOnce(input: WriteInput, currentActor?: () => boolean) {
   const captured = withRuntimeFirewallPolicyLock(fixed.workspace, () => {
     assertCurrent();
     const previous = readRuntimeFirewallPolicyJournal(fixed.workspace, true), path = runtimeFirewallPolicyPath(fixed.workspace);
+    let current = previous.payload ?? null;
     if (previous.integrity === "uninitialized" && (pathExists(path) || pathExists(artifactSigPath(path)))) {
       const inspected = inspectRuntimeFirewallPolicy(fixed.workspace);
       if (inspected.integrity === "invalid") throw new Error(inspected.reason
         + " Run 'amc firewall migrate-signature --approve-legacy-kind' for a verified legacy policy.");
+      current = inspected.policy;
     }
-    const policy = validateRuntimeFirewallPolicy({ ...defaultRuntimeFirewallPolicy(fixed.mode ?? "warn"), enabled: fixed.enabled ?? true,
-      failClosedOnMissingPolicy: fixed.failClosedOnMissingPolicy ?? true, updatedAt: new Date().toISOString() });
+    if (fixed.seen !== undefined && (current === null || sha256Hex(firewallPolicyBytes(current)) !== fixed.seen)) throw new FirewallPolicyChanged();
+    const policy = nextRuntimeFirewallPolicy(current, fixed);
     return { policy, plan: captureSignedControlJournalAppend({ workspace: fixed.workspace, controlKind: "runtime-firewall-policy",
       journalDir: runtimeFirewallPolicyJournalDir(fixed.workspace), previous, payload: policy, parsePayload: validateRuntimeFirewallPolicy }) };
   });
   const mirror = mirrorFor(fixed.workspace, captured.policy, assertCurrent), prepared = await captured.plan.prepare(assertCurrent);
   const committed = withRuntimeFirewallPolicyLock(fixed.workspace, () => {
-    assertCurrent(); return prepared.publish();
+    assertCurrent(); fixed.beforePublish?.(); return prepared.publish();
   });
   return refresh(fixed.workspace, command, captured.policy, committed, mirror.mirror, mirror.failure, currentActor);
 }

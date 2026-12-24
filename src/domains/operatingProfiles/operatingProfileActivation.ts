@@ -256,6 +256,7 @@ function approvalWeakenings(current: ApprovalPolicy, next: ApprovalPolicy): stri
 /** What one signed config loses from one version to the next, by the rules that activation applies. */
 export const configWeakenings = {
   approvalPolicy: approvalWeakenings,
+  firewall: (before: RuntimeFirewallPolicy, after: RuntimeFirewallPolicy): string[] => weakenings("firewall", FIREWALL_RULES, before, after),
   tools: (before: ToolsConfig, after: ToolsConfig): string[] => weakenings("tools", TOOLS_RULES, keyedTools(before), keyedTools(after)),
   actionPolicy: (before: ActionPolicy, after: ActionPolicy): string[] => weakenings("actionPolicy", ACTION_RULES, keyedActions(before), keyedActions(after)),
   opsPolicy: (before: OpsPolicy, after: OpsPolicy): string[] => weakenings("opsPolicy", OPS_RULES, before.opsPolicy, after.opsPolicy)
@@ -377,7 +378,7 @@ function planActivation(workspace: string, profile: OperatingProfile, agentId: s
       config: "firewall",
       path: runtimeFirewallPolicyPath(workspace),
       bytes: null,
-      write: () => writeRuntimeFirewallPolicy({ workspace, mode: firewall.mode, failClosedOnMissingPolicy: firewall.failClosedOnMissingPolicy }).signaturePath
+      write: () => writeRuntimeFirewallPolicy({ workspace, usualLevels: true, mode: firewall.mode, failClosedOnMissingPolicy: firewall.failClosedOnMissingPolicy }).signaturePath
     }
   ];
   return { planned, widenings, notesDropped: notesDropped(currentTools, currentAction) };

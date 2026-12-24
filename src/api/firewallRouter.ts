@@ -13,6 +13,7 @@ import {
   type RuntimeFirewallDirection,
   type RuntimeFirewallMode
 } from "../runtime/firewall.js";
+import { tryFirewallExamples } from "../runtime/firewallExamples.js";
 
 const firewallEnableBodySchema = z.object({
   mode: z.enum(["observe", "warn", "block"]).optional(),
@@ -23,6 +24,14 @@ const firewallEnableBodySchema = z.object({
 const firewallMigrationBodySchema = z.object({
   approveLegacyArtifactKind: z.literal(true)
 }).strict();
+
+/** The levels on the screen of somebody who has not saved them. AMC judges its own examples with them and records nothing. */
+const examplesBodySchema = z.strictObject({
+  examples: z.literal(true),
+  thresholds: z.strictObject({ warnAt: z.number().min(0).max(100), blockAt: z.number().min(0).max(100) })
+    .refine(({ warnAt, blockAt }) => warnAt <= blockAt, "The first number must not be higher than the second."),
+  rules: z.strictObject({ promptInjection: z.boolean(), secretExposure: z.boolean(), destructiveAction: z.boolean(), piiLeakage: z.boolean(), payloadAnomaly: z.boolean() }).partial().optional()
+});
 
 function firewallErrorStatus(error: unknown): number {
   if (error instanceof KeyProviderError) return error.status;
@@ -166,7 +175,14 @@ export async function handleFirewallRoute(
         bridgeRequestId?: string;
         requirePolicy?: boolean;
         record?: boolean;
+        examples?: true;
       }>(req);
+      if (body.examples === true) {
+        const levels = examplesBodySchema.safeParse(body);
+        if (levels.success) apiSuccess(res, tryFirewallExamples(workspace, { thresholds: levels.data.thresholds, ...(levels.data.rules ? { rules: levels.data.rules } : {}) }));
+        else apiError(res, 400, levels.error.issues[0]?.message ?? "These levels cannot be tried.");
+        return true;
+      }
       const content = typeof body.content === "string" ? body.content : typeof body.text === "string" ? body.text : "";
       if (!content.trim()) {
         apiError(res, 400, "content or text is required");
