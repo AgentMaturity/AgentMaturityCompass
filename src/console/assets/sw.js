@@ -518,6 +518,7 @@ function staticAssets() {
     assetPath("assets/evidence/ask.js"),
     assetPath("assets/evidence/folders.js"),
     assetPath("assets/evidence/list.js"),
+    assetPath("assets/evidence/summary.js"),
     assetPath("assets/evidence/more.js"),
     assetPath("assets/evidence/record.js"),
     assetPath("assets/evidence/words.js"),

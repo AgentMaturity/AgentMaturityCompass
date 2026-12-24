@@ -61,6 +61,7 @@ import { handleDomainProofRoute } from './domainProofRouter.js';
 import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
+import { handleEvidenceSummaryRoute } from './evidenceSummaryRouter.js';
 import { handleLeavesRoute } from './leavesRouter.js';
 import { handleSettingChangesRoute } from './settingChangesRouter.js';
 import { handleSigningKeysRoute } from './signingKeysRouter.js';
@@ -225,6 +226,10 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
   {
     id: 'signing-keys', description: 'The public halves of the keys that sign here (docs/KEY_LIFECYCLE.md)',
     prefixes: ['/api/v1/signing-keys'], methods: ['GET'], auth: 'protected', validationPolicy: 'router-local', handler: handleSigningKeysRoute
+  },
+  {
+    id: 'days-summary', description: 'One page about some days, to save and hand on (docs/EVIDENCE_SUMMARY.md)',
+    prefixes: ['/api/v1/days-summary'], methods: ['GET'], auth: 'protected', validationPolicy: 'router-local', handler: handleEvidenceSummaryRoute
   },
   {
     id: 'setting-changes', description: 'Who changed which setting of the workspace, from the signed notes (docs/SETTINGS.md)',
