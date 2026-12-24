@@ -22,6 +22,8 @@ When a tool program changes after your yes, you see the old and the new words of
 
 Bring the tool programs you already use. `amc mcp bring` and the page **Bring your things** copy them from Claude Code, also the ones of the open folder, from Codex after you let AMC ask it, and from the `.mcp.json` of a folder that you trust. Each one is off until you allow its tools, and no value of a key is copied.
 
+**Give agents a tool** on the Connections page now does it. Choose a folder with **Only read** or **Read and save**, or a web address, look at the lines that change, and sign them with your password. **Take this place away** works the same way.
+
 freeze-exception: SH-UI - `amc mcp review` Look at the tools of a saved MCP server and allow them in this folder, also after it changed.
 freeze-exception: SH-UI - `amc mcp login` Sign in to the service behind a saved MCP server, in your browser.
 freeze-exception: SH-UI - `amc mcp logout` Forget the sign-in for a saved MCP server on this computer; works without a network.

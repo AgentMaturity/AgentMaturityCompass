@@ -5,11 +5,13 @@ import { CredentialVaultLockedError, keyStoreWords } from "../credentials/creden
 import { checkMcpServer } from "../mcp/mcpCheck.js";
 import { removeMcp } from "../mcp/mcpRemove.js";
 import { planMcpSignOut } from "../mcp/mcpSignOut.js";
+import { planPlace, signPlace, type PlacePlan } from "../integrations/placeGrant.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "../mcp/mcpScopes.js";
 import { McpUseError, mcpUseName, switchMcp } from "../mcp/mcpUse.js";
 import { mcpUses, mcpUseWords } from "../mcp/mcpUses.js";
 import { changedMeanwhile, StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
+import { sha256Hex } from "../utils/hash.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { vaultStatus } from "../vault/vault.js";
 import { apiSuccess, pathParam } from "./apiHelpers.js";
@@ -26,6 +28,9 @@ export interface McpStepContext extends OwnerRouteContext { readonly roles?: Rea
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const tryBody = z.strictObject({ sha256 }), switchBody = z.strictObject({ sha256, to: z.enum(["on", "off", "must"]) });
 const signOutBody = z.strictObject({ sha256, sure: z.literal(true).optional() });
+const place = z.string().min(1).max(200), placeStep = z.union([z.strictObject({ give: z.literal("folder"), place, save: z.boolean() }), z.strictObject({ give: z.literal("web"), place }),
+  z.strictObject({ take: z.enum(["folder", "web"]), place })]);
+const placeBody = z.strictObject({ step: placeStep }), signBody = z.strictObject({ step: placeStep, digest: sha256, password: z.string().min(1).max(1_024) });
 const removeBody = z.strictObject({ sha256, password: z.string().min(1).max(1_024) });
 
 export const locked = (nothing: string): StepRefusal => new StepRefusal(409, "VAULT_LOCKED", `The vault is locked, so AMC cannot sign its record. ${nothing} Unlock it, then try again.`);
@@ -73,6 +78,21 @@ async function tryIt(context: McpStepContext, owner: LocalOwner, name: string, e
 const NOTHING = "Nothing was changed.", NOT_REMOVED = "Nothing was removed.";
 const SWITCH = { on: "switch on", off: "switch off", must: "need" } as const;
 
+/** A place for the agents of this folder: what would change, and the same change signed with the owner's password. */
+async function placeRoute(pathname: string, req: IncomingMessage, context: McpStepContext): Promise<unknown> {
+  const { workspace } = context, owner = ownerHere(req, context, "Open AMC on the computer where it runs, as its owner. Its rules are signed there.");
+  const shown = ({ state, digest, diff, tools, gone, still, tried }: PlacePlan) => ({ state, digest, diff, tools, gone, still, tried });
+  if (!pathname.endsWith("/sign")) return shown(planPlace(workspace, (await ownerInput(req, context, placeBody, NOTHING)).step));
+  const { step, digest, ...secret } = await ownerInput(req, context, signBody, NOTHING);
+  try { await owner.confirm(secret.password, { about: "the places of agents", nothing: NOTHING }); } finally { secret.password = ""; }
+  if (!vaultStatus(workspace).unlocked) throw locked(NOTHING);
+  const stillAllowed = () => { if (context.revalidateAuthority?.() === false) throw new StepRefusal(403, "OWNER_HERE_ONLY", `Your sign-in ended. ${NOTHING}`); };
+  return shown(await signPlace(workspace, step, digest, async ({ before: _before, after, diff: _diff, digest: was, ...plan }) => {
+    await writeStudioAuditEventAsync({ workspace, auditType: "TOOL_PLACE_CHANGED", severity: "HIGH",
+      payload: { by: "page", user: owner.userId, username: owner.username, ...step, tools: plan.tools, gone: plan.gone, before: was, after: sha256Hex(after) } });
+  }, stillAllowed));
+}
+
 export async function handleMcpServerStepsRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: McpStepContext): Promise<boolean> {
   res.setHeader("cache-control", "no-store");
   const { workspace } = context;
@@ -95,6 +115,11 @@ export async function handleMcpServerStepsRoute(pathname: string, method: string
     return true;
   };
   try {
+    if ((pathname === "/api/v1/mcp/servers/place" || pathname === "/api/v1/mcp/servers/place/sign") && method === "POST") {
+      const answer = await placeRoute(pathname, req, context);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, answer);
+      return true;
+    }
     ownerHere(req, context);
     const counting = pathParam(pathname, "/api/v1/mcp/servers/:name/uses");
     if (counting && method === "GET") {

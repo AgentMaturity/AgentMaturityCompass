@@ -35,7 +35,7 @@ function facts(s) {
 function one(s,data) {
   const c = [...data.ai,...data.watched,...data.places,...data.channels].find(item => item.id === s.open);
   if (s.removed) return html`${back}${lede(s.removed, "AMC keeps the old records.")}
-    ${btn("Connect another AI", { to:"./connect?what=ai", go:true })}`;
+    ${s.open?.startsWith("tools:") ? btn("Give agents another place", { to:"./connect?what=tool", go:true }) : btn("Connect another AI", { to:"./connect?what=ai", go:true })}`;
   if (!c || (c.kind === "hook" && !c.h)) {
     const loading = s.open?.startsWith("hook:") && !s.health;
     return html`${back}${lede(loading ? "Checking records…" : data.missing.length ? "AMC could not read this connection." :

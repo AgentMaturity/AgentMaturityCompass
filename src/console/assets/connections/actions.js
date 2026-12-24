@@ -8,7 +8,7 @@ import { ais, family, hooks, when } from "./facts.js";
 import { canChoose, editable, exact, jobs } from "./ai.js";
 import { changeActs } from "./change.js";
 import { healthOf } from "./data.js";
-import { instructions } from "./plug.js";
+import { placeActs } from "./places.js";
 import { addActs } from "./serverAdd.js";
 import { serverActs } from "./servers.js";
 
@@ -111,7 +111,7 @@ async function copySetup(text,button,api) {
 }
 
 export const acts = {
-  ...wayActs, ...changeActs, ...serverActs, ...addActs, choose, model, move, note, remove, confirmed, check, copySetup,
+  ...wayActs, ...changeActs, ...serverActs, ...addActs, ...placeActs, choose, model, move, note, remove, confirmed, check, copySetup,
   ownRecord: async (_,__,api) => {
     const s = api.state, { data } = await apiGet("/api/v1/fleet/inventory?window=30d");
     const ts = [...data.agents, ...data.unregistered].find(a => a.agentId === "default")?.lastSeenTs;
@@ -138,10 +138,6 @@ export const acts = {
   language: (language,_,api) => api.draw({ language, copiedAt:0, result:"" }),
   dry: (_,__,api) => api.draw({ dry:!api.state.dry, result:"" }),
   letter: (_,__,api) => api.draw({ letter:!api.state.letter, dry:false, result:"" }),
-  kind: (kind,_,api) => api.draw({ kind, preview:"", result:"" }),
-  write: (write,_,api) => api.draw({ write, preview:"", result:"" }),
-  instructions: (_,form,api) => {
-    const preview = instructions(api.state.kind,form.elements.namedItem("place").value,api.state.write === "save");
-    api.draw({ preview,result:preview ? "" : "Check the name. Use a relative folder, a public host name or a short program name." });
-  }
+  kind: (kind,_,api) => api.draw({ kind, result:"" }),
+  write: (write,_,api) => api.draw({ write, result:"" })
 };

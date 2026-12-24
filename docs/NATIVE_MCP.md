@@ -180,6 +180,21 @@ The Connections page has a list of all saved servers under **Tool programs**, fo
 
 The addresses behind the page are `POST /api/v1/mcp/servers/<scope>:<name>/try`, `/switch` and `/remove`.
 
+## Give agents a folder or an address
+
+An owner at the computer where AMC runs gives agents a place on the page: **Connections**, **Connect something**, **A tool for agents**.
+
+- **A folder** with **Only read** lets agents read files in it. **Read and save** lets them also make and change files there. Closed files stay closed.
+- **A web address** is one plain host name, such as `clinic.example.org`. Chats may then open pages at exactly this name. When the signed list also has `http.fetch`, which outside agents use, that tool gets the address too, together with every name that ends in it.
+- **Look at the change** shows the lines that change in `.amc/tools.yaml`. Nothing is written yet. When agents may use the place already, AMC says so.
+- **Sign this change** asks for your password. AMC writes a signed row with the place, the right and your name, and then signs the new list. When somebody changed the list meanwhile, nothing happens and you look again. Everything in the file outside the changed tools keeps its bytes.
+- **Take this place away** stands on the page of each folder and address that agents may use. A tool that loses its last place leaves the list, because a tool without places would be free to use all of them.
+- AMC refuses a folder outside the workspace, a closed folder, a star, an address with a path or a port, and names that lead to this computer or its own network. Where a company set rules for addresses or tools, they count here too.
+
+Chats that are open in the folder cannot go on after a change. Start a new one. The rules of a folder can say that a kind of action is only tried out; then the page says before you sign that AMC sends or saves nothing. A web request is such a kind until an owner allows it in `.amc/action-policy.yaml`.
+
+The addresses behind the page are `POST /api/v1/mcp/servers/place` and `/place/sign`.
+
 ## Sign in, sign out and test
 
 Some services want you to sign in. AMC sees that when it adds or reviews the server, shows an address for your browser, waits on this computer, and goes on to the tools. AMC opens no browser itself.

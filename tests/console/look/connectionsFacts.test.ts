@@ -58,7 +58,7 @@ test("history says nothing about a running process, and an empty qualification l
 });
 
 import { delivery } from "../../../src/console/assets/connections/messages.js";
-import { installation, instructions } from "../../../src/console/assets/connections/plug.js";
+import { installation } from "../../../src/console/assets/connections/plug.js";
 
 test("only the named destination counts even on a 200", () => {
   const c = { channelId: "ops", name: "Teams" }, now = Date.now(), sent = { channelId: "ops" };
@@ -70,13 +70,9 @@ test("only the named destination counts even on a 200", () => {
     expect(delivery(c, { skipped: ["ops:"+why] }, now)).toContain(word);
 });
 
-test("setup uses supported modes and refuses unsafe text in commands or tool rules", () => {
+test("setup uses supported modes", () => {
   expect(installation({ mode:"control", dry:true }, { provider:"codex", control:false })).toBe("amc connect hooks install --provider codex --mode observe --dry-run");
   expect(installation({ mode:"control" }, { provider:"pi", control:true })).toContain("--mode control");
-  for (const text of ["../secret", "a/**", "a\nnext", ".amc", "/etc", "a;id"]) expect(instructions("folder",text,false)).toBeNull();
-  expect(instructions("folder","My letters",true)).toContain("fs.write");
-  expect(instructions("web","clinic.example.org",false)).toContain("hostAllowlist");
-  expect(instructions("web","http://host",false)).toBeNull();
 });
 
 test("expired control and unverified evidence cannot report a healthy watch", () => {

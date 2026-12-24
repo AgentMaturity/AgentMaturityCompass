@@ -20,6 +20,13 @@ const read = { type: "object", required: ["state"], properties: { state: { ...te
 
 const waiting = object({ state: { ...text, enum: ["start", "name", "open", "failed", "tools", "signed-in"] }, word, address: text, host: text, rights: stringList, more: flag, changed: flag, why: text }, ["state"]);
 
+const place = { ...text, minLength: 1, maxLength: 200 };
+const placeStep = { oneOf: [only({ give: { ...text, enum: ["folder"] }, place: { ...place, description: "A folder inside this workspace, such as Letters/2026" }, save: { ...flag, description: "False: only read. True: read and save." } }),
+  only({ give: { ...text, enum: ["web"] }, place: { ...place, description: "One plain host name, such as clinic.example.org" } }),
+  only({ take: { ...text, enum: ["folder", "web"] }, place: { ...place, description: "The place as the list names it, such as ./Letters/**" } })] };
+const placeChange = object({ state: { ...text, enum: ["change", "already"] }, digest: sha256, diff: text, tools: stringList, gone: { ...stringList, description: "Tools that leave the list, because this was their last place." },
+  still: { ...flag, description: "Another line of the list still covers the place." }, tried: { ...flag, description: "The rules of this folder only try such a call out." } }, ["state", "digest", "diff", "tools", "gone", "still", "tried"]);
+
 export function mcpServersOperations(): Paths {
   return protectedEndpoints("MCP", [
     { method: "POST", path: "/mcp/servers/text", ...write, summary: "Read the tool programs in a pasted text", description: "Starts and saves nothing. A value that stands there for a key is left out of the answer.",
@@ -38,6 +45,10 @@ export function mcpServersOperations(): Paths {
       description: "Gives back the address of the service that the person opens. With `tell`, AMC may tell the service its name and this computer's return address.", responses: refused, data: waiting },
     { method: "POST", path: "/mcp/servers/waiting", ...write, summary: "Ask how far a sign-in is, or stop it", description: "No answer holds the token or the code.",
       body: { ...object({ word, stop: flag }, ["word"]), additionalProperties: false }, responses: refused, data: waiting },
+    { method: "POST", path: "/mcp/servers/place", ...write, summary: "Read what a folder or an address for agents would change in the signed list of tools", description: "Writes nothing.",
+      body: only({ step: placeStep }), responses: refused, data: placeChange },
+    { method: "POST", path: "/mcp/servers/place/sign", ...write, summary: "Sign exactly the change that was read", body: only({ step: placeStep, digest: { ...sha256, description: "The fingerprint of the list that the person saw. When it is another now, nothing happens." }, password }),
+      responses: { ...refused, "429": { description: "Too many wrong passwords. Retry-After says how many seconds to wait." } }, data: placeChange },
     { method: "POST", path: "/mcp/servers/{name}/sign-out", ...write, summary: "Forget the sign-in to the service behind a saved tool program", description: "Calls nobody. When another program uses the same sign-in, it asks first.",
       body: { ...object({ sha256, sure: flag }, ["sha256"]), additionalProperties: false }, responses: refused,
       data: object({ state: { ...text, enum: ["signed-out", "asks", "not-signed-in"] }, others: stringList, recorded: flag }, ["state", "others"]) },
