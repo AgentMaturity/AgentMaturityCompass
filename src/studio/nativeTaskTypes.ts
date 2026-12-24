@@ -96,6 +96,9 @@ export interface NativeTaskToolScope {
 }
 export interface NativeTaskConfiguration {
   readonly detachedAvailable?: boolean;
+  readonly start?: import("./chatStart.js").ChatStart;
+  /** How questions leave this computer when it names a proxy or a certificate. Without a user name or a password. */
+  readonly proxy?: { readonly through: string | null; readonly words: string };
   readonly schemaVersion: "2026-09-08"; readonly agentId: string; readonly demo: boolean;
   readonly providers: readonly { readonly id: NativeTaskProvider; readonly local: boolean;
     /** `fixed`: the provider pins its own model (stub). `required`: the operator names an accessible model, local servers included. */

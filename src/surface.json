@@ -249,6 +249,7 @@
       "memory show",
       "memory writeback",
       "models",
+      "models first",
       "models list",
       "native-schedule",
       "native-schedule disable",
