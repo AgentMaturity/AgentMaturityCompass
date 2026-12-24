@@ -56,9 +56,11 @@ export interface FirstWords { readonly eventId: string | null; readonly title: s
 type Named = Pick<Entry, "descriptor" | "words">;
 
 const words = new Intl.Segmenter("en", { granularity: "word" });
+/** The first lines of a message name the chat better than what stands below them. A short greeting is no name. */
+const beginningOf = (text: string): string => { const first = text.trim().split(/\n[ \t]*\n/u, 1)[0]!; return first.length >= 20 ? first : text; };
 /** The first words of a text on one line, at most 60 characters, never cut inside a word unless one word is longer than that. */
 export function firstWordsOf(text: string): string {
-  const line = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  const line = beginningOf(text).replace(/[\s\p{Cc}]+/gu, " ").trim();
   let name = "", length = 0;
   for (const { segment } of words.segment(line)) {
     length += [...segment].length;

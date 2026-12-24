@@ -2,6 +2,7 @@
 //
 //   words(text)                    a whole answer, a result of html`…`
 //   words(text, { live: true })    the words still arrive: a half table waits, and a half link looks like its words
+//   words(text, { cites })         a number such as [3] leads to a source of the page
 //   grow(element, text, live)      the same into an element, and draws only the parts that changed
 //
 // Every character goes through html`…`. A link leads to an http address only and says where. A picture is never loaded.
@@ -20,6 +21,9 @@ const LINK = /(!?)\[((?:[^[\]\\]|\\[^]|\[[^[\]]*\])*)\]\(\s*<?((?:[^\s()<>\\]|\\
 /** The start of a link at the end of a text that still arrives. */
 const HALF_LINK = /!?\[([^[\]\n]*)(?:\](?:\([^\n)]*)?)?$/y;
 const LONGEST_HALF = 2000;
+/** The numbers of sources in a report: [2] or [2, 5]. `cites` draws them, and stands only while words() reads such a text. */
+const CITED = /\[(\d{1,3}(?:[ \t]{0,3}[,;][ \t]{0,3}\d{1,3}){0,9})\]/y;
+let cites = null;
 
 const strong = (inside) => html`<strong>${inside}</strong>`;
 const em = (inside) => html`<em>${inside}</em>`;
@@ -165,6 +169,11 @@ function linkAt(line, text, from, { live, linked }) {
   if (half && !/^\d+$/.test(half[1])) {
     line.take(inline(half[1], { live, linked: true }));
     return half[0].length;
+  }
+  const numbers = cites && !linked && matchAt(CITED, text, from);
+  if (numbers) {
+    line.add(cites(numbers[1].split(/[,;]/).map(Number)));
+    return numbers[0].length;
   }
   const sign = text[from] === "!" ? "![" : "[";
   line.add(sign);
@@ -376,8 +385,10 @@ export function madeIn(text) {
   return found;
 }
 
-export function words(text, { live = false } = {}) {
-  return html`${blocks(text, live)}`;
+/** @param {{ live?: boolean, cites?: ((numbers: number[]) => object) | null }} [options] */
+export function words(text, { live = false, cites: draw = null } = {}) {
+  cites = draw;
+  try { return html`${blocks(text, live)}`; } finally { cites = null; }
 }
 
 /** What stands in an element that grows, block by block. */

@@ -4,6 +4,7 @@ import { keepFromChat } from "../skillForm.js";
 import { canKeep } from "./keptQuestions.js";
 import { isPrivate } from "./private.js";
 import { requests, waitingLine } from "./requests.js";
+import { isReport, reportText, studyPlan, studyQuestion } from "./study.js";
 import { thinking, work } from "./workSeen.js";
 import { checks, whatChanged } from "./workView.js";
 // The conversation: the questions, the answers, and what stands under an answer.
@@ -41,7 +42,7 @@ export function asWords(text) {
   return drawn.get(text);
 }
 
-export const answerText = turn => turn.web ? webAnswer(turn, asWords) : asWords(turn.say);
+export const answerText = turn => isReport(turn.you) ? reportText(turn) : turn.web ? webAnswer(turn, asWords) : asWords(turn.say);
 
 const size = (bytes) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
@@ -51,13 +52,13 @@ const isLong = (you) => you.length > LETTERS || you.split("\n", LINES + 1).lengt
 const folded = (you, id) => html`<span class="sr">You wrote: </span><details class="c-long" id="${id}"><summary><span class="c-begin">${
   you.split("\n").slice(0, FIRST_LINES).join("\n").slice(0, FIRST_LETTERS)}…</span><b class="c-open-it">Show all of it</b><b class="c-fold-it">Show less</b></summary><p>${you}</p></details>`;
 
-const question = ({ you, files, pictures, helperId }, index, now) => html`<div class="c-you native-task-event-user">${
-  !helperId && isLong(you) ? folded(you, `c-you-${now.task?.taskId ?? "new"}-${index}`) : html`<p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>`}${
+const question = ({ you, files, pictures, helperId }, index, now, asked = !helperId && studyQuestion(you, `c-asked-${now.task?.taskId ?? "new"}-${index}`)) => html`<div class="c-you native-task-event-user">${
+  asked || (!helperId && isLong(you) ? folded(you, `c-you-${now.task?.taskId ?? "new"}-${index}`) : html`<p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>`)}${
   files.length + pictures.length > 0 && html`<ul class="c-files">${files.map((name) => html`<li>${ico("file", 18)}${name}</li>`)}${
     pictures.map(({ byteLength, type, mimeType, sha256, own = sha256 }) => html`<li>${ownPicture(own)}${type === "audio" ? "Audio" : "A picture"}, ${size(byteLength)}
       ${sha256 && html`<details class="pro"><summary>Recorded original</summary>${mimeType} · ${byteLength} bytes
         <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>${
-  under(you, index, now)}`;
+  !asked && under(you, index, now)}`;
 
 /** The quiet buttons under an own question. */
 function under(you, index, now) {
@@ -139,15 +140,16 @@ function writingNow(turn, index, view) {
 
 function answer(turn, index, now, last) {
   const { task, used, ask, fresh, fail, halted } = now, ai = turn.provider ? known(turn) : now.writer;
+  const plan = last && !fail && studyPlan(now);
   const end = !task.trial && !task.queue && last && !fail && cut(task, turn.say, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, task)}${whatChanged(turn, task)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
+    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, task)}${whatChanged(turn, task)}${plan || turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
-    ${last && usedLine(used)}${turn.say && foot(turn, index, now, last)}${last && everyTime(ask)}</div>`;
+    ${last && usedLine(used)}${turn.say && !plan && foot(turn, index, now, last)}${last && everyTime(ask)}</div>`;
 }
 
 const paper = (ai, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${nameOf(ai)}">

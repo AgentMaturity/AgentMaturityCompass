@@ -284,6 +284,7 @@ async function add(_, button, api) {
     ${line("file", "A file", { act: "pick", val: "file", text: "A text, a table or code, up to 16 KB" })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
     ${line("folder", "A file of the folder", { act: "at-list", text: "Its name goes into your message" })}
+    ${line("search", "Research a question", { act: "study", text: "A plan, many sources, and a report" })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
     ${questions.length > 0 && html`<h2 class="menu-head">Your questions</h2>${questionLines(questions)}`}
     ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}`);

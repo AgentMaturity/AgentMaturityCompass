@@ -128,6 +128,8 @@ export interface NativeTaskEvent {
   /** The model that the provider says it answered with; null when it gave no name, absent when the record does not say. */
   readonly answered?: string | null;
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
+  /** The file that this step names, as a path from the workspace. */
+  readonly file?: string;
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
   /** The skill that the person started with this message. `alone`: only its name was typed, and `text` is its description. */

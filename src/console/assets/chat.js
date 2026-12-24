@@ -45,6 +45,7 @@ import { onTick, tidyActs } from "./chat/tidy.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
+import { goOnStudy, studyActs, studyLine } from "./chat/study.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { earlier, emptyLists, moveList, sendNext, waitingActs, whileBusy } from "./chat/waiting.js";
 import { folderActs, folderNote } from "./folders/card.js";
@@ -152,7 +153,7 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
     ${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : view.task?.terminal ? terminalEnd(view) : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
-      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${recap(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
+      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${recap(view)}${studyLine(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
 
 let person = null;
 function render(state) {
@@ -203,7 +204,7 @@ function mount(main, api) {
   followMade(api);
   twoAgain(state);
   if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
-  if (state.fresh) queueMicrotask(() => sendNext(api)); // one drawing must not start inside another
+  if (state.fresh) queueMicrotask(() => { sendNext(api); goOnStudy(api); }); // one drawing must not start inside another
   if (!first) return;
   first = false;
   // With a mouse the person can write at once. On a phone the keyboard would jump over the page.
@@ -335,6 +336,7 @@ const acts = {
   ...tuneActs,
   ...helpActs,
   ...twoActs,
+  ...studyActs,
   ...wholeActs,
   ...tidyActs,
   ...saveActs,
