@@ -44,8 +44,8 @@ int main(void) {
       @"open http://127.0.0.1:3232/console/chat#start=%@", @"http://127.0.0.1:3232/console/login#owner=%@&next=1", @"next=%%23start%%3D%@",
       @"AMC_VAULT_PASSPHRASE=two words %@", @"Password: %@", @"{\"password\": \"%@\"}", @"//registry.example/:_authToken=%@", @"export OPENAI_API_KEY='%@'",
       @"set-cookie: amc_session=%@; Path=/", @"amc login --password %@", @"check code: %@", @"Authorization: Digest %@", @"sent Bearer %@", @"proxy http://kim:%@@proxy.example:8080/",
-      @"proxy http://kim:a@%@@proxy.example", @"key sk-ant-%@-tail", @"pass\x1b[1mword\x1b[0m=%@",
-      @"-----BEGIN PRIVATE" @" KEY-----\nMC4C/%@\nAQ+/\n-----END PRIVATE" @" KEY-----", @"-----BEGIN PRIVATE" @" KEY-----\nMC4C/%@", @"MC4C/%@\n-----END PRIVATE" @" KEY-----\nafter"]) {
+      @"proxy http://kim:a@%@@proxy.example", @"key sk-" @"ant-%@-tail", @"pass\x1b[1mword\x1b[0m=%@",
+      @"-----BEGIN " @"PRIVATE KEY-----\nMC4C/%@\nAQ+/\n-----END PRIVATE" @" KEY-----", @"-----BEGIN " @"PRIVATE KEY-----\nMC4C/%@", @"MC4C/%@\n-----END PRIVATE" @" KEY-----\nafter"]) {
       NSString *clean = AMCCleanLog([NSString stringWithFormat:line, secret], home);
       needs([clean rangeOfString:secret].length == 0 && [clean containsString:@"[taken out]"], [@"kept a secret in " stringByAppendingString:line]);
     }
@@ -121,6 +121,18 @@ int main(void) {
     [log writeToFile:app.log atomically:YES];
     [save performClick:nil];
     needs([saved() containsString:@"last line"] && [saved() rangeOfString:secret].length == 0 && saved().length < (1 << 20) + 1000, @"a long log");
+    // The app reads the last megabyte. It begins inside a password line here, and in a letter of two bytes there.
+    for (NSString *line in @[[NSString stringWithFormat:@"Password: %@ %@ %@", secret, secret, secret], @"äääääa"]) {
+      NSMutableData *half = [[line dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
+      NSMutableData *rest = [NSMutableData dataWithLength:(1 << 20) - 11];
+      memset(rest.mutableBytes, '-', rest.length);
+      memcpy(rest.mutableBytes, "\n", 1);
+      [half appendData:rest];
+      [half appendData:[@"\nend ä" dataUsingEncoding:NSUTF8StringEncoding]];
+      [half writeToFile:app.log atomically:YES];
+      [save performClick:nil];
+      needs([saved() hasSuffix:@"\nend ä\n"] && [saved() rangeOfString:@"Vx2"].length == 0 && [saved() rangeOfString:@"Ã"].length == 0, @"the first half line");
+    }
     app.place = [NSURL fileURLWithPath:[root stringByAppendingPathComponent:@"none/report.txt"]];
     [save performClick:nil];
     needs([app.told.lastObject hasPrefix:@"AMC could not save the report."], @"a place that is closed");

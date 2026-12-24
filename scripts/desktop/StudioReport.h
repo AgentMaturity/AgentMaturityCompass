@@ -50,6 +50,10 @@ static NSString *AMCLogEnd(NSString *path) {
   if (!file || ![file seekToEndReturningOffset:&size error:nil] || ![file seekToOffset:size > most ? size - most : 0 error:nil]) return nil;
   NSData *data = [file readDataUpToLength:most error:nil];
   [file closeFile];
+  if (data && size > most) { // from the next whole line on: half a line has lost the name in front of a password
+    NSRange line = [data rangeOfData:[NSData dataWithBytes:"\n" length:1] options:0 range:NSMakeRange(0, data.length)];
+    data = line.length ? [data subdataWithRange:NSMakeRange(line.location + 1, data.length - line.location - 1)] : NSData.data;
+  }
   return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding] : nil;
 }
 
@@ -98,6 +102,8 @@ static NSString *AMCTerminalLines(NSString *runtime, NSString *folder) {
     [self tell:@"The Terminal cannot open this folder" detail:@"Its name holds a sign that the Terminal reads as a key. Rename the folder and open it again."];
     return;
   }
+  NSWindow *window = self.frontWindow;
+  if (!window.visible) [window makeKeyAndOrderFront:nil]; // a closed window can hold no question
   NSAlert *alert = [[NSAlert alloc] init];
   alert.messageText = @"Use amc in the Terminal";
   alert.informativeText = @"Open the Terminal and paste these two lines. Then type amc. They count for that Terminal window only, and AMC changes none of your files.";
@@ -108,7 +114,7 @@ static NSString *AMCTerminalLines(NSString *runtime, NSString *folder) {
   alert.accessoryView = text;
   [alert addButtonWithTitle:@"Copy Both Lines"];
   [alert addButtonWithTitle:@"Close"];
-  [self showSheet:alert on:self.window done:^(NSModalResponse choice) {
+  [self showSheet:alert on:window done:^(NSModalResponse choice) {
     if (choice != NSAlertFirstButtonReturn) return;
     [self.pasteboard clearContents];
     [self.pasteboard setString:lines forType:NSPasteboardTypeString];

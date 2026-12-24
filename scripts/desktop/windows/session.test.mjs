@@ -97,7 +97,7 @@ test("a packaged Windows session binds one recorder, creates a browser owner, an
     try {
       const page = await browser.newPage({ viewport:{width:1320,height:850}, serviceWorkers:"block" });
       page.setDefaultTimeout(15_000);
-      await page.goto(url + "/console/a4?try=1");
+      await page.goto(url + "/console/chat"); // where the app begins
       await page.locator('a[href*="login?next="]').click();
       await page.locator("#firstOwnerCode").fill(code);
       await page.locator("#loginUser").fill("tester");
@@ -113,7 +113,8 @@ test("a packaged Windows session binds one recorder, creates a browser owner, an
       assert.equal(await page.locator("#ownerBackup code").count(),8);
       await page.locator("#ownerKept").check();
       await page.locator("#ownerConfirm").click();
-      await page.waitForURL(url + "/console/a4?try=1");
+      await page.waitForURL(url + "/console/chat");
+      await page.goto(url + "/console/a4?try=1");
       await page.locator('[data-trial-station="health"]').click();
       assert.equal(await page.locator("[data-trial-station]").count(),8);
       await page.getByRole("button", { name:"Use this example", exact:true }).click();

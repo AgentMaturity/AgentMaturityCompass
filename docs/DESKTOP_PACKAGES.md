@@ -248,14 +248,14 @@ Both check Node.js, install the runtime, start your own workspace on the app's p
 - **Windows.** Double-click `Open AMC.cmd`. The runtime and your workspace are under `%LOCALAPPDATA%\Agent Maturity Compass`. The first run adds a Start menu shortcut, `AMC`, with `amc-studio.ico` as its icon (`-NoShortcut` skips it). A problem's message stays on screen until you press a key.
 - **Linux.** Run `sh ./amc-studio.sh` in a terminal. The data is under `~/.local/share/agent-maturity-compass`. `sh ./amc-studio.sh --add-to-menu` adds AMC, with its icons, to your applications menu.
 
-| What you want | Windows | Linux |
+| What you want | Windows (PowerShell, in the folder) | Linux |
 | --- | --- | --- |
-| Open your chat | `Open AMC.cmd` | `sh ./amc-studio.sh` |
-| Make an account and keep your chats | `Open AMC.cmd -Account` | `sh ./amc-studio.sh --account` |
-| Start AMC with the computer | `Open AMC.cmd -StartWithComputer` | `sh ./amc-studio.sh --start-with-computer` |
-| Not start AMC with the computer | `Open AMC.cmd -NotWithComputer` | `sh ./amc-studio.sh --not-with-computer` |
-| Look at the demo, view only | `Open AMC.cmd -Demo` | `sh ./amc-studio.sh --demo` |
-| Stop AMC | `Open AMC.cmd -Stop` | `sh ./amc-studio.sh --stop` |
+| Open your chat | `& ".\Open AMC.cmd"` | `sh ./amc-studio.sh` |
+| Make an account and keep your chats | `& ".\Open AMC.cmd" -Account` | `sh ./amc-studio.sh --account` |
+| Start AMC with the computer | `& ".\Open AMC.cmd" -StartWithComputer` | `sh ./amc-studio.sh --start-with-computer` |
+| Not start AMC with the computer | `& ".\Open AMC.cmd" -NotWithComputer` | `sh ./amc-studio.sh --not-with-computer` |
+| Look at the demo, view only | `& ".\Open AMC.cmd" -Demo` | `sh ./amc-studio.sh --demo` |
+| Stop AMC | `& ".\Open AMC.cmd" -Stop` | `sh ./amc-studio.sh --stop` |
 
 - The launcher hands the chat to your browser with a link that works once, for ten minutes. The link stands in the terminal only when no browser opens. It is in no log.
 - Some workspaces need a named owner, for example one with rules for regulated work or one behind a proxy. The launcher then asks for the owner's password in its window (`amc user init`) and opens the page for signing in.
