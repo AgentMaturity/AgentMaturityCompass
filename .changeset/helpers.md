@@ -4,6 +4,8 @@
 
 The AI of a chat with a folder can send out helpers. Switch on **May use helpers** behind the button with the sliders. A helper reads and searches in the folder, several at once, and gives its answer back to the chat. Helpers cannot change anything, and each one has a signed record of its own. Pro sets how many work at the same time and for how long. A new folder has the tool for it in its signed list. No AI gets helpers until a person switches them on. `docs/HELPERS.md` explains it.
 
+The page Folders names the kinds of helper that a folder brings, before you trust it.
+
 While helpers work, the chat shows a line such as **3 helpers work** under the running answer. It opens to each helper with its task, its last step and its time. **Open** shows its steps. **Stop** ends one helper, and the others and the answer go on.
 
 An owner can make kinds of helper under **Settings**, **Helpers and schedules**: a name, when to use it, and the words that say how it works. Three ready ones only read. Each kind is a text file in `.amc/agents`, and it can only take rights away.
@@ -29,3 +31,5 @@ Pro can let the helpers of a chat do more: **Helpers may** has the choice **Do w
 **Other programs** in the settings under Helpers and schedules, in Pro, is a form for another AI program on this computer that speaks ACP. The owner looks at it first, then signs it with the password. AMC starts it only as long as it is the same program. The list says what happens when the AI of a chat asks for it under the rules of this workspace. `amc acp delegate <name>` gives it a task from the terminal, as before.
 
 **Set-ups for chats** on the page Agents saves an AI with your words, its tools, its steps, its helpers and when it asks, under one name. The owner looks at the entry and signs it. A chat starts with it from that page, from the list of AIs, or with `amc chat --preset "<name>"`. One chat can be stricter than its set-up, not looser. A set-up in `.amc/agents.yaml` can now also say when it asks (`approvalMode`) and how hard the AI thinks (`effort`), and entries without them keep their fingerprint.
+
+Forecasts by plan run each day at the planned time. `amc trust pin-monitor` works after a yes in a folder that AMC set up itself.

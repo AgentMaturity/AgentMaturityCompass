@@ -15,7 +15,7 @@ import { escapeTerminalControls } from "../../tools/builtin/askUserTool.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const USUAL_ROUNDS = 5, MOST_ROUNDS = 50;
-const NO_CHECK = "A goal needs a check that says when it is reached. Start the chat with --validate to choose one, or let an owner sign one in .amc/tools.yaml under tools.afterEdits.checks.";
+const NO_CHECK = "A goal needs a check that says when it is reached. To find the checks of this project and sign them, type in a terminal: amc tools checks suggest --write. Or start the chat with --validate.";
 const NO_COMMANDS = "A check is a command, and commands are not in the signed tool list of this folder. An owner adds bash with actionClass WRITE_HIGH to .amc/tools.yaml and runs: amc tools sign.";
 
 interface LastGoal {

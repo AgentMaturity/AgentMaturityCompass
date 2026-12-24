@@ -25,6 +25,8 @@ A helper asks you wherever the chat would ask. The question stands in the chat l
 
 One helper at a time changes files. When a second one wants to, it hears that and gives back what should change. When you stop a helper or the answer, its open questions are taken back.
 
+**What changed** under an answer lists the files that the chat itself changed. It says when helpers worked too, and does not list or put back their files. Open the helper to see each change that it made.
+
 ## See them at work, and stop one
 
 While helpers work, the chat shows a line such as **3 helpers work** under the running answer. Open it to see each helper with its name, its task, its last step and how long it has worked.
@@ -52,7 +54,7 @@ Pro also sets the tools, the most steps, the most minutes, when the helper asks 
 
 Every kind only takes rights away. A helper never gets a tool, more time or fewer questions than the run that sends it out. A kind that would ask less than its chat does not start, so **Asks before everything but files** works only for `amc agent-loop run`. A kind that **Asks before every step, also before reading** asks for each file that it reads, and each question needs the same yes as a bigger change. In a new workspace two other people have to say it, so this choice fits a team and not one person alone. In a chat, tools in the list that do more than read count only when **Helpers may** lets them, and for `amc agent-loop run`.
 
-A chat uses these files only in a folder that you trust. When AMC does not use them yet, the page says so. Then run `amc trust workspace` in a terminal in that folder. A chat that is open keeps the kinds that it started with.
+A chat uses these files only in a folder that you trust. When AMC does not use them yet, the page says so and leads to **Folders**, where an owner trusts it with a password. In a terminal, `amc trust workspace` does the same. A chat that is open keeps the kinds that it started with.
 
 ### The file
 
@@ -278,7 +280,7 @@ AMC asks how many rounds it may use (5, at most 50) and which files must stay as
 
 AMC asks before a check as it asks before any other command, and the goal ends when nobody allows it. In a new workspace the signed approval rules ask two other people before a command. If you work there alone, the check cannot run and the goal is not reached. [Dual control approvals](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DUAL_CONTROL_APPROVALS.md) explains these rules. It also ends when the same check fails in the same way three times, or when a file changed that must stay.
 
-A goal needs a check. Either you start the chat with `--validation-config` and `--validate`, or an owner adds one to `.amc/tools.yaml` and runs `amc tools sign`:
+A goal needs a check. `amc tools checks suggest --write` finds the ones of the project, and an owner chooses and signs them. `/checks` runs them once. You can also start the chat with `--validation-config` and `--validate`, or write a check into `.amc/tools.yaml` yourself and run `amc tools sign`:
 
 ```yaml
 tools:
