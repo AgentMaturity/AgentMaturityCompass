@@ -11,3 +11,5 @@ An owner can make kinds of helper under **Settings**, **Helpers and schedules**:
 `/goal <what should be true>` in the terminal chat works in rounds until the checks of the folder pass. `/goal` alone shows the last goal, and `/goal again` starts it once more.
 
 **From Claude Code** copies the helpers of `.claude/agents`. You see each one first, with what stays behind, for example a mode that never asks.
+
+**Schedules** lets AMC ask an AI at set times: once, every day, on working days, on one day of the week, or every few hours. An owner writes the question, chooses the AI, the last day and how many times, and signs with a password. Each answer becomes a chat. **Ask this at a set time** under a question in a chat opens the same form. Studio starts signed plans while it runs, also without `AMC_DETACHED_TASKS=1`, and the kill switch, a freeze and every limit stop them. A plan that was signed under another table of time zones waits until an owner looked at its times.

@@ -22,7 +22,9 @@ workspace without its normal operator, signing, approval and deployment gates.
 
 ## Try one background workflow in Studio
 
-Use a fresh local SQLite workspace with a signed owner, an independently saved monitor fingerprint and a confined worker. Read [the recovery notes](adr/024-durable-execution-on-the-ledger.md) before opening a workspace with this build. Start Studio with `AMC_DETACHED_TASKS=1` only where you want background tasks. Keep Studio running. You can close the browser.
+Use a fresh local SQLite workspace with a signed owner, an independently saved monitor fingerprint and a confined worker. Read [the recovery notes](adr/024-durable-execution-on-the-ledger.md) before opening a workspace with this build. Studio starts a signed timer plan by itself while it runs. Keep Studio running. You can close the browser. `AMC_DETACHED_TASKS=1` is a separate switch: it adds the box **Keep working after I leave** to a chat, and work that an `event` starts needs it too.
+
+The page **Schedules** does the same without a terminal. [Helpers and schedules](HELPERS.md#ask-an-ai-at-set-times) explains it. Studio starts no plan while the monitor key of the workspace is not pinned (`amc trust pin-monitor`), while commands run without a fence, without signatures, or in a workspace that keeps one record at a time. The kill switch, a freeze of the agent and the limits of the day and the minute stop plans as they stop chats. A limit that is used up lets the plan wait; it does not count as a failed run.
 
 For a first check, use the built-in scripted answer. It needs no subscription. Review the definition and the task record yourself. A signed record tells you what ran. It cannot establish that an answer is right.
 
@@ -223,7 +225,7 @@ counters. A model completion claim never establishes verified completion.
 ## Explicit calendar definitions
 
 Supply exactly one of `everyMs` and `calendar`. Calendar expression version 1
-supports `at`, `daily`, and `weekly`; cron and RRULE strings are refused. For
+supports `at`, `daily`, `weekly` and `days`; cron and RRULE strings are refused. For
 example, replace `everyMs` with:
 
 ```json
@@ -244,14 +246,18 @@ example, replace `everyMs` with:
 ```
 
 Use `node -p process.versions.tz` to obtain the actual timezone database version.
-The signed version must match the executing runtime. Timezone aliases, invalid
+A plan with another version stays readable. It does not start, `list` marks it with
+`timesChanged`, and it goes on when somebody signed it again under the version of the
+executing runtime. Other plans are not affected. Timezone aliases, invalid
 UTC instants, unknown policies, unsupported provenance, and clocks outside the
 JavaScript Date range fail closed before a claim is consumed. `weekly`
-also requires `weekday` from 0 (Sunday) to 6 (Saturday). `at` requires an absolute
+also requires `weekday` from 0 (Sunday) to 6 (Saturday). `days` requires `weekdays`, a list of these
+numbers in rising order, for example `[1, 2, 3, 4, 5]`. `at` requires an absolute
 UTC `at` instant, no earlier than `startAt`, and no hour/minute fields.
 
 `startAt` is inclusive. A local time in a DST gap is skipped; a fold has only its
-earlier occurrence. `list` reports `nextDueTs`. A late pass coalesces missed dates
+earlier occurrence. A timer plan of Studio can use a calendar in place of `everyMs`, unless it has a
+`followUp`. `list` reports `nextDueTs`. A late pass coalesces missed dates
 into one occurrence, advances from the claim's current time, and never queues a
 backlog. Clock rollback cannot repeat a claimed occurrence. Changing the timezone
 requires the existing signed configuration CAS and is refused during an active

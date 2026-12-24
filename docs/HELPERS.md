@@ -1,4 +1,4 @@
-# Helpers
+# Helpers and schedules
 
 A helper is another AI that the AI of your chat sends out. Other programs call it a subagent. It gets one task, works on it with its own memory, and gives its answer back. Several helpers can work at the same time, so a long search does not fill your chat.
 
@@ -103,6 +103,48 @@ Press **Look at it** to see one helper as AMC would save it. Above its words sta
 | `model`, `hooks`, `mcpServers`, `memory` | Left out. |
 
 AMC does not copy a file that holds what looks like a key, and it follows no links. The audit log keeps the fingerprint of the old file and of the new one.
+
+## Ask an AI at set times
+
+An owner opens **Settings**, **Helpers and schedules**, **Open Schedules**. **Plan a question** asks for:
+
+1. The question. The AI sees only these words. It cannot open files or your other chats.
+2. The AI that answers. It must be able to answer while nobody is there: an AI with a key, or one on this computer.
+3. When: once, every day, on working days, on one day of the week, or every few hours.
+4. The last day, and how many times at most. 32 is the most. Then you decide whether it goes on.
+
+Pro also sets the longest answer, the time zone and the agent whose limits count. **Look at it and sign** shows once more how often AMC asks and where your words go. Your password signs the plan. No AI can make, change or sign one.
+
+There is a second way: under your last question in a chat, press **Ask this at a set time**. The form opens with the same words.
+
+### The list
+
+Each plan shows its next time and its answers. **Open the chat** leads to the answer. It is a chat like any other and stays as long.
+
+- **Pause** stops it until you press **Go on** and type your password. If a time passed meanwhile, it then asks once.
+- **Start now** asks at once. That counts as one of the times.
+- **Change** opens the form. A changed plan begins a new list of answers.
+- **Remove** takes it off the list. The chats stay.
+
+AMC must be running at that time. If it was not, it asks once, as soon as it runs again. More missed times are skipped. A question for one single time waits a week at most. A plan that counts hours asks for the first time right away.
+
+Each run sends the question to the company of the AI and can cost money. An AI on this computer costs nothing.
+
+### When a plan does not ask
+
+| AMC says | What you can do |
+| --- | --- |
+| AMC cannot check the record of an answer yet. | Type `amc trust pin-monitor` in a terminal in this folder. You do this once. |
+| This AI answers only while you are here. | Choose an AI with a key, or one on this computer. |
+| It got no answer three times in a row. | Open the last chat to see why, then press **Try again**. |
+| AMC was updated since you signed this plan. | The new version knows other time zones. Look at the times and sign again. |
+| Work is stopped here. | An owner stopped every agent. It goes on when the owner opens the work again. |
+| Work under this name is stopped. | An owner opens the agent again on the page **Agents**. |
+| The limit of the day or of the minute is reached. | Nothing. The plan waits and asks later. |
+| Commands run without a fence here. | Start AMC without `AMC_UNSAFE_UNCONFINED_SHELL`. |
+| This workspace keeps one record at a time. | Use the usual store. |
+
+In the terminal, `amc native-schedule list` shows the same plans. [Signed schedules](NATIVE_SCHEDULES.md) explains the file.
 
 ## Work towards a goal in the terminal
 

@@ -28,7 +28,7 @@ describe("versioned calendar admission", () => {
     ["version", undefined], ["version", 2], ["version", "1"],
     ["timeZone", undefined], ["timeZone", "US/Eastern"], ["timeZone", "Etc/UTC"],
     ["timeZone", "america/new_york"], ["timeZone", "+05:30"], ["timeZone", "Not/A_Zone"],
-    ["tzdbVersion", undefined], ["tzdbVersion", "1900a"],
+    ["tzdbVersion", undefined], ["tzdbVersion", "newest"],
     ["startAt", undefined], ["startAt", "2026-02-30T00:00:00Z"],
     ["startAt", "2026-01-01"], ["startAt", "2026-01-01T00:00:00+00:00"],
     ["startAt", "2026-01-01T00:00:00.0000Z"], ["startAt", "2026-01-01T24:00:00Z"],

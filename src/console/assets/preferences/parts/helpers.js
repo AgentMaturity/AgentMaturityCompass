@@ -14,6 +14,10 @@ const EMPTY = { name: "", description: "", body: "", tools: Object.keys(TOOLS), 
 /** What a person puts into a chat, so that the AI hands the task to this helper. */
 const words = name => `Use the helper ${name} for this: `;
 
+/** The way to the page that holds the plans. It says itself who may sign one. */
+const SCHEDULES = { title: "Schedules", find: "schedule plan every day morning cron routine loop reminder at set times", text: "AMC asks an AI at the times you choose. Each answer becomes a chat.",
+  control: btn("Open Schedules", { to: "./schedules" }) };
+
 const read = () => apiNativeRequest(`/api/v1/${KINDS}`);
 const again = async (api) => note(api, "helpers", await read());
 
@@ -28,10 +32,10 @@ const row = (kind) => ({ title: kind.name, find: "helper subagent agent kind", c
 
 function lines(data, { me }) {
   const title = "Kinds of helper", find = "helper subagent sub-agent agents preset role reviewer new ready";
-  if (!owner(me)) return [{ title, find, text: "An owner makes them for this folder. The AI of a chat can use each one." }];
-  if (!data) return [{ title, find, text: data === undefined ? "One moment." : "AMC could not read the folder .amc/agents. Open this page again." }];
+  if (!owner(me)) return [SCHEDULES, { title, find, text: "An owner makes them for this folder. The AI of a chat can use each one." }];
+  if (!data) return [SCHEDULES, { title, find, text: data === undefined ? "One moment." : "AMC could not read the folder .amc/agents. Open this page again." }];
   const left = data.ready.filter(({ name }) => !data.kinds.some(kind => kind.name === name));
-  return [{ title, find, text: "Each one has its own words and its own limits. The AI of a chat with helpers picks one, or you name it.",
+  return [SCHEDULES, { title, find, text: "Each one has its own words and its own limits. The AI of a chat with helpers picks one, or you name it.",
     result: !data.used && "AMC does not use the files of this folder yet. If you trust the folder, run amc trust workspace in a terminal there.",
     control: html`<div class="actions">${left.length > 0 && btn("Add a ready one", { act: "helpers-ready" })}${btn("From Claude Code", { act: "helpers-claude" })}${btn("New", { act: "helpers-new", icon: "plus" })}</div>` }, ...data.kinds.map(row)];
 }

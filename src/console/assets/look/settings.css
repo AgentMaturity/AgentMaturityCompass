@@ -51,3 +51,4 @@
 .s-helper textarea { resize: vertical; }
 .s-helper #helper-problem:not(:empty) { color: var(--stop); font-weight: 600; }
 .s-part .y-lines code { overflow-wrap: anywhere; }
+.s-part .y-lines .btn.quiet { color: var(--ink); }

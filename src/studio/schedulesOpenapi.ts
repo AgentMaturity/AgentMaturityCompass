@@ -1,0 +1,40 @@
+/** /api/v1/schedules in Studio's API description. src/api/schedulesRouter.ts answers it and docs/HELPERS.md explains it. */
+import { flag, full, integer, list, object, only, protectedEndpoints, text, type Paths } from "./protectedOpenapi.js";
+
+const orNull = (type: string, description: string) => ({ type: [type, "null"], description });
+const day = { ...text, pattern: "^\\d{4}-\\d{2}-\\d{2}$" }, time = { ...text, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" };
+const ms = (description: string) => ({ ...integer, description: `${description} In milliseconds since 1970.` });
+const digest = { ...text, description: "The fingerprint of the signed list that the person saw. A list that changed since then is refused." };
+const run = full({ taskId: orNull("string", "The chat with the answer. Null when it is the chat of another owner."), at: ms("When it asked."), result: { ...text, enum: ["asking", "answered", "stopped", "failed"] } });
+const plan = full({
+  id: text, question: text, agentId: text, ownerUserId: { ...text, description: "The owner who signed it." }, provider: text, model: orNull("string", "Null for the usual one of this AI."),
+  when: { oneOf: [full({ kind: { const: "once" }, at: integer }), full({ kind: { const: "days" }, days: { ...list(integer), description: "0 is Sunday." }, hour: integer, minute: integer }), full({ kind: { const: "every" }, ms: integer })] },
+  timeZone: orNull("string", "Null for a plan that counts hours."), until: ms("The end of its last day."), times: { ...integer, description: "How many times it may ask." }, maxTokens: integer,
+  state: { ...text, enum: ["on", "paused", "asking", "over", "failed", "look"] }, next: orNull("integer", "The next time, or null."), why: orNull("string", "What stops it now though it is on."),
+  runs: { oneOf: [list(run), { type: "null" }], description: "What it did since it was signed, the last one first. Null when the record does not read." },
+  editable: { ...flag, description: "False for a plan from the terminal that the form cannot show." }, signed: { ...text, description: "The signed text." }, fingerprint: text
+});
+const listed = { digest, plans: list(plan) };
+const refused = {
+  "400": { description: "AMC cannot use one of the values, or the password is missing. The error says which one." },
+  "403": { description: "Not an owner who signed in at this computer, a wrong password, or records that do not verify." },
+  "409": { description: "The list changed meanwhile, or something stops plans here. The error says what." }
+};
+const write = { method: "POST" as const, sessionOnly: true, nativeIntent: true, responses: refused };
+
+export function schedulesOperations(): Paths {
+  return protectedEndpoints("Schedules", [
+    { method: "GET", path: "/schedules", sessionOnly: true, summary: "Read the plans that ask an AI at set times, with their answers",
+      data: full({ ...listed, off: orNull("string", "Why no plan starts in this workspace, or null."), mostTimes: integer, mostTokens: integer,
+        ais: { ...list(full({ id: text, needsModel: { ...flag, description: "Whether the plan has to name a model." }, models: list(full({ id: text, name: text })), usualTokens: integer })), description: "The AIs that can answer while nobody is there." } }) },
+    { ...write, path: "/schedules", summary: "Sign a new or changed plan and switch it on", description: "AMC checks the plan first and the password last. The answer is the new list.", data: full({ ...listed, id: text }),
+      body: object({ digest, id: { ...text, description: "The plan that changes. Leave it out for a new one." }, agentId: text, question: text, provider: text, model: orNull("string", "Null for the usual one."),
+        maxTokens: orNull("integer", "The longest answer. Null for the usual one."), timeZone: { ...text, description: "Like Europe/Berlin." },
+        when: { oneOf: [only({ kind: { const: "once" }, day, time }), only({ kind: { const: "days" }, days: list(integer), time }), only({ kind: { const: "hours" }, hours: integer })] },
+        until: orNull("string", "The last day. Null for a single question."), times: orNull("integer", "How many times, 32 at most. Null for a single question."), password: text },
+      ["digest", "agentId", "question", "provider", "model", "maxTokens", "timeZone", "when", "until", "times", "password"]) },
+    { ...write, path: "/schedules/step", summary: "Pause a plan, let it go on, remove it, or ask now", description: "Going on needs the password. The answer is the new list, or the chat of the question that AMC asks now.",
+      data: { oneOf: [full({ ...listed, id: text }), full({ taskId: text })] },
+      body: { ...object({ id: text, what: { ...text, enum: ["pause", "go-on", "remove", "start"] }, digest, password: text }, ["id", "what", "digest"]), additionalProperties: false } }
+  ]);
+}

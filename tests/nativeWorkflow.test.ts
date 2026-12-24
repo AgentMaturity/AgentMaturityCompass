@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
 import { listVerifiedUsers } from "../src/auth/authApi.js";
 import { claimDueRun, dueSchedules, manageSchedule, parseScheduleDefinition, readSchedules, saveSchedules, scheduleStatus } from "../src/autonomy/scheduleStore.js";
+import { activateKillSwitch } from "../src/runtime/killSwitch.js";
 import { NativeTaskDescriptors, taskBodyHash } from "../src/studio/nativeTaskDescriptors.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { taskQueue } from "../src/studio/taskQueueStore.js";
@@ -258,3 +259,28 @@ test("disabling a timer while its worker is released stops the follow-up without
     expect(scheduleStatus(f.workspace, Date.now()).schedules[0]?.lastOutcome?.ok).toBe(false);
   } finally { await f.close(); }
 }, 100_000);
+
+test("a plan with an owner's signature runs without the switch for background work, which stays off", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, fenced: true });
+  try {
+    const { everyMs, ...timer } = definition(f), queue = taskQueue(f.workspace), once = Date.now() + 9000;
+    expect(everyMs).toBe(60_000);
+    const calendar = { version: 1, kind: "at", at: new Date(once).toISOString(), startAt: new Date().toISOString(), timeZone: "UTC", tzdbVersion: process.versions.tz, gap: "skip", fold: "earlier", missed: "skip" };
+    const paused = { ...timer, id: "paused", enabled: false, calendar };
+    saveSchedules(f.workspace, [{ ...timer, calendar }, paused]);
+    expect((await f.request("/api/v1/native-tasks/options?agentId=default")).body.data.detachedAvailable).toBeUndefined();
+    expect((await f.request("/api/v1/native-tasks", { body: { ...f.input(), detached: true } })).status).toBe(403);
+    expect(taskIds(f)).toEqual([]);
+    await expect.poll(() => taskIds(f).length, { timeout: 30_000, interval: 500 }).toBe(1);
+    const [id] = taskIds(f), started = queue.read(id!)!;
+    expect(started.admission).toMatchObject({ scheduleId: "weekly-inventory" });
+    expect(started.createdTs).toBeGreaterThanOrEqual(once);
+    await expect.poll(() => queue.read(id!)?.state, { timeout: 55_000, interval: 600 }).toBe("NOT_CHECKABLE");
+    expect(scheduleStatus(f.workspace, Date.now()).schedules[0]!.lastOutcome).toMatchObject({ ok: true });
+    await activateKillSwitch({ workspace: f.workspace, issuedBy: "fixture-owner", reason: "test", incidentId: null, scope: { kind: "agent", id: "default" }, mode: "stop_all" });
+    saveSchedules(f.workspace, [{ ...timer, id: "after-the-stop", everyMs: 60_000 }]);
+    await new Promise(done => setTimeout(done, 9000));
+    expect(taskIds(f)).toEqual([id]);
+    expect(scheduleStatus(f.workspace, Date.now()).schedules[0]!.lastClaimedTs).toBeNull();
+  } finally { await f.close(); }
+}, 150_000);
