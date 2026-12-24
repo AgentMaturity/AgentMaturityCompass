@@ -78,6 +78,12 @@ export async function recordMcpStep(context: McpStepContext, owner: LocalOwner, 
     payload: { by: "page", user: owner.userId, username: owner.username, server, step, ...more } });
 }
 
+/** The page says "Did not start." above it, so the reason stands alone and begins like a sentence. */
+function sentence(says: string): string {
+  const why = says.replace(/^did not (?:start|answer): /, "");
+  return `${why.charAt(0).toUpperCase()}${why.slice(1)}`;
+}
+
 const running = new Set<string>();
 
 async function tryIt(context: McpStepContext, owner: LocalOwner, name: string, entry: ScopedMcpConfig): Promise<unknown> {
@@ -87,7 +93,7 @@ async function tryIt(context: McpStepContext, owner: LocalOwner, name: string, e
   try {
     if (entry.here === "allowed") await recordMcpStep(context, owner, "It was not started.", "try", name);
     const { state, says, tools, ms } = await checkMcpServer(context.workspace, entry);
-    return { state, ...(tools === undefined ? {} : { tools }), ...(ms === undefined ? {} : { ms }), ...(state === "failed" ? { why: says } : {}) };
+    return { state, ...(tools === undefined ? {} : { tools }), ...(ms === undefined ? {} : { ms }), ...(state === "failed" ? { why: sentence(says) } : {}) };
   } finally { running.delete(key); }
 }
 

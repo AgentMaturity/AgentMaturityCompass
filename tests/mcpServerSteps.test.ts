@@ -97,7 +97,7 @@ test("the owner tries, switches and removes a program on the page, and nobody el
     const twice = await Promise.all([step("try", { sha256 }), step("try", { sha256 })]);
     expect(twice.map(({ status }) => status).sort()).toEqual([200, 409]);
     writeFileSync(join(workspace, "notes.broken"), "");
-    expect((await step("try", { sha256 })).body.data).toEqual({ state: "failed", why: "did not start: Error: the file with the notes is gone" });
+    expect((await step("try", { sha256 })).body.data).toEqual({ state: "failed", why: "Error: the file with the notes is gone" });
 
     expect((await step("switch", { sha256, to: "must" })).body.data).toEqual({ use: "must" });
     expect((await saved("notes")).use).toBe("must");
