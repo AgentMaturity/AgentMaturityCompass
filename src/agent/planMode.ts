@@ -68,13 +68,18 @@ export function applyPlanMode(registry: ToolRegistry): readonly string[] {
   return [...denied].sort();
 }
 
+/** The same narrowing for a person who wants an answer and no plan (src/studio/chatWay.ts, `read`). */
+const ONLY_READS = "This answer only reads. Only tools that read run: any other tool call is denied, so this answer does not change the workspace. "
+  + "Answer the person from what you read. When something has to change, say what, and leave it to the person to ask for it in a later message.";
+
 /**
  * The model-facing statement of the mode. Always registered on the native
  * profile, so the plugin list (part of the composition digest) is the same for a
  * planning turn and the executing turn that resumes it; it says nothing unless
  * plan mode is on.
  */
-export function createPlanModeContextPlugin(enabled: boolean): ContextPlugin {
+export function createPlanModeContextPlugin(enabled: boolean | "read"): ContextPlugin {
+  if (enabled === "read") return { name: PLAN_MODE_CONTEXT, order: PLAN_MODE_CONTEXT_ORDER, collect: () => Promise.resolve(ONLY_READS) };
   return {
     name: PLAN_MODE_CONTEXT,
     order: PLAN_MODE_CONTEXT_ORDER,
@@ -88,10 +93,10 @@ export function createPlanModeContextPlugin(enabled: boolean): ContextPlugin {
 }
 
 /** The signed fact that `turn` ran in plan mode. */
-function recordPlanMode(session: Pick<SessionService, "recordProjectedEvidence">, options: { readonly withheldTools: readonly string[]; readonly turn: number }): void {
+function recordPlanMode(session: Pick<SessionService, "recordProjectedEvidence">, options: { readonly withheldTools: readonly string[]; readonly turn: number; readonly way?: "read" }): void {
   session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: {
     auditType: "NATIVE_PLAN_MODE", v: 1, turn: options.turn, scope: ["READ_ONLY"], deniedByName: [...PLAN_MODE_DENIED_TOOLS],
-    withheldTools: [...options.withheldTools], guard: PLAN_MODE_GUARD
+    withheldTools: [...options.withheldTools], guard: PLAN_MODE_GUARD, ...(options.way === undefined ? {} : { way: options.way })
   } });
 }
 
@@ -100,10 +105,10 @@ function recordPlanMode(session: Pick<SessionService, "recordProjectedEvidence">
  * recorded inside that turn before the step's request. A row that cannot be written stops the step (fail closed).
  * After a plan_exit in this turn, every later step boundary is vetoed (`plan-exit`), so the turn ends.
  */
-export function planModePreStep(session: Pick<SessionService, "recordProjectedEvidence" | "readEvents">, options: { readonly withheldTools: readonly string[] },
+export function planModePreStep(session: Pick<SessionService, "recordProjectedEvidence" | "readEvents">, options: { readonly withheldTools: readonly string[]; readonly way?: "read" },
   inner: LoopHooks["preStep"]): LoopHooks["preStep"] {
   return (input, next) => {
-    if (input.step === 1) recordPlanMode(session, { withheldTools: options.withheldTools, turn: input.turn });
+    if (input.step === 1) recordPlanMode(session, { ...options, turn: input.turn });
     else if (planReadyInTurn(session.readEvents(), input.turn)) return Promise.resolve({ kind: "reject", by: PLAN_EXIT_VETO });
     return inner(input, next);
   };

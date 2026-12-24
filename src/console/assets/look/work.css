@@ -62,6 +62,9 @@ ol.c-work { padding-inline-start: 0; }
 .c-asks input { width: 100%; min-height: 44px; padding-inline: 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--ground); }
 .c-asks .btn { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .c-asks .btn[aria-pressed=true], .c-pill[aria-pressed=true] { background: var(--ink); color: var(--ground); }
+/* Way of working (chat/ways.js). */
+.c-ways p { margin: 6px 12px; color: var(--ink-2); font-size: 15px; }
+
 .c-dock:has(.c-work, #nativeTaskNotice) { max-height: 50vh; overflow-y: auto; }
 .c-dock:has(.c-work, #nativeTaskNotice) .c-tools { flex-wrap: wrap; }
 .c-example { min-height: 60vh; }

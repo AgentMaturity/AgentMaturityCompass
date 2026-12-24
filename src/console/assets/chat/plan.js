@@ -5,7 +5,6 @@ import { btn } from "../look/kit.js";
 import { ask } from "./ask.js";
 import { field, plansOpen } from "./bar.js";
 import { asWords } from "./talk.js";
-import { now } from "./flow.js";
 
 /** The words of a list (src/tools/builtin/nativeToolBreadth/sessionListTool.ts): the sign it gets, and how it is read out. */
 const MARKS = {
@@ -65,20 +64,14 @@ export function planCard(view) {
     ${plan.sha256 && html`<p class="pro mono">${plan.sha256}</p>`}</section>`;
 }
 
-const CHECKS = "This chat checks its work after each answer, and the checks can run commands. Plan in a chat without them.";
 export const planActs = {
-  "plan-first"(_, __, api) {
-    const { state } = api, { task } = now(state);
-    if (state.way) return api.draw({ way: undefined });
-    if (state.settings?.detached) return api.toast("Work in the background cannot wait for your yes.", { stay: true });
-    if (task?.validationSelection || state.settings?.validation) return api.toast(CHECKS, { stay: true });
-    api.draw({ way: "plan" });
-    return field()?.focus();
-  },
   "plan-do"(_, __, api) {
     api.set({ way: undefined });
     return ask(api, "Do this plan.");
   },
-  "plan-change": () => field()?.focus(),
+  "plan-change"(_, __, api) {
+    api.draw({ way: "plan" });
+    field()?.focus();
+  },
   "plan-no"(_, __, api) { api.draw({ declined: api.state.chat.task.handed.turn }); }
 };

@@ -29,12 +29,15 @@ export function togglePlanMode(on: boolean, refusal: string | null): { readonly 
 export const PLAN_MODE_RESTORED = "Plan mode is on: the last turn of this session ran in plan mode, so this chat continues in it. "
   + "The agent can only read. Type /plan to turn it off, or start chat with --no-plan.";
 
+/** An answer that only read (`way: "read"`, a chat of the console) made no plan. */
+const planned = (metaJson: string): boolean => (JSON.parse(metaJson) as { way?: unknown }).way === undefined;
+
 /** Whether the session's last turn ran in plan mode: its NATIVE_PLAN_MODE row names that turn. */
 function lastTurnPlanned(cwd: string, sessionId: string): boolean {
   try {
     const rows = readNativeSessionEvents(cwd, sessionId);
     const last = Math.max(0, ...rows.filter((row) => row.event_type === "turn/start").map((row) => extractEnvelope(row.meta_json)?.turn ?? 0));
-    return last > 0 && rows.some((row) => row.event_type === "audit" && row.meta_json.includes("NATIVE_PLAN_MODE") && extractEnvelope(row.meta_json)?.turn === last);
+    return last > 0 && rows.some((row) => row.event_type === "audit" && row.meta_json.includes("NATIVE_PLAN_MODE") && planned(row.meta_json) && extractEnvelope(row.meta_json)?.turn === last);
   } catch { return false; }
 }
 

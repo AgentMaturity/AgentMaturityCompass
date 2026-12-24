@@ -10,6 +10,7 @@ import type { AskUserItem } from "../tools/builtin/askUserTool.js";
 import { PLAN_READY_AUDIT } from "../tools/builtin/planExitTool.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
+import type { ChatWay } from "./chatWay.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 
 export interface HandedOver {
@@ -52,7 +53,7 @@ function handedIn(workspace: string, rows: readonly EvidenceEvent[], { turn, rea
     const sha256 = metaOf(asked).questionsSha256, questions = signedField(workspace, asked, "questions", sha256);
     return { turn, kind: "question", ...(Array.isArray(questions) ? { questions: questions as readonly AskUserItem[], sha256: String(sha256) } : {}) };
   }
-  if (!audits.some((row) => metaOf(row).auditType === "NATIVE_PLAN_MODE")) return undefined;
+  if (!audits.some((row) => metaOf(row).auditType === "NATIVE_PLAN_MODE" && metaOf(row).way === undefined)) return undefined;
   const ready = audits.filter((row) => metaOf(row).auditType === PLAN_READY_AUDIT).at(-1);
   if (ready === undefined) return reason === "complete" ? { turn, kind: "plan" } : undefined;
   const sha256 = metaOf(ready).planSha256, text = signedField(workspace, ready, "plan", sha256);
@@ -60,7 +61,7 @@ function handedIn(workspace: string, rows: readonly EvidenceEvent[], { turn, rea
 }
 
 /** For the page: what waits for the person, and the way of the last message. */
-export function handedView(task: NativeTaskDescriptor, read: { readonly handed?: HandedOver; readonly ending: string | null; readonly endingTurn: number | null } | undefined): { readonly way?: "plan"; readonly handed?: HandedOver } {
+export function handedView(task: NativeTaskDescriptor, read: { readonly handed?: HandedOver; readonly ending: string | null; readonly endingTurn: number | null } | undefined): { readonly way?: ChatWay; readonly handed?: HandedOver } {
   const kept = read?.handed && { ...read.handed, ...(task.pendingTurn ? { answered: true as const } : {}) };
   const handed = !read || task.pendingTurn || (kept && !kept.answered) ? kept : (task.way === "plan" && read.ending === "complete" && read.endingTurn !== null ? { turn: read.endingTurn, kind: "plan" as const, unconfirmed: true as const } : kept);
   return { ...(task.way === undefined ? {} : { way: task.way }), ...(handed === undefined ? {} : { handed }) };
