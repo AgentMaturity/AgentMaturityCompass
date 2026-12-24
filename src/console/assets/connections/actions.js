@@ -8,6 +8,7 @@ import { ais, family, hooks, when } from "./facts.js";
 import { canChoose, editable, exact, jobs } from "./ai.js";
 import { changeActs } from "./change.js";
 import { healthOf } from "./data.js";
+import { passActs } from "./passes.js";
 import { instructions } from "./plug.js";
 
 const current = api => ais(api.state).find(c => c.id === api.state.open);
@@ -109,7 +110,7 @@ async function copySetup(text,button,api) {
 }
 
 export const acts = {
-  ...wayActs, ...changeActs, choose, model, move, note, remove, confirmed, check, copySetup,
+  ...wayActs, ...changeActs, ...passActs, choose, model, move, note, remove, confirmed, check, copySetup,
   ownRecord: async (_,__,api) => {
     const s = api.state, { data } = await apiGet("/api/v1/fleet/inventory?window=30d");
     const ts = [...data.agents, ...data.unregistered].find(a => a.agentId === "default")?.lastSeenTs;

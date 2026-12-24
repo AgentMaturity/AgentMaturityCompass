@@ -43,7 +43,9 @@ To keep everything for one draft, choose **Save with reply** and keep its code s
 
 ### Save files
 
-The native save panel supports Studio exports with simple filenames ending in `.csv`, `.txt`, `.json`, `.jsonl`, `.md`, `.pdf`, `.yaml`, `.yml` or `.zip`. The offline checker has its own fixed HTML download. Inspect exports before sharing or opening them.
+Every page of AMC can ask you for files in the Mac app: a picture or a document for a chat, a saved case for **Check a file**. AMC opens the usual file window of the Mac. The page gets only the files that you choose there, and never a whole folder.
+
+The app saves files ending in `.csv`, `.txt`, `.json`, `.jsonl`, `.md`, `.pdf`, `.yaml`, `.yml`, `.zip` or `.amcaudit`. Names can have letters of every language, such as `Größe.md`. AMC keeps files that exist. For any other file the app says that it did not save it and offers **Open in Browser**. The offline checker has its own fixed HTML download. Inspect exports before sharing or opening them.
 
 ### Build and verify the local preview
 
@@ -84,8 +86,8 @@ Each archive contains the AMC npm tarball built from this repository, a platform
 Each archive also contains a Studio launcher:
 
 - macOS: `AMC.app`
-- Windows: `Open AMC.cmd`, `Open AMC.ps1` and `amc-studio.ico` (the icon of the Start menu shortcut the launcher makes)
-- Linux: `amc-studio.sh` (the launcher), `launch-studio.sh` (the steps it runs, shared with the macOS app) and `icons/hicolor/{48x48,128x128,256x256,512x512}/apps/agent-maturity-compass-studio.png`
+- Windows: `Open AMC.cmd`, `Open AMC.ps1`, `startLink.mjs` (it opens the chat) and `amc-studio.ico` (the icon of the Start menu shortcut the launcher makes)
+- Linux: `amc-studio.sh` (the launcher), `launch-studio.sh` (the steps it runs, shared with the macOS app), `startLink.mjs` (it opens the chat) and `icons/hicolor/{48x48,128x128,256x256,512x512}/apps/agent-maturity-compass-studio.png`
 
 Each launcher app verifies the included tarball digest, installs that exact AMC package into a version-pinned per-user runtime, and runs its private `amc` executable. It never falls back to an older global `amc` install. Studio binds only to loopback, on the app's own ports (below), and every launcher starts your own workspace by default, with A4 Forge on (it is on by default; only `AMC_A4_PREVIEW=0` turns it off) and the console's home page first.
 
@@ -104,6 +106,22 @@ The native macOS build renders AMC in a native WebKit window. It needs macOS 13.
 3. In the **Studio** menu, choose **Keep my work**, then **Make an account** for owner access. Scan the code with your authenticator, enter the six digits and save the recovery codes. On later visits enter a fresh code to open Home.
 
 Studio > Try the Demo switches to the view-only sample workspace. Studio > Open My Workspace returns to your private workspace. Only one runs at a time.
+
+### Work in a folder of your own
+
+Choose **File**, then **Open Folder** (Command-O), and pick the folder of your project. The chats and records are then those of this folder. With an owner account the agents can read and change its files, within the rules you set. The window names the folder.
+
+- **Open Recent** lists the last five folders. **My Workspace** takes you back. **Show Folder in Finder** shows where you are. The app opens the same folder at the next start.
+- AMC keeps the records inside the folder, in `.amc`, and asks before it makes one. Only your user account can open `.amc`. The folder and your files keep their rights, and what an agent makes gets the usual ones.
+- Does the folder bring an `.amc` that this Mac did not make? AMC asks before it opens it. If somebody else gave you the folder, do not open it there. AMC refuses an `.amc` with links in it.
+- Keep the name and the place of the folder. The passphrase and the account belong to its path. If you renamed or moved it, give it its old name and place, and open it again. Is the `.amc` of a folder with an account gone? Put it back, or give the folder another name to start again.
+- Each folder has its own chats, people and rules. An account counts for one folder. To let agents work in a second one, choose **Keep my work** there too.
+- One AMC runs in the app at a time. If an agent is working, or AMC could not check, it asks before it stops. The same question comes before the demo. An AMC that you started in a terminal goes on when the app leaves its folder. An update of the app stops it when it runs from the files of the app.
+- AMC refuses your whole home folder, the top of a disk, its own folders, a folder of somebody else and one where it cannot write.
+- When AMC starts in a folder, it asks your own shell once where your programs are (its `PATH`), and waits five seconds at most. It uses nothing else that the shell prints. So an agent finds the programs that you find in a terminal. The Node.js that your home folder uses runs AMC in every folder.
+- Did you set up the folder in a terminal yourself? The app may not know its passphrase yet. Then it shows one line for the terminal. Say yes to both questions there, and click **Retry**. An owner account made in a terminal signs in on the page with its own password.
+
+Instructions, programs and tool servers that a folder brings along stay off until you trust the folder. AMC Preview always works in a folder of its own.
 
 ### How the app signs you in
 
@@ -126,11 +144,72 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 
 ### Menus, quitting and errors
 
-- Studio menu: Reload (Command-R), Open in Browser (Command-O), Try the Demo or Open My Workspace, Stop AMC, Show Logs, Close Window. Window menu: Minimize (Command-M), Zoom, Bring All to Front. Help menu: AMC Help (opens https://agentmaturity.co/docs/) and Show Logs. The app menu has About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log, and the console account.
+- **AMC** menu: About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log and the console account; Settings (Command-comma); [This Mac](#how-the-app-starts-stops-and-stays-awake); [Notices](#notices); Services; Hide (Command-H) and Quit (Command-Q).
+- **File**: New Chat (Command-N), [New Window](#work-in-more-windows) (Shift-Command-N), Open Folder (Command-O), Open Recent, My Workspace, Show Folder in Finder, [Check a File](#check-a-case-file), Print (Command-P) and Close Window (Command-W). **View**: Back (Command-[) and Forward (Command-]), Reload (Command-R), Bigger, Smaller and Actual Size (Command with plus, minus and 0), and full screen (Control-Command-F). AMC keeps the size of the page, from 75 to 200 percent, on this Mac.
+- **Studio**: Open in Browser (Shift-Command-O), Keep my work, Try the Demo or Open My Workspace, Stop AMC, Show Logs. **Window**: Minimize (Command-M), Zoom, Keep on Top, Bring All to Front. **Help**: AMC Help (opens https://agentmaturity.co/docs/), Use amc in the Terminal and Show Logs.
+- Items that need a page of your workspace are grey while AMC starts and in the demo. A right click on the Dock icon offers New Chat, What Needs You and, with an owner account, Stop Every Agent.
+- **Print** under an answer and Command-P open the print window of the Mac, where you can also save a PDF. When a page asks "Are you sure?" or warns you, the question stands in the window of AMC. A frame inside a page cannot ask.
 - Quitting leaves a server that was already running open. Choose **Stop AMC** in the **Studio** menu to stop it. If the app started the server, you can stop it on quit or keep it running. **Do not ask again** saves that choice. AMC asks again before stopping if the latest check found work in progress or could not tell. In either case, keeping it running is the default. Quitting during startup cancels the launch.
-- Closing the window leaves AMC open. Use the needle in the menu bar or the Dock icon to reopen it. The number counts decisions you can make. AMC checks every 30 seconds while the workspace is open. A missing number can also mean AMC could not check. The menu shows work in progress and lets an owner stop new work across the workspace after giving a reason. Work already sent may finish.
-- If startup fails, follow the action on screen. **Show Logs** opens `~/Library/Logs/Agent Maturity Compass/studio-launcher.log` in the standard app.
+- Closing the window leaves AMC open. Use the needle in the menu bar or the Dock icon to reopen it. The number counts decisions you can make. AMC checks every 30 seconds while the workspace is open. A missing number can also mean AMC could not check. The menu shows work in progress and lets an owner stop new work across the workspace after giving a reason. Work already sent may finish. After that **See what stopped** opens the page that says who stopped it and why. An owner opens work again there. Without an account the menu says whether your AI is answering, and the stop is grey.
+- If startup fails, follow the action on screen. **Show Logs** opens `~/Library/Logs/Agent Maturity Compass/studio-launcher.log` in the standard app. **Save a Report** writes one text file for somebody who helps you. It has the versions of AMC, macOS and Node.js, the kind of Mac, the problem and the last 400 lines of the log. AMC takes out links that sign in, passwords and keys, and it sends the file to nobody. Read the report before you send it. It holds names of folders.
+- **Help**, **Use amc in the Terminal** shows two lines to copy. Paste them into the Terminal, and the `amc` of the app works there, in the folder that is open in the app. They count for that Terminal window only. AMC Preview does not have this.
 - After an update to a new AMC version, the app clears its cached scripts and service workers before the first load, so an old cached console cannot run under the new one. Local storage stays. AMC clears the previous sign-in before opening a workspace.
+
+### Work in more windows
+
+**File**, **New Window** (Shift-Command-N) opens another window with a new chat, up to eight more. Hold Command and press a link: its page opens in a new window. So two chats can answer at the same time, or a chat stands next to **Approvals**. A window of AMC is at least 1024 points wide, so on a small screen they lie on top of each other. All windows share one sign-in and one workspace.
+
+**New Chat**, **Back**, **Bigger**, **Print**, **Reload** and **Open in Browser** mean the window in front. The size of the page and **Keep on Top** hold for every window. The red line that says that everything is stopped stands in the first window.
+
+The other windows close when AMC stops or starts again, and when you open the demo, another folder or an account. Your chats stay. Words that you did not send yet in one of these windows are gone. A page of somebody else still opens in your browser.
+
+### How the app starts, stops and stays awake
+
+Open the **AMC** menu, then **This Mac**. With an account the same choices stand on the settings page of the app under **This computer**. With **Simple** you see the first two there, with **Pro** all of them. The app keeps them for you on this Mac, also when another person signs in to AMC.
+
+- **Start AMC with This Mac** is off. When you turn it on, AMC opens when you sign in to the Mac. macOS shows it in **System Settings**, **General**, **Login Items**, and you can take it away there too. macOS may ask you to allow it. AMC has to be in your Applications folder for this.
+- **When I quit:** ask you, always stop AMC, or always keep it running without its window. AMC still asks before it stops an agent at work. If you once chose "Do not ask again", you change that here.
+- **Keep This Mac Awake While an Agent Works** is off. When you turn it on, the Mac does not go to sleep while the app is open and an agent works, also while the agent waits for your yes. An agent that only sends its records to AMC does not count, and AMC looks at five agents at most. After you quit the app, nothing keeps the Mac awake. The menu bar then says "Keeping this Mac awake". The Mac still sleeps when you close the lid.
+- **Show AMC in the Menu Bar** is on. When you turn it off, the number on the Dock icon still tells you what waits for you.
+
+### Notices
+
+Start a long task, go to another program, and let the Mac tell you when AMC has something for you. Open the **AMC** menu, then **Notices**. Nothing is on until you choose it, and macOS asks you once whether AMC may send notices.
+
+- **When an answer is ready:** never, only while you are away from AMC, or always. AMC leaves out the chat that you have open in front of you. If your AI breaks off, the notice says that. A chat that you stopped yourself gives no notice. Chats with Codex give no notice yet, and AMC watches the chats of five agents at most.
+- **Tell Me When an Agent Needs Me** is for people with an account. It says that an agent asks you something and how many minutes are left. You say yes or no on the page. The notice has no button for it.
+- **Show the Name of the Chat** is off. macOS keeps the text of notices, so a notice shows only the name that you gave a chat, or the name of the agent that asks. A chat without a name is "A chat". The words of a chat never stand in a notice.
+
+Press a notice to open the chat or **Approvals**. Three or more new things come as one notice. While an agent works, AMC looks every 5 seconds, also when the window is closed. It tells you nothing about the demo or about what happened while the app was closed. With an account, AMC signs you out after eight hours. If that happens while an answer is being written, one notice asks you to sign in again. If macOS refuses, allow AMC in **System Settings**, **Notifications**, and choose it again.
+
+### Ask from any program
+
+- **A key:** choose one in the **AMC** menu, **This Mac**, **Quick Question Key**: Option-Space, Control-Option-Space or Shift-Option-Space. AMC has no key until you choose one. Press it in any program, type your question and press Return. Press the key again or Escape to close the field. Your words stay in it.
+- **Marked text:** mark words in another program, then choose **Ask AMC** in its **Services** menu. If macOS does not show it, turn it on in **System Settings**, **Keyboard**, **Keyboard Shortcuts**, **Services**.
+
+AMC opens a new chat and puts the words into its field, after anything that stands there already. It sends nothing. You see which AI gets the words, and you press Return yourself. AMC takes up to 5,000 characters this way. It leaves out signs that you cannot see, except where a script or a picture needs one. If another program uses the key already, AMC says so and keeps the key from before. macOS asks for no permission, because AMC hears only this one key.
+
+### Check a case file
+
+Somebody sent you a file that ends in `.amcaudit`? Double-click it, or drop it on the Dock icon of AMC. AMC opens its checker with this file in it. Type the check code that came another way, then choose **Check the file**. AMC says nothing about the file before that. The file stays where it is and goes nowhere.
+
+**File**, **Check a File** does the same with the file window of the Mac. There you can also choose a saved run (`.json`). AMC checks one file at a time. When you are signed out, AMC asks you to sign in first and then opens the checker, within ten minutes. The demo checks no files. If another program opens your `.amcaudit` files, choose AMC in the Finder: **Get Info**, **Open with**, **Change All**.
+
+### Links that open AMC
+
+Put a link into a ticket, a note or a script. A click opens AMC at that place, and starts AMC first when it is closed:
+
+| Link | Opens |
+| --- | --- |
+| `amc://chat/new` | A new chat |
+| `amc://chat/new?text=Is%20it%20open%3F` | A new chat with these words in its field |
+| `amc://chat/<number>` | One chat. Choose **Studio**, **Open in Browser**: the number stands after `chat=` in the address |
+| `amc://chat/<agent>/<number>` | One chat of another agent. Its name stands after `agent=` in the address |
+| `amc://approvals`, `amc://evidence`, `amc://settings` | That page |
+
+Words from a link go in only after AMC showed you all of them and you pressed **Put Them In**. It says how many lines there are, and it makes long gaps between the words short. AMC sends nothing. A link can hold up to 5,000 characters. Write a space as `%20`.
+
+A link opens your own workspace or the folder that is open. It cannot choose a folder, an AI or a rule, and it cannot say yes to anything. AMC refuses every other link with "AMC does not know this link." You see only what you may see: AMC asks you to sign in first when you are signed out. AMC Preview takes `amc-preview://` instead, so the two apps do not take each other's links.
 
 ### Ports
 
@@ -167,8 +246,24 @@ The launcher files live in `scripts/desktop/`: `StudioApp.m` (the macOS window),
 
 Both are generated and unit-tested on macOS only; neither has been run on a real Windows or Linux machine yet.
 
-- **Windows.** Double-click `Open AMC.cmd` (add `-Demo` for the view-only demo, `-Stop` to stop it). It checks Node.js, installs the runtime under `%LOCALAPPDATA%\Agent Maturity Compass`, starts your own workspace on the app's ports (so a terminal `amc up` on 3210 to 3212 can run beside it), and on first launch asks in its window for the password of your owner account (`amc user init`). The first run adds a Start menu shortcut, `AMC`, with `amc-studio.ico` as its icon (`-NoShortcut` skips it); the shortcut runs the `.cmd` file from the extracted folder, so keep that folder, and a problem's message stays on screen until you press a key.
-- **Linux.** `sh ./amc-studio.sh` in a terminal does the same, with data under `~/.local/share/agent-maturity-compass`, and opens the console with `xdg-open`. `sh ./amc-studio.sh --add-to-menu` writes `~/.local/share/applications/agent-maturity-compass-studio.desktop` (it runs the launcher in a terminal, so AMC can ask for the owner password) and copies the PNG icons into `~/.local/share/icons/hicolor`.
+Both check Node.js, install the runtime, start your own workspace on the app's ports and open a chat in your browser. A terminal `amc up` on 3210 to 3212 can run beside them. You need no password for the first chat, as in the Mac app.
+
+- **Windows.** Double-click `Open AMC.cmd`. The runtime and your workspace are under `%LOCALAPPDATA%\Agent Maturity Compass`. The first run adds a Start menu shortcut, `AMC`, with `amc-studio.ico` as its icon (`-NoShortcut` skips it). A problem's message stays on screen until you press a key.
+- **Linux.** Run `sh ./amc-studio.sh` in a terminal. The data is under `~/.local/share/agent-maturity-compass`. `sh ./amc-studio.sh --add-to-menu` adds AMC, with its icons, to your applications menu.
+
+| What you want | Windows (PowerShell, in the folder) | Linux |
+| --- | --- | --- |
+| Open your chat | `& ".\Open AMC.cmd"` | `sh ./amc-studio.sh` |
+| Make an account and keep your chats | `& ".\Open AMC.cmd" -Account` | `sh ./amc-studio.sh --account` |
+| Start AMC with the computer | `& ".\Open AMC.cmd" -StartWithComputer` | `sh ./amc-studio.sh --start-with-computer` |
+| Not start AMC with the computer | `& ".\Open AMC.cmd" -NotWithComputer` | `sh ./amc-studio.sh --not-with-computer` |
+| Look at the demo, view only | `& ".\Open AMC.cmd" -Demo` | `sh ./amc-studio.sh --demo` |
+| Stop AMC | `& ".\Open AMC.cmd" -Stop` | `sh ./amc-studio.sh --stop` |
+
+- The launcher hands the chat to your browser with a link that works once, for ten minutes. The link stands in the terminal only when no browser opens. It is in no log.
+- Some workspaces need a named owner, for example one with rules for regulated work or one behind a proxy. The launcher then asks for the owner's password in its window (`amc user init`) and opens the page for signing in.
+- Starting with the computer is off until you choose it, and AMC must have been opened once. It then starts without a page and without a question, and it installs nothing. When you unpacked a newer AMC, or when AMC has to update how it keeps your records, it does not start by itself: open AMC, and it tells you. The log says why. On Windows it is a shortcut in your Startup folder. On Linux it is `~/.config/autostart/agent-maturity-compass-studio.desktop`.
+- The shortcuts and menu entries run the launcher from the extracted folder, so keep the folder where it is. Each time you open AMC, the ones that are there change to the folder that you opened. On Linux the entry also names the folder of your Node.js. Open AMC once after you change your Node.js.
 
 ## Why the app does not carry its dependencies
 

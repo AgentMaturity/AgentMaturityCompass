@@ -133,7 +133,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a page of the new loo
       const names = stops.map((stop) => stop.name);
       const bar = viewport.width > 860 ? ["Home", "Chat", "Agents", "Approvals, 2 waiting", "Evidence", "Connections"] : [];
       const below = viewport.width > 860 ? [] : ["Home", "Chat", "Agents", "Approvals, 2 waiting", "More"];
-      const column = viewport.width > 980 ? ["New chat"] : [];
+      const column = viewport.width > 980 ? ["New chat", "New private chat"] : [];
       expect(names).toEqual(["Skip to main content", "AMC, home", ...bar, "Find", "You and your settings", ...column, "c-in",
         "Add a file, a picture or a skill", "What it may use: only this chat", "How the AI works in this chat", "Which AI answers: none yet", "Send",
         "Explain what an AI agent is", "Write a short mail", "Plan my week", ...below]);

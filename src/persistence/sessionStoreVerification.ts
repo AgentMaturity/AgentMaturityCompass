@@ -27,6 +27,8 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { MalformedStoredMetadata, evidenceForSessionVerification, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import { protectedLedgerEnabled } from "../ledger/encryption/protectedProfile.js";
+import { verifyEvidencePayload } from "../ledger/retentionVerification.js";
+import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { getPublicKeyPem, getSigningPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
 import { admitSessionEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
@@ -133,13 +135,14 @@ export function verifyMonitorTrustRoot(
   return { anchored: !admissionRejected && (pinMatches || independentlyAdmitted), monitorFingerprint, expectedFingerprint };
 }
 
-function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[]): void {
-  // Retention states are not produced by any session-store write path. Rather
-  // than treating an archived or pruned row as ordinary (and so passing it on a
-  // payload check it was never subject to), say plainly that this verifier does
-  // not adjudicate it.
+function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[], retention: () => RetentionProofIndex): void {
+  // Retention states are not produced by any session-store write path, and no hash covers them. Only the signed archive
+  // can say that a row was archived or that its words were deleted. Without that proof, say plainly that this verifier
+  // does not adjudicate the row.
   if ((event.archived ?? 0) !== 0 || (event.payload_pruned ?? 0) !== 0) {
-    errors.push(`Event ${event.id} carries retention state this verifier does not adjudicate`);
+    const problems: string[] = [], proof = retention();
+    if (proof.ok) verifyEvidencePayload(event, workspace, problems, undefined, proof, problems);
+    if (!proof.ok || problems.length > 0) errors.push(`Event ${event.id} carries retention state this verifier does not adjudicate`);
     return;
   }
   if (protectedLedgerEnabled(workspace)) {
@@ -256,6 +259,7 @@ class StoredSessionVerifier {
   private readonly sealErrors: string[] = [];
   private readonly cutover: SessionSealVerification | undefined;
   private readonly sqliteEmptyRecords: SessionRecord[] = [];
+  private retained: RetentionProofIndex | undefined;
 
   constructor(private readonly workspace: string, private readonly options: StreamOptions, private readonly seenEventId: SeenEventId,
     private readonly authority: ReturnType<typeof verificationAuthority>, private readonly errors: string[], private readonly full: boolean) {
@@ -273,7 +277,7 @@ class StoredSessionVerifier {
     if (!this.active) return false;
     if (this.phase !== "events") throw new Error("Session events must precede lifecycle verification");
     if (this.seenEventId(event.id)) this.errors.push(`Event ${event.id} duplicate event id`);
-    if (this.full) verifyPayload(event, this.workspace, this.errors);
+    if (this.full) verifyPayload(event, this.workspace, this.errors, () => this.retained ??= buildRetentionProofIndex(this.workspace));
     if (event.prev_event_hash !== this.globalHead) this.errors.push(`Event ${event.id} previous hash mismatch`);
     verifyRowIntegrity(this.authority.keys, event, this.errors, this.workspace, this.options.localReadOnly);
     this.globalHead = event.event_hash;

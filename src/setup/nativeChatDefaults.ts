@@ -1,7 +1,8 @@
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
+import { forOneStart, startOptions, type StartOptions } from "../cli/ask/forOneStart.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { chatChoices, type ChatAi } from "../settings/chatSettings.js";
-import { settingsOf } from "../settings/settingsStore.js";
+import { settingsFrom, settingsOf } from "../settings/settingsStore.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
@@ -26,16 +27,17 @@ export function chatDefaults(workspace: string, provider: string, model: string 
 /**
  * How hard the AI thinks in a new chat, as the person usually wants it (docs/SETTINGS.md), or as the AI needs it. A flag
  * about thinking leaves all of it to the person. A chat that goes on keeps what it started with, so there only the needs
- * of the AI count.
+ * of the AI count. A setting typed for this start (`--set`) comes before the kept ones, and before the chat of a copy.
  */
-export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget">, ai: ChatAi):
-  { readonly flags: Pick<NativeChatOptions, "effort">; readonly note?: string } {
-  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: {} };
-  const mine = settingsOf(terminalPerson(workspace), { workspace });
-  const { value, from, note } = chatChoices(ai, mine).find(choice => choice.id === "chat.effort")!;
-  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: {} };
+export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget">, ai: ChatAi):
+  { readonly flags: Pick<NativeChatOptions, "effort"> & StartOptions; readonly note?: string } {
+  const asked = typed.session === undefined ? forOneStart(typed.set) : {}, level = asked["chat.effort"], more = startOptions(asked, ai);
+  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: more };
+  const mine = level === undefined ? settingsOf(terminalPerson(workspace), { workspace }) : settingsFrom({ "chat.effort": level });
+  const { value, from, note } = chatChoices(ai, mine, {}, level !== undefined).find(choice => choice.id === "chat.effort")!;
+  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined && level === undefined)) return { flags: more };
   // The note matters where the AI decides, or where the person's own choice does not count.
-  return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
+  return { flags: value === "auto" ? more : { ...more, effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note: level === undefined ? note : note.replace("Your usual choice", "The choice for this chat") } : {}) };
 }
 
 /**

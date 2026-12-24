@@ -12,9 +12,10 @@
 import { code } from "./parts/code.js";
 import { copies } from "./parts/copies.js";
 import { here } from "./parts/here.js";
+import { mac } from "./parts/mac.js";
 import { places } from "./parts/places.js";
 
-export const PARTS = [copies, here, code, places];
+export const PARTS = [copies, mac, here, code, places];
 export const partsFor = (me) => me.thisComputer ? [] : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

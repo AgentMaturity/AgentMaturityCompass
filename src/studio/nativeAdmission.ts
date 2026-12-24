@@ -68,15 +68,17 @@ export function isNativeStudioPath(pathname: string): boolean {
     || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/")
     || pathname === "/api/v1/changes" || pathname.startsWith("/api/v1/changes/")
     || pathname === "/api/v1/folders/here"
+    || pathname === "/api/v1/chats" || pathname.startsWith("/api/v1/chats/")
     || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/")
     || isOwnerPath(pathname);
 }
 
-/** The skills of this computer, bringing things from another program, putting files back, a commit, a pull request, the checks, and the trusted folders: Studio hands these routers the owner who signed in. */
+/** The skills of this computer, bringing things from another program, putting files back, a commit, a pull request, the checks, the trusted folders, and passes for programs: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/changes/put-back" || pathname === "/api/v1/changes/commit" || pathname === "/api/v1/changes/checks" || pathname === "/api/v1/changes/checks/add" || pathname === "/api/v1/changes/pull-request"
     || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
-    || pathname === "/api/v1/bring" || pathname.startsWith("/api/v1/bring/");
+    || pathname === "/api/v1/bring" || pathname.startsWith("/api/v1/bring/")
+    || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/");
 }
 
 /** Where an `a4_comment` session credential is admitted: every A4 read, and posting a comment. Nothing else. */

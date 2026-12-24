@@ -21,7 +21,7 @@ import { verifyAgentRun } from "../src/agent/runReport.js";
 import { eraseSessionSpills, inventorySessionSpills } from "../src/session/spill/spillLifecycle.js";
 import { lockVault } from "../src/vault/vault.js";
 import { appendOpsAuditEvent } from "../src/ops/audit.js";
-import { assertOwnerMode, setMode } from "../src/mode/mode.js";
+import { assertCommandAllowed, setMode } from "../src/mode/mode.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { planSessionRewind, REWIND_FINISHED_AUDIT, REWIND_INTENDED_AUDIT } from "../src/session/sessionRewind.js";
 import { executeSessionRewind } from "../src/session/sessionRewindApply.js";
@@ -257,6 +257,6 @@ describe("amc session rewind is a person's act", () => {
       process.exitCode = undefined;
     }
     setMode(workspace, "agent");
-    expect(() => assertOwnerMode(workspace, "session rewind")).toThrow(/blocked in agent mode/);
+    expect(() => assertCommandAllowed(workspace, "session rewind")).toThrow(/blocked in agent mode/);
   }, 120_000);
 });

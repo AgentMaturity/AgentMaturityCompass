@@ -935,6 +935,22 @@ const GUARDRAILS_START = "<!-- AMC-GUARDRAILS-START -->";
 const GUARDRAILS_END = "<!-- AMC-GUARDRAILS-END -->";
 
 /**
+ * Where AMC's part stands: from the first start mark to the end mark right after it, or null when there are no marks. What
+ * stands around a mark without its partner may be the owner's, so AMC changes nothing in such a file.
+ */
+function guardrailsPart(filePath: string, text: string): { from: number; to: number } | null {
+  const expected = (i: number): string => (i % 2 === 0 ? GUARDRAILS_START : GUARDRAILS_END);
+  const marks = [...text.matchAll(/<!-- AMC-GUARDRAILS-(?:START|END) -->/g)];
+  const wrong = marks.findIndex((mark, i) => mark[0] !== expected(i));
+  if (wrong !== -1 || marks.length % 2 === 1) {
+    throw new Error(`AMC cannot tell where its part of ${filePath} begins and ends, because the mark ${expected(wrong === -1 ? marks.length : wrong)} is missing. `
+      + "AMC left the file as it is. Put the mark back where it belongs, or take out the one that stands alone, then try again.");
+  }
+  const [start, end] = marks;
+  return start && end ? { from: start.index, to: end.index + GUARDRAILS_END.length } : null;
+}
+
+/**
  * Apply guardrails to a target file. If the file already has AMC guardrails,
  * replaces them. Otherwise appends.
  */
@@ -953,12 +969,9 @@ export function applyGuardrails(
     return { action: "created", path: filePath };
   }
 
-  if (existing.includes(GUARDRAILS_START) && existing.includes(GUARDRAILS_END)) {
-    // Replace existing guardrails section
-    const startIdx = existing.indexOf(GUARDRAILS_START);
-    const endIdx = existing.indexOf(GUARDRAILS_END) + GUARDRAILS_END.length;
-    const updated = existing.slice(0, startIdx) + wrapped + existing.slice(endIdx);
-    writeFile(filePath, updated);
+  const part = guardrailsPart(filePath, existing);
+  if (part) {
+    writeFile(filePath, existing.slice(0, part.from) + wrapped + existing.slice(part.to));
     return { action: "updated", path: filePath };
   }
 

@@ -22,10 +22,12 @@ function readMaintenanceState(workspace: string): { lastVacuumTs: number } {
 function writeMaintenanceState(workspace: string, state: { lastVacuumTs: number }): void {
   writeFileAtomic(maintenanceStatePath(workspace), JSON.stringify({ v: 1, lastVacuumTs: Math.max(0, Math.trunc(state.lastVacuumTs)) }, null, 2), 0o644);
 }
-export function finishRetentionTail(input: { workspace: string; policy: OpsPolicy; pruneBeforeTs: number; result: RetentionRunResult;
-  gate: () => void; before: (stage: string) => void; completed: (stage: string) => void }): void {
+type Tail = { workspace: string; policy: OpsPolicy; pruneBeforeTs: number;
+  /** Chosen sessions only: nothing else is cleaned up. */
+  only: boolean; result: RetentionRunResult;
+  gate: () => void; before: (stage: string) => void; completed: (stage: string) => void };
+function eraseExpiredSpills(input: Tail): void {
   const { workspace, policy, result, pruneBeforeTs } = input;
-  input.gate();
   const ledger = openLedger(workspace);
   let spillEvents: EvidenceEvent[];
   try { spillEvents = ledger.db.prepare("SELECT * FROM evidence_events ORDER BY rowid ASC").all() as EvidenceEvent[]; }
@@ -53,6 +55,11 @@ export function finishRetentionTail(input: { workspace: string; policy: OpsPolic
     if (erased.entries.some(entry => entry.status === "failed")) throw new Error("Spill retention incomplete; inspect signed SESSION_SPILL_ERASURE_FINISHED audit events");
     input.completed("spill-erasure");
   }
+}
+export function finishRetentionTail(input: Tail): void {
+  const { workspace, policy, result } = input;
+  input.gate();
+  if (!input.only) eraseExpiredSpills(input);
   input.gate(); input.before("segment-audit");
   const created = appendOpsAuditEvent({ workspace, auditType: "RETENTION_SEGMENT_CREATED", payload: {
     segmentId: result.segmentId, archivedEventCount: result.archivedEventCount, manifestSha256: result.manifestSha256 } });
@@ -64,7 +71,7 @@ export function finishRetentionTail(input: { workspace: string; policy: OpsPolic
       prunedBlobCount: result.prunedBlobCount, prunedSpillCount: result.prunedSpillCount } });
     result.auditEventIds.push(pruned.eventId); input.completed("payload-audit");
   }
-  if (policy.opsPolicy.maintenance.autoVacuumOnRetention) {
+  if (!input.only && policy.opsPolicy.maintenance.autoVacuumOnRetention) {
     const state = readMaintenanceState(workspace), interval = Math.max(1, policy.opsPolicy.maintenance.vacuumAtMostOnceHours) * 60 * 60 * 1000;
     if (state.lastVacuumTs <= 0 || Date.now() - state.lastVacuumTs >= interval) {
       input.gate(); input.before("vacuum"); const vacuum = runVacuum(workspace); input.completed("vacuum");

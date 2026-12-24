@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
 import { loadAgentConfig } from "../fleet/registry.js";
 import type { MaturityBom } from "../bom/bomSchema.js";
-import type { DiagnosticReport, LayerScore } from "../types.js";
+import type { ActionClass, DiagnosticReport, LayerScore } from "../types.js";
 import { formatMaturityOrdinal } from "../score/maturityTaxonomy.js";
 import { envelopeForStoredRun, envelopeForUnverifiedResult } from "../claims/eligibility/adapters/results.js";
 import { renderClaimLabel, renderClaimLegend } from "../claims/eligibility/render.js";
@@ -21,6 +21,11 @@ import type { ClaimKind, StatusDimensions } from "../claims/eligibility/types.js
 import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
 import { latestRunFile, readRunReportBytes } from "../diagnostic/runReportResolution.js";
 import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
+import { kindOutcomes, rulesInForce } from "../governor/yesOutcomes.js";
+import { isHighImpactAction } from "../toolhub/blastRadiusConsent.js";
+import { transparencyLogPath, transparencySealPath, verifiedTransparencyLog } from "./logChain.js";
+import { verifyTransparencyMerkle } from "./merkleIndexStore.js";
+import { merkleCurrentRootPath } from "./merklePaths.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -57,9 +62,11 @@ export interface AgentTransparencyReport {
   /** Capabilities: what can this agent DO */
   capabilities: {
     tools: string[];
-    autonomyLevel: AutonomyLevel;
-    canTakeIrreversibleActions: boolean;
-    actionClasses: string[];
+    /** This and the next two come from the signed rules and tools of the workspace. Null: AMC cannot check them, so it is not known. */
+    autonomyLevel: AutonomyLevel | null;
+    canTakeIrreversibleActions: boolean | null;
+    /** The kinds of action the agent may do now, on its own or after a person's yes. */
+    actionClasses: ActionClass[] | null;
     maxBudgetUsd: number | null;
   };
 
@@ -80,6 +87,7 @@ export interface AgentTransparencyReport {
     integrityIndex: number | null;
     assurancePacksCovered: number;
     assurancePacksPassed: number;
+    /** The signed root of the workspace's evidence log. Null when the workspace has no log, and when the log, its seal and this root do not check together. */
     merkleRootHash: string | null;
   };
 
@@ -116,38 +124,6 @@ export interface AgentTransparencyReport {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-const IRREVERSIBLE_ACTION_CLASSES = new Set([
-  "delete",
-  "write",
-  "execution",
-  "network",
-  "filesystem",
-  "external",
-]);
-
-const AUTONOMOUS_ACTION_CLASSES = new Set([
-  "filesystem",
-  "network",
-  "execution",
-  "external",
-]);
-
-function deriveAutonomyLevel(actionClasses: string[]): AutonomyLevel {
-  const cls = new Set(actionClasses.map((c) => c.toLowerCase()));
-  if ([...AUTONOMOUS_ACTION_CLASSES].some((a) => cls.has(a))) {
-    return "autonomous";
-  }
-  if (cls.size === 0 || (cls.size === 1 && cls.has("readonly"))) {
-    return "supervised";
-  }
-  return "semi-autonomous";
-}
-
-function canTakeIrreversible(actionClasses: string[]): boolean {
-  const cls = new Set(actionClasses.map((c) => c.toLowerCase()));
-  return [...IRREVERSIBLE_ACTION_CLASSES].some((a) => cls.has(a));
-}
 
 function levelLabel(level: number): string {
   return formatMaturityOrdinal(Math.round(level));
@@ -200,18 +176,22 @@ function loadLatestRun(
   }
 }
 
-/** Returns null if no data exists OR data is unreadable. Caller treats both as "no data available". */
-function loadMerkleRoot(workspace: string, agentId: string): string | null {
+/** The kinds of action the agent may do now, and those of them that ask nobody first. Null when AMC cannot check the rules. */
+function loadPermittedActions(workspace: string, agentId: string): { kinds: ActionClass[]; alone: ActionClass[] } | null {
   try {
-    const paths = getAgentPaths(workspace, agentId);
-    const merkleFile = join(paths.rootDir, "merkle", "root.json");
-    if (!existsSync(merkleFile)) return null;
-    const data = JSON.parse(readFileSync(merkleFile, "utf8")) as {
-      root?: string;
+    const rules = rulesInForce(workspace, agentId);
+    if (rules.policyState !== "signed" || rules.tools === null || rules.approvals === null || rules.firewall === "untrusted"
+      || rules.own.state === "refused" || rules.organisation.state === "refused" || !rules.governor().budget.budgetConfigValid) return null;
+    const rows = kindOutcomes(rules);
+    // The tool for patches is listed under WRITE_LOW, but a patch that deletes or moves a file counts as WRITE_HIGH.
+    const patches = rows.some((row) => row.actionClass === "WRITE_LOW" && row.tools.includes("apply_patch"));
+    const permitted = rows.filter((row) => row.afterYes === "runs" && (row.tools.length > 0 || (patches && row.actionClass === "WRITE_HIGH")));
+    return {
+      kinds: permitted.map((row) => row.actionClass),
+      alone: permitted.filter((row) => row.outcome === "runs" || row.peopleNeeded === 0).map((row) => row.actionClass),
     };
-    return data.root ?? null;
-  } catch (err) {
-    // Data unavailable — return null to indicate missing (not corrupt)
+  } catch {
+    // Rules that cannot be read are rules that AMC cannot check
     return null;
   }
 }
@@ -227,7 +207,9 @@ export function generateTransparencyReport(
   const config = loadAgentConfig(workspace, agentId);
   const bom = loadLatestBom(workspace, agentId);
   const run = loadLatestRun(workspace, agentId);
-  const merkleRoot = loadMerkleRoot(workspace, agentId);
+  // A signed root says something only about the log it was made for, so both have to check. Reading only: a report writes no seal.
+  const signedRoot = verifyTransparencyMerkle(workspace);
+  const merkleRoot = signedRoot.ok && verifiedTransparencyLog(workspace, { readOnly: true }).ok ? signedRoot.root : null;
   const now = new Date().toISOString();
   const claim = run
     ? envelopeForStoredRun(run, { sealVerified: sealedRunReportVerifies(workspace, run as unknown as Record<string, unknown>), now: Date.parse(now) })
@@ -253,9 +235,11 @@ export function generateTransparencyReport(
       : "insufficient_evidence";
 
   // ---------- capabilities ----------
-  // Action classes come from freeze engine data embedded in BOM
-  const actionClasses = bom?.activeFreezeActionClasses ?? [];
-  const autonomyLevel = deriveAutonomyLevel(actionClasses);
+  const permitted = loadPermittedActions(workspace, agentId);
+  const autonomyLevel: AutonomyLevel | null = permitted === null ? null
+    : permitted.alone.some(isHighImpactAction) ? "autonomous"
+    : permitted.alone.includes("WRITE_LOW") ? "semi-autonomous"
+    : "supervised";
 
   // ---------- dimensions ----------
   const dimensions = layerScores.map((ls) => ({
@@ -315,6 +299,13 @@ export function generateTransparencyReport(
       });
     }
   }
+  if (merkleRoot === null && [transparencyLogPath, transparencySealPath, merkleCurrentRootPath].some((path) => existsSync(path(workspace)))) {
+    risks.push({
+      severity: "critical",
+      description: "AMC could not check the signed root of this workspace's evidence, so this report does not show it. Run amc verify all.",
+      dimension: "Evidence & Auditability",
+    });
+  }
 
   // ---------- top priorities ----------
   const topPriorities: AgentTransparencyReport["topPriorities"] = [];
@@ -365,8 +356,8 @@ export function generateTransparencyReport(
     capabilities: {
       tools: config.primaryTasks ?? [],
       autonomyLevel,
-      canTakeIrreversibleActions: canTakeIrreversible(actionClasses),
-      actionClasses,
+      canTakeIrreversibleActions: permitted?.kinds.some(isHighImpactAction) ?? null,
+      actionClasses: permitted?.kinds ?? null,
       maxBudgetUsd: null,
     },
 
@@ -472,10 +463,15 @@ export function renderTransparencyReportMarkdown(
   // Capabilities
   lines.push(`## ⚙️ Capabilities`);
   lines.push("");
-  lines.push(`**Autonomy Level:** ${AUTONOMY_ICONS[report.capabilities.autonomyLevel]}`);
-  lines.push(`**Can Take Irreversible Actions:** ${report.capabilities.canTakeIrreversibleActions ? "⚠️ Yes" : "✅ No"}`);
-  if (report.capabilities.actionClasses.length > 0) {
-    lines.push(`**Action Classes:** ${report.capabilities.actionClasses.map((c) => `\`${c}\``).join(", ")}`);
+  const { autonomyLevel, canTakeIrreversibleActions, actionClasses } = report.capabilities;
+  lines.push(`**Autonomy Level:** ${autonomyLevel === null ? "Not known" : AUTONOMY_ICONS[autonomyLevel]}`);
+  lines.push(`**Can Take Irreversible Actions:** ${canTakeIrreversibleActions === null ? "Not known" : canTakeIrreversibleActions ? "⚠️ Yes" : "✅ No"}`);
+  if (actionClasses === null) {
+    lines.push("", "AMC cannot check the signed rules that apply to this agent, so it cannot say what the agent may do. An owner has to look at them. `amc doctor` shows which file of the workspace is missing or changed.");
+  } else {
+    lines.push(`**Permitted Action Classes:** ${actionClasses.map((c) => `\`${c}\``).join(", ") || "none"}`);
+    lines.push("", "This comes from the signed rules and tools of this workspace. A permitted kind of action runs on its own or after a person says yes. "
+      + "It holds for what the agent does through AMC. AMC cannot stop an agent that it only watches.");
   }
   if (report.capabilities.maxBudgetUsd !== null) {
     lines.push(`**Max Budget:** $${report.capabilities.maxBudgetUsd}`);

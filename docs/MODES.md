@@ -33,6 +33,7 @@ Read-only/self-check focused. Owner-only commands are blocked (for example `targ
 
 Agent mode can still run evidence collection + diagnostics:
 - `amc run`
+- `amc agent diagnose` (the run is saved; a plan stays with the owner)
 - `amc report`
 - `amc history`
 - `amc compare`

@@ -38,9 +38,7 @@ export async function handleMarketplaceRoute(
 
   /* ── GET /api/v1/marketplace/search?q=...&category=...&... ── */
   if (sub === "/search" && method === "GET") {
-    const url = new URL(pathname, `http://${req.headers.host ?? "localhost"}`);
-    // Re-parse from actual request URL for query params
-    const reqUrl = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+    const reqUrl = new URL(req.url ?? "/", "http://studio.invalid");
     const params = marketplaceSearchParamsSchema.parse({
       query: reqUrl.searchParams.get("q") ?? undefined,
       category: reqUrl.searchParams.get("category") ?? undefined,

@@ -1,0 +1,149 @@
+/** A chat that goes on in a new one: what is refused before anything is copied, and what stays when the new one does not start. */
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { activateKillSwitch } from "../../src/runtime/killSwitch.js";
+import { AMCNativeRefusedError } from "../../src/sdk/nativeAgentErrors.js";
+import { SessionService } from "../../src/session/sessionService.js";
+import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../../src/studio/nativeTaskDescriptors.js";
+import type { Entry } from "../../src/studio/nativeTaskEntry.js";
+import { nativeTaskFork, type ForkHooks } from "../../src/studio/nativeTaskFork.js";
+import { LiveWords } from "../../src/studio/nativeTaskLive.js";
+import { NativeTaskServiceError, type NativeTaskView } from "../../src/studio/nativeTaskTypes.js";
+import { cleanupGovernanceFixtures, governanceFixture } from "../governor/governanceFixture.js";
+import { chatNumber, PERSON } from "../helpers/aboutYouChat.js";
+
+const LOADED_MS = 120_000;
+type ForkInput = Parameters<ReturnType<typeof nativeTaskFork>["fork"]>[2];
+const actor = { principalId: "session:LOCAL_USER:" + PERSON, agentId: "default", demo: false };
+let workspace: string, store: NativeTaskDescriptors, session: SessionService, old: Entry, entries: Map<string, Entry>;
+let start: ReturnType<typeof vi.fn<ForkHooks["prepare"]>>, end: ReturnType<typeof vi.fn<ForkHooks["endFor"]>>, stopped: Entry[];
+
+const entryOf = (descriptor: NativeTaskDescriptor): Entry => ({ descriptor, state: "idle", error: null, projectionAt: 0, touchedAt: 0, runtimeStartedAt: 0,
+  startupCancelled: false, startupAbort: new AbortController(), verification: "not-verified", live: new LiveWords() });
+
+/** The signed records and the recorded session are real. Only the program behind a chat is replaced, by `start` and `end`. */
+function fork(input: Partial<ForkInput> = {}, from = old): Promise<NativeTaskView> {
+  const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { throw new Error("no folder"); }, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
+    assertOffered: async () => {}, assertToolPin: () => {}, capacity: () => {}, prepare: start, endFor: end, carryName: () => { throw new Error("no name"); },
+    remember: d => { const entry = entries.get(d.taskId) ?? entryOf(d); entries.set(d.taskId, entry); return entry; },
+    stop: async entry => { stopped.push(entry); },
+    view: ({ descriptor: { taskId, provider, model, maxTokens }, state, error }) => ({ taskId, provider, model, maxTokens, state, error }) as NativeTaskView };
+  // `words: undefined` asks for an exact copy, and the request then has no such field at all.
+  const request = Object.fromEntries(Object.entries({ clientRequestId: randomUUID(), expectedRevision: 1, words: true, ...input }).filter(([, value]) => value !== undefined));
+  return nativeTaskFork(hooks).fork(actor, from.descriptor.taskId, request as ForkInput);
+}
+const chats = () => store.list(true).length;
+async function refused(input: Partial<ForkInput>, code: string, message: string | RegExp, from = old): Promise<void> {
+  const before = chats();
+  await expect(fork(input, from)).rejects.toMatchObject({ code: `NATIVE_${code}`, message: typeof message === "string" ? message : expect.stringMatching(message) });
+  expect(chats()).toBe(before);
+}
+function answer(words: string): void {
+  session.startTurn({ trigger: "user" });
+  session.recordUserMessage("How do I water tomatoes?");
+  session.startStep();
+  session.recordAssistantBlock({ blockIndex: 0, blockKind: "text", stopReason: "end_turn", content: words });
+  session.endStep({ stopReason: "end_turn", usage: null });
+  session.endTurn({ reason: "complete" });
+  session.sealTurn();
+}
+
+beforeEach(() => {
+  ({ workspace } = governanceFixture());
+  session = new SessionService(workspace);
+  session.open({ agentId: "default", harnessVersion: "chat", compositionDigest: "a".repeat(64), policyDigest: "b".repeat(64) });
+  answer("In the morning.");
+  store = new NativeTaskDescriptors(workspace);
+  old = entryOf(store.read(chatNumber(workspace, session.sessionId))!);
+  entries = new Map();
+  stopped = [];
+  start = vi.fn<ForkHooks["prepare"]>(async (_actor, entry) => { entry.descriptor = { ...entry.descriptor, sessionId: "new-session" }; entry.state = "idle"; });
+  end = vi.fn<ForkHooks["endFor"]>(async (entry, continuedBy) => { entry.descriptor = { ...entry.descriptor, continuedBy }; });
+}, LOADED_MS);
+afterEach(() => { cleanupGovernanceFixtures(); });
+
+test("a stop switch keeps the words of a chat away from the stopped AI, and only from that one", async () => {
+  await activateKillSwitch({ workspace, issuedBy: "fixture-owner", scope: { kind: "provider", id: "openai" }, mode: "stop_all", reason: "Fixture stop", incidentId: null });
+  const denied = "The rules for this chat do not allow that AI to read it.";
+  await refused({ provider: "openai", model: "fixture" }, "DESTINATION_DENIED", denied);
+  // No words were copied, yet the first question of a failed chat is asked again: its AI has to be allowed too.
+  old.descriptor = { ...old.descriptor, lastFailure: { kind: "ai", code: "NO_CONTACT", revision: 1 } };
+  await refused({ provider: "openai", model: "fixture", upTo: 0 }, "DESTINATION_DENIED", denied);
+  expect(await fork({ provider: "ollama", model: "fixture" })).toMatchObject({ provider: "ollama", model: "fixture", state: "idle", error: null });
+  expect(start).toHaveBeenCalledOnce();
+}, LOADED_MS);
+
+test("nothing is copied from a chat that never started, still answers or was changed on disk", async () => {
+  await refused({}, "NO_SESSION", /never started/, entryOf({ ...old.descriptor, sessionId: null }));
+  await refused({ upTo: 2 }, "FORK_UP_TO", "This chat has 1 message. Choose a number from 0 to 1.");
+  const running = { ...old, state: "running" as const };
+  await refused({}, "TURN_BUSY", /not finished yet/, running);
+  await refused({ replaces: true, upTo: 0 }, "TURN_BUSY", /not finished yet/, running);
+  await refused({ upTo: 2 }, "TURN_BUSY", /not finished yet/, running);
+
+  // The page does not know of this answer, but its writer still holds the session.
+  session.startTurn({ trigger: "user" });
+  session.recordUserMessage("And in winter?");
+  await refused({}, "TURN_BUSY", /not finished yet/);
+
+  const db = new Database(join(workspace, ".amc", "evidence.sqlite"));
+  try {
+    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all() as { name: string }[]) db.exec(`DROP TRIGGER "${name}"`);
+    db.prepare("UPDATE evidence_events SET writer_sig = '00' WHERE session_id = ? AND event_type = 'user/message'").run(session.sessionId);
+  } finally { db.close(); }
+  for (const input of [{}, { words: undefined }]) await refused(input, "FORK_TAMPERED", /does not check out, so AMC copied nothing/);
+  expect(start).not.toHaveBeenCalled();
+}, LOADED_MS);
+
+test("a chat that holds more than words says so instead of leaving a part out", async () => {
+  session.startTurn({ trigger: "user" });
+  session.recordUserMessage("Read the list.");
+  session.startStep();
+  session.recordToolCall({ toolCallId: "call-1", toolName: "fs.read", dispatch: "native", parentToken: null, args: JSON.stringify({ path: "list.txt" }) });
+  await refused({}, "FORK_UNSUPPORTED_FORMAT", /^This part of the chat used tools/);
+  expect(await fork({ upTo: 1 })).toMatchObject({ state: "idle", error: null });
+}, LOADED_MS);
+
+test("a new chat whose program does not start leaves the old one as it was and says why", async () => {
+  const replace = { replaces: true as const, clientRequestId: randomUUID() };
+  start.mockRejectedValueOnce(new Error("spawn failed at /private/place"));
+  const failed = await fork(replace);
+  expect(failed).toMatchObject({ state: "failed", error: "AMC could not go on from the old chat. AMC could not start the program behind it. Try again, or start a new chat." });
+  expect(stopped.map(entry => entry.descriptor.taskId)).toEqual([failed.taskId]);
+  // The same request again finds the failed chat. It starts no second program.
+  expect((await fork(replace)).taskId).toBe(failed.taskId);
+  expect(start).toHaveBeenCalledOnce();
+  await expect(fork({ ...replace, upTo: 1 })).rejects.toMatchObject({ code: "NATIVE_REQUEST_CONFLICT" });
+
+  start.mockRejectedValueOnce(new AMCNativeRefusedError(-32003, "refused", { reason: "UNSUPPORTED_FORMAT" }));
+  await expect(fork({ replaces: true })).rejects.toMatchObject({ code: "NATIVE_FORK_UNSUPPORTED_FORMAT",
+    message: "The old chat holds a text that AMC now hides as a secret, so its words cannot be copied. Start a new chat." });
+  start.mockRejectedValueOnce(new AMCNativeRefusedError(-32003, "refused", { reason: "SEALED" }));
+  await expect(fork({ words: undefined })).rejects.toMatchObject({ code: "NATIVE_FORK_SEALED", message: expect.stringContaining("closed in the meantime") });
+  start.mockImplementationOnce(async (_actor, entry) => { entry.startupCancelled = true; entry.state = "released"; });
+  expect(await fork({ replaces: true })).toMatchObject({ state: "released", error: null });
+  expect(end).not.toHaveBeenCalled();
+  expect(old.descriptor.continuedBy).toBeUndefined();
+}, LOADED_MS);
+
+test("the old chat gives way to exactly one new chat, and stays when it changed in the meantime", async () => {
+  start.mockImplementationOnce(async (_actor, entry) => {
+    entry.descriptor = { ...entry.descriptor, sessionId: "late" };
+    entry.state = "idle";
+    old.descriptor = { ...old.descriptor, revision: 2 };
+  });
+  expect((await fork({ replaces: true })).error).toBe("The old chat changed in the meantime, so it stays in the list.");
+  expect(end).not.toHaveBeenCalled();
+
+  old.descriptor = { ...old.descriptor, revision: 1 };
+  end.mockRejectedValueOnce(new NativeTaskServiceError("TASK_CONTINUED", 409, "This chat goes on in a new chat."));
+  expect((await fork({ replaces: true })).error).toBe("This chat goes on in a new chat.");
+
+  const request = { replaces: true as const, clientRequestId: randomUUID() }, next = await fork(request);
+  expect(next).toMatchObject({ state: "idle", error: null });
+  expect(old.descriptor.continuedBy).toBe(next.taskId);
+  expect(await fork(request)).toEqual(next);
+  await refused({ replaces: true }, "TASK_CONTINUED", /goes on in a new chat/);
+}, LOADED_MS);

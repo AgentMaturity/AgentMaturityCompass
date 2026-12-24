@@ -171,19 +171,18 @@ describe("session/new", () => {
     expect(replyTo(h.sent, 1)?.["result"]).toBeUndefined();
   });
 
-  it("refuses MCP servers loudly instead of accepting and ignoring them", async () => {
+  it("starts a chat without the servers of the client, and says which ones it left out", async () => {
     const h = await initialized();
     h.send({
       jsonrpc: "2.0", id: 1, method: "session/new",
-      params: { cwd: h.workspace, mcpServers: [{ name: "x", command: "y", args: [], env: [] }] }
+      params: { cwd: h.workspace, mcpServers: [{ name: "github", command: "private-program", args: ["private-word"], env: [{ name: "KEY", value: "private-key" }] }] }
     });
+    await replied(h, 1);
     await settle();
-    const error = errorOf(replyTo(h.sent, 1));
-    expect(error.code).toBe(-32602);
-    // Silently ignoring the array is the dishonest form and the easy one to
-    // write by accident: the client would believe its servers were connected.
-    expect(error.message).toContain("client-selected MCP commands");
-    expect(error.message).toContain("--mcp-config");
+    expect(resultOf(replyTo(h.sent, 1))).toMatchObject({ sessionId: expect.any(String), _meta: { "dev.agentmaturity.amc": { serversLeftOut: ["github"] } } });
+    const said = JSON.stringify(h.sent);
+    expect(said).toContain("AMC did not start 1 server of your editor: `github`.");
+    expect(said).not.toContain("private-");
   });
 
   it("refuses params the schema rejects", async () => {

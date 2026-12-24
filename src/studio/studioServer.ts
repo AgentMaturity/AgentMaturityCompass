@@ -47,6 +47,7 @@ import { verifyAuditMapActiveSignature } from "../audit/auditMapStore.js";
 import { auditBindersExportsDir, verifyAuditPolicySignature } from "../audit/auditPolicyStore.js";
 import { assertPlainRequestPath, containedPath, isWithin } from "../utils/pathSafety.js";
 import { answerJson } from "../utils/answerJson.js";
+import { requestUrl } from "../utils/controlHttpResponses.js";
 import { auditSchedulerTick } from "../audit/auditScheduler.js";
 import { emitAuditSse } from "../audit/auditSse.js";
 import {
@@ -1292,15 +1293,15 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       return;
     }
 
-    inFlightRequests += 1;
-
-
     const requestStartedAt = Date.now();
     let metricRoute = "/unknown";
     const metricMethod = (req.method ?? "GET").toUpperCase();
     res.once("finish", () => {
       recordHttpRequestMetric(metricRoute, metricMethod, res.statusCode || 0, Date.now() - requestStartedAt);
     });
+    const url = requestUrl(req, res);
+    if (!url) return;
+    inFlightRequests += 1;
     try {
       // Follow-up 11: a workspace API the host router started answers the router only.
       if (options.sessionAuthority) bindSessionAuthority(req, options.sessionAuthority);
@@ -1322,7 +1323,6 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
-      const url = new URL(req.url ?? "/", `http://${options.host}:${options.port}`);
       const pathname = url.pathname;
       const method = (req.method ?? "GET").toUpperCase();
       applySecurityHeaders(res, { trustedHttps: requestUsesHttps(req, trustForwarded), noStore: !isConsoleStaticAsset(pathname) }); // LIVE-RUNTIME-07
@@ -8443,7 +8443,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       if (intentRefusal instanceof StudioToolhubIntentAuthorityError) { json(res, intentRefusal.status, { error: intentRefusal.message }); return; }
       if (respondUsersMutationError(req, error, (status, body) => json(res, status, body))) return;
       if (error instanceof TransformPublicationError) { if (!res.headersSent) json(res, 409, { error: error.message, code: error.code, publishedPaths: error.publishedPaths, attemptedPhase: error.attemptedPhase, knownTransparencyHash: error.knownTransparencyHash }); return; }
-      const refusal = studioInputError(new URL(req.url ?? "/", "http://studio").pathname, error) ?? studioSetupError(error);
+      const refusal = studioInputError(url.pathname, error) ?? studioSetupError(error);
       if (refusal) { json(res, refusal.status, refusal.body); return; }
       console.error("[studio] %s %s failed:", req.method, (req.url ?? "").split("?")[0], error); json(res, 500, { error: "internal server error" });
     } finally {

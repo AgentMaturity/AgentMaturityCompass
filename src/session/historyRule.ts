@@ -15,6 +15,9 @@
  *    call recorded by a failed request is never history, retried or not: it never ran, so it has no result.
  *  - HP-53: a thinking block from an `anthropic-messages` request is history only within the current turn, and goes
  *    back with its recorded signature (or redacted data); thinking from earlier turns is omitted.
+ *  - Thinking that a copy took along (a signed row with `copiedThought` names it) belongs to an earlier turn. It goes back
+ *    only to the provider whose model produced it, in a format that takes the whole text back (DeepSeek with tools, Ollama).
+ *    Copies made before this mark existed carry none, and are read as before.
  */
 import type { EvidenceEvent } from "../types.js";
 import { OVERFLOW_DECISION_AUDIT } from "./overflowRetryRule.js";

@@ -49,6 +49,8 @@ Use `event` with an event name and `on` to change one subscription. Disabling or
 
 Studio checks for pending requests, project decisions, workspace stops and missed agent records on startup and every minute. Choose `APPROVAL_REQUEST_CREATED`, `PROJECT_WAITING`, `WORKSPACE_STOPPED` or `AGENT_QUIET`. Teams hears about a stop when AMC may send again. AMC sends the first waiting request for an agent and groups further requests from the same minute. If AMC cannot check delivery, open Approvals and check the agents. Ask an owner to check the channel settings and queue. The person still decides inside AMC.
 
+`ANSWER_READY` goes out when a question has ended that somebody asked with `amc ask --tell`. It holds the time, the agent, the end (`ANSWERED`, `STOPPED` or `FAILED`) and the number of the record.
+
 For a manually configured channel, use the terminal steps below.
 
 Create a Teams workflow that receives webhook requests and posts an Adaptive Card to the chosen channel. Store the entire webhook URL in the vault envelope's `value` field, including any query parameters. Give AMC the URL origin in the signed configuration. It must match the scheme, hostname, and port of the vault URL.

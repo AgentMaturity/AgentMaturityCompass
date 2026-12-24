@@ -26,7 +26,7 @@ export const NOBODY = "Without an account AMC keeps no settings here. This brows
 
 export function settingsView(person: string | null, options: PersonalFileOptions = {}): SettingsView {
   const mine = settingsOf(person, options);
-  const settings = SETTING_IDS.map(id => {
+  const settings = SETTING_IDS.filter(id => !settingAt(id).once).map(id => {
     const setting = settingAt(id);
     return { id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect] };
   });
@@ -36,7 +36,7 @@ export function settingsView(person: string | null, options: PersonalFileOptions
 
 /** What a new chat with this AI can choose, and what it starts with when nobody chooses. */
 export function chatView(person: string | null, ai: ChatAi): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string })[] } {
-  return { settings: chatChoices(ai, settingsOf(person)).map(choice => {
+  return { settings: chatChoices(ai, settingsOf(person)).filter(({ id }) => !settingAt(id).once).map(choice => {
     const setting = settingAt(choice.id);
     return { ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] };
   }) };

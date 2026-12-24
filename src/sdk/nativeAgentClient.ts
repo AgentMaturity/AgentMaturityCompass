@@ -347,13 +347,13 @@ export class AMCNativeClient {
 
   /**
    * fork (P2-13), the CLI's --fork-from: a new session whose signed open row names the parent's verified final row. It
-   * starts with no inherited model context; the parent, sealed or live, is read and never written. Its own lease applies.
+   * starts with no inherited model context, or with the `whole` conversation (session/fork). The parent is never written.
    */
-  async forkSession(parentSessionId: string): Promise<AMCNativeSession> {
+  async forkSession(parentSessionId: string, whole = false): Promise<AMCNativeSession> {
     this.assertAvailable();
-    if (this.extension().lineageFork !== "verified-parent-reference") throw new AMCNativeRefusedError(-32601, "This installed runtime does not support lineage forks.");
+    if (!whole && this.extension().lineageFork !== "verified-parent-reference") throw new AMCNativeRefusedError(-32601, "This installed runtime does not support lineage forks.");
     if (typeof parentSessionId !== "string" || !parentSessionId.trim()) throw new AMCNativeInputError("Choose the session to fork");
-    return this.adopt(await this.request("_amc/session/fork", { sessionId: parentSessionId, cwd: this.workspace, mcpServers: [], ...studioForkWords(this.studio, this.extension()) }));
+    return this.adopt(await this.request(whole ? "session/fork" : "_amc/session/fork", { sessionId: parentSessionId, cwd: this.workspace, mcpServers: [], ...(whole ? {} : studioForkWords(this.studio, this.extension())) }));
   }
 
   private extension(): JsonObject {

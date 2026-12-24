@@ -6,7 +6,7 @@ import chalk from "chalk";
 import type { Command } from "commander";
 import { parseRunLimits, type RunLimits } from "../agent/runLimits.js";
 import { listenForChatSteerFrames, listenForSteerFrames, type SteerTarget } from "../agent/steerIpc.js";
-import { resolveLatestSession } from "../session/latestSession.js";
+import { newerInBrowserText, resolveLatestSession } from "../session/latestSession.js";
 import { SessionResumeRefused } from "../session/sessionResume.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { AgentLoopCliIo, RunOptions } from "../cli-agent-options.js";
@@ -50,6 +50,7 @@ export function withContinuityRunOptions(command: Command): Command {
 
 export function withContinuityChatOptions(command: Command): Command {
   return command.option("--continue", CONTINUE_HELP)
+    .option("--set <name=value>", "a chat setting for this chat only, for example chat.effort=high; repeat it for more (docs/SETTINGS_LIST.md)", collect)
     .option("--plan", "start in plan mode (HP-08): each task runs with --plan, so the agent can only read; /plan turns it off or on")
     .option("--no-plan", "start in write mode even when the resumed session's last turn ran in plan mode");
 }
@@ -71,6 +72,7 @@ export interface ContinuityRun {
 /** Resolve `--continue` to a session id, or report why none can be continued; null after a reported refusal. */
 export function continuedSession(io: AgentLoopCliIo, context: { readonly workspace: string; readonly agentId: string }): string | null {
   const latest = resolveLatestSession(context);
+  if (latest.newerInBrowser !== undefined) io.error(escapeTerminalControls(newerInBrowserText(latest.newerInBrowser)));
   if (latest.ok) return latest.session.sessionId;
   // Session and agent ids come from the ledger (imported sessions included): escaped like the chat picker's rows.
   io.error(chalk.red(escapeTerminalControls(`${latest.code}: ${latest.reason}`)));
