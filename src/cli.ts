@@ -4018,6 +4018,7 @@ program
     const vault = vaultStatusNow(workspace);
     process.stdout.write((studio.running ? success("AMC is running.") : "AMC is not running.") + "\n");
     process.stdout.write(`Signing keys: ${!vault.exists ? "not set up" : vault.unlocked ? "unlocked" : "locked"}\n`);
+    process.stdout.write((await import("./api/runtimeNowRouter.js")).workingNowLine(workspace) + "\n");
     if (studio.state) {
       if (studio.state.catalogRecovery) return console.log(catalogRecoveryMessage(studio.state));
       process.stdout.write(`Open AMC: http://${studio.state.host}:${studio.state.apiPort}/console\nAgent: ${studio.state.currentAgent}\n\nFor experts\n`);

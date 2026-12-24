@@ -121,6 +121,7 @@ function staticAssets() {
     assetPath("assets/run/day.js"),
     assetPath("assets/run/facts.js"),
     assetPath("assets/run/incident.js"),
+    assetPath("assets/run/now.js"),
     assetPath("assets/run/rules.js"),
     assetPath("assets/run/runs.js"),
     assetPath("assets/run/stop.js"),
