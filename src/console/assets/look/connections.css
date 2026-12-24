@@ -738,6 +738,7 @@
 .l-page .l-money .l-days[aria-hidden] i::before { display:none; }
 .l-page .l-result { margin-block:24px; }
 .l-page .block>h2+.actions,.l-page .block>p+.table-wrap,.l-page .block>p+.actions { margin-top:24px; }
+#best td { overflow-wrap:break-word; }
 .l-page .l-teams>label,.l-page .l-teams>fieldset,.l-page .l-teams>.btn { display:block; margin-top:24px; }
 .l-page .l-teams>p,.l-page .l-teams>details { margin-top:14px; }
 .l-address { display:flex; align-items:center; gap:14px; margin-top:14px; }

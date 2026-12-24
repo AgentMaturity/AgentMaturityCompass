@@ -7,7 +7,7 @@ import { installed } from "../home/routes.js";
 import { nameOf, PLAN, same, SMALL } from "../chat/ais.js";
 import { amount, buckets, count, family, when } from "./facts.js";
 import { endWarning } from "../chat/aiFacts.js";
-import { inMenu, left } from "./aiMore.js";
+import { best, inMenu, left } from "./aiMore.js";
 import { back, chat, info, lede, open, plug } from "./parts.js";
 
 const doors = [
@@ -81,7 +81,7 @@ export function shelf(s, { ai, known }) {
     <div class="block pro">${table(["AI","Exact model","Answer limit"], ai.map(c =>
       [c.name, c.model || "Choose in Chat", c.kind === PLAN ? "Set by OpenAI" : c.provider === SMALL ? "1,024 tokens" :
         s.can?.limits?.maxTokens ? `${s.can.limits.maxTokens} tokens` : "Not known"]))}
-      ${s.can?.proxy && html`<p>${s.can.proxy.words}</p>`}</div>`;
+      ${s.can?.proxy && html`<p>${s.can.proxy.words}</p>`}</div>${known[0] && s.about && best(s)}`;
 }
 
 function notes(s, c) {

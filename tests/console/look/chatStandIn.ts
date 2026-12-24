@@ -443,9 +443,12 @@ export class ChatStandIn {
 
   /* ---- what AMC knows about the person, and the skills: other builders make these routes ---- */
 
+  /** Which of two answers the person took, as the page told AMC. */
+  readonly taken: Body[] = [];
   #person(path: string, method: string, body: Body, url: URL, give: (status: number, value: unknown) => void): void {
     const missing = () => give(404, { ok: false, error: `API route not found: ${method} ${path}` });
     const ok = (data: unknown) => give(200, { ok: true, data });
+    if (path === "/api/v1/about-you/ais" && method === "POST") { this.taken.push(body); return ok({ counted: true }); }
     if (path === "/api/v1/skills") return this.skills ? ok({ skills: this.skills }) : missing();
     const about = this.about;
     if (!about) return missing();
