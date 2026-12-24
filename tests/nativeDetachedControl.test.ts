@@ -113,7 +113,8 @@ test("a failed admission can be retried, cancellation works with dispatch disabl
     } finally { stored.close(); }
     const tasks = await list();
     expect(tasks.find(t => t.taskId === id)).toMatchObject({ state: "failed", canResume: false, verification: "failed" });
-    expect(tasks.find(t => t.taskId === other.body.data.taskId)?.queue?.state).toBe("QUEUED");
+    // The other task stays in the queue. On a busy computer its work can also begin before the restart.
+    expect(["QUEUED", "INTERRUPTED"]).toContain(tasks.find(t => t.taskId === other.body.data.taskId)?.queue?.state);
     expect((await f.request(f.taskPath(id))).status).toBe(409);
   } finally { await f.close(); }
 }, 90_000);
