@@ -116,11 +116,10 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
   if (opts.interactiveSteer && opts.workflowPlan !== undefined) return refuse("--interactive-steer needs a root turn, and a workflow pass runs none.");
   const limits = parseRunLimits(opts.stop);
   if (!limits.ok) return refuse(`--stop: ${limits.reason}`);
-  // Guard settings tighten the root turn's guards; a child always runs the default guards, so they cannot reach one.
+  // The rounds of a goal take the guards of the run and count its tokens and dollars together (LimitFamily). A workflow pass takes none.
   const guardOnly = limits.conditions.length > 0 && limits.conditions.every(condition => /^(repeated-calls|malformed-responses|denials):/.test(condition));
-  const noRoot = opts.goalRounds !== undefined ? "--goal-rounds" : opts.workflowPlan !== undefined ? "--workflow-plan" : null;
-  if (guardOnly && noRoot !== null) return refuse(`--stop repeated-calls, malformed-responses and denials make the root turn's guards stricter, and ${noRoot} runs no root turn. Each delegated child keeps the default guards (5 identical calls, 3 malformed responses, 5 refusals in one turn). Leave these --stop settings out.`);
-  if (limits.conditions.length > 0 && opts.goalRounds !== undefined) return refuse("--stop bounds the root driver, and --goal-rounds runs no root turn: each round is a delegated child, bounded by --delegate-stop and the round ceiling.");
+  if (guardOnly && opts.workflowPlan !== undefined) return refuse(`--stop repeated-calls, malformed-responses and denials make the root turn's guards stricter, and --workflow-plan runs no root turn. Each delegated child keeps the default guards (5 identical calls, 3 malformed responses, 5 refusals in one turn). Leave these --stop settings out.`);
+  if ((limits.limits.maxTurns ?? limits.limits.deadlineMs) !== undefined && opts.goalRounds !== undefined) return refuse("--stop bounds the root driver with max-turns and timeout-ms, and --goal-rounds runs no root turn: each round is a delegated child, bounded by --delegate-stop and the round ceiling.");
   if (limits.conditions.length > 0 && opts.workflowPlan !== undefined) return refuse("--stop needs a root turn. Use --delegate-stop to bound children in a workflow pass.");
   let session = opts.session;
   if (opts.continue) {

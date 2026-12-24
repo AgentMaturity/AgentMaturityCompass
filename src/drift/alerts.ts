@@ -59,8 +59,8 @@ const alertsSchema = z.object({
             ])
           )
           .optional()
-      }).refine(rule => !rule.recordOnly || (rule.actions.length === 1 && rule.actions[0] === "CREATE_INCIDENT"
-        && rule.freezeActionClasses?.length === 0), "A record-only rule must only record an incident.")
+      }).refine(rule => !rule.recordOnly || (rule.actions.includes("CREATE_INCIDENT") && !rule.actions.includes("FREEZE_EXECUTE")
+        && rule.freezeActionClasses?.length === 0), "A record-only rule records an incident and pauses nothing.")
     ).refine(rules => new Set(rules.map(rule => rule.id)).size === rules.length, "Drift rule IDs must be unique.")
   })
 });
@@ -115,6 +115,9 @@ export function defaultAlertsConfig(): AlertsConfig {
   });
 }
 
+/** The rule of the first look (reviewLocalDriftRules), and the one with the numbers of a person (driftLimits.ts). */
+export const LOCAL_RULES = "local-score-v1";
+export const MY_LIMITS = "my-limits";
 const driftMarker = "# AMC drift setup v1 ";
 const signedEvent = "DRIFT_POLICY_SIGNED";
 const policyId = "drift-policy";
@@ -137,7 +140,7 @@ function requiresReceipt(bytes: Buffer) {
 
 type PreparedRules = Awaited<ReturnType<ReturnType<typeof captureRawConfigPairForAsync>["prepare"]>>;
 
-async function publishRules(workspace: string, prepared: PreparedRules) {
+export async function publishRules(workspace: string, prepared: PreparedRules) {
   const result = prepared.publish();
   const current = prepared.assertCurrent;
   current();
@@ -171,10 +174,15 @@ function requireFirstRules(workspace: string, reserved?: ReadonlyMap<string, str
   throw new DriftSetupConflict("Recover the signed drift rules and their history before trying again.");
 }
 
+/** The bytes that an owner signs. Their first line holds the fingerprint of the account. */
+export function ownedRuleBytes(ownerId: string, config: AlertsConfig): Buffer {
+  return Buffer.from(driftMarker + "owner-sha256=" + sha256Hex(ownerId) + "\n" + YAML.stringify(alertsSchema.parse(config)));
+}
+
 function localRuleBytesForDigest(owner: string) {
   const config = alertsSchema.parse({ alerts: {
     version: 1, channels: [],
-    rules: [{ id: "local-score-v1", recordOnly: true, actions: ["CREATE_INCIDENT"], freezeActionClasses: [],
+    rules: [{ id: LOCAL_RULES, recordOnly: true, actions: ["CREATE_INCIDENT"], freezeActionClasses: [],
       when: { overallDropGte: 0.5, layerDropGte: 0.7, integrityDropGte: 0.15, correlationDropBelow: 0, assuranceDropBelow: {} } }]
   } });
   const bytes = Buffer.from(driftMarker + "owner-sha256=" + owner + "\n" + YAML.stringify(config));
@@ -373,6 +381,8 @@ export interface AlertPayload {
   agentId: string;
   runId: string;
   summary: string;
+  /** A drop below a person's own limits: the name of the agent, both scores and the time. */
+  score?: { agent: string; before: number; now: number; at: string };
   links: {
     dashboard: string;
     report: string;

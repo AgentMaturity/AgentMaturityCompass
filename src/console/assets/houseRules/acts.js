@@ -1,6 +1,7 @@
 import { apiGet, apiNativeRequest, apiPost } from "../api.js";
 
 import { changeList, switchActs } from "../make/switchBox.js";
+import { allowSmall, endSmall, readSmallChanges } from "../approvals/smallChanges.js";
 import { listPath } from "../make/switchOn.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
@@ -9,8 +10,10 @@ import { actions, editor, review } from "../self/policy.js";
 import { close } from "../self/parts.js";
 import { answerOwnYes } from "../aiRules/ownYes.js";
 import { issue, houseRules, stillHere, workspace } from "../self/reads.js";
-import { change, limits, number, rules, validDiff } from "./facts.js";
+import { previewKind, signKind } from "./kinds.js";
 import { takeLarger } from "./larger.js";
+import { addSignatures, previewSignatures } from "./signatures.js";
+import { change, limits, number, rules, validDiff } from "./facts.js";
 
 
 const compare = (id, agentId = "default") => apiPost(`/policy-packs/${encodeURIComponent(id)}/diff`, { agentId })
@@ -18,11 +21,11 @@ const compare = (id, agentId = "default") => apiPost(`/policy-packs/${encodeURIC
 const changed = "It changed while you were reading. Open it again.";
 
 export async function load({ me }) {
-  const [house, file, settings, allowedAis] = await Promise.all([
-    houseRules(), owner(me) ? apiGet("/budgets?agentId=default").catch(() => null) : null, workspace(), apiNativeRequest(listPath).catch(() => null)
+  const [house, file, settings, allowedAis, small] = await Promise.all([
+    houseRules(), owner(me) ? apiGet("/budgets?agentId=default").catch(() => null) : null, workspace(), apiNativeRequest(listPath).catch(() => null), readSmallChanges()
   ]);
   const digest = house?.limits?.state === "signed" && file?.digest && file.digest === house.limits.digest ? file.digest : null;
-  return { me, house, digest, allowedAis, config: digest ? file.config : null, readOnly: Boolean(settings?.readOnly || settings?.denied),
+  return { me, house, digest, allowedAis, small, config: digest ? file.config : null, readOnly: Boolean(settings?.readOnly || settings?.denied),
     problem: settings?.denied ? "AMC cannot check your access. Open this page again." : "",
     open: "", undo: null, draft: null, message: "", review: null, at: Date.now() };
 }
@@ -82,7 +85,7 @@ const write = action => async (value, control, api) => {
     api.shut();
     const message = error.code === "SAVE_INCOMPLETE" ? error.message :
       error.code === "RULES_CHANGED" || error.code === "AI_LIST_CHANGED" ? changed :
-      ["AI_REVIEW_OPEN", "AI_REVIEW_REQUIRED"].includes(error.code) ? error.message :
+      ["AI_REVIEW_OPEN", "AI_REVIEW_REQUIRED", "NOTHING_TO_CHANGE", "NO_SWITCH_HERE", "RULES_NOT_TRUSTED", "SWITCH_STOPPED"].includes(error.code) ? error.message :
       error.status === 400 ? "This number does not work here." :
       action === apply && (!error.status || error.status >= 500) ? "AMC may have changed part of the rules. Check the files before trying again." :
       error.code === "APPROVAL_SETUP_CONFLICT" ? "There are approval rules already." : issue(error);
@@ -109,7 +112,7 @@ const edit = (api, body) => apiNativeRequest("/api/v1/policy/approval/edit", {
 async function previewRule(key, api, form) {
   const fields = new FormData(form);
   const request = { actionClass: key, requiredApprovals: Number(fields.get("votes")), ttlMinutes: Number(fields.get("minutes")),
-    rolesAllowed: fields.getAll("roles"), expectedDigest: api.state.house.approvals.digest };
+    rolesAllowed: fields.getAll("roles"), requireDistinctUsers: form.elements.distinct.checked, expectedDigest: api.state.house.approvals.digest };
   if (!request.rolesAllowed.length) return api.toast("Choose who may say yes.");
   const result = await edit(api, request);
   if (!form.isConnected) return;
@@ -157,6 +160,12 @@ export const acts = {
   },
   previewRule: write(previewRule),
   saveRule: write(saveRule),
+  previewKind: write(previewKind),
+  signKind: write(async (_, api) => { const message = await signKind(api); if (message) api.draw({ ...await load(api), message }); }),
+  previewSignatures: write((_, api, form) => previewSignatures(api, form)),
+  addSignatures: write(async (_, api, form) => { const message = await addSignatures(api, form); if (message) api.draw({ ...await load(api), message }); }),
+  allowSmall: write(async (_, api, form) => { const message = await allowSmall(form); if (message) api.draw({ ...await load(api), message }); }),
+  endSmall: write(async (id, api) => { const message = await endSmall(id); api.draw({ ...await load(api), message }); }),
   async pill(key, _, api) {
     if (api.state.busy) return;
     const open = api.state.open === key ? "" : key;

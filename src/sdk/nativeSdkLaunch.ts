@@ -7,7 +7,7 @@ import { admitLiveText, LIVE_TEXT_FORMAT, LIVE_TEXT_METHOD, type LiveTextNotice 
 import type { ForkWords } from "../session/forkWords.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { agentMarker } from "../vault/operatorContext.js";
-import type { AMCNativeClientOptions } from "./nativeAgentClient.js";
+import type { AMCNativeClient, AMCNativeClientOptions } from "./nativeAgentClient.js";
 import { AMCNativeInputError, AMCNativeProtocolError, AMCNativeRefusedError } from "./nativeAgentErrors.js";
 
 const studioSteeringTasks = new WeakMap<AMCNativeClientOptions, string>();
@@ -68,6 +68,17 @@ export function takeLiveText(turn: StudioTurn, frame: Readonly<Record<string, un
   const notice = admitLiveText(frame.params);
   try { if (notice !== null) turn.onLiveText(notice); } catch { /* what shows an answer cannot end it */ }
   return true;
+}
+
+type StudioRequest = (method: string, params: Readonly<Record<string, string>>) => Promise<Readonly<Record<string, unknown>>>;
+const studioRequests = new WeakMap<AMCNativeClient, StudioRequest>();
+/** What only Studio asks a running chat for. The public client has no method for it. */
+export const letStudioAsk = (client: AMCNativeClient, request: StudioRequest): void => { studioRequests.set(client, request); };
+/** Ends one helper of the answer that this chat writes now. The answer goes on. */
+export async function stopChatHelper(client: AMCNativeClient, sessionId: string, helperId: string): Promise<"stopped" | "finished"> {
+  const { status } = await studioRequests.get(client)!("_amc/session/stop-helper", { sessionId, helperId });
+  if (status !== "stopped" && status !== "finished") throw new AMCNativeProtocolError("native agent gave no answer about a helper");
+  return status;
 }
 
 /** Internal Studio launcher binding. Public SDK option properties cannot populate it. */

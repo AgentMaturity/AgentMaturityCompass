@@ -103,10 +103,10 @@ that is revoked: such a process keeps the values it read from the `.env` until i
 
 At this computer, Home and Chat show a note while the open folder brings things that nobody trusted yet: "This folder
 brings 1 instruction file, 2 skills and 1 program that starts by itself." The note counts instruction files, skills,
-commands, programs in `.amc/hooks.json`, tool servers and a `.env` file. It shows names and never the text of a file.
+commands, programs in `.amc/hooks.json`, kinds of helper, tool servers and a `.env` file. It shows names and never the text of a file.
 
 - **Trust it** shows each name and what it does, then asks an owner for the password. The yes counts for exactly the
-  list that was shown: when a name, or the text of an instruction file, a skill, the hooks file or a server file changed
+  list that was shown: when a name, or the text of an instruction file, a skill, the hooks file, a kind of helper or a server file changed
   in the meantime, AMC asks to look again. Afterwards the yes covers later changes too, as `amc trust workspace` does. The next answer reads the
   instructions of the folder, also in a chat that is open. The rest counts in new chats. Skills still need a review of their
   own. Programs in `.amc/hooks.json` too: until a person accepted them (`amc native-extension hooks inspect` shows them and

@@ -40,5 +40,5 @@ export function changesView(changes: SessionChanges, gitWay: string, chatWay: st
   const head = files.length === 0 ? `${answer === null ? "This chat" : `Answer ${answer}`} changed no file with AMC's file tools.${answer !== null && changes.answers > 1 ? ` The whole chat: ${chatWay}` : ""}`
     : `What ${what} changed: ${files.length === 1 ? "1 file" : `${files.length} files`}`;
   return [head, ...(files.length === 0 ? [] : ["", ...allFiles(files)]),
-    ...(otherSteps === 0 ? [] : [`The AI also took ${otherSteps === 1 ? "1 other step" : `${otherSteps} other steps`} there, such as a command. What a command changed is not in this list. ${gitWay} shows all open changes of a Git folder.`])];
+    ...(otherSteps === 0 ? [] : [`The AI also took ${otherSteps === 1 ? "1 other step" : `${otherSteps} other steps`} there, such as a command or a helper. What these changed is not in this list. ${gitWay} shows all open changes of a Git folder.`])];
 }

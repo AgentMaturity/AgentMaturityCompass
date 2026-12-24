@@ -20,7 +20,7 @@ Everything:
 - **Passport** — portable identity, credentials, trust portability artifacts
 - **Industry Packs** — all 41 sector questionnaire packs, with their CLI commands, Studio routes, MCP tools, dashboard and console views
 - [Built-in launchers](ADAPTER_COMPATIBILITY.md#built-in-declarations), including historical compatibility entries. See [current examples and scope](agent-framework-compatibility.md).
-- **1,577 CLI command paths**
+- **1,579 CLI command paths**
 - **244 default diagnostic questions** plus the free, opt-in 20-question lifecycle expansion
 - **Browser playground**
 - **CI trust gates**

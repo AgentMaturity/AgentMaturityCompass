@@ -18,6 +18,7 @@ import { stopWaiting } from "./chat/later.js";
 import { enterLooks, finderActs } from "./chat/finder.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
+import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { column, columnLook, find, firstWords, nameOfChat } from "./chat/list.js";
 import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
@@ -39,13 +40,17 @@ import { forgetResults, resultActs } from "./chat/longResult.js";
 import { reading, readingActs, readingButtons, silence, startReading } from "./chat/reading.js";
 import { saveActs } from "./chat/save.js";
 import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
-import { decide, readRequests } from "./chat/requests.js";
+import { allsmall, decide, readRequests } from "./chat/requests.js";
+import { whynot } from "./chat/no.js";
+import { again } from "./chat/again.js";
+import { allowedHere, endHere, loadAllowed } from "./chat/allowed.js";
 import { followMade, madeActs, shutMade } from "./chat/made.js";
 import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
 import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
 import { plans } from "./chat/workView.js";
-import { keepChoices } from "./chat/kept.js";
+import { keepChoices, keptChoices } from "./chat/kept.js";
 import { talk } from "./chat/talk.js";
+import { fromAddress } from "./chat/setups.js";
 import { onTick, tidyActs } from "./chat/tidy.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
@@ -96,8 +101,10 @@ async function load() {
     const chosen = folder && can.scope?.ready && !can.demo && can.scope.digest;
     const start = stateFor(state, chat);
     if (!chat && start.notice) history.replaceState(history.state, "", chatLocation("new")); // the person chooses the folder again
+    const named = id === "new" && !can.demo && (params.get("setup") ?? keptChoices().setup), setup = named && await fromAddress({ ...state, ...start }, named);
+    if (id === "new" && params.has("setup")) history.replaceState(history.state, "", chatLocation("new")); // from here on this window keeps it (kept.js)
     return { ...state, ...start, ...(id === "codex" && { ai: helper }),
-      work: folder || start.work || Boolean(chat && params.has("agent") && !chat.task.terminal), ...(folder && { web: false }), ...(chosen && !start.notice && { folder: chosen }),
+      work: folder || start.work || Boolean(chat && params.has("agent") && !chat.task.terminal), ...(folder && { web: false }), ...(chosen && !start.notice && { folder: chosen }), ...setup,
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
@@ -155,7 +162,7 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
-    ${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
+    ${!view.stale && allowedHere(view)}${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : view.task?.terminal ? terminalEnd(view) : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
       <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${recap(view)}${studyLine(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
@@ -202,8 +209,10 @@ function mount(main, api) {
   void loadReviews(api);
   bindSetup(api);
   readRequests(api);
+  loadAllowed(api);
   void suggest(api);
   followOpen(api);
+  followHelpers(api);
   noteNews(api);
   reading(api);
   followMade(api);
@@ -330,6 +339,9 @@ const acts = {
     await decide(step, button, api);
     await look();
   },
+  whynot,
+  allsmall,
+  "allowed-end": endHere, "ask-again": again,
   practice(answer, _, api) { if (api.state.example) api.draw({ agreed: answer }); },
   ...recordActs,
   ...markActs,
@@ -340,6 +352,7 @@ const acts = {
   ...programActs,
   ...menuActs,
   ...tuneActs,
+  ...helperActs,
   ...earlierActs,
   ...memoryActs,
   ...shortenActs,

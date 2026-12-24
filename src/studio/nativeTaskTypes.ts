@@ -12,7 +12,9 @@ import type { TrialBinding } from "./nativeTrialBinding.js";
 import type { SteeringResult } from "../agent/steering.js";
 import type { LiveReader, LiveStream } from "./nativeTaskLive.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import type { ChatAi } from "../settings/chatSettings.js";
 import type { SettingValue } from "../settings/settingTypes.js";
+import type { AllowedStep, RefusedStep } from "./refusedSteps.js";
 
 /** `holds`: the chat takes no message before its person says that it goes on. `more`: what one press adds. `unmeasured`: the AI did not say what a request used, so AMC can no longer count. `fixed`: the organisation set the limit, so a person cannot raise it. */
 export interface NativeTaskStop { readonly condition: import("../session/sessionTypes.js").TurnLimitCondition | "month"; readonly at: number; readonly holds: boolean; readonly more?: number; readonly unmeasured?: true; readonly fixed?: true }
@@ -49,6 +51,8 @@ export interface NativeTaskStart {
   readonly prompt: string;
   readonly maxSteps?: number;
   readonly maxTokens?: number;
+  /** The signed set-up this chat starts with (src/studio/chatSetup.ts). Its values come from the signed file. */
+  readonly setup?: { readonly name: string; readonly fingerprint: string };
   /** Choices for this chat by the name of the setting (docs/SETTINGS.md). They win over the ones the person keeps. */
   readonly settings?: Readonly<Record<string, SettingValue>>;
 }
@@ -124,6 +128,8 @@ export interface NativeTaskApproval {
   readonly required: number; readonly received: number; readonly expiresTs: number;
   /** Who may decide, from the signed request (policy roles such as APPROVER, OWNER). */
   readonly rolesAllowed: readonly string[];
+  /** The name of the helper that asks, when it is not the AI of the chat itself. Words of an AI. */
+  readonly helper?: string;
 }
 export interface NativeTaskEvent {
   readonly web?: import("../llm/web/webEvidence.js").WebRecord;
@@ -137,6 +143,10 @@ export interface NativeTaskEvent {
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
   /** The file that this step names, as a path from the workspace. */
   readonly file?: string;
+  /** On the result of a step that AMC did not let run: who stopped it, from the signed record. */
+  readonly refused?: RefusedStep;
+  /** On the result of a step that ran without a question, on a yes for the whole chat. */
+  readonly allowed?: AllowedStep;
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
   /** The skill that the person started with this message. `alone`: only its name was typed, and `text` is its description. */
@@ -194,6 +204,8 @@ export interface NativeTaskView {
   /** How full the memory of the AI is, in tokens, and where a short form took the place of an older part. */
   readonly memory?: import("../session/memoryParts.js").ChatMemory;
   readonly maxSteps: number; readonly maxTokens: number;
+  /** The name of the set-up the chat started with. */
+  readonly setup?: string;
   /** The settings the chat started with, except for plain defaults. */
   readonly settings?: Readonly<Record<string, SettingValue>>;
   readonly state: NativeTaskState; readonly createdAt: number; readonly updatedAt: number;
@@ -253,9 +265,13 @@ export interface NativeTaskService {
   trialManifest?(actor: NativeTaskActor, taskId: string, sessionId: string, projectId: string):
     Promise<ReturnType<typeof import("./nativeTrialManifest.js").signedTrial>>;
   triggerWorkflow?(id: string, token: string): Promise<string>;
+  /** The next question of a signed plan now instead of at its time (src/studio/scheduleDesk.ts). Answers with the chat. */
+  startPlan?(id: string, configDigest: string): Promise<string>;
   /** Studio's opt-in from its operator environment at start, as the child records it (--unsafe-unconfined-shell); absent means none (P0-06). */
   readonly shellOptIn?: "cli-flag" | null;
   configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration>;
+  /** The AI of a new chat in the browser, with what this workspace adds to its settings. */
+  chatAi?(ai: ChatAi): ChatAi;
   /** The key store Studio's own chats read. Throws while it is locked; the caller closes it. */
   openKeyStore(): LocalCredentialsService;
   removeChatKey?(name: string, check: (current: string | null) => void): Promise<void>;
@@ -269,6 +285,8 @@ export interface NativeTaskService {
   title(actor: NativeTaskActor, taskId: string, input: unknown): NativeTaskView;
   turn(actor: NativeTaskActor, taskId: string, input: NativeTaskTurn): Promise<NativeTaskView>;
   steer(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly text: string }): Promise<NativeTaskSteerResult>;
+  /** Ends one helper of the running answer. The router looks up first that this chat has it. */
+  stopHelper(actor: NativeTaskActor, taskId: string, expectedRevision: number, helperId: string): Promise<"stopped" | "finished">;
   cancel(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
   release(actor: NativeTaskActor, taskId: string, expectedRevision: number, intent?: "end-permission"): Promise<NativeTaskView>;
   /** Puts the answer to `message`, a short form, in the place of the older part of the AI's memory. */

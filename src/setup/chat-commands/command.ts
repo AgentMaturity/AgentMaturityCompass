@@ -1,3 +1,4 @@
+import type { NativeValidationPlan } from "../../agent/nativeValidation.js";
 import type { NativeChatChildSummary } from "../nativeChatResult.js";
 import type { NativeInteractiveSessionSummary } from "../nativeInteractiveNavigation.js";
 import type { ChatOwn } from "./own.js";
@@ -28,6 +29,10 @@ export interface ChatCommandView {
   readonly copyWaits: boolean;
   /** The answers of this chat, what they used and how they ended. */
   readonly summary: NativeChatChildSummary | null;
+  /** The checks that decide whether work is finished: the chosen ones, else the signed ones of the folder. Null when there is none. */
+  readonly checks: () => NativeValidationPlan | null;
+  /** One run of its own with the AI, tools and rules of this chat. A question for a yes comes to the person. */
+  readonly run: (flags: readonly string[], prompt: string) => Promise<{ readonly stdout: string }>;
   /** Words for the person, broken at the width of the window. */
   readonly say: (line: string) => void;
   /** A line as it is: an address, a command to copy, a table. */

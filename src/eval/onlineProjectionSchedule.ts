@@ -16,7 +16,7 @@ import {
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
-import { onlineStatePath, withOnlineStateLock } from "./onlineStateFiles.js";
+import { onlineStateIds, onlineStatePath, withOnlineStateLock } from "./onlineStateFiles.js";
 import { TRACE_PROJECTION_POLICY_SHA256 } from "../watch/traceProjection.js";
 import { evaluatorDefinition } from "./projectionEvaluator.js";
 import {
@@ -203,6 +203,18 @@ function report(s: State) {
     providerCostUsd: 0,
   };
 }
+/** All schedules of online tests, for the list of an owner of this workspace. One that does not verify stands there without its facts. */
+export function listOnlineSchedules(workspace: string) {
+  return onlineStateIds(workspace, "schedule").map((id) => {
+    try {
+      const s = load(workspace, id);
+      return s && { id, state: s.state, nextMs: report(s).nextDueMs, lastMs: report(s).watermarkMs };
+    } catch {
+      return { id, state: null, nextMs: null, lastMs: null };
+    }
+  }).filter((row) => row !== null);
+}
+
 export function onlineScheduleStatus(
   workspace: string,
   session: string,

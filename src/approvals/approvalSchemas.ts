@@ -99,6 +99,9 @@ export const approvalDecisionSchema = z.object({
   // "terminal": y or n typed at the interactive terminal that runs the chat; the OS account is named, nobody signed in.
   authentication: z.enum(["authenticated", "self-asserted", "terminal"]).optional(),
   esign: esignAttachmentSchema.optional(), // HP-40: an electronic signature with its ledger row; absent when none was made
+  // Nobody signed in for this yes: the same step had a yes for the whole chat, given at `since`. Only standing/match.ts
+  // counts such a row, and only while that yes holds; every other reader sees a self-asserted answer.
+  standing: z.strictObject({ record: z.string().min(1), fingerprint: z.string().regex(/^[a-f0-9]{64}$/), since: z.number().int() }).optional(),
   decisionTs: z.number().int()
 });
 

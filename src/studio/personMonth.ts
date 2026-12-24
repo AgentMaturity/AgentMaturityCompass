@@ -38,6 +38,9 @@ const monthLimit = (person: string | null, workspace: string): number | null =>
 function monthOf(workspace: string, person: string, rows: readonly EvidenceEvent[], now: number): PersonMonth {
   const owners = new Map<string, string | null>();
   for (const { sessionId, principalId } of new NativeTaskDescriptors(workspace).scan()) if (sessionId !== null) owners.set(sessionId, browserPerson(principalId));
+  // What a helper used belongs to the person of its chat.
+  for (const { event_type, session_id, meta_json } of rows) if (event_type === "agent_delegation_started" && owners.has(session_id))
+    owners.set(String((JSON.parse(meta_json) as { childSessionId?: unknown }).childSessionId), owners.get(session_id)!);
   const atTheTerminal = terminalPerson(workspace), since = monthStart(now);
   let usd = picturesUsd(workspace, rows, person, since), uncounted = 0;
   for (const { key, cost } of foldUsageReport(rows, { since, until: now, by: "session", includeEval: true }, "signed-rows (unanchored)").buckets) {
