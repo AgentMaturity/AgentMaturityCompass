@@ -67,6 +67,7 @@ import { handleExampleRoute } from '../studio/exampleRuns.js';
 import { handleA4Route } from '../a4/a4Router.js';
 import { handleSkillsRoute } from './skillsRouter.js';
 import { handleHooksRoute } from '../extensions/hooksRouter.js';
+import { handleAddonsRoute } from './pluginAddons.js';
 import { handleBringRoute } from './bringRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
@@ -190,6 +191,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleHooksRoute
+  },
+  {
+    id: 'addons',
+    description: "The add-ons an owner looks after: which plugins of Claude Code are here, one from an address, off, on and away (docs/PLUGINS.md)",
+    prefixes: ['/api/v1/addons'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleAddonsRoute
   },
   {
     id: 'bring',

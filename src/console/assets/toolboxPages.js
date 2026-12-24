@@ -62,7 +62,7 @@ export const toolboxPages = [
   ["integrations", "Connections", "Look after AMC", "Your AIs, agents, tools and messages.", "hook api teams jira slack notify", "Connections"],
   ["trust", "Keys for signing", "Look after AMC", "Where the keys are that sign your records.", "security signature", "Trust"],
   ["ops", "Health and copies", "Look after AMC", "If AMC is ready, and how old your last copy is.", "backup restore space clean doctor", "Maintenance"],
-  ["plugins", "Add-ons", "Look after AMC", "Extra parts for AMC. An owner adds them.", "extension install", "Plugins"],
+  ["plugins", "Add-ons", "Look after AMC", "Parts that others wrote, for your AIs and for AMC.", "plugin plugins extension install marketplace", "Add-ons"],
   ["workorders", "Work orders", "Look after AMC", "Signed tasks for an agent. Only the terminal lists them today.", "command", "Work orders"],
   ["value", "What agents are worth", "Worth and forecasts", "Six numbers for all agents, after you set them up.", "money roi saving", "Value"],
   ["valueAgent", "What one agent is worth", "Worth and forecasts", "Its numbers, and if the records are enough for them.", "money roi", "Agent value"],

@@ -1,6 +1,7 @@
 import { a4Endpoints, a4Schemas } from "./a4Openapi.js";
 import { bringOperations } from "./bringOpenapi.js";
 import { hooksOperations } from "../extensions/hooksOpenapi.js";
+import { addonsOperations } from "../plugins/addonsOpenapi.js";
 import { aboutYouOperations } from "./aboutYouOpenapi.js";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "./nativeTaskOpenapi.js";
 import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
@@ -16,6 +17,7 @@ export function studioExtensionPaths() {
     ...operatorEndpoints(),
     ...skillsOperations(),
     ...hooksOperations(),
+    ...addonsOperations(),
     ...bringOperations(),
     ...aboutYouOperations(),
     ...settingsOperations(),
