@@ -215,11 +215,11 @@ test("the Mac stays awake for each chat of mine that is being answered, also whi
   assert.deepEqual(await see([task("a","running")],at("a","running"),[{agentId:"a",state:"requested"}]),[1,null,["a"]]);
   assert.deepEqual(await see([task("a","unknown")],at("a","running","idle")),[1,null,["a"]]);
   assert.deepEqual(await see([task("a","running"),{agentId:"w",state:"watched",mine:false,alive:"unknown"}],at("a","running")),[1,null,["a"]]);
-  // An open chat at rest looks unknown there, and the work of others is not mine.
+  // An open chat at rest looks unknown there. An agent that runs outside a chat, as one from a terminal, counts too.
   assert.deepEqual(await see([task("a","unknown")],at("a","idle")),[0,null,[]]);
-  assert.deepEqual(await see([task("a","running",{mine:false})],{}),[0,1,[]]);
+  assert.deepEqual(await see([task("a","running",{mine:false})],{}),[1,1,[]]);
   // Nobody could say it.
-  assert.deepEqual(await see([task("a","running")],{}),[null,1,["a"]]);
+  assert.deepEqual(await see([task("a","running")],{},[{agentId:"a",state:"requested"}]),[null,null,["a"]]);
   assert.deepEqual(await see([task("a","unknown")],{}),[null,null,[]]);
 });
 test("a sign-in that ended is not the same as an AMC that does not answer",async () => {

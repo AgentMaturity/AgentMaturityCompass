@@ -41,7 +41,7 @@ async function desktopMenu(origin, reason) {
     stop.kills.find(k => k?.scope?.kind === "workspace" && k.scope.id && k.mode === "stop_all" &&
       typeof k.signature === "string" && !!k.signature && k.signature !== "unsigned");
   // who, agents and asked are for desktopNews: my agents that work now, and what waits for my decision.
-  // busy counts my chats that are being answered. It keeps the Mac awake, also while the menu cannot say what else runs.
+  // busy keeps the Mac awake: what the menu counts, and my chats that are being answered, also while the menu cannot count.
   const result = {count:null,rows:[],working:null,busy:null,stopped:!!globalStop,who:person.username,agents:[],asked:null};
   if (globalStop && typeof globalStop.reason === "string") result.reason = globalStop.reason.slice(0,500);
   if (typeof person.username === "string" && person.username && waiting?.person?.username === person.username &&
@@ -82,7 +82,7 @@ async function desktopMenu(origin, reason) {
       blind ||= !known;
       if (chats || (!known && sure.has(agent))) result.agents.push(agent);
     });
-    result.busy = busy || (blind ? null : 0);
+    result.busy = Math.max(busy, result.working ?? 0) || (blind ? null : 0);
   }
   return result;
 }
