@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 import { approvalPolicyPath, defaultApprovalPolicy, initApprovalPolicy } from "../../src/approvals/approvalPolicyEngine.js";
-import { budgetsPath } from "../../src/budgets/budgets.js";
+import { budgetsPath, defaultBudgets, signBudgetsConfig } from "../../src/budgets/budgets.js";
 import { getAgentPaths } from "../../src/fleet/paths.js";
 import { buildAgentConfig, scaffoldAgent } from "../../src/fleet/registry.js";
 import { actionPolicyPath, defaultActionPolicy, initActionPolicy } from "../../src/governor/actionPolicyEngine.js";
@@ -59,11 +59,11 @@ function addTool(dir: string, name: string, actionClass: ActionClass): void {
   initToolsConfig(dir, { tools: { ...tools, allowedTools: [...tools.allowedTools, { name, actionClass, requireExecTicket: false }] } });
 }
 
-function reportOn(dir: string): { capabilities: AgentTransparencyReport["capabilities"]; evidence: AgentTransparencyReport["trustEvidence"]; risks: string[]; text: string } {
+function reportOn(dir: string): { capabilities: AgentTransparencyReport["capabilities"]; compliance: AgentTransparencyReport["compliance"]; evidence: AgentTransparencyReport["trustEvidence"]; risks: string[]; text: string } {
   lockVault(dir);
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
   const report = generateTransparencyReport(AGENT, dir);
-  return { capabilities: report.capabilities, evidence: report.trustEvidence, risks: report.risks.map((risk) => risk.description), text: renderTransparencyReportMarkdown(report) };
+  return { capabilities: report.capabilities, compliance: report.compliance, evidence: report.trustEvidence, risks: report.risks.map((risk) => risk.description), text: renderTransparencyReportMarkdown(report) };
 }
 const spoil = (path: string, added = "\n# changed\n"): void => appendFileSync(path, added);
 
@@ -102,6 +102,30 @@ describe("what the report says the agent may do", () => {
     expect(text).toContain("🤖 Autonomous");
   }, LOADED_MS);
 
+  test("the tools come from the signed tool list and the limit from the signed budgets, beside the tasks of the settings", () => {
+    const dir = newWorkspace(), { budgets } = defaultBudgets(), own = budgets.perAgent.default!;
+    const { capabilities: before, text } = reportOn(dir);
+    expect(before.primaryTasks).toEqual(["letters"]);
+    expect(before.tools).toEqual(expect.arrayContaining(["fs.read"]));
+    expect(before.tools).not.toContain("letters");
+    expect(before.maxBudgetUsd).toBeNull();
+    expect(text).toContain("**Spending Limit:** no limit in US dollars is set\n");
+    expect(text).toContain("**Primary Tasks:**\n- letters\n");
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "what-the-agent-may-do");
+    writeFileSync(budgetsPath(dir), JSON.stringify({ budgets: { ...budgets, perAgent: { [AGENT]: { ...own, daily: { ...own.daily, maxCostUsd: 12.5 } } } } }));
+    signBudgetsConfig(dir);
+    const after = reportOn(dir);
+    expect(after.capabilities.maxBudgetUsd).toBe(12.5);
+    expect(after.text).toContain("**Spending Limit:** $12.5 a day\n");
+  }, LOADED_MS);
+
+  test("the report counts no gaps in a law or a standard, because it checks none", () => {
+    const { compliance, text } = reportOn(newWorkspace());
+    expect(compliance).toEqual({ frameworks: [], criticalGaps: null, highGaps: null });
+    expect(text).toContain("## 📋 Compliance\n\nNot measured.");
+    expect(text).toContain(`amc compliance report --framework EU_AI_ACT --agent ${AGENT}`);
+  }, LOADED_MS);
+
   test("before the owner switched the tools on, nothing runs", () => {
     const { capabilities, text } = reportOn(closedWorkspace());
     expect(capabilities).toMatchObject({ actionClasses: [], autonomyLevel: "supervised", canTakeIrreversibleActions: false });
@@ -118,7 +142,7 @@ describe("what the report says the agent may do", () => {
       await saveAgentRules({ workspace: dir, ownerId: "owner-1", checkOwner: () => undefined, expected: null, wish: { agentId: AGENT, actions: { DEPLOY: "NEVER" }, dailyLimits: {}, folder: null } });
       spoil(path(dir));
       const { capabilities, text } = reportOn(dir);
-      expect(capabilities).toMatchObject({ actionClasses: null, autonomyLevel: null, canTakeIrreversibleActions: null });
+      expect(capabilities).toMatchObject({ actionClasses: null, tools: null, maxBudgetUsd: null, autonomyLevel: null, canTakeIrreversibleActions: null });
       expect(text).toContain("**Autonomy Level:** Not known\n**Can Take Irreversible Actions:** Not known\n");
       expect(text).toContain("AMC cannot check the signed rules that apply to this agent");
       expect(text).not.toContain("only watches");

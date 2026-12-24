@@ -79,10 +79,10 @@ export function registerObservabilityCommands(program: Command, activeAgent: (p:
           console.log(chalk.bold("\n  Recent Events:"));
           for (const ev of data.timeline.slice(-15)) {
             const ts = new Date(ev.ts).toISOString().slice(0, 19);
-            const sev = ev.severity === "CRITICAL" ? chalk.red(ev.severity) :
+            const sev = !ev.severity ? "" : ev.severity === "CRITICAL" ? chalk.red(ev.severity) :
                         ev.severity === "HIGH" ? chalk.yellow(ev.severity) :
                         chalk.dim(ev.severity);
-            console.log(`    ${ts}  ${sev}  ${ev.kind}  ${ev.eventType ?? ev.questionId ?? ""}`);
+            console.log(`    ${ts}  ${sev === "" ? "" : `${sev}  `}${ev.kind}  ${ev.eventType ?? ev.questionId ?? ""}`);
           }
         }
         if (data.anomalies.length > 0) {

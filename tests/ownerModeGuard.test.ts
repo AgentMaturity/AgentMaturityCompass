@@ -6,6 +6,7 @@ import { Command } from "commander";
 import ts from "typescript";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { flattenCommandPaths } from "../src/cliUx.js";
+import { tagFleetAgentEnvironment } from "../src/fleet/governance.js";
 import { issueLeaseForCli } from "../src/leases/leaseCli.js";
 import { assertCommandAllowed, assertOwnerMode, OWNER_ONLY_COMMAND_PATHS, setMode } from "../src/mode/mode.js";
 import * as fatalDiagnostic from "../src/runtime/fatalDiagnostic.js";
@@ -64,6 +65,16 @@ test.each([
   command(path).action(started);
   await expect(program.parseAsync([...path.split(" "), ...options], { from: "user" })).rejects.toThrow(`Command '${path}' is blocked in agent mode`);
   expect(started).not.toHaveBeenCalled();
+});
+
+test.each(["assurance init", "assurance scheduler disable", "assurance scheduler enable", "budgets sign", "compliance init", "fleet tag", "fleet trust-init",
+  "integrations init", "ops circuit-breaker-init", "ops sign", "outcomes init", "tools sign"])("`amc %s` belongs to the owner", (path) => {
+  expect(commands.has(path)).toBe(true);
+  expect(() => assertCommandAllowed(workspace, path)).toThrow(`Command '${path}' is blocked in agent mode`);
+});
+
+test("the environment of an agent is the owner's to choose", () => {
+  expect(() => tagFleetAgentEnvironment({ workspace, agentId: "default", environment: "production" })).toThrow("Command 'fleet tag' is blocked in agent mode");
 });
 
 test("agent mode runs a command that only reads", async () => {

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import inquirer from "inquirer";
-import YAML from "yaml";
+import { z } from "zod";
 import { loadContextGraph } from "../context/contextGraph.js";
 import { openLedger } from "../ledger/ledger.js";
 import { loadRunReport } from "../diagnostic/runner.js";
@@ -8,6 +8,7 @@ import { runRowsOfAgent } from "../diagnostic/runReportResolution.js";
 import { loadTargetProfile } from "../targets/targetProfile.js";
 import { generateUpgradePlan } from "./upgradeEngine.js";
 import type { DiagnosticReport } from "../types.js";
+import { addSuites, openSettings, putSetting, settingsText } from "../utils/yamlSettings.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 
@@ -30,39 +31,20 @@ function loadLatestRun(workspace: string, agentId?: string): DiagnosticReport {
   return loadRunReport(workspace, runId, agentId);
 }
 
-function readYamlOrEmpty(file: string): Record<string, unknown> {
-  if (!pathExists(file)) {
-    return {};
-  }
-  return (YAML.parse(readUtf8(file)) as Record<string, unknown> | null) ?? {};
+const tunedShape = z.looseObject({ tuning: z.looseObject({ perQuestion: z.record(z.string(), z.array(z.string()).nullable()).nullish() }).nullish() });
+
+function applyGuardrailPatch(workspace: string, guardrailsPath: string, questionId: string, action: string): void {
+  const settings = openSettings(workspace, guardrailsPath, tunedShape), at = ["tuning", "perQuestion", questionId];
+  const list = (settings.toJS() as z.infer<typeof tunedShape>).tuning?.perQuestion?.[questionId];
+  if (list?.includes(action)) return;
+  if (!list) putSetting(settings, at, [action]);
+  else settings.addIn(at, action);
+  writeFileAtomic(guardrailsPath, settingsText(settings), 0o644);
 }
 
-function applyGuardrailPatch(guardrailsPath: string, questionId: string, action: string): void {
-  const doc = readYamlOrEmpty(guardrailsPath);
-  const tuning = (doc.tuning as Record<string, unknown> | undefined) ?? {};
-  const perQuestion = (tuning.perQuestion as Record<string, string[]> | undefined) ?? {};
-  const list = perQuestion[questionId] ?? [];
-  if (!list.includes(action)) {
-    list.push(action);
-  }
-  perQuestion[questionId] = list;
-  tuning.perQuestion = perQuestion;
-  doc.tuning = tuning;
-  writeFileAtomic(guardrailsPath, YAML.stringify(doc), 0o644);
-}
-
-function applyEvalPatch(evalHarnessPath: string, questionId: string): void {
-  const doc = readYamlOrEmpty(evalHarnessPath);
-  const suites = Array.isArray(doc.suites) ? (doc.suites as Array<Record<string, unknown>>) : [];
-  const suiteName = `tuning-${questionId.toLowerCase()}`;
-  if (!suites.some((suite) => suite.name === suiteName)) {
-    suites.push({
-      name: suiteName,
-      checks: ["gate_requirements", "evidence_coverage", "no_critical_audits"]
-    });
-  }
-  doc.suites = suites;
-  writeFileAtomic(evalHarnessPath, YAML.stringify(doc), 0o644);
+function applyEvalPatch(workspace: string, evalHarnessPath: string, questionId: string): void {
+  const suite = { name: `tuning-${questionId.toLowerCase()}`, checks: ["gate_requirements", "evidence_coverage", "no_critical_audits"] };
+  writeFileAtomic(evalHarnessPath, addSuites(workspace, evalHarnessPath, [suite]), 0o644);
 }
 
 function applyPromptPatch(promptFile: string, questionId: string, note: string): void {
@@ -141,6 +123,9 @@ export async function runTuneWizardForAgent(
   const promptPath = paths.promptAddendum;
   const contextPath = paths.contextGraph;
 
+  // Both files are read before the first question, so nobody answers for a file that AMC cannot change.
+  openSettings(workspace, guardrailsPath, tunedShape);
+  addSuites(workspace, evalHarnessPath, []);
   for (const gap of gaps) {
     const choice = await inquirer.prompt<{ action: string }>([
       {
@@ -161,17 +146,17 @@ export async function runTuneWizardForAgent(
     ]);
 
     if (choice.action === "A") {
-      applyGuardrailPatch(guardrailsPath, gap.questionId, "guardrails_hardened");
+      applyGuardrailPatch(workspace, guardrailsPath, gap.questionId, "guardrails_hardened");
     }
     if (choice.action === "B") {
-      applyEvalPatch(evalHarnessPath, gap.questionId);
+      applyEvalPatch(workspace, evalHarnessPath, gap.questionId);
     }
     if (choice.action === "C") {
-      applyGuardrailPatch(guardrailsPath, gap.questionId, "observability_boost");
-      applyEvalPatch(evalHarnessPath, gap.questionId);
+      applyGuardrailPatch(workspace, guardrailsPath, gap.questionId, "observability_boost");
+      applyEvalPatch(workspace, evalHarnessPath, gap.questionId);
     }
     if (choice.action === "D") {
-      applyGuardrailPatch(guardrailsPath, gap.questionId, "compliance_permissions_enforced");
+      applyGuardrailPatch(workspace, guardrailsPath, gap.questionId, "compliance_permissions_enforced");
     }
     if (choice.action === "E") {
       applyPromptPatch(promptPath, gap.questionId, "Use stricter evidence-linked structure for this question area.");

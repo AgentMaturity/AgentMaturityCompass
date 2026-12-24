@@ -5,6 +5,7 @@ import { UnverifiedRecordError } from "../utils/unverifiedRecordError.js";
 import { RunReportReadError } from "../diagnostic/runReportReadError.js";
 import { AdminTokenApprovalRefusedError } from "../approvals/adminTokenApproval.js";
 import { refusedNameWords } from "../utils/pathSafety.js";
+import { AGENT_MODE_ANSWER, isAgentModeRefusal } from "../mode/mode.js";
 
 /**
  * C-08: refusals about what the caller sent that some routes throw as plain Errors deep inside (an advisory, plugin,
@@ -13,6 +14,8 @@ import { refusedNameWords } from "../utils/pathSafety.js";
  */
 const NOT_FOUND = /^(?:advisory not found|plugin is not installed|registry not configured in workspace)\b/i;
 const BAD_INPUT = /^(?:Unknown org role\(s\))/i;
+/** A plan starts from a run. Until there is one, the message names the command that makes it. */
+const RUN_FIRST = /^No (?:verified )?diagnostic run (?:found )?for agent '/;
 const SAID_PLAINLY = /^Username must be /;
 const RUN_REPORT = /^\/runs\/[^/]+\/report$/;
 
@@ -26,6 +29,8 @@ export function studioInputError(pathname: string, error: unknown): { status: 40
   if (error instanceof AgentNotNamedError) return { status: error.statusCode, body: { error: error.message, code: error.code } };
   if (error instanceof AdminTokenApprovalRefusedError) return { status: 403, body: { error: error.message, code: error.code } };
   const message = error instanceof Error ? error.message : String(error);
+  if (isAgentModeRefusal(error)) { const { status, ...body } = AGENT_MODE_ANSWER; return { status, body }; }
+  if (RUN_FIRST.test(message)) return { status: 409, body: { error: message, code: "RUN_FIRST" } };
   if (NOT_FOUND.test(message)) return { status: 404, body: { error: message, code: "NOT_FOUND" } };
   if (SAID_PLAINLY.test(message)) return { status: 400, body: { error: message, code: "BAD_INPUT" } };
   // The run report has its own words for an id it cannot use, also when the address check stops the request first.

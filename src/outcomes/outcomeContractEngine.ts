@@ -13,6 +13,7 @@ import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { readContainedOrNull, writeContained } from "../utils/containedFs.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { canonicalize } from "../utils/json.js";
 import { openLedger } from "../ledger/ledger.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
@@ -298,16 +299,22 @@ export function verifyOutcomeContractFile(workspace: string, path: string): {
   }
 }
 
+function startingOutcomeContract(workspace: string, agentId: string): string {
+  const text = YAML.stringify(defaultOutcomeContract(agentId));
+  assertStartingFile(workspace, outcomeContractPath(workspace, agentId), text);
+  return text;
+}
+
 export function initOutcomeContract(workspace: string, agentId?: string, _archetype?: string): {
   path: string;
   sigPath: string;
 } {
   const resolvedAgentId = resolveAgentId(workspace, agentId);
-  const path = outcomeContractPath(workspace, resolvedAgentId);
+  const path = outcomeContractPath(workspace, resolvedAgentId), text = startingOutcomeContract(workspace, resolvedAgentId);
   const signed = withContractPublicationLock(workspace, resolvedAgentId, () => {
     getSigningKey(workspace, "config-signature"); // compatibility API refuses before changing the signed pair
     ensureDir(join(outcomesDir(workspace, resolvedAgentId), "reports"));
-    writeFileAtomic(path, YAML.stringify(defaultOutcomeContract(resolvedAgentId)), 0o644);
+    writeFileAtomic(path, text, 0o644);
     return signContractUnlocked(workspace, resolvedAgentId);
   });
   logContract(workspace, resolvedAgentId, signed.digestSha256);
@@ -316,7 +323,7 @@ export function initOutcomeContract(workspace: string, agentId?: string, _archet
 
 export async function initOutcomeContractAsync(workspace: string, agentId?: string, _archetype?: string): Promise<{ path: string; sigPath: string }> {
   const resolved = resolveAgentId(workspace, agentId);
-  return publishContractAsync(workspace, resolved, Buffer.from(YAML.stringify(defaultOutcomeContract(resolved))), true);
+  return publishContractAsync(workspace, resolved, Buffer.from(startingOutcomeContract(workspace, resolved)), true);
 }
 
 export function upsertOutcomeContract(workspace: string, contract: OutcomeContract, agentId?: string): {

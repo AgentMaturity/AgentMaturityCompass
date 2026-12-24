@@ -584,7 +584,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc firewall migrate-signature` | Preserve and journal an existing verified Runtime Firewall policy | `--approve-legacy-kind`<br>`--json` | - |
 | `amc firewall status` | Show Runtime Firewall policy and signed rollout counters | `--json` | - |
 | `amc fix` | Score your agent, explain the top gaps in plain language, and write guardrail fixes into your agent's own config file | `--yes`<br>`--dry-run`<br>`--interactive`<br>`--agent <id>`<br>`--target <level>`<br>`--target-level <level>`<br>`--framework <name>`<br>`--ci`<br>`--file <path>`<br>`--json` | - |
-| `amc fix-signatures` | Verify and re-sign gateway/fleet/agent configs | `--agent <agentId>` | - |
+| `amc fix-signatures` | Check the signatures of the settings that changed, and sign them as they stand | `--agent <agentId>` | - |
 | `amc fleet` | Fleet operations | - | - |
 | `amc fleet contradictions` | Detect cross-agent contradictions | `--scope <scope>`<br>`--window <window>`<br>`--min-delta <n>` | - |
 | `amc fleet dag` | Visualize orchestration delegation graph | `--agent <id>`<br>`--window <window>` | - |

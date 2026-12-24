@@ -21,6 +21,9 @@ import { gatewayReceiptAdmitter } from "./gatewayReceiptAdmission.js";
 import { runReportFilesIn, readRunReportBytes } from "../diagnostic/runReportResolution.js";
 import { assuranceCompletedAt, verifiedPackWindow } from "./verifiedPackWindow.js";
 import { basename, join } from "node:path";
+import YAML from "yaml";
+import { z } from "zod";
+import { addSuites, openSettings, putSetting, settingsText } from "../utils/yamlSettings.js";
 import type { AssurancePackResult, AssuranceReport, AssuranceScenarioResult, RiskTier, TrustLabel, TrustTier } from "../types.js";
 import { loadContextGraph } from "../context/contextGraph.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
@@ -621,6 +624,19 @@ export function generateAssurancePatchKit(params: {
   };
 }
 
+const patchedShape = z.looseObject({ truth_protocol: z.looseObject({ sections: z.array(z.string()).nullish() }).nullish(), assurance: z.looseObject({}).nullish() });
+type PatchedGuardrails = Record<string, Record<string, unknown>>;
+
+/** Sets each value of the patch. The owner's own values stay, and so do the owner's further sections in an answer. */
+function guardrailsWithPatch(workspace: string, path: string, patch: string): string {
+  const settings = openSettings(workspace, path, patchedShape), there = settings.toJS() as Partial<PatchedGuardrails>;
+  for (const [part, values] of Object.entries(YAML.parse(patch) as PatchedGuardrails)) for (const [name, value] of Object.entries(values)) {
+    const next = name === "sections" ? [...new Set([...(there[part]?.[name] as string[] | undefined ?? []), ...value as string[]])] : value;
+    putSetting(settings, [part, name], next);
+  }
+  return settingsText(settings);
+}
+
 export async function applyAssurancePatchKit(params: {
   workspace: string;
   assuranceRunId: string;
@@ -637,15 +653,14 @@ export async function applyAssurancePatchKit(params: {
   });
   const paths = getAgentPaths(params.workspace, agentId);
 
-  const applyAppend = (file: string, section: string): void => {
-    const before = pathExists(file) ? readUtf8(file) : "";
-    const divider = before.trim().length > 0 ? "\n\n" : "";
-    writeFileAtomic(file, `${before}${divider}${section}\n`, 0o644);
-  };
-
-  applyAppend(paths.guardrails, patchKit.guardrailsPatch);
-  applyAppend(paths.promptAddendum, patchKit.promptAddendumPatch);
-  applyAppend(paths.evalHarness, patchKit.evalHarnessPatch);
+  // Every file is read before the first one is written, and what is there already is not added again.
+  const prompt = pathExists(paths.promptAddendum) ? readUtf8(paths.promptAddendum) : "", added = patchKit.promptAddendumPatch;
+  const bodies: ReadonlyArray<readonly [string, string]> = [
+    [paths.guardrails, guardrailsWithPatch(params.workspace, paths.guardrails, patchKit.guardrailsPatch)],
+    [paths.promptAddendum, prompt.includes(added) ? prompt : `${prompt}${prompt.trim() ? "\n\n" : ""}${added}\n`],
+    [paths.evalHarness, addSuites(params.workspace, paths.evalHarness, (YAML.parse(patchKit.evalHarnessPatch) as { suites: Array<{ name: string }> }).suites)]
+  ];
+  for (const [file, body] of bodies) writeFileAtomic(file, body, 0o644);
 
   const changedFiles = [paths.guardrails, paths.promptAddendum, paths.evalHarness];
   const fileHashes = changedFiles.map((file) => ({

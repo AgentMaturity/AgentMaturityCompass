@@ -597,7 +597,7 @@ AMC provides 1,548 public CLI command paths in the live command inventory.
 | 578 | `amc firewall migrate-signature` | Preserve and journal an existing verified Runtime Firewall policy |
 | 579 | `amc firewall status` | Show Runtime Firewall policy and signed rollout counters |
 | 580 | `amc fix` | Score your agent, explain the top gaps in plain language, and write guardrail fixes into your agent's own config file |
-| 581 | `amc fix-signatures` | Verify and re-sign gateway/fleet/agent configs |
+| 581 | `amc fix-signatures` | Check the signatures of the settings that changed, and sign them as they stand |
 | 582 | `amc fleet` | Fleet operations |
 | 583 | `amc fleet contradictions` | Detect cross-agent contradictions |
 | 584 | `amc fleet dag` | Visualize orchestration delegation graph |
@@ -6697,7 +6697,7 @@ Score your agent, explain the top gaps in plain language, and write guardrail fi
 
 #### `amc fix-signatures`
 
-Verify and re-sign gateway/fleet/agent configs
+Check the signatures of the settings that changed, and sign them as they stand
 
 
 | Option | Description |

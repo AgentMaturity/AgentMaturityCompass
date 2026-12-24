@@ -25,7 +25,7 @@ import { diagnosticBankPath } from "../diagnostic/bank/bankLoader.js";
 import { initCgxPolicy, cgxPolicyPath } from "../cgx/cgxStore.js";
 import { initPluginWorkspace } from "../plugins/pluginApi.js";
 import { pluginsInstalledLockPath, pluginsRegistriesPath } from "../plugins/pluginStore.js";
-import { initMechanicWorkspace } from "../mechanic/mechanicApi.js";
+import { initMissingMechanicFiles } from "../mechanic/mechanicApi.js";
 import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
 import { initPromptPolicy, promptPolicyPath } from "../prompt/promptPolicyStore.js";
 import { assurancePolicyPath, captureAssurancePolicyInitialization } from "../assurance/assurancePolicyStore.js";
@@ -34,8 +34,9 @@ import { appendTransparencyEntry, initTransparencyLog } from "../transparency/lo
 import { rebuildTransparencyMerkle } from "../transparency/merkleIndexStore.js";
 import { sha256Hex } from "../utils/hash.js";
 import { signFileWithAuditor } from "../org/orgSigner.js";
-import { enableLanMode } from "../pairing/lanMode.js";
-import { enableNotaryTrust } from "../trust/trustConfig.js";
+import { getMode } from "../mode/mode.js";
+import { enableLanMode, loadLanMode } from "../pairing/lanMode.js";
+import { enableNotaryTrust, loadTrustConfig } from "../trust/trustConfig.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
 import { captureBootstrapSuffixInputs, publishBootstrapProviderSuffix } from "./bootstrapProviderSuffix.js";
 import { captureBootstrapNotaryEnablement } from "../trust/notaryEnablementPublication.js";
@@ -121,87 +122,124 @@ function ensureOwnerUser(params: BootstrapOptions): { created: boolean } {
   return { created: true };
 }
 
+/** The settings that a workspace starts with, by their name under .amc. */
+function signedConfigPaths(workspace: string) {
+  return {
+    "action-policy.yaml": actionPolicyPath(workspace),
+    "gateway.yaml": join(workspace, ".amc", "gateway.yaml"),
+    "tools.yaml": toolsConfigPath(workspace),
+    "budgets.yaml": budgetsPath(workspace),
+    "approval-policy.yaml": approvalPolicyPath(workspace),
+    "adapters.yaml": adaptersConfigPath(workspace),
+    "bridge.yaml": bridgeConfigPath(workspace),
+    "model-taxonomy.yaml": modelTaxonomyPath(workspace),
+    "org.yaml": orgConfigPath(workspace),
+    "ops-policy.yaml": opsPolicyPath(workspace),
+    "forecast/policy.yaml": forecastPolicyPath(workspace),
+    "canon/canon.yaml": canonPath(workspace),
+    "diagnostic/bank/bank.yaml": diagnosticBankPath(workspace),
+    "cgx/policy.yaml": cgxPolicyPath(workspace),
+    "bench/policy.yaml": benchPolicyPath(workspace),
+    "plugins/registries.yaml": pluginsRegistriesPath(workspace),
+    "plugins/installed.lock.json": pluginsInstalledLockPath(workspace),
+    "mechanic/targets.yaml": mechanicTargetsPath(workspace),
+    "prompt/policy.yaml": promptPolicyPath(workspace),
+    "assurance/policy.yaml": assurancePolicyPath(workspace)
+  };
+}
+
+/** What a bootstrap with these options would still have to write. */
+function leftToWrite(options: BootstrapOptions, workspace: string): string[] {
+  const configs = Object.entries(signedConfigPaths(workspace)).filter(([, path]) => !pathExists(path)).map(([name]) => name);
+  const lan = loadLanMode(workspace), notary = options.enableNotary ? loadTrustConfig(workspace).trust : null;
+  const sameLan = lan.enabled && lan.requirePairing && lan.bind === options.bind && lan.port === options.studioPort
+    && JSON.stringify(lan.allowedCIDRs) === JSON.stringify(options.allowedCidrs.length > 0 ? options.allowedCidrs : ["127.0.0.1/32"]);
+  const sameNotary = notary === null || (notary.mode === "NOTARY" && notary.notary.baseUrl === options.notaryBaseUrl
+    && notary.notary.requiredAttestationLevel === options.notaryRequiredAttestation);
+  return [
+    ...(vaultExists(workspace) ? [] : ["the vault"]),
+    ...(pathExists(usersConfigPath(workspace)) && peopleState(workspace) === "owner" ? [] : ["the owner"]),
+    ...configs,
+    ...(options.lanMode && !sameLan ? ["studio/lan.yaml"] : []),
+    ...(sameNotary ? [] : ["trust.yaml"])
+  ];
+}
+
 async function ensureSignedConfigs(workspace: string, originalCold: WorkspaceColdOrgPrerequisites | null, originalAssurance: ReturnType<typeof captureAssurancePolicyInitialization> | null): Promise<{ created: Record<string, boolean>; assurance: ReturnType<typeof captureAssurancePolicyInitialization> }> {
   const created: Record<string, boolean> = {}, cold = originalCold ?? captureWorkspaceColdOrgPrerequisites(workspace), assurance = originalAssurance ?? captureAssurancePolicyInitialization(workspace, { beforePublish: cold.assertCurrent });
+  const paths = signedConfigPaths(workspace);
   cold.assertCurrent(); assurance.assertCurrent();
-  if (!pathExists(actionPolicyPath(workspace))) {
+  if (!pathExists(paths["action-policy.yaml"])) {
     initActionPolicy(workspace);
     created["action-policy.yaml"] = true;
   }
-  if (!pathExists(join(workspace, ".amc", "gateway.yaml"))) {
+  if (!pathExists(paths["gateway.yaml"])) {
     initGatewayConfig(workspace);
     created["gateway.yaml"] = true;
   }
-  if (!pathExists(toolsConfigPath(workspace))) {
+  if (!pathExists(paths["tools.yaml"])) {
     initToolsConfig(workspace);
     created["tools.yaml"] = true;
   }
-  if (!pathExists(budgetsPath(workspace))) {
+  if (!pathExists(paths["budgets.yaml"])) {
     await cold.initializeBudgets();
     created["budgets.yaml"] = true;
   }
-  if (!pathExists(approvalPolicyPath(workspace))) {
+  if (!pathExists(paths["approval-policy.yaml"])) {
     await createFirstApprovalPolicy(workspace);
     created["approval-policy.yaml"] = true;
   }
-  if (!pathExists(adaptersConfigPath(workspace))) {
+  if (!pathExists(paths["adapters.yaml"])) {
     await cold.initializeAdapters();
     created["adapters.yaml"] = true;
   }
-  if (!pathExists(bridgeConfigPath(workspace))) {
+  if (!pathExists(paths["bridge.yaml"])) {
     initBridgeConfig(workspace);
     created["bridge.yaml"] = true;
   }
-  if (!pathExists(modelTaxonomyPath(workspace))) {
+  if (!pathExists(paths["model-taxonomy.yaml"])) {
     initModelTaxonomy(workspace);
     created["model-taxonomy.yaml"] = true;
   }
-  if (!pathExists(orgConfigPath(workspace))) {
+  if (!pathExists(paths["org.yaml"])) {
     initOrgConfig(workspace);
     created["org.yaml"] = true;
   }
-  if (!pathExists(opsPolicyPath(workspace))) {
+  if (!pathExists(paths["ops-policy.yaml"])) {
     await initOpsPolicyAsync(workspace, { onlyIfMissing: true, beforePublish: cold.assertCurrent });
     created["ops-policy.yaml"] = true;
   }
-  if (!pathExists(forecastPolicyPath(workspace))) {
+  if (!pathExists(paths["forecast/policy.yaml"])) {
     initForecastPolicy(workspace);
     created["forecast/policy.yaml"] = true;
   }
-  if (!pathExists(canonPath(workspace))) {
+  if (!pathExists(paths["canon/canon.yaml"])) {
     await cold.initializeCanon();
     created["canon/canon.yaml"] = true;
   }
-  if (!pathExists(diagnosticBankPath(workspace))) {
+  if (!pathExists(paths["diagnostic/bank/bank.yaml"])) {
     await cold.initializeBank();
     created["diagnostic/bank/bank.yaml"] = true;
   }
-  if (!pathExists(cgxPolicyPath(workspace))) {
+  if (!pathExists(paths["cgx/policy.yaml"])) {
     initCgxPolicy(workspace);
     created["cgx/policy.yaml"] = true;
   }
-  if (!pathExists(benchPolicyPath(workspace))) {
+  if (!pathExists(paths["bench/policy.yaml"])) {
     initBenchPolicy(workspace);
     created["bench/policy.yaml"] = true;
   }
-  if (!pathExists(pluginsRegistriesPath(workspace)) || !pathExists(pluginsInstalledLockPath(workspace))) {
+  if (!pathExists(paths["plugins/registries.yaml"]) || !pathExists(paths["plugins/installed.lock.json"])) {
     initPluginWorkspace({
       workspace
     });
     created["plugins/registries.yaml"] = true;
     created["plugins/installed.lock.json"] = true;
   }
-  if (!pathExists(mechanicTargetsPath(workspace))) {
-    initMechanicWorkspace({
-      workspace,
-      scopeType: "WORKSPACE",
-      scopeId: "workspace"
-    });
-    created["mechanic/targets.yaml"] = true;
-    created["mechanic/profiles.yaml"] = true;
-    created["mechanic/tuning.yaml"] = true;
+  if (!pathExists(paths["mechanic/targets.yaml"])) {
+    for (const name of initMissingMechanicFiles(workspace)) created[`mechanic/${name}`] = true;
   }
-  if (!pathExists(promptPolicyPath(workspace))) {
+  if (!pathExists(paths["prompt/policy.yaml"])) {
     initPromptPolicy(workspace);
     created["prompt/policy.yaml"] = true;
   }
@@ -316,8 +354,18 @@ class BootstrapColdPrerequisitesIncompleteError extends Error {
     this.name = "BootstrapColdPrerequisitesIncompleteError";
   }
 }
-export async function runBootstrap(options: BootstrapOptions): Promise<BootstrapResult> {
+/**
+ * Null: the workspace runs for agents and has everything already, so it stays as it is. A container that starts again
+ * goes on this way. Whatever is still to be written is the owner's to write.
+ */
+export async function runBootstrap(options: BootstrapOptions): Promise<BootstrapResult | null> {
   options = { ...options, allowedCidrs: [...options.allowedCidrs] };
+  if (getMode(options.workspace) === "agent") {
+    const left = leftToWrite(options, resolve(options.workspace));
+    if (left.length === 0) return null;
+    const named = left.length > 4 ? `${left.slice(0, 3).join(", ")} and ${left.length - 3} more` : left.join(", ");
+    throw new Error(`Setting up ${resolve(options.workspace)} still has to write ${named}. That is blocked in agent mode. Switch to owner mode with: amc mode owner`);
+  }
   const noSignAtEntry = process.env.AMC_NO_SIGN === "1";
   const previousVaultEnv = process.env.AMC_VAULT_PASSPHRASE;
   let cold: WorkspaceColdOrgPrerequisites | null = null, assurance: ReturnType<typeof captureAssurancePolicyInitialization> | null = null;

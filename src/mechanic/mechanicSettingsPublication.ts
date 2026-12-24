@@ -6,9 +6,9 @@ import { sha256Hex } from "../utils/hash.js";
 import type * as Legacy from "./mechanicApi.js";
 import { captureMechanicPair, requireMechanicPair } from "./mechanicPairs.js";
 import { captureMechanicRun, mechanicProgress, mechanicFailed, appendMechanicEntry } from "./mechanicPublication.js";
-import { mechanicTargetsPath, prepareInitialMechanicTargets, prepareMechanicTargets } from "./targetsStore.js";
-import { mechanicProfilesPath, captureMechanicProfiles, prepareInitialMechanicProfiles, prepareMechanicProfile } from "./profiles.js";
-import { mechanicTuningPath, prepareInitialMechanicTuning, prepareMechanicTuning } from "./tuningStore.js";
+import { assertTargetsStart, mechanicTargetsPath, prepareInitialMechanicTargets, prepareMechanicTargets } from "./targetsStore.js";
+import { assertProfilesStart, mechanicProfilesPath, captureMechanicProfiles, prepareInitialMechanicProfiles, prepareMechanicProfile } from "./profiles.js";
+import { assertTuningStart, mechanicTuningPath, prepareInitialMechanicTuning, prepareMechanicTuning } from "./tuningStore.js";
 import { mechanicTargetsSchema, type MechanicScope, type MechanicTargets } from "./targetSchema.js";
 import { mechanicProfilesSchema } from "./profileSchema.js";
 import { mechanicTuningSchema } from "./tuningSchema.js";
@@ -23,6 +23,7 @@ export async function initMechanicWorkspaceAsync(input: Parameters<typeof Legacy
 /** Internal supervisor/Studio boundary only. Existing valid files remain untouched when onlyIfMissing is selected by the supervisor. */
 export async function initMechanicWorkspaceForAuthority(input: Parameters<typeof Legacy.initMechanicWorkspace>[0], beforePublish: () => void, onlyIfMissing = false) {
   const params = { ...input }, selectedScope = scope({ scopeType: params.scopeType ?? "WORKSPACE", scopeId: params.scopeId ?? "workspace" });
+  if (!onlyIfMissing) { assertTargetsStart(params.workspace); assertProfilesStart(params.workspace); assertTuningStart(params.workspace); }
   const run = captureMechanicRun(params.workspace, beforePublish), state = mechanicProgress(), current: Array<() => void> = [];
   const options = { beforePublish, assertInputsCurrent() { for (const check of current) check(); run.fixed(); } };
   const targetBefore = captureMechanicPair(params.workspace, mechanicTargetsPath(params.workspace), "mechanic targets missing");

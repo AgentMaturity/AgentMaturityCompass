@@ -14,7 +14,7 @@ function federationRoot(workspace: string): string {
   return join(workspace, ".amc", "federation");
 }
 
-function federationConfigPath(workspace: string): string {
+export function federationConfigPath(workspace: string): string {
   return join(federationRoot(workspace), "federation.yaml");
 }
 

@@ -584,7 +584,7 @@ describe("runTuneWizardForAgent", () => {
     writeFileSync(paths.guardrails, "corrupted-guardrails-file\n", "utf8");
 
     answers = ["A", "S"];
-    await expect(runTuneWizardForAgent(workspace, "default", "tuner")).rejects.toThrow(TypeError);
+    await expect(runTuneWizardForAgent(workspace, "default", "tuner")).rejects.toThrow("AMC left the file as it is.");
     expect(readFileSync(paths.guardrails, "utf8")).toBe("corrupted-guardrails-file\n");
   });
 });

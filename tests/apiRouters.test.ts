@@ -755,8 +755,7 @@ vi.mock("../src/gateway/config.js", () => ({
   bindAgentRoute: m.bindAgentRoute,
   verifyGatewayConfigSignature: m.verifyGatewayConfigSignature,
   // P2-08 provider-backed publication exports; the unauthenticated legacy route keeps the sync path.
-  defaultGatewayConfig: vi.fn(),
-  gatewayConfigSchema: { parse: vi.fn() },
+  startingGatewayConfig: vi.fn(),
   prepareGatewayConfigPair: vi.fn()
 }));
 vi.mock("../src/providers/providerTemplates.js", () => ({ listProviderTemplates: m.listProviderTemplates }));

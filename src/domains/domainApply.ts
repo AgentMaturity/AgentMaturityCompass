@@ -1,10 +1,9 @@
 import { isAbsolute, join, resolve } from "node:path";
-import YAML from "yaml";
 import { z } from "zod";
 import { getAgentPaths } from "../fleet/paths.js";
 import { KNOWN_AGENT_CONFIGS, applyGuardrails } from "../guide/guideGenerator.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
-import { readWholeFile } from "../utils/readWholeFile.js";
+import { changeSettings, openSettings, settingsText } from "../utils/yamlSettings.js";
 import { assessDomainForAgent } from "./domainCliIntegration.js";
 import { domainControlMapping, domainControlMappingText, type DomainControlMapping } from "./domainControlMapping.js";
 import { parseDomain, type Domain } from "./domainRegistry.js";
@@ -172,7 +171,7 @@ function buildGuardrailsContent(params: {
 const guardrailsSchema = z.looseObject({
   domainRules: z.record(z.string(), z.unknown()).nullish(),
   domainRuleProposals: z.array(z.unknown()).nullish()
-}).nullable();
+});
 
 function toRecord(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -244,7 +243,9 @@ export async function applyDomainToAgent(opts: DomainApplyOptions): Promise<Doma
 
   // The agent's own rules are read before anything is written, so rules that AMC cannot read stop the pack here.
   const agentPaths = getAgentPaths(workspacePath, agentId);
-  const { domainRules: legacyRules, ...existingGuardrails } = readWholeFile(workspacePath, agentPaths.guardrails, guardrailsSchema) ?? {};
+  const guardrailsFile = openSettings(workspacePath, agentPaths.guardrails, guardrailsSchema);
+  const guardrailsBefore = guardrailsFile.toJS() as z.infer<typeof guardrailsSchema>;
+  const { domainRules: legacyRules, ...existingGuardrails } = guardrailsBefore;
 
   const targetFile = resolveTargetFile(workspacePath, opts.targetFile);
   const readFn = (filePath: string): string | null => (pathExists(filePath) ? readUtf8(filePath) : null);
@@ -278,7 +279,8 @@ export async function applyDomainToAgent(opts: DomainApplyOptions): Promise<Doma
   };
 
   if (!dryRun) {
-    writeFileAtomic(agentPaths.guardrails, YAML.stringify(nextGuardrails), 0o644);
+    changeSettings(guardrailsFile, guardrailsBefore, nextGuardrails);
+    writeFileAtomic(agentPaths.guardrails, settingsText(guardrailsFile), 0o644);
   }
 
   // The operating profile is a proposal outside .amc/; the operator signs it

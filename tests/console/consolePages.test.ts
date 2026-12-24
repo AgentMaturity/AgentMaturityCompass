@@ -157,6 +157,7 @@ describe("C-10: errors in plain words", () => {
   test("class names, codes and server phrases become sentences with a next step", () => {
     expect(plainErrorText(new Error("ConsoleApiError: registryId required"))).toBe("registryId required");
     expect(plainErrorText({ message: "internal server error" })).toMatch(/^AMC Studio hit a problem it did not expect/);
+    expect(plainErrorText({ message: "internal server error" })).not.toContain("nothing was changed");
     expect(plainErrorText({ message: "requires role: AUDITOR" })).toBe("This needs the auditor role. A workspace owner can give it to you on the Users page.");
     expect(plainErrorText({ message: "missing or invalid token" })).toBe("You are signed out. Sign in again to go on.");
     expect(plainErrorText({ message: "Error: action p1-approval_policy_apply requires approval request before execution" })).toMatch(/needs an approval first/);
