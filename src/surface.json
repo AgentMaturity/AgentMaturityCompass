@@ -45,6 +45,8 @@
       "agent-loop run",
       "agent-loop verify",
       "approvals",
+      "approvals allowed",
+      "approvals allowed end",
       "approvals approve",
       "approvals ask",
       "approvals deny",

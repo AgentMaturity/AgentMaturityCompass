@@ -443,6 +443,7 @@ function staticAssets() {
     assetPath("assets/houseRules/acts.js"),
     assetPath("assets/houseRules/facts.js"),
     assetPath("assets/houseRules/kinds.js"),
+    assetPath("assets/houseRules/signatures.js"),
     assetPath("assets/houseRules/view.js"),
     assetPath("assets/self/facts.js"),
     assetPath("assets/self/signature.js"),
