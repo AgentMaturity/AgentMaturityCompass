@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v70";
+const CACHE_NAME = "amc-console-v71";
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
