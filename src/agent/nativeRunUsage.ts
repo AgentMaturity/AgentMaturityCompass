@@ -1,4 +1,5 @@
 import { displayEvidenceIdentifier as displayIdentifier } from "../session/evidenceIdentifier.js";
+import { readReportedModel } from "../session/reportedModel.js";
 import { projectNativeCost, renderNativeCost, type NativeCostProjection } from "../budgets/nativeCostProjection.js";
 import { parseRequestHeaderMeta, type RequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import type { EvidenceEvent } from "../types.js";
@@ -17,6 +18,8 @@ export interface NativeUsageRequest {
   readonly outcomeEventId: string | null;
   readonly providerId: string | null;
   readonly model: string | null;
+  /** The name that the provider gave with its answer; null when it gave none, absent when the row does not say. */
+  readonly reportedModel?: string | null;
   readonly encoderId: string | null;
   readonly encoderVersion: number | null;
   readonly adapterId: string | null;
@@ -117,8 +120,9 @@ export function projectNativeRunUsage(events: readonly EvidenceEvent[], sessionI
       issue(event.id, "USAGE_OUTCOME_LINK_INVALID_OR_DUPLICATE"); continue;
     }
     settled.add(headerId);
+    const reportedModel = readReportedModel(meta.reportedModel);
     const report: NativeUsageRequest = {
-      ...requestReports.get(headerId)!, outcomeEventId: displayIdentifier(event.id),
+      ...requestReports.get(headerId)!, ...(reportedModel === undefined ? {} : { reportedModel }), outcomeEventId: displayIdentifier(event.id),
       adapterId: displayIdentifier(meta.adapterId), adapterVersion: version(meta.adapterVersion),
       outcome: event.event_type === "request/response" ? "completed" : "failed",
       dispatchAttempted: typeof meta.dispatchAttempted === "boolean" ? meta.dispatchAttempted : null
@@ -231,6 +235,7 @@ function hasReadableRequestReports(usage: NativeRunUsage): boolean {
     for (const key of ["headerEventId", "outcomeEventId", "providerId", "model", "encoderId", "adapterId"]) {
       if (row[key] !== null && displayIdentifier(row[key]) !== row[key]) return false;
     }
+    if (row.reportedModel !== undefined && readReportedModel(row.reportedModel) === undefined) return false;
     for (const key of ["encoderVersion", "adapterVersion"]) {
       if (row[key] !== null && version(row[key]) !== row[key]) return false;
     }
@@ -295,7 +300,7 @@ function renderRequestReports(usage: NativeRunUsage, options: NativeUsageDisplay
   const visible = recent ? reports.slice(-10) : reports.slice(0, 10);
   if (recent && reports.length > visible.length) lines.push("  Latest recorded requests in chronological order; all usage totals and rates below remain cumulative for the session.");
   for (const report of visible) {
-    lines.push(`  provider ${label(report.providerId)}; model ${label(report.model)}; encoder ${label(report.encoderId)}@${label(report.encoderVersion)}; adapter ${label(report.adapterId)}@${label(report.adapterVersion)}.`);
+    lines.push(`  provider ${label(report.providerId)}; model ${label(report.model)}${report.reportedModel === undefined ? "" : `; answered as ${report.reportedModel ?? "(no name given)"}`}; encoder ${label(report.encoderId)}@${label(report.encoderVersion)}; adapter ${label(report.adapterId)}@${label(report.adapterVersion)}.`);
     lines.push(`    ${report.outcome}; usage ${report.usageStatus}; cache-read tokens ${report.cacheReadTokens === null ? "unreported" : report.cacheReadTokens}; dispatch attempted ${report.dispatchAttempted === null ? "unavailable" : report.dispatchAttempted ? "yes (recorded)" : "no (recorded)"}.`);
     lines.push(`    evidence: request/header ${label(report.headerEventId)}; outcome ${report.outcome === "pending" ? "pending" : label(report.outcomeEventId)}.`);
   }

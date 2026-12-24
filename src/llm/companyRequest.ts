@@ -11,7 +11,7 @@ import { loadManagedState } from "../managed/managedPolicy.js";
 import { checkEgress } from "../residency/checkEgress.js";
 import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import { containsCredential } from "./adapter/credentialGuard.js";
-import { chatModels, companyListFor, readListPage, type CompanyList, type CompanyModel, type ListPage } from "./companyModels.js";
+import { chatModels, companyListFor, keepEnds, readListPage, type CompanyList, type CompanyModel, type ListPage } from "./companyModels.js";
 import { nativeRouteDefaults } from "./nativeRouteDefaults.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "./providers/ollamaContract.js";
 
@@ -130,6 +130,7 @@ export async function listCompanyModels(workspace: string, providerId: string, k
     }
   } catch (error) { if (listed.size === 0) throw error; }
   const { models, suggested } = chatModels(request.list, [...listed].map(([id, row]) => ({ id, row })));
+  keepEnds(providerId, models);
   return { models: models.map((model) => containsCredential(model.name, key) || !shown.safeParse(model.name).success ? { ...model, name: model.id } : model), suggested, complete };
 }
 

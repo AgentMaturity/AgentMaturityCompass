@@ -96,7 +96,7 @@ export async function* decodeDeepseek(response: HttpResponse): AsyncIterable<Str
       yield { type: "finish", reason }; return;
     }
     let parsed: unknown;
-    try { parsed = parseProviderFrame(event.data, !!response.reportModel); } catch { fail("SSE data is not JSON"); }
+    try { parsed = parseProviderFrame(event.data, response.strictFrames === true); } catch { fail("SSE data is not JSON"); }
     const frame = object(parsed, "frame");
     if (frame.model !== undefined) response.reportModel?.(frame.model);
     if (frame.error !== undefined) {

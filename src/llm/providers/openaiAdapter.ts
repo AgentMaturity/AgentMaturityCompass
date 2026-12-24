@@ -170,7 +170,7 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
 
     let parsed: unknown;
     try {
-      parsed = parseProviderFrame(event.data, !!response.reportModel);
+      parsed = parseProviderFrame(event.data, response.strictFrames === true);
     } catch {
       throw protocolFailure("received an event whose data is not JSON");
     }

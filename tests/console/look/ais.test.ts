@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
 import { COMPANIES, PROGRAMS, companyOf, goesTo, keepNext, known, modelOf, nameOf, onThisComputer, pickName, recall, remember, stays, useNames } from "../../../src/console/assets/chat/ais.js";
 import { aiFor, inMenu, usable, whyNot } from "../../../src/console/assets/chat/flow.js";
-import { factsLine, pricesNote } from "../../../src/console/assets/chat/aiFacts.js";
+import { answeredBy, endWarning, factsLine, pricesNote } from "../../../src/console/assets/chat/aiFacts.js";
 import { MODEL_SERVERS } from "./keyStandIn.js";
 
 const ai = (provider: string, more = {}) => ({ provider, model: "m-1", name: "", leaves: null, pictures: null, ...more });
@@ -154,4 +154,16 @@ describe("the small words under the name of an AI in a list", () => {
     expect(String(factsLine(ai("ollama", { cost: null, ends: null })))).toBe("");
     expect(String(factsLine(ai("anthropic")))).toBe("");
   });
+});
+
+test("the page says whose word the name of the model is, and when a model ends", () => {
+  const asked = { provider: "openrouter", model: "a/b" };
+  expect(answeredBy({ ...asked, answered: "a/b-0101" })).toBe("Asked: a/b. Answered: a/b-0101. This is the name that OpenRouter gave.");
+  expect(answeredBy({ ...asked, answered: null })).toBe("Asked: a/b. OpenRouter did not say which one answered.");
+  expect([answeredBy({ ...asked, answered: undefined }), answeredBy({ provider: "stub", model: "stub", answered: null })]).toEqual(["", ""]);
+  const openai = { provider: "openai", model: "gpt-x" };
+  expect(endWarning({ ...openai, ends: "2999-03-01" })).toBe("OpenAI switches gpt-x off on 1 March 2999. Choose another AI in time.");
+  expect(endWarning({ ...openai, ends: "2020-03-01" })).toBe("OpenAI switched gpt-x off on 1 March 2020. Choose another AI.");
+  expect(endWarning({ ...openai, ends: true })).toBe("OpenAI will switch gpt-x off. Choose another AI in time.");
+  expect(endWarning({ ...openai, ends: null })).toBe("");
 });

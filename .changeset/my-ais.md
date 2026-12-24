@@ -16,4 +16,6 @@ Another AI can take over by itself when yours does not answer. Tick the companie
 
 The menu "Which AI should answer?" holds your own AIs in your own order, also several of one company. Open an AI on Connections to put it into the menu or to take it out, and to give it a name of your own. The real name always stands below, and no AI and no record gets your name for it. When you choose an AI for texts, research, code, data or plans on Connections, a button for it stands above the first question of a new chat.
 
+AMC records which model answered. The company can answer with another model than the one you asked for. With "Pro", both names stand below the answer and on the page of the agent, and `amc agent-loop verify` lists them. AMC says whose word the name is, and when a company gave none. When a company says that it will switch a model off, Connections and the page of the agent warn you.
+
 freeze-exception: SH-UI - `amc models first` Choose the AI that new chats begin with, for example: amc models first anthropic claude-opus-5-6.

@@ -18,6 +18,12 @@ Select an AI company, and supply a model ID your account can access. Checking se
 
 The selected agent remains attached to the task after creation. Its tools and approvals do not follow later changes to Studio's default agent. Another user or agent cannot adopt the task by knowing its ID.
 
+### Which model answered
+
+A company can answer with another model than the one you asked for, for example with a dated version of it. AMC records the name that the company gives with each answer. With "Pro", it stands below the answer: "Asked: claude-sonnet-5. Answered: claude-sonnet-5-20261101. This is the name that Anthropic gave." The page of the agent shows it for the last answer, and `amc agent-loop verify <session-id>` lists each pair. It is the word of the company. AMC cannot check it. When a company gives no name, AMC says so. Answers from before this version show no line.
+
+When a company says that it will switch a model off, AMC warns you on **Connections** and on the page of the agent. AMC learns the day only when somebody looks at the list of models, for example with **Look for its models** on **Connections**, and forgets it when it stops.
+
 ## Choose what the task may access
 
 **Only this chat** (`none`) lets the model use the prompt and its recorded conversation. It cannot inspect your project. With any of these choices the model also gets the lines that you told AMC about yourself, except lines about tools, while they are on ([About you](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ABOUT_YOU.md)).

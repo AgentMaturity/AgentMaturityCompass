@@ -1,7 +1,7 @@
 // What an AI costs, how much it reads and when it ends: the small words under its name in "All AIs of …".
 // `cost`, `reads` and `ends` come from the server (src/llm/modelFacts.ts). An AI without them gets no words.
 import { html } from "../look/html.js";
-import { onThisComputer } from "./ais.js";
+import { companyOf, madeUp, onThisComputer } from "./ais.js";
 
 const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const dollars = (value) => "$" + value.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 4 });
@@ -28,6 +28,21 @@ export function factsLine(ai) {
     : cost === "old" ? "AMC checked this price more than 90 days ago, so it shows none." : onThisComputer(ai) ? "" : "AMC does not know the price.";
   const more = [reads && `Reads ${reads.toLocaleString("en-US")} tokens at once.`, price].filter(Boolean).join(" ");
   return html`${simple && html`<br>${simple[0].toUpperCase() + simple.slice(1)}`}${more && html`<span class="pro"><br>${more}</span>`}`;
+}
+
+/** Which model was asked and which one its company says it was. AMC cannot check that name, and says whose word it is. */
+export function answeredBy({ provider, model, answered }) {
+  if (answered === undefined || madeUp({ provider })) return "";
+  const company = companyOf({ provider });
+  return `Asked: ${model}. ${answered === null ? `${company} did not say which one answered.` : `Answered: ${answered}. This is the name that ${company} gave.`}`;
+}
+
+/** One sentence for a model that its company switches off, or did. */
+export function endWarning({ provider, model, ends }) {
+  if (!ends) return "";
+  const company = companyOf({ provider }), gone = ends !== true && ends < new Date().toISOString().slice(0, 10);
+  return ends === true ? `${company} will switch ${model} off. Choose another AI in time.`
+    : gone ? `${company} switched ${model} off on ${day(ends)}. Choose another AI.` : `${company} switches ${model} off on ${day(ends)}. Choose another AI in time.`;
 }
 
 /** What holds for all prices of a list, once below it. */

@@ -108,7 +108,7 @@ export async function* decodeResponses(response: HttpResponse, plan = false, web
     }
   }
   for await (const event of sseEvents(response.body)) {
-    let parsed: unknown; try { parsed = parseProviderFrame(event.data, !!response.reportModel); } catch { return fail("event is not JSON"); }
+    let parsed: unknown; try { parsed = parseProviderFrame(event.data, response.strictFrames === true); } catch { return fail("event is not JSON"); }
     const frame = object(parsed); if (!frame) return fail("event is not an object");
     const model = object(frame.response)?.model;
     if (model !== undefined) response.reportModel?.(model);

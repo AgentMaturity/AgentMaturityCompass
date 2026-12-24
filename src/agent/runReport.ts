@@ -23,6 +23,7 @@
  */
 import { anchorNeedsPerson } from "../session/ledgerHeadAnchor.js";
 import { realpathSync } from "node:fs";
+import { modelsAnswered, type AnsweredModel } from "../session/reportedModel.js";
 import { harnessDigestsRecorded } from "../harness/harnessRows.js";
 import { openLedger } from "../ledger/ledger.js";
 import { LEDGER_UNANCHORED_MESSAGE, verifyLedgerIntegrity, verifyNativeSessionContinuation, type VerifyResult } from "../ledger/ledgerVerification.js";
@@ -224,6 +225,8 @@ export interface AgentRunVerification extends Partial<Omit<QuarantineVerificatio
   readonly managedFloors?: readonly string[];
   /** HP-35: the distinct harness digests the session recorded, from its verified rows; empty for a session from before HP-35. */
   readonly harnessDigests?: readonly string[];
+  /** Which model was asked and which one the provider says it answered with; without the requests whose row does not say. */
+  readonly modelsAnswered?: readonly AnsweredModel[];
   /** HP-43: the replay result signed by the replay workspace. */
   readonly replay?: SessionReplayReceipt;
   /** agent-loop verify: whether the store still holds the head this machine recorded; absent when not compared. */
@@ -598,6 +601,7 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     trustRoot: result.trustRoot,
     managedFloors: managedFloorsRecorded(sessionRows),
     harnessDigests: harnessDigestsRecorded(sessionRows),
+    modelsAnswered: modelsAnswered(sessionRows),
     ...(replay.receipt !== null && integrityOk ? { replay: replay.receipt } : {})
   };
 }
@@ -737,6 +741,8 @@ export function renderVerifyReport(report: AgentRunVerification): string {
     // HP-35: more than one digest means the harness changed between two compositions of this session.
     `  harness record      ${report.replay !== undefined ? "recorded replay (see source and replay digests below)"
       : report.harnessDigests?.length ? report.harnessDigests.join("; ") : "no harness record (session from before harness records)"}`,
+    ...(report.modelsAnswered ?? []).map(({ providerId, asked, answered, requests }) => `  model               asked ${asked}, ${
+      answered === null ? `${providerId} did not say which one answered` : `answered ${answered} (the name that ${providerId} gave)`}, ${requests} request(s)`),
     ...(report.replay === undefined ? [] : renderSessionReplayReceipt(report.replay).map(line => `  ${line}`))
   ];
   const admission = report.trustRoot.monitorAdmission;
