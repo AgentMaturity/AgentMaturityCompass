@@ -36,6 +36,12 @@ export function takesPlace(turn, last, { task, fail, readOnly, busy, shortLeft }
     btn("Use it", { act: "short-use", val: turn.n })}${btn("Leave it", { act: "short-leave", val: turn.n, quiet: true })}</div>`;
 }
 
+/** The question stands below the short form. It comes into sight when the answer ends. */
+export function showQuestion() {
+  const area = document.querySelector('[data-act="short-use"]')?.closest(".c-scroll");
+  if (area) area.scrollTop = area.scrollHeight;
+}
+
 function shorten(_, __, api) {
   const { turns, task, busy } = now(api.state), why = busy ? "The AI is still writing. Wait, or stop it first."
     : (turns.at(-1)?.n ?? 0) - (task.memory.placed ?? 0) < FEWEST ? "There is not much to shorten yet." : "";

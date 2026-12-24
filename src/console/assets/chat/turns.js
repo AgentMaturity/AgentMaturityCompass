@@ -67,7 +67,7 @@ export function turnsOf(events, task) {
         provider: event.provider ?? task.provider, model: event.model ?? task.model, answered: event.answered, costUsd: event.costUsd ?? null
       });
     } else if (event.kind.startsWith("tool")) {
-      if (!turn) turns.push({ n: null, you: "Earlier question unavailable", files: [], pictures: [], say: "", steps: [] });
+      if (!turn) turns.push({ n: null, lost: true, you: "Earlier question unavailable", files: [], pictures: [], say: "", steps: [] });
       change({ steps: step(turns.at(-1), event) });
     }
   }

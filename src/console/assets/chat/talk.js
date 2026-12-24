@@ -66,7 +66,7 @@ const question = ({ you, files, pictures, helperId }, index, now) => html`<div c
 
 /** The quiet buttons under an own question. */
 function under(you, index, now) {
-  const change = canChange(now, index), keep = you && !now.readOnly && !now.task?.helperId && !isPrivate(now) && canKeep();
+  const change = canChange(now, index), keep = you && !now.turns[index].lost && !now.readOnly && !now.task?.helperId && !isPrivate(now) && canKeep();
   return (change || keep) && html`<div class="c-change">${change && html`<button type="button" class="c-act" data-act="change-question" data-val="${index}" aria-label="Change question ${index + 1}">${ico("edit", 18)}<span>Change</span></button>`}${
     keep && html`<button type="button" class="c-act" data-act="keep-question" data-val="${index}" aria-label="Keep question ${index + 1}">${ico("save", 18)}<span>Keep</span></button>`}</div>`;
 }
@@ -104,10 +104,10 @@ function foot(turn, index, view, last) {
 
 /** Why an answer is shorter than it could be, and the press that gets the rest. AMC does not say who stopped an answer, so
  *  the page says "you" only when the person did it here. halted: the number of that question. */
-function cut({ turnEndReason, lastClientRequestId }, say, halted) {
+function cut({ turnEndReason, lastClientRequestId }, began, halted) {
   if (turnEndReason === "cancelled") {
     const who = halted === lastClientRequestId ? "You stopped it" : "It was stopped";
-    return say ? [`${who} here.`, "Go on"] : [`${who} before an answer came.`, "Ask again"];
+    return began ? [`${who} here.`, "Go on"] : [`${who} before an answer came.`, "Ask again"];
   }
   if (turnEndReason === "max_tokens") return ["The answer reached its limit.", "Go on"];
   return turnEndReason === "max_steps" ? ["It reached the number of steps that it may take.", "Go on"] : null;
@@ -144,11 +144,12 @@ function writingNow(turn, index, view) {
 
 function answer(turn, index, now, last) {
   const { task, used, ask, fresh, fail, halted } = now, ai = turn.provider ? known(turn) : now.writer;
-  const ended = !task.trial && !task.queue && last && !fail, end = ended && !task.stop && cut(task, turn.say, halted);
+  const began = Boolean(turn.say) || turn.steps.length > 0; // steps without words are work too: "Go on" must not ask the question again
+  const ended = !task.trial && !task.queue && last && !fail, end = ended && !task.stop && cut(task, began, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
     madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, task)}${whatChanged(turn, task)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
-    ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}${ended && task.stop && stopLine(task, turn.say, now.readOnly)}</div>
+    ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: end[1] === "Go on" ? "go-on" : "again" })}</p>`}${ended && task.stop && stopLine(task, began, now.readOnly)}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}

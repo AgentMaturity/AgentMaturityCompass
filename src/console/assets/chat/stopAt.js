@@ -29,10 +29,10 @@ export function stopWords(stop) {
 export const wayPast = (stop) => stop.fixed ? ["Start a new chat", { act: "new" }] : stop.more ? [`Go on for ${amount(stop, stop.more)} more`, { act: "go-past", val: "more" }] : ["Go on without this limit", { act: "go-past", val: "none" }];
 
 /** The line under the last answer. */
-export function stopLine({ stop }, say, readOnly) {
+export function stopLine({ stop }, began, readOnly) {
   return html`<div class="c-cut">${ico("stopped", 18)}<span>${stopWords(stop)}</span>${!readOnly && (stop.holds
     ? html`${btn(...wayPast(stop))}${stop.more && btn("Go on without a limit", { act: "go-past", val: "none", quiet: true })}`
-    : btn(say ? "Go on" : "Ask again", { act: say ? "go-on" : "again" }))}</div>`;
+    : btn(began ? "Go on" : "Ask again", { act: began ? "go-on" : "again" }))}</div>`;
 }
 
 export const stopActs = {

@@ -31,7 +31,7 @@ import { allChats, canMove, checkVisit, discover, options, rawId, read } from ".
 import { leaveSlash, wordsOf } from "./chat/slash.js";
 import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
 import { memoryActs } from "./chat/memory.js";
-import { shortenActs } from "./chat/shorten.js";
+import { shortenActs, showQuestion } from "./chat/shorten.js";
 import { stopActs } from "./chat/stopAt.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
 import { forgetResults, resultActs } from "./chat/longResult.js";
@@ -207,6 +207,7 @@ function mount(main, api) {
   followMade(api);
   twoAgain(state);
   if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
+  if (state.fresh) showQuestion();
   if (state.fresh) queueMicrotask(() => sendNext(api)); // one drawing must not start inside another
   if (!first) return;
   first = false;
