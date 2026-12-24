@@ -2,8 +2,8 @@
 // it from the signed record of the chat when a person asks for it, and keeps nothing of it here.
 import { btn } from "../look/kit.js";
 import { html } from "../look/html.js";
-import { saveText } from "./answers.js";
 import { now } from "./flow.js";
+import { saveText } from "./save.js";
 import { toldFor } from "./server.js";
 
 /** The one that is open. It goes when the box shows something else. */

@@ -31,7 +31,7 @@ function program(connected = true) {
   const frames: { clientRequestId: string; text: string }[] = [], said: string[] = [], missed: [string, string | undefined][] = [];
   const child = Object.assign(new EventEmitter(), { connected, send: (frame: { clientRequestId: string; text: string }, done: (error: Error | null) => void) => { frames.push(frame); done(null); return true; } });
   const talk = createNativeInteractiveSteering({ child: child as never, workspace: process.cwd(), log: line => { said.push(line); }, error: line => { said.push(line); },
-    missed: (message: WaitingMessage, why) => { missed.push([message.line, why]); } });
+    missed: (message: WaitingMessage, why) => { missed.push([message.line, why]); }, refused: (_message, why) => { said.push(why); } });
   const answer = (at: number, result: object) => { child.emit("message", { type: "amc/native-chat-steer-result", v: 1, clientRequestId: frames[at]!.clientRequestId, result }); };
   return { child, talk, frames, said, missed, answer, ready: () => { child.emit("message", { type: "amc/native-chat-steer-ready", v: 1 }); } };
 }

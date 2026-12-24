@@ -6,33 +6,41 @@
 import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
-import { acts as answerActs, canGoOn } from "./chat/answers.js";
+import { acts as answerActs, canGoOn, recap } from "./chat/answers.js";
 import { readFolderNote } from "./chat/folderNote.js";
 import { retryBox } from "./chat/admission.js";
-import { steer } from "./chat/steer.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
 import { bindWhole, wholeChat } from "./chat/forThisChat.js";
+import { atActs, atSign, findFile } from "./chat/atFile.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
 import { enterLooks, finderActs } from "./chat/finder.js";
-import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
+import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
+import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { column, columnLook, find, firstWords, nameOfChat } from "./chat/list.js";
 import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
-import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
+import { acts as menuActs, hold, mayGo, takeFiles } from "./chat/menus.js";
 import { newsActs, noteNews, watchOthers } from "./chat/news.js";
+import { notPrivate, privateActs, promise, stillOpen } from "./chat/private.js";
 import { projectActs } from "./chat/project.js";
-import { privateActs, promise, stillOpen } from "./chat/private.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
-import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
-import { agent, agentLabel, sample } from "./chat/taskAddress.js";
+import { allChats, canMove, checkVisit, discover, options, rawId, read } from "./chat/server.js";
+import { leaveSlash, wordsOf } from "./chat/slash.js";
+import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
+import { forgetResults, resultActs } from "./chat/longResult.js";
+import { reading, readingActs, readingButtons, silence, startReading } from "./chat/reading.js";
 import { saveActs } from "./chat/save.js";
-import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
+import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { decide, readRequests } from "./chat/requests.js";
+import { followMade, madeActs, shutMade } from "./chat/made.js";
+import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
+import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
 import { plans } from "./chat/workView.js";
 import { notice as noticeWish, rememberActs } from "./chat/remember.js";
+import { keepChoices } from "./chat/kept.js";
 import { talk } from "./chat/talk.js";
 import { onTick, tidyActs } from "./chat/tidy.js";
 import { tuneActs } from "./chat/tune.js";
@@ -40,6 +48,7 @@ import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
+import { earlier, emptyLists, moveList, sendNext, waitingActs, whileBusy } from "./chat/waiting.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
 import { ico } from "./look/icons.js";
@@ -80,8 +89,10 @@ async function load() {
     const chat = ["codex", "new"].includes(id) ? null : await read(id);
     const folder = id === "new" && params.get("folder") === "1";
     const chosen = folder && can.scope?.ready && !can.demo && can.scope.digest;
-    return { ...state, ...stateFor(state, chat), ...(id === "codex" && { ai: helper }),
-      work: folder || Boolean(chat && (withWork(chat.task) || params.has("agent") && !chat.task.terminal)), ...(chosen && { folder: chosen }),
+    const start = stateFor(state, chat);
+    if (!chat && start.notice) history.replaceState(history.state, "", chatLocation("new")); // the person chooses the folder again
+    return { ...state, ...start, ...(id === "codex" && { ai: helper }),
+      work: folder || start.work || Boolean(chat && params.has("agent") && !chat.task.terminal), ...(chosen && !start.notice && { folder: chosen, web: false }),
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
@@ -133,14 +144,14 @@ const menuButton = (work, { helperId }) => html`<button type="button" class="c-r
 const titleOf = view => view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you);
 const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && menuButton(view.work, view.task)}${projectLink(view)}</header>
   <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk(view)}${!view.pending && record(view)}</div>
-  <div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
+  ${readingButtons()}<div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
     ${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : view.task?.terminal ? terminalEnd(view) : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
-      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
+      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${recap(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
 
 let person = null;
 function render(state) {
@@ -168,9 +179,12 @@ function mount(main, api) {
   if (scroller) putInPlace(scroller, `${state.open} ${now(state).turns.length}`);
   find(main.querySelector(".c-list"));
   hold();
+  paintPictures(main);
   grow(box);
   box?.addEventListener("keydown", sendOnEnter);
-  box?.addEventListener("input", () => typed(box, api));
+  box?.addEventListener("keydown", (event) => nextBlank(event, api));
+  box?.addEventListener("keydown", (event) => earlier(event, api));
+  box?.addEventListener("input", (event) => typed(box, api, event));
   box?.addEventListener("paste", (event) => {
     const files = [...event.clipboardData.files];
     if (files.length === 0) return;
@@ -186,7 +200,11 @@ function mount(main, api) {
   followOpen(api);
   void readFolderNote(api);
   noteNews(api);
+  reading(api);
+  followMade(api);
   twoAgain(state);
+  if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
+  if (state.fresh) queueMicrotask(() => sendNext(api)); // one drawing must not start inside another
   if (!first) return;
   first = false;
   // With a mouse the person can write at once. On a phone the keyboard would jump over the page.
@@ -194,16 +212,24 @@ function mount(main, api) {
   void learnMore(api);
   void learnNames(api);
   void addTerminal(api);
-  // Skills belong to an account.
-  if (!api.me?.thisComputer) void skills().then((ready) => { if (ready.length > 0) api.draw({ skilled: true }); });
   const visit = new AbortController();
   const { signal } = visit;
   observe(api, signal);
   watchOthers(api, signal);
+  startReading(signal);
+  dropFiles(main, { ready: () => Boolean(field()) && !api.state.readOnly && !document.getElementById("pop").open,
+    take: (files) => { void takeFiles(api, files); }, refuse: (why) => api.toast(why, { stay: true }) }, signal);
   addEventListener("amc-session-ended", () => {
     visit.abort();
     leave();
     stopSecond();
+    emptyLists();
+    forgetPictures();
+    forgetThoughts();
+    forgetQuestions();
+    forgetResults();
+    silence();
+    shutMade();
     person = null;
   }, { once: true });
   addEventListener("offline", () => {
@@ -211,7 +237,7 @@ function mount(main, api) {
     leave();
     api.draw({ readingStatus: null, stale: true, notice: "Connection lost. Refresh status before acting. Work may still be running." });
   }, { signal });
-  addEventListener("pagehide", () => { leaveProgram(api); leave(); stopSecond(); }, { signal });
+  addEventListener("pagehide", () => { silence(); leaveProgram(api); leave(); stopSecond(); }, { signal });
   addEventListener("pageshow", event => { if (event.persisted) location.reload(); }, { signal });
   addEventListener("popstate", () => {
     api.shut();
@@ -223,15 +249,25 @@ function mount(main, api) {
     if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).then(() => noteNews(api)).catch(() => undefined);
   }, { signal });
   document.addEventListener("input", ({ target }) => { seek(target, api); onTick(target, api, fill); }, { signal });
+  document.addEventListener("keydown", stepThrough, { signal });
+  document.addEventListener("toggle", (event) => { void readThoughts(event, api); }, { signal, capture: true }); // it does not bubble
   document.addEventListener("keydown", (event) => {
     enterLooks(event, api);
     if (event.key !== "Enter" || event.isComposing || !event.target.matches?.("[data-seek]")) return;
     event.preventDefault();
-    offeredLines(event.target).find((line) => !line.hidden)?.click();
+    const { dataset: { seek: kind }, value } = event.target, left = offeredLines(event.target).filter((line) => !line.hidden), wanted = value.trim().toLowerCase();
+    const best = (wanted && left.find(({ dataset: { act, val } }) => act === "skill" && val.startsWith(wanted))) || left[0];
+    if (best) return best.click();
+    if (kind !== "skill") return;
+    api.shut();
+    write(`/${value}`);
+    keepDraft(api.state.open, `/${value}`);
+    api.set({ typed: `/${value}` });
+    field().focus();
   }, { signal });
 }
 
-function typed(box, api) {
+function typed(box, api, event) {
   const { state, set } = api;
   set({ typed: box.value });
   grow(box);
@@ -239,22 +275,41 @@ function typed(box, api) {
   if (preview && state.files.length) fill(preview, fileReview(api.state));
   // What waits for a reload: a question that did not arrive, and what stands in the field.
   keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
-  if (box.value === "/" && !state.ai?.helperId && state.skilled) document.querySelector('[data-act="add"]').click();
+  if (box.value === "/" && !state.ai?.helperId && !event.inputType?.startsWith("delete")) document.querySelector('[data-act="add"]').click();
+  atSign(event, box, api);
 }
 
-const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('[data-act="take"], [data-act="skill"]')];
+const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('.c-offer, [data-act="take"], [data-act="skill"], [data-act="at-take"]')];
 
-/** The search fields: over the list of chats, over a long list of AIs, and over the skills after a slash. */
-function seek(target, { say }) {
-  if (target.matches("[data-find]")) {
+/** Up and Down go from the search field of a box through the lines below it, and back. */
+function stepThrough(event) {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key], box = step && event.target.closest?.(".pop-in")?.querySelector("[data-seek]");
+  if (!box || event.isComposing) return;
+  const all = [box, ...offeredLines(box).filter((line) => !line.hidden)], at = all.indexOf(event.target);
+  if (at < 0) return;
+  event.preventDefault();
+  all[at + step]?.focus();
+}
+
+/** The search fields: over the list of chats, over a long list of AIs, over everything after a slash, and over the files after an @. */
+function seek(target, api) {
+  const { say } = api;
+  if (target.dataset.seek === "file") findFile(target, api);
+  else if (target.matches("[data-find]")) {
     const left = find(target.closest(".c-list, .c-listpop"));
     say(left === 1 ? "1 chat" : `${left} chats`);
   } else if (target.matches("[data-seek]")) {
     const wanted = target.value.trim().toLowerCase();
     const lines = offeredLines(target);
-    for (const line of lines) line.hidden = !line.textContent.toLowerCase().includes(wanted);
+    for (const line of lines) {
+      line.hidden = !wordsOf(line).includes(wanted);
+      const row = line.closest(".c-mine"); // with the button beside it
+      if (row) row.hidden = line.hidden;
+    }
+    const none = document.getElementById("c-none");
+    if (none) none.hidden = lines.some((line) => !line.hidden);
     // The whole name and a space, as the page of a new skill says it: the person goes on writing the message.
-    if (target.dataset.seek === "skill" && target.value.endsWith(" ")) lines.find((line) => line.dataset.val === wanted)?.click();
+    if (target.dataset.seek === "skill" && target.value.endsWith(" ")) lines.find(({ dataset: { act, val } }) => act === "skill" && val === wanted)?.click();
   }
 }
 
@@ -285,13 +340,23 @@ const acts = {
   ...projectActs,
   ...wayActs,
   ...rememberActs,
+  ...waitingActs,
+  ...atActs,
+  ...madeActs,
+  ...questionActs,
+  ...readingActs,
+  ...resultActs,
+  slash: (act, _, api) => acts[act](undefined, leaveSlash(act, api), api),
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
-  send(_, button, api) {
+  async send(_, form, api) {
+    const other = form?.dataset?.other === "";
+    delete form?.dataset?.other;
+    if (!await mayGo(api)) return;
     if (api.state.pending || api.state.stale) return;
     if (api.state.readOnly) return api.draw({ notice: "Only an operator or owner can send messages." });
-    if (now(api.state).busy && api.state.chat?.task.tools === "workspace") return steer(api);
+    if (now(api.state).busy && !api.state.ai?.helperId) return whileBusy(api, other);
     if (!api.state.ai && field().value.trim()) return firstSend(api);
-    if (!now(api.state).busy && button?.dataset.act !== "idea") noticeWish(api, field().value);
+    if (!now(api.state).busy && form?.dataset?.act !== "idea") noticeWish(api, field().value);
     if (api.state.ai?.helperId) return ask(api, field().value, api.state.files);
     void ask(api, field().value, api.state.files);
     return undefined;
@@ -315,6 +380,8 @@ const acts = {
     api.shut();
     const { open, chat } = api.state, words = over(chat?.task) && draft(open);
     if (words) { keepDraft("new", words); keepDraft(open, ""); } // typed for a chat that was closed meanwhile
+    if (over(chat?.task)) moveList(open, "new"); // its waiting messages too: a closed chat has no place for them
+    notPrivate();
     await openChat(api, "new");
     field()?.focus();
   }

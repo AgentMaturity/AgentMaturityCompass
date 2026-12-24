@@ -82,6 +82,11 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
   const paths: Record<string, Record<string, OpenApiOperation>> = {
     [`${prefix}/{taskId}/draft`]: personal("Read your verified question and last finished answer on this computer. CHAT_UNREADABLE if incomplete.", "NativeTaskDraftResponse"),
     [`${prefix}/{taskId}/next`]: personal("Suggest the next permitted AI after a failure. Sends nothing. Null if unavailable.", "NativeTaskNextResponse"),
+    [`${prefix}/{taskId}/output`]: { get: { ...operation("Read all of a step's result of which the chat holds the beginning and the end, at most 1 MiB of text with secrets hidden. OUTPUT_UNKNOWN, OUTPUT_GONE, OUTPUT_LARGE, OUTPUT_BINARY or OUTPUT_UNREADABLE if AMC cannot show it.",
+      "NativeTaskOutputResponse", false, undefined, "200", [taskParameter, agentParameter,
+        { name: "locator", in: "query", required: true, schema: string, description: "The locator in the shortened result." }]), security: [{ sessionCookie: [] }] } },
+    [`${prefix}/files`]: { get: { ...operation("List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out files that can hold keys or passwords. FILES_UNREADABLE if the search failed.",
+      "NativeTaskFilesResponse", false, undefined, "200", [agentParameter]), security: [{ sessionCookie: [] }] } },
     "/api/v1/triggers/{workflowId}": { post: {
       summary: "Signal one approved Studio workflow",
       description: "Owner-enabled preview. Send no body, query, browser credentials or other authorization. A dedicated event lease can admit one occurrence of its exact signed task. Repeat delivery returns the same ID while the permission is current.",
@@ -95,7 +100,8 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
       }
     } },
     [`${prefix}/{taskId}/timeline`]: { get: operation("Read the latest 256 authenticated task milestones and check for interrupted effects",
-      "NativeTaskTimelineResponse", false, undefined, "200", [taskParameter, agentParameter]) },
+      "NativeTaskTimelineResponse", false, undefined, "200", [taskParameter, agentParameter,
+        { name: "answer", in: "query", required: false, schema: digest, description: "The eventHash of a turn/end with thinking. The answer then has thoughts." }]) },
     [`${prefix}/{taskId}/live`]: { get: liveWords() },
     [`${prefix}/options`]: { get: operation("Inspect native task setup without executing a model or tool", "NativeTaskOptionsResponse", false, undefined, "200", [agentParameter]) },
     [prefix]: {
@@ -136,6 +142,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       folder: { ...object({ label: string, toolsDigest: digest }), type: ["object", "null"] },
       skills: { type: "array", items: object({ name: string, digest, review: { ...bool, const: true } }, ["name", "digest"]) }
     })),
+    NativeTaskOutputResponse: envelope(object({ text: string, bytes: { type: "integer", minimum: 0, maximum: 1_048_576 } })),
+    NativeTaskFilesResponse: envelope(object({ files: { type: "array", maxItems: 5_000, items: string }, more: bool })),
     NativeTaskNextResponse: envelope({ ...object({ provider, model: string, name: string, online: bool, sentence: string }), type: ["object", "null"] }),
     NativeTaskError: { type: "object", required: ["error"], properties: {
       ok: { type: "boolean", const: false }, error: string, code: string
@@ -320,7 +328,12 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     NativeTaskResponse: envelope(ref("NativeTask")),
     NativeTaskTimelineResponse: envelope(object({ taskId: string, eventCount: integer, headEventHash: nullableString, truncated: bool,
       review: { type: "string", enum: ["not-started", "check-effects", "none-flagged"] },
-      events: { type: "array", maxItems: 256, items: object({ index: integer, type: string, ts: integer, eventHash: digest }) } })),
+      cost: { ...object({ usd: { type: ["number", "null"], minimum: 0 }, estimate: bool, unpriced: integer }),
+        description: "The cost of all requests of this chat with a known price. estimate: at least one price comes from a price list. unpriced: requests without a known price, which are not in usd." },
+      events: { type: "array", maxItems: 256, items: object({ index: integer, type: string, ts: integer, eventHash: digest,
+        cost: { ...object({ usd: { type: "number", minimum: 0 }, estimate: bool }), description: "At a turn/end when each request of that answer has a known price." },
+        thinking: { ...bool, const: true, description: "At a turn/end when the record holds what the AI was thinking before that answer." } }, undefined, ["cost", "thinking"]) },
+      thoughts: { ...object({ text: string, cut: bool, gone: bool }), description: "Only with answer. Secrets are hidden. cut: longer than 256 KB. gone: a part is not kept any more." } }, undefined, ["cost", "thoughts"])),
     NativeTaskOptionsResponse: envelope(ref("NativeTaskOptions")),
     NativeTaskListResponse: envelope(object({ tasks: { type: "array", items: ref("NativeTask") } })),
     NativeTaskPollResponse: envelope(object({ task: ref("NativeTask"), events: { type: "array", maxItems: 512, items: ref("NativeTaskEvent") }, truncated: bool,
