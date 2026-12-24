@@ -47,7 +47,8 @@ async function look(api, wanted) {
 }
 /** The two parts of the page. The address names the open one, so that it stands there again after a reload. */
 const folder = filesPart({ chat, agent, waits: () => notes.waits() });
-const readTab = async (tab) => tab === "files" ? { tab, files: await folder.read() } : { tab, ...await show(scopeNow) };
+const openFiles = () => { const now = new URLSearchParams(location.search); return folder.read({ folder: now.get("in") ?? "" }, now.get("file") ?? ""); };
+const readTab = async (tab) => tab === "files" ? { tab, files: await openFiles() } : { tab, ...await show(scopeNow) };
 
 /** The page counts the answer as the chat does. AMC adds the change to the question (src/skills/ready/change.ts). */
 let sending = false;
@@ -82,7 +83,7 @@ void start({
   acts: {
     "h-tab": async (tab, _, api) => {
       const now = new URLSearchParams(location.search);
-      if (tab === "files") now.set("view", "files"); else now.delete("view");
+      if (tab === "files") now.set("view", "files"); else for (const one of ["view", "in", "file"]) now.delete(one);
       history.replaceState(null, "", `?${now}`);
       await look(api, async () => ({ ...await readTab(tab), done: null, made: null }));
     },

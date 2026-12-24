@@ -53,6 +53,14 @@ export function stopped(step) {
 export const changedFiles = steps => steps.some(step => FILE_TOOLS.includes(step.text.split(" ")[0]) && !simulated(step)
   && (step.status === "completed" || /^apply_patch stopped at section /.test(step.output || "")));
 
+/** The file that a step changed, from the first line that AMC itself writes into the result. "": none that AMC can open. */
+export function fileOf(step) {
+  if (!/^fs\.(?:write|edit)(?:\s|$)/.test(step.text) || step.status !== "completed") return "";
+  const [, done, rest = ""] = /^(created|wrote|edited) (\S.*)$/.exec((step.output || "").split("\n", 1)[0]) ?? [];
+  const path = done === "edited" ? rest.replace(/ \([^()]*\)$/, "") : rest;
+  return /^[/~\\]|^[A-Za-z]:|(?:^|\/)\.\.(?:\/|$)/.test(path) ? "" : path;
+}
+
 export function stepLine(step) {
   const { text, status } = step;
   const [name, target] = /^(\S+)\s+(.+)$/.exec(text)?.slice(1) ?? [text];

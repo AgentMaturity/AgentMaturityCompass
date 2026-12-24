@@ -54,16 +54,28 @@ export function filesView({ files: { folder, find, hidden, list, file, failure }
 export function filesPart({ chat, agent, waits }) {
   const which = { chat, ...(agent !== "default" && { agentId: agent }) };
   const get = (address, query) => apiNativeRequest(`${address}?${new URLSearchParams({ ...which, ...query })}`, { signal: AbortSignal.timeout(MOMENT) });
-  async function read(wanted) {
+  /** `path`: this file stands open, when AMC can show it. */
+  async function read(wanted, path = "") {
     const where = { ...STARTS, ...wanted }, { folder, find, hidden } = where;
     try {
-      return { ...where, file: null, failure: "", list: await get(PATH, { ...(find ? { find } : folder && { in: folder }), ...(hidden && { hidden: "1" }) }) };
+      const list = await get(PATH, { ...(find ? { find } : folder && { in: folder }), ...(hidden && { hidden: "1" }) });
+      if (!path) return { ...where, file: null, failure: "", list };
+      try {
+        return { ...where, file: await get(`${PATH}/text`, { path }), failure: "", list };
+      } catch (error) {
+        if (error.status === 401) throw error;
+        return { ...where, file: null, failure: wordsOf(error), list };
+      }
     } catch (error) {
       if (error.status === 401) throw error;
       return { ...where, file: null, list: null, failure: wordsOf(error) };
     }
   }
   const show = (api, files) => {
+    // The address names the folder and the file, so that they stand there again after a reload.
+    const at = new URLSearchParams(location.search);
+    for (const [name, value] of [["in", files.folder], ["file", files.file?.path]]) if (value) at.set(name, value); else at.delete(name);
+    history.replaceState(null, "", `?${at}`);
     api.draw({ files });
     document.getElementById("h-here")?.focus({ preventScroll: false });
   };

@@ -1,6 +1,6 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
-import { changedFiles, checkWords, planLine, stepLine, stopped, summary } from "./workFacts.js";
+import { changedFiles, checkWords, fileOf, planLine, stepLine, stopped, summary } from "./workFacts.js";
 
 /** The changed lines of a result, with the sign that each has anyway. Everything else stays as it is. */
 function coloured(output) {
@@ -13,12 +13,14 @@ function coloured(output) {
   });
 }
 
-export function steps(list, finished = false) {
+/** `task`: with a chat that works in the folder, a step leads to its file. */
+export function steps(list, finished = false, task = null) {
   if (!list.length) return "";
   const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
     <details><summary><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}</p>`}
       <p class="pro">${step.text} · ${step.status || "No status"}</p>
       ${step.id && html`<code class="pro">${step.id}</code>`}
+      ${task?.tools === "workspace" && fileOf(step) && html`<a class="c-act" href="${filesLink(task)}&file=${encodeURIComponent(fileOf(step))}">${ico("file", 18)}Look at this file</a>`}
       ${step.output && html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${coloured(step.output)}</pre>`}</details></li>`)}</ol>`;
   const stale = list.some(step => step.status === "failed" && (step.output || step.text)?.includes("The file changed. Ask again."));
   return html`${stale && html`<p role="status">The file changed. Ask again.</p>`}
