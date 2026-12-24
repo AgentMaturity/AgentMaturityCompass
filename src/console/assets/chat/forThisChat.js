@@ -26,7 +26,7 @@ export function bindWhole(changed) {
 
 /** The first question with the words behind it. A field that the person does not see, for example outside Pro, adds nothing. */
 export function withWhole(question, clean = (text) => text.trim()) {
-  const box = field(), words = box?.closest("details").checkVisibility() ? clean(box.value) : "";
+  const box = field(), words = box?.closest("details").getClientRects().length > 0 ? clean(box.value) : "";
   return question && words ? question + LINE + words : question;
 }
 /** The question has gone out, so these words are part of it now. */
