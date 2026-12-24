@@ -118,7 +118,7 @@ async function look(context: McpStepContext, owner: LocalOwner, input: z.infer<t
 function signInAnswer({ workspace }: McpStepContext, { userId }: LocalOwner, word: string): unknown {
   const { look: before, name, news } = mcpSignInNews(word, userId, workspace);
   if (news.state === "open") return { ...news, word };
-  if (news.state === "name") return { state: "name", word: keepLook(userId, before) };
+  if (news.state === "name") return { state: "name", host: news.host, word: keepLook(userId, { ...before, nameTo: news.host }) };
   if (news.state === "failed") { if (news.locked) throw locked(NOT_SIGNED_IN); return { state: "failed", why: news.why, word: keepLook(userId, before) }; }
   if (!before.confirmed) return { state: "signed-in", changed: news.read.catalog.digest !== before.again?.file.config.expectedCatalogDigest };
   const next = { ...before, target: { ...before.target, config: news.config }, read: news.read };

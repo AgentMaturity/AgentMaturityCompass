@@ -30,6 +30,8 @@ export interface McpLook {
   /** A program that is saved already, with the file as it was. */
   readonly again?: { readonly name: string; readonly file: LoadedNativeMcpConfiguration; readonly allowed: boolean } & Pick<ScopedMcpConfig, "here" | "signatureValid">;
   readonly read?: McpToolsRead;
+  /** The sign-in service that wants to know AMC's name. Only a tick for exactly this one counts. */
+  readonly nameTo?: string;
   /** The owner gave the password for this look, and the service wants a sign-in first. */
   readonly confirmed?: boolean;
 }

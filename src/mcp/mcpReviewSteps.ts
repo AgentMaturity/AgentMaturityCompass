@@ -82,8 +82,8 @@ export function wantsSignIn(error: unknown, { server }: NativeMcpConfiguration):
 export interface McpSignInPerson {
   /** The page of the service on which the person signs in. AMC waits on this computer until they are back. */
   readonly open: (url: string) => void;
-  /** May AMC tell the service its name and this computer's return address? Asked once for each service, and never answered by AMC. */
-  readonly mayRegister: () => Promise<boolean>;
+  /** May AMC tell the sign-in service at this host its name and this computer's return address? Asked once for each, and never answered by AMC. */
+  readonly mayRegister: (host: string) => Promise<boolean>;
   /** Ends the wait. */
   readonly signal?: AbortSignal;
 }
@@ -92,14 +92,18 @@ export async function signInForMcpTools(target: McpReviewTarget, person: McpSign
   const { workspace } = target, { schemaVersion, server } = target.config, serverId = server.id;
   if (server.transport !== "streamable-http") throw new McpReviewStopped("start", new Error("A program on this computer has no sign-in."));
   const auth = server.auth ?? { kind: "oauth2" as const }, config: NativeMcpConfiguration = { schemaVersion, server: { ...server, auth } };
-  let registered = false, step: McpReviewStopped["step"] = "record";
+  const told = new Set<string>();
+  let step: McpReviewStopped["step"] = "record";
   try {
     recordNativeMcpPinAudit(workspace, { serverId, status: "tools-read", reason: "with a sign-in" });
     step = "start";
     const { catalog } = await authorizeNativeMcpCatalog(config, { workspace, ...(target.credentialsHome === undefined ? {} : { credentialsHome: target.credentialsHome }),
-      onAuthorizationUrl: person.open, ...(person.signal ? { signal: person.signal } : {}), mayRegister: async () => registered ||= await person.mayRegister(),
+      onAuthorizationUrl: person.open, ...(person.signal ? { signal: person.signal } : {}), mayRegister: async host => {
+        if (!told.has(host) && await person.mayRegister(host)) told.add(host);
+        return told.has(host);
+      },
       onSignedIn: ({ scopes }) => { recordNativeMcpPinAudit(workspace, { serverId, status: "signed-in", reason: mcpRightsWords(server.url, scopes) }); } });
-    return { catalog, launch: undefined, config: registered ? { schemaVersion, server: { ...server, auth: { ...auth, allowDynamicRegistration: true } } } : config };
+    return { catalog, launch: undefined, config: told.size > 0 ? { schemaVersion, server: { ...server, auth: { ...auth, allowDynamicRegistration: true } } } : config };
   } catch (error) { throw new McpReviewStopped(step, error); }
 }
 export const mcpRightsWords = (url: string, scopes: readonly string[]): string => `${new URL(url).host}, rights: ${scopes.join(" ") || "none named"}`;

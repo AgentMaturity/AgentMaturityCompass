@@ -46,7 +46,7 @@ export async function askYes(question: string): Promise<boolean> {
 /** The person's part of a sign-in, in a terminal. */
 export const signInAtTerminal = (id: string): McpSignInPerson => ({
   open: url => { console.error(`Open this address in your browser and sign in to ${id}:\n${shownServerText(url, 4096)}\nAMC waits here for up to five minutes. To stop: Ctrl-C.`); },
-  mayRegister: () => askYes(`${id} wants to know which program asks. AMC sends its name and this computer's return address, and nothing about you. Type yes to allow it: `)
+  mayRegister: host => askYes(`${id} wants to know which program asks. AMC sends its name and this computer's return address to ${shownServerText(host)}, and nothing about you. Type yes to allow it: `)
 });
 
 type StopReview = (message: string, code?: string) => void;

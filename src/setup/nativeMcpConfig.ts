@@ -589,7 +589,7 @@ export async function authorizeNativeMcpCatalog(config: NativeMcpConfiguration, 
   readonly credentialsHome?: string;
   readonly credentialsFile?: string;
   readonly onAuthorizationUrl: (url: string) => void;
-  readonly mayRegister?: () => Promise<boolean>;
+  readonly mayRegister?: (host: string) => Promise<boolean>;
   /** Told after each sign-in that went through, before the server is asked anything. */
   readonly onSignedIn?: (receipt: NativeMcpOAuthReceipt) => void;
   readonly signal?: AbortSignal;

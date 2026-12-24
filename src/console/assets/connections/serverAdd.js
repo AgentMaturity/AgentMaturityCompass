@@ -133,7 +133,7 @@ const draw = (api, more) => api.draw({ add: { ...api.state.add ?? empty, ...more
 const turn = (api, more) => { draw(api, more); scrollTo(0, 0); };
 const again = (api, more) => api.draw({ add: { ...typed(api), note: "", ...more } });
 
-const signing = signInActs(turn);
+const signing = signInActs(turn, fresh);
 /** AMC reads what is written, starts nothing, and gives back the whole start with a word for the next step. */
 async function plan(api, body, more = {}) {
   const { word, notes, name, id, saved, runs, keys } = await change(api, "mcp/servers/plan", body);

@@ -90,8 +90,8 @@ test("each tool stands there in its own words, as words, with a warning and with
 test("the sign-in: a tick before the name, the rights before the link, and only an address of the web", () => {
   const sign = (more: object, saved = false) => check({ step: "sign", id: "notion", full: "user:notion", saved, word: "w", marks: {}, sign: more });
   expect(sign({ state: "start" })).toContain("AMC does not see your password there.");
-  const name = sign({ state: "name" });
-  expect(name).toContain("notion wants to know which program asks. AMC sends its name and this computer’s return address, and nothing about you.");
+  const name = sign({ state: "name", host: "login.example.com" });
+  expect(name).toContain("notion wants to know which program asks. AMC sends its name and this computer’s return address to <b>login.example.com</b>, and nothing about you.");
   expect(name).toMatch(/type="checkbox" id="sign-tell" required/);
   const open = sign({ state: "open", address: "https://notion.example/authorize?a=1&b=2", host: "notion.example", rights: ["read<b>"], more: true });
   expect(open.indexOf("read&lt;b&gt;")).toBeLessThan(open.indexOf("Open the sign-in page of notion.example"));
@@ -163,7 +163,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Adding", { timeout: B
           sent.push(what);
           const open = { state: "open", word: "o".repeat(32), address: `${home}/integrations?practice=1`, host: "notion.example", rights: ["read_pages"], more: false };
           return route.fulfill({ json: { ok: true, data: what === "plan" ? { word: "p".repeat(32), notes: [], name: "user:notion", id: "notion", saved: false, runs: { address: "https://notion.example/mcp" }, keys: [] }
-            : what === "look" ? { state: "sign-in", word: "s".repeat(32) } : what === "sign-in" ? body.tell ? open : { state: "name", word: "n".repeat(32) }
+            : what === "look" ? { state: "sign-in", word: "s".repeat(32) } : what === "sign-in" ? body.tell ? open : { state: "name", host: "login.example.com", word: "n".repeat(32) }
             : looks++ < 1 ? open : { state: "tools", word: "t".repeat(32), ...seen } } });
         });
         await tab.goto(`${home}/integrations?view=add-server`);

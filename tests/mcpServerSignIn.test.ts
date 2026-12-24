@@ -32,12 +32,18 @@ async function wanted(page: Page, name = "pages") {
   expect(look).toEqual({ state: "sign-in", word: expect.any(String) });
   return look.word as string;
 }
+/** The service asked for a name, and the page showed who gets it. Only after that does a tick count. */
+async function named(page: Page, name?: string) {
+  const { state, host, word } = (await page.post("sign-in", { word: await wanted(page, name) })).data;
+  expect([state, host]).toEqual(["name", new URL(service.address).host]);
+  return word as string;
+}
 
 it("in, the tools, the yes, out and in again, without a token in any answer or record", async () => {
   const folder = f.folder("a"), page = mcpPage(folder), first = await wanted(page), host = new URL(service.address).host;
   // The service hears nothing about AMC before the tick.
   const asked = (await page.post("sign-in", { word: first })).data;
-  expect(asked).toEqual({ state: "name", word: expect.any(String) });
+  expect(asked).toEqual({ state: "name", host, word: expect.any(String) });
   expect(service.seen).not.toContain("POST /register");
   // A locked vault stops it before anything is used up, so the same page goes on afterwards.
   lockVault(folder); vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
@@ -76,13 +82,13 @@ it("in, the tools, the yes, out and in again, without a token in any answer or r
 
 it("a second press, a second window, a wrong answer, a no, a stop and somebody else", async () => {
   const folder = f.folder("a"), page = mcpPage(folder);
-  let word = await wanted(page);
+  let word = await named(page);
   const twice = await Promise.all([page.post("sign-in", { word, tell: true }), page.post("sign-in", { word, tell: true })]);
   expect(twice.map(({ status }) => status).sort()).toEqual([200, 409]);
   const open = twice.find(({ status }) => status === 200)!.data;
   expect((await mcpPage(folder, { from: "10.0.0.9" }).post("sign-in", { word: open.word })).error).toBe("Sign in on the computer where AMC runs. The way back leads there.");
   // The same program once more ends the first wait.
-  const second = await wanted(page), newer = (await page.post("sign-in", { word: second, tell: true })).data;
+  const second = await named(page), newer = (await page.post("sign-in", { word: second, tell: true })).data;
   expect((await page.post("waiting", { word: open.word })).error).toBe("This sign-in has ended. Press Sign in to start again.");
 
   service.answersWith({ state: "made-up" });
@@ -104,7 +110,7 @@ it("a second press, a second window, a wrong answer, a no, a stop and somebody e
 it("a service that wants more rights later says which, and one that knows only its own programs is refused in words", async () => {
   const folder = f.folder("a"), page = mcpPage(folder);
   service.wantsMore();
-  const open = (await page.post("sign-in", { word: await wanted(page), tell: true })).data;
+  const open = (await page.post("sign-in", { word: await named(page), tell: true })).data;
   await browser(open.address);
   const more = await news(page, open.word, open.address);
   expect(more).toMatchObject({ state: "open", more: true, rights: ["read_pages", "write_pages", "delete_pages"] });
@@ -123,7 +129,7 @@ it("a service that wants more rights later says which, and one that knows only i
 it("two programs share a sign-in, so signing out names the other one before anything ends", async () => {
   const folder = f.folder("a"), page = mcpPage(folder);
   for (const name of ["pages", "wiki"]) {
-    const open = (await page.post("sign-in", { word: await wanted(page, name), tell: true })).data;
+    const open = (await page.post("sign-in", { word: await named(page, name), tell: true })).data;
     await browser(open.address);
     const { word, seen } = await news(page, open.word, open.address);
     expect((await page.post("allow", { word, seen, tools: [{ name: "find_page", kind: "WRITE_LOW" }] })).data).toMatchObject({ name: `user:${name}`, on: true });
@@ -136,7 +142,7 @@ it("two programs share a sign-in, so signing out names the other one before anyt
 }, 120_000);
 
 it("nobody comes back in five minutes", async () => {
-  const page = mcpPage(f.folder("a")), word = await wanted(page);
+  const page = mcpPage(f.folder("a")), word = await named(page);
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const asked = page.post("sign-in", { word, tell: true });
   const open = (await asked).data;

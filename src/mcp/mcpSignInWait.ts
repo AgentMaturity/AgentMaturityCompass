@@ -13,7 +13,7 @@ import type { NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 const FORGET_MS = 15 * 60_000;
 export type McpSignInNews =
   /** The service wants to know which program asks, and the person has not allowed that yet. */
-  | { readonly state: "name" }
+  | { readonly state: "name"; readonly host: string }
   /** The person signs in at this address. `more`: they did once already, and the service wants more rights now. */
   | { readonly state: "open"; readonly address: string; readonly host: string; readonly rights: readonly string[]; readonly more: boolean }
   | { readonly state: "done"; readonly read: McpToolsRead; readonly config: NativeMcpConfiguration }
@@ -29,6 +29,7 @@ function why(error: unknown): string {
   if (/not completed in time/.test(said)) return `Nobody finished the sign-in, so nothing changed. ${AGAIN}`;
   if (/did not grant access/.test(said)) return `The service did not let AMC in, or you said no there. Nothing changed. ${AGAIN}`;
   if (/expected state|issuer \(iss\)|no authorization code/.test(said)) return `The answer did not belong to the sign-in that you started, so AMC threw it away. ${AGAIN}`;
+  if (/belongs to an AI company/.test(said)) return "The sign-in of this service belongs to an AI company, and AMC does not make itself known there. Nothing changed. Ask the service for a key, and add it with that key.";
   if (/no dynamic client registration/.test(said)) return "This service signs in only programs that it knows, and it does not know AMC. Ask the service for a key, and add it with that key.";
   if (/failed or timed out|could not be read/.test(said)) return `AMC could not reach the sign-in of this service. Check your internet connection. ${AGAIN}`;
   if (/private or non-public/.test(said)) return "The sign-in of this service leads to an address inside a private network, so AMC did not go there. Nothing changed.";
@@ -44,7 +45,7 @@ export async function beginMcpSignIn(userId: string, name: string, look: McpLook
   }
   const job: Job = { look, name, userId, began: now, stop };
   jobs.set(word, job);
-  let asked = false, opened = 0;
+  let asked = "", opened = 0;
   await new Promise<void>(first => {
     const tell = (news: McpSignInNews) => { job.news = news; first(); };
     void signInForMcpTools(target, {
@@ -52,9 +53,10 @@ export async function beginMcpSignIn(userId: string, name: string, look: McpLook
         const address = new URL(url), rights = (address.searchParams.get("scope") ?? "").split(" ").filter(Boolean);
         tell({ state: "open", address: address.href, host: address.host, rights, more: opened++ > 0 });
       },
-      mayRegister: () => { asked = !mayTellName; return Promise.resolve(mayTellName); }, signal: stop.signal
+      // The tick was for the host that stood beside it. Another one is a new question.
+      mayRegister: host => { const yes = mayTellName && look.nameTo === host; asked = yes ? "" : host; return Promise.resolve(yes); }, signal: stop.signal
     }).then(({ config, ...read }) => tell({ state: "done", read, config }),
-      (error: unknown) => tell(asked ? { state: "name" } : { state: "failed", why: why(error), locked: error instanceof McpReviewStopped && error.step === "record" }));
+      (error: unknown) => tell(asked ? { state: "name", host: asked } : { state: "failed", why: why(error), locked: error instanceof McpReviewStopped && error.step === "record" }));
   });
   return word;
 }

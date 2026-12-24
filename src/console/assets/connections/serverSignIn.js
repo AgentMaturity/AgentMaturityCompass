@@ -13,7 +13,7 @@ const rights = (list) => list.length === 0 ? html`<p>The service does not say he
 const parts = {
   start: () => html`<p>You sign in on the page of the service, in your browser. AMC does not see your password there.</p>
     <div class="actions">${btn("Sign in", { act: "signIn", go: true })}</div>`,
-  name: (sign, add) => html`<form class="l-add" data-act="signTell"><p>${add.id} wants to know which program asks. AMC sends its name and this computer’s return address, and nothing about you.</p>
+  name: (sign, add) => html`<form class="l-add" data-act="signTell"><p>${add.id} wants to know which program asks. AMC sends its name and this computer’s return address to <b>${sign.host}</b>, and nothing about you.</p>
     <label class="l-tick"><input type="checkbox" id="sign-tell" required> <span>Allow it</span></label><button type="submit" class="btn go">Go on</button></form>`,
   open: (sign) => html`${sign.more && html`<p><b>You are signed in, and the service wants more rights now.</b> Sign in once more to give them, or stop here.</p>`}
     ${rights(sign.rights)}
@@ -31,8 +31,9 @@ export function signInScreen(add) {
 }
 
 const waits = (add) => add?.step === "sign" && add.sign.state === "open";
-/** @param {(api: unknown, more: object) => void} turn the next screen of the same work */
-export function signInActs(turn) {
+/** @param {(api: unknown, more: object) => void} turn the next screen of the same work
+ *  @param {(api: unknown, run: () => Promise<void>) => Promise<void>} fresh a look that ended begins again */
+export function signInActs(turn, fresh) {
   const draw = (api, more) => api.draw({ add: { ...api.state.add, ...more } });
   /** What Studio says about it, on the page. */
   async function show(api, { state, word, ...more }) {
@@ -68,9 +69,9 @@ export function signInActs(turn) {
       return () => clearInterval(timer);
     },
     acts: writes({
-      signIn: (_, __, api) => begin(api),
-      signTell: (_, __, api) => begin(api, { tell: true }),
-      signStop: async (_, __, api) => show(api, await change(api, "mcp/servers/waiting", { word: api.state.add.word, stop: true }))
+      signIn: (_, __, api) => fresh(api, () => begin(api)),
+      signTell: (_, __, api) => fresh(api, () => begin(api, { tell: true })),
+      signStop: (_, __, api) => fresh(api, async () => show(api, await change(api, "mcp/servers/waiting", { word: api.state.add.word, stop: true })))
     })
   };
 }

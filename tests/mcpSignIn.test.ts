@@ -25,7 +25,7 @@ it("signs in on the way when a service asks for it, and out again without callin
   const folder = f.folder("a"), person = answerAtTerminal(["yes", "yes"]); browser();
   const added = await f.amc(folder, "add", "pages", service.address);
   expect(added.code, added.err).toBe(0);
-  expect(person.said()).toContain("pages wants to know which program asks. AMC sends its name and this computer's return address, and nothing about you. Type yes to allow it: ");
+  expect(person.said()).toContain("pages wants to know which program asks. AMC sends its name and this computer's return address to " + new URL(service.address).host + ", and nothing about you. Type yes to allow it: ");
   expect(added.out).toContain("You are signed in to pages.");
   expect(added.out).toContain("find_page");
   const path = join(f.home, "mcp", "pages.json"), saved = readFileSync(path, "utf8");
