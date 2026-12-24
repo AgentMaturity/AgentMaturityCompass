@@ -1,9 +1,12 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
+import { registerSettingsSetsCommands } from "./cli-settings-sets-commands.js";
 import { changeKept, keptSetting, keptView, type KeptSettingView } from "./settings/keptSettings.js";
+import { nearestSettings } from "./settings/nearestSetting.js";
 import { isSettingId, settingAt } from "./settings/register.js";
-import { changeSettings, resetSettings, SettingsError } from "./settings/settingsStore.js";
+import { changeSettings, resetSettings, SettingsError, startsWith } from "./settings/settingsStore.js";
+import { ORGANISATION_BEGAN } from "./settings/startValues.js";
 import { settingsView, type SettingView } from "./settings/settingsView.js";
 import { inWords, SETTING_GROUPS, type Setting, type SettingValue } from "./settings/settingTypes.js";
 import { toErrorMessage } from "./utils/errors.js";
@@ -43,10 +46,19 @@ export function typed({ control }: Pick<Setting, "control">, words: readonly str
   }
 }
 
+/** The way to the right name. */
+function maybe(typed: string, all: readonly { readonly id: string }[]): string {
+  const near = nearestSettings(typed, all.map(({ id }) => id));
+  return near.length > 0 ? `Did you mean ${near.join(" or ")}?` : "See all of them: amc settings list";
+}
+
 /** A person's own setting, or one that counts for everybody in the workspace of this folder. */
 type Row = SettingView | KeptSettingView;
 const FROM = { default: "", you: " · your choice", organisation: " · set by your organisation", workspace: " · set for this workspace" } as const;
-const short = (row: Row): string => `${row.id}  ${shown(row, row.value)}${FROM[row.from]}\n   ${row.title}. ${row.help}`;
+/** The value that counts without a choice of the person, and whether the organisation gave it. */
+const startOf = (row: Row): SettingValue | undefined => "start" in row ? row.start : undefined;
+const began = (row: Row): boolean => row.from === "default" && startOf(row) !== undefined;
+const short = (row: Row): string => `${row.id}  ${shown(row, row.value)}${FROM[row.from]}\n   ${row.title}. ${row.help}${began(row) ? ` ${ORGANISATION_BEGAN}` : ""}`;
 
 /** Every word must be found somewhere in the setting. */
 function found(row: Row, words: readonly string[]): boolean {
@@ -59,7 +71,7 @@ function whole(row: Row): string {
   return [short(row),
     ...(choicesOf(row).length > 0 ? [`   Choices: ${choicesOf(row).map(([value, label]) => `${value} (${label})`).join(", ")}`] : []),
     ...(control.kind === "number" ? [`   From ${control.min} to ${control.max}`] : []),
-    `   Without your choice: ${shown(row, control.default)}`, `   Counts: ${row.takesEffect.toLowerCase()}`,
+    `   Without your choice: ${shown(row, startOf(row) ?? control.default)}`, `   Counts: ${row.takesEffect.toLowerCase()}`,
     ...("file" in row ? [`   For everybody in this workspace. It stands in ${row.file} under ${row.at}, and only an owner changes it.`] : []),
     ...(row.careful === undefined ? [] : [`   Before you change it: ${row.careful}`])].join("\n");
 }
@@ -88,7 +100,7 @@ export function registerSettingsCommands(program: Command): void {
   const rows = (person: string, workspace: string): readonly Row[] => [...settingsView(person).settings, ...(existsSync(join(workspace, ".amc")) ? keptView(workspace).settings : [])];
   const one = (person: string, workspace: string, id: string): Row => {
     const row = rows(person, workspace).find(setting => setting.id === id);
-    if (row === undefined) throw new SettingsError("SETTING_UNKNOWN", 404, keptSetting(id) === undefined ? `AMC has no setting ${id}.` : `${id} belongs to a workspace. Go to the folder of the workspace first.`);
+    if (row === undefined) throw new SettingsError("SETTING_UNKNOWN", 404, keptSetting(id) === undefined ? `AMC has no setting ${id}. ${maybe(id, rows(person, workspace))}` : `${id} belongs to a workspace. Go to the folder of the workspace first.`);
     return row;
   };
   const change = (id: string, value: SettingValue | null, yes = false): Promise<void> => answer(async (person, { workspace }) => {
@@ -102,10 +114,10 @@ export function registerSettingsCommands(program: Command): void {
 
   const settings = program.command("settings").description("Show and change how AMC looks and works for you").option("--json", "JSON output")
     .action(({ json }: { json?: boolean }) => answer((person, { workspace }) => {
-      const view = settingsView(person), all = rows(person, workspace), chosen = all.filter(row => row.from !== "default");
+      const view = settingsView(person), all = rows(person, workspace), chosen = all.filter(row => row.from !== "default" || began(row));
       if (json) return JSON.stringify({ ...view, settings: all }, null, 2);
       return [person === THIS_COMPUTER ? "Your settings, for the terminal of this computer. An account in the browser has its own." : "Your settings, for your account in this folder.",
-        ...(view.problem === null ? [] : [view.problem]), ...chosen.map(short), ...(chosen.length === 0 ? ["You changed nothing yet."] : []),
+        ...(view.problem === null ? [] : [view.problem]), ...chosen.map(short), ...(chosen.every(began) ? ["You changed nothing yet."] : []),
         `AMC has ${all.length} settings. See them all: amc settings list`, "Look for one: amc settings list thinking"].join("\n");
     }));
   settings.command("list [words...]").description("Show all settings, or the ones with these words").option("--json", "JSON output")
@@ -131,7 +143,8 @@ export function registerSettingsCommands(program: Command): void {
       return answer((person, options) => {
         if (name !== undefined || !all) throw new SettingsError("INPUT_INVALID", 400, "Say which setting to put back: amc settings reset look.theme. To put everything back: amc settings reset --all");
         resetSettings(person, options);
-        return "All your settings are back to what AMC came with.";
+        return `All your settings are back to what AMC came with.${Object.keys(startsWith(person)).length === 0 ? "" : " Where your organisation chose a value to begin with, that one counts."}`;
       });
     });
+  registerSettingsSetsCommands(settings, { answer, row: (person, workspace, id) => short(one(person, workspace, id)) });
 }

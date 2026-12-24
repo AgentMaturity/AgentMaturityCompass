@@ -11,7 +11,7 @@ const doors = s => html`<div class="n-doors" role="group" aria-label="Where do y
     <strong>Claude Code and Codex</strong><small>Where AMC runs</small></button>
   <button type="button" class="n-door" data-act="n-way" data-val="paste" aria-pressed="${String(!!s.paste)}">
     <strong>Paste what any assistant knows about you</strong><small>ChatGPT, Claude, Gemini and others</small></button>
-  <p class="n-door n-later n-far"><strong>Old chats in a file</strong><small>Not in this version</small></p></div>`;
+  <a class="n-door" href="./old-chats#bring"><strong>Old chats</strong><small>Read them here, and go on with one</small></a></div>`;
 
 const steps = s => html`<ol class="n-steps">
   <li class="n-step"><h2>Copy this text</h2><p class="paper n-ask">${askOther}</p>
@@ -138,8 +138,7 @@ export function bringView(s) {
     <div class="n-room" data-lamp="1"><div class="n-path" aria-hidden="true"><svg viewBox="0 0 440 170"><path d="M6 168C60 10 330 -20 396 166"/></svg></div>
       <div class="n-other">${doors(s)}<section class="n-body" aria-label="From your other assistant">
         ${s.paste && !s.pasted ? steps(s) : found(s, data)}</section>
-        <p class="n-near n-then">Lines you keep can go to the AI you chat with. Your choices of AI stay with AMC.</p>
-        <p class="n-near n-door n-later">Old chats in a file · Not in this version</p></div>${destination(s, data)}</div>
+        <p class="n-near n-then">Lines you keep can go to the AI you chat with. Your choices of AI stay with AMC.</p></div>${destination(s, data)}</div>
     <section class="pro"><h2>Preview in the terminal</h2>
       ${[".claude", ".codex"].map(dir => cmd("amc import ~/" + dir + " --skills-and-settings", "Copies nothing"))}</section>`;
 }

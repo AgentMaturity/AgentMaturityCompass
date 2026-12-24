@@ -2723,6 +2723,16 @@
       "reason": "Resets the matching address and user retry counter on success. These keyed digests and counts are authentication state for a host or one workspace. They do not erase the signed login events. Preservation rules for host and workspace counter stores still need review. No hold coverage is claimed."
     },
     {
+      "siteId": "src/studio/oldChats.ts:removeContained:67d047d7c9181e1f:1",
+      "path": "src/studio/oldChats.ts",
+      "line": 95,
+      "call": "removeContained",
+      "source": "file.onDisk(() => { for (const { id } of gone) if (containedExists(home, pathOf(person, id))) removeContained(home, pathOf(person, id)); });",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "A person deletes old chats of other programs that they brought over themself (Delete for good on the page Old chats, or amc sessions brought --delete). Only the copy of the words in the person's own AMC folder goes; the files of the other program stay, and no record of work holds these chats."
+    },
+    {
       "siteId": "src/studio/studioState.ts:rmSync:956670ea67808bfe:1",
       "path": "src/studio/studioState.ts",
       "line": 124,

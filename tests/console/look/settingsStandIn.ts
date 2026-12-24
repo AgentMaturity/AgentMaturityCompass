@@ -84,7 +84,8 @@ export class SettingsStandIn {
       settings: KEEPERS.flatMap(({ file, settings }) => Object.entries(settings).map(([id, setting]) => ({
         id, ...setting, value: this.shared[id] ?? setting.control.default, from: id in this.shared ? "workspace" as const : "default" as const, takesEffect: TAKES_EFFECT[setting.takesEffect], file
       }))),
-      files: KEEPERS.map(({ file }) => ({ file, seen: this.sharedProblem ? null : this.seen, problem: this.sharedProblem }))
+      files: KEEPERS.map(({ file }) => ({ file, seen: this.sharedProblem ? null : this.seen, problem: this.sharedProblem })),
+      start: null
     };
   }
 

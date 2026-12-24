@@ -57,6 +57,8 @@ export const opsPolicySchema = z.object({
       excludePaths: z.array(z.string().min(1)),
       includePaths: z.array(z.string().min(1))
     }),
+    /** Settings that an owner suggests to everybody here (src/settings/startSettings.ts). They change nothing by themselves. Absent means none. */
+    startSettings: z.record(z.string(), z.string()).optional(),
     maintenance: z.object({
       autoVacuumOnRetention: z.boolean(),
       vacuumAtMostOnceHours: z.number().int().min(1),
