@@ -37,7 +37,7 @@ const typedWords = (value) => Array.isArray(value) ? value.join("\n")
 
 /** The words for what a setting has now, for the voice of the page. */
 export const valueWords = ({ control, value }) => control.kind === "choice" ? control.values[value] : typeof value === "boolean" ? value ? "On" : "Off"
-  : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? "Automatic"
+  : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? control.empty ?? "No limit"
   : control.kind === "list" && control.values ? value.map((key) => control.values[key]).join(", ") || "Nothing ticked" : "";
 
 function field(one, name, does) {
@@ -51,7 +51,7 @@ function field(one, name, does) {
     return html`<select ${what}>${choices.map(([key, words]) => html`<option value="${key}"${key === value && html` selected`}>${words}</option>`)}</select>`;
   }
   if (control.kind === "number") return html`<span class="s-number"><input type="number" inputmode="decimal" ${what} min="${control.min}" max="${control.max}" step="${control.step ?? 1}"
-    value="${value ?? ""}" placeholder="${control.default === null ? "Automatic" : control.default}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
+    value="${value ?? ""}" placeholder="${control.default === null ? control.empty ?? "No limit" : control.default}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
   if (control.kind === "list" && control.values) {
     const ticks = Object.entries(control.values).filter(([key]) => !one.offered || one.offered.includes(key) || value.includes(key));
     return html`<div class="pills" role="group" id="${name}" tabindex="-1" aria-labelledby="${name}-title" aria-describedby="${name}-help">${ticks.map(([key, words]) =>

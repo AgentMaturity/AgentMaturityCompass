@@ -54,14 +54,13 @@ const tuned = (tune) => tune && Object.keys(tune).length > 0 && { settings: tune
 /** True when the web goes on or off with the next message. A chat with a folder keeps what it has. */
 export const webMoves = (web, task) => typeof web === "boolean" && task.tools !== "workspace" && web !== (task.tools === "web");
 
-/** Only the two numeric limits apply to company searches, even after switching from folder work.
+/** The settings of folder work do not apply to company searches.
  *  @param {{ web?: boolean, folder?: string | null, settings?: object, tune?: object, mcp?: { names: string[], digest?: string } }} sent */
 export function startOptions({ web = false, folder, settings = {}, tune = undefined, mcp = undefined }) {
   // Tool programs without a folder: the AI gets the search that finds their tools, and nothing for files.
   const along = mcp?.names.length > 0 && { ...(!folder && { tools: "workspace", toolsDigest: mcp.digest, toolNames: ["tool_search"] }), mcp: mcp.names };
   if (!web) return { tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...along, ...settings, ...tuned(tune) };
-  const { maxSteps, maxTokens } = settings;
-  return { tools: "web", ...tuned(tune), ...(maxSteps != null && { maxSteps }), ...(maxTokens != null && { maxTokens }) };
+  return { tools: "web", ...tuned(tune) };
 }
 
 /**

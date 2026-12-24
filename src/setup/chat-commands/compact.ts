@@ -7,6 +7,8 @@ import { toErrorMessage } from "../../utils/errors.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { renderMarkdown } from "../../utils/terminalMarkdown.js";
 import { chatCopyFor } from "../nativeChatCopies.js";
+import { assertMonth } from "../../studio/personMonth.js";
+import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { attachMentionedFiles } from "../nativeChatInput.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
@@ -64,6 +66,7 @@ async function byTheAi(chat: ChatCommandView, sessionId: string, keep: string): 
   const { workspace, provider, model, tools, say, log, error, question, amc, switches } = chat;
   const filled = inspectSessionCompaction(workspace, sessionId).entries.reduce((sum, entry) => sum + (entry.bytes ?? 0), 0);
   if (filled < LITTLE) { say("There is not much to shorten yet."); return; }
+  assertMonth(workspace, terminalPerson(workspace), provider);
   let copy;
   try { copy = chatCopyFor(workspace, sessionId, { provider, tools }); }
   catch { error(`AMC cannot write the short form of this chat yet: the chat cannot be copied. ${byHand}`); return; }

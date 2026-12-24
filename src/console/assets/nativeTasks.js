@@ -9,7 +9,7 @@ import { completionWords, nativeTasksShell, providerLabel, renderTaskScope, rend
 import { captureNativeSubmission, chosenMaxTokens, nativeSubmissionScopeMatches, nativeSubmissionAcknowledged,
   definiteNativeSubmissionRefusal, nativeSubmissionDraftMatches, readNativeTextAttachment,
   composeNativeTaskInput, nativeTaskMediaCapabilities, readNativeMediaAttachment,
-  assertNativeTaskRequestSize, NATIVE_TEXT_ATTACHMENT_LIMIT } from "./nativeTaskSubmission.js";
+  ALONE_TEXT_BYTES, assertNativeTaskRequestSize, NATIVE_TEXT_ATTACHMENT_LIMIT } from "./nativeTaskSubmission.js";
 
 const API = "/api/v1/native-tasks";
 const mounts = new WeakMap();
@@ -110,9 +110,10 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     project();
   }
 
+  const textLimit = () => (!task && el("nativeTaskDetached").checked ? ALONE_TEXT_BYTES : config?.limits.maxPromptBytes || ALONE_TEXT_BYTES);
   function draft() {
     const capability = nativeTaskMediaCapabilities(provider()?.input);
-    const maximum = Math.min(config?.limits.maxPromptBytes || 16_384, capability?.maxTextBytes || 16_384);
+    const maximum = Math.min(textLimit(), capability?.maxTextBytes || textLimit());
     let payload = null, error = null;
     try { payload = composeNativeTaskInput(el("nativeTaskPrompt").value, attachments, capability, maximum); }
     catch (failure) { error = failure; }
@@ -432,7 +433,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     if (task) { el("nativeTaskModel").value=task.model || ""; el("nativeTaskTools").value=task.tools; }
     if (!task && (config.demo || !config.scope.ready)) el("nativeTaskTools").value="none";
     for (const [name,key] of [["MaxSteps","maxSteps"],["MaxTokens","maxTokens"]]) {
-      const input=el(`nativeTask${name}`);input.max=String(config.limits[key]);input.value=String(task?.[key] || (key === "maxTokens" ? "" : config.limits[key]));
+      const input=el(`nativeTask${name}`);input.max=String(config.limits[key]);input.value=String(task?.[key] || (key === "maxTokens" ? "" : config.limits.steps ?? config.limits[key]));
     }
     el("nativeTaskPrompt").maxLength=config.limits.maxPromptBytes;
     el("nativeTaskLimits").textContent=`Task lifetime: ${Math.round(config.limits.lifetimeMs/60000)} minutes. Idle timeout: ${Math.round(config.limits.idleTimeoutMs/60000)} minutes. These limits do not grant additional tools or budget.`;
@@ -499,7 +500,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     if (!draftPrompt.trim()) return;
     if (typeof crypto.randomUUID !== "function") { showError(new Error("Open Studio over HTTPS or localhost before submitting a native task."));return; }
     let payload;
-    try { payload = composeNativeTaskInput(draftPrompt, attachments, provider()?.input, config.limits.maxPromptBytes); }
+    try { payload = composeNativeTaskInput(draftPrompt, attachments, provider()?.input, textLimit()); }
     catch (error) { showError(error); return; }
     const id=crypto.randomUUID();
     const body=task ? {...payload,clientRequestId:id,expectedRevision:task.revision} : {...(el("nativeTaskDetached").checked ? {detached:true} : {}),agentId:selectedAgent,provider:provider().id,...(provider().model === "fixed"?{}:{model:el("nativeTaskModel").value.trim()}),tools:el("nativeTaskTools").value,...(el("nativeTaskTools").value === "workspace" ? {toolsDigest:config.scope.digest} : {}),...(selectedChecks.length ? {validation:{configSha256:selectedChecksDigest,checkIds:[...selectedChecks]}} : {}),...payload,clientRequestId:id,maxSteps:Number(el("nativeTaskMaxSteps").value),...chosenMaxTokens(el("nativeTaskMaxTokens").value)};
@@ -542,7 +543,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     const maximumFiles = media ? (capability?.maxImages || 0) + (capability?.maxAudios || 0) : NATIVE_TEXT_ATTACHMENT_LIMIT;
     if (selectedCount + files.length > maximumFiles) { showError(new Error(`This selection exceeds the ${maximumFiles} ${media ? "original media" : "text"} file limit. Remove a selected file or review provider support.`)); return; }
     const generation = ++attachmentGeneration;
-    const maximumTextBytes = config.limits.maxPromptBytes;
+    const maximumTextBytes = textLimit();
     readingAttachments = true; clearError(); controls();
     try {
       const selected = [];
@@ -550,11 +551,11 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
         if (disposed || generation !== attachmentGeneration) return;
         selected.push(await (media ? readNativeMediaAttachment(file, capability) : readNativeTextAttachment(file, maximumTextBytes)));
         if (disposed || generation !== attachmentGeneration) return;
-        composeNativeTaskInput(el("nativeTaskPrompt").value, [...attachments, ...selected], provider()?.input, config?.limits.maxPromptBytes || maximumTextBytes);
+        composeNativeTaskInput(el("nativeTaskPrompt").value, [...attachments, ...selected], provider()?.input, maximumTextBytes);
       }
       if (disposed || generation !== attachmentGeneration) return;
       const next = [...attachments, ...selected];
-      composeNativeTaskInput(el("nativeTaskPrompt").value, next, provider()?.input, config?.limits.maxPromptBytes || maximumTextBytes);
+      composeNativeTaskInput(el("nativeTaskPrompt").value, next, provider()?.input, maximumTextBytes);
       attachments = next;
     } catch (error) { if (!disposed && generation === attachmentGeneration) showError(error); }
     finally { if (!disposed && generation === attachmentGeneration) { readingAttachments = false; controls(); } }

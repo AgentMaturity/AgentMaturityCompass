@@ -583,7 +583,7 @@ describe("automatic compaction: synthetic provider usage, real signed loop evide
       expect(extractEnvelope(header.meta_json)?.turn).toBe(2);
       const headerMeta = parseRequestHeaderMeta(header.meta_json)!;
       expect(headerMeta.toolSchemaEventId).toBeNull(); expect(headerMeta.toolSchemaSha256).toBeNull();
-      expect(receipt.summarizer).toEqual({ requestHeaderEventId: header.id, promptVersion: 2, model: "claude-loop-test", claimKind: "self_reported", role: "assistant" });
+      expect(receipt.summarizer).toEqual({ requestHeaderEventId: header.id, promptVersion: 3, model: "claude-loop-test", claimKind: "self_reported", role: "assistant" });
       const boundary = rows.find(item => item.id === (receipt.trigger.kind === "automatic" ? receipt.trigger.measuredAtEventId : ""))!;
       expect(meta(boundary).usage).toMatchObject({ inputTokens: 8500 });
       expect(extractEnvelope(boundary.meta_json)?.step).toBe(2);
@@ -754,7 +754,7 @@ describe("automatic compaction admission and measurement bounds", () => {
   });
 
   it("fills literal defaults and freezes the declared policy", () => {
-    expect(resolveCompactionConfig({})).toEqual({ contextWindowTokens: null, threshold: 0.8, reserveTokens: null, keepRecentSteps: 2, pruneMinBytes: 4096, summarize: true, maxPerTurn: 3 });
+    expect(resolveCompactionConfig({})).toEqual({ contextWindowTokens: null, threshold: 0.8, reserveTokens: null, keepRecentSteps: 2, pruneMinBytes: 4096, summarize: true, maxPerTurn: 64 });
     expect(Object.isFrozen(resolveCompactionConfig({ contextWindowTokens: 10_000 }))).toBe(true);
     expect(resolveCompactionConfig({ threshold: 0.5, keepRecentSteps: 1, pruneMinBytes: 1, maxPerTurn: 1, contextWindowTokens: 1 }).threshold).toBe(0.5);
     expect(resolveCompactionConfig({ threshold: 0.95, keepRecentSteps: 1024, pruneMinBytes: 1_000_000_000, maxPerTurn: 64, contextWindowTokens: Number.MAX_SAFE_INTEGER }).threshold).toBe(0.95);

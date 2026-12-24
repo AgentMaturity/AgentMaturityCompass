@@ -89,7 +89,7 @@ export const missing = ({ out, why }) => why || (out.length > 0
 
 /** In "What may it use": the programs with a way to their switches. */
 export const programsLine = ({ mcp, served, task }) => (mcp.names.length > 0 || !task && served?.length > 0) && line("connections", "Tool programs", {
-  act: "tune", text: mcp.names.length > 0 ? `${inWords(mcp.names.map(nameOfServer))}. AMC asks you before one changes something.` : mcp.why || "None is on in this chat." });
+  act: "tune", val: "programs", text: mcp.names.length > 0 ? `${inWords(mcp.names.map(nameOfServer))}. AMC asks you before one changes something.` : mcp.why || "None is on in this chat." });
 
 /* ---- in the box ---- */
 

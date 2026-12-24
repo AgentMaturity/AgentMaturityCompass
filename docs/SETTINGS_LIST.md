@@ -42,6 +42,15 @@ Off stops movement in AMC. Your computer can also turn movement off.
 - Without your choice: on
 - Counts: at once
 
+### Ring for the memory of the AI
+
+The ring under the message box shows how full the memory of the AI is. Press it to see what fills it.
+
+- Name: `look.memory`
+- Can be: `always` (Always), `half` (From half full), `never` (Never)
+- Without your choice: half (From half full)
+- Counts: at once
+
 ### Code in colours
 
 Words, texts and numbers of a program get colours of their own.
@@ -125,7 +134,7 @@ The name of the voice that reads an answer aloud. Empty takes the usual one of t
 
 ### Speed of the voice
 
-How fast an answer is read aloud. 1 is the usual speed.
+How fast an answer is read aloud. The usual speed is 1.
 
 - Name: `look.voice-speed`
 - Can be: a number from 0.5 to 2
@@ -143,6 +152,59 @@ More thinking can help with hard questions. It takes longer and can cost more. A
 - Name: `chat.effort`
 - Can be: `auto` (The AI decides), `off` (No thinking), `low` (A little), `medium` (Medium), `high` (Hard), `max` (As hard as it can)
 - Without your choice: auto (The AI decides)
+- Counts: in new chats
+
+### Steps for one answer
+
+One step is one request to the AI, for example to read a file. At this number AMC stops, and you can press Go on.
+
+More steps can cost more when you pay an AI by use.
+
+- Name: `chat.steps`
+- Can be: a number from 1 to 256
+- Without your choice: 64
+- Counts: in new chats
+
+### Stop a chat at a price
+
+AMC adds up what a chat costs, by the prices that it knows, and stops after the step that reaches this number. You can press Go on.
+
+It is an estimate and not a bill. The last step can cost more than what was left.
+
+- Name: `chat.stop-usd`
+- Can be: a number from 0.1 to 1000 dollars
+- Without your choice: nothing set
+- Counts: in new chats
+
+### Stop a chat at a number of tokens
+
+AMC counts what goes to the AI and what comes back, over the whole chat, and stops after the step that reaches this number.
+
+- Name: `chat.stop-tokens`
+- Can be: a number from 10000 to 1000000000 tokens
+- Without your choice: nothing set
+- Counts: in new chats
+
+### How long one answer may get
+
+At this length the answer stops, and you can press Go on. The most that the AI can write counts when it is smaller.
+
+Thinking counts too, so an AI that thinks hard can use up a short length before it answers. A long answer can cost more when you pay an AI by use.
+
+- Name: `chat.max-tokens`
+- Can be: `auto` (AMC chooses), `short` (About 3 pages), `medium` (About 10 pages), `longest` (As long as the AI can)
+- Without your choice: auto (AMC chooses)
+- Counts: in new chats
+
+### When AMC shortens a long chat
+
+An AI can hold only so much. Before its memory is full, AMC asks it for a short form of the older part. Your own words and the record stay whole. Late keeps the newest 6 steps word for word, the others the newest 2.
+
+Never: a long chat then ends when the memory is full. Early costs one more request sooner, and the AI forgets details sooner.
+
+- Name: `chat.shorten`
+- Can be: `early` (Early), `normal` (Normal), `late` (Late), `never` (Never)
+- Without your choice: normal (Normal)
 - Counts: in new chats
 
 ### Longest time of a command
@@ -218,6 +280,28 @@ The company of the AI chooses the search words from what you write. It takes mon
 
 Which AI answers, and how hard it thinks.
 
+### How much my own AIs can hold
+
+For an AI that AMC does not know, such as one in Ollama. Write its name and its number of tokens, one AI in a line: qwen3:8b = 32000
+
+With a number that is too large, a long chat ends with an error. Ollama holds what its own setting for the length of the context says.
+
+- Name: `ai.memory-size`
+- Can be: up to 50 entries with a name
+- Without your choice: nothing set
+- Counts: in new chats
+
+### My limit for a month
+
+AMC adds up what your chats in this workspace cost in a month, by the prices that it knows, and stops at this number. Answers that are running end first.
+
+It is an estimate and not a bill. It counts for your own chats. The limits of the workspace stay.
+
+- Name: `limit.month-usd`
+- Can be: a number from 1 to 100000 dollars
+- Without your choice: nothing set
+- Counts: at once
+
 ### When my AI does not answer, go on with
 
 The next AI in your order answers when its company is ticked here. This works while the chat is open. Without a tick AMC asks you.
@@ -253,6 +337,19 @@ Your message can wait for the answer, or go into the running work of a chat with
 - Without your choice: after (After this answer)
 - Counts: at once
 
+## Sounds and messages
+
+When and how AMC calls you.
+
+### Tell me before a limit
+
+AMC says once a day in the chat when a limit for the day is nearly used up, and once when a chat comes near its price.
+
+- Name: `limit.notice`
+- Can be: `50` (At 50 percent), `80` (At 80 percent), `95` (At 95 percent), `never` (Never)
+- Without your choice: 80 (At 80 percent)
+- Counts: at once
+
 ## Privacy and history
 
 What AMC keeps, and for how long.
@@ -269,6 +366,24 @@ A chat without a new message for so long leaves the list on the page and stands 
 ## What an AI may do
 
 Where AMC asks you first, and what it refuses.
+
+### Stop when the AI repeats the same step
+
+After so many equal steps in one answer, AMC stops it. You can press Go on. AMC never waits longer than 5 steps.
+
+- Name: `rules.repeats`
+- Can be: a number from 2 to 5
+- Without your choice: 5
+- Counts: in new chats
+
+### Stop after so many refusals
+
+When you or a rule refused so many steps of one answer, AMC stops the answer. AMC never waits longer than 5 refusals.
+
+- Name: `rules.refusals`
+- Can be: a number from 1 to 5
+- Without your choice: 5
+- Counts: in new chats
 
 ### Private chats
 

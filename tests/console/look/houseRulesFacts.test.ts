@@ -9,6 +9,8 @@ const config = { budgets: { version: 1, perAgent: { default: { daily }, "<b>": {
 
 test("show the stored number, including zero, without claiming the signature was checked", () => {
   expect(limits(config)).toEqual({ asks: 301, small: 0, big: 10 });
+  expect(change(config, "tokens", 20_000_000).budgets.perAgent.default.daily.maxLlmTokens).toBe(20_000_000);
+  expect(() => change(config, "tokens", 0)).toThrow();
   expect(limits(null)).toEqual({});
   const updated = change(config, "small", 20);
   expect(updated.budgets.perAgent.default.daily.maxToolExecutes.WRITE_LOW).toBe(20);
@@ -89,4 +91,14 @@ test("a dollar limit needs a signed price for the exact request", () => {
   expect(page).toContain("signed price");
   expect(page.indexOf("signed price")).toBeLessThan(page.indexOf('data-act="limit"'));
   expect(page).toContain('href="./budgets"');
+});
+
+test("only an owner is offered the larger numbers, and only when AMC says that nobody chose the small ones", () => {
+  const larger = { daily: { maxLlmRequests: 5000, maxLlmTokens: 100_000_000, maxToolExecutes: { WRITE_LOW: 1000, WRITE_HIGH: 300 } }, perMinute: {} };
+  const first = { ...house, limits: { ...house.limits, everyAgent: { ...house.limits.everyAgent, tokensPerDay: 5_000_000 }, largerNumbers: larger } };
+  const page = checkView(view({ me: person, house: first, digest, config, open: "tokens" }), "house-rules", acts);
+  for (const words of ["5 million", "100 million tokens", "500 million", "called tokens", "Use the larger numbers", "300 commands"]) expect(page).toContain(words);
+  expect(String(view({ me: person, house, digest, config }))).not.toContain("Use the larger numbers");
+  for (const state of [{ me: { roles: ["VIEWER"] } }, { me: person, readOnly: true }, { me: person, digest: null }])
+    expect(String(view({ house: first, digest, config, ...state }))).not.toContain('data-act="larger"');
 });

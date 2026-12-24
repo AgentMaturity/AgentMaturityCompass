@@ -10,12 +10,14 @@ interface ChatScopeInput {
   readonly checks: readonly string[];
   /** The words about planning, null when it is off. */
   readonly plan: string | null;
+  /** What is left of the person's month, null without a limit. */
+  readonly month: string | null;
   readonly sessionId: string | null;
   readonly forkFrom: string | null;
 }
 
 /** The lines at the start of a chat and in /status: which AI, which tools, what asks first. */
-export function chatScope({ route, options, presetId, extensions, checks, plan, sessionId, forkFrom }: ChatScopeInput): string[] {
+export function chatScope({ route, options, presetId, extensions, checks, plan, month, sessionId, forkFrom }: ChatScopeInput): string[] {
   const { provider, model, guide, tools, gateActive, modeGated, approvalMode, approvalClass, approvalRisk, maxSteps, maxTokens } = route;
   const lines: string[] = [], say = (line: string) => { lines.push(line); };
   say(`Chat with ${provider === "stub" ? "made-up answers" : model + " (" + provider + ")"} · agent ${guide.agentId}`);
@@ -37,6 +39,7 @@ export function chatScope({ route, options, presetId, extensions, checks, plan, 
   if (extensions.length > 0) say(`Signed native extensions: ${extensions.map(item => item.id).join(", ")}. /extensions lists their commands and reviewed digests.`);
   if (checks.length > 0) say(`Public task checks: ${checks.join(", ")}. Existing shell permissions and approvals still apply.`);
   say(`Limits per question: ${maxSteps} steps. Each AI answer can use up to ${maxTokens} tokens.`);
+  if (month !== null) say(month);
   if (plan !== null) say(plan);
   if (sessionId || forkFrom) say(`Chat: ${sessionId ?? "new"}${forkFrom === null ? "" : `. Continues from ${forkFrom}.`}`);
   return lines;

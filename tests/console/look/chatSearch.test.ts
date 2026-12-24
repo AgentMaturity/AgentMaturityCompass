@@ -15,13 +15,13 @@ import { CLAUDE, GPT, clinic, withChat } from "./clinic.js";
 const web = { available: true, message: "Anthropic looks things up.", cost: "About a cent per search." };
 const off = { available: false, message: "Choose OpenAI Responses to look things up with your key." };
 const can = { providers: [{ id: CLAUDE.provider, web }, { id: GPT.provider, web: off }], owner: true,
-  scope: { ready: true, tools: [] }, limits: { maxSteps: 8 }, detachedAvailable: true };
+  scope: { ready: true, tools: [] }, limits: { maxSteps: 256, steps: 64 }, detachedAvailable: true };
 const state = { changing: false, pending: null, readOnly: false, chat: null, stale: false,
   open: "new", sent: null, times: [], can, ai: CLAUDE, agent: "default", web: true, folder: false, task: null, files: [], settings: {}, typed: "" };
 
 test("web uses the selected AI's terms, excludes folder work and stays selected on reopening", () => {
-  expect(startOptions({ web: true, folder: "old", settings: { detached: true, toolNames: [], validation: {}, acceptanceChecks: [], maxSteps: 4 } }))
-    .toEqual({ tools: "web", maxSteps: 4 });
+  expect(startOptions({ web: true, folder: "old", settings: { detached: true, toolNames: [], validation: {}, acceptanceChecks: [], maxTokens: 400 }, tune: { "chat.steps": 4 } }))
+    .toEqual({ tools: "web", maxTokens: 400, settings: { "chat.steps": 4 } });
   expect(String(bar(state, true))).toContain("What it may use: the web");
   expect(String(taskSetup(state))).toContain(web.cost);
   expect(String(folderOptions(state))).not.toMatch(/Only this chat|detached|Check the work with/);

@@ -37,7 +37,7 @@ export const opsKeeper = keeper<OpsPolicy>({
     "records.checks-days": {
       at: "opsPolicy.retention.pruneGuardEventsAfterDays", group: "records", title: "Keep the notes of checks",
       help: "AMC notes each check before an agent acts. When you tidy up, it removes older notes. Leave this empty to keep them all.", find: "retention guard events delete", pro: true, takesEffect: "now",
-      control: { kind: "number", min: 1, max: 36500, unit: "days", default: null }
+      control: { kind: "number", min: 1, max: 36500, unit: "days", empty: "All of them", default: null }
     },
     "records.log-days": {
       at: "opsPolicy.maintenance.rotateLogsDays", group: "records", title: "Keep AMC's own logs",

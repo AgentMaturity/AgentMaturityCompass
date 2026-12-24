@@ -27,13 +27,13 @@ export type SettingControl =
   | { readonly kind: "switch"; readonly default: boolean }
   /** Each value with the word a person reads. */
   | { readonly kind: "choice"; readonly values: Readonly<Record<string, string>>; readonly default: string }
-  /** `null` as the default means that AMC or the AI chooses. */
-  | { readonly kind: "number"; readonly min: number; readonly max: number; readonly step?: number; readonly unit?: string; readonly default: number | null }
+  /** `null` as the default means that AMC or the AI chooses, or what `empty` says. */
+  | { readonly kind: "number"; readonly min: number; readonly max: number; readonly step?: number; readonly unit?: string; readonly empty?: string; readonly default: number | null }
   | { readonly kind: "text"; readonly longest: number; readonly lines?: true; readonly default: string }
   /** `values`: only these entries, each with the word a person reads. The page shows them as ticks. */
   | { readonly kind: "list"; readonly most: number; readonly longest: number; readonly values?: Readonly<Record<string, string>>; readonly default: readonly string[] }
-  /** One word for each name, for example the keys of an action. */
-  | { readonly kind: "map"; readonly most: number; readonly longest: number; readonly default: Readonly<Record<string, string>> };
+  /** One word for each name, for example the keys of an action. `between`: the word is a whole number in these limits. */
+  | { readonly kind: "map"; readonly most: number; readonly longest: number; readonly between?: readonly [number, number]; readonly default: Readonly<Record<string, string>> };
 
 export interface Setting {
   readonly group: SettingGroup;
@@ -62,6 +62,7 @@ export type SettingValue = boolean | number | string | readonly string[] | Reado
 
 /** A value in the words of its control. */
 export function inWords(control: SettingControl, value: SettingValue | null): string {
+  if (value === null && control.kind === "number" && control.empty !== undefined) return control.empty;
   if (value === null || value === "") return "nothing set";
   if (typeof value === "boolean") return value ? "on" : "off";
   if (control.kind === "choice") return control.values[String(value)] ?? String(value);
@@ -106,7 +107,8 @@ export function valueSchema(control: SettingControl): z.ZodType<SettingValue> {
     case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : NO_CONTROLS);
     case "list": return z.array(z.string().min(1).max(control.longest).regex(NO_CONTROLS)).max(control.most)
       .refine(items => new Set(items).size === items.length && (control.values === undefined || items.every(one => Object.hasOwn(control.values!, one))));
-    case "map": return z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/), z.string().max(control.longest).regex(NO_CONTROLS))
+    case "map": return z.record(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,63}$/), z.string().max(control.longest).regex(NO_CONTROLS)
+      .refine(word => control.between === undefined || /^[1-9][0-9]*$/.test(word) && Number(word) >= control.between[0] && Number(word) <= control.between[1]))
       .refine(value => Object.keys(value).length <= control.most);
   }
 }

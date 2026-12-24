@@ -37,6 +37,7 @@
 @position-try --c-middle { position-area: none; inset: 14px; margin: auto; }
 @media (min-width: 861px) {
   .c-tune { max-height: calc(100dvh / var(--z) - 28px); position-try-fallbacks: flip-block, --c-middle; position-try-order: normal; }
+  .c-tune .pop-in { max-height: calc(100dvh / var(--z) - 28px); }
 }
 .c-tune .menu-head { font-size: 17px; color: var(--ink); }
 .c-tune .s-rows { margin: 4px 12px 0; }

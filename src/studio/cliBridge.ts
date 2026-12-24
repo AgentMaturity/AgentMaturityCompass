@@ -152,6 +152,7 @@ export const INTERACTIVE_COMMANDS = [
   "backup try",
   "mcp bring",
   "mcp login",
+  "mcp on",
   "mcp review",
 ];
 
