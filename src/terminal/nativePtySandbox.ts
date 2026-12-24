@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { NAMESPACE_FLAGS, bwrapBackend, bwrapCommandExit, linuxSocketDenyFilter, unconsumedFds } from "../sandbox/bwrapBackend.js";
 import { rootOwnedDirectories } from "../sandbox/rootOwnedPath.js";
 import { outermost, refuseWhatLeadsOutside, within, writeGrantAtOnce } from "../sandbox/writeGrant.js";
+import { afterCommand, closedMounts, closedPlacesAtOnce, type ClosedPlaces } from "../sandbox/closedPlaces.js";
 import { shellSecretPaths } from "../sandbox/shellSecretPaths.js";
 import type { SandboxPolicy } from "../sandbox/sandboxTypes.js";
 import { assertTerminalDimensions } from "./terminalTypes.js";
@@ -77,10 +78,11 @@ export function prepareNativePtyLaunch(cwd: string, policy: SandboxPolicy, cols:
   if (within(workspace, temporaryRoot)) throw new Error("Terminal launcher state must be outside the workspace.");
   const temporary = mkdtempSync(join(temporaryRoot, "amc-pty-"));
   const descriptors: number[] = [];
-  let disposed = false;
+  let disposed = false, closed: ClosedPlaces | undefined;
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    if (closed) afterCommand(closed, workspace, true);
     for (const fd of descriptors) { try { closeSync(fd); } catch { /* Release every owned descriptor. */ } }
     rmSync(temporary, { recursive: true, force: true });
   };
@@ -107,6 +109,8 @@ export function prepareNativePtyLaunch(cwd: string, policy: SandboxPolicy, cols:
     const pinned = new Map(writableRoots.sort((a, b) => a.length - b.length).map(root => [root, bind(root, true)]));
     refuseWhatLeadsOutside(writeGrantAtOnce({ writable: writableRoots, denied: [join(workspace, ".amc"), ...shellSecretPaths()],
       places: outermost(writableRoots).map(root => ({ at: pinned.get(root)!, as: root })) }));
+    closed = closedPlacesAtOnce({ workspace, writable: writableRoots });
+    for (const mount of closedMounts(closed.places, writableRoots)) bind(mount.path, mount.writable);
     argv.push("--tmpfs", join(workspace, ".amc"), "--chmod", "000", join(workspace, ".amc"), "--remount-ro", join(workspace, ".amc"),
       "--tmpfs", "/proc", "--remount-ro", "/proc", "--remount-ro", "/", "--chdir", workspace, "--",
       PYTHON, "-I", "-S", "-u", "-c", NATIVE_PTY_HELPER, String(cols), String(rows));
