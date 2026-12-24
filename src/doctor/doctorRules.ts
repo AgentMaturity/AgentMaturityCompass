@@ -270,7 +270,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   );
   checks.push(nativeModuleCheck());
   checks.push(amcHomeCheck());
-  checks.push(companyNetworkCheck());
+  checks.push(companyNetworkCheck(workspace));
   checks.push(...localMcpChecks(workspace));
   if (process.platform === "win32") checks.push({ id: "windows-shell", status: "INFO", message: WINDOWS_REFUSAL });
   for (const check of [amcGitignoreCheck(workspace), adminTokenCheck(workspace)]) if (check !== null) checks.push(check);

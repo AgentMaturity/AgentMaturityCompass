@@ -3,6 +3,7 @@ import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
 import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
+import { networkNames } from "../net/companyNetwork.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
@@ -48,6 +49,8 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     if (ref && provider !== "chatgpt") permitted.push(ref);
     for (const name of permitted) if (environment[name] !== undefined) env[name] = environment[name];
     env.AMC_HOME = paths.amcHome; env.AMC_CREDENTIALS_FILE = paths.file; env.AMC_VAULT_REMEMBER = "0";
+    // As they are now: an owner may have saved a certificate after Studio started.
+    Object.assign(env, networkNames(process.env));
     const checkpoints = controlCheckpointRoot(environment.AMC_HOME?.trim() || environment.AMC_CONTROL_CHECKPOINT_DIR?.trim() ? environment : process.env, workspace);
     if (!env.AMC_CONTROL_CHECKPOINT_DIR?.trim() && controlCheckpointRoot(env) !== checkpoints) env.AMC_CONTROL_CHECKPOINT_DIR = checkpoints;
     return runtimeChildEnv(env, true);

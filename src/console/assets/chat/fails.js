@@ -13,6 +13,7 @@ const AGAIN = ["Try again", { act: "again" }], CHANGE = ["Change my words", { ac
 const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }];
 const PLAIN = ["Ask with Only this chat", { act: "ask-plain" }];
 const HOUSE = ["Open House rules", { to: "./house-rules" }];
+const NETWORK = ["Set up the company network", { to: "./settings#computer" }];
 /** Another AI that can answer now, when this browser knows one. */
 const other = ({ other: ai }) => (ai ? [`Let ${nameOf(ai)} answer`, { act: "ask-other" }] : CHOOSE);
 
@@ -85,14 +86,14 @@ const FAILS = {
     ["Open the record", { to: "./evidence?agent=default" }]],
   rules: (at) => [`The rules of this workspace keep your words from ${companyOf(at.ai)}.`,
     `${KEPT} Another AI can answer them.`, other(at)],
-  proxyUnreadable: () => ["AMC cannot use the proxy that this computer names.", html`${KEPT} Nothing was sent. In the terminal, <code>amc doctor</code> says why.`, AGAIN],
-  proxyAway: () => ["AMC does not reach the proxy of your company.", `${KEPT} Nothing was sent. Ask whoever looks after your network.`, AGAIN],
+  proxyUnreadable: ({ owner }) => ["AMC cannot use the proxy that this computer names.", html`${KEPT} Nothing was sent. In the terminal, <code>amc doctor</code> says why.`, owner ? NETWORK : AGAIN],
+  proxyAway: ({ owner }) => ["AMC does not reach the proxy of your company.", `${KEPT} Nothing was sent. Ask whoever looks after your network.`, owner ? NETWORK : AGAIN],
   proxySignIn: () => ["The proxy of your company wants a name and a password.",
     html`${KEPT} Nothing was sent. Put them into <code>HTTPS_PROXY</code> in your own shell and start AMC there. AMC does not show or store them.`, AGAIN],
   proxyRefuses: ({ ai }) => [`The proxy of your company does not let requests to ${companyOf(ai)} through.`,
     `${KEPT} Nothing was sent. Ask whoever looks after your network.`, AGAIN],
-  certificateUnknown: ({ ai }) => [`This computer does not trust the certificate of ${companyOf(ai)}.`,
-    `${KEPT} AMC did not connect, and nothing was sent. If your company looks into encrypted traffic, ask for its certificate file and name it in Settings, This computer.`, AGAIN],
+  certificateUnknown: ({ ai, owner }) => [`This computer does not trust the certificate of ${companyOf(ai)}.`,
+    `${KEPT} AMC did not connect, and nothing was sent. If your company looks into encrypted traffic, ask for its certificate file and name it in Settings, This computer.`, owner ? NETWORK : AGAIN],
   certificateEnded: ({ ai }) => [`The certificate of ${companyOf(ai)} has ended.`, `${KEPT} AMC did not connect, and nothing was sent. Check the date of this computer.`, AGAIN],
   certificateOther: ({ ai }) => [`AMC did not get the certificate of ${companyOf(ai)}, but one of another address.`,
     `${KEPT} AMC did not connect, and nothing was sent. Ask whoever looks after your network.`, AGAIN],

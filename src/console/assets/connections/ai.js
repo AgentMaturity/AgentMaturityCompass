@@ -117,7 +117,9 @@ export function aiDetails(s, c) {
       <p>${plan ? "OpenAI sets your limits and shows your usage." : local ? c.text : "The test costs nothing. No AI gets a question."}</p>
       ${!plan && s.usage?.known && html`<p>${c.price ? amount(c.price) + " this month." : "No question yet this month."}
         ${pairs.length > 0 && count(pairs.length, "agent") + " used it this month."}</p>`}
-      <div class="actions">${buttons}</div></section>
+      <div class="actions">${buttons}</div>
+      ${s.me?.roles?.includes("OWNER") && c.kind === "key" && c.provider !== SMALL && html`<div class="pro"><p>AMC can look whether somebody opens the traffic to ${c.name} on its way. It sends no key and no words.</p>
+        ${btn("Look who opens the traffic", { act: "way", val: family(c.provider) })}</div>`}</section>
       <section><h2>${c.rank ? `Place ${c.rank} of ${s.about.order.length}` : "Your AIs"}</h2>
       ${btn("Put them in order", { to: "./integrations?view=ais" })}
       ${can && !c.blocked && btn("Use in a new chat", { act: "model", val: c.id })}</section>${notes(s,c)}</div>
