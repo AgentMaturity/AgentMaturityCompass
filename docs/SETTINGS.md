@@ -8,6 +8,14 @@ Look for a word, or choose a part at the left. A change counts at once, unless t
 
 Every setting has an address. `/console/settings#chat` opens a part, and `/console/settings#chat.effort` opens one setting.
 
+## Many settings at once
+
+The part **Sets and moving** has ready sets: Balanced, Careful, Quick, Thorough, Private, Programming and Easy to read. **See the changes** shows each change with a tick, what you have now and what you get. Nothing counts before you press **Use what is ticked**, and **Undo** takes all of it back. Balanced puts back everything that the other sets change.
+
+**Keep my settings as a set** keeps your settings as they are now under a name. When you use that set later, everything that you changed since then goes back too. AMC keeps 20 sets for you.
+
+A set changes only your own settings. It never changes a rule of the workspace, an agent, or a value that your organisation set. When a change costs something or sends words to a company, its line says so.
+
 ## Where AMC keeps your settings
 
 AMC keeps only what you changed, in one file for each person. The file is in the AMC home folder (`AMC_HOME`, or `~/.config/amc`) and never in a project:
@@ -20,7 +28,7 @@ AMC keeps only what you changed, in one file for each person. The file is in the
 
 This file is not signed, and nothing in it gives a right. It holds no key and no password. Rules for agents, approvals and limits stay in the signed files of the workspace. A setting of yours can make AMC stricter than these rules, never looser.
 
-A second file, `state/settings-before/<the same name>.json`, holds what your last ten changes replaced. Undo reads it. When you delete it, only the way back is gone.
+Your own sets are in `state/settings-sets/<the same name>.json`. A third file, `state/settings-before/<the same name>.json`, holds what your last ten changes replaced. Undo reads it. When you delete it, only the way back is gone.
 
 AMC does not change these files for a program that an AI agent started. When AMC cannot read the file, it works with its own values and says so. **Put everything back** then starts a new file.
 
@@ -67,6 +75,9 @@ amc settings get chat.effort          # shows one with everything it can be
 amc settings set chat.effort high     # changes one
 amc settings reset chat.effort        # puts one back
 amc settings reset --all              # puts all of yours back
+amc settings sets                     # shows the ready sets and your own
+amc settings sets --keep evening      # keeps your settings as they are now as a set
+amc settings use careful              # shows what a set changes, asks, and changes it
 amc settings undo                     # takes back your last change, and after it the one before
 ```
 
@@ -83,6 +94,8 @@ The routes under `/api/v1/settings` work on the file of the signed-in person. No
 | `GET /api/v1/settings` | Every setting with its words, its value, where the value comes from and what it can be. `before` holds what your last change replaced: send it as `values` to take that change back |
 | `PATCH /api/v1/settings` | Changes some: `{"values":{"chat.effort":"high","look.glass":null}}`. `null` puts one back. When one value does not fit, nothing changes |
 | `DELETE /api/v1/settings` | Puts everything back. The body is `{"confirmed":true}` |
+| `POST /api/v1/settings/sets` | Keeps the settings as a set: `{"name":"evening"}`. `sets` in the answer of the first route holds all of them, with the values |
+| `DELETE /api/v1/settings/sets` | Removes a set of the person: `{"name":"evening"}` |
 | `GET /api/v1/settings/chat?provider=&model=&tools=` | What a new chat with this AI can choose, and what it starts with |
 | `GET /api/v1/policy/settings` | The settings of the workspace, with the signed file each one stands in |
 | `POST /api/v1/policy/settings` | An owner changes some of one file: `{"values":{"records.copy-warning":3},"seen":"<digest from the answer above>"}`. AMC answers 409 `WEAKER_NEEDS_YES` with a sentence when the change makes it less strict. `"confirmed":true` does it |

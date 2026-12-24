@@ -4,6 +4,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { forgetSet, keepSet } from "../settings/profiles.js";
 import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
 import { chatView, NOBODY, settingsView } from "../settings/settingsView.js";
@@ -13,6 +14,7 @@ import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
 
 const PREFIX = "/api/v1/settings";
 const changes = z.strictObject({ values: z.record(settingIdShape, storedValue.nullable()).refine(values => Object.keys(values).length > 0) });
+const named = z.strictObject({ name: z.string().max(200) });
 const yes = z.strictObject({ confirmed: z.literal(true) });
 const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]) });
 const notUnderstood = (): SettingsError => new SettingsError("INPUT_INVALID", 400, "AMC did not understand this request. Nothing changed. Open the page again.");
@@ -50,6 +52,8 @@ export async function handleSettingsRoute(
     }
     else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
     else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));
+    else if (pathname === `${PREFIX}/sets` && method === "POST") await change(named, (own, input) => { keepSet(own, input.name); });
+    else if (pathname === `${PREFIX}/sets` && method === "DELETE") await change(named, (own, input) => forgetSet(own, input.name));
     else apiError(res, 404, "AMC does not know this address.", "NOT_FOUND");
   } catch (error) {
     const known = isRequestBodyError(error) ? notUnderstood() : error;

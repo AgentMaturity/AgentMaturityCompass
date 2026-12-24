@@ -4,8 +4,9 @@ import { plainErrorText } from "./plainError.js";
 import { themeChoice } from "./shell.js";
 import { start } from "./look/frame.js";
 import { onReturn, stale } from "./self/reads.js";
-import { acts, asKept, changed, drawPart, followLook, open, readKept } from "./preferences/change.js";
+import { acts, changed, drawPart, followLook, open, readKept } from "./preferences/change.js";
 import { nameOf } from "./preferences/rows.js";
+import { asKept } from "./preferences/several.js";
 import { placeAt, shown, view } from "./preferences/view.js";
 
 const root = document.documentElement;

@@ -4,4 +4,8 @@
 
 Every change of a setting can be taken back. The page **Settings** shows the button **Undo** after a change, and **What I changed** keeps it for the last one. `amc settings undo` does the same in a terminal, one change after the other, also after everything was put back.
 
+Ready sets change many settings with one press: Balanced, Careful, Quick, Thorough, Private, Programming and Easy to read. The page shows each change with a tick before anything counts. You can keep your own settings as a set under a name. In a terminal: `amc settings sets` and `amc settings use careful`.
+
+freeze-exception: SH-UI - `amc settings sets` Show the ready sets of settings and your own.
+freeze-exception: SH-UI - `amc settings use` Show what a set of settings changes, and use it.
 freeze-exception: SH-UI - `amc settings undo` Take back the last change of your own settings.

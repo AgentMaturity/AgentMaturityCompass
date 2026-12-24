@@ -44,3 +44,17 @@
 @media (forced-colors: active) {
   .s-parts a[aria-current] { outline: 2px solid Highlight; }
 }
+/* What a set or a file would change, each line with a tick. */
+.s-plan { width: min(820px, 100vw - 28px); }
+.s-plan .table-wrap { margin-top: 20px; }
+.s-plan td { vertical-align: top; }
+.s-tick { display: flex; gap: 12px; align-items: flex-start; font-weight: 600; cursor: pointer; }
+.s-tick input { flex: none; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--ink); }
+.s-tick small { display: block; margin-top: 4px; color: var(--ink-2); font-size: 15px; font-weight: 400; }
+.s-left { margin-top: 18px; }
+.s-left summary { min-height: 44px; padding: 10px 0; color: var(--ink-2); font-weight: 600; cursor: pointer; }
+.s-two { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.s-name { display: grid; gap: 8px; margin-top: 18px; }
+.s-name label { font-weight: 600; }
+.s-name input { width: 100%; }
+.s-name .actions { margin-top: 12px; }

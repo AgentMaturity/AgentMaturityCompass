@@ -48,7 +48,7 @@ export interface Settings {
   readonly problem: string | null;
 }
 
-const fits = (control: SettingControl, value: SettingValue | undefined): value is SettingValue => value !== undefined && valueSchema(control).safeParse(value).success;
+export const fits = (control: SettingControl, value: SettingValue | undefined): value is SettingValue => value !== undefined && valueSchema(control).safeParse(value).success;
 
 /** The values an organisation sets for everybody on this computer (src/managed/managedPolicy.ts). */
 function fixedValues(): Readonly<Record<string, SettingValue>> {

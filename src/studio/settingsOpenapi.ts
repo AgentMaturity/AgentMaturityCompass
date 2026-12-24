@@ -24,7 +24,9 @@ const chatSetting = object({ ...words,
 }, always);
 const view = full({ groups: list(full({ id: text, title: text, about: text })), settings: list(setting),
   keeps: { ...flag, description: "Whether AMC keeps changes for this person. Without an account the browser can keep them." }, problem: { type: ["string", "null"] },
-  before: { type: ["object", "null"], additionalProperties: value, description: "What the last change replaced. Send it as values to take that change back. Null: there is nothing to take back." } });
+  before: { type: ["object", "null"], additionalProperties: value, description: "What the last change replaced. Send it as values to take that change back. Null: there is nothing to take back." },
+  sets: list(object({ id: text, title: text, about: text, values: { type: "object", additionalProperties: value, description: "The settings it changes. Null: what AMC came with. Send the wanted ones as values." },
+    mine: { const: true, description: "The person kept it." } }, ["id", "title", "about", "values"])) });
 const write = { sessionOnly: true, nativeIntent: true, data: view, responses: {
   "400": { description: "A value does not fit its setting. The error says what it can be. Nothing changed." },
   "403": { description: "Nobody with an account is signed in, or the organisation set this value." },
@@ -32,6 +34,8 @@ const write = { sessionOnly: true, nativeIntent: true, data: view, responses: {
   "409": { description: "AMC cannot use the file with the settings. The error says why." },
   "503": { description: "Another window is saving the settings. Try again." }
 } };
+
+const oneName = { ...full({ name: { ...text, minLength: 1, maxLength: 40 } }), additionalProperties: false };
 
 const digest = { ...text, pattern: "^[a-f0-9]{64}$" };
 const keptView = full({
@@ -71,6 +75,8 @@ export function settingsOperations(): Paths {
       description: "values names the settings to change. null puts one back to its default. Either all of them change or none.",
       body: { ...full({ values: { type: "object", minProperties: 1, additionalProperties: value } }), additionalProperties: false } },
     { method: "DELETE", path: "/settings", ...write, summary: "Put all settings of the signed-in person back",
-      body: { ...full({ confirmed: { const: true } }), additionalProperties: false } }
+      body: { ...full({ confirmed: { const: true } }), additionalProperties: false } },
+    { method: "POST", path: "/settings/sets", ...write, summary: "Keep the signed-in person's settings as a set", description: "The same name again replaces that set.", body: oneName },
+    { method: "DELETE", path: "/settings/sets", ...write, summary: "Remove a set that the signed-in person kept", body: oneName }
   ]);
 }

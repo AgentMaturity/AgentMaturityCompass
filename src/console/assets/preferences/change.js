@@ -8,22 +8,11 @@ import { quiet } from "../look/boxes.js";
 import { btn } from "../look/kit.js";
 import { PARTS } from "./parts.js";
 import { controlOf, rowsOf, typedValue, valueWords } from "./rows.js";
+import { asKept, beforeOf, changeSome, here, namesOf, planActs, saving, settingAt, UNDO } from "./several.js";
 import { partView } from "./view.js";
-
-const settingAt = (api, id) => rowsOf(api.state).find((one) => one.id === id);
-const here = () => getCurrentUser()?.settings ? {} : chosenHere();
-/** A field shows what AMC keeps. Without this, a new drawing would put back what was typed there. */
-export const asKept = (field) => { if (field?.defaultValue !== undefined) field.value = field.defaultValue; };
 
 export const readKept = () => readApi("/api/v1/policy/settings").catch(() => null);
 
-/** Until the answer nothing else draws the page. */
-async function saving(api, save) {
-  api.set({ saving: true });
-  try { return await save(); } finally { api.set({ saving: false }); }
-}
-
-const UNDO = btn("Undo", { act: "set-undo" });
 /** `before` holds what the change replaced. Undo sends it back the same way, so a signed value is signed again and asks again. */
 function saved(api, id, patch, before) {
   asKept(controlOf(id));
@@ -31,21 +20,6 @@ function saved(api, id, patch, before) {
   const one = settingAt(api, id), words = valueWords(one);
   api.toast(`${one.title}${words && `: ${words}`}. Saved${one.file ? " for everybody here" : ""}.`, { button: UNDO });
 }
-const beforeOf = (one) => ({ [one.id]: ["you", "workspace"].includes(one.from) ? one.value : null });
-
-/** Changes several settings of the person at once, for a set, a file or taking a change back. `words` says what happened. */
-export async function changeSome(api, values, words) {
-  const before = Object.assign({}, ...Object.keys(values).map((id) => beforeOf(settingAt(api, id))));
-  const view = await saving(api, () => keepChoices(values));
-  document.querySelectorAll("[data-setting]").forEach(asKept);
-  api.draw({ ...(view && { view }), here: here(), before });
-  api.toast(words, { button: UNDO });
-}
-/** The names of these settings, for a sentence. */
-export const namesOf = (api, ids) => {
-  const titles = ids.map((id) => settingAt(api, id)?.title).filter(Boolean);
-  return titles.length > 3 ? `${titles.length} settings` : titles.join(", ");
-};
 async function takeBack(api, values) {
   const ids = Object.keys(values), one = settingAt(api, ids[0]);
   if (one?.file) return changeKept(api, one, values[one.id]);
@@ -112,7 +86,7 @@ export function changed(api, field) {
 }
 
 export const acts = {
-  ...Object.assign({}, ...PARTS.map((part) => part.acts)),
+  ...Object.assign({}, ...PARTS.map((part) => part.acts)), ...planActs,
   "set-switch": (id, _, api) => change(api, id, !settingAt(api, id).value),
   "set-choice": (named, _, api) => change(api, named.split("=", 1)[0], named.slice(named.indexOf("=") + 1)),
   "set-tick"(named, _, api) {
