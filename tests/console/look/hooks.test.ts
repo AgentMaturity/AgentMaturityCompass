@@ -97,4 +97,45 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     const format = { kind: "format", formatter: "gofmt" };
     expect(sent).toEqual([["form", { form: { kind: "keep", names: [".env", "letters/private"] } }, "undefined"], ["form", { form: format }, "undefined"], ["add", { form: format, mark }, "string"]]);
   });
+
+  mineBrowser("Tick the hooks of another program, take them over, and take them back", async ({ page, console: base }) => {
+    const sent: unknown[] = [], theirs = { program: "Claude Code", place: "~/.claude/settings.json", event: "PreToolUse", tools: "Bash", line: "sh ~/guard.sh '<img src=x>'", notes: [] as string[], ready: false };
+    let last: unknown = null;
+    const imports = () => ({ not: null, last, closed: [{ place: "~/.codex/config.toml", why: "AMC did not open it." }],
+      hooks: [{ ...theirs, id: "1".repeat(16), verdict: "fits" }, { ...theirs, id: "2".repeat(16), verdict: "no", event: "PostToolUse", line: "npx prettier", notes: ["An AI could change it."], ready: true }] });
+    await page.route("**/api/v1/hooks**", async route => {
+      const request = route.request(), path = new URL(request.url()).pathname;
+      if (request.method() !== "POST") return route.fulfill({ json: { ok: true, data: path.endsWith("/import") ? imports() : list } });
+      const { password, ...body } = request.postDataJSON() as Record<string, unknown>;
+      sent.push([path.split("/").at(-1), body, typeof password]);
+      last = path.endsWith("/undo") ? null : { hooks: 1, at: 1 };
+      await route.fulfill({ json: { ok: true, data: path.endsWith("/form") ? { sentence: "AMC takes over 1 hook.", why: null, writes: [{ path: ".amc/hooks/guard.sh", text: "exit 0\n" }], beside: [], warnings: [], counts: "The next chat has it.", mark } : list } });
+    });
+    await page.goto(base + "/hooks?take=1");
+    const main = page.locator("#main");
+    await main.getByText("1 of 2 fit.").waitFor();
+    await fits(page);
+    expect(await main.getByRole("checkbox").count()).toBe(1);
+    expect(await main.locator("img").count()).toBe(0);
+    expect(await main.getByRole("link", { name: "Make the ready hook" }).getAttribute("href")).toContain("new=1");
+    await main.getByRole("button", { name: "Look at what I ticked" }).click();
+    await page.getByText("Tick at least one hook first.").waitFor();
+    await main.getByRole("checkbox").check();
+    await main.getByRole("button", { name: "Look at what I ticked" }).click();
+    await main.getByText("This is what AMC writes.").waitFor();
+    await main.getByRole("button", { name: "Choose again" }).click();
+    expect(await main.getByRole("checkbox").isChecked()).toBe(true);
+    await main.getByRole("button", { name: "Look at what I ticked" }).click();
+    await main.getByRole("button", { name: "Take them over" }).click();
+    await page.locator("#q-word").fill(randomUUID());
+    await page.locator("#q-word").press("Enter");
+    await main.getByText("Your hooks are here.").waitFor();
+    await page.goto(base + "/hooks?take=1");
+    await main.getByRole("button", { name: "Take it back" }).click();
+    await page.locator("#q-word").fill(randomUUID());
+    await page.locator("#q-word").press("Enter");
+    await main.getByText("The hooks are as they were before.").waitFor();
+    const form = { kind: "import", ids: ["1".repeat(16)] };
+    expect(sent).toEqual([["form", { form }, "undefined"], ["form", { form }, "undefined"], ["add", { form, mark }, "string"], ["undo", {}, "string"]]);
+  });
 }

@@ -11,6 +11,7 @@ import type { NativeExtensionHookFailure } from "./nativeExtensionHooks.js";
 import type { NativeExtensionHookEvent } from "./nativeExtensionHookSchema.js";
 import type { NativeHookRuntime, PermissionHookAnswer } from "./nativeHookRuntime.js";
 import { hookChildPath, outsideHookWorkspace, resolveHookProgram } from "./nativeCommandHookArgv.js";
+import { inputsFor } from "./claudeHookInput.js";
 import { hookAnswerOf, safeHookText } from "./nativeCommandHookAnswer.js";
 import { filesAfter, filesBefore, StartedCalls, watchFiles, type ClosedRow } from "./hookFiles.js";
 import { hookRunRow, type HookRunRecorder } from "./nativeCommandHookEvidence.js";
@@ -108,11 +109,24 @@ async function spawnHook(handler: NativeCommandHookHandler, input: Record<string
 export async function runNativeCommandHook(handler: NativeCommandHookHandler, input: Record<string, unknown>, workspace: string,
   references: readonly NativeCommandHookReference[], signal?: AbortSignal, files?: readonly string[]): Promise<NativeCommandHookRun> {
   const started = performance.now();
+  let inputs: readonly Record<string, unknown>[];
+  try { inputs = inputsFor(handler, input, workspace); } catch { return { ...NO_RUN, handler, reason: "AMC could not read this patch for the hook" }; }
+  // A program that knows no patch runs once for each file of it. The first no counts, and a question counts more than nothing.
+  let answer: NativeCommandHookRun | undefined;
+  for (const one of inputs) {
+    const run = await runOnce(handler, one, workspace, references, signal, files);
+    if (answer === undefined || run.decision !== "abstain") answer = run;
+    if (run.decision === "deny") break;
+  }
+  return { ...answer ?? { ...NO_RUN, handler, decision: "abstain" }, durationMs: Math.round(performance.now() - started) };
+}
+const NO_RUN = { decision: "deny" as const, ignored: [], exitCode: null, terminatedBy: null, durationMs: 0, stderr: "" };
+
+async function runOnce(handler: NativeCommandHookHandler, input: Record<string, unknown>, workspace: string, references: readonly NativeCommandHookReference[], signal: AbortSignal | undefined, files: readonly string[] | undefined): Promise<NativeCommandHookRun> {
   const outcome = await spawnHook(handler, input, workspace, references, signal, files);
-  const durationMs = Math.round(performance.now() - started);
-  if (typeof outcome === "string") return { handler, decision: "deny", reason: outcome, ignored: [], exitCode: null, terminatedBy: null, durationMs, stderr: "" };
+  if (typeof outcome === "string") return { ...NO_RUN, handler, reason: outcome };
   const answer = hookAnswerOf(outcome, handler.event);
-  const common = { handler, exitCode: outcome.exitCode, terminatedBy: outcome.terminatedBy, durationMs, stderr: safeHookText(outcome.stderr.text) };
+  const common = { handler, exitCode: outcome.exitCode, terminatedBy: outcome.terminatedBy, durationMs: 0, stderr: safeHookText(outcome.stderr.text) };
   if (answer.kind === "deny") return { ...common, decision: "deny", reason: answer.reason, ignored: [] };
   return { ...common, decision: answer.kind, ignored: answer.kind === "abstain" ? answer.ignored : [] };
 }

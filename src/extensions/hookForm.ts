@@ -1,34 +1,28 @@
-import { statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { z } from "zod";
-import { hooksComponent } from "../harness/harnessWorkspace.js";
-import { loadManagedState } from "../managed/managedPolicy.js";
-import { houseChanged } from "../org/houseEvents.js";
-import { admitFolderContent } from "../security/workspaceTrust.js";
 import { strangeTools } from "../skills/claudeToolNames.js";
-import { StepRefusal } from "../studio/localOwner.js";
-import { readContainedOrNull, writeContained } from "../utils/containedFs.js";
-import { sha256Hex } from "../utils/hash.js";
-import { readHooks, type HooksState } from "./hookDesk.js";
-import { asSteps, changed, NOT_NOW, refuse, refuseHookDecisions, type HookStep } from "./hookSteps.js";
-import { readHookTexts } from "./hookTexts.js";
+import type { StepRefusal } from "../studio/localOwner.js";
+import { readContainedOrNull } from "../utils/containedFs.js";
+import { readHooks } from "./hookDesk.js";
+import { lineScript, lookForHooks, type TakenHook } from "./hookImport.js";
+import { refuse, refuseHookDecisions, type HookStep } from "./hookSteps.js";
 import { hookSentence } from "./hookWords.js";
+import { keepImport, newHookRefusal, planHookFiles, type HookWrites } from "./hookWrite.js";
 import { hookArgvRefusal, outsideHookWorkspace, resolveHookProgram } from "./nativeCommandHookArgv.js";
-import { commandHookTrustMark, hooksTreeReferences, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOK_LIMITS, NATIVE_COMMAND_HOOKS_DIR, NATIVE_COMMAND_HOOKS_REL,
-  NativeCommandHookError, parseNativeCommandHooks, trustNativeCommandHooks, type NativeCommandHookEvent } from "./nativeCommandHookConfig.js";
+import { NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOK_LIMITS, NATIVE_COMMAND_HOOKS_DIR, NATIVE_COMMAND_HOOKS_REL, type NativeCommandHookEvent } from "./nativeCommandHookConfig.js";
 import { formatHook, formattersHere, keepAwayHook } from "./readyHooks.js";
 import { HOOKS_COUNT, NEW_HOOK_STOPS, NEW_HOOK_WAITS } from "./whenItCounts.js";
 
 /**
  * A new hook by a form (docs/NATIVE_HOOKS.md). The browser sends the choices and nothing else. AMC makes the script and the
  * hooks file from them, shows both, and makes them once more when the person says yes: the fingerprint of what they read
- * has to come out again. The script is written first, then the file, then exactly this version is trusted. When one of these
- * steps fails, the folder holds a version that nobody trusts, so AMC refuses there instead of letting anything through.
+ * has to come out again (hookWrite.ts writes them). Hooks of Claude Code and Codex go the same way (hookImport.ts).
  */
 const LANGUAGES: Readonly<Record<"sh" | "node" | "python3", string>> = { sh: "sh", node: "js", python3: "py" };
 export const hookFormBody = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("format"), formatter: z.string().min(1).max(40) }),
   z.strictObject({ kind: z.literal("keep"), names: z.array(z.string().max(200)).min(1).max(20) }),
+  z.strictObject({ kind: z.literal("import"), ids: z.array(z.string().regex(/^[a-f0-9]{16}$/)).min(1).max(NATIVE_COMMAND_HOOK_LIMITS.handlers) }),
   z.strictObject({ kind: z.literal("own"), event: z.enum(NATIVE_COMMAND_HOOK_EVENTS), tools: z.string().max(NATIVE_COMMAND_HOOK_LIMITS.matcherBytes), seconds: z.int().min(1).max(NATIVE_COMMAND_HOOK_LIMITS.maxTimeoutMs / 1000),
     runs: z.discriminatedUnion("by", [z.strictObject({ by: z.literal("program"), path: z.string().min(1).max(1_024) }),
       z.strictObject({ by: z.literal("script"), language: z.enum(["sh", "node", "python3"]), text: z.string().min(1).max(NATIVE_COMMAND_HOOK_LIMITS.fileBytes) })]) })
@@ -72,7 +66,8 @@ function ownProgram(workspace: string, event: NativeCommandHookEvent, path: stri
   return program;
 }
 
-function made(workspace: string, form: HookForm): Made {
+const dashed = (event: string): string => event.replace(/(?!^)([A-Z])/g, "-$1").toLowerCase();
+function made(workspace: string, form: Exclude<HookForm, { kind: "import" }>): Made {
   if (form.kind === "keep") {
     const { script, ...hook } = keepAwayHook(keepNames(form.names));
     // The names of the files arrive whole, however long the text is that goes into them; a command that is too long is refused by the script.
@@ -84,7 +79,7 @@ function made(workspace: string, form: HookForm): Made {
     const { script, ...hook } = formatHook(found, workspace);
     return { ...hook, seconds: 30, script: { language: "sh", text: script }, warnings: found.note === null ? [] : [found.note] };
   }
-  const { event, runs, seconds } = form, { matcher, warnings } = ownTools(event, form.tools), name = event.replace(/(?!^)([A-Z])/g, "-$1").toLowerCase();
+  const { event, runs, seconds } = form, { matcher, warnings } = ownTools(event, form.tools), name = dashed(event);
   if (runs.by === "script") return { event, matcher, seconds, name, script: { language: runs.language, text: runs.text.replaceAll("\r\n", "\n").replace(/\n*$/, "\n") }, warnings };
   return { event, matcher, seconds, name, script: null, program: ownProgram(workspace, event, runs.path),
     warnings: [...warnings, "If this program takes its settings from this folder and these can be a program, an AI could write them."] };
@@ -95,10 +90,10 @@ export interface NewHook {
   readonly sentence: string;
   /** What a ready hook is for, as it will stand beside it. */
   readonly why: string | null;
-  /** Exactly what AMC writes: the script when there is one, and the hooks file. */
-  readonly writes: readonly { readonly path: string; readonly text: string }[];
+  /** Exactly what AMC writes: the scripts, and the hooks file. */
+  readonly writes: HookWrites["writes"];
   /** Files that stand beside them already. The trust covers them too. */
-  readonly beside: readonly { readonly path: string; readonly text: string | null }[];
+  readonly beside: HookWrites["beside"];
   readonly warnings: readonly string[];
   /** When it counts, and what happens to the chats that are open. */
   readonly counts: string;
@@ -106,21 +101,49 @@ export interface NewHook {
   readonly mark: string;
 }
 
-const BEFORE: Readonly<Partial<Record<HooksState, string>>> = { ...NOT_NOW, none: undefined, works: undefined, off: undefined, waiting: "Look at the hooks that wait first.", changed: "Look at the changed file first." };
-function nameFor(taken: ReadonlySet<string>, name: string, ending: string): string {
-  for (let number = 1; ; number++) {
-    const file = `${name}${number === 1 ? "" : `-${number}`}.${ending}`;
-    if (!taken.has(file.toLowerCase())) return file;
-  }
-}
-type HooksFile = { hooks: Record<string, unknown[] | undefined> } & Record<string, unknown>;
+/** What each form comes to: the files, what is said about them, and the row that a yes leaves. */
+interface Planned { readonly files: HookWrites; readonly sentence: string; readonly why: string | null; readonly warnings: readonly string[]; readonly atOnce: boolean; readonly row: HookStep<void>["row"]; readonly after?: () => void }
 
-/** Why nobody can add a hook here now, or null. */
-export function newHookRefusal(workspace: string): string | null {
-  const { state } = readHooks(workspace);
-  // No hooks yet: the page has not said then that this folder would run none.
-  const { status } = hooksComponent(workspace, admitFolderContent(workspace).loaded, loadManagedState());
-  return BEFORE[state] ?? (status === "folder-not-trusted" ? NOT_NOW["folder-not-trusted"]! : status === "turned-off-by-floor" ? NOT_NOW["turned-off"]! : null);
+function planOwn(root: string, form: Exclude<HookForm, { kind: "import" }>): Planned {
+  const { event, matcher, why, seconds, acceptTruncatedInput, name, script, program, warnings } = made(root, form);
+  let command: readonly string[] = [];
+  const files = planHookFiles(root, free => {
+    const path = script === null ? null : free(name, `.${LANGUAGES[script.language]}`);
+    command = script === null ? [program!] : [script.language, path!];
+    return { scripts: script === null ? [] : [{ path: path!, text: script.text }], groups: [{ event, group: { ...(matcher === "" ? {} : { matcher }), hooks: [{ type: "command", command, ...(seconds === undefined ? {} : { timeout: seconds }),
+      ...(acceptTruncatedInput === undefined ? {} : { acceptTruncatedInput }), ...(why === undefined ? {} : { why }) }] } }] };
+  });
+  return { files, sentence: hookSentence({ event, matcher, argv: command }), why: why ?? null, warnings, atOnce: event === "UserPromptSubmit" && script === null,
+    row: { auditType: "HOOKS_DECIDED", payload: { decision: "trust", madeBy: "form", kind: form.kind, mark: files.mark, files: files.files } } };
+}
+
+function planImport(root: string, ids: readonly string[]): Planned {
+  const { finds, takes } = lookForHooks(root), chosen = [...new Set(ids)].map(id => takes.get(id));
+  if (chosen.some(one => one === undefined)) throw refuse("HOOKS_CHANGED", "The hooks over there changed since you looked. Look at them again.");
+  const taken = chosen as readonly TakenHook[], lines: string[] = [], before = readContainedOrNull(root, NATIVE_COMMAND_HOOKS_REL, NATIVE_COMMAND_HOOK_LIMITS.fileBytes)?.toString("utf8") ?? null;
+  const files = planHookFiles(root, free => {
+    const scripts: { path: string; text: string }[] = [];
+    const place = (file: string, text: string): string => {
+      const same = scripts.find(one => one.text === text);
+      if (same !== undefined) return same.path;
+      const [, name, ending] = /^(.*?)(\.[A-Za-z0-9]{1,8})?$/.exec(file.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[.-]+/, "")) ?? [], path = free(name || "script", ending ?? "");
+      scripts.push({ path, text });
+      return path;
+    };
+    const groups = taken.map(one => {
+      const names = one.copies.map(copy => basename(place(copy.name, copy.text))), program = one.found.program === "Codex" ? "codex" : "claude";
+      const path = place(`from-${program}-${dashed(one.event)}.sh`, lineScript(one, names));
+      lines.push(basename(path));
+      return { event: one.event, group: { ...(one.matcher === "" ? {} : { matcher: one.matcher }), hooks: [{ type: "command", command: ["sh", path], timeout: one.seconds, speaks: one.found.program === "Codex" ? "codex" : "claude-code", source: `${one.found.program}, ${one.found.place}` }] } };
+    });
+    return { groups, scripts };
+  });
+  const many = taken.length === 1 ? "1 hook" : `${taken.length} hooks`, guards = taken.some(one => NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(one.event));
+  return { files, sentence: `AMC takes over ${many}. ${taken.length === 1 ? "It counts" : "They count"} in this folder only, and ${taken.length === 1 ? "the one" : "the ones"} over there ${taken.length === 1 ? "stays as it is" : "stay as they are"}.`, why: null, atOnce: false,
+    warnings: [...new Set([...taken.flatMap((one, at) => one.found.notes.map(note => taken.length === 1 ? note : `${lines[at]}: ${note}`)), ...(guards ? ["AMC could not check that it still refuses. Give your AI an action that it should refuse, and look.", "In AMC a program that ends with a mistake refuses the action too."] : []),
+      "An older AMC cannot read this hooks file. It then refuses every action in the folder."])],
+    row: { auditType: "HOOKS_IMPORTED", payload: { mark: files.mark, hooks: taken.map(one => ({ from: one.found.program, place: one.found.place, event: one.event })), stayed: finds.hooks.length - taken.length, files: files.files } },
+    after: () => { keepImport(root, before, files, taken.length); } };
 }
 
 /** Reads only. The step writes, and it takes the fingerprint that the person saw. */
@@ -128,37 +151,13 @@ export function planNewHook(workspace: string, form: HookForm): { readonly shown
   refuseHookDecisions(workspace);
   const root = resolve(workspace), { state } = readHooks(root), before = newHookRefusal(root);
   if (before !== null) throw refuse("HOOKS_NOT_NOW", before);
-  const { event, matcher, why, seconds, acceptTruncatedInput, name, script, program, warnings } = made(root, form);
-  const bytes = readContainedOrNull(root, NATIVE_COMMAND_HOOKS_REL, NATIVE_COMMAND_HOOK_LIMITS.fileBytes), tree = asSteps(() => hooksTreeReferences(root));
-  const own = `${NATIVE_COMMAND_HOOKS_DIR}/`, file = script === null ? null : nameFor(new Set(tree.map(({ rel }) => rel.slice(own.length).split("/")[0]!.toLowerCase())), name, LANGUAGES[script.language]);
-  const command = script === null ? [program!] : [script.language, own + file!];
-  const now = bytes === null ? { hooks: {} } : JSON.parse(bytes.toString("utf8")) as HooksFile;
-  const group = { ...(matcher === "" ? {} : { matcher }), hooks: [{ type: "command", command, ...(seconds === undefined ? {} : { timeout: seconds }), ...(acceptTruncatedInput === undefined ? {} : { acceptTruncatedInput }), ...(why === undefined ? {} : { why }) }] };
-  const text = `${JSON.stringify({ ...now, hooks: { ...now.hooks, [event]: [...now.hooks[event] ?? [], group] } }, null, 2)}\n`;
-  try { parseNativeCommandHooks(text); if (script !== null) resolveHookProgram(script.language, root); } catch (error) {
-    if (error instanceof NativeCommandHookError) throw refuse("HOOKS_FORM", /more than/.test(error.message) ? `A folder can hold ${NATIVE_COMMAND_HOOK_LIMITS.handlers} hooks at most.` : error.message);
-    throw refuse("HOOKS_FORM", `AMC did not find ${script!.language} on this computer, and this hook needs it.`);
-  }
-  if (Buffer.byteLength(text) > NATIVE_COMMAND_HOOK_LIMITS.fileBytes) throw refuse("HOOKS_FORM", "The file with the hooks would get too long.");
-  // In the order in which AMC walks the folder.
-  const added = script === null ? [] : [{ rel: own + file!, sha256: sha256Hex(script.text) }], at = file === null ? 0 : tree.filter(({ rel }) => rel.slice(own.length).split("/")[0]! < file).length;
-  const references = [...tree.slice(0, at), ...added, ...tree.slice(at)], sha256 = sha256Hex(text), mark = commandHookTrustMark(sha256, references);
-  const writes = [...(script === null ? [] : [{ path: own + file!, text: script.text }]), { path: NATIVE_COMMAND_HOOKS_REL, text }];
-  const run = (): void => {
-    const again = loadNativeCommandHooks(root), then = again.status === "absent" ? again.paused?.sha256 : again.status === "trusted" ? again.sha256 : null;
-    if (then !== (bytes === null ? undefined : sha256Hex(bytes))) throw changed();
-    if (script !== null) writeContained(root, own + file!, script.text, 0o644, "create");
-    writeContained(root, NATIVE_COMMAND_HOOKS_REL, text, bytes === null ? 0o644 : statSync(join(root, NATIVE_COMMAND_HOOKS_REL)).mode & 0o777, bytes === null ? "create" : "replace");
-    asSteps(() => trustNativeCommandHooks(root, mark));
-    houseChanged(workspace, "HOOKS_CHANGED");
-  };
+  const { files, sentence, why, warnings, atOnce, row, after } = form.kind === "import" ? planImport(root, form.ids) : planOwn(root, form), { writes, beside, mark, allOff, run } = files;
   return {
-    shown: { sentence: hookSentence({ event, matcher, argv: command }), why: why ?? null, writes, mark, beside: (readHookTexts(root, tree) ?? []).map(one => ({ path: one.path, text: one.text })),
-      warnings: [...warnings, ...(now.allOff === true ? ["All hooks are off for now, so this one runs when you switch them on again."] : [])],
-      counts: event === "UserPromptSubmit" && script === null ? HOOKS_COUNT : state === "works" && script !== null ? NEW_HOOK_STOPS : NEW_HOOK_WAITS },
+    shown: { sentence, why, writes, beside, mark, warnings: [...warnings, ...(allOff ? ["All hooks are off for now, so this one runs when you switch them on again."] : [])],
+      counts: atOnce ? HOOKS_COUNT : state === "works" && writes.length > 1 ? NEW_HOOK_STOPS : NEW_HOOK_WAITS },
     step: read => {
       if (read !== mark) throw refuse("HOOKS_CHANGED", "Something changed since you looked. Look at it again.");
-      return { row: { auditType: "HOOKS_DECIDED", payload: { decision: "trust", madeBy: "form", kind: form.kind, mark, files: [{ rel: NATIVE_COMMAND_HOOKS_REL, sha256 }, ...references].map(one => ({ path: one.rel, sha256: one.sha256 })) } }, run };
+      return { row, run: () => { run(); after?.(); } };
     }
   };
 }

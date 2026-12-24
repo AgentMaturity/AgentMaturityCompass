@@ -184,3 +184,25 @@ it("shows a new hook without writing it, then writes exactly that with the passw
   expect(await send("POST", "/add", { form, mark: next.mark, password: RIGHT })).toMatchObject({ status: 409, code: "HOOKS_NOT_SAVED" });
   expect(rows().slice(-2)).toMatchObject([{ auditType: "HOOKS_DECIDED" }, { auditType: "HOOKS_DECISION_FAILED", step: "HOOKS_DECIDED" }]);
 });
+
+it("takes hooks of Claude Code over and back, with the password and a signed row each time", async () => {
+  await send("POST", "/decision", { decision: "trust", mark: await markNow(), password: RIGHT });
+  const had = readFileSync(join(workspace, ".amc", "hooks.json"), "utf8");
+  mkdirSync(join(workspace, ".claude"));
+  writeFileSync(join(workspace, ".claude", "settings.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "true private-word" }, { type: "http", url: "https://example.com" }] }] } }));
+  expect(await send("GET", "/import", undefined, null)).toMatchObject({ status: 403 });
+  const found = (await send("GET", "/import")).data;
+  expect(found).toMatchObject({ not: null, last: null, hooks: [{ verdict: "fits" }, { verdict: "no" }] });
+  const form = { kind: "import", ids: [found.hooks[0].id] };
+  expect(await send("POST", "/form", { form: { ...form, ids: [found.hooks[1].id] } })).toMatchObject({ status: 409, code: "HOOKS_CHANGED" });
+  const shown = (await send("POST", "/form", { form })).data;
+  expect(readFileSync(join(workspace, ".amc", "hooks.json"), "utf8")).toBe(had);
+  expect((await send("POST", "/add", { form, mark: shown.mark, password: RIGHT })).data).toMatchObject({ state: "works", mark: shown.mark });
+  expect(rows().at(-1)).toMatchObject({ auditType: "HOOKS_IMPORTED", mark: shown.mark, stayed: 1, hooks: [{ from: "Claude Code", place: ".claude/settings.json", event: "Stop" }] });
+  expect((await send("GET", "/import")).data.last).toMatchObject({ hooks: 1 });
+  expect(await send("POST", "/import/undo", { password: "another-word" })).toMatchObject({ status: 403 });
+  expect((await send("POST", "/import/undo", { password: RIGHT })).data).toMatchObject({ state: "works" });
+  expect(readFileSync(join(workspace, ".amc", "hooks.json"), "utf8")).toBe(had);
+  expect(rows().at(-1)).toMatchObject({ auditType: "HOOKS_IMPORT_UNDONE", before: shown.mark });
+  expect(JSON.stringify(rows())).not.toContain("private-word");
+});

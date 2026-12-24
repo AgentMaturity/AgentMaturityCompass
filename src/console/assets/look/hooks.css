@@ -38,9 +38,11 @@ body[data-page=hooks] [data-result] { margin-bottom: 14px; }
 .k-decide p { max-width: 60ch; margin-top: 6px; color: var(--ink-2); }
 .k-decide .btn { flex: none; }
 /* The form for a new hook (assets/hooks/form.js). */
-.lede + :is(.k-cards, .points) { margin-top: 32px; }
+.lede + :is(.k-cards, .points, form) { margin-top: 32px; }
 .k-card h2 { font-size: 22px; }
 .k-card form { display: flex; flex-direction: column; flex: 1; gap: 16px; }
+.k-tick { display: flex; gap: 12px; flex: 1; min-width: 0; min-height: 44px; align-items: center; cursor: pointer; }
+.k-tick input { flex: none; width: 22px; height: 22px; accent-color: var(--ink); }
 .k-own { display: grid; gap: 18px; max-width: 760px; margin-top: 18px; }
 body[data-page=hooks] main .field-in { display: grid; gap: 6px; font-weight: 600; }
 body[data-page=hooks] main .field-in small { font-size: 15px; font-weight: 400; color: var(--ink-2); }

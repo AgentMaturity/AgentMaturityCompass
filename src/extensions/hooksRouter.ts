@@ -5,12 +5,15 @@ import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "../a
 import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
 import { readHooks } from "./hookDesk.js";
-import { hookFormBody, newHookRefusal, planNewHook } from "./hookForm.js";
+import { hookFormBody, planNewHook } from "./hookForm.js";
+import { lookForHooks } from "./hookImport.js";
 import { NOTHING, planHookSwitching, planHookTrust, planHookTry, planHookUntrust, type HookStep } from "./hookSteps.js";
+import { lastImport, newHookRefusal, planImportUndo } from "./hookWrite.js";
 import { formattersHere } from "./readyHooks.js";
 
 /**
- * The hooks of this folder in the browser (docs/NATIVE_HOOKS.md): what runs, the programs, the trust, the switches, a try, and a new hook by a form. Only the
+ * The hooks of this folder in the browser (docs/NATIVE_HOOKS.md): what runs, the programs, the trust, the switches, a try, a new hook by a form,
+ * and hooks of Claude Code and Codex. Only the
  * owner at this computer gets here (isOwnerPath in nativeAdmission.ts). A decision is planned first, so what stands in its
  * way costs no try of the password; then the password, then the signed row, then the change.
  */
@@ -18,6 +21,7 @@ const mark = z.string().regex(/^[a-f0-9]{64}$/), password = z.string().min(1).ma
 const decisionBody = z.union([z.strictObject({ decision: z.literal("trust"), mark, password }), z.strictObject({ decision: z.literal("untrust"), password })]);
 const hook = z.string().regex(/^[A-Za-z]{1,32}:\d{1,2}$/), tryBody = z.strictObject({ hook, mark });
 const lookBody = z.strictObject({ form: hookFormBody }), addBody = z.strictObject({ form: hookFormBody, mark, password });
+const undoBody = z.strictObject({ password });
 const switchBody = z.strictObject({ hook: hook.optional(), off: z.boolean(), mark, password });
 
 /** The signed row, then the step. Null when the sign-in ended. A step that did not work out leaves a row of its own. */
@@ -43,15 +47,20 @@ export async function handleHooksRoute(pathname: string, method: string, req: In
       return true;
     }
     if (pathname === "/api/v1/hooks/form" && method === "GET") { apiSuccess(res, { not: newHookRefusal(workspace), formatters: formattersHere(workspace) }); return true; }
+    if (pathname === "/api/v1/hooks/import" && method === "GET") {
+      const last = lastImport(workspace), { finds } = lookForHooks(workspace);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, { ...finds, not: newHookRefusal(workspace), last: last === null ? null : { hooks: last.hooks, at: last.at } });
+      return true;
+    }
     if (pathname === "/api/v1/hooks/form" && method === "POST") {
       const { form } = await ownerInput(req, context, lookBody, NOTHING), { shown } = planNewHook(workspace, form); // writes nothing
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, shown);
       return true;
     }
-    if (pathname === "/api/v1/hooks/add" && method === "POST") {
-      const input = await ownerInput(req, context, addBody, NOTHING);
+    if ((pathname === "/api/v1/hooks/add" || pathname === "/api/v1/hooks/import/undo") && method === "POST") {
+      const add = pathname.endsWith("/undo") ? null : await ownerInput(req, context, addBody, NOTHING), input = add ?? await ownerInput(req, context, undoBody, NOTHING);
       try {
-        const step = planNewHook(workspace, input.form).step(input.mark);
+        const step = add === null ? planImportUndo(workspace) : planNewHook(workspace, add.form).step(add.mark);
         await owner.confirm(input.password, { about: "hooks of this folder", nothing: NOTHING });
         if (await carryOut(context, owner, step) !== null) apiSuccess(res, readHooks(workspace));
       } finally { input.password = ""; }

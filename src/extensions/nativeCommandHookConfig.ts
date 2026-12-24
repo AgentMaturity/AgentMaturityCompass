@@ -87,6 +87,8 @@ const handlerSchema = z.object({
   acceptTruncatedInput: z.boolean().optional(),
   /** A person paused this one (hookSwitch.ts). A build before it refuses a file that uses it (the schema is strict). */
   off: z.boolean().optional(),
+  /** The program was written for Claude Code or Codex and gets the names that it knows (claudeHookInput.ts). An older build refuses the file. */
+  speaks: z.enum(["claude-code", "codex"]).optional(),
   /** HL-05: notes only. A build before them refuses a file that uses them (the schema is strict). */
   ...controlNoteFields
 }).strict();
@@ -100,6 +102,7 @@ export interface NativeCommandHookHandler {
   readonly argv: readonly string[];
   readonly timeoutMs: number;
   readonly acceptTruncatedInput: boolean;
+  readonly speaks?: "claude-code" | "codex";
   /** 1-based position among the event's handlers, for reports. */
   readonly index: number;
   /** HL-05: set only when the handler states at least one note, so a handler without notes keeps its earlier shape. */
@@ -121,7 +124,7 @@ function hookListOf(text: string): HookList {
       const matcher = group.matcher ?? "";
       parseCommandHookMatcher(matcher);
       for (const handler of group.hooks) {
-        const { type: _type, command: _command, timeout: _timeout, acceptTruncatedInput: _accept, off: paused, ...controlNote } = handler;
+        const { type: _type, command: _command, timeout: _timeout, acceptTruncatedInput: _accept, off: paused, speaks, ...controlNote } = handler;
         const argv = typeof handler.command === "string" ? handler.command.split(/\s+/).filter(part => part.length > 0) : [...handler.command];
         if (argv.length === 0 || argv.length > NATIVE_COMMAND_HOOK_LIMITS.argv) throw new NativeCommandHookError("HOOKS_INVALID", `A ${event} hook has an empty or oversized command.`);
         const refused = hookArgvRefusal(event, argv, NATIVE_COMMAND_HOOKS_DIR);
@@ -129,6 +132,7 @@ function hookListOf(text: string): HookList {
         (allOff || paused === true ? off : handlers).push(Object.freeze({ event, matcher, argv: Object.freeze(argv), index: ++index,
           timeoutMs: (handler.timeout ?? NATIVE_COMMAND_HOOK_LIMITS.defaultTimeoutMs / 1000) * 1000,
           acceptTruncatedInput: handler.acceptTruncatedInput === true,
+          ...(speaks === undefined ? {} : { speaks }),
           ...(Object.values(controlNote).some(value => value !== undefined) ? { controlNote: Object.freeze(controlNote) } : {}) }));
       }
     }
@@ -214,6 +218,8 @@ function trustedCommandHooksMark(workspace: string, opts: HighWaterOptions = {})
  */
 const acceptedRel = (workspace: string) => `hooks-trusted/${sha256Hex(workspaceScope(workspace))}.json`;
 const stateDir = (opts: HighWaterOptions) => dirname(highWaterPath(opts));
+/** Another file beside that record, for what belongs to the hooks of this folder. */
+export const hooksStatePlace = (workspace: string, what: string, opts: HighWaterOptions = {}): string => join(stateDir(opts), acceptedRel(workspace).replace(/\.json$/, `.${what}.json`));
 /** Every file of the accepted version with its digest, the hooks file first; null when the record cannot say. */
 function acceptedFiles(workspace: string, trusted: string, opts: HighWaterOptions): ReadonlyMap<string, string> | null {
   let accepted: { mark?: unknown; sha256?: unknown; references?: unknown } | null;

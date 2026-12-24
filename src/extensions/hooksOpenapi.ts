@@ -25,12 +25,15 @@ const choice = (kind: string, properties: Record<string, Record<string, unknown>
 const form = { oneOf: [
   choice("format", { formatter: { ...text, description: "One of the names that `GET /hooks/form` returned." } }),
   choice("keep", { names: { ...stringList, minItems: 1, maxItems: 20, description: "Files and folders, such as `.env`, `*.pem` or `letters/private`." } }),
+  choice("import", { ids: { ...stringList, minItems: 1, description: "Hooks that `GET /hooks/import` returned." } }),
   choice("own", { event: { ...text, enum: [...NATIVE_COMMAND_HOOK_EVENTS] }, tools: { ...text, description: "Exact names, or the start of a name with `*`. Empty for every tool." }, seconds: { ...integer, minimum: 1, maximum: 60 },
     runs: { oneOf: [only({ by: { ...text, enum: ["program"] }, path: { ...text, description: "The whole path of a program outside the folder." } }),
       only({ by: { ...text, enum: ["script"] }, language: { ...text, enum: ["sh", "node", "python3"] }, text })] } })
 ] };
 const newHook = full({ sentence: text, why: orNull("What a ready hook is for."), writes: list(full({ path: text, text })), beside: list(full({ path: text, text: orNull("Null when AMC does not show it.") })), warnings: stringList,
   counts: { ...text, description: "When it counts, and what happens to the chats that are open." }, mark: { ...text, description: "The fingerprint of the version that comes out, with every file." } });
+const found = full({ id: text, program: { ...text, enum: ["Claude Code", "Codex"] }, place: text, event: text, tools: text, line: orNull("Null when AMC does not show it because of a key."), verdict: { ...text, enum: ["fits", "changed", "no"] },
+  notes: { ...stringList, description: "What is different in AMC, or why it does not fit." }, ready: { ...flag, description: "The ready hook for changed files may do the same." } });
 const refused = {
   "400": { description: "AMC did not understand the request." },
   "403": { description: "Not an owner with an account at this computer, an AI's process, a wrong password, or records that do not verify." },
@@ -54,6 +57,10 @@ export function hooksOperations(): Paths {
       description: "Writes nothing. The answer holds exactly the files that `POST /hooks/add` writes for the same form.", body: only({ form }), responses: { "400": refused["400"], "403": refused["403"], "409": { description: "AMC cannot make this hook. The answer says why." } } },
     { method: "POST", path: "/hooks/add", sessionOnly: true, nativeIntent: true, data: hooks, summary: "Write a new hook and trust exactly that version",
       description: "AMC makes the files once more from the form. Their fingerprint has to be the one that the person read.", body: only({ form, mark: version, password }), responses: { ...refused, "409": { description: changed } } },
+    { method: "GET", path: "/hooks/import", sessionOnly: true, summary: "Read the hooks of Claude Code and Codex and what each would do in AMC", description: "Starts nothing and writes nothing. `POST /hooks/form` and `POST /hooks/add` take the chosen ones over.",
+      data: full({ hooks: list(found), closed: list(full({ place: text, why: text })), not: orNull("Why nobody can add a hook here now."), last: { ...full({ hooks: integer, at: integer }), nullable: true, description: "What can be taken back." } }) },
+    { method: "POST", path: "/hooks/import/undo", sessionOnly: true, nativeIntent: true, data: hooks, summary: "Take the last hooks from another program back",
+      description: "Only while nobody changed the hooks since. AMC sets the copies aside and uses the file from before again.", body: only({ password }), responses: { ...refused, "409": { description: changed } } },
     { method: "POST", path: "/hooks/try", sessionOnly: true, nativeIntent: true, data: tried, summary: "Try one trusted hook with a made-up action",
       description: "The program really runs. A signed row is written before it starts.", body: only({ hook: text, mark: version }), responses: { "400": refused["400"], "403": refused["403"], "409": { description: changed } } }
   ]);

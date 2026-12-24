@@ -72,7 +72,7 @@ export function hooksView(s) {
   const [known, fresh] = heading(s), open = toRead(s.state);
   return html`${notice(s)}${lede(known, fresh, s.state === "folder-not-trusted" ? s.why.replace(/: amc trust workspace$/, ".") : s.why)}
     ${s.state === "folder-not-trusted" && cmd("amc trust workspace", null)}
-    ${mayAdd(s) && html`<div class="actions"${s.state === "none" && html` data-lamp`}>${btn("New hook", { to: "./hooks?new=1", icon: "plus", go: s.state === "none" })}</div>`}
+    ${mayAdd(s) && html`<div class="actions"${s.state === "none" && html` data-lamp`}>${btn("New hook", { to: "./hooks?new=1", icon: "plus", go: s.state === "none" })}${btn("Take over hooks", { to: "./hooks?take=1" })}</div>`}
     ${s.state === "none" && first()}
     ${s.hooks.length > 0 && html`<section><h2 class="sr">Your hooks</h2><ul class="k-cards">${s.hooks.map(hook => card(hook, s))}</ul></section>`}
     ${allOff(s)}

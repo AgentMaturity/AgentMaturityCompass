@@ -39,17 +39,21 @@ const ownForm = ({ typed }) => html`<section class="pro"><h2>One of your own</h2
     ${send}</form></section>`;
 
 /** Exactly what will stand in the folder, before the password. */
-const look = ({ shown }) => html`${lede("Read it first.", "This is what AMC writes.", `${shown.why ? shown.why.replace(/\.?$/, ". ") : ""}${shown.sentence}`)}
+const words = form => form?.kind === "import" ? { title: "Take them over", yes: "Take them over", here: ["Your hooks are here.", "You trust them."] }
+  : { title: "Add this hook", yes: "Add it", here: ["Your hook is here.", "You trust it."] };
+export const look = ({ shown, form }) => html`${lede("Read it first.", "This is what AMC writes.", `${shown.why ? shown.why.replace(/\.?$/, ". ") : ""}${shown.sentence}`)}
   ${shown.warnings.length > 0 && html`<ul class="points">${shown.warnings.map(words => html`<li>${words}</li>`)}</ul>`}
   <section><h2>The new files</h2><div class="k-files">${shown.writes.map(file => program({ ...file, bytes: new TextEncoder().encode(file.text).length }, true))}</div></section>
   ${shown.beside.length > 0 && html`<section><h2>These stand there already</h2><p class="soft">Your yes covers them too.</p><div class="k-files">${shown.beside.map(file => program(file, false))}</div></section>`}
-  <section class="pane k-decide"><div><h2>Add this hook</h2><p>${shown.counts}</p></div><div class="actions">${btn("Change it", { act: "n-back" })}${btn("Add it", { act: "n-add", go: true })}</div></section>`;
+  <section class="pane k-decide"><div><h2>${words(form).title}</h2><p>${shown.counts}</p></div><div class="actions">${btn(form?.kind === "import" ? "Choose again" : "Change it", { act: "n-back" })}${btn(words(form).yes, { act: "n-add", go: true })}</div></section>`;
+
+export const newHooksAreHere = s => html`${lede(...words(s.form).here, s.added)}<div class="actions" data-lamp>${btn("Open Hooks", { to: "./hooks", go: true })}</div>`;
 
 export function newHookView(s) {
   const fallback = unavailable(s, "Hooks");
   if (fallback) return fallback;
   const way = back("./hooks", "Hooks");
-  if (s.added) return html`${way}${lede("Your hook is here.", "You trust it.", s.added)}<div class="actions" data-lamp>${btn("Open Hooks", { to: "./hooks", go: true })}</div>`;
+  if (s.added) return html`${way}${newHooksAreHere(s)}`;
   if (s.readOnly || s.start.not) return html`${way}${notice(s)}${lede("A new hook.", "Not now.", s.start.not ?? "")}`;
   if (s.shown) return html`${way}${look(s)}`;
   return html`${way}${lede("A new hook.", "What should it do?", "It runs with your rights, outside the fence. While this folder has hooks, AMC does not start Claude Code or Codex as helpers here.")}
@@ -58,20 +62,21 @@ export function newHookView(s) {
 
 /** What the person typed, as the address takes it. */
 function formOf(kind, typed) {
+  if (kind === "import") return { kind, ids: typed.ids };
   if (kind === "format") return { kind, formatter: typed.formatter };
   if (kind === "keep") return { kind, names: typed.names.split("\n").map(name => name.trim()).filter(Boolean) };
   const runs = typed.runs === "program" ? { by: "program", path: typed.path.trim() } : { by: "script", language: typed.runs, text: typed.script };
   return { kind, event: typed.event, tools: TOOL_MOMENTS.includes(typed.event) ? typed.tools : "", seconds: Number(typed.seconds), runs };
 }
-const missing = ({ kind, names, runs }) => kind === "keep" ? names.length === 0 && "Name at least one file or folder." || names.length > 20 && "Name at most 20."
+const missing = ({ kind, names, runs, ids }) => kind === "import" ? ids.length === 0 && "Tick at least one hook first." : kind === "keep" ? names.length === 0 && "Name at least one file or folder." || names.length > 20 && "Name at most 20."
   : kind === "own" && (runs.by === "program" ? !runs.path && "Write the whole path of the program." : !runs.text.trim() && "Write the script first.");
 
 export const newHookActs = {
   "n-back": (_, b, api) => { api.draw({ shown: null }); document.querySelector("#main h1")?.focus(); },
-  "n-add": (_, b, api) => api.show(html`<h2 tabindex="-1">Add this hook</h2><p>${api.state.shown.sentence}</p><p>${api.state.shown.counts}</p>${secret("n-confirm", "", "Add it")}`, { label: "Confirm your decision", look: "ask" }),
+  "n-add": (_, b, api) => api.show(html`<h2 tabindex="-1">${words(api.state.form).title}</h2><p>${api.state.shown.sentence}</p><p>${api.state.shown.counts}</p>${secret("n-confirm", "", words(api.state.form).yes)}`, { label: "Confirm your decision", look: "ask" }),
   ...writes({
     "n-look": async (kind, control, api) => {
-      const typed = { ...api.state.typed, ...Object.fromEntries(new FormData(control)) }, form = formOf(kind, typed), empty = missing(form);
+      const typed = { ...api.state.typed, ...Object.fromEntries(new FormData(control)), ids: new FormData(control).getAll("ids") }, form = formOf(kind, typed), empty = missing(form);
       if (empty) { api.toast(empty, { stay: true }); return; }
       const shown = await change(api, "hooks/form", { form });
       api.draw({ typed, form, shown });
