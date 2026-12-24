@@ -13,13 +13,13 @@ const free = (id, short, ask, help, ideas, values, name = v => v) =>
   question(id, short, ask, help, unique([...ideas, ...list(values[id])]).map(v => choice(v, name(v))), { many: true, add: true });
 
 function aiChoices(providers = []) {
-  const ais = providers.filter(p => p.id !== "stub" && !["ondevice", "chatgpt", "codex"].includes(p.id)
+  const ais = providers.filter(p => p.refused !== "rules" && p.id !== "stub" && !["ondevice", "chatgpt", "codex"].includes(p.id)
     && (p.local || p.credential?.configured || (!p.credential && p.models?.length)));
   return [...ais.flatMap(p => {
     const title = companyOf({ provider: p.id }) + (p.id.endsWith("-responses") ? " Responses" : p.id.endsWith("-audio") ? " Audio" : "");
     return p.models?.length ? p.models.map(m => choice(`${p.id}:${m.id}`, `${title} · ${m.name || m.id}`))
       : [choice(p.id + ":", title, p.local ? "If installed on this computer" : "")];
-  }), choice("stub", "Practice AI. Made-up answers, no key, no cost.")];
+  }), ...(providers.some(p => p.id === "stub" && p.refused === "rules") ? [] : [choice("stub", "Practice AI. Made-up answers, no key, no cost.")])];
 }
 
 const acting = values => values.autonomy === "act_with_approval";
@@ -91,6 +91,15 @@ export function neededFacts(readiness) {
 const language = code => {
   try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code) || code; } catch { return code; }
 };
+const termNames = id => id === "useCases" ? uses : id === "roles" ? roles : {};
+const termLabel = (id, value) => Object.hasOwn(termNames(id), value) ? termNames(id)[value] : labelFor(value);
+export function ruleRow({ questionId: id, value }) {
+  const state = { values: { [id]: value }, job: {}, options: {}, ask: Object.hasOwn(facts, id) ? [id] : undefined };
+  const q = rules(state).find(item => item.id === id);
+  if (!q || !filled(value)) return null;
+  const label = v => q.choices.find(c => c.value === v)?.label ?? (v === "none" ? "None of these" : termLabel(id, v));
+  return { ask: q.ask, answer: list(value).map(label).join(", ") };
+}
 function rules({ values, job, options, languages = [], readiness, ask }) {
   const needed = neededFacts(readiness);
   const first = ask ? [] : [
@@ -102,9 +111,9 @@ function rules({ values, job, options, languages = [], readiness, ask }) {
     const bank = options.questions?.adapt;
     const terms = id === "primaryStation" ? list(values.stations ?? job.stations)
       : options.catalogTerms?.[id] ?? (bank?.questions ?? bank ?? []).find(q => q.id === id)?.terms ?? [];
-    const names = id === "useCases" ? uses : id === "roles" ? roles : {};
+    const names = termNames(id);
     const top = Object.keys(names).filter(t => terms.includes(t));
-    const choices = unique([...top, ...terms]).map(t => choice(t, Object.hasOwn(names, t) ? names[t] : labelFor(t)));
+    const choices = unique([...top, ...terms]).map(t => choice(t, termLabel(id, t)));
     if (terms.length && ["useCases", "domains", "entityTypes", "dataClasses"].includes(id)) choices.push(choice("none", "None of these"));
     const [short, askText, help] = facts[id];
     return question(id, short, askText, help, choices, { optional: true, many: !["primaryStation", "riskClass"].includes(id), top: top.length });

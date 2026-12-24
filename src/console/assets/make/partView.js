@@ -1,4 +1,5 @@
 import { html } from "../look/html.js";
+import { unavailable } from "../look/parts/aiRules.js";
 import { btn } from "../look/kit.js";
 import { STAGE_SHORT } from "../a4Plain.js";
 import { missingToolMessage } from "../a4Choices.js";
@@ -46,7 +47,7 @@ function otherFields(s, q, edit) {
   if (q.optional && !q.choices.length) return html`<p>AMC could not find choices for this question. Leave it open and check the full form.</p>`;
   if (id === "providers") {
     const prefix = q.choices.find(c => c.value.endsWith(":") && value.startsWith(c.value))?.value;
-    return html`${prefix && input(id, "Model name", value.slice(prefix.length), "text", prefix)}
+    return html`${s.providers && unavailable(s)}${prefix && input(id, "Model name", value.slice(prefix.length), "text", prefix)}
       ${!s.providers ? html`<p>AMC could not read the list of AIs.</p>` : !s.providers.some(p => p.credential?.configured || p.local && p.models?.length && p.id !== "ondevice") &&
         html`<p>No AI is connected yet. ${btn("Connect one", { to: "./connect", quiet: true })}</p>`}`;
   }

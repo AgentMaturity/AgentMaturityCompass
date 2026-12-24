@@ -1,5 +1,8 @@
 // The plan of an agent as a paper with one question beside it. a4.js reads, sends and draws again. It calls `dress` with
 // what it knows, and puts the result in place of its own first panel. The job checks stay local until one confirmation records them.
+import { planDecision, planStep } from "../a4PlanStep.js";
+import { startSwitch, switchActs } from "./switchBox.js";
+import { aiPaper } from "./switchView.js";
 import { safetyWords } from "../a4Plain.js";
 import { QUESTION_LABELS } from "../a4Questions.js";
 import { html } from "../look/html.js";
@@ -13,7 +16,7 @@ import { backTo, briefAddress, lead } from "./briefView.js";
 import { listed, named } from "./needs.js";
 import { QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, iWrote, landAnswers, lastClosed, marks, missing, nameOf, openGate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan } from "./planWords.js";
 import { pic } from "./pics.js";
-import { partAddress, partOf } from "./partQuestions.js";
+import { partAddress, partOf, ruleRow } from "./partQuestions.js";
 import { dressRelease } from "./release.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -47,8 +50,10 @@ const works = (ctx, look) => {
   return html`The risk is ${marked(ctx, 0, risk, look)}. Approvals are ${marked(ctx, 1, strict, look)}, ${high ? "so nobody approves their own plan" : "so a person who is alone here may approve it"}. It works in ${marked(ctx, 2, land, look)}.`;
 };
 /** Setup, Rules and Go live: every answer of the quarter, in the words of its question. */
-const rows = (ctx) => html`<dl class="m-rows">${list(ctx.answers).map((answer) => html`<dt>${QUESTION_LABELS[answer.questionId]?.[0] ?? answer.questionId}</dt><dd dir="auto">${
-  answerWords(answer, ctx)}</dd>`)}</dl>`;
+const rows = (ctx) => html`<dl class="m-rows">${list(ctx.answers).map(answer => {
+  const row = ctx.stage === "adapt" ? ruleRow(answer) : null;
+  return html`<dt>${row?.ask ?? QUESTION_LABELS[answer.questionId]?.[0] ?? answer.questionId}</dt><dd dir="auto">${row?.answer ?? answerWords(answer, ctx)}</dd>`;
+})}</dl>`;
 
 const WRITES = {
   assemble: ({ stageRevision }) => {
@@ -162,6 +167,20 @@ function step(ctx, { move, plain }) {
     html`${btn(`Go to ${QUARTERS[ctx.project.stage]}`, { to: `./a4Project?project=${encodeURIComponent(ctx.project.projectId)}`, go: true })}${editPart(ctx)}`);
   const gate = openGate(ctx), closed = !["PENDING", "QUORUM_MET"].includes(gate?.status) && lastClosed(ctx), press = pressOf(ctx, move), gaps = missing(ctx);
   const here = ctx.stage === ctx.project.stage && !ctx.project.hold && ctx.project.stage !== "retired";
+  const decision = here && ctx.stage === "adapt" && planDecision(ctx.readiness, ctx);
+  const plan = here && ctx.stage === "adapt" && planStep(ctx);
+  const storage = ctx.project.planStorage;
+  if (plan && gate?.status === "QUORUM_MET" && !plan.id && !plan.drifted && !plan.wrongLink && !decision?.deferred &&
+    !ctx.project.residencyHeld && ctx.me?.roles?.includes("OWNER") && (ctx.project.destinationRegistry === "missing" ||
+    (ctx.project.destinationRegistry === "verified" && ["CONFIGURED", "PROFILE_REQUIRED"].includes(storage?.status))) &&
+    (decision?.optional || plan.held || codesOf(ctx.readiness, "plan_review_opened").includes("EFFECT_GATE_NOT_OPEN"))) {
+    return question(decision?.optional ? "Switch these rules on?" : "Switch the rules on",
+      "The plan is signed. Check where the records stay and which AIs every agent may ask.", slot("people"),
+      html`${btn("Review workspace rules", { act: "m-switch", cls: "a4-primary", go: true })}<button type="button" hidden data-switch-refresh data-a4-action="reload"></button>`);
+  }
+  if (decision?.approved && move.act?.press === "complete")
+    return html`<h2 id="a4StartTitle" tabindex="-1">Everybody has said yes</h2>${slot("people")}${aiPaper({ ...storage, place: storage.jurisdiction })}
+      <div class="actions">${slot("buttons")}</div>`;
   const second = here && secondAsk(ctx, move), run = here && runWords(move), own = oneMore(ctx, move);
   const votes = here && (second === "vote" || Boolean(move.act?.focus?.startsWith(".a4-approvals")));
   const reason = closed && list(closed.decisions).at(-1), asks = second === "wait" || gate?.status === "PENDING" && !votes && askedByMe(ctx, gate);
@@ -180,6 +199,7 @@ function step(ctx, { move, plain }) {
     ${slot("saved")}${slot("access")}${slot("people")}
     ${asks && html`<p class="m-msg" dir="auto">${message(ctx)}</p><p class="tiny">AMC cannot send plan requests to Teams or by mail yet. Send this yourself.</p>`}
     ${move.people && slot("invite")}
+    ${second === "vote" && plan?.current && aiPaper({ ...storage, place: storage.jurisdiction })}
     ${votes ? votePlace(second && move.act.focus) : run ? runActs(move) : html`<div class="actions">${gaps.brief || again ? btn(again ? "Change my answers" : "Answer them", { to: briefOf(ctx), go: true }) : press && here ? chainButton(press)
       : asks ? btn("Copy the message", { act: "m-copy", go: true }) : slot("buttons")}${editPart(ctx)}</div>`}
     ${move.people && rules}${!own && slot("folds")}`;
@@ -336,6 +356,14 @@ const send = (detail) => root().dispatchEvent(new CustomEvent("a4-do", { detail 
 const tick = (at, fact = facts(last.ctx)[at]) => Object.assign([...checks.seen], { [at]: fact });
 
 export const planActs = {
+  ...switchActs,
+  "m-switch"() {
+    const { ctx } = last;
+    return startSwitch(ctx, !planDecision(ctx.readiness, ctx)?.optional, () =>
+      last.ctx.project.projectId === ctx.project.projectId && last.ctx.project.headSeq === ctx.project.headSeq &&
+      last.ctx.project.destinationRegistry === ctx.project.destinationRegistry &&
+      last.ctx.project.planStorage?.registrySha256 === ctx.project.planStorage?.registrySha256 && last.ctx.me.userId === ctx.me.userId);
+  },
   "m-look": (at) => again({ at: Number(at), change: false }),
   "m-right": (at) => again({ seen: tick(Number(at)), at: null, change: false }),
   "m-change": (at) => again({ at: Number(at), change: true, lands: undefined }),
