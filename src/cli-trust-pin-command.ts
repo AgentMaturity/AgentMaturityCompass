@@ -2,7 +2,7 @@
 import chalk from "chalk";
 import type { Command } from "commander";
 import { monitorPinStep } from "./ledger/ledgerIssuanceVerdict.js";
-import { MONITOR_PIN_CHECK_LIST, monitorPinStatus, PIN_MONITOR_VOUCHING, pinMonitorKey } from "./trust/monitorPin.js";
+import { canConfirmLocalPin, MONITOR_PIN_CHECK_LIST, monitorPinStatus, PIN_MONITOR_VOUCHING, PinDeclined, pinMonitorKey } from "./trust/monitorPin.js";
 import { promptPassphrase } from "./vault/vaultCli.js";
 
 export function registerTrustPinCommand(trust: Command): void {
@@ -20,8 +20,13 @@ export function registerTrustPinCommand(trust: Command): void {
       console.log(`Status: ${status.how}`);
       if (opts.status) return;
       console.log(chalk.yellow(PIN_MONITOR_VOUCHING));
+      // AMC made the passphrase of such a folder by itself and the person never saw it: the first pin takes a typed yes, as amc account does.
+      const own = opts.sessionTokenFile === undefined && canConfirmLocalPin(workspace), yes = own && status.admission === "not-pinned";
+      if (own && !yes) console.log("AMC made the passphrase of this folder itself. It stands in .amc/local-vault-passphrase.");
       try {
         const pinned = await pinMonitorKey(workspace, { ...(opts.rootKey ? { rootKeyPath: opts.rootKey } : {}),
+          ...(yes && { accountConfirm: async () => (await (await import("inquirer")).default.prompt<{ answer: string }>([{ type: "input", name: "answer",
+            message: "Type yes to trust this key on this computer. Press Enter to leave it." }])).answer }),
           io: { ask: promptPassphrase, ...(opts.sessionTokenFile ? { sessionTokenFile: opts.sessionTokenFile } : {}) } });
         console.log(chalk.green(pinned.alreadyPinned ? `Already pinned; the AMC home trust list was re-signed (sequence ${pinned.sequence}), renewing its expiry.`
           : `Pinned ${pinned.fingerprint} for ledger-row in ${pinned.listPath} (list ${pinned.listId}, sequence ${pinned.sequence}).`));
@@ -30,7 +35,7 @@ export function registerTrustPinCommand(trust: Command): void {
         }
         console.log("Rerun this command before the list expires (one year); every session start on this machine stops while it is expired.");
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = error instanceof PinDeclined ? "Nothing was changed." : error instanceof Error ? error.message : String(error);
         console.error(chalk.red(message));
         // Refused only for want of a person at a terminal (confirmOperatorFactor's refusal): name the unattended route.
         if (status.admission === "not-pinned" && message.includes("must be run at an interactive terminal")) console.log(chalk.yellow(monitorPinStep(status.fingerprint)));

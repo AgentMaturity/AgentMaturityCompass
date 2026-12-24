@@ -266,6 +266,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // SH-SANDBOX-07: before anything the workspace signed is read (presets, extensions, skills, the tools policy).
       const trust = admitWorkspaceTrust(io, opts, process.cwd());
       if (trust === undefined) return;
+      await (await import("./cli-session-list-commands.js")).openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true);
       // Verify the signed preset before applying invocation flags.
       const explicitCompositionOptions = explicitPresetCompositionOptions(command);
       const explicitGate = opts.approveTools !== undefined;

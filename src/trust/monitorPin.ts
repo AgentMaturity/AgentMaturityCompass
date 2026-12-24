@@ -23,7 +23,7 @@ import { appendOpsAuditEvent } from "../ops/audit.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { loadLocalVaultPassphrase, localVaultPassphrasePath } from "../vault/localPassphrase.js";
 import { vaultOpensWith } from "../vault/vault.js";
-import { interactiveOperator, confirmOperatorFactor, type OperatorFactorIo } from "../vault/operatorContext.js";
+import { assertPersonAtTerminal, interactiveOperator, confirmOperatorFactor, unlockSavedForReading, type OperatorFactorIo } from "../vault/operatorContext.js";
 import { readPinnedTrustRoots } from "./rootRotation.js";
 import { admitKey, type IssuerAdmission } from "./admission.js";
 import { loadTrustContext } from "./trustContext.js";
@@ -131,11 +131,15 @@ async function confirmLocalPin(workspace: string, fingerprint: string, ask: (fin
 
 /** Pin the workspace's monitor key for ledger-row in the AMC home trust list, after the ledger verifies under it. */
 export async function pinMonitorKey(workspace: string, opts: { rootKeyPath?: string; io?: OperatorFactorIo; now?: Date; accountConfirm?: (fingerprint: string) => Promise<string> } = {}): Promise<PinMonitorResult> {
+  assertPersonAtTerminal(workspace, PIN_MONITOR_COMMAND);
   const key = workspaceMonitorKey(workspace);
+  // A typed passphrase opens the vault, and so does the one that AMC kept: without the keys nobody can check the records.
+  const typed = opts.accountConfirm ? null : await confirmOperatorFactor(workspace, PIN_MONITOR_COMMAND, opts.io);
+  await unlockSavedForReading(workspace);
   // The ledger must verify under exactly this key (pinned for this check only) before anyone vouches for it.
   const verdict = verifyLedgerForIssuance(workspace, { trust: loadTrustContext({ expectMonitor: key.fingerprint }), checks: issuanceChecks(workspace) });
   if (!verdict.ok) throw new Error(`the evidence ledger does not verify under this monitor key, so it is not pinned: ${verdict.errors.slice(0, 5).join("; ")}`);
-  const factor = opts.accountConfirm ? await confirmLocalPin(workspace, key.fingerprint, opts.accountConfirm) : await confirmOperatorFactor(workspace, PIN_MONITOR_COMMAND, opts.io);
+  const factor = typed ?? await confirmLocalPin(workspace, key.fingerprint, opts.accountConfirm!);
   const home = resolveAmcHome(), trustDir = join(home, "trust"), listPath = join(trustDir, "amc-trust-list.json");
   mkdirSync(trustDir, { recursive: true, mode: 0o700 });
   const root = rootKey(trustDir, opts.rootKeyPath, existsSync(listPath));
