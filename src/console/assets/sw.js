@@ -437,6 +437,7 @@ function staticAssets() {
     assetPath("assets/look/aiRules.css"),
     assetPath("assets/aiRules.js"),
     assetPath("assets/aiRules/acts.js"),
+    assetPath("assets/aiRules/ownYes.js"),
     assetPath("assets/aiRules/view.js"),
     assetPath("assets/preferences/parts/rules.js"),
     assetPath("assets/houseRules.js"),
