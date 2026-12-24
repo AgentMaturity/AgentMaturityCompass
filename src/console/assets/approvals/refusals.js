@@ -96,6 +96,7 @@ const messages = {
   A4_DUPLICATE_DECISION: "You already answered.", SOD_VIOLATION: "Someone else must say yes to this version.",
   RESOURCE_DRIFTED: "A rule or file changed. Ask for a new version.", FREEZE_ACTIVE: "Work is stopped. Answer when it starts again.",
   GATE_EXPIRING: "Less than a minute remains. Ask for a new request.", GATE_EXPIRED: "Time is up. Ask for a new request.",
+  NAMES_COVERED: actionErrors.NAMES_COVERED,
   PASSWORD_REFUSED: "AMC did not accept that password. Try again.", TLS_REQUIRED: "Use HTTPS or open AMC on this computer.",
   OWNER_REQUIRED: "Sign in as an owner on this computer.", NATIVE_READ_ONLY: "AMC is read-only until the list of people is repaired.",
   ESIGN_REQUIRED: "This needs a signature. Open the request again.", APPROVAL_CONTEXT_UNTRUSTED: "The rules changed. Ask for a new request.",

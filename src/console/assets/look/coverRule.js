@@ -19,6 +19,13 @@ export function coveredUntil() {
 /** The mark on the page counts too: a page that still shows covered names sends no yes, also when the hour is just over. */
 export const isCovered = () => coveredUntil() > 0 || globalThis.document?.documentElement?.dataset?.covered !== undefined;
 
+/** For a page that remembers a try to answer: true when the answer has to wait. The note with "Uncover" comes, and the question stays as it is. */
+export function mustUncover() {
+  if (!isCovered()) return false;
+  globalThis.dispatchEvent?.(new Event("amc-covered"));
+  return true;
+}
+
 /** Starts an hour, or ends it. Returns whether this browser kept it. */
 export function keepCover(on) {
   try {
@@ -39,6 +46,9 @@ const PASS = [
   ["POST", /^\/api\/v1\/native-tasks$/, (body) => ["none", "web"].includes(body?.tools) && START(body)],
   // The next message, which may have to open the chat again, and its stop.
   ["POST", /^\/api\/v1\/native-tasks\/[\w-]+\/(?:turn|steer|cancel|release|resume)$/, only(...MESSAGE, "text")],
+  // How a person sorts their own list, which AMC also does by itself when an answer was read, and a search in the own chats.
+  ["POST", /^\/api\/v1\/chats\/marks$/, only("chats")],
+  ["POST", /^\/api\/v1\/chats\/search$/, only("words", "after")],
   // A chat with a helper. To start or to open one carries a yes to the program.
   ["POST", /^\/api\/v1\/program-chats\/[\w-]+\/(?:turn|stop)$/, only(...MESSAGE)],
   // Stopping one agent or all of them. The end of a stop has another address and does not pass.
