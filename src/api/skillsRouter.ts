@@ -3,6 +3,7 @@ import { z } from "zod";
 import { listSkillsForPage, showSkill, type SkillCard } from "../skills/skillDesk.js";
 import { acceptBatch, checkBatch } from "../skills/skillBatch.js";
 import { planByItself, planOneByItself, type ByItselfStep } from "../skills/skillByItself.js";
+import { checkSkillWords, planChangedSkill, showForEdit } from "../skills/skillEdit.js";
 import { planKeptSkill, planSkillDecision, type SkillStep } from "../skills/skillSteps.js";
 import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
@@ -11,12 +12,17 @@ import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteConte
 
 /**
  * The skills of this computer in the browser (docs/NATIVE_SKILLS.md): which work, which wait and why, one of them to read,
- * the decision about it, whether an AI may start it by itself, and a way of working kept from a chat. The password is read from the body, checked once and
+ * the decision about it, whether an AI may start it by itself, a way of working kept from a chat, and a change of its words. The password is read from the body, checked once and
  * blanked; it stands in no answer, log or row.
  */
 const digest = z.string().regex(/^[a-f0-9]{64}$/), password = z.string().min(1).max(1_024);
 const decisionBody = z.strictObject({ decision: z.enum(["accept", "remove"]), digest, password });
-const keptBody = z.strictObject({ name: z.string(), about: z.string(), text: z.string(), password });
+/** A name that AMC fills with a word a person types. `ARGUMENTS` already means all of them. */
+const blanks = z.array(z.string().regex(/^(?!ARGUMENTS$)[A-Za-z_][A-Za-z0-9_]{0,31}$/)).max(20).refine(all => new Set(all).size === all.length);
+const words = { about: z.string(), text: z.string() };
+const keptBody = z.strictObject({ name: z.string(), ...words, blanks: blanks.default([]), password });
+const textBody = z.strictObject({ digest, ...words, blanks, as: z.string().optional(), password });
+const checkBody = z.strictObject({ name: z.string().max(200), ...words, blanks, typed: z.string().max(4_096).default(""), from: z.strictObject({ name: z.string().min(1).max(200), digest }).optional() });
 
 const batchBody = z.strictObject({ skills: z.array(z.strictObject({ name: z.string().min(1).max(200), digest })).min(1).max(1_000), password });
 /** Closing takes something away from the AI, so it needs no password. Opening does. */
@@ -40,7 +46,7 @@ function versionIn(req: IncomingMessage): string | undefined {
 }
 
 /** What the signed rows say about a decision: never the text, never the password. */
-interface Decision { readonly step: SkillStep; readonly skill: string; readonly decision: "accept" | "remove" | "keep"; readonly fromList?: true }
+interface Decision { readonly step: SkillStep; readonly skill: string; readonly decision: "accept" | "remove" | "keep" | "changed" | "copied"; readonly fromList?: true }
 
 /**
  * One decision of the owner. It is planned first, so what stands in its way costs no try. Then the password, then the
@@ -54,7 +60,7 @@ async function decide(context: OwnerRouteContext, owner: LocalOwner, decision: D
 async function carryOut(context: OwnerRouteContext, owner: LocalOwner, { step, skill, decision, fromList }: Decision): Promise<SkillCard | null> {
   if (context.revalidateAuthority?.() === false) return null;
   const record = (auditType: string, more: Record<string, unknown> = {}): Promise<unknown> => writeStudioAuditEventAsync({ workspace: context.workspace, auditType, severity: "MEDIUM",
-    payload: { by: "page", user: owner.userId, username: owner.username, skill, decision, treeSha256: step.digest, places: step.places, ...(fromList && { textOpened: false }), ...more } });
+    payload: { by: "page", user: owner.userId, username: owner.username, skill, decision, treeSha256: step.digest, places: step.places, ...(step.before && { before: step.before }), ...(step.copyOf && { copyOf: step.copyOf }), ...(fromList && { textOpened: false }), ...more } });
   await record("SKILL_DECIDED");
   try { return step.run(owner, fromList && { fromList }); } catch (error) {
     const refused = error instanceof StepRefusal;
@@ -99,7 +105,12 @@ export async function handleSkillsRoute(pathname: string, method: string, req: I
       return true;
     }
     if (pathname === "/api/v1/skills" && method === "POST") {
-      return await answer(keptBody, NOTHING_SAVED, 201, ({ name, about, text }) => ({ step: planKeptSkill(workspace, { name, about, text }), skill: name, decision: "keep" }));
+      return await answer(keptBody, NOTHING_SAVED, 201, ({ name, about, text, blanks }) => ({ step: planKeptSkill(workspace, { name, about, text, blanks }), skill: name, decision: "keep" }));
+    }
+    if (pathname === "/api/v1/skills/check" && method === "POST") {
+      const { name, typed, from, ...given } = await ownerInput(req, context, checkBody, NOTHING_SAVED), checked = checkSkillWords(workspace, name, given, typed, from);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, checked);
+      return true;
     }
     if (pathname === "/api/v1/skills/by-itself" && method === "POST") {
       const owner = ownerOf(context), input = await ownerInput(req, context, byItselfBody, NOTHING_CHANGED);
@@ -120,6 +131,12 @@ export async function handleSkillsRoute(pathname: string, method: string, req: I
       } finally { input.password = ""; }
       return true;
     }
+    const changing = pathParam(pathname, "/api/v1/skills/:name/text");
+    if (changing && method === "POST") {
+      const skill = nameIn(changing.name!);
+      return await answer(textBody, NOTHING_SAVED, 200, ({ password: _password, as, ...given }) =>
+        ({ step: planChangedSkill(workspace, skill, { ...given, ...(as !== undefined && { as }) }), skill: as ?? skill, decision: as === undefined ? "changed" : "copied" }));
+    }
     const switching = pathParam(pathname, "/api/v1/skills/:name/by-itself");
     if (switching && method === "POST") {
       const skill = nameIn(switching.name!), owner = ownerOf(context), input = await ownerInput(req, context, oneByItselfBody, NOTHING_CHANGED);
@@ -133,7 +150,7 @@ export async function handleSkillsRoute(pathname: string, method: string, req: I
     if (one && method === "GET") {
       const paper = showSkill(workspace, nameIn(one.name!), versionIn(req));
       if (paper === null) throw new StepRefusal(404, "SKILL_UNKNOWN", "AMC has no skill with this name. Open the list again.");
-      apiSuccess(res, paper);
+      apiSuccess(res, { ...paper, ...showForEdit(workspace, paper.skill.name, paper.skill.digest) });
       return true;
     }
     const decided = pathParam(pathname, "/api/v1/skills/:name/decision");

@@ -118,7 +118,8 @@ export function skillReader(named: boolean): typeof readContainedOrNull {
   };
 }
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
+/** The lines at the top of a skill, and the text below them. */
+export const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
 /** The first line with text, without a heading's `#`. */
 const firstLine = (body: string): string => (/^.*\S.*$/m.exec(body)?.[0] ?? "").trim().replace(/^#+\s+/, "").slice(0, 200);
 

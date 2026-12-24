@@ -14,6 +14,8 @@ The new page **Hooks** says every hook of a folder as a sentence and shows the p
 
 **Take over hooks** on the page Hooks shows the hooks that you have in Claude Code and Codex, and for each one whether it fits, fits with a change, or does not fit and why. AMC copies the ones that you tick, with their scripts, after you read the files and type your password. The originals stay as they are, and **Take it back** restores the file from before. A copied hook gets the names that it knows, such as `Bash` and `file_path`, and a patch file by file. New routes: `GET /api/v1/hooks/import` and `POST /api/v1/hooks/import/undo`. A copied hook has the word `speaks` in the hooks file, and an older AMC refuses such a file.
 
+**Change it** on the page of a skill opens its words in a form. The other lines at its top and its other files stay, and AMC keeps the version before. A skill that belongs to another program has **Make my own copy** instead. **Add a blank** puts a gap such as `$customer` into the text, and the form shows what the AI reads when you fill it. Under Pro, a table says which lines at the top AMC follows. New routes: `POST /api/v1/skills/{name}/text` and `POST /api/v1/skills/check`. `GET /api/v1/skills` says in `hint` which words belong after a name.
+
 In the terminal chat, `/skills` lists your skills and starts one, `/skills waiting` names the ones that wait for you and why, and `/hooks` says whether your hooks run. Both pages say when a change counts and have the button **Read again**.
 
 freeze-exception: SH-UI - `amc skills accept` Accept several skills at once, only where AMC read every file and found nothing.

@@ -3,7 +3,7 @@ import { ico } from "../look/icons.js";
 import { btn, cmd, seg } from "../look/kit.js";
 import { back, facts, lede } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
-import { accepted, addresses, among, findings, heading, labels, ordered, restrictions, skillLink, titleOf, tone } from "./facts.js";
+import { accepted, addresses, among, editLink, findings, heading, labels, ordered, restrictions, skillLink, titleOf, tone, topRows } from "./facts.js";
 
 const write = "./skills?new=1";
 const perPage = 50;
@@ -138,7 +138,8 @@ function found(s) {
     ${[...addresses(p.addresses), ...restrictions(p.limits)].map(item => html`<li><i></i><span>${item}</span></li>`)}
     </ul><p class="soft">AMC cannot see everything. Your reading counts.</p>
     ${facts([["From", k.from], ["State", labels[k.state]], ["Files", k.files]])}
-    ${!s.readOnly && k.digest && k.from !== "AMC" && k.state !== "refused" && btn(k.state === "ready" ? "Take it out of use" : "Remove it", { act: "q-out" })}</aside>`;
+    <div class="actions">${!s.readOnly && p.edit && k.state === "ready" && btn(p.edit.own ? "Change it" : "Make my own copy", { to: editLink(k), icon: "edit" })}
+    ${!s.readOnly && k.digest && k.from !== "AMC" && k.state !== "refused" && btn(k.state === "ready" ? "Take it out of use" : "Remove it", { act: "q-out" })}</div></aside>`;
 }
 
 export const use = k => k.start && html`<div class="q-do">
@@ -147,7 +148,7 @@ export const use = k => k.start && html`<div class="q-do">
 
 function decision(s) {
   const k = s.paper.skill;
-  if (k.state === "ready") return html`<p class="q-tell">${k.start ? "Type " + k.start + " in a chat." : k.why}</p>${use(k)}`;
+  if (k.state === "ready") return html`<p class="q-tell">${k.start ? "Type " + k.start + (k.hint ? " " + k.hint : "") + " in a chat." : k.why}</p>${use(k)}`;
   if (s.readOnly || !k.digest || s.paper.text == null) return btn("See the box", { to: "./skills", go: true });
   const changed = k.state === "changed", refused = k.state === "refused";
   return html`<div class="q-tell"><strong>Read to the end first.</strong><span>One decision covers this version across workspaces on this computer.</span></div>
@@ -165,13 +166,15 @@ export function paperView(s) {
       <div class="q-desk">${sheet(s)}${found(s)}</div><i class="q-rear"></i>
       <section class="q-fixed" aria-label="Your decision">${decision(s)}</section></div>
     ${whoStartsThis(s)}
+    ${p.top?.length > 0 && html`<section class="pro"><h2>The lines at the top</h2>${facts(topRows(p.top))}</section>`}
     <section class="pro"><h2>The file itself</h2>${facts([["Place", p.place], ["Fingerprint", k.digest || "Unavailable"]])}
       ${cmd("amc skills review " + k.name, "The whole text and its fingerprint") }${cmd("amc skills list", "Every skill and its state")}</section>`;
 }
 
 export function password(decision, name, skipped = false) {
-  const label = decision === "remove" ? "Remove it" : decision === "keep" ? "Keep and accept" : "Accept it";
+  const label = decision === "remove" ? "Remove it" : decision === "keep" ? "Keep and accept" : decision === "changed" ? "Save the new text" : decision === "copied" ? "Save my copy" : "Accept it";
   return html`<h2 tabindex="-1">${label}</h2><p>${name}</p>
+    ${decision === "changed" && html`<p>AMC keeps the version before. To go back to it, take this one out of use, then open the older one under Stopped.</p>`}
     <p>${decision === "remove" ? "This takes the skill out of use. AMC keeps its files." :
       "This lets your AIs use these instructions. The decision covers this version across workspaces on this computer."}</p>
     ${skipped && html`<p>You did not open every file. Check them before deciding.</p>`}

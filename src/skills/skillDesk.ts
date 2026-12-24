@@ -38,6 +38,8 @@ export interface SkillCard {
   readonly why: string;
   /** What a person types to use it. Null when it is not ready, or when only the AI can start it. */
   readonly start: string | null;
+  /** What its file says about the words that belong after the name, such as "[customer] [date]". */
+  readonly hint: string | null;
   readonly files: number;
   /** Of exactly this version, with all its files. Null when AMC cannot read it whole; then nobody can decide about it. */
   readonly digest: string | null;
@@ -266,6 +268,7 @@ function whatElse(one: GovernedSkill | HeldSkill, skill: Skill | undefined, stat
   ];
 }
 
+const hintOf = (skill: Skill | undefined): string | null => skill?.argumentHint === undefined ? null : oneLine(skill.argumentHint);
 function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: SkillInspection, winner?: string): SkillEntry {
   const { name, governance: { treeSha256: digest, scope } } = one;
   const skill = "state" in one ? one.skill : one;
@@ -274,7 +277,7 @@ function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: Sk
   const { state, why } = "state" in one ? whenHeld(one, memory.acceptedBefore(place), scan, flagged) : whenLoaded(one, flagged);
   return { place, ...(inspection && { inspection }), decided: memory.review(place, digest)?.decision ?? null, ...(skill === undefined ? {} : { skill }), card: {
     name: oneLine(name), about: oneLine(skill?.description ?? ""), from: memory.from(name, place, digest, scope), state, why: [why, ...whatElse(one, skill, state, winner)].join(" "),
-    start: state === "ready" && skill?.userInvocable !== false ? `/${name}` : null,
+    start: state === "ready" && skill?.userInvocable !== false ? `/${name}` : null, hint: hintOf(skill),
     files: scan?.files.length ?? (skill?.kind === "command" ? 1 : 0), digest, ...memory.accepted(place, digest), onlyWhenAsked: one.governance.onlyWhenAsked ?? null,
     fitsTheList: state === "waiting" && digest !== null && !flagged && scan !== null && !scan.flagged && !scan.opaque } };
 }
@@ -285,7 +288,7 @@ function entryOfRemoved(removed: RemovedSkill, memory: Memory, reading: SkillRea
   const inspection = reading.name === undefined ? undefined : { files, scan: scanSkillFiles(files),
     instructions: scanSkill(skill, files.find(file => file.path === basename(skill.sourcePath))?.bytes.toString("utf8") ?? "") };
   return { place, decided: null, skill, removed, ...(inspection && { inspection }), card: { name: skill.name, about: oneLine(skill.description), from: memory.from(skill.name, place, digest, "amc"),
-    state: "refused", why: "It was removed. AMC keeps its files, and accepting it brings it back.", start: null,
+    state: "refused", why: "It was removed. AMC keeps its files, and accepting it brings it back.", start: null, hint: hintOf(skill),
     files: files.length || 1, digest, acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false } };
 }
 

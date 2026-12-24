@@ -12,7 +12,12 @@ export const among = (list, { find = "", kind = "all", from = "" }) => {
 export const tone = card => card.state === "ready" ? "" : card.state === "waiting" ? "wait" : "stop";
 export const titleOf = name => name.replace(/[-_]+/g, " ").trim().replace(/^./, c => c.toUpperCase()) || name;
 export const skillLink = card => "./skills?skill=" + encodeURIComponent(card.name) + (card.digest ? "&digest=" + encodeURIComponent(card.digest) : "");
+export const editLink = card => "./skills?" + new URLSearchParams({ edit: card.name, digest: card.digest });
 export const detailPath = (name, digest) => "skills/" + encodeURIComponent(name) + (digest ? "?digest=" + encodeURIComponent(digest) : "");
+
+const DOES = { follows: "AMC follows this", shows: "AMC shows this and does not follow it", not: "AMC does not do this", unknown: "AMC does not know this line" };
+/** The lines at the top of its file, for the table under Pro. */
+export const topRows = top => top.map(({ name, value, does }) => [name, `${value || "(empty)"} · ${DOES[does]}.`]);
 
 export function heading(list) {
   const total = state => list.filter(k => k.state === state).length;

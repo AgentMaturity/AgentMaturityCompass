@@ -8,9 +8,10 @@ export function skillFromChat({ firstQuestion, lastAnswer }) {
 }
 
 /** The exact SKILL.md read by planKeptSkill. In chat, $5 is an amount, not an argument. */
-export function keptSkillFile({ name, about, text }) {
+export function keptSkillFile({ name, about, text, blanks = [] }) {
   const body = text.replace(/\$(?=\d{1,2}\b)/g, "\\$");
-  return `---\nname: ${name}\ndescription: ${JSON.stringify(about)}\n---\n${body}\n`;
+  const named = blanks.length > 0 ? `\narguments: ${JSON.stringify(blanks)}\nargument-hint: ${JSON.stringify(blanks.map(blank => `[${blank}]`).join(" "))}` : "";
+  return `---\nname: ${name}\ndescription: ${JSON.stringify(about)}${named}\n---\n${body}\n`;
 }
 
 export const reviewSkill = "These steps came from an AI answer. Read the steps. A future chat may send them to an AI.";

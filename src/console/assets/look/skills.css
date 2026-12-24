@@ -381,6 +381,12 @@ body[data-page=skills] main{overflow-wrap:anywhere}
 .q-pick ul{margin-top:14px}
 #q-command:empty::before{content:"Give it a name." / "";color:var(--ink-2)}
 
+.q-try { display: grid; gap: 10px; padding: 18px 0; border-top: 1.5px dashed var(--edge); }
+.q-try label { display: grid; gap: 4px; font-size: 16px; }
+.q-try input { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: var(--r-paper); background: none; color: inherit; font: inherit; font-size: 16px; }
+.q-try :is(p, h3) { margin: 0; font-size: 15px; }
+.q-try pre { margin: 0; padding: 14px; background: var(--sunk); font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.q-check:empty { display: none; }
 .q-draft summary { cursor: pointer; padding-block: 12px; }
 #q-file { white-space: pre-wrap; overflow-wrap: anywhere; }
 

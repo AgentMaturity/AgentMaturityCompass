@@ -10,7 +10,7 @@ const found = { ...text, description: "What the scan found, by line. Empty when 
 const card = full({
   name: text, about: { ...text, description: "The skill's own description, on one line." }, from: { ...text, description: "Where it came from, in words." },
   state: { ...text, enum: ["ready", "waiting", "changed", "refused"] }, why: { ...text, description: "Why it is in this state, and what a person can do." },
-  start: orNull("What a person types to start it. Null when it is not ready, or when only the AI can start it."), files: integer,
+  start: orNull("What a person types to start it. Null when it is not ready, or when only the AI can start it."), hint: orNull("What its file says about the words that belong after the name."), files: integer,
   digest: orNull("Of exactly this version, with all its files. Null when AMC cannot read it whole; then nobody can decide about it."),
   acceptedBy: orNull("Who accepted exactly this version."), acceptedUser: orNull("The id of that person's account, for a decision on the page."), acceptedAt: orNull("When it was accepted."),
   onlyWhenAsked: orNull("What keeps an AI from starting it by itself: `file` (its own file), `all` (the switch for all skills) or `skill` (the one for this skill). Null when an AI may start it."),
@@ -27,7 +27,10 @@ const addresses = { ...full({ web: list(address), mail: list(address), more: { .
   before: { ...text, enum: ["none", "known", "unknown"], description: "Whether AMC could compare with another version that was accepted before: there is none, it could, or it does not know what that one named." },
   leftOut: { ...stringList, description: "Files AMC did not look into for this." } }), nullable: true, description: "The addresses AMC sees in the texts. A hint and not a check: an empty list does not say that the skill reaches nobody." };
 const paper = full({ skill: card, place: { ...text, description: "Its folder or file on this computer." },
-  text: orNull("Its instructions, exactly as they stand in the file."), found, limits, addresses, files: list(file) });
+  text: orNull("Its instructions, exactly as they stand in the file."), found, limits, addresses, files: list(file),
+  edit: { ...full({ own: { ...flag, description: "It stands in AMC's own folder, so its words can change there. If not, a person makes a copy." }, about: text, text, blanks: stringList, otherFiles: integer, numbered: flag }), nullable: true, description: "What its form starts from, once somebody accepted this version. Null when AMC cannot read it." },
+  top: list(full({ name: text, value: text, does: { ...text, enum: ["follows", "shows", "not", "unknown"], description: "What AMC does with this line at the top of the file." } })) });
+const words = { about: { ...text, description: "One line that says what it is for." }, text, blanks: { ...stringList, maxItems: 20, description: "Names in the text, such as `customer` for `$customer`. AMC fills them with the words after the name, in this order." } };
 
 const byItself = full({ tool: { ...text, enum: ["listed", "missing", "unverified"], description: "Whether the signed list of tools holds the tool with which an AI starts a skill, or whether AMC cannot rely on that list." },
   onlyWhenAsked: { ...flag, description: "An AI starts a skill only when a person types its name." }, told: { ...integer, description: "How many skills an AI is told about at the start of a chat." },
@@ -51,7 +54,7 @@ export function skillsOperations(): Paths {
       description: "Only a workspace owner on this computer can read the list. When a skill and its imported copy both await review, the copy has one card. An original that already works stays visible while the copy waits." },
     { method: "POST", path: "/skills", ...write, status: 201, summary: "Keep a way of working from a chat as a skill",
       description: "Give a one-line description and nonblank steps. Keeping them also accepts the skill. A text that holds what looks like a key, or that the scan flags, is not saved.",
-      body: only({ name: { ...text, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, about: { ...text, description: "One line that says what it is for." }, text, password }),
+      body: { ...object({ name: { ...text, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, ...words, password }, ["name", "about", "text", "password"]), additionalProperties: false },
       responses: { ...refused, "409": { description: "The name is taken, the text holds a key or was flagged, or AMC cannot read its records." } } },
     { method: "POST", path: "/skills/by-itself", ...write, data: skillList, summary: "Let AIs start skills by themselves, or only when a person types a name",
       description: "Counts for all skills on this computer. Opening also adds the tool `skill.load` to the signed list of tools of this workspace when it is missing there.",
@@ -67,6 +70,14 @@ export function skillsOperations(): Paths {
       description: "Removing moves a skill out of AMC's home into a folder of removed skills. Nothing is deleted, and accepting it again brings it back.",
       body: only({ decision: { ...text, enum: ["accept", "remove"] }, digest: version, password }),
       responses: { ...refused, ...unknown, "409": { description: `${changed} Or its place is taken, or AMC cannot read its records.` } } },
+    { method: "POST", path: "/skills/check", sessionOnly: true, nativeIntent: true, summary: "Check the words of a skill while somebody writes them", description: "Saves nothing.",
+      data: full({ file: orNull("The file that would be saved."), problem: orNull("What stands in the way."), preview: orNull("The text with its blanks filled from `typed`.") }),
+      body: object({ name: text, ...words, typed: { ...text, description: "The words after the name." }, from: only({ name: text, digest: version }) }, ["name", "about", "text", "blanks"]),
+      responses: { "400": refused["400"], "403": refused["403"], "409": { description: changed } } },
+    { method: "POST", path: "/skills/{name}/text", ...write, summary: "Change the words of a skill, or make a copy of your own",
+      description: "The other lines at the top and the other files stay. AMC sets the version before aside. With `as` it saves a copy under that name, and the original stays as it is.",
+      body: object({ digest: version, ...words, as: { ...text, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, password }, ["digest", "about", "text", "blanks", "password"]),
+      responses: { ...refused, "409": { description: `${changed} Or it belongs to another program, nobody accepted it yet, the text holds a key or was flagged, or the name is taken.` } } },
     { method: "POST", path: "/skills/{name}/by-itself", ...write, summary: "The same for one skill",
       body: object({ byItself: mayStart, digest: version, password }, ["byItself", "digest"]),
       responses: { ...refused, ...unknown, "409": { description: `${changed} Or its own file closes it, or the switch for all skills does.` } } }

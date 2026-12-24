@@ -97,15 +97,15 @@ describe("the list", () => {
 
     expect(listSkills(workspace)).toEqual({ notes: [], counts: SKILLS_COUNT, byItself: { tool: "unverified", onlyWhenAsked: false, told: 2, leftOut: [] }, skills: [
       { name: "deploy", about: "About deploy.", from: "Claude Code's folder", state: "waiting", why: "Nobody has accepted it on this computer yet. Read it first.",
-        start: null, files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: true, fromList: false },
+        start: null, hint: null, files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: true, fromList: false },
       { name: "house", about: "About house.", from: "This project", state: "ready", why: "It belongs to this project, and this folder is trusted.",
-        start: "/house", files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false },
+        start: "/house", hint: null, files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false },
       { name: "letters", about: "About letters.", from: "AMC's own folder", state: "ready", why: "This version was accepted on this computer.",
-        start: "/letters", files: 2, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: "a person in the terminal", acceptedUser: null, acceptedAt: expect.stringMatching(/^\d{4}-/), onlyWhenAsked: null, fitsTheList: false, fromList: false },
+        start: "/letters", hint: null, files: 2, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: "a person in the terminal", acceptedUser: null, acceptedAt: expect.stringMatching(/^\d{4}-/), onlyWhenAsked: null, fitsTheList: false, fromList: false },
       { name: "linked", about: "", from: "Claude Code's folder", state: "refused", why: "It is a link, and AMC does not follow links.",
-        start: null, files: 0, digest: null, acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false },
+        start: null, hint: null, files: 0, digest: null, acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false },
       { name: "minutes", about: "About minutes.", from: "AMC's own folder", state: "changed", why: "Its files changed after it was accepted. Read it again.",
-        start: null, files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false }
+        start: null, hint: null, files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false }
     ] });
   });
 
@@ -372,7 +372,7 @@ describe("a way of working kept from a chat", () => {
     const step = keep();
     expect([step.places, existsSync(amcHome)], "nothing before it runs").toEqual([[place()], false]);
     expect(step.run(ada)).toEqual({ name: "weekly-letter", about: letter.about, from: "Kept from a chat", state: "ready", why: "This version was accepted on this computer.",
-      start: "/weekly-letter", files: 1, digest: step.digest, acceptedBy: "ada", acceptedUser: "u-1", acceptedAt: expect.stringMatching(/^\d{4}-/), onlyWhenAsked: null, fitsTheList: false, fromList: false });
+      start: "/weekly-letter", hint: null, files: 1, digest: step.digest, acceptedBy: "ada", acceptedUser: "u-1", acceptedAt: expect.stringMatching(/^\d{4}-/), onlyWhenAsked: null, fitsTheList: false, fromList: false });
     expect(loads("weekly-letter")).toBe(true);
     const { text } = showSkill(workspace, "weekly-letter")!;
     expect(text).toBe('---\nname: weekly-letter\ndescription: "Write the \\"weekly\\" letter: short."\n---\nAsk for the month.\nOffer up to \\$50, or $ARGUMENTS.\n');

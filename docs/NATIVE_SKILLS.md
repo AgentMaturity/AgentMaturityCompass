@@ -374,6 +374,25 @@ The attribution frame stays true after substitution: it names the file and its s
 
 Intentional differences: no `` !`command` `` shell injection in prompt files (prompt text never runs commands; the page Skills says so on the card), no `context: fork`, no `hooks` or `agent` fields, and `allowed-tools` never grants.
 
+### Change a skill on the page
+
+The page of a skill that you accepted has the button **Change it** when the skill stands in AMC's own folder, and **Make my own copy** when it stands anywhere else. AMC never writes into the folder of another program.
+
+The form changes the description, the text and the blanks. Every other line at the top stays, with its comments, and so does every other file. A signature on the skill does not come along, because it was made for the text before. Where the rules of an organisation allow signed skills only, AMC does not save a change.
+
+You read the exact file, then type your password. Saving also accepts the new version. The version before goes to `<AMC home>/removed-skills`. To go back to it, take the new one out of use, then open the older one under **Stopped** and put it back. The signed row of evidence names both fingerprints and never holds the text.
+
+**Add a blank** puts a gap into the text that you fill when you use the skill:
+
+- A blank with a name, such as `$customer`. AMC writes the name into `arguments` and into `argument-hint`, so the page can say what belongs after the skill's name. `/offer "Rosa Lind"` puts `Rosa Lind` there. Several words for one blank go in quotes.
+- All words after the name: `$ARGUMENTS`.
+
+The form offers no blanks with a number, because `$5` in a text is an amount. A text that already uses `$0` or `$1` keeps them. **Try the blanks** shows what the AI reads. Without words after the name, the text stays as it is written.
+
+`POST /api/v1/skills/{name}/text` takes `digest`, `about`, `text`, `blanks` and `password`, and `as` for a copy with a new name. It answers 409 when the files changed since you read them. `POST /api/v1/skills/check` says what stands in the way of a text and shows it with its blanks filled. It saves nothing and needs no password.
+
+With Pro, a table shows the lines at the top and what AMC does with each: it follows it, shows it, does not do it, or does not know it.
+
 ### Review steps from a chat
 
 A signed-in owner can use the first question and the last finished answer from

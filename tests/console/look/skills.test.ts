@@ -156,6 +156,49 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     await page.getByText("minutes is ready. plans changed meanwhile").waitFor();
     expect(sent).toEqual([[["minutes", "plans"], true]]);
   });
+  mineBrowser("Change a skill with a blank, and keep the words after a refusal", async ({ page, console: base }) => {
+    const card = { state: "ready", name: "offer", from: "AMC's own folder", about: "Write an offer.", digest: "c".repeat(64), start: "/offer", hint: null, files: 2, why: "Ready.", acceptedBy: "asha", acceptedUser: null, acceptedAt: null };
+    const sent: Record<string, unknown>[] = [];
+    await page.route("**/users", route => route.fulfill({ json: { users: [{ username: "rosa.lind" }] } }));
+    await page.route("**/api/v1/skills**", async route => {
+      const request = route.request(), at = new URL(request.url()).pathname.split("/skills")[1];
+      if (request.method() !== "POST") return route.fulfill({ json: { ok: true, data: at ? { skill: card, text: "", files: [], edit: { own: true, about: card.about, text: "Write to Rosa.", blanks: [], otherFiles: 1, numbered: false }, top: [{ name: "license", value: "MIT", does: "unknown" }] } : { skills: [card], notes: [] } } });
+      const body = request.postDataJSON() as Record<string, unknown>;
+      if (at === "/check") return route.fulfill({ json: { ok: true, data: { file: "FILE " + String(body.text), problem: null, preview: "Filled with " + String(body.typed) } } });
+      expect(at).toBe("/offer/text");
+      sent.push(body);
+      if (sent.length === 1) return route.fulfill({ status: 409, json: { ok: false, code: "SKILL_CHANGED", error: "Its files changed. Open it again. Your words are still here." } });
+      return route.fulfill({ json: { ok: true, data: { ...card, hint: "[customer]" } } });
+    });
+    await page.goto(base + "/skills?" + new URLSearchParams({ edit: "offer", digest: card.digest }).toString());
+    expect(await page.locator("#q-0").inputValue()).toBe("Write to Rosa.");
+    expect(await page.locator("#q-name").count()).toBe(0);
+    await page.locator("#q-0").fill("Write to");
+    await page.getByRole("button", { name: "Add a blank" }).click();
+    await page.locator("#q-hole-name").fill("Customer");
+    await page.getByRole("button", { name: "Add this blank" }).click();
+    expect(await page.locator("#q-0").inputValue()).toBe("Write to $customer");
+    await page.locator("#q-typed").fill("Rosa");
+    await page.getByText("Filled with Rosa").waitFor();
+    await fits(page);
+    const save = async () => {
+      await page.getByRole("button", { name: "Review and save" }).click();
+      await page.locator("#q-word").fill(randomUUID());
+      await page.locator("#q-word").press("Enter");
+    };
+    await save();
+    await page.getByText("Your words are still here.").waitFor();
+    await page.getByRole("button", { name: "Not now" }).click();
+    expect(await page.locator("#q-0").inputValue()).toBe("Write to $customer");
+    await save();
+    await page.getByText("Saved.").waitFor();
+    await page.unroute("**/api/v1/skills**");
+    await page.route("**/api/v1/skills**", route => route.fulfill({ json: { ok: true, data: route.request().url().includes("/offer")
+      ? { skill: { ...card, state: "waiting" }, text: "", files: [], edit: { own: true, about: "A", text: "B", blanks: [], otherFiles: 0, numbered: false }, top: [] } : { skills: [card], notes: [] } } }));
+    await page.reload();
+    await page.getByText("Read and accept it first.").waitFor();
+    expect(sent.map(({ password: _password, ...rest }) => rest)).toEqual(Array(2).fill({ digest: card.digest, about: card.about, text: "Write to $customer", blanks: ["customer"] }));
+  });
   test("Studio opens Skills and checks a new instruction before asking for the password", { timeout: BUSY_MAC }, () =>
     withStudio(async (page, base) => {
       await page.goto(base + "/console/skills");

@@ -31,6 +31,9 @@ export interface SkillStep {
   readonly digest: string;
   /** Where this version stands: folders, or command files. */
   readonly places: readonly string[];
+  /** The version that this one takes the place of, or the one that it is a copy of. */
+  readonly before?: string;
+  readonly copyOf?: string;
   /** Does it and returns the skill as it is now. */
   readonly run: (by: Person, how?: { readonly fromList: true }) => SkillCard;
 }
@@ -47,7 +50,7 @@ export function refuseBeforeDeciding(workspace: string, nothing = "Nothing was c
 }
 
 /** `addresses` are the ones of exactly this version. */
-function accept(name: string, place: string, digest: string, addresses: string[] | undefined, workspace: string, by: Person, how: Pick<SkillDecider, "fromChat" | "fromList"> = {}): void {
+export function accept(name: string, place: string, digest: string, addresses: string[] | undefined, workspace: string, by: Person, how: Pick<SkillDecider, "fromChat" | "fromList"> = {}): void {
   const { at } = recordSkillReview({ name, sourcePath: place, treeSha256: digest, decision: "accepted" }, workspace);
   noteSkillDecider(reviewKey(place, digest), { by: "page", user: by.userId, name: by.username, at, ...(addresses === undefined ? {} : { addresses }), ...how });
 }
@@ -91,7 +94,7 @@ export function planSkillDecision(workspace: string, name: string, digest: strin
  * The line of the first key in a text from a chat, or null: known by its shape, or by a word such as "api key" or
  * "password" beside it. "If the password is wrong" holds none, so a word with a digit must stand there too.
  */
-function keyLineIn(text: string): number | null {
+export function keyLineIn(text: string): number | null {
   const at = text.split("\n").findIndex(line => /(?<!\S)(?=\S{4})\S*\d/.test(line) && identifiersIn(line).includes("a key or a password"));
   return keyLineOf(text) ?? (at < 0 ? null : at + 1);
 }
@@ -101,13 +104,13 @@ function keyLineIn(text: string): number | null {
  * it. It is refused when no chat in the browser would use it, and when it holds a key: every chat that uses it would send
  * that key to an AI company.
  */
-export function planKeptSkill(workspace: string, { name, about, text }: { readonly name: string; readonly about: string; readonly text: string }): SkillStep {
+export function planKeptSkill(workspace: string, { name, about, text, blanks = [] }: { readonly name: string; readonly about: string; readonly text: string; readonly blanks?: readonly string[] }): SkillStep {
   refuseBeforeDeciding(workspace);
   const refuse = (status: 400 | 409, code: string, why: string): StepRefusal => new StepRefusal(status, code, `${why} Nothing was saved.`);
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name)) throw refuse(400, "SKILL_UNREADABLE", "A name can have up to 64 letters, digits, - and _, and no spaces. For example: weekly-letter.");
   if (!text.trim()) throw refuse(400, "SKILL_UNREADABLE", "Write the steps the skill should follow.");
   if (!about.trim() || /[\r\n\u0085\u2028\u2029]/u.test(about)) throw refuse(400, "SKILL_UNREADABLE", "Its description must be one line of text.");
-  const file = Buffer.from(keptSkillFile({ name, about, text })), digest = skillFilesDigest([{ path: "SKILL.md", bytes: file }]);
+  const file = Buffer.from(keptSkillFile({ name, about, text, blanks: [...blanks] })), digest = skillFilesDigest([{ path: "SKILL.md", bytes: file }]);
   const home = realSkillPath(resolveAmcHome()), rel = `skills/${name}`, place = join(home, rel);
   const skill = judgeSkillFile(name, "skill", join(place, "SKILL.md"), file);
   if ("reason" in skill) throw refuse(400, "SKILL_UNREADABLE", sentence(skill.reason));
