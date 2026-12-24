@@ -25,3 +25,5 @@ freeze-exception: SH-UI - `amc agent-loop run --fork-words` Copy only the words 
 `/copy` puts the last answer into the clipboard, `/copy 2` the one before. `/export report.html` writes the chat into a page that a browser opens, asks first, checks the page itself and shows the code with which somebody else can check it. When you leave a chat with tools, one line says which files the AI changed, how many commands ran, how often a person said yes and no, and whether a check ran after the last change. `/receipt` shows it at any time.
 
 After a long answer the terminal gives a tone, and also when AMC asks something while you look away. The title of the window says whether AMC works or asks. The setting "Tell me when an answer is done" takes a message in place of the tone, or nothing.
+
+`amc chat "What is due today?"` asks the question first and stays in the chat. `/btw What does net mean?` (also `/side`) asks something beside the chat: the answer comes from a signed copy without tools, and the chat goes on as it was.

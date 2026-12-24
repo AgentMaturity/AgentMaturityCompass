@@ -32,7 +32,7 @@ export interface NativeChatRow {
 }
 
 /**
- * The chats of this agent with an answer in them, newest first, without those in which AMC asked for a short form. When this folder has several accounts, only an owner sees
+ * The chats of this agent with an answer in them, newest first, without side questions (/btw) and those in which AMC asked for a short form. When this folder has several accounts, only an owner sees
  * the words of a chat (nativeChatHistory.ts). Reads only.
  */
 export function listChats(workspace: string, agentId: string): NativeChatRow[] {
@@ -48,7 +48,8 @@ export function listChats(workspace: string, agentId: string): NativeChatRow[] {
     const words = sentWords(workspace, row);
     if (words !== null) names.set(row.session_id, words === "" ? "" : firstWordsOf(words));
   }
-  return listNativeInteractiveSessions(workspace, agentId, history).filter(chat => mine.has(chat.sessionId) && chat.turns > 0 && names.get(chat.sessionId) !== "")
+  return listNativeInteractiveSessions(workspace, agentId, history).filter(chat => mine.has(chat.sessionId) && chat.turns > 0 && names.get(chat.sessionId) !== ""
+    && !(chat.state === "sealed" && chat.parentSessionId !== null && chat.turns === 1))
     .map(chat => ({ chat, name: named ? names.get(chat.sessionId) ?? null : null, ai: ais.get(chat.sessionId) ?? null }));
 }
 

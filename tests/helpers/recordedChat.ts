@@ -11,6 +11,8 @@ export interface RecordedChat {
   readonly end?: "released" | "active" | "sealed";
   /** The AI thought before it answered. */
   readonly thought?: string;
+  /** The chat that this one is a copy of. */
+  readonly parent?: string;
   /** What one tool gave back. */
   readonly result?: string;
 }
@@ -18,7 +20,8 @@ export interface RecordedChat {
 /** One question and its answer. */
 export function seedChat(project: string, sessionId: string, question: string, answer: string, more: RecordedChat = {}): SessionService {
   const session = new SessionService(project);
-  session.open({ sessionId, agentId: "default", harnessVersion: "recorded", compositionDigest: "composition", policyDigest: "policy" });
+  session.open({ sessionId, agentId: "default", harnessVersion: "recorded", compositionDigest: "composition", policyDigest: "policy",
+    ...(more.parent === undefined ? {} : { parent: { sessionId: more.parent, finalEventHash: "a".repeat(64), seq: 1 } }) });
   new LoopInbox(session, () => {}).insert("next-turn", question, "followup", { wake: true, demotedFrom: null });
   session.startTurn({ trigger: "user" }); session.startStep();
   session.recordUserMessage(question);

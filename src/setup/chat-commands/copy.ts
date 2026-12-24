@@ -35,6 +35,12 @@ function wordsOf(workspace: string, sessionId: string, rows: readonly string[]):
   return parts.join("").replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
 }
 
+/** The last answer of a chat; null when there is none or AMC cannot read it. */
+export function answerText(workspace: string, sessionId: string): string | null {
+  const [last] = answersOf(workspace, sessionId);
+  return last === undefined ? null : wordsOf(workspace, sessionId, last.rows);
+}
+
 /** The programs of this computer that take a text for pasting. Over ssh they would fill the clipboard of the other computer. */
 function programs(env: NodeJS.ProcessEnv): readonly (readonly [string, ...string[]])[] {
   if (env.SSH_CONNECTION || env.SSH_TTY) return [];

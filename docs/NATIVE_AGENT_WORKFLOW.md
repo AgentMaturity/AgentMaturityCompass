@@ -92,6 +92,7 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | `/plan` | Switches planning on or off: the AI only reads and hands you a plan. |
 | `/steer MESSAGE` | Says something while the AI works, the same as Enter. |
 | `/edit` | Opens your own editor (`VISUAL`, `EDITOR`, or `nano`). What you save stands in the box, and Enter sends it. Ctrl+G does the same with the words that stand in the box. |
+| `/btw QUESTION`, `/side` | Asks something beside the chat, for example what a word means. The AI answers in a copy of the chat, without tools, and the chat goes on as it was: its AI never sees the question or the answer. |
 | `/queue` | Shows the messages that wait until the answer is there. |
 | `/show` | Opens the last step of the last answer, `/show 3` step 3, `/show all` every step, read again from the checked record. |
 | `/copy` | Copies the last answer as the AI wrote it, `/copy 2` the one before. |
@@ -121,6 +122,10 @@ The receipt says what was recorded, never that the work is right. A command can 
 When a folder has several accounts, only an owner sees the words of other chats. An earlier chat of another AI company needs the saved key of that company; its address is the usual one, not the `--base-url` of the chat you are in. When the program of a chat ended in the middle of an answer, `/resume` names the command that repairs it.
 
 `/compact` asks the AI of the chat one question, in a copy of the chat, and AMC writes the answer to a private file in `.amc/handoff/`. AMC shows the short form first. y goes on from it, n changes nothing, and with e you change the file in an editor and AMC reads it again. The chat until now stays as it is, and `/resume` finds it. The new chat names it and signs the fingerprint of the short form. The question for the short form is recorded as a chat of its own, which the list of `/resume` leaves out. When AMC cannot copy the chat, write the short form yourself and use `/compact @short.md`; that also works after a long result and with every AI. From 60 percent of what the AI can read at once, the line under an answer names `/compact`.
+
+`amc chat "What is due today?"` asks the question first and stays in the chat. Words that begin with a dash stand behind `--`, as in `amc chat -- "-5 degrees?"`. Other programs of this computer can see words on the command line while AMC runs, so type private words in the chat itself.
+
+`/btw` works between two answers. The AI reads the chat again for it, and that costs its tokens again; the line under the answer says how many. The side question is a signed chat of its own, closed after its answer, and names the chat it comes from. A chat with DeepSeek that used tools cannot be copied for it.
 
 After an answer that took 20 seconds or more, the terminal gives a tone, and also when AMC asks you something and you did nothing for five seconds. The title of the window says "AMC works", "AMC asks" or "AMC", and the old title comes back when you leave. `amc settings set terminal.notice message` takes a message of the terminal in place of the tone (iTerm2, Ghostty, WezTerm and others show it), and `off` leaves both and the title alone. The message never holds words of the chat.
 

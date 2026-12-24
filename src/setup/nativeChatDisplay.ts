@@ -45,6 +45,8 @@ const LIVE_HEADER = new RegExp(`^${LIVE_FRAME}Live reply · session \\S+ · prov
 const LIVE_END = `\n${LIVE_FRAME}[Live preview `;
 const LIVE_CLOSED = new RegExp(`^${LIVE_FRAME}\\[Live preview (ended|truncated)`);
 const SETUP = [/^tool writes are scoped to: /, /^action policy: /, /^approval mode [a-z-]+: /, /^Approval mode none \(unset\)\. This run adds no human approval gate\./, /^File tools are limited by /, /^this process is not OS-confined/];
+/** A line about the set-up of a run, which the chat says itself at its start. */
+export const isSetupLine = (line: string): boolean => { const text = stripVTControlCharacters(line).trimEnd(); return SETUP.some(pattern => pattern.test(text)); };
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 /** Streams one reply: plain prose word by word (wrapped), Markdown block lines (headings, lists, code) once complete. */
@@ -179,7 +181,7 @@ export function createChatDisplay(options: {
     const context = /^step \d+\.\d+ context: prompt (\d+|unmeasured) tokens(?: of (\d+))?/.exec(text.trim());
     if (context) { reading = { promptTokens: context[1] === "unmeasured" ? null : Number(context[1]), windowTokens: context[2] === undefined ? null : Number(context[2]) }; return; }
     if (/^turn \d+ ended: complete$/.test(text)) { clear(); return; }
-    if (SETUP.some(pattern => pattern.test(text))) return;
+    if (isSetupLine(text)) return;
     clear();
     options.writeError(`${escapeExceptColour(raw)}\n`);
   };

@@ -44,7 +44,7 @@ import { readChatRoute, type ChatRoute } from "./nativeChatRoute.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatBox } from "./nativeChatBox.js";
-import { createChatDisplay } from "./nativeChatDisplay.js";
+import { createChatDisplay, isSetupLine } from "./nativeChatDisplay.js";
 import { CHAT_NEXT_RUN_ENV, createNextRun } from "./nativeChatNextRun.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
 import { earlierQuestions, searchList, searchQuestions } from "./nativeChatHistory.js";
@@ -93,6 +93,8 @@ export interface NativeChatOptions extends NativeChatProfileOptions {
   readonly autoCompact?: boolean;
   readonly session?: string;
   readonly forkFrom?: string;
+  /** What the person wrote behind `amc chat`: it is asked first. */
+  readonly question?: string;
   /** HP-08: start in plan mode; /plan turns it on or off for the next task. */
   readonly plan?: boolean;
 }
@@ -333,7 +335,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     running.stderr!.on("data", (text: string) => {
       if (text.includes(VAULT_LOCKED_PREFIX)) vaultLocked = true;
       if (stream) chatDisplay.child(text);
-      else io.error(text.trimEnd());
+      else { const said = text.trimEnd().split("\n").filter(line => !isSetupLine(line)).join("\n"); if (said !== "") io.error(said); }
     });
     running.once("error", () => { io.error("Could not start the AMC command."); });
     running.once("close", code => {
@@ -706,6 +708,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     };
     terminal.on("line", between);
     notice = createChatNotice(cwd);
+    if (options.question?.trim()) waiting.add(plainMessage(options.question.trim()));
     while (!closed && !leaving) {
       // After a stop nothing goes out by itself.
       if (stopping) { stopping = false; returned = waiting.takeAll().map(message => message.back()); }
