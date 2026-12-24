@@ -183,8 +183,8 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleSkillsRoute
   },
   {
-    id: 'changes', description: "What a chat changed in the files of this folder, for the person of the chat (docs/AGENT_LOOP_CONTINUITY.md)",
-    prefixes: ['/api/v1/changes'], methods: ['GET'], auth: 'protected', validationPolicy: 'schema-validated',
+    id: 'changes', description: "What a chat changed in the files of this folder, for the person of the chat, and putting them back for an owner (docs/AGENT_LOOP_CONTINUITY.md)",
+    prefixes: ['/api/v1/changes'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleChangesRoute
   },
   {

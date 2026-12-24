@@ -400,6 +400,7 @@ function staticAssets() {
     assetPath("assets/keptSkill.js"),
     assetPath("assets/changes.js"),
     assetPath("assets/changes/lines.js"),
+    assetPath("assets/changes/putBack.js"),
     assetPath("assets/changes/view.js"),
     assetPath("assets/skills/actions.js"),
     assetPath("assets/skills/draft.js"),
