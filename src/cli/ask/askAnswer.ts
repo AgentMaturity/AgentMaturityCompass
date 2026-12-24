@@ -19,19 +19,22 @@ export interface AskOutput {
 
 export interface AskResult { readonly exitCode: number; readonly record: string | null; readonly ended: string | null; readonly answer: string | Readonly<Record<string, unknown>>; readonly usage: unknown }
 
+/** The hint without its second line, which explains the placeholder: one line below an answer is enough. */
+export const checkCommand = (record: string): string => renderNativeVerifyHint(process.cwd(), record).split("\n", 1)[0]!;
+
 /** `--json`: one object, also when AMC refuses. `check` is the command that checks the record, `note` what a person has to know. */
 export function askJson(ai: AskAi | null, result: AskResult | null, refusal?: string, note: string | null = null): string {
   const record = result?.record ?? null;
   return `${JSON.stringify({
     answer: refusal === undefined ? result?.answer ?? null : null, ended: result?.ended ?? null, exitCode: result?.exitCode ?? 1, record,
-    check: record === null ? null : renderNativeVerifyHint(process.cwd(), record).split("\n", 1)[0], ai: ai === null ? null : aiAsTyped(ai), usage: result?.usage ?? null, note,
+    check: record === null ? null : checkCommand(record), ai: ai === null ? null : aiAsTyped(ai), usage: result?.usage ?? null, note,
     ...(refusal === undefined ? {} : { refusal })
   })}\n`;
 }
 
-/** The line below an answer: where it is recorded, who wrote it, and how to check it. */
+/** The line below an answer: where it is recorded, who wrote it, and how to check it. docs/ASK.md says what stands for `<monitor sha256>`. */
 export function recordLines(ai: AskAi, record: string): string {
-  return `Record ${record.slice(0, 8)}, ${aiInWords(ai)}. Check it: ${renderNativeVerifyHint(process.cwd(), record)}${ai.provider === STUB_PROVIDER_ID ? `\n${NO_ANSWER_BY_AI}` : ""}`;
+  return `Record ${record.slice(0, 8)}, ${aiInWords(ai)}. Check it: ${checkCommand(record)}${ai.provider === STUB_PROVIDER_ID ? `\n${NO_ANSWER_BY_AI}` : ""}`;
 }
 
 interface RunLine {

@@ -10,12 +10,12 @@ import { AskRefusal, FAULT, NEW_FOLDER, SET_UP } from "../cli/ask/askWords.js";
 import { MAX_JUDGED_CHARS } from "../eval/judgeGrader.js";
 import { refusedPathDetail } from "../prompt/context/instructionImports.js";
 import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
-import { renderNativeVerifyHint } from "../setup/nativeFirstUseGuide.js";
+import { checkCommand } from "../cli/ask/askAnswer.js";
 import { isClosedPath } from "../toolhub/closedPaths.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { changeParts, readChange, type ChangedFile } from "./changeParts.js";
-import { changeFromFile, changeFromGit, changeFromPipe, MAX_CHANGE_BYTES, type ChangeText } from "./changeText.js";
+import { changeFromFile, changeFromGit, changeFromPipe, MAX_CHANGE_BYTES, ofAmc, type ChangeText } from "./changeText.js";
 import { reviewChange, type ChangeReview, type Remark } from "./reviewChange.js";
 import * as words from "./reviewWords.js";
 
@@ -53,7 +53,7 @@ const staysHere = (name: string): boolean => isClosedPath(name) || refusedPathDe
 interface Readable { readonly files: readonly ChangedFile[]; readonly leftOut: readonly string[]; readonly noLines: readonly string[]; readonly unknown: readonly string[]; readonly change: ChangeText }
 
 function readable(change: ChangeText, fromGit: boolean): Readable {
-  const all = readChange(change.text).filter(file => !fromGit || !file.path.startsWith(".amc/"));
+  const all = readChange(change.text).filter(file => !fromGit || !ofAmc(file.path));
   const closed = new Set(all.filter(file => staysHere(file.path) || (file.was !== null && staysHere(file.was))));
   const open = all.filter(file => !closed.has(file));
   return { files: open.filter(file => !file.noLines), leftOut: [...[...closed].map(file => file.path), ...change.unknown.filter(staysHere)], unknown: change.unknown.filter(name => !staysHere(name)), noLines: open.filter(file => file.noLines).map(file => file.path), change };
@@ -135,7 +135,7 @@ export async function runReview(paths: readonly string[], opts: ReviewOptions, h
       for (const line of [...(unsure.length > 0 ? [words.UNSURE(unsure)] : []), ...(review.dropped > 0 ? [words.DROPPED(review.dropped)] : []), ...(unreadable.length > 0 ? [words.UNREADABLE(unreadable)] : []),
         ...(review.problem === null ? [] : [review.problem]), ...(review.notReached.length > 0 ? [words.NOT_REACHED(review.notReached)] : [])]) say(line);
       const records = review.parts.flatMap(part => part.record ?? []);
-      if (records.length > 0) say(`${records.length === 1 ? "Record" : "Records"} ${records.map(record => record.slice(0, 8)).join(", ")}, ${aiInWords(ai)}. Check ${records.length === 1 ? "it" : "one"}: ${renderNativeVerifyHint(process.cwd(), records[0]!)}`);
+      if (records.length > 0) say(`${records.length === 1 ? "Record" : "Records"} ${records.map(record => record.slice(0, 8)).join(", ")}, ${aiInWords(ai)}. Check ${records.length === 1 ? "it" : "one"}: ${checkCommand(records[0]!)}`);
     }
     host.exit(exitCode);
   } catch (error) {

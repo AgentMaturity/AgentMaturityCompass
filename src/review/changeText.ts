@@ -11,6 +11,8 @@ export const MAX_CHANGE_BYTES = 4 * 1024 * 1024;
 const NAMES = 500;
 /** The fence hides the person's own list of ignored files, and these stand on it almost everywhere. */
 const OF_THE_COMPUTER = /(?:^|\/)(?:\.DS_Store|Thumbs\.db|desktop\.ini)$/;
+/** AMC's own folder is closed inside the fence. When Git keeps it, Git says there that every file is gone, which is not so. */
+export const ofAmc = (name: string): boolean => name.startsWith(".amc/");
 /** Every word that a setting of the folder or of the person could change is said here again. */
 const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short", "--relative", "--unified=3", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
 
@@ -93,11 +95,10 @@ export async function changeFromGit(folder: string, wanted: GitChange): Promise<
     base = common.text.trim();
   }
   const only = wanted.paths?.length ? ["--", ...wanted.paths] : [];
-  // AMC's own folder is closed inside the fence, so what Git says about it is not so.
-  const unknown = (await git("ls-files", "-z", "--others", "--exclude-standard", ...only)).text.split("\0").slice(0, -1).filter(name => !name.startsWith(".amc/") && !OF_THE_COMPUTER.test(name));
+  const unknown = (await git("ls-files", "-z", "--others", "--exclude-standard", ...only)).text.split("\0").slice(0, -1).filter(name => !ofAmc(name) && !OF_THE_COMPUTER.test(name));
   const whole = await git(...DIFF, base, ...only);
   if (!whole.cut) return { text: whole.text, unknown, tooLarge: [], more: false };
-  const list = await git(...DIFF, "--name-status", "-z", base, ...only), files = names(list.text), tooLarge: string[] = [];
+  const list = await git(...DIFF, "--name-status", "-z", base, ...only), files = names(list.text).filter(file => !ofAmc(file.at(-1)!)), tooLarge: string[] = [];
   let text = "";
   for (const file of files) {
     if (text.length > wanted.enough || files.length > NAMES || list.cut) return { text, unknown, tooLarge, more: true };
