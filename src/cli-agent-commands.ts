@@ -44,7 +44,7 @@ import { fallbackRoutesFor } from "./cli/agentFallbackRoutes.js";
 import { echoToolSeam } from "./agent/echoTool.js";
 import { MAX_ACTIVE_CHILDREN_HELP, NO_DELEGATE_STOP_HELP, VALIDATION_REPAIR_HELP, VERIFY_ON_STOP_OFF_HELP, WEB_SEARCH_SEARXNG_HELP, resolveBreadthRun, withBreadthRunOptions } from "./cli/agentLoopBreadthOptions.js";
 import { leaseFileToken, withLeaseFileOption } from "./cli/agentLoopLeaseFile.js";
-import { continuedSession, reportContinueRefusal, reportEvidenceIntegrityRefusal, resolveContinuityRun, withContinuityChatOptions, withContinuityRunOptions, type ContinuityOptions } from "./cli/agentLoopContinuityOptions.js";
+import { answerDespiteCleanup, continuedSession, reportContinueRefusal, reportEvidenceIntegrityRefusal, resolveContinuityRun, withContinuityChatOptions, withContinuityRunOptions, type ContinuityOptions } from "./cli/agentLoopContinuityOptions.js";
 import { agentToolset, toolsetConfinementNotice, type AgentToolset } from "./agent/agentToolset.js";
 import { runLease } from "./leases/runLease.js";
 import { NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools } from "./agent/nativeToolCapabilities.js";
@@ -659,7 +659,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           }
         }
         let priorTurnEndings = 0;
-        let outcome: Awaited<ReturnType<typeof runner.runComposedTurn>>;
+        let outcome: Awaited<ReturnType<typeof runner.runComposedTurn>>, cleanupUnconfirmed = false;
         try { outcome = await runner.runComposedTurn({
           sessionId: turnSessionId,
           ...(opts.session === undefined ? {} : { resume: { claimant, ...(opts.takeoverExpiredWriter === undefined ? {} : { takeover: { reason: opts.takeoverExpiredWriter } }) } }),
@@ -771,10 +771,10 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         }); } catch (error) {
           if (reportMcpPromptRefused(io, error) || reportContinueRefusal(io, error, continuity.continued ? opts.session : undefined)
             || reportEvidenceIntegrityRefusal(io, error, opts.json)) return;
-          throw error;
+          const answered = answerDespiteCleanup<typeof outcome>(io, error); if (answered === null) throw error; outcome = answered; cleanupUnconfirmed = true;
         }
 
-        breadth.reportRun(outcome, priorTurnEndings, validation !== undefined);
+        breadth.reportRun(outcome, priorTurnEndings, validation !== undefined, cleanupUnconfirmed);
       } finally {
         for (const timer of timers) clearTimeout(timer);
         disarmSignals();

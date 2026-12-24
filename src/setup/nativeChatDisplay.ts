@@ -190,6 +190,8 @@ export function createChatDisplay(options: {
     const fault = /^ {2}native error at turn \d+, step \d+: (\w+)/.exec(text);
     if (fault) { failing = true; failure = fault[1]!; return; }
     if (failing && text.startsWith("  Next: ")) { failing = false; return; }
+    const refused = /^(CONFIGURATION_MISMATCH|LIVE_WRITER|SEALED|MISSING): /.exec(text);
+    if (refused) { clear(); failure = refused[1]!; return; }
     const context = /^step \d+\.\d+ context: prompt (\d+|unmeasured) tokens(?: of (\d+))?/.exec(text.trim());
     if (context) { reading = { promptTokens: context[1] === "unmeasured" ? null : Number(context[1]), windowTokens: context[2] === undefined ? null : Number(context[2]) }; return; }
     if (/^turn \d+ ended: (complete|error)$/.test(text)) { clear(); return; }

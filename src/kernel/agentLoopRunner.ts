@@ -77,7 +77,7 @@ import type { SubagentRunContext, SubagentRunner } from "../agent/subagentSpawn.
 import { parseSubagentStopConditions } from "../agent/subagentStopConditions.js";
 import type { ActionClass, EvidenceEvent } from "../types.js";
 import { createDriverRunner } from "../agent/subagentRunner.js";
-import { sealComposedSession } from "./composedSessionSeal.js";
+import { sealComposedSession } from "./composedSessionSeal.js"; import { CleanupUnconfirmed } from "../agent/cleanupUnconfirmed.js";
 import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
 import { nativeLeaseFields } from "../leases/nativeRunIdentity.js";
 import { planRequiresAgentLease, planRequiresPrincipal } from "../tools/guards/compiledPolicyGuard.js";
@@ -461,7 +461,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     policyDigest: policyDigestOf(options)
   };
   refuseRetired(options.workspace, options.agentId); // P2-23: before any session row
-  let session: SessionService, closedTools: readonly string[] = [];
+  let session: SessionService, closedTools: readonly string[] = [], answered: ComposedTurnOutcome | undefined;
   let resumed: ResumeReport | null = null;
   let parent: SessionLineage | null = null;
   if (options.resume !== undefined) {
@@ -759,7 +759,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       }, steer.afterMs);
     }
     await Promise.race([loop.whenIdle(), shutdownFailure]);
-    return {
+    return answered = {
       sessionId,
       status: loop.status,
       validation: projectNativeValidation(options.workspace, session.readStoredEvents()),
@@ -791,8 +791,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     sealComposedSession(session, { stopped: driverConfirmed && loopOwner?.status !== "failed", resourcesConfirmed,
       keepOpen: options.keepOpen === true || untouchedResume, composed, hostShutdown, schedulePass: options.schedulePass !== undefined });
     // oxlint-disable-next-line no-unsafe-finally -- Report failed disposal after attempting every schedule owner.
-    if (disposalError !== undefined) throw new Error("TOOL_OUTCOME_UNKNOWN: native service cleanup failed.", { cause: disposalError });
+    if (disposalError !== undefined) throw new CleanupUnconfirmed("native service cleanup failed.", answered, { cause: disposalError });
     // oxlint-disable-next-line no-unsafe-finally -- A cleanup timeout cannot be reported as successful shutdown.
-    if (!driverConfirmed || !resourcesConfirmed) throw new Error("TOOL_OUTCOME_UNKNOWN: native resources did not confirm cleanup.");
+    if (!driverConfirmed || !resourcesConfirmed) throw new CleanupUnconfirmed("native resources did not confirm cleanup.", answered);
   }
 }

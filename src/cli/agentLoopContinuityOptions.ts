@@ -8,6 +8,7 @@ import { parseRunLimits, type RunLimits } from "../agent/runLimits.js";
 import { listenForChatSteerFrames, listenForSteerFrames, type SteerTarget } from "../agent/steerIpc.js";
 import { newerInBrowserText, resolveLatestSession } from "../session/latestSession.js";
 import { SessionResumeRefused } from "../session/sessionResume.js";
+import { CleanupUnconfirmed } from "../agent/cleanupUnconfirmed.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { AgentLoopCliIo, RunOptions } from "../cli-agent-options.js";
 import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
@@ -157,6 +158,13 @@ export function reportContinueRefusal(io: AgentLoopCliIo, error: unknown, contin
   io.error(chalk.red(escapeTerminalControls(`CONTINUE_CONFIGURATION_MISMATCH: session ${continued} was recorded under different execution settings or signed policy. ${error.message} Restore the original flags (provider, model, tools, approval, max-steps, compaction) or name another session with --session <id>.`)));
   io.fail();
   return true;
+}
+
+/** The answer that was written and recorded before something it had started did not confirm its end, or null. The exit code says that not all is known. */
+export function answerDespiteCleanup<Outcome>(io: AgentLoopCliIo, error: unknown): Outcome | null {
+  if (!(error instanceof CleanupUnconfirmed) || error.answered === undefined) return null;
+  io.error(chalk.yellow("Something that a step started did not confirm its end. The answer is recorded. AMC does not know how that step ended."));
+  return error.answered as Outcome;
 }
 
 /**
