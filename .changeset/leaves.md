@@ -8,5 +8,7 @@ The new page **What leaves this computer** and `amc leaves` show every way out t
 
 **Evidence** starts with the records of today while there is no case file.
 
+The page **Keys for signing** says in one sentence who signs the records. Owners and auditors see each key with its use and age, and save its public half to give to somebody who checks.
+
 freeze-exception: SH-UI - `amc leaves` Show what AMC sends out of this computer, and to whom.
 freeze-exception: SH-UI - `amc settings history` Show who changed the settings of this workspace.

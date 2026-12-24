@@ -6,6 +6,10 @@ Workspace keys are not only an audit trail: live authorization checks verify aga
 
 That binding lives in AMC home. An agent that can also write AMC home can rewrite the marks and defeats it. `security.trustBoundaryMode: isolated` is the operator's signed declaration that agents cannot reach AMC home: AMC records the declaration and checks its signature, and it does not enforce it, so the operator must actually keep agents out of AMC home. Keys live in the same place in both modes, and the AMC process signs with them in-process; the setting moves no key. Process isolation of the signing key is the notary mode (`trust.mode: NOTARY`, [NOTARY.md](NOTARY.md)). The other remedy is keys a verifier pinned: a trust list, `--pubkey` or `--expect-monitor` ([TRUST_LIST.md](TRUST_LIST.md)). A portable verdict, on any machine, always needs pinned keys.
 
+## On the console
+
+The page **Keys for signing** (`/console/trust`) says who signs now. An owner or an auditor also sees each key with its use, its place and the day it came into use, can save its public half, and reads what the signed file says about agents and the keys. The page opens no key store. `GET /api/v1/signing-keys` answers the same.
+
 ## Purposes
 
 | Purpose | Signs | Vault role it shared in 1.x |

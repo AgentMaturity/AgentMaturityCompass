@@ -1,6 +1,6 @@
 /**
- * /api/v1/leaves and /api/v1/setting-changes in Studio's API description. src/api/leavesRouter.ts and settingChangesRouter.ts answer
- * them, and docs/WHAT_LEAVES.md and docs/SETTINGS.md explain them.
+ * What a person can check for themselves, in Studio's API description: what leaves this computer, who changed a setting and which
+ * keys sign. Each route has a router of its name in src/api and a page in docs.
  */
 import { flag, full, integer, list, object, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
@@ -9,7 +9,7 @@ const way = object({ id: text, title: text, state: { ...text, enum: ["closed", "
 ["id", "title", "state", "text", "places"]);
 
 const value = { description: "A yes or no, a number, words, a list of words, words by name, or null." };
-export function settingChangesOperations(): Paths {
+function settingChangesOperations(): Paths {
   return protectedEndpoints("Workspace policy", [
     { method: "GET", path: "/setting-changes", summary: "Read who changed which setting of the workspace", data: full({
       changes: list(full({ id: text, title: text, from: text, to: text, was: value, is: value, weaker: flag, at: integer, record: { ...text, description: "The signed record of the change." },
@@ -19,7 +19,7 @@ export function settingChangesOperations(): Paths {
   ]);
 }
 
-export function leavesOperations(): Paths {
+function leavesOperations(): Paths {
   return protectedEndpoints("What leaves this computer", [
     { method: "GET", path: "/leaves", summary: "Read which ways out are open now", data: full({ ways: list(way) }),
       description: "Each way that AMC can send something, as it is set up at this moment. Never a key, a header or a whole address." },
@@ -29,3 +29,15 @@ export function leavesOperations(): Paths {
       responses: { "403": { description: "Only an owner or an auditor can see what went out." } } }
   ]);
 }
+
+function signingKeysOperations(): Paths {
+  return protectedEndpoints("Keys for signing", [
+    { method: "GET", path: "/signing-keys", summary: "Read the public halves of the keys that sign here", description: "For owners and auditors. No private key and no password is near.",
+      data: full({ complete: { ...flag, description: "False when a part of the key set is missing or does not fit together." }, wall: { ...text, enum: ["up", "down", "unknown"],
+        description: "What the signed file of the workspace says about agents and the keys." },
+        keys: list(full({ fingerprint: text, signs: stringList, purposes: stringList, place: text, since: { type: ["string", "null"] }, before: integer, publicKey: text })) }),
+      responses: { "403": { description: "Only an owner or an auditor can see the keys." } } }
+  ]);
+}
+
+export const proofOperations = (): Paths => ({ ...leavesOperations(), ...settingChangesOperations(), ...signingKeysOperations() });

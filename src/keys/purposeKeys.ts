@@ -165,6 +165,12 @@ function readStatements(workspace: string, purpose: LocalPurpose): Buffer[] {
   return sequences.map(sequence => readContained(workspace, keysetFileRel(`keys/statements/${purpose}/${sequence}.json`), 64 * 1024));
 }
 
+/** When the key of this purpose took the place of the one before it, as its last statement says. Null for the first key. */
+export function lastKeyChange(workspace: string, purpose: LocalPurpose): string | null {
+  const last = readStatements(workspace, purpose).at(-1);
+  return last === undefined ? null : parseRotationStatement(last).statement.issuedAt;
+}
+
 /** The last statement of a purpose's chain, checked against both anchors so an older chain head is refused. */
 function chainHead(workspace: string, purpose: LocalPurpose): SignedKeyRotationStatement | null {
   const statements = readStatements(workspace, purpose);

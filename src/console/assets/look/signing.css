@@ -1,0 +1,8 @@
+/* The page Keys for signing. */
+[data-page=trust] .block { margin-top: 52px; }
+[data-page=trust] .block > h2 + p { margin-top: 8px; }
+[data-page=trust] .table-wrap, [data-page=trust] .card, [data-page=trust] .group { margin-top: 18px; }
+.k-print { white-space: nowrap; }
+#key-change .cmd { margin: 8px 0 16px; }
+[data-page=trust] .block > p + p { margin-top: 12px; }
+#key-change p { margin: 8px 0; }
