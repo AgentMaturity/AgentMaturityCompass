@@ -32,6 +32,11 @@ test("only decisions I can make and distinct working agents count",async () => {
   assert.equal(result.stopped,false);
   assert.equal(result.rows[0],"Drafts");
 });
+test("the menu names a step in plain words",async () => {
+  const rows = async toolName => (await run({waiting:{...waiting,items:[{you:"decide",kind:"call",agentName:"Drafts",toolName}]}})).result.rows[0];
+  assert.deepEqual([await rows("fs.write"),await rows("bash"),await rows("mcp_letters"),await rows("toString"),await rows()],
+    ["Drafts · Save a file","Drafts · Run a command","Drafts · mcp_letters","Drafts · toString","Drafts · Review an action"]);
+});
 test("incomplete, expired and unknown information clears numbers",async () => {
   for (const patch of [{truncated:true},{person:null},{sources:{memory:"partly"}},{items:[{you:"decide",expiresTs:1}]}]) {
     const {result} = await run({waiting:{...waiting,...patch},now:{...now,unknownEnds:1}});
@@ -211,12 +216,16 @@ test("the Mac stays awake for each chat of mine that is being answered, also whi
   const task = (agentId,state,more = {}) => ({agentId,state,mine:true,alive:state === "running" ? true : "unknown",...more});
   const see = async (tasks,lists,actions = []) => { const {result} = await run({now:{...now,tasks,actions},lists}); return [result.busy,result.working,[...result.agents]]; };
   const at = (agentId,...states) => ({[agentId]:states.map(state => ({agentId,state}))});
-  // It waits for a yes. One step takes longer than a minute. An agent that AMC only watches stands beside it.
-  assert.deepEqual(await see([task("a","running")],at("a","running"),[{agentId:"a",state:"requested"}]),[1,null,["a"]]);
-  assert.deepEqual(await see([task("a","unknown")],at("a","running","idle")),[1,null,["a"]]);
+  // It waits for a yes. One step takes longer than a minute. The list of my chats says so, and the menu counts it.
+  assert.deepEqual(await see([task("a","running")],at("a","running"),[{agentId:"a",state:"requested"}]),[1,1,["a"]]);
+  assert.deepEqual(await see([task("a","unknown")],at("a","running","idle")),[1,1,["a"]]);
+  assert.deepEqual(await see([task("a","unknown"),task("b","running",{mine:false})],at("a","running")),[2,2,["a"]]);
+  // A step of an agent that has no chat at work, a chat of somebody else, and an agent that AMC only watches stay unknown.
+  assert.deepEqual(await see([task("a","unknown")],at("a","idle"),[{agentId:"b",state:"requested"}]),[0,null,[]]);
+  assert.deepEqual(await see([task("a","unknown",{mine:false})],at("a","running")),[0,null,[]]);
   assert.deepEqual(await see([task("a","running"),{agentId:"w",state:"watched",mine:false,alive:"unknown"}],at("a","running")),[1,null,["a"]]);
   // An open chat at rest looks unknown there. An agent that runs outside a chat, as one from a terminal, counts too.
-  assert.deepEqual(await see([task("a","unknown")],at("a","idle")),[0,null,[]]);
+  assert.deepEqual(await see([task("a","unknown")],at("a","idle")),[0,0,[]]);
   assert.deepEqual(await see([task("a","running",{mine:false})],{}),[1,1,[]]);
   // Nobody could say it.
   assert.deepEqual(await see([task("a","running")],{},[{agentId:"a",state:"requested"}]),[null,null,["a"]]);

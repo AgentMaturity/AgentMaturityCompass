@@ -2,6 +2,8 @@
 const REST = ["idle","released","failed","closed"], BUSY = ["starting","running","cancel-requested","releasing","verifying"];
 const knownChats = (list, agent) => Array.isArray(list) && list.every(t => t?.agentId === agent && [...REST,...BUSY].includes(t.state));
 const READY = "Your answer is ready.";
+// The steps that ask most often, in words. The page has the whole list (chat/workFacts.js), and a menu cannot load it.
+const STEPS = {"fs.write":"Save a file","fs.edit":"Change a file",apply_patch:"Change files",bash:"Run a command",web_fetch:"Open a web page",web_search:"Search the web"};
 const oneLine = (text, most) => String(text ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,"").slice(0,most);
 
 async function desktopMenu(origin, reason) {
@@ -56,7 +58,7 @@ async function desktopMenu(origin, reason) {
       ...(i.expiresTs && {minutes:Math.ceil((i.expiresTs-Date.now())/60000)})}));
     result.rows = pending.slice(0,5).map(i => {
       const what = {memory:"Review a note", evidence:"Review evidence", gate:"Review a project",
-        step:"Review a step", call:i.toolName || "Review an action"}[i.kind];
+        step:"Review a step", call:(Object.hasOwn(STEPS,i.toolName) ? STEPS[i.toolName] : i.toolName) || "Review an action"}[i.kind];
       const name = i.projectName || i.agentName;
       const label = [name,what].filter(Boolean).join(" · ") || "Review request";
       const minutes = Math.ceil((i.expiresTs-Date.now())/60000);
@@ -64,25 +66,25 @@ async function desktopMenu(origin, reason) {
         (minutes > 0 ? " · " + minutes + (minutes === 1 ? " minute left" : " minutes left") : "");
     });
   }
-  if (now?.complete === true && now.unknownEnds === 0 && Array.isArray(now.tasks) && Array.isArray(now.actions) &&
-      now.tasks.every(t => typeof t?.agentId === "string" && t.agentId && (["idle","released"].includes(t.state) || (t.state === "running" && t.alive === true))) &&
-      now.actions.every(a => typeof a?.agentId === "string" && a.agentId && a.state === "started")) {
-    const running = now.tasks.filter(t => t.state === "running");
-    result.working = new Set([...running,...now.actions].map(row => row.agentId)).size;
-  }
   if (Array.isArray(now?.tasks)) {
     // A long step leaves no signed row for a minute, and an open chat at rest looks the same there. The list of chats knows which it is.
     const mine = states => now.tasks.filter(t => t?.mine === true && states.includes(t.state)).map(t => String(t.agentId));
     const sure = new Set(mine(["starting","running"])), agents = [...new Set([...sure,...mine(["unknown"])])].slice(0,5);
     const lists = await Promise.all(agents.map(agent => read("native-tasks?agentId=" + encodeURIComponent(agent))));
-    let busy = 0, blind = false;
+    const chats = new Map(); // how many chats of an agent are being answered, for each list that AMC could read
     agents.forEach((agent, i) => {
-      const known = knownChats(lists[i]?.tasks,agent), chats = known ? lists[i].tasks.filter(t => BUSY.includes(t.state)).length : 0;
-      busy += chats;
-      blind ||= !known;
-      if (chats || (!known && sure.has(agent))) result.agents.push(agent);
+      if (knownChats(lists[i]?.tasks,agent)) chats.set(agent, lists[i].tasks.filter(t => BUSY.includes(t.state)).length);
+      if (chats.get(agent) || (!chats.has(agent) && sure.has(agent))) result.agents.push(agent);
     });
-    result.busy = Math.max(busy, result.working ?? 0) || (blind ? null : 0);
+    // The number in the menu: everything that runs is known, or the list of my chats says it. A step that waits for a yes has not started.
+    if (now.complete === true && now.unknownEnds === 0 && Array.isArray(now.actions) &&
+        now.tasks.every(t => typeof t?.agentId === "string" && t.agentId && (["idle","released"].includes(t.state) ||
+          (t.state === "running" && t.alive === true) || (t.mine === true && ["starting","unknown"].includes(t.state) && chats.has(t.agentId)))) &&
+        now.actions.every(a => typeof a?.agentId === "string" && a.agentId && (a.state === "started" || chats.get(a.agentId) > 0)))
+      result.working = new Set([...now.tasks.filter(t => t.state === "running"),...now.actions].map(row => row.agentId)
+        .concat([...chats].filter(([,busy]) => busy).map(([agent]) => agent))).size;
+    const busy = [...chats.values()].reduce((all, some) => all + some, 0);
+    result.busy = Math.max(busy, result.working ?? 0) || (chats.size < agents.length ? null : 0);
   }
   return result;
 }
