@@ -95,8 +95,7 @@ export function verifyCanonical(algorithm: SigningAlgorithm, message: Uint8Array
   // Verification is a pure function of exactly these four inputs, and readers re-verify the same signed rows many
   // times (a budget read, a ledger check at every session start). The answer is memoized by the inputs themselves.
   // The memo key is a SHA-256 over the four inputs with their lengths, so an entry costs 64 characters whatever the message size.
-  const memoKey = message.byteLength <= MAX_MEMO_MESSAGE
-    ? createHash("sha256").update(`${algorithm}\0${publicKeyPem.length}\0${publicKeyPem}\0${message.byteLength}\0`).update(message).update(signature).digest("hex") : null;
+  const memoKey = memoKeyOf(algorithm, message, publicKeyPem, signature);
   const memo = memoKey === null ? undefined : verified.get(memoKey);
   if (memo !== undefined) return memo;
   let result: boolean;
@@ -108,11 +107,29 @@ export function verifyCanonical(algorithm: SigningAlgorithm, message: Uint8Array
   } catch {
     result = false;
   }
-  if (memoKey !== null) {
-    if (verified.size >= MAX_MEMO_ENTRIES) verified.clear();
-    verified.set(memoKey, result);
-  }
+  remember(memoKey, result);
   return result;
+}
+
+const memoKeyOf = (algorithm: SigningAlgorithm, message: Uint8Array, publicKeyPem: string, signature: Uint8Array): string | null => message.byteLength <= MAX_MEMO_MESSAGE
+  ? createHash("sha256").update(`${algorithm}\0${publicKeyPem.length}\0${publicKeyPem}\0${message.byteLength}\0`).update(message).update(signature).digest("hex") : null;
+
+function remember(memoKey: string | null, result: boolean): void {
+  if (memoKey === null) return;
+  if (verified.size >= MAX_MEMO_ENTRIES) verified.clear();
+  verified.set(memoKey, result);
+}
+
+/**
+ * Starts the same check on another core, so that verifyCanonical finds its answer when it is asked. It decides nothing:
+ * whoever needs the answer still asks verifyCanonical, which checks by itself when this one has not ended or failed.
+ */
+export function verifyAhead(message: Uint8Array, publicKeyPem: string, signature: Uint8Array): void {
+  const parsed = parsedKey(publicKeyPem);
+  if (parsed?.algorithm !== "ed25519" || !canonicalEncoding("ed25519", signature)) return;
+  const memoKey = memoKeyOf("ed25519", message, publicKeyPem, signature);
+  if (memoKey === null || verified.has(memoKey)) return;
+  verify(null, message, parsed.key, signature, (error, result) => { if (error === null) remember(memoKey, result); });
 }
 
 const MAX_MEMO_MESSAGE = 4096;
