@@ -11,9 +11,13 @@ import { assertManagedDirectModel } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { getMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
+import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
+import { assertMonthHas } from "../studio/personMonth.js";
 import { ordinaryWorkspace } from "../studio/regulatedWorkspace.js";
+import { connectFailureCode } from "../utils/connectFailure.js";
 import { sha256Hex } from "../utils/hash.js";
 import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
 import { aiCompany } from "./aiCompanies.js";
 import { assertRulesHere, notAllowed } from "./companyKeys.js";
 import { askCompany, BrokenKeyError, companyOrigin } from "./companyRequest.js";
@@ -82,6 +86,7 @@ export async function makePicture(workspace: string, by: string, key: string, { 
   try {
     assertRulesHere(workspace, name);
     assertMayMake(workspace, agentId, url);
+    assertMonthHas(workspace, browserPerson(by), COMPANY, PRICES[quality][shape]);
     if (!/^[!-~]+$/.test(key)) throw new BrokenKeyError();
     intended = row("PICTURE_INTENDED", { estimatedUsd: PRICES[quality][shape] });
     const response = await askCompany(workspace, COMPANY, url, { method: "POST", signal: AbortSignal.timeout(TIME_LIMIT_MS),
@@ -98,13 +103,17 @@ export async function makePicture(workspace: string, by: string, key: string, { 
     try { record = row("PICTURE_MADE", { intendedEventId: intended, pictureSha256: sha256, bytes: bytes.length, usd }); } catch { /* The picture is there and paid. The first row names the person, and the page says that this one is missing. */ }
     return { data: bytes.toString("base64"), sha256, width, height, usd, record };
   } catch (error) {
-    if (intended !== null) try { row("PICTURE_NOT_MADE", { intendedEventId: intended, reason: error instanceof PictureRefused ? error.code : "NO_ANSWER" }); } catch { /* the first row stands */ }
+    const rule = notAllowed(error, name);
+    // The person's limit for a month counts a picture that may be paid, so the reason says when nothing went out.
+    const reason = error instanceof PictureRefused ? error.code : rule?.code ?? (connectFailureCode(error) === undefined ? "NO_ANSWER" : "NOT_SENT");
+    if (intended !== null) try { row("PICTURE_NOT_MADE", { intendedEventId: intended, reason }); } catch { /* the first row stands */ }
     if (error instanceof PictureRefused) throw error;
     if (error instanceof BrokenKeyError) throw new PictureRefused(422, "PICTURE_KEY", error.message);
-    const rule = notAllowed(error, name);
     if (rule !== null) throw new PictureRefused(403, rule.code, rule.words);
+    if (error instanceof NativeTaskServiceError) throw new PictureRefused(409, "PICTURE_LIMITS", error.code === "NATIVE_MONTH_UNCOUNTED"
+      ? `AMC could not count what you used this month, so it cannot hold your limit. Take the limit away in Settings to go on. ${NOTHING}` : `${error.message} ${NOTHING}`);
     if (intended === null) throw new PictureRefused(409, "PICTURE_NO_RECORD", `AMC could not check its rules or write its record here. ${NOTHING}`);
     // The error's own text stays out: a network error can quote the request.
-    throw new PictureRefused(502, "PICTURE_FAILED", "No answer came from OpenAI. Check your internet connection. OpenAI may still charge for the picture.");
+    throw new PictureRefused(502, "PICTURE_FAILED", `No answer came from OpenAI. Check your internet connection. ${reason === "NOT_SENT" ? NOTHING : "OpenAI may still charge for the picture."}`);
   }
 }
