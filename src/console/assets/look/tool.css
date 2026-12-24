@@ -90,6 +90,8 @@
 .page tr:last-child > :is(td, th) { border-bottom: 0; }
 .page pre, .page code { font-size: 15px; }
 .page pre { white-space: pre-wrap; margin-bottom: 0; }
+/* The answer of a button: words and rows, not code. */
+.page pre.is-result { padding: 0; font: inherit; white-space: normal; }
 .page .paper { color-scheme: light; }
 .page .table-wrap:focus-visible, .page pre:focus-visible { outline-offset: -5px; }
 .page .paper :is(th, .muted) { color: var(--ink-2); }
