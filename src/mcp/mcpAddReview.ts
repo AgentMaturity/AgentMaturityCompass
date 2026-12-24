@@ -89,9 +89,11 @@ export const pagesOf = ({ resources, resourceTemplates }: NativeMcpCatalog): num
 /** The same yes with the reading of its pages. AMC does the reading, so its kind is always the lightest one. */
 export const withPages = (selection: McpAddSelection, { serverId }: NativeMcpCatalog): McpAddSelection => ({ ...selection, granted: [...selection.granted,
   ...["resources/list", "resources/read"].map((name) => ({ name, amcName: nativeMcpToolName(serverId, name), actionClass: "READ_ONLY" as const }))] });
-/** Did a signed yes of this folder let the AI read the pages? A file without one can say what it wants. */
-export const pagesBefore = (again: { readonly file: { readonly config: NativeMcpConfiguration }; readonly allowed: boolean; readonly signatureValid: boolean | null } | undefined): boolean =>
-  again !== undefined && (again.allowed || again.signatureValid === true) && again.file.config.grants?.some(({ name }) => name === "resources/read") === true;
+/** Is the yes in this file the person's own? A file of the folder needs the folder's signature for that: anybody can write one. */
+export const ownYes = (scope: "user" | "project", { signatureValid }: { readonly signatureValid: boolean | null }): boolean => scope === "user" || signatureValid === true;
+/** Did that yes let the AI read the pages? */
+export const pagesBefore = (scope: "user" | "project", again: { readonly file: { readonly config: NativeMcpConfiguration }; readonly signatureValid: boolean | null } | undefined): boolean =>
+  again !== undefined && ownYes(scope, again) && again.file.config.grants?.some(({ name }) => name === "resources/read") === true;
 /** What AMC's scan found in the names and descriptions of these pages. An AI that lists them reads both. */
 export function pagesWarning({ resources, resourceTemplates }: NativeMcpCatalog): string | null {
   const found = [...resources, ...resourceTemplates].flatMap(({ name, description = "" }) => scanUntrustedText(`${name}\n${description}`, "mcp-description"));

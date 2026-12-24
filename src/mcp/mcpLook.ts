@@ -155,7 +155,7 @@ export function toolsShown(look: McpLook) {
   const kinds = [...new Set<ActionClass>([...PAGE_KINDS, ...tools.map(({ kind }) => kind)])], says = catalog.instructions?.text;
   return { seen: catalog.digest, tools, kinds: mcpKindsHere(look.target.workspace, kinds), fixed: standingOf(look) !== undefined, already: look.again?.allowed === true && standingOf(look) !== undefined,
     ...(pin !== undefined && !changes ? { sameTools: true } : {}), ...(changes ? { changes: { gone: changes.removed.map(name => shownServerText(name, 128)), notes: changes.notes } } : {}),
-    ...(pagesOf(catalog) > 0 ? { pages: { count: pagesOf(catalog), names: catalog.resources.slice(0, 5).map(({ name }) => shownServerText(name, 80)), allowed: pagesBefore(look.again), warning: plain(pagesWarning(catalog)) } } : {}), ...(says ? { instructions: { words: shownServerText(says, 600), warning: plain(mcpToolWarnings({ name: "", description: says, inputSchema: {} }).words), ...(changes?.instructions ? { changed: changes.instructions } : {}) } } : {}) };
+    ...(pagesOf(catalog) > 0 ? { pages: { count: pagesOf(catalog), names: catalog.resources.slice(0, 5).map(({ name }) => shownServerText(name, 80)), allowed: pagesBefore(look.target.scope, look.again), warning: plain(pagesWarning(catalog)) } } : {}), ...(says ? { instructions: { words: shownServerText(says, 600), warning: plain(mcpToolWarnings({ name: "", description: says, inputSchema: {} }).words), ...(changes?.instructions ? { changed: changes.instructions } : {}) } } : {}) };
 }
 
 export interface McpTick { readonly name: string; readonly kind: ActionClass; readonly sure?: boolean | undefined }
@@ -169,7 +169,7 @@ export function yesFor(look: McpLook, seen: string, ticks: readonly McpTick[], p
   if (!read) throw GONE();
   if (seen !== read.catalog.digest) throw new StepRefusal(409, "MCP_TOOLS_CHANGED", "The tools changed while you were reading. Look at them again.");
   if (standing) return standingMcpYes(standing);
-  const reads = pagesOf(read.catalog) > 0 && (pages ?? pagesBefore(again));
+  const reads = pagesOf(read.catalog) > 0 && (pages ?? pagesBefore(target.scope, again));
   if (ticks.length === 0 && !reads) throw new StepRefusal(409, "MCP_NO_TOOL", "Tick at least one tool, or leave without saving. Nothing was saved.");
   const granted: McpAddSelection["granted"][number][] = [];
   for (const { name, kind, sure } of ticks) {

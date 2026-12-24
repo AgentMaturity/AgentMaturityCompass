@@ -52,7 +52,7 @@ export function ownerHere(req: IncomingMessage, context: McpStepContext, where =
   return ownerOf(context);
 }
 
-/** An AI that started AMC, or a folder in agent mode, has no person to say yes. Only taking away is left to it. */
+/** An AI that started AMC, or a folder in agent mode, has no person to say yes. Only signing out is left to it. */
 export function refuseAgents(workspace: string, nothing: string): void {
   if (agentMarker() !== null) throw new StepRefusal(403, "AGENT_PROCESS", `An AI started this AMC, so AMC does not do this for it. ${nothing} Start AMC yourself, in your own terminal, and try again.`);
   if (getMode(workspace) === "agent") throw new StepRefusal(403, "AGENT_PROCESS", `This folder is in agent mode, so nobody can do this here. ${nothing}`);
@@ -170,7 +170,7 @@ export async function handleMcpServerStepsRoute(pathname: string, method: string
   /** Who, which program, and the same settings as on the person's screen. */
   const step = async <T extends { sha256: string }>(part: string, schema: z.ZodType<T>, nothing: string, run: (owner: LocalOwner, name: string, entry: ScopedMcpConfig, input: T) => Promise<unknown>): Promise<true> => {
     const name = nameIn(part), owner = ownerHere(req, context), input = await ownerInput(req, context, schema, nothing);
-    if (!Object.is(schema, signOutBody) && !("to" in input && input.to === "off")) refuseAgents(workspace, nothing);
+    if (!Object.is(schema, signOutBody)) refuseAgents(workspace, nothing);
     try {
       const entry = findScopedMcp(workspace, name, scopedMcpDirs(workspace));
       if (entry.sha256 !== input.sha256) throw changedMeanwhile("MCP_CHANGED");

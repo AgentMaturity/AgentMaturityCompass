@@ -195,7 +195,7 @@ The Connections page has a list of all saved servers under **Tool programs**, fo
 
 The addresses behind the page are `POST /api/v1/mcp/servers/<scope>:<name>/try`, `/switch` and `/remove`.
 
-These steps are for a person. When an AI started AMC, or the folder is in agent mode, the page switches a program off and signs you out, and refuses the rest.
+These steps are for a person. When an AI started AMC, or the folder is in agent mode, the page refuses them. Signing out still works.
 
 ## How long a server may take, and when an AI gets its tools
 
