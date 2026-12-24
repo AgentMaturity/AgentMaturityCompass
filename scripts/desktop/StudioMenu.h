@@ -114,6 +114,7 @@ static BOOL AMCKnownPage(NSString *page) {
   if (stopped) summary = [@"Everything is stopped · " stringByAppendingString:summary];
   if (!ready) summary = [self.mode isEqual:@"demo"] ? @"Demo workspace" : self.heading.stringValue;
   [menu addItemWithTitle:summary action:nil keyEquivalent:@""].enabled = NO;
+  if (self.keepsAwake) [menu addItemWithTitle:@"Keeping this Mac awake" action:nil keyEquivalent:@""].enabled = NO;
   self.stopLabel.hidden = !stopped;
   if (stopped) [self addItem:@"See what stopped" action:@selector(seeStop:) key:@"" to:menu].representedObject = status[@"reason"];
   else [self addItem:limited ? @"Stop every agent (needs an account)" : @"Stop every agent" action:@selector(stopAgents:) key:@"" to:menu].enabled =
@@ -139,14 +140,14 @@ static BOOL AMCKnownPage(NSString *page) {
     if (ticket != self.poll) return;
     self.pendingPoll = 0;
     NSDictionary *status = [value isKindOfClass:NSDictionary.class] ? value : nil;
+    [self noteWork:[status[@"working"] isKindOfClass:NSNumber.class] ? status[@"working"] : nil];
     [self renderStatus:status];
-    [self noteWork:self.working];
     [self lookForNews:status];
     if (status) [self openWaitingPage];
   }];
   // A suspended web process cannot leave a stale number indefinitely.
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-    if (ticket == self.poll && self.pendingPoll == ticket) { self.poll++; self.pendingPoll = 0; [self renderStatus:nil]; [self noteWork:nil]; }
+    if (ticket == self.poll && self.pendingPoll == ticket) { self.poll++; self.pendingPoll = 0; [self noteWork:nil]; [self renderStatus:nil]; }
   });
 }
 
@@ -167,6 +168,7 @@ static BOOL AMCKnownPage(NSString *page) {
     [self.stopLabel.centerXAnchor constraintEqualToAnchor:layout.centerXAnchor],
     [self.stopLabel.bottomAnchor constraintEqualToAnchor:layout.topAnchor constant:-8]
   ]];
+  [self restoreView];
   [self renderStatus:nil];
   [self hearNotices];
   [self startClock];

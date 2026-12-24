@@ -13,9 +13,10 @@ static NSUInteger AMCBlindLooks;
 // The clock ticks every 5 seconds. While AMC watches work or a page waits, it reads at each tick, else at each sixth.
 static BOOL AMCReadAt(NSUInteger tick, BOOL quick, BOOL pending) { return tick % 6 == 0 || (quick && !pending); }
 
-// What macOS has to know while an agent works. 0: nothing.
-static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches) {
-  return working.integerValue > 0 && watches ? NSActivityUserInitiatedAllowingIdleSystemSleep : 0;
+// What macOS has to know while an agent works. NSActivityUserInitiated also keeps the Mac awake. 0: nothing.
+static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL awake) {
+  if (working.integerValue < 1) return 0;
+  return awake ? NSActivityUserInitiated : watches ? NSActivityUserInitiatedAllowingIdleSystemSleep : 0;
 }
 
 @interface AMCStudioDelegate (NoticeCenter) <UNUserNotificationCenterDelegate>
@@ -101,12 +102,14 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches) {
 - (void)noteWork:(NSNumber *)working {
   AMCBlindLooks = working ? 0 : AMCBlindLooks + 1;
   if (!working && AMCBlindLooks < 2 && self.studioURL) return;
-  NSActivityOptions kind = AMCActivityFor(working, self.watches);
+  NSActivityOptions kind = AMCActivityFor(working, self.watches, [[self chosen:@"computer.keep-awake"] isEqual:@"on"]);
   if (kind == AMCWorkKind) return;
   if (AMCWork) [NSProcessInfo.processInfo endActivity:AMCWork];
   AMCWork = kind ? [NSProcessInfo.processInfo beginActivityWithOptions:kind reason:@"An agent of AMC works"] : nil;
   AMCWorkKind = kind;
 }
+
+- (BOOL)keepsAwake { return AMCWorkKind == NSActivityUserInitiated; }
 
 // The reading at this moment is what the next one is compared with.
 - (void)applicationDidResignActive:(NSNotification *)note { if (self.watches) [self refreshStatus]; }

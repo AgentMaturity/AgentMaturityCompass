@@ -69,7 +69,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)loadPage:(NSString *)page;
 - (void)runScript:(NSString *)call with:(NSDictionary *)arguments done:(void (^)(id))done;
 @end
-@interface AMCStudioDelegate (Choices)
+@interface AMCStudioDelegate (Choices) <WKScriptMessageHandlerWithReply>
+- (void)hearChoices:(WKWebViewConfiguration *)configuration;
 - (NSString *)chosen:(NSString *)name;
 - (void)addChoicesTo:(NSMenu *)appMenu;
 @end
@@ -79,6 +80,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)forgetNews;
 - (void)lookForNews:(NSDictionary *)status;
 - (void)noteWork:(NSNumber *)working;
+- (BOOL)keepsAwake;
 - (void)openWaitingPage;
 - (void)mayNotify:(void (^)(BOOL yes))done;
 @end
@@ -94,6 +96,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 @end
 
 @interface AMCStudioDelegate (PageDialogs) <WKScriptMessageHandler>
+- (BOOL)mayShow:(WKFrameInfo *)frame from:(WKWebView *)webView;
 - (void)hearPrint:(WKWebViewConfiguration *)configuration;
 @end
 
@@ -539,7 +542,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     return NSTerminateLater;
   }
   if (!self.startedStudio || !self.startedInstance) return NSTerminateNow;
-  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  NSUserDefaults *defaults = self.choices;
   NSInteger choice = [defaults integerForKey:AMCQuitChoiceKey];
   if (AMCAskBeforeQuit(choice, self.working)) {
     NSAlert *alert = [[NSAlert alloc] init];
@@ -558,7 +561,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     [alert addButtonWithTitle:keepFirst ? stop : keep];
     [alert addButtonWithTitle:@"Cancel"];
     alert.showsSuppressionButton = YES;
-    alert.suppressionButton.title = @"Do not ask again";
+    alert.suppressionButton.title = @"Do not ask again (change it in AMC, This Mac)";
     NSModalResponse response = [alert runModal];
     if (response == NSAlertThirdButtonReturn) return NSTerminateCancel;
     BOOL stopChosen = response == (keepFirst ? NSAlertSecondButtonReturn : NSAlertFirstButtonReturn);
@@ -610,6 +613,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   configuration.applicationNameForUserAgent = @"AMCStudio/1";
   configuration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
   [self hearPrint:configuration];
+  [self hearChoices:configuration];
   self.webView = [[WKWebView alloc] initWithFrame:[[self.window contentView] bounds] configuration:configuration];
   [self.webView setNavigationDelegate:self];
   [self.webView setUIDelegate:self];

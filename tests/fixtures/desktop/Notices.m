@@ -17,6 +17,7 @@
 @interface Page : NSObject
 @property (copy) NSURL *URL;
 @property BOOL hidden;
+@property double pageZoom;
 @property (copy) NSString *asked;
 @property (strong) id status, look; // what the two functions of menu.js answer
 @property (strong) NSDictionary *given;
@@ -38,6 +39,7 @@
 @interface Frame : NSObject
 @property BOOL visible;
 @property (strong) id attachedSheet, backgroundColor;
+@property NSWindowLevel level;
 @end
 @implementation Frame
 - (BOOL)isVisible { return self.visible; }
@@ -48,6 +50,7 @@
 @interface StatusPicture : NSObject
 @property (strong) NSMenu *menu;
 @property (copy) NSString *title, *accessibilityLabel;
+@property BOOL visible;
 @end
 @implementation StatusPicture
 - (id)button { return self; }
@@ -69,6 +72,7 @@
 @end
 @implementation TestApp
 - (NSUserDefaults *)choices { return (id)self.store; }
+- (SMAppService *)loginItem { return nil; }
 - (UNUserNotificationCenter *)noticeCenter { return (id)self.center; }
 - (void)tell:(NSString *)message detail:(NSString *)detail { [self.told addObject:detail]; }
 - (void)openAMC:(id)sender {}
@@ -207,7 +211,18 @@ int main(void) {
     [app refreshStatus];
     assert(AMCWork);
     [app refreshStatus];
-    assert(!AMCWork && !AMCActivityFor(@0, YES) && !AMCActivityFor(@1, NO) && !AMCActivityFor(nil, YES));
+    assert(!AMCWork && !AMCActivityFor(@0, YES, YES) && !AMCActivityFor(@1, NO, NO) && !AMCActivityFor(nil, YES, YES));
+    assert(AMCActivityFor(@1, NO, YES) == NSActivityUserInitiated && AMCActivityFor(@1, YES, YES) == NSActivityUserInitiated);
+
+    // Awake: only while an agent works, and the menu says so.
+    [app choose:@"on" for:@"computer.keep-awake" done:^(NSString *why) { assert(!why); }];
+    assert(!app.keepsAwake);
+    page.status = signedIn;
+    [app refreshStatus];
+    assert(app.keepsAwake && [[(id)app.statusItem menu] indexOfItemWithTitle:@"Keeping this Mac awake"] >= 0);
+    page.status = @{@"working": @0};
+    [app refreshStatus];
+    assert(!app.keepsAwake && [[(id)app.statusItem menu] indexOfItemWithTitle:@"Keeping this Mac awake"] < 0);
 
     // Every 30 seconds, and every 5 while AMC watches work, but never a new reading over a slow one.
     assert(AMCReadAt(6, NO, NO) && AMCReadAt(6, NO, YES) && !AMCReadAt(1, NO, NO) && AMCReadAt(1, YES, NO) && !AMCReadAt(1, YES, YES));

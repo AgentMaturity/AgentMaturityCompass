@@ -13,3 +13,5 @@ The Mac app works in your own project folder: **File**, **Open Folder** (Command
 The needle in the menu bar works without an account: it says whether your AI is answering and whether something needs you.
 
 The Mac app can tell you when an answer is ready or when an agent needs you: **AMC**, **Notices**. It is off until you choose it. A press on the notice opens the chat or the request. The notice never holds the words of a chat unless you let it show names, and it cannot say yes for you.
+
+The menu **AMC**, **This Mac** and the settings page of the app now hold how the app behaves on this Mac: start with the Mac, what happens when you quit, keep the Mac awake while an agent works, and the sign in the menu bar. The start with the Mac and the keeping awake are off until you choose them.

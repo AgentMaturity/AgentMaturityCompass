@@ -46,6 +46,7 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
   NSInteger size = [defaults integerForKey:AMCPageSizeKey];
   self.webView.pageZoom = (size ? MAX(75, MIN(200, size)) : 100) / 100.0;
   self.window.level = [defaults boolForKey:AMCKeepOnTopKey] ? NSFloatingWindowLevel : NSNormalWindowLevel;
+  self.statusItem.visible = [[self chosen:@"window.menu-bar"] isEqual:@"on"];
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {

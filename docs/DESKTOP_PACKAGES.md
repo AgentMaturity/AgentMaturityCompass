@@ -142,7 +142,7 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 
 ### Menus, quitting and errors
 
-- **AMC** menu: About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log and the console account; Settings (Command-comma); [Notices](#notices); Services; Hide (Command-H) and Quit (Command-Q).
+- **AMC** menu: About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log and the console account; Settings (Command-comma); [This Mac](#how-the-app-starts-stops-and-stays-awake); [Notices](#notices); Services; Hide (Command-H) and Quit (Command-Q).
 - **File**: New Chat (Command-N), Open Folder (Command-O), Open Recent, My Workspace, Show Folder in Finder, Print (Command-P) and Close Window (Command-W). **View**: Back (Command-[) and Forward (Command-]), Reload (Command-R), Bigger, Smaller and Actual Size (Command with plus, minus and 0), and full screen (Control-Command-F). AMC keeps the size of the page, from 75 to 200 percent, on this Mac.
 - **Studio**: Open in Browser (Shift-Command-O), Keep my work, Try the Demo or Open My Workspace, Stop AMC, Show Logs. **Window**: Minimize (Command-M), Zoom, Keep on Top, Bring All to Front. **Help**: AMC Help (opens https://agentmaturity.co/docs/) and Show Logs.
 - Items that need a page of your workspace are grey while AMC starts and in the demo. A right click on the Dock icon offers New Chat, What Needs You and, with an owner account, Stop Every Agent.
@@ -151,6 +151,15 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 - Closing the window leaves AMC open. Use the needle in the menu bar or the Dock icon to reopen it. The number counts decisions you can make. AMC checks every 30 seconds while the workspace is open. A missing number can also mean AMC could not check. The menu shows work in progress and lets an owner stop new work across the workspace after giving a reason. Work already sent may finish. Without an account the menu says whether your AI is answering, and the stop is grey.
 - If startup fails, follow the action on screen. **Show Logs** opens `~/Library/Logs/Agent Maturity Compass/studio-launcher.log` in the standard app.
 - After an update to a new AMC version, the app clears its cached scripts and service workers before the first load, so an old cached console cannot run under the new one. Local storage stays. AMC clears the previous sign-in before opening a workspace.
+
+### How the app starts, stops and stays awake
+
+Open the **AMC** menu, then **This Mac**. The same choices stand on the settings page of the app under **This computer**. With **Simple** you see the first two there, with **Pro** all of them. The app keeps them for you on this Mac, also when another person signs in to AMC.
+
+- **Start AMC with This Mac** is off. When you turn it on, AMC opens when you sign in to the Mac. macOS shows it in **System Settings**, **General**, **Login Items**, and you can take it away there too. macOS may ask you to allow it. AMC has to be in your Applications folder for this.
+- **When I quit:** ask you, always stop AMC, or always keep it running without its window. AMC still asks before it stops an agent at work. If you once chose "Do not ask again", you change that here.
+- **Keep This Mac Awake While an Agent Works** is off. When you turn it on, the Mac does not go to sleep while an agent works, also while the agent waits for your yes. The menu bar then says "Keeping this Mac awake". The Mac still sleeps when you close the lid.
+- **Show AMC in the Menu Bar** is on. When you turn it off, the number on the Dock icon still tells you what waits for you.
 
 ### Notices
 

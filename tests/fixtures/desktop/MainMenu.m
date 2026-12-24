@@ -66,6 +66,7 @@
 @property (copy) NSString *refuse;
 @end
 @implementation TestApp
+- (SMAppService *)loginItem { return nil; }
 - (void)runLauncher:(NSString *)mode onLine:(void (^)(NSString *, NSString *))onLine done:(void (^)(int))done {
   [self.runs addObject:[NSString stringWithFormat:@"%@ %@", mode, self.folder ?: @"-"]];
   NSDictionary *answer = self.answers[mode];
@@ -233,7 +234,7 @@ int main(void) {
       assert(!([item.keyEquivalent.lowercaseString isEqual:@"k"]));
     });
     // A line without an action is the heading of the choices below it.
-    NSSet *headings = [NSSet setWithArray:@[@"When an answer is ready"]];
+    NSSet *headings = [NSSet setWithArray:@[@"When an answer is ready", @"When I quit"]];
     walk(menu, ^(NSMenuItem *item) {
       assert(item.action ? !item.target || [item.target respondsToSelector:item.action] : [headings containsObject:item.title]);
     });
