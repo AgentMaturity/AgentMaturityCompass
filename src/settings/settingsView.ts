@@ -52,7 +52,7 @@ function fastWay({ provider, model, tools, workspace, agentId }: ChatAi): { read
 
 /** What a new chat with this AI can choose, and what it starts with when nobody chooses. */
 export function chatView(person: string | null, ai: ChatAi): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string })[]; readonly fast?: FastWay } {
-  return { ...fastWay(ai), settings: chatChoices(ai, settingsOf(person)).map(choice => {
+  return { ...fastWay(ai), settings: chatChoices(ai, settingsOf(person)).filter(({ never }) => never !== true).map(choice => {
     const setting = settingAt(choice.id);
     return { ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] };
   }) };

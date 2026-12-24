@@ -4,6 +4,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { EFFORT_LEVELS } from "../llm/reasoningParams.js";
 import { learnLocalModel } from "../llm/companyRequest.js";
 import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
@@ -15,7 +16,7 @@ import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
 const PREFIX = "/api/v1/settings";
 const changes = z.strictObject({ values: z.record(settingIdShape, storedValue.nullable()).refine(values => Object.keys(values).length > 0) });
 const yes = z.strictObject({ confirmed: z.literal(true) });
-const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]), agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/).optional() });
+const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]), agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/).optional(), effort: z.enum(["auto", ...EFFORT_LEVELS]).optional() });
 const notUnderstood = (): SettingsError => new SettingsError("INPUT_INVALID", 400, "AMC did not understand this request. Nothing changed. Open the page again.");
 
 export async function handleSettingsRoute(
@@ -47,11 +48,11 @@ export async function handleSettingsRoute(
     else if (pathname === `${PREFIX}/chat` && method === "GET") {
       const ai = oneAi.safeParse(asked);
       if (!ai.success || query.length !== Object.keys(asked).length) throw notUnderstood();
-      const { provider, model = null, tools, agentId } = ai.data;
+      const { provider, model = null, tools, agentId, effort } = ai.data;
       // Only a person who may chat makes AMC ask a program on this computer, and only at its fixed address.
       if (context.workspace !== undefined && context.nativeTasks.executionAllowed()) await learnLocalModel(context.workspace, provider, model);
       if (context.revalidateAuthority?.() === false) return true;
-      apiSuccess(res, chatView(person, { provider, model, tools, workspace: context.workspace, agentId }));
+      apiSuccess(res, chatView(person, { provider, model, tools, workspace: context.workspace, agentId, effort }));
     }
     else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
     else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));

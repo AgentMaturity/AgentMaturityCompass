@@ -28,6 +28,8 @@ import { reasoningParamsFor } from "./llm/reasoningParams.js";
 import { assertNamedLevel } from "./llm/providers/compatibleLevels.js";
 import { assertOpenaiRequest, isOpenai } from "./llm/providers/openaiLevels.js";
 import { fastByFlag } from "./llm/fastRules.js";
+import { withFineFlags, type FineFlags } from "./llm/fineValues.js";
+import { withFineOptions } from "./cli/fineFlags.js";
 import { withinHighest } from "./llm/highestEffort.js";
 import { isCacheRetention } from "./llm/request/cacheRetentionEncoders.js";
 import { DEFAULT_INITIAL_DELAY_MS, DEFAULT_MAX_DELAY_MS, MAX_RETRY_DELAY_MS, type RetryPolicyConfig } from "./llm/retryPolicy.js";
@@ -90,7 +92,7 @@ export async function importRunner(io: AgentLoopCliIo): Promise<typeof import(".
   }
 }
 
-export interface RunOptions {
+export interface RunOptions extends FineFlags {
   image?: string[];
   audioInput?: string;
   validationConfig?: string;
@@ -386,7 +388,7 @@ export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "
 }
 
 /** The flags paramsFor reads. */
-export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools" | "model" | "fast"> & {
+export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools" | "model" | "fast" | keyof FineFlags> & {
   /** Where the run is, for the highest level of thinking there. */
   readonly workspace?: string | undefined;
   /** Whose signed limits count there. */
@@ -407,6 +409,7 @@ export function paramsFor(providerId: string, maxTokens: number, options: Params
   if (isOpenai(providerId) && options.model) assertOpenaiRequest(providerId, options.model, reasoning, options.tools === "workspace");
   if (options.model && (providerId === "ollama" || openaiCompatibleRouteFor(providerId) !== null)) assertNamedLevel(providerId, options.model, reasoning);
   if (options.workspace !== undefined && options.model) withinHighest(options.workspace, providerId, options.model, reasoning);
+  reasoning = withFineFlags(providerId, options.model, reasoning, options);
   if (options.fast === true) reasoning = fastByFlag(providerId, options, reasoning);
   // P1-38: pi-ai encoders own stream and stream_options; only the output bound is passed.
   if (providerId.startsWith(PI_AI_ROUTE_PREFIX)) return { max_tokens: maxTokens };
@@ -474,7 +477,7 @@ export type RouteOptions = Pick<RunOptions, "baseUrl" | "credential" | "cacheRet
 
 /** The reasoning and route flags `agent-loop run` and `chat` share; chat forwards them verbatim to each turn's run. */
 export function withReasoningAndRouteOptions(command: Command, thinkingHelp: string): Command {
-  return command
+  return withFineOptions(command)
     .option("--effort <level>", "one reasoning scale for every provider: off, low, medium, high, xhigh or max; a level the provider has no exact setting for is refused (replaces --thinking, --reasoning-effort and --thinking-budget)")
     .option("--thinking <mode>", thinkingHelp)
     .option("--reasoning-effort <effort>", "sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort, only on models Anthropic documents it for), Gemini MINIMAL|LOW|MEDIUM|HIGH|XHIGH (thinkingLevel), Ollama low|medium|high|max (think)")

@@ -1,3 +1,6 @@
+import { fineFlags } from "../cli/fineFlags.js";
+import { FINE_NAMES, type FineFlags } from "../llm/fineValues.js";
+import { fineValues } from "../settings/chat/fine.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { chatChoices, type ChatAi } from "../settings/chatSettings.js";
@@ -35,20 +38,29 @@ function usualCache(workspace: string, typed: Pick<NativeChatOptions, "session" 
   return chatChoices({ ...ai, workspace }, mine).find(choice => choice.id === "chat.cache")!.value === "longer" ? "long" : undefined;
 }
 
+/** The fine values that the person usually wants and that this AI uses. A typed flag wins. */
+function usualFine(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "effort" | "thinking" | keyof FineFlags>, ai: ChatAi): FineFlags {
+  if (typed.session !== undefined || typed.forkFrom !== undefined) return fineFlags(typed);
+  const effort = typed.effort ?? (typed.thinking === "disabled" ? "off" : typed.thinking);
+  const choices = chatChoices({ ...ai, workspace, ...(effort === undefined ? {} : { effort }) }, settingsOf(terminalPerson(workspace), { workspace }));
+  const mine = fineValues(id => choices.find(choice => choice.id === id)?.value ?? null);
+  return Object.fromEntries(FINE_NAMES.map(name => [name, typed[name] ?? mine[name]?.toString()]));
+}
+
 /**
  * How hard the AI thinks in a new chat, as the person usually wants it (docs/SETTINGS.md), or as the AI needs it. A flag
  * about thinking leaves all of it to the person. A chat that goes on keeps what it started with, so there only the needs
  * of the AI count.
  */
-export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "cacheRetention">, ai: ChatAi):
-  { readonly flags: Pick<NativeChatOptions, "effort" | "cacheRetention">; readonly note?: string } {
-  const cacheRetention = usualCache(workspace, typed, ai);
-  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: { cacheRetention } };
+export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "cacheRetention" | keyof FineFlags>, ai: ChatAi):
+  { readonly flags: Pick<NativeChatOptions, "effort" | "cacheRetention" | keyof FineFlags>; readonly note?: string } {
+  const rest = { cacheRetention: usualCache(workspace, typed, ai), ...usualFine(workspace, typed, ai) };
+  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: rest };
   const mine = settingsOf(terminalPerson(workspace), { workspace });
   const { value, from, note } = chatChoices({ ...ai, workspace }, mine).find(choice => choice.id === "chat.effort")!;
-  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: { cacheRetention } };
+  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: rest };
   // The note matters where the AI decides, or where the person's own choice does not count.
-  return { flags: { cacheRetention, ...(value === "auto" ? {} : { effort: String(value) }) }, ...(note !== undefined && (from === "ai" || (from === "default" && (mine.source("chat.effort") !== "default" || mine.source("ai.effort") !== "default"))) ? { note } : {}) };
+  return { flags: { ...rest, ...(value === "auto" ? {} : { effort: String(value) }) }, ...(note !== undefined && (from === "ai" || (from === "default" && (mine.source("chat.effort") !== "default" || mine.source("ai.effort") !== "default"))) ? { note } : {}) };
 }
 
 /** The usual choices of the person beside the level. A typed flag wins, and a chat that goes on keeps what it started with. */

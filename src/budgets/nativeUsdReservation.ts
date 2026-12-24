@@ -8,7 +8,7 @@ import type { BudgetsConfig } from "./budgets.js";
 
 export interface NativeBudgetDispatch { readonly url: string; readonly body: Buffer }
 type Budget = BudgetsConfig["budgets"]["perAgent"][string];
-const PARAMETERS = new Set(["max_tokens", "max_completion_tokens", "max_output_tokens", "temperature", "top_p", "stop", "seed",
+const PARAMETERS = new Set(["max_tokens", "max_completion_tokens", "max_output_tokens", "temperature", "top_p", "top_k", "stop", "seed", "random_seed",
   "frequency_penalty", "presence_penalty", "logit_bias", "response_format", "user", "parallel_tool_calls", "tool_choice", "stream", "stream_options",
   // Thinking is billed as output and stays under the output limit, which the bound covers.
   "thinking", "output_config", "reasoning", "reasoning_effort", "reasoning_format"]);

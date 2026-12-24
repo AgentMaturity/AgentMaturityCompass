@@ -35,8 +35,8 @@ const fastNow = (one, task) => ({ ...one, value: task.fast === true, from: "ai",
 
 /** What the AI takes, and what a new chat with it starts with. Without an account this browser keeps the usual choices. */
 let last = { of: "", rows: [] };
-async function rowsFor(ai, tools) {
-  const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools, agentId: agent() })), of = query + JSON.stringify(chosenHere());
+async function rowsFor(ai, tools, effort = withoutAccount() ? ownLevel(ai) ?? chosenHere()["chat.effort"] : undefined) {
+  const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools, agentId: agent(), ...(effort && { effort }) })), of = query + JSON.stringify(chosenHere());
   if (last.of !== of) {
     const { settings, fast } = await apiNativeRequest(`/api/v1/settings/chat?${query}`);
     last = { of, rows: [...settings.map(withUsual), ...fastRow(fast)] };
@@ -50,7 +50,7 @@ async function rowsFor(ai, tools) {
 /** What goes out with a new chat: the choices for this chat, over the usual ones that only this browser keeps. */
 export async function chosenFor({ tune = {}, web, folder }, ai) {
   if (!withoutAccount() || !keptHere()) return tune;
-  const usual = (await rowsFor(ai, toolsOf({ web, folder }))).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]);
+  const usual = (await rowsFor(ai, toolsOf({ web, folder }), tune["chat.effort"])).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]);
   return { ...Object.fromEntries(usual), ...tune };
 }
 
@@ -58,14 +58,20 @@ export async function chosenFor({ tune = {}, web, folder }, ai) {
 export async function fitTo(api, ai) {
   const { tune } = api.state;
   if (!Object.keys(tune ?? {}).length) return;
-  const rows = await rowsFor(ai, toolsOf(now(api.state)));
+  const rows = await rowsFor(ai, toolsOf(now(api.state)), tune["chat.effort"]);
   const lost = rows.filter(({ id, offered, control }) => id in tune && offered && tune[id] !== control.default && !offered.includes(tune[id]));
+  lost.push(...Object.keys(tune).filter((id) => id !== FAST && !rows.some((one) => one.id === id)).map((id) => ({ id })));
   if (tune[FAST] && isFixed(rows.find(({ id }) => id === FAST) ?? { from: "ai" })) lost.push({ ...fastRow({})[0], value: true });
   if (!lost.length || api.state.tune !== tune) return;
   api.draw({ tune: Object.fromEntries(Object.entries(tune).filter(([id]) => !lost.some((one) => one.id === id))) });
+  if (!lost[0].title) return api.toast(`${nameOf(ai)} does not use all the settings of this chat. AMC took out what it does not use.`);
   api.toast(`${nameOf(ai)} does not have “${valueWords({ ...lost[0], value: tune[lost[0].id] })}” for “${lost[0].title}”.`);
 }
 
+/** How freely the AI chooses its words (src/settings/register/fine.ts). */
+const isFine = ({ id }) => ["chat.temperature", "chat.top-p", "chat.top-k", "chat.seed"].includes(id);
+/** Some AIs take them only without thinking, so with another level they go. */
+const fineFor = (tune, rows) => Object.fromEntries(Object.entries(tune).filter(([id]) => !rows.some((one) => one.id === id && isFine(one) && one.offered?.length === 0)));
 const isFixed = ({ from }) => from === "organisation" || from === "ai";
 /**
  * The choices of a chat that this AI goes on with: the ones that AMC knows it to have. A value that only the AI before
@@ -101,14 +107,17 @@ function content(view, rows) {
   const why = fixed(view), all = shown(view, rows), tuned = Object.keys(view.tune ?? {}).some((id) => id !== FAST);
   if (why) return html`<p class="c-why">${why}</p><ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
     ${!view.busy && html`<div class="c-tuned">${btn("Start a new chat", { act: "new-access" })}</div>`}`;
-  return html`<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>
+  const fine = all.filter(isFine), used = document.querySelector("#c-tune details")?.open || fine.some(({ id, value }) => value !== null || id in (view.tune ?? {}));
+  return html`<ul class="s-rows">${all.filter((one) => !isFine(one)).map((one) => row(one, "tune"))}</ul>
+    ${fine.length > 0 && html`<details class="c-work pro"${used && html` open`}><summary>Fine values</summary><ul class="s-rows">${fine.map((one) => row(one, "tune"))}</ul></details>`}
     <div class="c-tuned"><p>${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
     ${tuned && btn("Use for all new chats", { act: "tune-keep" })}${view.tune?.["chat.effort"] && view.ai?.model && btn(`Always with ${nameOf(view.ai)}`, { act: "tune-always" })}<a href="./settings#chat">All settings</a></div>`;
 }
 
 /** The rows for the chat that stands there: with what it holds, or with what a new one starts with. */
 async function rowsHere(state) {
-  const { ai, task, ...view } = now(state), rows = await rowsFor(ai, toolsOf(view)), has = task && await carried(task, ai);
+  const { ai, task, ...view } = now(state), has = task && await carried(task, ai);
+  const rows = await rowsFor(ai, toolsOf(view), view.tune?.["chat.effort"] ?? (has ? has["chat.effort"] ?? "auto" : undefined));
   return has ? rows.map((one) => one.id === FAST ? fastNow(one, task) : recorded(one, has)) : rows;
 }
 
@@ -122,8 +131,9 @@ export async function harder(state) {
   if (!task || !one || isFixed(one)) return null;
   const { known = [], usual, control: { values, default: decides } } = one, value = one.value === decides ? usual : one.value;
   const next = value === undefined ? undefined : known[known.indexOf(value) + 1];
-  return next === undefined || !known.includes(value) ? null
-    : { tune: { ...await carried(task, state.ai), "chat.effort": next }, level: values[next], before: values[value] };
+  if (next === undefined || !known.includes(value)) return null;
+  const tune = fineFor({ ...await carried(task, state.ai), "chat.effort": next }, await rowsFor(state.ai, task.tools, next));
+  return { tune, level: values[next], before: values[value] };
 }
 
 /** The button that opens the box says the level that somebody chose, for this chat or for all of theirs. */
@@ -152,10 +162,15 @@ async function tune(_, button, api) {
 }
 
 /** `value` undefined: as usual again. The box stays open, so a person can change several things. */
-function use(api, id, value) {
+async function use(api, id, value) {
   const { [id]: _, ...others } = api.state.tune ?? {}, one = open.find((row) => row.id === id);
+  if (value === null && one.control.default === null) value = undefined;
   // null is an empty field: what AMC came with, also when the person usually has something else.
   api.draw({ tune: value === undefined ? others : { ...others, [id]: value ?? one.control.default } });
+  if (id === "chat.effort" && open.some(isFine)) {
+    open = await rowsHere(api.state).catch(() => open);
+    api.draw({ tune: fineFor(api.state.tune, open) });
+  }
   const box = document.getElementById("c-tune");
   if (box) fill(box, content(now(api.state), open));
   controlOf(id)?.focus();

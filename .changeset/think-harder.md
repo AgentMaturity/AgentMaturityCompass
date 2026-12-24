@@ -29,3 +29,5 @@ You can ask the same AI the last question again with more thinking (**More**, **
 "Keep the beginning of a chat ready" (Pro, `chat.cache`) keeps it for an hour with Claude and for a day with GPT 4.1 and GPT 5 to 5.5, so a person who thinks for half an hour between two questions pays less.
 
 "Faster, for more money" (Pro, `amc chat --fast`) lets one chat with Claude Opus 5.5 or most GPT models answer sooner, for two times the usual price or more. The record says at which speed each answer ran, and the estimated cost follows it. An owner can switch it off (`amc settings set ai.fast-way off`).
+
+You can set the temperature, top-p, top-k and a seed for the AIs that use them ("Fine values", Pro, `chat.temperature` and three more, or `--temperature`, `--top-p`, `--top-k` and `--seed`). AMC shows only the fields that an AI uses, and sends none without your choice.

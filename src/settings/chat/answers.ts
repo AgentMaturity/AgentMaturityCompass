@@ -5,6 +5,8 @@
 import { limitInDollars } from "../../budgets/answerRoom.js";
 import { canKeepLonger } from "../../llm/request/cacheRetentionEncoders.js";
 import { canSummarise, type SummaryWish } from "../../llm/thinkingSummary.js";
+import type { FineValues } from "../../llm/fineValues.js";
+import { fineValues } from "./fine.js";
 import { settingsFrom } from "../settingsStore.js";
 import type { SettingValue } from "../settingTypes.js";
 import { isPersonOnlyProvider } from "../../llm/studioProviders.js";
@@ -17,12 +19,14 @@ export interface Answers {
   readonly effort: string;
   /** How often AMC asks again. */
   readonly retries: number;
+  /** The fine values that somebody chose (./fine.ts). */
+  readonly fine: FineValues;
 }
 
 export function answersOf(recorded: Readonly<Record<string, SettingValue>>): Answers {
   const chosen = settingsFrom(recorded, {});
   const patience = chosen.get("chat.patience");
-  return { summary: chosen.get("chat.summary"), patience: patience === "auto" ? null : Number(patience), effort: chosen.get("chat.effort"), retries: chosen.get("chat.retries") };
+  return { summary: chosen.get("chat.summary"), patience: patience === "auto" ? null : Number(patience), effort: chosen.get("chat.effort"), retries: chosen.get("chat.retries"), fine: fineValues(id => chosen.get(id)) };
 }
 
 /** The program reads the value itself, so nothing goes along in its options. */

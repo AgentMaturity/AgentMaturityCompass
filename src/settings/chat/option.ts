@@ -12,6 +12,8 @@ export interface ChatAi {
   readonly background?: boolean;
   /** Where the chat is. Its owner may allow less there than the AI can do. */
   readonly workspace?: string;
+  /** The level of thinking, where another setting depends on it. Left out: the one that the chat gets. */
+  readonly effort?: string;
   /** Whose signed numbers count for it there. */
   readonly agentId?: string;
 }
@@ -27,6 +29,8 @@ interface Takes {
   readonly usual?: SettingValue;
   /** The highest of `values`, where the owner or the organisation allows less than the AI can do. A chat that holds more goes on with this one. */
   readonly highest?: SettingValue;
+  /** This AI never has it, whatever else the person chooses, so the chat does not show it. */
+  readonly never?: true;
   /** Why a value is missing. */
   readonly why: string;
 }

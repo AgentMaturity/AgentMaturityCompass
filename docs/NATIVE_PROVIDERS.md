@@ -205,6 +205,25 @@ The answer says at which speed it ran, and the signed record keeps that as `usag
 
 An owner can switch it off for everybody with `amc settings set ai.fast-way off`. The value stands in the signed `.amc/ops-policy.yaml` under `opsPolicy.ais.fastWay`. A workspace with a signed limit in dollars does not use it, because AMC does not know the price well enough for that.
 
+## Fine values: temperature, top-p, top-k and seed
+
+These numbers say how freely an AI chooses its words. In a chat open the button with the sliders and then "Fine values" (Pro). It is there only for an AI that uses them, with the fields that it uses. `amc settings set chat.temperature 0.2` sets the usual value for new chats (`chat.top-p`, `chat.top-k` and `chat.seed` work the same way), and `--temperature`, `--top-p`, `--top-k` and `--seed` set one run of `amc agent-loop run` or one `amc chat`. Without a value AMC sends none, and the AI decides.
+
+| AI | Temperature | Top-p | Top-k | Seed |
+| --- | --- | --- | --- | --- |
+| Ollama, LM Studio, vLLM, llama.cpp | 0 to 2 | yes | yes | yes |
+| Fireworks | 0 to 2 | yes | yes | yes |
+| Together | 0 to 1 | yes | yes | yes |
+| Groq | 0 to 2 | yes | no | yes |
+| Mistral | 0 to 1 | yes | no | yes, sent as `random_seed` |
+| DeepSeek, only with "No thinking" | 0 to 2 | only the Pro model | no | no |
+| GPT 4, 4.1 and 4o | 0 to 2 | yes | no | only in OpenAI's older way |
+| Claude, Gemini, GPT from 5 on, xAI, OpenRouter | no | no | no | no |
+
+Google says that Gemini from 3.5 on ignores these numbers, and asks to leave them alone for Gemini 3. The newest models of Anthropic and the thinking models of OpenAI refuse them. For xAI and OpenRouter AMC does not know which model uses them, so it offers none. The table was read on the pages of the companies on 2026-12-25. AMC has not tried it with a real key.
+
+A usual value that an AI does not use stays out of its chats. A flag that an AI does not use is refused before anything is sent. The signed record of a chat keeps each value, and the signed request shows it as it was sent. The same seed can give the same answer again, but the company does not promise it.
+
 ## Retries and provider delays
 
 A reply the provider's own field marks as refused or filtered fails the request with code `REFUSAL`, which the default retry policy does not retry (HL-49): Anthropic `stop_reason: "refusal"`; on the `openai-chat` decoder a `content_filter` finish or a `refusal` delta; DeepSeek `content_filter` and a `refusal` delta; Gemini finishes `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII` and `IMAGE_SAFETY`, a blocked prompt and a blocked safety rating; Responses ended incomplete with reason `content_filter`, and a Responses refusal content part. Other unsupported finishes keep `INVALID_REQUEST`. On the Anthropic route, `agent-loop run` with such a reply now ends the turn as an error, prints the `REFUSAL` guidance and exits 1; before, the reply counted as a normal answer and the run exited 0. A 404 is `MODEL_UNAVAILABLE`, also not retried, when its body is the provider's missing-model error: OpenAI (chat and Responses) `error.code` `model_not_found`; Anthropic `not_found_error` whose message is `model: <id>`; Gemini `error.status` `NOT_FOUND` with a message starting `models/<id> is not found`; DeepSeek `error.message` `Model Not Exist`. A 404 that only mentions a model stays `HTTP_404`. These wordings are taken from the providers' documented fields and were not checked against live replies.

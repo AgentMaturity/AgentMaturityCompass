@@ -3,6 +3,7 @@ import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
 import { closedToolsRow } from "../skills/skillEvidence.js";
 import { withSummary } from "../llm/thinkingSummary.js";
+import { withFine } from "../llm/fineValues.js";
 import { whyNotFast } from "../llm/fastRules.js";
 import { withFast } from "../llm/providers/fastWays.js";
 import { waitsFor } from "../llm/patience.js";
@@ -313,7 +314,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   }
   const answers = chatAnswers(init), model = route.models?.[0], plainParams = paramsFor(route.providerId, maxTokens, { ...init, model,
     workspace: answers === null ? init.workspace : undefined }); // the runtime lowers the recorded level of a chat of Studio
-  const chatParams = answers === null || model === undefined ? plainParams : withSummary(route.providerId, model, plainParams, answers.summary);
+  const chatParams = answers === null || model === undefined ? plainParams : withFine(route.providerId, model, withSummary(route.providerId, model, plainParams, answers.summary), answers.fine);
   // The limit in dollars and the owner's rule can be newer than the chat. Then it goes on at the usual speed.
   const requestParams = answers?.fast && whyNotFast(route.providerId, model ?? "", init.workspace, init.agentId) === null ? withFast(route.providerId, chatParams) : chatParams;
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);

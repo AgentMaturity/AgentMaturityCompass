@@ -7,6 +7,7 @@
  * for this one chat is refused then, never replaced by another value.
  */
 import { ANSWERS } from "./chat/answers.js";
+import { FINE } from "./chat/fine.js";
 import type { ChatAi, ChatOptions, ProgramOptions } from "./chat/option.js";
 import { THINKING } from "./chat/thinking.js";
 import { settingAt, SETTING_IDS, type SettingId } from "./register.js";
@@ -17,7 +18,7 @@ export type { ChatAi } from "./chat/option.js";
 export type Choices = Readonly<Record<string, SettingValue>>;
 
 /** What each setting of a chat does. Every subject has its file in src/settings/chat. */
-const OPTIONS: ChatOptions = { ...THINKING, ...ANSWERS };
+const OPTIONS: ChatOptions = { ...THINKING, ...ANSWERS, ...FINE };
 
 /** One setting of one chat. */
 export interface ChatChoice {
@@ -35,6 +36,8 @@ export interface ChatChoice {
   readonly highest?: SettingValue;
   /** The person keeps this value for this one AI. */
   readonly own?: true;
+  /** This AI never has this setting. */
+  readonly never?: true;
   /** Why a value is missing, or why the usual choice does not count here. */
   readonly note?: string;
 }
@@ -52,7 +55,7 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
   }
   const mine: SettingValue | null = own ?? kept.get(id), from = own === undefined ? kept.source(id) : kept.source(option!.ownIn!);
   if (asked !== undefined && own !== undefined && from === "organisation" && asked !== own) throw new SettingsError("SET_BY_ORGANISATION", 403, `Your organisation set "${title}" for this AI.`);
-  const limits = takes === undefined ? {} : { offered: takes.values, known: takes.known, ...(takes.usual === undefined ? {} : { usual: takes.usual }), ...(takes.highest === undefined ? {} : { highest: takes.highest }) };
+  const limits = takes === undefined ? {} : { offered: takes.values, known: takes.known, ...(takes.usual === undefined ? {} : { usual: takes.usual }), ...(takes.highest === undefined ? {} : { highest: takes.highest }), ...(takes.never === undefined ? {} : { never: takes.never }) };
   if (takes?.needs !== undefined) return { id, value: takes.needs, from: "ai", ...limits, note: takes.why };
   if (asked !== undefined) return { id, value: asked, from: "chat", ...limits };
   // Who names one AI has chosen for it, so the level may also be one that AMC only offers to try.
@@ -68,7 +71,8 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
  */
 export function chatChoices(ai: ChatAi, kept: Pick<Settings, "get" | "source">, asked: Choices = {}, tried = false): readonly ChatChoice[] {
   for (const name of Object.keys(asked)) if (settingAt(knownSetting(name)).chat !== true) throw new SettingsError("SETTING_UNKNOWN", 404, `AMC has no chat setting ${name}.`);
-  return CHAT_IDS.map(id => choiceFor(id, ai, kept, asked[id], tried));
+  const effort = ai.effort ?? String(choiceFor("chat.effort", ai, kept, asked["chat.effort"], tried).value);
+  return CHAT_IDS.map(id => choiceFor(id, { ...ai, effort }, kept, asked[id], tried));
 }
 
 /** What goes into the signed record: each choice that somebody or the AI made, and nothing for a plain default. */

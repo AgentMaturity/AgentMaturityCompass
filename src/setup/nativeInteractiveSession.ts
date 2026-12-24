@@ -44,6 +44,8 @@ import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness 
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
 import { learnLocalModel } from "../llm/companyRequest.js";
 import { fastTimes } from "../llm/providers/fastWays.js";
+import type { FineFlags } from "../llm/fineValues.js";
+import { fineArgs, fineFlags, withoutUnfit } from "../cli/fineFlags.js";
 import { chatApprovalMode, chatDefaults, chatRoom, usualAnswers, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
@@ -52,7 +54,7 @@ import { renderExitSummary, renderTurnFooter, renderStatusLines } from "./native
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, type ChatSettings } from "./nativeChatInput.js";
 import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 
-export interface NativeChatOptions extends NativeChatProfileOptions {
+export interface NativeChatOptions extends NativeChatProfileOptions, FineFlags {
   readonly validationConfig?: string;
   readonly validationConfigSha256?: string;
   readonly validationRepair?: string;
@@ -406,7 +408,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]),
       ...([["--effort", options.effort], ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
         ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelay],
-        ["--retry-max-provider-delay", options.retryMaxProviderDelay], ["--patience", options.patience]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]), ...(options.fast === true ? ["--fast"] : []),
+        ["--retry-max-provider-delay", options.retryMaxProviderDelay], ["--patience", options.patience]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]), ...(options.fast === true ? ["--fast"] : []), ...fineArgs(options),
       // Each turn's child run validates these; they are forwarded verbatim, never defaulted here.
       ...(options.contextWindow === undefined ? [] : ["--context-window", options.contextWindow]),
       ...(options.compactThreshold === undefined ? [] : ["--compact-threshold", options.compactThreshold]),
@@ -420,7 +422,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
     const chatSettings = (): ChatSettings => Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, maxSteps, maxTokens,
       effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
-      maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay, patience: options.patience,
+      maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay, patience: options.patience, ...fineFlags(options),
       contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
       autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined
     }).filter(([, value]) => value !== undefined)) as ChatSettings;
@@ -500,6 +502,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         const fitting = usualThinking(cwd, typed, { provider: provider!, model: next, tools, agentId: selectedAgentId ?? "default" });
         options = { ...options, effort: typed.effort, ...fitting.flags };
         if (options.fast === true && fastTimes(provider!, next) === null) { options = { ...options, fast: undefined }; say("This model has no faster way that AMC can use, so it answers at its usual speed and price."); }
+        const unfit = withoutUnfit(provider!, next, options);
+        if (unfit.lost !== "") { options = { ...options, ...unfit.flags }; say(`This model takes no ${unfit.lost}, so AMC leaves that out.`); }
         maxTokens = roomNow();
         // A session keeps the model it was started with, so the conversation continues in a new session (a fork).
         if (sessionId !== null && forkFrom === null) forkFrom = sessionId;
