@@ -74,6 +74,9 @@ describe("a setting for one start", () => {
     for (const word of ["chat.effort", "=high", ""]) expect(() => forOneStart([word]), word).toThrow("Type a name, = and a value behind --set");
     expect(() => { assertForOneStart(["chat.effort=high"], { thinking: true }, CLAUDE); }).toThrow("Say once how hard the AI thinks");
     expect(() => { assertForOneStart(["chat.effort=high"], { thinking: false }, { provider: "openai", model: "a-model", tools: "none" }); }).toThrow("This AI cannot use \"Hard\"");
+    const deepseek = { provider: "deepseek", model: "deepseek-chat", tools: "none" };
+    expect(() => { assertForOneStart(["chat.effort=high"], { thinking: false }, deepseek); }).toThrow("DeepSeek can think only in a chat that uses a folder.");
+    expect(() => { assertForOneStart(["chat.effort=off"], { thinking: false }, deepseek); }).not.toThrow();
     initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
     expect(() => forOneStart([`${keptView(at.project).settings[0]!.id}=1`])).toThrow("counts for everybody in this folder, not for one chat.");
   });
@@ -97,6 +100,17 @@ describe("amc chat --set", () => {
     changeSettings(THIS_COMPUTER, { "chat.effort": "low" });
     expect(flagIn(await chat(["Hello", "/model claude-sonnet-5", "Again", "/clear", "New"], { set: ["chat.effort=high"] }), "--effort")).toEqual(["high", "high", "high"]);
     expect(flagIn(await chat(["Hello"], {}), "--effort")).toEqual(["low"]);
+  }, 60_000);
+
+  test("another model that cannot take the level goes on without it, and the person reads why", async () => {
+    const talked = await chat(["Hello", "/model a-new-claude", "Again", "/model claude-opus-5", "And again"], { set: ["chat.effort=high"] });
+    expect(flagIn(talked, "--effort")).toEqual(["high", undefined, "high"]);
+    expect(talked.said).toContain('The choice for this chat "Hard" does not count here.');
+  }, 60_000);
+
+  test("keeps the level when the person opens the chat again", async () => {
+    await chat(["Hello"], { set: ["chat.effort=high"] });
+    expect(flagIn(await chat(["Again"], { session: "session-1" }), "--effort")).toEqual(["high"]);
   }, 60_000);
 
   test("says before the first question what it cannot do", async () => {

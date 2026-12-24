@@ -35,7 +35,10 @@ export function assertForOneStart(set: readonly string[] | undefined, start: { r
   if (Object.keys(asked).length === 0) return;
   if (start.session !== undefined) throw new AskRefusal("A chat that you open again works as it began. Leave out --set, or start a new chat.");
   if (start.thinking && asked["chat.effort"] !== undefined) throw new AskRefusal("Say once how hard the AI thinks: with --set chat.effort, or with the other switch.");
-  chatChoices(ai, settingsFrom({}), asked);
+  // An AI that works in one way only answers with that way, and says why.
+  for (const { id, value, note } of chatChoices(ai, settingsFrom({}), asked)) {
+    if (asked[id] !== undefined && value !== asked[id]) throw new AskRefusal(`This AI cannot take ${id} from you here.${note === undefined ? "" : ` ${note}`}`);
+  }
 }
 
 /** The options of a chat as a person types them. */
