@@ -12,12 +12,12 @@ const matters = (finished) => (step) => !(finished ? ["completed"] : ["completed
 
 /** @param {string} id of this answer. It keeps an open line open in the next drawing
  *  @param {boolean} again the person can ask for a refused step once more */
-export function work(list, id, finished, again) {
+export function work(list, id, finished, task, again) {
   const amount = chosen("look.steps");
-  if (amount !== "answer") return steps(list, finished && amount !== "every", id, again);
+  if (amount !== "answer") return steps(list, finished && amount !== "every", id, task, again);
   const seen = list.filter(matters(finished)), hidden = list.filter((step) => !seen.includes(step));
-  return html`${steps(seen, false, id, again)}${hidden.length > 0 && html`<details class="c-work c-unseen" id="${id}"><summary>${
-    hidden.length === 1 ? "1 step is not shown." : `${hidden.length} steps are not shown.`} <b>Show them</b></summary>${steps(hidden, false, id, again)}</details>`}`;
+  return html`${steps(seen, false, id, task, again)}${hidden.length > 0 && html`<details class="c-work c-unseen" id="${id}"><summary>${
+    hidden.length === 1 ? "1 step is not shown." : `${hidden.length} steps are not shown.`} <b>Show them</b></summary>${steps(hidden, false, id, task, again)}</details>`}`;
 }
 
 /* ---- what the AI was thinking: it comes from the record when somebody opens the line ---- */

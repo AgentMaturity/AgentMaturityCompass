@@ -69,7 +69,7 @@ const FIELDS: Record<string, readonly string[]> = {
   start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "prompt", "input", "maxSteps", "maxTokens", "settings"],
   turn: ["clientRequestId", "expectedRevision", "prompt", "input"], cancel: ["expectedRevision"], release: ["expectedRevision"],
   resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"],
-  fork: ["clientRequestId", "expectedRevision", "words", "whole", "newTools", "upTo", "provider", "model", "maxTokens", "replaces", "settings"]
+  fork: ["clientRequestId", "expectedRevision", "words", "whole", "newTools", "upTo", "provider", "model", "maxTokens", "replaces", "settings", "tools", "takeOver"]
 };
 const id = () => randomBytes(32).toString("hex");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -106,7 +106,13 @@ export class ChatStandIn {
   /** What the AI says. The test puts its own function here. */
   say: (question: string, view: ChatView) => Say = () => ({ text: "This is a made-up answer." });
   about: { used: { chat: string; turn: number; lines: { id: string; kind: string; text: string }[] }[]; ask: Json | null } | null = null;
+  /** The AIs that the person put in order, or null: nobody with an account. */
+  order: { provider: string; model: string; called?: string }[] | null = null;
+  /** The AI for each kind of work. */
+  work: Json | null = null;
   skills: Json[] | null = null;
+  /** The AI that AMC suggests after an answer that failed. */
+  next: Json | null = null;
   /** What the account keeps about the list of chats, or null: this AMC does not keep it, so the browser does. */
   marks: Record<string, { away?: number; pinned?: true; seen?: number; back?: number; project?: string }> | null = {};
   /** What stands in the terminal: rows of the list and their words. */
@@ -358,7 +364,7 @@ export class ChatStandIn {
     });
     const tools = [{ name: "fs.read", actionClass: "READ_ONLY", paths: ["./workspace/**"], deniedPaths: [], hosts: [], binaries: [], nativeSandbox: null }];
     return {
-      schemaVersion: "2026-09-08", agentId: this.agent, demo: this.demo, providers: this.demo ? [provider("stub")] : [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in",
+      schemaVersion: "2026-09-08", agentId: this.agent, demo: this.demo, providers: this.demo ? [provider("stub")] : [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in", ...(this.order && { start: { ais: this.order, ...(this.work && { work: this.work }) } }),
       scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
       limits: { maxActive: 4, maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000, idleTimeoutMs: 900_000, lifetimeMs: 3_600_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
       validation: { ready: this.folder, configSha256: "c".repeat(64), message: "Check a file",
@@ -437,6 +443,7 @@ export class ChatStandIn {
         { index: turn * 6, type: "turn/end", ts: at, eventHash: hash, ...(typeof costUsd === "number" && { cost: { usd: costUsd, estimate: true } }), ...(thinking && { thinking: true }) }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
       return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "none-flagged", cost, ...(end && { thoughts: { text: end.thinking, cut: false, gone: false } }) });
     }
+    if (action === "next") return done(200, this.next);
     const cursor = Number(url.searchParams.get("cursor") ?? 0);
     return done(200, { task: this.#shown(chat), events: chat.events.slice(cursor), truncated: false });
   }
@@ -493,9 +500,11 @@ export class ChatStandIn {
     if (!body.whole && events.some(({ kind, attachment }) => attachment || !["user", "assistant"].includes(kind))) {
       return refuse(409, "NATIVE_FORK_UNSUPPORTED_FORMAT", "This chat holds more than words. AMC copies only words.");
     }
-    const ai = { provider, model, tools: chat.view.tools }, chosen = this.#chosen(ai, body, refuse, chat.view.settings ?? {});
+    if (body.tools && chat.view.tools === "workspace") return refuse(409, "NATIVE_FORK_FOLDER", "This chat works in a folder. Start a new chat for the web, or for a chat without a folder.");
+    const ai = { provider, model, tools: body.tools as ChatView["tools"] ?? chat.view.tools }, chosen = this.#chosen(ai, body, refuse, chat.view.settings ?? {});
     if (!chosen) return;
-    const view = this.#view({ ...ai, ...chosen, ...(chat.view.tools === "workspace" && { toolsDigest: tools }), state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
+    const tookOver = body.takeOver ? { provider: chat.view.provider, message: Number(body.upTo) + 1 } : chat.view.tookOver;
+    const view = this.#view({ ...ai, ...chosen, ...(tookOver && { tookOver }), ...(chat.view.tools === "workspace" && { toolsDigest: tools }), state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
     const next: Chat = { view, events: events.map((event) => ({ ...event })), ends: [], words: "", held: false, readers: new Set() };
     this.#set(next, {});
     this.chats.set(view.taskId, next);
@@ -506,12 +515,21 @@ export class ChatStandIn {
 
   /* ---- what AMC knows about the person, and the skills: other builders make these routes ---- */
 
+  /** Which of two answers the person took, as the page told AMC. */
+  readonly taken: Body[] = [];
   #person(path: string, method: string, body: Body, url: URL, give: (status: number, value: unknown) => void): void {
     const missing = () => give(404, { ok: false, error: `API route not found: ${method} ${path}` });
     const ok = (data: unknown) => give(200, { ok: true, data });
+    if (path === "/api/v1/about-you/ais" && method === "POST") { this.taken.push(body); return ok({ counted: true }); }
     if (path === "/api/v1/skills") return this.skills ? ok({ skills: this.skills }) : missing();
     const about = this.about;
     if (!about) return missing();
+    if (path === "/api/v1/about-you" && method === "PATCH" && this.order) {
+      const { was, is } = (body as { order: { was: unknown; is: { provider: string; model: string }[] } }).order;
+      if (JSON.stringify(was) !== JSON.stringify(this.order)) return give(409, { ok: false, error: "It changed while you were reading. Open it again.", code: "LIST_CHANGED" });
+      this.order = is;
+      return ok({ order: is });
+    }
     if (path === "/api/v1/about-you/used") {
       return ok({ turns: about.used.filter(({ chat }) => chat === url.searchParams.get("chat")).map(({ turn, lines }) => ({ turn, lines })) });
     }

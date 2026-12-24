@@ -72,7 +72,7 @@ Programs can use `lasts: "chat"` in `POST /approvals/requests/{id}/decide`, `GET
 
 ### Let small changes run without a question
 
-An agent that writes code changes one file after another. With **Yes, and all small changes in this chat**, it changes files in this folder without asking until the chat ends, 8 hours at most. Every change still gets its own signed question and its own signed answer.
+An agent that writes code changes one file after another. With **Yes, and all small changes in this chat**, it changes files in this folder without asking until the chat ends, 8 hours at most. Every change still gets its own signed question and its own signed answer. **Put my files back** in the menu of the chat brings back what the files held before.
 
 **An owner allows it first, once for each folder.** When an owner presses the button in a folder for the first time, Chat shows what it means and one tick: "People may do this in this folder. Yes, make it weaker." An owner can do the same ahead of time in **House rules**, under **Small changes without a question**. After that, everybody whose one yes is enough sees the button. In the terminal chat, type `s` and Enter; the letter is there once an owner has allowed it.
 

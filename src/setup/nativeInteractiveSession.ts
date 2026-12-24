@@ -1,10 +1,8 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { runtimeChildEnv } from "../utils/providerKeys.js";
+import type { ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { readApprovalAnswer } from "./nativeApprovalAnswer.js";
 import { resolve } from "node:path";
 import { admitWorkspaceTrust } from "../cli-agent-options.js";
-import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
 import { sessionDetailLines, whyNoAnswer } from "./nativeChatFailure.js";
 import { parseNativeChatResult, type NativeChatChildSummary } from "./nativeChatResult.js";
 import { chatPlanRefusal, initialPlanMode, PLAN_MODE_ON, PLAN_MODE_RESTORED } from "./nativeChatPlanMode.js";
@@ -13,9 +11,9 @@ import { resolveNativeChatProfile, nativeChatProfileArgv, assertNativeChatProfil
 import { createNativeInteractiveApprovals } from "./nativeInteractiveApprovals.js";
 import { createNativeInteractiveAskUser } from "./nativeInteractiveAskUser.js";
 import { createNativeInteractiveSteering, type ChatSteering } from "./nativeInteractiveSteering.js";
-import { interactiveOperator } from "../vault/operatorContext.js";
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
 import { loadNativeExtensions, nativeExtensionRunArgv, type NativeExtensionManager } from "../extensions/nativeExtensionRuntime.js";
+import { withItsChange } from "../skills/ready/change.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
@@ -37,17 +35,18 @@ import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { nativeUnknownUsageNotice } from "../budgets/nativeBudgetAdmission.js";
 import { VAULT_LOCKED_PREFIX } from "../vault/vaultLockedError.js";
 import { chatVaultPassphrase } from "./nativeChatVault.js";
+import { proxyProblem } from "../studio/firmProxy.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
-import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
 import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, type ChatRoute } from "./nativeChatRoute.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatBox } from "./nativeChatBox.js";
 import { createChatDisplay, isSetupLine } from "./nativeChatDisplay.js";
-import { CHAT_NEXT_RUN_ENV, createNextRun } from "./nativeChatNextRun.js";
+import { createNextRun } from "./nativeChatNextRun.js";
+import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
 import { earlierQuestions, searchList, searchQuestions } from "./nativeChatHistory.js";
 import { editWords } from "./nativeChatEditor.js";
@@ -259,28 +258,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (!stopping) wrapLine(`${why === undefined ? "" : `${why} `}It waits until the answer is there.`, process.stdout.columns ?? null).forEach(io.log);
   };
 
-  interface Display { readonly interactiveApprovals?: boolean; readonly askUser?: boolean; readonly stream?: boolean; readonly stdin?: string }
-  // The child sees exactly the same installed/source CLI, environment and cwd.
-  // No shell, alternate runner, approval bypass, or background session writer.
-  const programFor = (args: readonly string[], display: Display): { readonly command: readonly string[]; readonly start: (early?: boolean) => ChildProcess } => {
-    const stream = display.stream === true;
-    const steer = stream && interactiveOperator({ workspace: cwd }).ok;
-    const ipc = display.interactiveApprovals === true || display.askUser === true || steer;
-    const command = [...process.execArgv, resolve(entry), ...(selectedAgentId === null ? [] : ["--agent", selectedAgentId]), ...(steer ? [...args.slice(0, 2), "--interactive-steer", ...args.slice(2)] : args)];
-    return { command, start: (early = false) => {
-      // Consent is recorded at chat admission. Later turns must never approve a changed workspace themselves.
-      // The piped child follows this terminal's colour decision (chalk honours NO_COLOR, --no-color, TERM=dumb).
-      const env: NodeJS.ProcessEnv = { ...runtimeChildEnv(process.env, true), ...(vaultPassphrase === null ? {} : { AMC_VAULT_PASSPHRASE: vaultPassphrase }),
-        ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream ? { [LIVE_FRAME_ENV]: "1" } : {}), ...(early ? { [CHAT_NEXT_RUN_ENV]: "1" } : {}) };
-      if (args[0] === "agent-loop" && args[1] === "run") delete env[TRUST_WORKSPACE_ENV];
-      return spawn(process.execPath, command, { cwd, env, shell: false,
-        stdio: [early || display.stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe", ...(ipc ? ["ipc" as const] : [])] });
-    } };
-  };
+  const programFor = (args: readonly string[], display: ChatProgramDisplay) => chatProgram(args, display, { workspace: cwd, entry, agentId: selectedAgentId, passphrase: vaultPassphrase });
   const nextRun = createNextRun();
   // `display.stdin` is written to the child's stdin and closed (the turn prompt: `run -` reads it, so the entered text
   // is never an argv word and a bare "-" is a prompt, not a flag); without it the child's stdin is closed from the start.
-  const execute = (args: readonly string[], display: Display = {}): Promise<{ code: number | null; stdout: string; truncated: boolean; cancelRequested: boolean; vaultLocked: boolean }> => new Promise(resolveResult => {
+  const execute = (args: readonly string[], display: ChatProgramDisplay = {}): Promise<{ code: number | null; stdout: string; truncated: boolean; cancelRequested: boolean; vaultLocked: boolean }> => new Promise(resolveResult => {
     let vaultLocked = false;
     let stdout = "";
     let truncated = false;
@@ -565,7 +547,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         write: async words => { if (process.env.TERM === "dumb") throw new Error("This terminal cannot put the words back into the box, so AMC opens no editor here."); returned = [await box.write(words)]; },
         leave: () => { leaving = true; } } };
     const asksHere = () => route.approvalClass !== undefined || route.modeGated;
-    const runDisplay = (): Display => ({ interactiveApprovals: asksHere(), askUser: route.tools === "workspace", stream: true });
+    const runDisplay = (): ChatProgramDisplay => ({ interactiveApprovals: asksHere(), askUser: route.tools === "workspace", stream: true });
     const runArgs = (extra: readonly string[] = []): string[] => ["agent-loop", "run", ...routeArgs(), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions),
       ...(asksHere() ? ["--interactive-approvals"] : []), ...(route.tools === "workspace" ? ["--interactive-ask-user"] : []),
       "--keep-open", "--json", "--stream", ...extra,
@@ -590,13 +572,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         assertNativeChatProfileCurrent(profile);
         const extensionTurn = extensions.prepareTurn();
         const skills = skillNames();
-        if (extensionTurn.commands.some(command => skills.has(command.name))) {
-          io.error("An extension command now conflicts with an installed skill. Unload the conflicting extension before continuing."); return;
-        }
+        if (extensionTurn.commands.some(command => skills.has(command.name))) { io.error("An extension command now conflicts with an installed skill. Unload the conflicting extension before continuing."); return; }
         if (named) {
           const expanded = extensions.expandCommand(prompt.trim());
           if (expanded === null) {
-            const skill = prepareSkillTurn({ workspace: cwd, prompt: prompt.trim(), amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills });
+            const skill = await withItsChange(prepareSkillTurn({ workspace: cwd, prompt: prompt.trim(), amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills }), { workspace: cwd, chat: sessionId ?? forkFrom ?? undefined, folder: route.tools === "workspace" });
             if (!skill.ok) {
               const name = words.trim().slice(1).split(/\s/, 1)[0]!;
               // "*" stands for skills that could not be looked up, so then the reason of the skills counts.
@@ -616,6 +596,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         try { assertNativeInteractiveSelection(cwd, guide.agentId, selectedHistory); }
         catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session selection changed; use /resume again.")); return; }
       }
+      const around = proxyProblem(cwd, process.env, route.provider);
+      if (around !== null) { io.error(around); return; }
       chatDisplay.beginTurn();
       // Once per chat, from this process's own readiness check (never from the child's output); not on a resumed session.
       if (!confinementShown && route.tools === "workspace" && options.session === undefined) {

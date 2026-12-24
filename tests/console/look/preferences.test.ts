@@ -106,7 +106,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
   const said = (page: Page) => page.locator("#live").textContent();
 
   test("each part and each setting has an address, and an unknown one opens the first part", () => open(async ({ page, console, trouble }) => {
-    expect([await heading(page), await current(page), await rows(page)]).toEqual([["Chat"], ["Chat"], ["How hard the AI thinks"]]);
+    expect([await heading(page), await current(page), await rows(page)]).toEqual([["Chat"], ["Chat"], ["How hard the AI thinks", "New chats may look things up on the web"]]);
     await part(page, "This computer");
     await expect.poll(() => heading(page)).toEqual(["This computer"]);
     expect([new URL(page.url()).hash, await current(page), await focused(page)]).toEqual(["#computer", ["This computer"], "set-head"]);
@@ -241,16 +241,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
   }));
 
   test("Simple keeps the settings for experts back and says how many there are", () => open(async ({ page, console, settings }) => {
-    expect(await rows(page)).toEqual(["How hard the AI thinks"]);
+    expect(await rows(page)).toEqual(["How hard the AI thinks", "New chats may look things up on the web"]);
     await page.getByText("One more setting is shown with Pro.").waitFor();
     await picture(page, "settings-chat-1440-dark");
     // Who looks for it finds it, and its address opens it.
     await page.getByRole("searchbox").fill("tokens");
     await expect.poll(() => rows(page)).toEqual(["Count the tokens"]);
     await part(page, "Chat");
-    await expect.poll(() => rows(page)).toEqual(["How hard the AI thinks"]);
+    await expect.poll(() => rows(page)).toEqual(["How hard the AI thinks", "New chats may look things up on the web"]);
     await press(page, "Show Pro");
-    await expect.poll(() => rows(page)).toEqual(["How hard the AI thinks", "Count the tokens"]);
+    await expect.poll(() => rows(page)).toEqual(["How hard the AI thinks", "New chats may look things up on the web", "Count the tokens"]);
     expect(await page.getByText("shown with Pro").isVisible()).toBe(false);
     await expect.poll(() => settings.values).toEqual({ "look.depth": "pro" });
     settings.values = null;
@@ -323,10 +323,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
     expect([await page.getByRole("switch", { name: "Pictures may move" }).getAttribute("aria-checked"), await page.locator("html[data-calm]").count()]).toEqual(["true", 0]);
   }, { at: "#chat", settings: { more: MORE } }));
 
-  test("without an account this browser keeps the settings, and AMC's own parts are not there", () => open(async ({ page, settings, trouble }) => {
-    expect(await page.locator(".s-parts a").allInnerTexts()).toEqual(["Look and reading", "Chat", "Keyboard"]);
+  test("without an account this browser keeps the settings, and of AMC's own parts only the way to the AIs is there", () => open(async ({ page, settings, trouble }) => {
+    expect(await page.locator(".s-parts a").allInnerTexts()).toEqual(["Look and reading", "Chat", "AIs and thinking", "Keyboard"]);
     expect(await page.locator(".s-where").innerText()).toContain("This browser keeps your settings until you have an account.");
     await page.getByRole("button", { name: "Keep my work" }).waitFor();
+    await part(page, "AIs and thinking");
+    await page.locator("#set-part").getByRole("heading", { name: "Your AIs, keys and plans" }).waitFor();
+    await picture(page, "guest-ais");
+    await part(page, "Look and reading");
     await page.getByRole("switch", { name: "See-through panels" }).click();
     await part(page, "Chat");
     await page.locator("#set-chat-effort").selectOption("A little");

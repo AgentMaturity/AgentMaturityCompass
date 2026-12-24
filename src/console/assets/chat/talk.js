@@ -5,15 +5,18 @@ import { canKeep } from "./keptQuestions.js";
 import { isPrivate } from "./private.js";
 import { requests, waitingLine } from "./requests.js";
 import { thinking, work } from "./workSeen.js";
-import { checks } from "./workView.js";
+import { checks, whatChanged } from "./workView.js";
 // The conversation: the questions, the answers, and what stands under an answer.
 import { html } from "../look/html.js";
 import { ico, needle } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { words } from "../look/words.js";
+import { answeredBy } from "./aiFacts.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
 import { failCard } from "./fails.js";
+import { later } from "./later.js";
 import { ownPicture } from "./pictures.js";
+import { tookOver } from "./takeOver.js";
 import { canChange, clock, costOf, over, tookWords } from "./turns.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
@@ -90,6 +93,7 @@ function foot(turn, index, view, last) {
       (task.helperId ? turn.record : task.history?.status === "authenticated") && html`<a href="${recordOf(turn, task.agentId)}">${ico("evidence", 16)}Recorded</a>`}</p></div>
     ${offer && html`<a class="c-act" href="${offer}">${ico("agents", 18)}Let an agent do this</a>`}
     <p class="c-pro mono pro">${turn.helperId || turn.provider}${turn.model && ` · ${turn.model}`} · chat ${task.taskId.replace(/^program:/, "").slice(0, 12)}</p>
+    ${turn.answered !== undefined && html`<p class="c-pro pro">${answeredBy(turn)}</p>`}
     ${task.helperId && html`<p class="c-note">${programs?.words?.answer || "AMC recorded the question and the answer."}</p>`}`;
 }
 
@@ -138,7 +142,7 @@ function answer(turn, index, now, last) {
   const end = !task.trial && !task.queue && last && !fail && cut(task, turn.say, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, last && !now.readOnly && !task.queue && !task.helperId && !over(task))}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
+    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, task, last && !now.readOnly && !task.queue && !task.helperId && !over(task))}${whatChanged(turn, task)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
@@ -168,7 +172,7 @@ const mark = (text) => html`<li class="c-mark"><span>${text}</span></li>`;
 /** Another AI took over between two answers. It is said where it happened, also after a week. */
 function change(turns, index) {
   const before = turns.slice(0, index).findLast(({ provider }) => provider), now = turns[index];
-  if (!before || !now.provider || (before.provider === now.provider && before.model === now.model)) return "";
+  if (!before || !now.provider || (before.provider === now.provider && (!now.model || before.model === now.model))) return "";
   const ai = known(now);
   return mark(`From here ${nameOf(ai)} answers. ${
     onThisComputer(ai) ? `It got the chat from ${nameOf(known(before))}.` : `${companyOf(ai)} got the chat up to this point.`}`);
@@ -176,8 +180,9 @@ function change(turns, index) {
 
 function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
+  const by = tookOver(now.task, turn, index);
   const said = turn.say || turn.steps.length > 0 || (last && now.task && cut(now.task, turn.say));
-  return html`${change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${
+  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${
     waits ? writingNow(turn, index, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${
@@ -185,7 +190,7 @@ function turnOf(turn, index, now) {
       btn("Go on with Codex", { act: "resume-helper" })}</p>`}${
     last && now.task?.helperId && now.task.state === "closed" && html`<p class="c-cut">This chat is closed. ${
       btn("Start a new chat", { act: "new-helper" })}</p>`}${
-    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail)}</li>`;
+    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail, later(now))}</li>`;
 }
 
 /**

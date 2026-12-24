@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync, unlinkSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-import { redactSecrets } from "../../shield/redaction/redactSecrets.js";
+import { redactSecrets, secretRegions } from "../../shield/redaction/redactSecrets.js";
 import { containsRedactionPlaceholder, REDACTION_PLACEHOLDER_PREFIX } from "../../shield/redaction/toolOutputRedaction.js";
 import { sha256Hex } from "../../utils/hash.js";
 import type { ToolExecution } from "../toolTypes.js";
@@ -71,17 +71,30 @@ export { utf8 };
 /** Text fit to show as lines: valid UTF-8 with no NUL byte, which marks binary content. */
 const displayText = (raw: Buffer): string | null => (raw.includes(0) ? null : utf8(raw));
 
+const PRIVATE_KEY: ReadonlySet<string> = new Set(["private_key"]);
+/**
+ * A private key over many lines is known by its first line. A piece of a file may begin behind it, so the whole texts say
+ * which lines of `diff` belong to a key, and those are hidden one by one.
+ */
+export function hideKeyLines(diff: string, ...texts: readonly (string | null)[]): string {
+  const lines = new Set(texts.flatMap((text) => text?.includes("PRIVATE KEY") ? secretRegions(text, PRIVATE_KEY).flatMap(({ start, end }) => text.slice(start, end).split("\n")) : [])
+    .map((line) => line.trim()).filter(Boolean));
+  if (lines.size === 0) return diff;
+  // Git repeats a line of the file behind the numbers of a piece, so nothing may stand there.
+  return diff.split("\n").map((row) => /^[ +-]/.test(row) && lines.has(row.slice(1).trim()) ? `${row[0]}[AMC_REDACTED:private_key]` : row.replace(/^(@@ [^@]*@@).+$/, "$1")).join("\n");
+}
+
 /**
  * The diff a tool result shows, redacted with the shared secret patterns before it reaches the model or the ledger.
- * Redaction is display only: the file gets the bytes the agent asked for.
+ * Redaction is display only: the file gets the bytes the agent asked for. `maxOutputLines`: for a person's view of a change.
  */
-export function shownDiff(rel: string, before: Buffer, after: Buffer): { readonly text: string; readonly truncated: boolean } {
+export function shownDiff(rel: string, before: Buffer, after: Buffer, maxOutputLines?: number): { readonly text: string; readonly truncated: boolean } {
   const oldText = displayText(before);
   const newText = displayText(after);
   const diff = oldText === null || newText === null
     ? { text: before.equals(after) ? "" : `Binary files a/${rel} and b/${rel} differ`, truncated: false }
-    : unifiedDiff(rel, oldText, newText);
-  return { text: redactSecrets(diff.text, (type) => `[AMC_REDACTED:${type}]`).redacted, truncated: diff.truncated };
+    : unifiedDiff(rel, oldText, newText, maxOutputLines === undefined ? {} : { maxOutputLines });
+  return { text: hideKeyLines(redactSecrets(diff.text, (type) => `[AMC_REDACTED:${type}]`).redacted, oldText, newText), truncated: diff.truncated };
 }
 
 /** A refusal before any byte was written: provably no effect, so a journaled call records a definite failure. */
@@ -119,7 +132,7 @@ function stillAsPlanned(execution: ToolExecution, ledger: ReadBeforeEditLedger, 
  */
 type FileChange<Before> =
   | { readonly kind: "write"; readonly full: string; readonly path: string; readonly before: Before | null; readonly after: Buffer; readonly mode?: number; readonly makeFolders: boolean }
-  | { readonly kind: "remove"; readonly full: string; readonly path: string; readonly before: Buffer };
+  | { readonly kind: "remove"; readonly full: string; readonly path: string; readonly before: Before };
 
 export type PlannedChange = FileChange<Buffer>;
 /** The HTTP writer needs only the previous digest; native tools already hold the bytes for their diffs. */

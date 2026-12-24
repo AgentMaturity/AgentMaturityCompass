@@ -107,6 +107,8 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "connect hooks health --recover-latch",
     // HP-06: restoring files from a session's checkpoints is the person's act, never an agent's.
     "session rewind",
+    // It shows the text of files before a change, which AMC keeps for the person.
+    "session changes",
     "watch profiler-start",
     "compliance regulatory-check",
     "target set",

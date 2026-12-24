@@ -67,14 +67,17 @@ export function isNativeStudioPath(pathname: string): boolean {
     || pathname === "/api/v1/a4" || pathname.startsWith("/api/v1/a4/")
     || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/")
     || pathname === "/api/v1/approvals/standing" || pathname.startsWith("/api/v1/approvals/standing/")
+    || pathname === "/api/v1/changes" || pathname.startsWith("/api/v1/changes/")
+    || pathname === "/api/v1/folders/here"
     || pathname === "/api/v1/chats" || pathname.startsWith("/api/v1/chats/")
     || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/")
     || isOwnerPath(pathname);
 }
 
-/** The skills of this computer, bringing things from another program, passes for programs, and which acts need a signature: Studio hands these routers the owner who signed in. */
+/** The skills of this computer, bringing things from another program, putting files back, a commit, a pull request, the checks, the trusted folders, passes for programs, and which acts need a signature: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
-  return pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
+  return pathname === "/api/v1/changes/put-back" || pathname === "/api/v1/changes/commit" || pathname === "/api/v1/changes/checks" || pathname === "/api/v1/changes/checks/add" || pathname === "/api/v1/changes/pull-request"
+    || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
     || pathname === "/api/v1/bring" || pathname.startsWith("/api/v1/bring/")
     || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/")
     || pathname === "/api/v1/policy/signatures";
@@ -193,6 +196,8 @@ const THIS_COMPUTER_ROUTES = [
   /^GET \/(?:agents|status|benchmarks\/stats|industry-packs\/list|onboarding\/status|api\/v1\/a4\/(?:projects|options))$/,
   // The settings with what AMC came with, and what an AI takes of them. This browser keeps the changes until there is an account.
   /^GET \/api\/v1\/settings(?:\/chat)?$/,
+  // What the open folder brings along: names only. The yes needs an account.
+  /^GET \/api\/v1\/folders\/here$/,
   // The chat list, choices, words and recorded history.
   /^GET \/api\/v1\/native-tasks(?:\/(?:options|[a-f0-9]{64}(?:\/(?:timeline|live))?))?$/,
   // Chat actions only. The body and stored task get their own execution checks.

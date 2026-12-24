@@ -18,9 +18,9 @@ export function accountEvent(type: string): boolean {
 }
 
 /** Who did it is for owners only. */
-const skillChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE",
-  "PROGRAM_PASS_MADE", "PROGRAM_PASS_ENDED"]);
-const changes = new Set([...skillChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
+const namedChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE",
+  "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE", "CHECKS_ADDED_BY_PERSON", "FOLDER_TRUSTED", "FOLDER_TRUST_ENDED", "FOLDER_TRUST_NOT_CHANGED", "PROGRAM_PASS_MADE", "PROGRAM_PASS_ENDED"]);
+const changes = new Set([...namedChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
   "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED",
   "STANDING_YES_GIVEN", "STANDING_YES_ENDED", "SMALL_CHANGES_ALLOWED", "SMALL_CHANGES_ENDED"]);
@@ -44,7 +44,7 @@ export function kindOf(type: string, meta: Fields): RecordKind {
   if (changes.has(type) || type === "A4_STATE" || type === "PASSWORD_RESET" || type === "USER_CHANGE") return "change";
   if (meta.registration || meta.postExecutionSchemaVersion || meta.codexObservationSchemaVersion || meta.controlSchemaVersion
     || meta.approvalControlSchemaVersion || meta.turnEndSchemaVersion) return "action";
-  if (/^(tool[\/_]|TOOL_|agent_|ASSURANCE_|PRACTICE_|HOOK_|KILL_SWITCH_DENIED|ACTION_STATE|outcome$|NATIVE_STEP_TOOL_)/.test(type)) return "action";
+  if (/^(tool[\/_]|TOOL_|CHECK_(?:RUN|STARTED)_BY_PERSON$|agent_|ASSURANCE_|PRACTICE_|HOOK_|KILL_SWITCH_DENIED|ACTION_STATE|outcome$|NATIVE_STEP_TOOL_)/.test(type)) return "action";
   if (/^(session|turn|step|request|assistant|user|loop|system|sandbox)\//.test(type) || type.startsWith("llm_")) return "chat";
   return "other";
 }
@@ -67,7 +67,7 @@ export function subjectOf(type: string, meta: Fields, agentId: string | null): {
 }
 
 export function whoOf(type: string, meta: Fields, owner: boolean): string | null {
-  if (skillChanges.has(type)) return owner ? name(meta.username) : null;
+  if (namedChanges.has(type)) return owner ? name(meta.username) : null;
   if (accountEvent(type)) {
     if (!owner) return null;
     const actor = object(meta.actor);
@@ -113,6 +113,9 @@ export const sentences: Readonly<Record<string, string>> = {
   NATIVE_SKILL_TOOLS_CLOSED: "The tools that a skill closed stay closed in a chat that goes on.",
   SKILL_DECIDED: "An owner decided about a skill.",
   SKILL_DECISION_FAILED: "AMC could not carry out a decision about a skill.",
+  FOLDER_TRUSTED: "An owner trusted this folder.",
+  FOLDER_TRUST_ENDED: "An owner stopped trusting a folder.",
+  FOLDER_TRUST_NOT_CHANGED: "AMC could not write its list of trusted folders.",
   BRING_APPLIED: "An owner chose things to copy from another program.",
   BRING_UNDONE: "An owner chose to take a copy back.",
   BRING_INCOMPLETE: "AMC could not copy or take back everything.",
@@ -133,6 +136,7 @@ export const sentences: Readonly<Record<string, string>> = {
   WORKSPACE_RULES_SWITCH_STARTED: "An owner began to switch on a set of rules.",
   WORKSPACE_RULES_SWITCHED: "An owner switched on a set of rules.",
   ALLOWED_AIS_REQUESTED: "An owner asked to change which AIs may be asked here.",
+  AI_ANSWER_TAKEN: "A person took one of two answers.",
   AGENT_RULES_SAVED: "An owner saved the rules of an agent.",
   SETTINGS_CHANGED: "An owner changed the settings of the workspace.",
   SETTINGS_NOT_CHANGED: "AMC could not finish a change of the settings of the workspace.",
@@ -202,6 +206,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "BUDGET_EXCEEDED": "A spending limit was exceeded.",
   "BUDGET_RESET": "A spending limit was reset.",
   "CANON_APPLIED": "AMC applied a reference standard.",
+  "CHAT_WORDS_DELETED": "A person deleted the words of a chat.",
   "CGX_POLICY_APPLIED": "AMC applied rules for context.",
   "CHANGE_ENVELOPE_APPLIED": "An agent changed within its agreed limits.",
   "COMMITMENT_CREATED": "AMC recorded a new commitment.",

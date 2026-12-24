@@ -13,7 +13,8 @@ export const STILL_ASKS = "Commands, sending, deleting and moving still ask. So 
 export const ownerWords = (id, chat) => html`<p>${chat ? "From now on the AI changes files in this folder without asking you, in this chat."
     : "A person can then let the AI change files in this folder without a question, for one chat at a time."} ${STILL_ASKS}</p>
   <p>If ${chat ? "you" : "that person"} also allowed a command for ${chat ? "this" : "the"} chat, the AI can change a test and run it without asking.
-    It ends with the chat, after 8 hours, or when ${chat ? "you press" : "somebody presses"} “Ask me again”. Every change stays in the record.</p>
+    It ends with the chat, after 8 hours, or when ${chat ? "you press" : "somebody presses"} “Ask me again”. Every change stays in the record.
+    “Put my files back” in the menu of the chat brings back what the files held before.</p>
   <label class="y-warning">People may do this in this folder.
     <span><input required type="checkbox" id="${id}" name="weaker"> Yes, make it weaker</span></label>`;
 

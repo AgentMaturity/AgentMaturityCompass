@@ -38,6 +38,8 @@
   overflow: auto;
   padding: 12px 0;
 }
+.c-came { color: var(--mark-2); }
+.c-went { color: var(--stop); }
 .c-work .paper, .c-example .paper { margin-block: 12px; padding: 20px; }
 .c-request { margin-block: 12px; border-block: 1px solid var(--line-2); }
 .c-request .d-to { display: grid; gap: 8px; }
@@ -68,6 +70,7 @@ ol.c-work { padding-inline-start: 0; }
 /* What the step does, in words, above the signed call. */
 .c-request .d-plain { display: grid; gap: 4px; margin-block: 12px; padding: 0; overflow-wrap: anywhere; }
 .c-request .c-act { display: inline-block; }
+.c-say a.c-act:not(.c-do > *) { margin-left: -12px; } /* its words stand in line with the answer */
 .c-request:focus-visible { outline-offset: -2px; }
 
 .c-request .c-vote {

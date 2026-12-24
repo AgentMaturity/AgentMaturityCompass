@@ -185,7 +185,7 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
   try {
   for await (const event of sseEvents(response.body)) {
     if (event.event === "ping") continue;
-    const frame = parseFrame(event.data, !!response.reportModel);
+    const frame = parseFrame(event.data, response.strictFrames === true);
     const type = typeof frame.type === "string" ? frame.type : (event.event ?? "");
 
     if (type === "error") {
