@@ -112,13 +112,13 @@ async function deleteHere(workspace: string, list: ChatList, row: ChatRow, ask: 
   if (list.person === null) throw new Error(list.notes[0]);
   if (row.sessionId === null) throw new Error("Nothing was said in this chat yet, so there is nothing to delete.");
   if (row.state === "busy") throw new Error("This chat is open in another window. Close it there first.");
-  const { assertDeletable, copiesOf, deleteChatWords, deleteQuestion, earlierParts } = await import("./studio/nativeTaskDelete.js");
-  const descriptors = new NativeTaskDescriptors(workspace);
-  const chat: ChatToDelete = { number: row.number, agentId: list.agentId, sessionId: row.sessionId, earlier: earlierParts([...descriptors.scan()], row.number) };
+  const { assertDeletable, copiesOf, deleteChatWords, deleteQuestion, earlierParts, unlistedCopy } = await import("./studio/nativeTaskDelete.js");
+  const descriptors = new NativeTaskDescriptors(workspace), all = [...descriptors.scan()];
+  const chat: ChatToDelete = { number: row.number, agentId: list.agentId, sessionId: row.sessionId, earlier: earlierParts(all, row.number) };
   assertDeletable(workspace, chat);
   if (row.begun === "browser" && row.state !== "closed") throw new Error("This chat was begun in the browser and is not closed. Open it there and choose “Delete this chat” in its menu.");
-  const copies = copiesOf(workspace, chat);
-  say(`Delete “${row.name}”? ${deleteQuestion(list.rows.filter(other => copies.has(other.sessionId ?? "")).map(other => other.name))}`);
+  const copies = copiesOf(workspace, chat), others = list.rows.filter(other => copies.has(other.sessionId ?? ""));
+  say(`Delete “${row.name}”? ${deleteQuestion(others.map(other => other.name), unlistedCopy(copies, others.map(other => other.sessionId), all))}`);
   if ((await ask("To delete it, type yes: ")).trim().toLowerCase() !== "yes") { say("AMC deleted nothing."); return; }
   if (row.state !== "closed") closeHere(workspace, list, row.sessionId);
   await deleteChatWords(workspace, chat, { account: list.person, descriptors });

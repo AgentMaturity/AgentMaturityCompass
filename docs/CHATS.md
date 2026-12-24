@@ -18,7 +18,7 @@ Open the menu of a chat and choose **Delete this chat**. AMC looks first whether
 
 The record of the chat stays, without the words. AMC adds a signed note: the number of the chat, how many messages it had, when, and which account deleted it. `amc verify` still accepts the record. The record also keeps a fingerprint (SHA-256) of each message, and the file names of pictures and texts that you added. Somebody who guesses the exact words of a short message can check the guess against its fingerprint.
 
-AMC cannot reach every copy. The company of the AI may still have your words, and so may a backup or a file that you saved. When one chat was copied from another, both hold the same words: the question names the other ones, and you delete each of them by itself.
+AMC cannot reach every copy. The company of the AI may still have your words, and so may a backup or a file that you saved. When one chat was copied from another, both hold the same words: the question names the other ones, or says that there is one that your list does not show, and you delete each of them by itself.
 
 AMC keeps the words, and says so, when:
 

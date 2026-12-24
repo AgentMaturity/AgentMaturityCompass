@@ -7,7 +7,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
 import { directChatPerson } from "../studio/chatDraft.js";
-import { assertDeletable, copiesOf, deleteChatWords, deleteQuestion, earlierParts, type ChatToDelete } from "../studio/nativeTaskDelete.js";
+import { assertDeletable, copiesOf, deleteChatWords, deleteQuestion, earlierParts, unlistedCopy, type ChatToDelete } from "../studio/nativeTaskDelete.js";
 import { NativeTaskDescriptors, visible } from "../studio/nativeTaskDescriptors.js";
 import { chatMarks, chatNumber, markChange, markChats } from "../studio/nativeTaskLocalData.js";
 import { nativeTaskNames } from "../studio/nativeTaskNames.js";
@@ -73,7 +73,7 @@ export async function handleChatsRoute(
         const copies = copiesOf(workspace, chat), names = nativeTaskNames(workspace, descriptors);
         const others = mine.filter(one => one.continuedBy === undefined && copies.has(one.sessionId ?? "")).map(descriptor => ({ descriptor }));
         names.look(others);
-        apiSuccess(res, { question: deleteQuestion(others.map(one => names.title(one))) });
+        apiSuccess(res, { question: deleteQuestion(others.map(one => names.title(one)), unlistedCopy(copies, others.map(one => one.descriptor.sessionId), all)) });
       } else {
         await bodyJsonSchema(req, yes);
         let left = false;

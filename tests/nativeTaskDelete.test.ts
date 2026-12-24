@@ -35,14 +35,14 @@ const remove = (sessionId: string, number = sessionId, person = "the-person") =>
   const descriptors = new NativeTaskDescriptors(at.folder);
   return deleteChatWords(at.folder, { number, agentId: "default", sessionId, earlier: earlierParts([...descriptors.scan()], number) }, { account: person, descriptors });
 };
-type Row = { event_type: string; payload_pruned: number; path: string | null; meta_json: string; payload_inline: string | null };
+type Row = { event_type: string; payload_pruned: number; path: string | null; first_path: string | null; meta_json: string; payload_inline: string | null };
 function rowsOf(where: string, value: string): Row[] {
   const ledger = openLedger(at.folder, { readonly: true });
-  try { return ledger.db.prepare(`SELECT event_type, payload_pruned, coalesce(payload_path, canonical_payload_path) AS path, meta_json, payload_inline FROM evidence_events WHERE ${where} ORDER BY rowid`).all(value) as Row[]; }
+  try { return ledger.db.prepare(`SELECT event_type, payload_pruned, payload_path AS path, canonical_payload_path AS first_path, meta_json, payload_inline FROM evidence_events WHERE ${where} ORDER BY rowid`).all(value) as Row[]; }
   finally { ledger.close(); }
 }
 const recorded = (sessionId: string): Row[] => rowsOf("session_id = ?", sessionId);
-const files = (sessionId: string): boolean[] => recorded(sessionId).flatMap(row => (row.path === null ? [] : [existsSync(join(at.folder, row.path))]));
+const files = (sessionId: string): boolean[] => [...new Set(recorded(sessionId).flatMap(row => [row.path, row.first_path]))].flatMap(path => (path === null ? [] : [existsSync(join(at.folder, path))]));
 const untouched = (sessionId: string): void => { expect(files(sessionId).every(Boolean)).toBe(true); expect(recorded(sessionId).some(row => row.payload_pruned === 1)).toBe(false); };
 const names = (): string[] => listChats(at.folder, "default").rows.map(row => row.name).sort();
 const say = (words: string) => async (action: () => Promise<unknown>): Promise<void> => { await expect(action()).rejects.toThrow(words); };
@@ -74,9 +74,27 @@ it("takes the words and their files of a chat of today, keeps everybody else's, 
   const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 9 * DAY);
   try {
     expect(runRetention({ workspace: at.folder, dryRun: false }).archivedEventCount).toBeGreaterThan(0);
-    expect((await verifyLedgerIntegrity(at.folder)).errors).toEqual([]);
+    const checked = await verifyLedgerIntegrity(at.folder);
+    expect(checked).toMatchObject({ errors: [], ok: true });
   } finally { clock.mockRestore(); }
 }, 120_000);
+
+it("an added file goes with its chat, and stays with another chat that holds the same file", async () => {
+  const withFile = (content: string): string => {
+    const session = new SessionService(at.folder, openSessionEventStore(at.folder));
+    session.open(identity); session.startTurn({ trigger: "user" }); session.recordUserMessage("Read this");
+    session.recordUserAttachment({ filename: "garden.txt", content, kind: "text", mimeType: "text/plain" });
+    session.endTurn({ reason: "complete" }); session.sealTurn(); session.close({ reason: "finished" }); session.disposeWithoutClosing();
+    return session.sessionId!;
+  };
+  const mine = withFile("The secret garden"), other = withFile("The secret garden"), added = (id: string) => rowsOf("event_type = 'user/attachment' AND session_id = ?", id)[0]!;
+  expect(existsSync(join(at.folder, added(mine).first_path!))).toBe(true);
+  await remove(mine);
+  expect(added(mine)).toMatchObject({ path: null, payload_inline: null, payload_pruned: 1 });
+  expect(files(mine).some(Boolean)).toBe(false);
+  untouched(other);
+  expect(await verifyLedgerIntegrity(at.folder)).toMatchObject({ errors: [], ok: true });
+}, 60_000);
 
 it("a copy keeps its words and goes on, and a second deletion follows the first", async () => {
   const first = terminalChat(["The secret garden"], closed);
@@ -97,9 +115,10 @@ it("the page asks first, names the copies, deletes only the person's own closed 
   copied.releaseWithoutClosing();
   const copy = browserChat(me, ["Another"], { more: { sessionId: copied.sessionId! } }), descriptors = new NativeTaskDescriptors(at.folder), entry = { descriptor: descriptors.read(mine.taskId)! };
   nativeTaskNames(at.folder, descriptors).give(entry, { title: "Private name" });
+  forkSession({ workspace: at.folder, parentSessionId: mine.sessionId, claimant: claimant(), ...identity }).service.releaseWithoutClosing(); // as the terminal makes one
   studio = await chatsEntrance(at.folder, someone(me));
   const way = `/${mine.taskId}/delete-words`;
-  expect(await studio.send("GET", way)).toMatchObject({ status: 200, data: { question: expect.stringMatching(/AMC keeps a record that a chat took place, without the words\..*copied from the other: “The secret garden”\./) } });
+  expect(await studio.send("GET", way)).toMatchObject({ status: 200, data: { question: expect.stringMatching(/AMC keeps a record that a chat took place, without the words\..*copied from the other: “The secret garden”\. .* Another copy that is not in this list/) } });
   expect((await studio.send("POST", way, {})).status).toBe(400);
   expect((await studio.send("POST", way, { confirmed: false })).status).toBe(400);
   studio.who = someone(them);

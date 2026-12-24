@@ -106,10 +106,17 @@ export function assertDeletable(workspace: string, chat: ChatToDelete): void {
 }
 
 /** What the person reads before the words go. It promises what AMC can keep, and the page takes it from here as well. */
-export const deleteQuestion = (copies: readonly string[]): string =>
+export const deleteQuestion = (copies: readonly string[], unlisted = false): string =>
   "Its words go from this computer and from your list. AMC keeps a record that a chat took place, without the words. "
   + "The company of the AI may still have them, and so may a backup or a copy that you saved."
-  + (copies.length === 0 ? "" : ` These chats can hold the same words, because one was copied from the other: ${copies.map(name => `“${name}”`).join(", ")}. AMC does not touch them.`);
+  + (copies.length === 0 ? "" : ` These chats can hold the same words, because one was copied from the other: ${copies.map(name => `“${name}”`).join(", ")}. AMC does not touch them.`)
+  + (unlisted ? ` ${copies.length === 0 ? "A" : "Another"} copy that is not in this list can hold the same words, for example one that was opened in the terminal. AMC does not touch it.` : "");
+
+/** Whether one of the copies is a chat of its own that the person does not see in the list where they delete. */
+export const unlistedCopy = (copies: ReadonlySet<string>, named: readonly (string | null)[], all: readonly NativeTaskDescriptor[]): boolean => {
+  const known = new Set([...named, ...all.filter(chat => chat.continuedBy !== undefined).map(chat => chat.sessionId)]);
+  return [...copies].some(id => !known.has(id));
+};
 
 /** Records that can hold the same words, because one chat was copied from the other, and that still have words. */
 export function copiesOf(workspace: string, chat: ChatToDelete): ReadonlySet<string> {
