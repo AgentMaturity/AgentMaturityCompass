@@ -133,8 +133,8 @@ async function takeOne(which, _, api) {
     const { task } = api.state.chat;
     api.draw({ next, chats: [task, ...others.filter(({ taskId }) => taskId !== task.taskId)] });
   }
-  // AMC counts only a choice between two answers, and counts it before the other chat ends.
-  if (!two.fail && two.task) await tookAnswer((first ? chat.task : two.task).taskId, lost.taskId).catch(() => undefined);
+  // AMC counts only a choice between two whole answers, and counts it before the other chat ends.
+  if (!two.busy && !two.fail && two.task) await tookAnswer((first ? chat.task : two.task).taskId, lost.taskId).catch(() => undefined);
   letGo(lost);
 }
 
