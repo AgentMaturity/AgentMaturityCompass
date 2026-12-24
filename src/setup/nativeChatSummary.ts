@@ -80,7 +80,7 @@ export function renderExitSummary(input: { readonly sessionId: string; readonly 
   const ending = input.summary?.endings.at(-1);
   const turns = input.summary?.endings.length ?? 0;
   return [
-    `Chat ${input.sessionId} · ${turns} turn${turns === 1 ? "" : "s"}${ending === undefined ? "" : ` · last turn ${ending.reason}`}`,
+    `Chat ${input.sessionId} · ${turns} turn${turns === 1 ? "" : "s"}${ending === undefined ? "" : ` · last turn ${ending.reason === "blocked" ? "ended by AMC before its next step" : ending.reason}`}`,
     `Usage: ${renderChatUsage(chatUsageTotals(input.summary?.usage))}`,
     `Continue in this folder: ${input.resume}`,
     `Check the record: ${input.verify}`,

@@ -10,7 +10,7 @@ export const WORK_SETTINGS = {
   },
   "start.way": {
     group: "chat", title: "Way of working in new chats",
-    help: "How the AI works in a new chat with a folder. You can choose another way for each message. A chat in the terminal takes Plan first from here.",
+    help: "How the AI works in a new chat with a folder. You can choose another way for each message. A chat in the terminal takes Plan first and Ask before everything from here.",
     find: "plan first only read ask before everything mode way", page: true, takesEffect: "chat",
     control: { kind: "choice", values: { usual: "Ask as usual", plan: "Plan first, change nothing", read: "Only read", "ask-all": "Ask before everything" }, default: "usual" }
   },

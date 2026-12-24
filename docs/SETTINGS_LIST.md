@@ -66,7 +66,7 @@ The AI may use the folder of this workspace from the first message. It asks you 
 
 ### Way of working in new chats
 
-How the AI works in a new chat with a folder. You can choose another way for each message. A chat in the terminal takes Plan first from here.
+How the AI works in a new chat with a folder. You can choose another way for each message. A chat in the terminal takes Plan first and Ask before everything from here.
 
 - Name: `start.way`
 - Can be: `usual` (Ask as usual), `plan` (Plan first, change nothing), `read` (Only read), `ask-all` (Ask before everything)
