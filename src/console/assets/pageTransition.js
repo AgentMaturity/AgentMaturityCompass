@@ -63,13 +63,15 @@
     if (root.style.getPropertyValue("--text") !== String(text)) root.style.setProperty("--text", String(text));
     if (next === scale && !newSheet) return;
     scale = next;
-    for (const sheet of document.styleSheets) fitRules(sheet.cssRules);
+    for (const sheet of document.styleSheets) {
+      try { fitRules(sheet.cssRules); } catch { /* a sheet that this page may not read keeps its rules */ }
+    }
   };
-  useSize();
-  addEventListener("resize", () => useSize());
   globalThis.amcUseSize = useSize;
   /** For a script that asks the window itself: is there less room than this many px of the page? */
   globalThis.amcNarrow = (px) => matchMedia(`(max-width:${px * scale}px)`);
+  try { useSize(); } catch { /* no styles yet: the usual size */ }
+  addEventListener("resize", () => useSize());
   const quiet = () => document.documentElement?.dataset?.calm !== undefined || document.visibilityState === "hidden" || matchMedia("(prefers-reduced-motion: reduce)").matches;
   // A transition that is skipped rejects ready, finished and updateCallbackDone; a hidden page or reduced motion skips it.
   const settle = (transition) => {
