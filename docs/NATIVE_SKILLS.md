@@ -362,6 +362,10 @@ changes while you decide, AMC leaves it out, accepts the others and names both.
 
 The page also finds a skill by a word, and shows only the ones that wait, are in use or are stopped, or that come from one place.
 
+## Your skills in a chat on the page
+
+A question that starts a skill stands in the chat as you typed it, such as `/letter Rosa`. The signed row of the start holds the name, and `nameAlone` when no word followed it. A question that you send while an answer is still being written stands there without the name. In a chat from before this version, the description of the skill follows a name that you typed alone.
+
 ## Your skills in the terminal chat
 
 `/skills` lists the skills that work, with a number each. Type the number and your words, and AMC sends them as `/name words`. `/skills letter` lists the ones with that word. `/skills waiting` names the ones that wait for you, why, and the command that shows each one. The chat decides nothing about a skill: decide on the page **Skills**, or with `amc skills review <name>` in another terminal.

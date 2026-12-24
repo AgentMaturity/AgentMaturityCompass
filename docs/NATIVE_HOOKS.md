@@ -48,6 +48,8 @@ The trust value binds the hooks.json digest to the digest of every regular file 
 - A sign that nobody can see, or that turns the direction of a line, stands in a program as its number, such as `[U+202E]`. When the files change while the page is open, the page says so on top.
 - Hooks that your organisation requires stand below with a lock. The page also says when nothing runs because nobody trusted the folder, or because your organisation switched the hooks of folders off.
 
+**In a chat on the page.** When a hook stops a step, the step says "A hook stopped it" and shows the words of the hook.
+
 **In the terminal chat.** `/hooks` says whether the hooks of the folder run, each hook as a sentence, and when a change counts. It decides nothing. **Read again** on the page reads the folder anew.
 
 **Make a hook by a form.** Press **New hook**. Two hooks are ready:

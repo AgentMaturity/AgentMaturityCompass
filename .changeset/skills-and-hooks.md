@@ -18,6 +18,8 @@ The new page **Hooks** says every hook of a folder as a sentence and shows the p
 
 In the terminal chat, `/skills` lists your skills and starts one, `/skills waiting` names the ones that wait for you and why, and `/hooks` says whether your hooks run. Both pages say when a change counts and have the button **Read again**.
 
+A chat shows a question that starts a skill as you typed it, with the name of the skill, and asks it again with the skill. When a hook stops a step, the chat says so and shows the words of the hook. An event of `GET /api/v1/native-tasks/{taskId}` has the new field `skill`.
+
 The page **Add-ons** shows the plugins for Claude Code that you added: where each came from, its version, how many of its skills work or wait, and what AMC does not start. An owner switches one off or on, removes it, or takes another version. **Add a plugin** takes an address and an exact version, shows what is inside, and keeps it after a second password. The commands in a plugin's folder `commands` work now too. New routes: `GET /api/v1/addons`, `POST /api/v1/addons/look`, `POST /api/v1/addons/add` and `POST /api/v1/addons/decision`. AMC sets the copy of an older version aside now. An older version of AMC does not know the switch and would use the plugin again.
 
 On the page Skills an owner gets skills from an address at an exact version, or takes one from a folder or a single file of this computer. Each copy waits until somebody reads it. **Save it as a file** gives one away as a `SKILL.md` or a ZIP; AMC refuses when it sees a key in it, and names places that look like a person's address first. New routes: `POST /api/v1/skills/look`, `/skills/take`, `/skills/folder` and `/skills/{name}/file`.
