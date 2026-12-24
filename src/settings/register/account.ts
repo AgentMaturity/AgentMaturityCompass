@@ -18,17 +18,17 @@ export const ACCOUNT_SETTINGS = {
   },
   "account.shown-name": {
     group: "account", title: "Your shown name", help: "AMC greets you with this name. Only you see it. Other people and all records show your name for signing in.",
-    find: "display name nickname call me greeting profile", page: true, takesEffect: "now",
+    find: "display name nickname call me greeting profile", page: true, pro: true, takesEffect: "now",
     control: { kind: "text", longest: 40, name: true, default: "" }
   },
   "account.letters": {
     group: "account", title: "Your letters", help: "One or two letters stand in your round sign at the top. Without them AMC takes the first letters of your name.",
-    find: "initials avatar picture profile", page: true, takesEffect: "now",
+    find: "initials avatar picture profile", page: true, pro: true, takesEffect: "now",
     control: { kind: "text", longest: 2, name: true, default: "" }
   },
   "account.colour": {
     group: "account", title: "Your colour", help: "The colour of your round sign. Only you see it.",
-    find: "color avatar picture profile", page: true, takesEffect: "now",
+    find: "color avatar picture profile", page: true, pro: true, takesEffect: "now",
     control: { kind: "choice", values: { name: "From your name", green: "Green", blue: "Blue", violet: "Violet", pink: "Pink", orange: "Orange", yellow: "Yellow" }, default: "name" }
   }
 } as const satisfies Record<string, Setting>;
