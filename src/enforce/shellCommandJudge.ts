@@ -1,6 +1,6 @@
 import { parseShellCommandPlan, segmentJudgedWords, unexpandedDenySegments, unreadablePlan, unreadCommandReason, type ShellCommandPlan, type ShellCommandSegment } from "./shellCommandPlan.js";
 import { ordinaryProgramArgs, shellProgramFamily, shellProgramPolicy } from "./shellProgramPolicy.js";
-import { canonicalDenyTexts } from "./shellDenyForms.js";
+import { canonicalDenyTexts, gitBringsAlias } from "./shellDenyForms.js";
 
 /**
  * Every reason this module gives is AMC's own wording: a program or option name appears in it only when it is one of
@@ -213,6 +213,7 @@ function expand(command: JudgedCommand, inherited: ReadContext): Expansion {
   if ((policy || remote) && context.underFind && words.some(word => word.includes("{}"))) {
     return { commands: [{ ...self, review: { kind: "unknown", why: `"find" supplies arguments to "${name}" from file names` } }] };
   }
+  if (name === "git" && gitBringsAlias([...(context.suppliedVariables ?? []).map(variable => `${variable}=`), ...words])) return { unread: "it gives Git a command word of its own", commands: [self] };
   const shell = INTERPRETERS.has(name);
   const variables = variablesLoadCode(context.suppliedVariables ?? [], policy !== undefined || shell);
   if (variables || (policy && !ordinaryProgramArgs(policy, words, context.piped)) || (shell && context.piped)) {

@@ -8,6 +8,12 @@ function gitTexts(argv: readonly string[]): string[] {
   return at === 0 || at >= argv.length ? [] : [["git", ...argv.slice(at)].join(" ")];
 }
 
+/** Whether a call of Git brings settings that can give another command of Git a new word, so that nobody can read what it does. */
+export function gitBringsAlias(words: readonly string[]): boolean {
+  return words.some((word, at) => /^GIT_CONFIG(?!_NOSYSTEM)(?:_\w+)?=/.test(word)
+    || (["-c", "--config-env"].includes(words[at - 1] ?? "") ? /^(?:alias|include|includeif)\./i : /^--config-env=(?:alias|include|includeif)\./i).test(word));
+}
+
 /** Extra texts for deny rules only. Keep the actual argv intact for allow rules, evidence and execution. */
 export function canonicalDenyTexts(words: readonly string[]): string[] {
   const start = words.findIndex(word => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word));
