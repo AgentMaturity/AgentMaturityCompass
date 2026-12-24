@@ -3,6 +3,7 @@ import { apiGet, apiNativeRequest } from "../../api.js";
 import { readApi } from "../../hpKit.js";
 import { html } from "../../look/html.js";
 import { btn, cmd } from "../../look/kit.js";
+import { openNews } from "../../look/news.js";
 import { table } from "../../look/parts/table.js";
 import { checks, locations } from "../facts.js";
 import { note } from "./note.js";
@@ -44,6 +45,7 @@ export const here = {
   lines: (data, { me }) => [
     { title: "Version", text: `${data?.version ? `AMC ${data.version}. ` : ""}AMC looks for a newer one only when you press the button.`, result: newest(data?.newer),
       control: isOwner(me) ? btn("Look for a newer version", { act: "here-newer" }) : btn("Where to get AMC", { to: PLACE }), find: "update upgrade release number about" },
+    { title: "What is new", text: "What each version brought, in plain words.", control: btn("Read what is new", { act: "here-news" }), find: "changelog release notes news changes" },
     { title: "Check this AMC", text: "The check covers the set-up, the keys and the running parts.", result: data?.checked, control: btn("Check this AMC", { act: "here-check", go: true }), find: "doctor diagnose problem health broken repair" },
     ...(isOwner(me) ? [{ title: "Get help", text: "A report says which AMC you have, what the check found and what the log holds. AMC sends it nowhere.", control: btn("Make a report", { act: "here-report" }), find: "bug feedback support log error crash" }] : [])
   ],
@@ -58,6 +60,7 @@ export const here = {
       api.say("Checking this AMC…");
       await check(api);
     },
+    "here-news": (_, __, api) => openNews(api.state.data.here?.version),
     async "here-newer"(_, __, api) {
       api.say("Looking for a newer version…");
       const newer = await apiNativeRequest("/api/v1/computer/newer", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: {} });

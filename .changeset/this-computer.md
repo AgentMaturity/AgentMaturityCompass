@@ -10,4 +10,7 @@ An owner can press **Repair this AMC**. AMC closes files with secrets to other p
 
 **Look for a newer version** asks `github.com` for the number of the newest release, only when an owner presses it, and shows the command that installs it. AMC installs nothing by itself. `amc update` does the same. New route: `/api/v1/computer/newer`.
 
+**What is new** and `amc changelog` say in plain words what each version brought. The words ship with AMC and need no connection.
+
 freeze-exception: SH-UI - `amc update` Ask whether there is a newer AMC, and say how to get it.
+freeze-exception: SH-UI - `amc changelog` What is new in this AMC, in plain words.

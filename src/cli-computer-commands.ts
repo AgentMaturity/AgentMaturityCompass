@@ -1,7 +1,10 @@
 import type { Command } from "commander";
 import { toErrorMessage } from "./utils/errors.js";
+import { amcVersion } from "./version.js";
 
-/** The AMC on this computer: a newer version of it (docs/INSTALL.md). */
+interface News { readonly version: string; readonly changes: readonly { readonly title: string; readonly text: string }[]; readonly before: readonly string[] }
+
+/** The AMC on this computer: what is new, and a newer version of it (docs/INSTALL.md). */
 export function registerComputerCommands(program: Command): void {
   program.command("update").description("Ask whether there is a newer AMC, and say how to get it. Installs nothing.")
     .option("--json", "print the answer as JSON", false)
@@ -15,6 +18,17 @@ export function registerComputerCommands(program: Command): void {
       } catch (error) {
         console.error(toErrorMessage(error));
         process.exitCode = 1;
+      }
+    });
+
+  program.command("changelog").description("What is new in this AMC, in plain words. Works without a connection.")
+    .action(async () => {
+      // The words of the page. They ship with AMC as a file of the console, so there is one text and no request.
+      const { NEWS } = await import(new URL("./console/assets/look/news.js", import.meta.url).href) as { NEWS: readonly News[] };
+      for (const { version, changes, before } of NEWS) {
+        console.log(`AMC ${version}${version === amcVersion ? " (you have this one)" : ""}\n`);
+        for (const { title, text } of changes) console.log(`- ${title}. ${text}`);
+        if (before.length > 0) console.log(`\nWhen you come from an earlier version:\n${before.map((text) => `- ${text}`).join("\n")}`);
       }
     });
 }

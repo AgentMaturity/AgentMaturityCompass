@@ -319,3 +319,13 @@ dialog::backdrop {
 .y-ticket .mono { font-family: var(--mono); font-size: 18px; }
 .pop-in > .y-ticket ~ p { margin-top: 14px; }
 .pop-in > .y-ticket ~ .actions { margin-top: 24px; }
+
+/* What is new: a text to read, so it is wider than a question. */
+.news { width: min(720px, 100vw - 40px); margin: auto; }
+.news .pop-in { padding: 30px; }
+.news h3 { margin-top: 18px; font-size: 18px; }
+.news h4 { margin-top: 20px; font-size: 16px; }
+.news ul { margin-top: 10px; padding-left: 20px; list-style: disc; color: var(--ink-2); }
+.news li { margin-top: 8px; }
+.news strong { color: var(--ink); }
+.news .actions { margin-top: 24px; }
