@@ -12,7 +12,7 @@ const LINES = [
   { name: "start.at-login", title: "Start AMC with this Mac", text: "AMC opens when you sign in to this Mac. macOS may ask you to allow it.", find: "login item open automatically autostart launch" },
   { name: "start.on-quit", title: "When you quit AMC", text: "AMC can stop, or go on without its window. It still asks before it stops an agent at work.", find: "close exit background server ask",
     values: [["ask", "Ask me"], ["stop", "Always stop"], ["keep", "Keep it running"]] },
-  { name: "computer.keep-awake", title: "Keep this Mac awake", text: "This Mac does not go to sleep while an agent works. It still sleeps when you close the lid.", find: "sleep caffeinate power battery", pro: true },
+  { name: "computer.keep-awake", title: "Keep this Mac awake", text: "While the app is open, this Mac does not go to sleep as long as an agent works. It still sleeps when you close the lid.", find: "sleep caffeinate power battery", pro: true },
   { name: "window.menu-bar", title: "Show AMC in the menu bar", text: "At the top of the screen AMC says who works and what waits for you.", find: "icon status tray", pro: true },
   { name: "window.on-top", title: "Keep the window on top", text: "The AMC window stays in front of other programs.", find: "float front always", pro: true }
 ];

@@ -158,7 +158,7 @@ Open the **AMC** menu, then **This Mac**. The same choices stand on the settings
 
 - **Start AMC with This Mac** is off. When you turn it on, AMC opens when you sign in to the Mac. macOS shows it in **System Settings**, **General**, **Login Items**, and you can take it away there too. macOS may ask you to allow it. AMC has to be in your Applications folder for this.
 - **When I quit:** ask you, always stop AMC, or always keep it running without its window. AMC still asks before it stops an agent at work. If you once chose "Do not ask again", you change that here.
-- **Keep This Mac Awake While an Agent Works** is off. When you turn it on, the Mac does not go to sleep while an agent works, also while the agent waits for your yes. The menu bar then says "Keeping this Mac awake". The Mac still sleeps when you close the lid.
+- **Keep This Mac Awake While an Agent Works** is off. When you turn it on, the Mac does not go to sleep while the app is open and an agent works, also while the agent waits for your yes. After you quit the app, nothing keeps the Mac awake. The menu bar then says "Keeping this Mac awake". The Mac still sleeps when you close the lid.
 - **Show AMC in the Menu Bar** is on. When you turn it off, the number on the Dock icon still tells you what waits for you.
 
 ### Notices

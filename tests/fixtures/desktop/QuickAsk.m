@@ -132,6 +132,12 @@ int main(void) {
     [app refreshStatus];
     assert(page.asked.count == pages + 1 && [page.asked.lastObject hasSuffix:@"/approvals"] && ![page.words containsObject:@"early"]);
 
+    // The words of an attempt long ago do not come back in a later chat.
+    [app putIntoNewChat:@"old"];
+    AMCWaitingSince = [NSDate dateWithTimeIntervalSinceNow:-700];
+    [app refreshStatus];
+    assert(!AMCWaitingWords && ![page.words containsObject:@"old"]);
+
     // Refused: nothing, too much, and the demo.
     pages = page.asked.count;
     assert(![app putIntoNewChat:@" \n"] && app.told.count == 1);

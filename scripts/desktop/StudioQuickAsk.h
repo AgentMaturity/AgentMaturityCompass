@@ -119,8 +119,11 @@ static OSStatus AMCKeyPressed(EventHandlerCallRef next, EventRef event, void *ap
 // The new chat stands there now. desktopFill (menu.js) waits until its field does too.
 - (void)putWaitingWords {
   NSString *words = AMCWaitingWords;
-  if (!words || ![self.webView.URL.query isEqual:@"chat=new"]) return;
+  if (!words) return;
+  BOOL late = AMCWaitingSince.timeIntervalSinceNow < -600; // nobody expects them any more
+  if (!late && ![self.webView.URL.query isEqual:@"chat=new"]) return;
   AMCWaitingWords = nil;
+  if (late) return;
   [self runScript:@"return desktopFill(expected,words);" with:@{@"words": words} done:^(id put) {
     if ([put isEqual:@YES]) AMCQuickField.stringValue = @"";
     else [self tell:@"AMC could not put the words into a chat" detail:@"Look whether a new chat opens and an AI is connected. Then ask again."];
