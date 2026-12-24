@@ -8,7 +8,7 @@ import { offerOf } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { agent, agentName, chatLocation } from "./taskAddress.js";
 import { over } from "./turns.js";
-import { noWays } from "./ways.js";
+import { noWays, talkFirst } from "./ways.js";
 
 export const withWork = task => Boolean(task && !task.helperId && (task.tools === "workspace" || task.queue || task.trial
   || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default"));
@@ -204,7 +204,7 @@ export function bindSetup(api) {
   const select = document.getElementById("nativeTaskProvider"), model = document.getElementById("nativeTaskModel");
   if (!select) return;
   const ideas = document.querySelector(".c-ideas");
-  if (ideas && api.state.folder) fill(ideas, html`${suggestions(true)}`);
+  if (ideas && api.state.folder) fill(ideas, html`${talkFirst(api.state)}${suggestions(true)}`);
   if (!api.state.agents && !api.state.readOnly && !api.state.can.demo) {
     api.set({ agents: [] });
     void readAgents(api.me).then(agents => {
