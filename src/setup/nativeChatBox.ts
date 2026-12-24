@@ -113,7 +113,10 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
   let paste: string | null = null, lastKey = 0, lastWord = 0, folded = 0, asked = false, searching: AbortController | null = null;
   // While the AI works: whether the box stands on the screen, and what shows new text when the person pauses.
   let drawn = false, waits = false, idle: NodeJS.Timeout | undefined;
-  let pasted: Part[] = [], seen = 0;
+  let pasted: Part[] = [], seen = 0, foreign = false;
+  /** What was pasted in a line that went out, for when the person takes it up again. */
+  const sentAs = new Map<string, readonly Part[]>();
+  const again = () => { const parts = sentAs.get(editor.line); if (parts !== undefined) pasted = [...pasted.filter(one => one.folded), ...parts]; };
   const fold = (text: string, own?: readonly Part[]): string => {
     const lines = text.split("\n").length;
     if (lines <= SHOWN_LINES && text.length <= SHOWN_LETTERS) return text;
@@ -125,7 +128,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
   };
   const unfold = (line: string): string => pasted.reduce((words, one) => one.folded && one.as !== "picture" ? words.replace(one.shown, () => one.text) : words, line);
   const set = (words: string) => { editor.line = words; editor.cursor = words.length; editor._refreshLine(); };
-  const fill = (words: string) => { set(fold(words)); };
+  const fill = (words: string) => { set(fold(words)); again(); };
   const erase = () => {
     const { rows } = terminal.getCursorPos();
     output.write(`${rows > 0 ? `\x1b[${rows}A` : ""}\r\x1b[J`);
@@ -235,7 +238,10 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
       const before = lastKey;
       lastKey = Date.now();
       if (searching !== null) { if (key.name === "escape") searching.abort(); return; }
-      if (writing() === null) { paste = null; if (key.name === "escape") stop(); base(text, key); return; }
+      if (key.name === "paste-start") foreign = writing() === null;
+      if (writing() === null) { paste = null; if (key.name === "paste-end") foreign = false; if (key.name === "escape") stop(); base(text, key); return; }
+      // A paste that began in a question of AMC belongs there, also when its first line ended the question.
+      if (foreign) { if (key.name === "paste-end" || lastKey - before > 1000) foreign = false; if (foreign || key.name === "paste-end") return; }
       lastWord = lastKey;
       if (paste !== null) {
         // The end of a paste can get lost. Then Ctrl+C is the person's key again, not a pasted sign.
@@ -255,6 +261,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
       if (key.name === "down" && moveRow(true)) return;
       if (key.name === "up" && (editor.historyIndex ?? 0) >= (editor.history?.length ?? 0) - 1) load();
       base(text, key);
+      if (key.name === "up" || key.name === "down" || (key.ctrl === true && /^[np]$/.test(key.name ?? ""))) again();
     };
     editor._ttyWrite = (text, key = {}) => { // no key: Node's own `write("words")`
       type(text, key);
@@ -277,7 +284,8 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
       if (base === undefined) return words.length === 0;
       const mine = editor.line;
       leave(); editor.prevRows = 0;
-      const all = [mine, ...words].filter(part => part !== "").join("\n");
+      // What the person typed last stands last.
+      const all = [...words, mine].filter(part => part !== "").join("\n");
       if (all !== "") set(all);
       return true;
     },
@@ -297,6 +305,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
       const own = pasted.filter(one => one.as === "own" && line.includes(one.shown)), written = own.reduce((words, one) => words.replace(one.shown, () => one.text), line);
       const kept = [...pasted, ...own.flatMap(one => one.pasted ?? [])].filter(one => one.as === undefined && written.includes(one.shown));
       const typed = kept.reduce((words, one, at) => words.replace(one.shown, () => `\uE000${at}\uE001`), written);
+      if (kept.some(one => !one.folded)) sentAs.set(line, kept.filter(one => !one.folded));
       const pictures = pasted.filter(one => one.as === "picture" && written.includes(one.shown)).map(one => one.text);
       pasted = pasted.filter(one => one.folded); // Up brings a folded one back later
       return { typed, pictures, wait: waits, back: () => { pasted = [...new Set([...pasted, ...kept])]; return line; }, whole: text => text.replace(/\uE000(\d+)\uE001/g, (mark, at: string) => kept[Number(at)]?.text ?? mark) };

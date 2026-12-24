@@ -215,7 +215,7 @@ test("AMC speaks above the box, and a question of AMC gets an empty line and the
   restore();
   expect(terminal.line).toBe("half a");
   expect(box.open(["back 1", "back 2"])).toBe(true);
-  expect(terminal.line).toBe("half a\nback 1\nback 2");
+  expect(terminal.line).toBe("back 1\nback 2\nhalf a");
 });
 
 test("a question of AMC waits until the person stops typing, and not at all when nobody types", async () => {

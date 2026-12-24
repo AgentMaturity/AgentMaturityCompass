@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { loadOpsPolicy } from "../../ops/policy.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
+import { renderNativeGuideCommand } from "../nativeFirstUseGuide.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const there = (path: string): boolean => { try { lstatSync(path); return true; } catch { return false; } };
@@ -50,7 +51,7 @@ async function write({ workspace, sessionId, say, log, question, amc }: ChatComm
   if (missing > 0) say(`${texts(missing)} missing in the page, because AMC could not read ${missing === 1 ? "it" : "them"}. Is this folder locked? amc vault unlock opens it.`);
   if (changed > 0) say(`${texts(changed)} shortened in the page or had a key or password taken out. The check cannot compare ${changed === 1 ? "it" : "them"} with the record.`);
   say("Whoever gets the page can check with AMC that nothing in it was changed:");
-  log(`  amc session verify-export "${escapeTerminalControls(basename(path))}"${changed > 0 ? " --accept-unverifiable-content" : ""} --expect-monitor ${code}`);
+  log(`  ${renderNativeGuideCommand({ cwd: workspace, argv: ["amc", "session", "verify-export", escapeTerminalControls(basename(path)), ...(changed > 0 ? ["--accept-unverifiable-content"] : []), "--expect-monitor", code] })}`);
   say("The long number at the end is the code. Send the code on another way than the file.");
   if (check.tail !== "sealed") say("This chat can still go on, so the check does not notice when its last steps were cut off.");
 }

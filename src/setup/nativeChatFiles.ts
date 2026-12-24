@@ -57,6 +57,7 @@ export function picturesRefusal(paths: readonly string[], sees: boolean): string
 export function droppedPicture(text: string): { readonly path: string; readonly name: string } | null {
   const line = text.trim(), quoted = /^(['"])(.+)\1$/.exec(line);
   const path = quoted !== null ? quoted[2]! : process.platform === "win32" ? line : line.replace(/\\(.)/g, "$1");
-  if (path.includes("\n") || !isAbsolute(path) || imageTypeForFilename(path) === null || isClosedPath(path.replaceAll("\\", "/").replace(/^\/+/, ""))) return null;
+  // A path of another computer is not looked at: asking for it can already sign in there.
+  if (/^[\\/]{2}/.test(path) || path.includes("\n") || !isAbsolute(path) || imageTypeForFilename(path) === null || isClosedPath(path.replaceAll("\\", "/").replace(/^\/+/, ""))) return null;
   try { return lstatSync(path).isFile() ? { path, name: basename(path) } : null; } catch { return null; }
 }

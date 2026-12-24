@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { imageTypeForFilename } from "../attachments/nativeImageInput.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
@@ -39,6 +39,8 @@ export function attachMentionedFiles(workspace: string, text: string): AttachedP
     if (written === "" || seen.has(written)) continue;
     seen.add(written);
     const shown = escapeTerminalControls(written);
+    // Looking at such a name can already make a computer sign in elsewhere.
+    if (/^[\\/]{2}/.test(written)) { notes.push(`Not attached: @${shown} can lie on another computer.`); continue; }
     const path = resolve(workspace, written);
     let size: number;
     try {
@@ -61,7 +63,9 @@ export function attachMentionedFiles(workspace: string, text: string): AttachedP
       notes.push(`Not attached: @${shown} is too large (${Math.ceil(size / 1024)} KB; up to ${MAX_FILE_BYTES / 1024} KB per file, ${MAX_TOTAL_BYTES / 1024} KB per task). Ask the agent to read it instead.`);
       continue;
     }
-    const bytes = readBounded(path, size);
+    let bytes: Buffer;
+    try { bytes = readBounded(workspace, path, size); }
+    catch { notes.push(`Not attached: @${shown}: AMC could not read it, or it changed at this moment.`); continue; }
     if (bytes.includes(0)) { notes.push(`Not attached: @${shown} is not a text file.`); continue; }
     const content = bytes.toString("utf8");
     total += size;
@@ -72,10 +76,15 @@ export function attachMentionedFiles(workspace: string, text: string): AttachedP
   return { prompt: blocks.length === 0 ? text : `${text}\n\n${blocks.join("\n\n")}`, notes, pictures };
 }
 
-function readBounded(path: string, size: number): Buffer {
-  const buffer = Buffer.alloc(size);
-  const fd = openSync(path, "r");
-  try { return buffer.subarray(0, readSync(fd, buffer, 0, size, 0)); } finally { closeSync(fd); }
+/** Reads the file that was checked and no other: what is open has to be the file that stands at its real place in the folder. */
+function readBounded(workspace: string, path: string, size: number): Buffer {
+  const buffer = Buffer.alloc(size), real = realpathSync(path);
+  const fd = openSync(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const open = fstatSync(fd), there = lstatSync(real);
+    if (!open.isFile() || canonicalImportRefusal(workspace, real) !== null || realpathSync(real) !== real || open.ino !== there.ino || open.dev !== there.dev) throw new Error("The file changed.");
+    return buffer.subarray(0, readSync(fd, buffer, 0, size, 0));
+  } finally { closeSync(fd); }
 }
 
 /**

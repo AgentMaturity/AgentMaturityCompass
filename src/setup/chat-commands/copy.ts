@@ -5,6 +5,7 @@ import { extractEnvelope } from "../../session/sessionTypes.js";
 import { foldSurfaceEntries } from "../../session/surfaceProjection.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { stripProviderKeys } from "../../utils/providerKeys.js";
+import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import type { ChatCommand } from "./command.js";
 
 /** Terminals cut longer texts off that come to them this way. */
@@ -76,6 +77,7 @@ export const copy: ChatCommand = {
     if (wanted === undefined) throw new Error(`This chat has ${answers.length} answer${answers.length === 1 ? "" : "s"}.`);
     const text = wordsOf(workspace, sessionId!, wanted.rows);
     if (text === null) throw new Error("AMC cannot read this answer. Is this folder locked? amc vault unlock opens it.");
+    if (escapeTerminalControls(text.replace(/[\n\t]/g, "")) !== text.replace(/[\n\t]/g, "")) say("This answer holds signs that a screen does not show. Look at what you paste before you run it.");
     const done = copyText(text), lines = text.trimEnd().split("\n").length;
     if (done === "no-way") throw new Error("AMC found no program here that can copy.");
     if (done === "too-long") throw new Error("AMC found no program here that can copy, and this answer is too long for the terminal. /export writes the chat into a page.");

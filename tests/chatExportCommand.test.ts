@@ -56,7 +56,7 @@ test("after a yes the page holds the words, passes its check, and the code and t
   expect(page).toContain("It is twelve.");
   if (process.platform !== "win32") expect(statSync(file("report.html")).mode & 0o777).toBe(0o600);
   expect(said).toContain("The page will hold every word of this chat, and whoever gets the file can read it.");
-  expect(said).toMatch(/amc session verify-export "report\.html" --expect-monitor [0-9a-f]{64}/);
+  expect(said).toMatch(/amc session verify-export report\.html --expect-monitor [0-9a-f]{64}/);
   expect(said).toContain("Send the code on another way than the file.");
   expect(said).toContain("does not notice when its last steps were cut off");
   expect(said).not.toContain("missing in the page");

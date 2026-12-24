@@ -33,8 +33,9 @@ test("the words go into the editor and come back as they were saved; the file is
   expect(env.PATH).toBe(process.env.PATH);
 });
 
-test("a fault, a missing editor and one that did not wait leave the words as they were, and say so", async () => {
-  expect(await editWords("mine", editor(`fs.writeFileSync(file, "half"); process.exit(3);`))).toEqual({ text: null, problem: "The editor ended with a fault. Your words are still here." });
+test("a fault gives what was saved last, a missing editor and one that did not wait leave the words as they were, and all say so", async () => {
+  expect(await editWords("mine", editor(`fs.writeFileSync(file, "half"); process.exit(3);`))).toEqual({ text: "half", problem: "The editor ended with a fault. These are the words that it saved last." });
+  expect(await editWords("mine", editor(`process.exit(3);`))).toEqual({ text: null, problem: "The editor ended with a fault. Your words are still here." });
   expect(existsSync(seen().argv[1]!)).toBe(false);
   expect((await editWords("mine", { ...process.env, VISUAL: "no-such-editor-here", EDITOR: "" })).problem).toContain("could not start the editor no-such-editor-here. Your words are still here.");
   expect(await editWords("mine", editor(""))).toEqual({ text: null, problem: expect.stringContaining("EDITOR=\"code --wait\"") });

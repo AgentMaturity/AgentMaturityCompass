@@ -21,9 +21,11 @@ export interface EditedWords {
  */
 export async function editWords(words: string, env: NodeJS.ProcessEnv = process.env): Promise<EditedWords> {
   const wanted = (env.VISUAL ?? "").trim() || (env.EDITOR ?? "").trim() || (process.platform === "win32" ? "notepad" : "nano");
-  const [program, ...switches] = existsSync(wanted) ? [wanted] : wanted.split(/\s+/), name = escapeTerminalControls(program!);
-  const folder = mkdtempSync(join(tmpdir(), "amc-words-")), file = join(folder, "message.md"), began = Date.now();
+  const [program, ...switches] = existsSync(wanted) ? [wanted] : wanted.split(/\s+/), name = escapeTerminalControls(program!), began = Date.now();
+  let folder: string | null = null;
   try {
+    folder = mkdtempSync(join(tmpdir(), "amc-words-"));
+    const file = join(folder, "message.md");
     writeFileSync(file, words === "" ? "" : `${words}\n`, { mode: 0o600, flag: "wx" });
     const ended = await new Promise<"missing" | "fault" | "ok">(end => {
       try {
@@ -33,12 +35,13 @@ export async function editWords(words: string, env: NodeJS.ProcessEnv = process.
       } catch { end("missing"); }
     });
     if (ended === "missing") return { text: null, problem: `AMC could not start the editor ${name}. Your words are still here. The variable EDITOR names another one, as in EDITOR=nano.` };
-    if (ended === "fault") return { text: null, problem: "The editor ended with a fault. Your words are still here." };
     const text = readFileSync(file, "utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\s+$/, "");
+    if (ended === "fault") return text === words.trimEnd() || text === "" ? { text: null, problem: "The editor ended with a fault. Your words are still here." }
+      : { text, problem: "The editor ended with a fault. These are the words that it saved last." };
     if (text === words.trimEnd() && Date.now() - began < AT_ONCE_MS) {
       return { text: null, problem: `Nothing was changed. If ${name} still stands open in its own window, AMC did not wait for it. Many editors have a switch for that, as in EDITOR="code --wait".` };
     }
     return { text };
-  } catch { return { text: null, problem: "AMC could not read the words from the editor. The words from before are still here." }; }
-  finally { rmSync(folder, { recursive: true, force: true }); }
+  } catch { return { text: null, problem: "AMC could not hand the words to the editor or read them from it. The words from before are still here." }; }
+  finally { if (folder !== null) try { rmSync(folder, { recursive: true, force: true }); } catch { /* only this person can read it, and the system clears its temporary folder */ } }
 }
