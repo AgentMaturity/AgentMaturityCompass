@@ -417,3 +417,4 @@ body[data-page=skills] main{overflow-wrap:anywhere}
 .q-again { margin: 28px 0 48px; }
 .q-none { margin-top: 20px; color: var(--ink-2); }
 @media (max-width: 860px) { .q-pickable { grid-template-columns: 44px minmax(0, 1fr); } .q-pickable > label.q-tick { place-items: start; padding-top: 20px; } }
+body[data-page=skills] [data-result]{margin-bottom:14px}

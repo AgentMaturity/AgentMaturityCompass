@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { toolsClosedWith } from "../agent/nativeToolCapabilities.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { SKILLS_COUNT } from "../extensions/whenItCounts.js";
@@ -293,6 +294,14 @@ function entryOfRemoved(removed: RemovedSkill, memory: Memory, reading: SkillRea
     files: files.length || 1, digest, acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false } };
 }
 
+/** Whether this project has a folder for skills or commands at all. Without one there is nothing to trust the project for. */
+function bringsSkills(workspace: string): boolean {
+  try {
+    return workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true }).some(root => [dirname(root), join(dirname(dirname(root)), ".claude")]
+      .some(place => existsSync(join(place, "skills")) || existsSync(join(place, "commands"))));
+  } catch { return true; }
+}
+
 interface Desk { readonly entries: readonly SkillEntry[]; readonly notes: readonly string[]; readonly allOnlyWhenAsked: boolean }
 
 function* readDesk(workspace: string, name: string | undefined, read: SkillReading["read"]): Generator<void, Desk> {
@@ -315,7 +324,7 @@ function* readDesk(workspace: string, name: string | undefined, read: SkillReadi
     allOnlyWhenAsked: switches === "corrupt" || switches.all !== undefined,
     notes: [
       ...(switches === "corrupt" ? [`AMC cannot read ${join(resolveAmcHome(), SKILL_SWITCHES_REL)}, so no AI starts a skill by itself. Move that file aside, then choose again.`] : []),
-      ...(admitFolderContent(resolve(workspace)).loaded ? [] : ["Nobody has trusted this project's folder on this computer, so the skills in it are not read. To trust it, run in the terminal: amc trust workspace"]),
+      ...(admitFolderContent(resolve(workspace)).loaded || !bringsSkills(workspace) ? [] : ["Nobody has trusted this project's folder on this computer, so the skills in it are not read. To trust it, run in the terminal: amc trust workspace"]),
       ...found.filter((one): one is HeldSkill => one.name.startsWith("*")).map(one => sentence(`AMC could not read ${oneLine(one.sourcePath) || "everything"}: ${inPlainWords(one.reason)}`))
     ]
   };

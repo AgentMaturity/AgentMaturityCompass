@@ -163,6 +163,8 @@ describe("the list", () => {
     recordSkillReview({ name: "old", sourcePath: old, treeSha256: digest, decision: "rejected" }, workspace);
     mkdirSync(claude, { recursive: true });
     symlinkSync(join(base, "other"), join(claude, "skills"));
+    expect(listSkills(workspace).notes.some(note => note.startsWith("Nobody has trusted"))).toBe(false); // the project brings nothing
+    mkdirSync(join(workspace, ".claude", "commands"), { recursive: true });
     expect(card("weekly")).toMatchObject({ from: "Brought from Claude Code", state: "waiting" });
     expect(card("old")).toMatchObject({ state: "refused", why: "A person stopped it. Its files are where they were; accept it to use it.", digest });
     const { notes } = listSkills(workspace);

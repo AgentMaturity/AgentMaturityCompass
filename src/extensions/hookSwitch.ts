@@ -37,7 +37,9 @@ export function planHookSwitch(workspace: string, which: HookChoice, off: boolea
   const root = resolve(workspace), now = trustedHooksNow(root);
   const bytes = now === null ? null : readContainedOrNull(root, NATIVE_COMMAND_HOOKS_REL, NATIVE_COMMAND_HOOK_LIMITS.fileBytes);
   if (now === null || bytes === null || sha256Hex(bytes) !== now.sha256) throw new NativeCommandHookError("HOOKS_UNTRUSTED", "Look at the file first. Only hooks that you trust can be switched.");
-  const next = withWord(bytes.toString("utf8"), which, off), { mark } = readHooksFile(root, Buffer.from(next));
+  const next = withWord(bytes.toString("utf8"), which, off);
+  if (Buffer.byteLength(next) > NATIVE_COMMAND_HOOK_LIMITS.fileBytes) throw new NativeCommandHookError("HOOKS_FORM", "The file with the hooks would get too long. Nothing was changed.");
+  const { mark } = readHooksFile(root, Buffer.from(next));
   return { before: now.mark, after: mark, run: () => {
     if (trustedHooksNow(root)?.mark !== now.mark) throw new NativeCommandHookError("HOOKS_UNTRUSTED", "The file changed. Look at it again.");
     const path = join(root, NATIVE_COMMAND_HOOKS_REL);

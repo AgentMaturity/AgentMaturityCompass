@@ -9,6 +9,7 @@ import {
   commandHookMatches, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EMITTED, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOKS_REL,
   NativeCommandHookError, staleCommandHookReferences, trustedCommandHooksMark, trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent
 } from "./extensions/nativeCommandHookConfig.js";
+import { HOOKS_COUNT } from "./extensions/whenItCounts.js";
 import { carryOut, personConfirms, type PersonCheck } from "./cli-skills-commands.js";
 import { exampleFiles, hookExample } from "./extensions/hookTry.js";
 import { planHookSwitching } from "./extensions/hookSteps.js";
@@ -120,7 +121,7 @@ async function switchHooks(off: boolean, hook: string | undefined, person: Perso
   if (refused !== null) throw new Error(refused);
   const { row, run } = plan();
   await carryOut(row, "HOOKS_DECISION_FAILED", run);
-  console.log(`${id === null ? "All hooks of this folder are" : `${what} is`} ${word} now. This counts in the next chat.`);
+  console.log(`${id === null ? "All hooks of this folder are" : `${what} is`} ${word} now. ${HOOKS_COUNT}`);
 }
 
 export function registerNativeHookCommands(extension: Command, person: PersonCheck = personConfirms): void {

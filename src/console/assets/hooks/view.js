@@ -23,6 +23,7 @@ function card(hook, s, { locked = false } = {}) {
     <h3>${locked && ico("lock", 20)}<span>${hook.sentence}</span>${!locked && maySwitch(s) && !s.allOff
       && toggle("k-on-" + hook.id.replace(":", "-"), !hook.off, hook.off ? "Off" : "On", { val: hook.id, name: "Run " + hook.program })}</h3>
     ${hook.misses && !tried && html`<p>${hook.misses.words}</p>`}
+    ${!locked && !file && html`<p class="soft">This program stands outside the folder. AMC does not notice when it changes.</p>`}
     ${hook.notes.length > 0 && facts(noteRows(hook.notes))}
     ${!locked && html`<div class="actions">${file && btn("Show the program", { act: "k-show", val: fileId(file.path) })}
       ${s.state === "works" && !hook.off && !s.readOnly && btn(s.trying === hook.id ? "It runs…" : "Try it", { act: "k-try", val: hook.id, off: !!s.trying })}</div>`}

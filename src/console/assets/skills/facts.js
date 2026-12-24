@@ -50,13 +50,14 @@ export function addresses(info) {
   return rows;
 }
 
+export const NOTHING_FOUND = "AMC found nothing to flag in the text it checked.";
 export function findings(paper) {
   const rows = [];
   if (paper.found) rows.push(paper.found);
   for (const file of paper.files.slice(1)) {
     if (file.found || file.kind !== "text") rows.push(file.path + " · " + (file.found || "AMC could not look inside."));
   }
-  if (!rows.length && paper.text != null) rows.push("AMC found nothing to flag in the text it checked.");
+  if (!rows.length && paper.text != null) rows.push(NOTHING_FOUND);
   return rows;
 }
 

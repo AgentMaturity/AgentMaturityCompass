@@ -3,7 +3,7 @@ import { ico } from "../look/icons.js";
 import { btn, cmd, seg } from "../look/kit.js";
 import { back, facts, lede } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
-import { accepted, addresses, among, editLink, findings, heading, labels, ordered, restrictions, skillLink, titleOf, tone, topRows } from "./facts.js";
+import { accepted, addresses, among, editLink, findings, NOTHING_FOUND, heading, labels, ordered, restrictions, skillLink, titleOf, tone, topRows } from "./facts.js";
 
 const write = "./skills?new=1";
 const perPage = 50;
@@ -129,7 +129,7 @@ function sheet({ paper, user, now }) {
   return html`<div class="q-pile"><article class="q-big ${tone(k)}"><h2 class="q-tab">${k.name}</h2>
     <div class="paper q-paper">${k.about && html`<p class="q-lead">${k.about}</p>`}
       ${paper.text == null ? html`<p>${k.why}</p><p>${paper.place}</p>` : html`
-        <ol class="q-lines">${paper.text.split("\n").map(t => html`<li><span>${t || " "}</span></li>`)}</ol>`}
+        <ol class="q-lines">${paper.text.replace(/\n$/, "").split("\n").map(t => html`<li><span>${t || " "}</span></li>`)}</ol>`}
       ${paper.files.slice(1).map((file, i) => fileView(file, i, paper.place))}
       <p class="q-sign" tabindex="-1"><span>End of the card</span><strong>${accepted(k, user, now)}</strong></p>
     </div></article></div>`;
@@ -138,7 +138,7 @@ function sheet({ paper, user, now }) {
 function found(s) {
   const p = s.paper, k = p.skill;
   return html`<aside class="pane q-found"><h2>What AMC found</h2><ul class="q-seen">
-    ${findings(p).map(item => html`<li>${ico("alert", 20)}<span>${item}</span></li>`)}
+    ${findings(p).map(item => html`<li>${item === NOTHING_FOUND ? html`<i></i>` : ico("alert", 20)}<span>${item}</span></li>`)}
     ${[...addresses(p.addresses), ...restrictions(p.limits)].map(item => html`<li><i></i><span>${item}</span></li>`)}
     </ul><p class="soft">AMC cannot see everything. Your reading counts.</p>
     ${facts([["From", k.from], ["State", labels[k.state]], ["Files", k.files]])}
