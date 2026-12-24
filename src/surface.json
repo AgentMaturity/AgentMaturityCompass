@@ -51,6 +51,7 @@
       "approvals list",
       "approvals login",
       "approvals show",
+      "ask",
       "audit",
       "audit binder",
       "audit binder create",
