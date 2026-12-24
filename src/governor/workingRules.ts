@@ -82,7 +82,8 @@ function keptCopy(workspace: string, digest: string): Buffer {
   return kept;
 }
 
-const WHAT: Readonly<Record<ActionClass, string>> = { READ_ONLY: "Reading", WRITE_LOW: "Saving or changing a file", WRITE_HIGH: "Sending, deleting or running a command",
+/** What each kind of action is, for a person. */
+export const WHAT: Readonly<Record<ActionClass, string>> = { READ_ONLY: "Reading", WRITE_LOW: "Saving or changing a file", WRITE_HIGH: "Sending, deleting or running a command",
   DEPLOY: "Going live", SECURITY: "Changing security settings", FINANCIAL: "Moving money", NETWORK_EXTERNAL: "Reaching the network", DATA_EXPORT: "Taking data out",
   IDENTITY: "Changing who has access" };
 const inside = (what: string): string => what[0]!.toLowerCase() + what.slice(1);

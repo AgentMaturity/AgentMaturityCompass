@@ -64,6 +64,8 @@ ol.c-work { padding-inline-start: 0; }
 .c-request .paper { padding: 14px 18px; }
 .c-request .approval-call-lines { max-height: none; margin: 0; padding: 0; }
 .c-request .approval-call-lines code { white-space: pre-wrap; }
+/* What the step does, in words, above the signed call. */
+.c-request .d-plain { display: grid; gap: 4px; margin-block: 12px; padding: 0; overflow-wrap: anywhere; }
 .c-request .c-act { display: inline-block; }
 .c-request:focus-visible { outline-offset: -2px; }
 
