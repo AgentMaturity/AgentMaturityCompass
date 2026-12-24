@@ -67,6 +67,9 @@ export function planFixesList(workspace: string): boolean {
   try { return loadActiveCompiledPolicy(workspace)?.runtimePolicy.toolPipeline.toolsConfigSha256 !== undefined; } catch { return true; }
 }
 
+/** The version only says which AMC can read the file, and an example only tests a rule. Neither limits a call. */
+const NO_LIMIT = /^tools: (?:version|allowedTools\[[^\]]+\]\.ruleExamples) /;
+export const lessStrict = (before: ToolsConfig, after: ToolsConfig): string[] => configWeakenings.tools(before, after).filter((point) => !NO_LIMIT.test(point));
 interface Planned { readonly held: OrgPairsSnapshot; readonly before: Buffer; readonly next: Buffer; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[] }
 
 function edited(bytes: Buffer, now: ToolsConfig, edit: ListEdit): { readonly next: Buffer; readonly then: ToolsConfig } {
@@ -95,7 +98,7 @@ function plan({ workspace, edit, outcomeOf }: ListChangeInput): Planned {
   const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const, tools: then, toolsDigest: sha256Hex(next) };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind]));
   const { words } = changeWords(config, then, outcomeOf ?? ((tool) => tool.context?.kind === "mcp" ? "" : shortOutcome(tool.name === "bash" ? kindOutcomes(rules, ["WRITE_HIGH"], "bash")[0]! : kinds.get(tool.actionClass)!)));
-  const weaker = configWeakenings.tools(config, then).map((point) => weakerWords(point, config, then));
+  const weaker = lessStrict(config, then).map((point) => weakerWords(point, config, then));
   const seen = { words: words.length > 0 ? words : ["Only a note or an example changes."], weaker };
   return { held, before, next, ...seen, digest: sha256Hex(canonicalize({ ...seen, before: digestSha256, next: sha256Hex(next) })) };
 }

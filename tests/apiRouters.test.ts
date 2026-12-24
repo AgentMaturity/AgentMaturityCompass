@@ -590,6 +590,8 @@ vi.mock("../src/approvals/approvalPolicyEngine.js", () => ({
 vi.mock("../src/enforce/controlProjection.js", () => ({
   buildControlProjection: m.buildControlProjection
 }));
+// The router of the tool rules loads the packs. They build themselves from modules that this file replaces.
+vi.mock("../src/policyPacks/builtInPacks.js", () => ({ BUILT_IN_POLICY_PACKS: [], listPolicyPacks: () => [], getPolicyPack: () => null }));
 vi.mock("../src/policyPacks/packCli.js", () => ({
   policyPackListCli: m.policyPackListCli,
   policyPackDescribeCli: m.policyPackDescribeCli,

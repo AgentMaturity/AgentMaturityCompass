@@ -123,7 +123,6 @@ const BUDGET_RULES: Rules = [
   [/^consequences\.onExceed$/, REMOVED_WEAKER]
 ];
 const TOOLS_RULES: Rules = [
-  [/^version$|\]\.ruleExamples$/, { kind: "ignore" }], // the version only says which AMC can read the file; an example is a test of a rule
   [/^denyByDefault$/, FALSE_WEAKER],
   [/^allowedTools\[[^\]]+\]$/, ADDED_WEAKER],
   [/\]\.allow\.\w+$/, ADDED_WEAKER],

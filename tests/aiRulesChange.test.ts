@@ -197,17 +197,17 @@ describe("the words of a change", () => {
   const bash = { name: "bash", actionClass: "WRITE_HIGH", deny: { argvRegexDenylist: ["(^|\\s)sudo(\\s|$)", "^git\\s+push(\\s|$)"] } };
 
   it("a new version alone, or an example alone, is not less strict", () => {
-    expect(configWeakenings.tools(list, { tools: { ...list.tools, version: 2 } })).toEqual([]);
+    expect(changes.lessStrict(list, { tools: { ...list.tools, version: 2 } })).toEqual([]);
     const example = withTool({ ...bash, ruleExamples: [{ rule: "(^|\\s)sudo(\\s|$)", match: ["sudo ls"] }] }, 2);
-    expect(configWeakenings.tools(withTool(bash, 2), example)).toEqual([]);
-    expect(configWeakenings.tools(example, withTool(bash, 2))).toEqual([]);
+    expect(changes.lessStrict(withTool(bash, 2), example)).toEqual([]);
+    expect(changes.lessStrict(example, withTool(bash, 2))).toEqual([]);
   });
 
   it("each point that is less strict is a sentence, and an unknown point is shown as it is", () => {
-    const before = withTool(bash), after = withTool({ ...bash, deny: { argvRegexDenylist: ["(^|\\s)sudo(\\s|$)"] }, maxBytes: 5 }), points = configWeakenings.tools(before, after);
+    const before = withTool(bash), after = withTool({ ...bash, deny: { argvRegexDenylist: ["(^|\\s)sudo(\\s|$)"] }, maxBytes: 5 }), points = changes.lessStrict(before, after);
     expect(points.map((point) => weakerWords(point, before, after))).toEqual(["Run a command: no longer closed: git push."]);
     const more = withTool({ ...bash, requireExecTicket: false, allow: { binariesAllowlist: ["node"] } }), was = withTool({ ...bash, requireExecTicket: true, allow: { binariesAllowlist: ["git"] } });
-    expect(configWeakenings.tools(was, more).map((point) => weakerWords(point, was, more))).toEqual(["Run a command: it may start more: node.", "tools: allowedTools[bash].requireExecTicket true -> false"]);
+    expect(changes.lessStrict(was, more).map((point) => weakerWords(point, was, more))).toEqual(["Run a command: it may start more: node.", "tools: allowedTools[bash].requireExecTicket true -> false"]);
     expect([patternWords("^npm\\s+run\\s+a\\.b(\\s|$)"), patternWords("(a|b)+")]).toEqual(["npm run a.b", "(a|b)+"]);
   });
 });
