@@ -16,7 +16,9 @@ const checkInvites = `
   const name = () => quick()?.querySelector('[name="inviteUsername"]');
   const audit = () => quick()?.querySelector('[name="inviteAuditor"]');
   const invite = () => quick()?.querySelector('[data-a4-action="invite-member"]');
-  const displayed = person => find('#a4Notice')?.textContent.includes('Workspace roles for ' + person);
+  const displayed = person => find('#a4Notice')?.textContent.includes(person + ' is added');
+  // The first password stands in a box of its own. Close it like a person who wrote it down.
+  const close = person => find('#pop[open] .y-ticket strong')?.textContent === person && (find('#pop .actions [data-act="amc-shut"]').click(), true);
   const wait = async ok => {
     const deadline = Date.now() + 18000;
     while (Date.now() < deadline) {
@@ -51,11 +53,11 @@ const checkInvites = `
   if (!await wait(() => !find('[data-a4-action="reload"]') && invite() && !invite().disabled)) return 7;
   if (!audit().checked || name().value !== "first-reviewer") return 8;
   invite().click();
-  if (!await wait(() => displayed("first-reviewer") && name()?.value === "")) return 9;
+  if (!await wait(() => displayed("first-reviewer") && name()?.value === "") || !close("first-reviewer")) return 9;
   if (audit().checked) return 10;
   edit(name(), "second-reviewer");
   invite().click();
-  if (!await wait(() => displayed("second-reviewer") && !quick())) return 11;
+  if (!await wait(() => displayed("second-reviewer") && !quick()) || !close("second-reviewer")) return 11;
   return displayed("first-reviewer") ? 0 : 12;
 `;
 

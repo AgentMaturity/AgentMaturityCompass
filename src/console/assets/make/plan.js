@@ -4,7 +4,9 @@ import { safetyWords } from "../a4Plain.js";
 import { QUESTION_LABELS } from "../a4Questions.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
+import { show } from "../look/boxes.js";
 import { btn, cmd, face } from "../look/kit.js";
+import { slip } from "../people/forms.js";
 import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.js";
 import { originOf } from "./chatBrief.js";
 import { backTo, briefAddress, lead } from "./briefView.js";
@@ -181,6 +183,18 @@ function step(ctx, { move, plain }) {
     ${votes ? votePlace(second && move.act.focus) : run ? runActs(move) : html`<div class="actions">${gaps.brief || again ? btn(again ? "Change my answers" : "Answer them", { to: briefOf(ctx), go: true }) : press && here ? chainButton(press)
       : asks ? btn("Copy the message", { act: "m-copy", go: true }) : slot("buttons")}${editPart(ctx)}</div>`}
     ${move.people && rules}${!own && slot("folds")}`;
+}
+
+/** A new account: its first password once, and how the person reaches this plan. False when there is no password to show. */
+export function showFirstPassword(data, link) {
+  const login = data?.user?.username;
+  if (typeof data?.firstPassword !== "string" || !login) return false;
+  show(html`<h2 tabindex="-1">${login} can say yes now</h2>${slip(login, data.firstPassword)}
+    <p>Write it down and tell it to them yourself. AMC shows it only now. If it gets lost, make a new one under People.</p>
+    <p>They open this plan on their own device, or in a private window on this one, and sign in. The question waits at the top.</p>
+    <div class="actions">${btn("I wrote it down", { act: "amc-shut", go: true })}${btn("Copy the link of this plan", { act: "amc-copy", val: link, icon: "copy", quiet: true })}</div>`,
+  { label: "The first password", look: "ask" });
+  return true;
 }
 
 /** Where the field for the reason and the answers go. `from`: the field of a second question, in the card that owns it. */

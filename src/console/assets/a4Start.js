@@ -234,18 +234,17 @@ function askMove(ctx) {
   return { now: "AMC will summarize your saved answers. You can check the summary and make changes before drafting the plan.", act: { label: "Summarize my answers", press: "understand" } };
 }
 
-/** What the panel's Add a person answered, in words: the first password once and what did not finish (approverHowTo follows once). */
-export function invitedText(data) {
+/** What the panel's Add a person answered, in words: what did not finish, and the first password unless a box shows it (approverHowTo follows once). */
+export function invitedText(data, boxed = false) {
   const name = typeof data?.user?.username === "string" ? data.user.username : "The person";
   const roles = list(data?.user?.workspaceRoles);
   const canApprove = roles.some((role) => ["APPROVER", "AUDITOR", "OWNER"].includes(role));
   const added = data?.memberAdded === false ? `${name}'s account is ready. Add them to this project on the Members card. `
-    : canApprove ? `${name} is now an approver on this project. `
+    : canApprove ? `${name} is added and can decide on this plan. `
     : `${name} joined the project but cannot approve yet. An owner can look at their role under People. `;
-  const access = roles.length ? `Workspace roles for ${name} are ${roles.join(", ")}. ` : "";
   const password = typeof data?.firstPassword === "string" ? `Their first password, shown only this once: ${data.firstPassword}. Write it down now and give it to them privately.`
     : data?.user?.created === false ? "Their password and workspace roles have not changed." : "AMC has no copy of their first password.";
-  return `${added}${access}${password}`;
+  return `${added}${boxed ? "" : password}`.trim();
 }
 
 /** How the person who has to act reaches the decision, and the one action for whoever waits: copy this page's link. */

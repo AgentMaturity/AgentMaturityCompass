@@ -310,3 +310,12 @@ dialog::backdrop {
     background: var(--solid);
   }
 }
+
+/* A first password on paper, shown once: People and the plan of an agent. */
+.y-ticket { display: grid; justify-items: start; gap: 2px; margin: 24px 0 14px; padding: 20px 22px; transform: rotate(-1.2deg); }
+.y-ticket small { font-size: 14px; color: var(--ink-3); }
+.y-ticket strong { font-size: 19px; font-weight: 600; }
+.y-ticket strong + small { margin-top: 12px; }
+.y-ticket .mono { font-family: var(--mono); font-size: 18px; }
+.pop-in > .y-ticket ~ p { margin-top: 14px; }
+.pop-in > .y-ticket ~ .actions { margin-top: 24px; }

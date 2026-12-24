@@ -33,10 +33,13 @@ export function instructions(host, address) {
     html`<p>${address}</p>${btn("Copy the address", { act: "amc-copy", val: address, icon: "copy" })}`}`;
 }
 
+/** The first password on paper. It is shown once, here and on the plan of an agent. */
+export const slip = (login, firstPassword) => html`<div class="paper y-ticket"><small>Signs in as</small>
+    <strong>${login}</strong><small>First password</small><strong class="mono">${firstPassword}</strong></div>`;
+
 export function ticket(result, host, address) {
   const login = result.user.username, name = result.user.fullName || login;
-  return html`<div class="y-invite"><h2>${name} can sign in now</h2><div class="paper y-ticket"><small>Signs in as</small>
-    <strong>${login}</strong><small>First password</small><strong class="mono">${result.firstPassword}</strong></div>
+  return html`<div class="y-invite"><h2>${name} can sign in now</h2>${slip(login, result.firstPassword)}
     <p>Tell them the first password yourself. Do not put it in a mail. AMC shows it only now. You can set a new one on this page.</p>
     <h3>Where ${name} signs in</h3><div id="inviteAddress" role="status">${instructions(host, address)}</div>
     <h3>What to do next</h3><p>${result.user.workspaceRoles?.includes("OPERATOR")

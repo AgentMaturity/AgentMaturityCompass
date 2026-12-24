@@ -130,6 +130,25 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the plan of an agent"
     expect(sent[0]).toMatchObject({ path: "/acknowledge", body: { itemId: "sod.self_provisioned", stage: "aspire", reason: "I work with both of them." } });
   }, {}, refuse));
 
+  test("a new person gets a first password on its own paper, once, with the link of this plan", () => open("nobody", async ({ page, trouble }) => {
+    const form = box(page).locator(".a4-invite");
+    await form.getByText("Somebody without an account here").click();
+    await form.getByLabel("Their user name").fill("lena");
+    await form.getByRole("button", { name: "Add this person" }).click();
+    const slip = page.locator("#pop[open]");
+    await slip.getByRole("heading", { name: "lena can say yes now" }).waitFor();
+    expect(await slip.locator(".y-ticket .mono").innerText()).toBe("abcd-efgh");
+    expect(await slip.getByRole("button", { name: "Copy the link of this plan" }).getAttribute("data-val")).toMatch(/a4Project\?project=a4p_[0-9a-f]{32}&stage=aspire$/);
+    await picture(page, "plan-first-password-1440-dark");
+    await slip.getByRole("button", { name: "I wrote it down" }).click();
+    await page.locator("#pop[open]").waitFor({ state: "detached" });
+    expect(await page.locator("#a4Notice").innerText()).toBe("lena is added and can decide on this plan.");
+    expect(await page.content()).not.toContain("abcd-efgh");
+    expect(trouble).toEqual([]);
+  }, {}, (path, method) => method === "POST" && path.endsWith("/members/invite") && {
+    status: 201, body: { ok: true, data: { memberAdded: true, firstPassword: "abcd-efgh", notes: [], user: { userId: "u9", username: "lena", created: true, workspaceRoles: ["APPROVER"] } } }
+  }));
+
   test("people of this workspace who may decide are offered by name", () => open("nobody", async ({ page }) => {
     const sent: { path: string; body: Record<string, unknown> }[] = [];
     refusing(sent, page);

@@ -153,12 +153,14 @@ describe("an approval the project's people cannot reach is said before anyone as
 
   test("after a person is added: their first password once and how they approve, with the link", () => {
     const text = start.invitedText({ memberAdded: true, firstPassword: "abcd-efgh", user: { username: "riya", workspaceRoles: ["APPROVER"] } });
-    expect(text).toContain("riya is now an approver on this project");
+    expect(text).toContain("riya is added and can decide on this plan.");
     expect(text).toContain("abcd-efgh");
+    expect(start.invitedText({ memberAdded: true, firstPassword: "abcd-efgh", user: { username: "riya", workspaceRoles: ["APPROVER"] } }, true))
+      .toBe("riya is added and can decide on this plan.");
     const existing = start.invitedText({ memberAdded: true, firstPassword: null, user: { username: "maya", created: false, workspaceRoles: ["OPERATOR"] } });
     expect(existing).toContain("cannot approve yet");
     expect(existing).toContain("People");
-    expect(existing).not.toContain("is now an approver");
+    expect(existing).not.toContain("can decide");
     const how = start.approverHowTo("http://127.0.0.1/console/a4Project?project=a4p_1&stage=aspire");
     expect(how).toContain("private window on this one");
     expect(how).toContain("http://127.0.0.1/console/a4Project?project=a4p_1&stage=aspire");

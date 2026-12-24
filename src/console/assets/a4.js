@@ -682,10 +682,14 @@ function mountProject(projectId, options, session, make = null) {
         if (!username) throw new Error("Write their user name first. Nothing was sent.");
         const box = scope.querySelector('[name="inviteAuditor"]'), auditor = box?.checked === true;
         if (box?.dataset.needed !== undefined && !auditor) throw new Error("This step needs somebody who may audit. Tick the box first. Nothing was sent.");
-        // Each person added stays listed with their first password until the page is left, so adding a second keeps the first's.
+        // A first password stands in a box until the person closes it. Without the new look it stays in the notice until the page is left.
         const link = `${location.origin}${location.pathname}?project=${encodeURIComponent(projectId)}&stage=${encodeURIComponent(stage)}`;
         return post("Invite", projectPath("/members/invite"), { username, workspaceRoles: auditor ? ["APPROVER", "AUDITOR"] : ["APPROVER"], ...headBinding() }, [`${card}:inviteUsername`, `${card}:inviteAuditor`],
-          (data) => { invited.push(start.invitedText(data)); tell(`${invited.join(" ")} ${start.approverHowTo(link)}`); });
+          (data) => {
+            const boxed = Boolean(make?.showFirstPassword(data, link));
+            invited.push(start.invitedText(data, boxed));
+            tell(`${invited.join(" ")}${boxed ? "" : ` ${start.approverHowTo(link)}`}`);
+          });
       }
       case "comment": {
         const body = value("comment");
