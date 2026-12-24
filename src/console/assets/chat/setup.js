@@ -8,6 +8,7 @@ import { offerOf } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { agent, agentName, chatLocation } from "./taskAddress.js";
 import { over } from "./turns.js";
+import { noWays } from "./ways.js";
 
 export const withWork = task => Boolean(task && !task.helperId && (task.tools === "workspace" || task.queue || task.trial
   || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default"));
@@ -229,7 +230,9 @@ export const setupActs = {
     if (checkIds.length) settings.validation = { configSha256: form.dataset.config, checkIds };
     if (data.has("detached")) settings.detached = true;
     api.shut();
-    api.draw({ settings });
+    const why = api.state.way ? noWays({ settings }) : "";
+    api.draw({ settings, ...(why && { way: undefined }) });
+    if (why) api.toast(`${why} This chat works as usual.`, { stay: true });
     field().focus();
   },
   agent(_, form, api) {

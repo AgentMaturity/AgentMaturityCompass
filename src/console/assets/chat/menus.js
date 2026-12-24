@@ -1,5 +1,6 @@
 // The small boxes around the message bar: who answers, what the AI may use, and what goes along with the words.
 import { readNativeMediaAttachment, readNativeTextAttachment } from "../nativeTaskSubmission.js";
+import { chosen } from "../choices.js";
 import { bookmark } from "../look/boxes.js";
 import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
@@ -13,6 +14,7 @@ import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { helperGroup, scope } from "./programView.js";
 import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
+import { startWith } from "./start.js";
 import { fitTo } from "./tune.js";
 import { wordsOnly } from "./turns.js";
 
@@ -168,7 +170,8 @@ async function goOnWith(api, ai, next) {
   api.shut();
   remember(ai);
   checkWeb(api, ai);
-  if (noFolder(api.state, ai)) api.set({ folder: null });
+  if (api.state.without && !api.state.chat) api.set(startWith(api.state, ai));
+  else if (noFolder(api.state, ai)) api.set({ folder: null });
   if (api.state.fail) return again(api, ai);
   api.draw({ ai, next, fresh: false });
   field()?.focus();
@@ -179,7 +182,7 @@ async function takeNew(index, _, api) {
   const ai = remember(offered[index]), { text, files } = api.state.fail ? question(api) : { text: "", files: [] };
   api.shut();
   await openChat(api, "new");
-  api.draw({ ai, files });
+  api.draw({ ai, files, ...startWith(api.state, ai) });
   if (text) write(text);
   field()?.focus();
 }
@@ -189,7 +192,7 @@ async function takeNew(index, _, api) {
 /** The small AI and a ChatGPT plan answer words only. */
 const noFolder = ({ can }, ai) => offerOf(can, ai)?.tools === false;
 /** Why nobody can choose the folder now. The server puts what an owner has to do behind "run: ". */
-const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
+export const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
   if (ready && !ai) return "Choose an AI to see if it can use a folder.";
   if (ready) return `${nameOf(ai)} cannot use a folder. An AI with a key can.`;
   if (message.includes("amc firewall enable")) return "Folder access is off.";
@@ -218,7 +221,7 @@ async function newAccess(_, __, api) {
   api.shut();
   await openChat(api, "new");
   if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return;
-  api.draw({ ai });
+  api.draw({ ai, ...startWith(api.state, ai) });
   if (value) {
     keepDraft(open, "");
     write(value);
@@ -232,9 +235,10 @@ function use(what, _, api) {
   api.shut();
   if (view.chat || view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
   if (Boolean(folder) === Boolean(view.folder) && web === view.web) return undefined;
-  api.draw({ web, folder, settings: {}, work: Boolean(folder) || api.state.work });
+  api.draw({ web, folder, ...(api.state.without && { without: false, notice: "" }), settings: {}, work: Boolean(folder) || api.state.work });
   const url = new URL(location.href);
   if (folder) url.searchParams.set("folder", "1");
+  else if (chosen("start.folder")) url.searchParams.set("folder", "0"); // else a reload would bring it back
   else url.searchParams.delete("folder");
   history.replaceState(history.state, "", url);
   field().focus();

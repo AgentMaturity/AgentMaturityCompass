@@ -71,8 +71,9 @@ async function load() {
     const chat = ["codex", "new"].includes(id) ? null : await read(id);
     const folder = id === "new" && params.get("folder") === "1";
     const chosen = folder && can.scope?.ready && !can.demo && can.scope.digest;
-    return { ...state, ...stateFor(state, chat), ...(id === "codex" && { ai: helper }),
-      work: folder || Boolean(chat && (withWork(chat.task) || params.has("agent"))), ...(chosen && { folder: chosen }),
+    const begun = stateFor(state, chat), plain = id === "codex" || params.get("folder") === "0"; // "Only this chat", pressed before a reload
+    return { ...state, ...begun, ...(id === "codex" && { ai: helper }), ...(!chat && (folder || plain) && { folder: null, without: false, notice: "" }),
+      work: folder || (chat ? withWork(chat.task) || params.has("agent") : begun.work && !plain), ...(chosen && { folder: chosen }),
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
