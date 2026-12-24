@@ -36,6 +36,18 @@ No AI gets the lines
 
 `amc me --json` shows word for word what goes along with a message, in `goesAlong`. When no line goes along, AMC sends exactly what it would send without this feature.
 
+## Which AI answers first
+
+Every new chat begins with the first AI of your order that can answer now: in every browser, in the Mac app and in `amc chat`. Put your AIs in order on the page Connections with "Earlier" and "Later". In a chat, open the menu that shows who answers and press "Make this my usual AI". In the terminal:
+
+```bash
+amc models first anthropic claude-opus-5-6
+```
+
+The order holds one AI of each company, so another model of the same company takes the place of the old one. An AI without a key, or one that the rules of the workspace do not allow, is passed over, and the new chat says so. You can still choose another AI for one chat. That choice counts for this chat only. `amc chat` uses the order when you name no provider, model, address or key. A chat that you open again keeps its own AI.
+
+`amc models first` changes the order that the terminal uses. The section "In the terminal" says when that is the same one as in your browser. `amc me` shows it.
+
 ## When you switch off an AI company
 
 No AI of that company gets the lines. ChatGPT, Codex and OpenAI are one company. As soon as one company is off, an AI gets no lines either when AMC cannot tell who reads them:

@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
-import { COMPANIES, PROGRAMS, companyOf, goesTo, known, modelOf, nameOf, onThisComputer, recall, remember, stays } from "../../../src/console/assets/chat/ais.js";
+import { COMPANIES, PROGRAMS, companyOf, goesTo, keepNext, known, modelOf, nameOf, onThisComputer, recall, remember, stays } from "../../../src/console/assets/chat/ais.js";
+import { aiFor, usable, whyNot } from "../../../src/console/assets/chat/flow.js";
 import { MODEL_SERVERS } from "./keyStandIn.js";
 
 const ai = (provider: string, more = {}) => ({ provider, model: "m-1", name: "", leaves: null, pictures: null, ...more });
 
 beforeEach(() => {
-  const kept = new Map<string, string>();
-  vi.stubGlobal("localStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) });
+  for (const name of ["localStorage", "sessionStorage"]) {
+    const kept = new Map<string, string>();
+    vi.stubGlobal(name, { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) });
+  }
 });
 
 describe("the names of the AIs", () => {
@@ -65,5 +68,45 @@ describe("the choice that this browser remembers", () => {
     expect(recall()).toEqual([{ provider: "openai", model: "gpt-5.5" }]);
     localStorage.setItem("amc-chat-ais", "{");
     expect(recall()).toEqual([]);
+  });
+});
+
+describe("the AI that a new chat begins with", () => {
+  const claude = { provider: "anthropic", model: "claude-x" }, gpt = { provider: "openai", model: "gpt-x" };
+  const can = (more = {}, keys = ["anthropic", "openai"]) => ({ demo: false, start: { ais: [claude, gpt] },
+    providers: [{ id: "stub", local: true, credential: null }, ...["anthropic", "openai"].map(id => ({ id, local: false, credential: { configured: keys.includes(id) } }))], ...more });
+
+  test("the first one of the person's order answers, in a browser that knows another one and in a new browser", () => {
+    expect(aiFor(can(), undefined)).toMatchObject(claude);
+    expect(usable(can()).map((one: { provider: string }) => one.provider)).toEqual(["anthropic", "openai"]);
+    remember(ai("openai", { model: "gpt-x" }));
+    expect(aiFor(can(), undefined)).toMatchObject(claude);
+    expect(whyNot(can(), claude)).toBe("");
+    expect(aiFor(can({ start: undefined }), undefined)).toMatchObject(gpt);
+  });
+
+  test("an AI chosen for this one chat wins, until the chat begins", () => {
+    keepNext(ai("openai", { model: "gpt-x" }));
+    expect(aiFor(can(), undefined)).toMatchObject(gpt);
+    keepNext(null);
+    expect(aiFor(can(), undefined)).toMatchObject(claude);
+  });
+
+  test("an AI without a key and one that the rules refuse are passed over, and the page says why", () => {
+    const keyless = can({}, ["openai"]);
+    expect(aiFor(keyless, undefined)).toMatchObject(gpt);
+    expect(whyNot(keyless, gpt)).toBe("Claude is your usual AI. AMC has no key for it now, so GPT answers.");
+    const ruled = can();
+    Object.assign(ruled.providers[1]!, { refused: "rules" });
+    expect(aiFor(ruled, undefined)).toMatchObject(gpt);
+    expect(whyNot(ruled, gpt)).toBe("Claude is your usual AI. The rules here do not allow it, so GPT answers.");
+    expect(whyNot(can({}, []), null)).toBe("Claude is your usual AI. AMC has no key for it now, so choose another one.");
+  });
+
+  test("a file that AMC cannot read is no order", () => {
+    remember(ai("openai", { model: "gpt-x" }));
+    const damaged = can({ start: { ais: [], damaged: true } });
+    expect(aiFor(damaged, undefined)).toMatchObject(gpt);
+    expect(whyNot(damaged, gpt)).toBe("AMC cannot read what you saved about yourself, so GPT answers.");
   });
 });

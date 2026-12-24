@@ -18,7 +18,7 @@ export const PROGRAMS = { ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM",
 const KEPT = "amc-chat-ais", MOST = 24;
 
 /** Some companies have a second door ("openai-responses"). It is the same company. */
-const family = (id) => String(id).replace(/-(?:responses|audio)$/, "");
+export const family = (id) => String(id).replace(/-(?:responses|audio)$/, "");
 const company = ({ provider }) => COMPANIES[family(provider)] ?? OTHERS[provider];
 /** AMC can also run on another computer than the one a person sits at. */
 const HERE = /^(?:localhost|127\.|\[::1\])/.test(globalThis.location?.hostname ?? "localhost") ? "this computer"
@@ -80,6 +80,26 @@ export function remember(chosen) {
   const ai = { provider, model, name, leaves, pictures };
   store(KEPT, JSON.stringify([ai, ...recall().filter((one) => !same(one, ai))].slice(0, MOST)));
   return ai;
+}
+
+/** The AIs that a person put in order on Connections, first one first. */
+export const ordered = can => (can.start?.ais ?? []).filter(fits).map(known);
+
+const NEXT = "amc-chat-next";
+/** The AI that a person just chose for the chat that comes next. It outlives a reload of this window, and no new chat. */
+export function keepNext(ai) {
+  try {
+    if (ai && !isHelper(ai)) sessionStorage.setItem(NEXT, JSON.stringify({ provider: ai.provider, model: ai.model ?? null }));
+    else sessionStorage.removeItem(NEXT);
+  } catch { /* no storage in this window: the choice holds until the page is closed */ }
+}
+export function nextOne() {
+  try {
+    const ai = JSON.parse(sessionStorage.getItem(NEXT));
+    return ai && fits(ai) ? known(ai) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

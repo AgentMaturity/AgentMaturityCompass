@@ -25,6 +25,8 @@ test("only a press sends a failed question to the next usable AI, exactly once",
         const preferences = (was: typeof order, is: typeof order) =>
           f.request("/api/v1/about-you", { method: "PATCH", body: { order: { was, is } } });
         expect((await preferences([], order)).status).toBe(200);
+        const options = async (identity = "owner") => (await f.request("/api/v1/native-tasks/options?agentId=default", { identity })).body.data.start;
+        expect([await options(), await options("other")]).toEqual([{ ais: order }, { ais: [] }]);
         const prompt = "Write one letter";
         const made = await f.request("/api/v1/native-tasks", { body: { ...f.input(prompt), ...here } });
         const id = String(made.body.data.taskId), path = f.taskPath(id, "next");
