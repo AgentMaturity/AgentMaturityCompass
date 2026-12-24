@@ -607,7 +607,8 @@ curl and git over HTTPS read `http_proxy`/`HTTPS_PROXY`, npm and pip read
 `HTTPS_PROXY`. Node's built-in `fetch` reads them only with
 `NODE_USE_ENV_PROXY=1`, which the macOS shell sets with the proxy (measured
 with Node 22.23; a Node that does not know the variable ignores it, and its
-`fetch` connects directly and is denied).
+`fetch` connects directly and is denied). Node prints a warning about this variable at each
+start. AMC leaves that warning out of the output.
 Check other tools' own proxy settings. A tool that ignores the variables, such as git over SSH, cannot
 reach the network. The gateway forward proxy uses the same host decision
 (`decideEgress`, through `resolveAndCheck`): it resolves a listed name for every

@@ -67,8 +67,12 @@ export class EgressUnavailable extends Error {
   }
 }
 
+/** What Node prints at each start because AMC sets NODE_USE_ENV_PROXY. It says nothing about the command. */
+const NODE_PROXY_NOTE = /^\(node:\d+\) \[UNDICI-EHPA\] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time\.\r?\n(?:\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)\r?\n?)?/gmu;
+
 /** The proxy's refusals appended to the command's error output, so the person sees which host and how to allow it. */
-export function withRefusals(stderr: string, proxy: ShellEgressProxy | null): string {
-  const lines = proxy?.refusals() ?? [];
+export function withRefusals(output: string, proxy: ShellEgressProxy | null): string {
+  if (proxy === null) return output;
+  const stderr = output.replace(NODE_PROXY_NOTE, ""), lines = proxy.refusals();
   return lines.length === 0 ? stderr : `${stderr}${stderr === "" || stderr.endsWith("\n") ? "" : "\n"}${lines.join("\n")}\n`;
 }
