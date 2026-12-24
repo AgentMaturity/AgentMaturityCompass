@@ -10,6 +10,7 @@ import { seatbeltHiddenNames } from "./hiddenNames.js";
 import { realOrLiteral } from "./seatbeltBackend.js";
 import { SEATBELT_NO_OUTSIDE_HELPERS, sbplString, seatbeltNetworkRules, seatbeltOwnSocketRules, seatbeltSocketFileRules } from "./seatbeltRules.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
+import { homeForRecord } from "./toolHomes.js";
 import { NON_INTERACTIVE_ENV } from "../utils/providerKeys.js";
 import type { SandboxBackend, SandboxOutcome, SandboxPolicy } from "./sandboxTypes.js";
 import { FenceStop, WRITE_GRANT_LIMITATION, closedForRecord, closedNote, outermost, within, writeGrant, type WriteGrant } from "./writeGrant.js";
@@ -61,6 +62,8 @@ export interface SeatbeltShellProfileInput {
   readonly workspace: string;
   readonly writableRoots: readonly string[];
   readonly privateTmp: string;
+  /** The home folder that stays (commandHome.ts). */
+  readonly home?: string | undefined;
   readonly denied: readonly string[];
   readonly proxyPort: number | null;
   /** What AMC found in the writable roots (writeGrant.ts); left out, nothing was found. */
@@ -82,17 +85,20 @@ export function buildSeatbeltShellProfile(input: SeatbeltShellProfileInput): str
       if (parent === dirname(parent)) break;
     }
   }
+  const { home } = input, homes = home === undefined ? [] : [home];
   return [
     "(version 1)",
     ";; Reads stay open except the deny-list below.",
     "(allow default)",
     "(deny file-write*)",
-    `(allow file-write* ${subpaths([...input.writableRoots, input.privateTmp])} (literal "/dev/null"))`,
+    `(allow file-write* ${subpaths([...input.writableRoots, input.privateTmp, ...homes])} (literal "/dev/null"))`,
     `(deny file-read* file-write* ${subpaths(denied)})`,
     ...seatbeltHiddenNames(input.workspace, input.names ?? []),
     ...(closed.length + files.length === 0 ? [] : [`(deny file-write* ${[subpaths(closed), ...files.map(path => `(literal "${sbplString(path)}")`)].filter(Boolean).join(" ")})`]),
-    ...seatbeltSocketFileRules(input.writableRoots),
+    ...seatbeltSocketFileRules([...input.writableRoots, ...homes]),
     // Denied paths are name-based. Renaming a writable parent would otherwise move the secret out of the deny-list.
+    // The home folder keeps its place too, so that no command puts a link there for the next one.
+    ...homes.map(path => `(deny file-write-unlink (literal "${sbplString(path)}"))`),
     ...(protectedParents.size === 0 ? [] : [
       `(deny file-write-unlink ${[...protectedParents].map(path => `(literal "${sbplString(path)}")`).join(" ")})`
     ]),
@@ -169,12 +175,12 @@ export function seatbeltNativeShell(): SandboxBackend {
         launcher = mkdtempSync(join(taskParent, "amc-sb-"));
         const privateTmp = join(launcher, "t");
         mkdirSync(privateTmp, { mode: 0o700 });
-        const env: Record<string, string> = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: privateTmp, TMPDIR: privateTmp, LANG: "en_US.UTF-8", ...NON_INTERACTIVE_ENV };
+        const env: Record<string, string> = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", ...policy.toolNames, HOME: policy.home ?? privateTmp, TMPDIR: privateTmp, LANG: "en_US.UTF-8", ...NON_INTERACTIVE_ENV };
         try { proxy = await startPolicyEgress(policy) ?? undefined; }
         catch (error) { return declined(error instanceof EgressUnavailable ? error.message : "AMC's network filter could not start; nothing was run."); }
         if (proxy?.url) Object.assign(env, proxyEnvironment(proxy.url));
         const profilePath = join(launcher, "profile.sb");
-        writeFileSync(profilePath, buildSeatbeltShellProfile({ workspace, writableRoots, privateTmp, denied, proxyPort: proxy?.port ?? null, grant, places: closed.places, names: closed.names }), { mode: 0o600 });
+        writeFileSync(profilePath, buildSeatbeltShellProfile({ workspace, writableRoots, privateTmp, home: policy.home, denied, proxyPort: proxy?.port ?? null, grant, places: closed.places, names: closed.names }), { mode: 0o600 });
         // The kernel exempts root from RLIMIT_NPROC, so a root shell gets no cap and no calibration (which would find none).
         const capped = policy.maxProcesses === undefined || process.geteuid?.() === 0 ? null : processLimit(policy.maxProcesses);
         const probe = join(launcher, "probe");
@@ -202,7 +208,7 @@ export function seatbeltNativeShell(): SandboxBackend {
             boundary: "macos-seatbelt" as const, hostWrites: "declared-roots-only" as const, reads: "open-except-denylist" as const,
             network: proxy ? "proxy-allowlist" as const : "denied" as const, allowHosts: [...(policy.allowHosts ?? [])],
             processLimit: capped === null ? null : { mechanism: "rlimit-nproc" as const, max: capped },
-            ...closedForRecord(grant, workspace), ...placesForRecord(closed, after), readonlyRoots: ["/"], privateWritableRoots: [privateTmp, "/dev/null"], launcherStatus: "command-exited" as const,
+            ...closedForRecord(grant, workspace), ...placesForRecord(closed, after), ...homeForRecord(policy), readonlyRoots: ["/"], privateWritableRoots: [privateTmp, ...(policy.home ? [policy.home] : []), "/dev/null"], launcherStatus: "command-exited" as const,
             sourcePolicySha256: policy.sourcePolicySha256 ?? null, limitations: [...LIMITATIONS, ...(policy.maxProcesses === undefined ? [] : [capped !== null ? PROCESS_LIMIT_LIMITATION : ROOT_PROCESS_LIMIT_LIMITATION])]
           } } : {})
         };

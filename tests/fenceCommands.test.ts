@@ -1,10 +1,12 @@
-/** `amc sandbox try` in a shell: which command it hands over, what it prints, and how it ends. */
+/** `amc sandbox try` and `amc sandbox downloads` in a shell: which command they hand over, what they print, and how they end. */
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const asked = vi.hoisted(() => ({ run: vi.fn(), tries: vi.fn(), person: vi.fn() }));
+const asked = vi.hoisted(() => ({ run: vi.fn(), tries: vi.fn(), person: vi.fn(), size: vi.fn(), empty: vi.fn() }));
 vi.mock("../src/sandbox/personCommand.js", async original => ({ ...await original<object>(), runPersonCommand: asked.run, assertPersonAtTerminal: asked.person }));
 vi.mock("../src/sandbox/fenceTry.js", () => ({ tryFence: asked.tries }));
+
+vi.mock("../src/sandbox/commandDownloads.js", () => ({ commandDownloads: asked.size, emptyCommandDownloads: asked.empty }));
 
 import { registerFenceCommands } from "../src/cli-fence-commands.js";
 import { PersonCommandRefused } from "../src/sandbox/personCommand.js";
@@ -18,10 +20,11 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation((line: string) => { said.push(`problem: ${line}`); });
 });
 afterEach(() => { process.exitCode = code; vi.restoreAllMocks(); });
-async function typed(...words: string[]): Promise<typeof process.exitCode> {
+const typed = (...words: string[]) => sandbox("try", ...words);
+async function sandbox(...words: string[]): Promise<typeof process.exitCode> {
   const program = new Command().exitOverride(), before = process.listeners("SIGINT");
   registerFenceCommands(program.command("sandbox"));
-  try { await program.parseAsync(["sandbox", "try", ...words], { from: "user" }); }
+  try { await program.parseAsync(["sandbox", ...words], { from: "user" }); }
   finally { for (const listener of process.listeners("SIGINT")) if (!before.includes(listener)) process.removeListener("SIGINT", listener); }
   return process.exitCode;
 }
@@ -56,4 +59,16 @@ test("a refusal is one plain line, and nothing is tried", async () => {
   expect(asked.tries).not.toHaveBeenCalled();
   asked.run.mockRejectedValue(new Error("a fault"));
   await expect(typed("--", "ls")).rejects.toThrow("a fault");
+});
+
+test("downloads shows the size and where they lie, and only a person empties them", async () => {
+  asked.size.mockResolvedValueOnce({ bytes: 5, folder: "/cache/x", sentence: "Downloads of commands take less than 1 MB." }).mockResolvedValue({ bytes: 0, folder: "/cache/x", sentence: "Commands have left no downloads here." });
+  asked.empty.mockResolvedValue({ bytes: 0, folder: "/cache/x", sentence: "Emptied." });
+  await sandbox("downloads"); await sandbox("downloads"); await sandbox("downloads", "empty");
+  expect(said).toEqual(["Downloads of commands take less than 1 MB.", "They lie in /cache/x\nEmpty it with: amc sandbox downloads empty", "Commands have left no downloads here.", "Emptied."]);
+  asked.empty.mockClear();
+  asked.person.mockImplementation(() => { throw new PersonCommandRefused("This command is for a person."); });
+  expect(await sandbox("downloads", "empty")).toBe(1);
+  expect(said.at(-1)).toBe("problem: This command is for a person.");
+  expect(asked.empty).not.toHaveBeenCalled();
 });

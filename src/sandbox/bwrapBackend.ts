@@ -7,6 +7,7 @@ import { PROCESS_LIMIT_LIMITATION, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, 
 import type { SandboxBackend, SandboxOutcome, SandboxPolicy } from "./sandboxTypes.js";
 import { rootOwnedDirectories } from "./rootOwnedPath.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
+import { homeForRecord, pathWithin } from "./toolHomes.js";
 import { NON_INTERACTIVE_ENV } from "../utils/providerKeys.js";
 import { EGRESS_MOUNT, RELAY_NODE, SOCKET_CALLS, encodeBpf, linuxSocketEgressFilter, prepareRelayDirectory, relayCommand, socketDenyList, socketFilterHead } from "./bwrapEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
@@ -169,10 +170,11 @@ export function bwrapCommandExit(status: string): number | null {
 }
 
 /** The confined command's whole environment; the egress token only when a proxy relays its network. */
-export function bwrapLaunchEnv(egressToken?: string): Record<string, string> {
+export function bwrapLaunchEnv(egressToken?: string, { home = "/tmp", readAlso = [], toolNames }: Pick<SandboxPolicy, "home" | "readAlso" | "toolNames"> = {}): Record<string, string> {
   // /usr/local is already mounted read-only under /usr; without it on PATH a system Node or Python installed
   // there (official tarballs, the node Docker images, GitHub runners) is not found and the launch has no exit.
-  return { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8", ...NON_INTERACTIVE_ENV,
+  // Before them comes what lies of the person's PATH in the places that a command may read.
+  return { ...toolNames, PATH: [...pathWithin(readAlso), "/usr/local/bin:/usr/bin:/bin"].join(":"), HOME: home, TMPDIR: "/tmp", LANG: "C.UTF-8", ...NON_INTERACTIVE_ENV,
     ...(egressToken !== undefined ? { AMC_EGRESS_TOKEN: egressToken } : {}) };
 }
 
@@ -247,6 +249,9 @@ export function bwrapBackend(): SandboxBackend {
         };
         for (const root of RUNTIME_ROOTS) if (existsSync(root)) bind(root, root, false);
         for (const file of RUNTIME_FILES) if (existsSync(file)) bind(file, file, false);
+        for (const place of policy.readAlso ?? []) if (!RUNTIME_ROOTS.some(root => within(root, place))) bind(place, place, false, false); // the record holds names, not places
+        // A mount of its own, so nothing in it can share content with a file elsewhere.
+        if (policy.home !== undefined) bind(policy.home, policy.home, true);
         const whole = bind(workspace, workspace, false), pinned = new Map<string, string>();
         // Nested writable binds are applied from outermost to innermost.
         for (const root of writableRoots.sort((a, b) => a.length - b.length)) pinned.set(root, bind(root, root, true));
@@ -283,7 +288,7 @@ export function bwrapBackend(): SandboxBackend {
         // The limit goes on the launcher, before it creates the user namespace: the kernel then holds this user's
         // host-wide count to it. Set inside, a fresh namespace counts from zero and the cap never binds.
         const outcome = await runProcess({ argv: limit === null ? args : withProcessLimit(limit, args), cwd: workspace,
-          env: bwrapLaunchEnv(proxy?.token),
+          env: bwrapLaunchEnv(proxy?.token, policy),
           stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: 64_000,
           scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs, reapOnExit: true,
           ...(policy.onOutput ? { onOutput: policy.onOutput } : {}),
@@ -302,7 +307,7 @@ export function bwrapBackend(): SandboxBackend {
             boundary: "linux-bwrap" as const, hostWrites: "declared-roots-only" as const, reads: "workspace-ro-and-runtime" as const,
             network: proxy ? "proxy-allowlist" as const : "denied" as const, allowHosts: proxy ? [...(policy.allowHosts ?? [])] : [],
             processLimit: capped === null ? null : { mechanism: "rlimit-nproc" as const, max: capped },
-            ...closedForRecord(grant, workspace), ...placesForRecord(closed, after), readonlyRoots, privateWritableRoots: ["/tmp", "/dev"], launcherStatus: "command-exited" as const,
+            ...closedForRecord(grant, workspace), ...placesForRecord(closed, after), ...homeForRecord(policy), readonlyRoots, privateWritableRoots: ["/tmp", "/dev", ...(policy.home ? [policy.home] : [])], launcherStatus: "command-exited" as const,
             sourcePolicySha256: policy.sourcePolicySha256 ?? null,
             limitations: ["No procfs or host environment is exposed; process-introspection tools may fail.",
               "This confines a shell subprocess, not AMC or worker-thread Code Mode.",

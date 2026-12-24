@@ -60,4 +60,9 @@ test("the try of the fence has a button for people who may start it, and shows w
   expect(String(view(at({ sentence: "The fence holds.", tries: [{ id: "look", title: "List the files", result: "worked", sentence: "This worked, as it should." }] })))).toMatch(/The fence holds\.[\s\S]*List the files[\s\S]*This worked, as it should\./);
   expect(String(view(at({ busy: true })))).toMatch(/data-act="fence-try"[^>]*disabled|disabled[^>]*data-act="fence-try"/);
   expect(String(view(at(undefined, { ...person, roles: ["VIEWER"] })))).not.toContain("Try the fence");
+  const downloads = (bytes: number, more = {}) => String(view(at({ downloads: { bytes, sentence: `Downloads take ${bytes}.` }, ...more })));
+  expect(downloads(5)).toMatch(/Downloads take 5\.[\s\S]*data-act="fence-empty"/);
+  expect(downloads(0)).not.toContain("fence-empty");
+  expect(downloads(0, { emptied: "Emptied. That was 5 MB." })).toContain("Emptied. That was 5 MB.");
+  expect(String(view(at({ downloads: null })))).toContain("AMC cannot read the size now.");
 });

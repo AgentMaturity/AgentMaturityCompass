@@ -4,6 +4,7 @@ import type { ToolDefinition as SignedToolDefinition } from "../toolhub/toolsSch
 import { selectedToolDefinitionFor } from "../tools/toolPipeline.js";
 import { bashTool, type BashToolDeps } from "../tools/builtin/bashTool.js";
 import type { ToolDefinition, ToolExecution } from "../tools/toolTypes.js";
+import { withCommandHome } from "./commandHome.js";
 import { sessionEgressNarrowing } from "./egress/sessionEgress.js";
 import { quoteEntries } from "./egress/shellEgressProxy.js";
 import { shellFence } from "./fencedRun.js";
@@ -123,7 +124,7 @@ export function createNativeSandboxBash(options: {
         // Backends use their cwd as the mount root. Keep that root and change only the command's directory.
         // Exit on a failed cd before any part of the original shell script can run.
         const script = execution.arguments.workdir === undefined ? command : `cd '${cwd.replaceAll("'", "'\\''")}' || exit\n${command}`;
-        outcome = await new SandboxRunner({ backends: [shellFence()] }).run(["/bin/sh", "-c", script], workspace, policy);
+        outcome = await withCommandHome(workspace, policy.readDeny ?? [], extra => new SandboxRunner({ backends: [shellFence()] }).run(["/bin/sh", "-c", script], workspace, { ...policy, ...extra }));
       }
     } catch (error) {
       outcome = { confined: false, backend: "none", failure: { kind: "runner-failure",

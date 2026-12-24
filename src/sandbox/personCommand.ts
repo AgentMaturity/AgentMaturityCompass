@@ -76,7 +76,7 @@ export function runForRecord(outcome: SandboxOutcome): Record<string, unknown> {
   const { enforcement } = outcome;
   return { ran: outcome.failure === null, exitCode: outcome.exitCode, timedOut: outcome.timedOut, cancelled: outcome.cancelled ?? false, confined: outcome.confined, backend: outcome.backend,
     limits: enforcement === undefined ? null : { network: enforcement.network, allowHosts: enforcement.allowHosts, writableFolders: outcome.writableRoots.length,
-      processes: enforcement.processLimit?.max ?? null, ...(enforcement.closed ? { closed: enforcement.closed } : {}), signedListSha256: enforcement.sourcePolicySha256 } };
+      processes: enforcement.processLimit?.max ?? null, ...(enforcement.closed ? { closed: enforcement.closed } : {}), ...(enforcement.toolNames ? { toolNames: enforcement.toolNames } : {}), signedListSha256: enforcement.sourcePolicySha256 } };
 }
 
 export interface PersonCommand {
@@ -115,7 +115,7 @@ export async function runPersonCommand({ workspace, command, via, person, agentI
   if (tool.nativeSandbox?.remote === undefined && !backend.available().ok) throw new PersonCommandRefused(NO_FENCE);
   assertCanSign(workspace);
   const id = randomUUID(), row = (auditType: string, payload: Record<string, unknown>) => appendOpsAuditEvent({ workspace, auditType, payload: { personCommand: id, person, ...payload } });
-  const outcome = await fencedRun({ workspace, command, timeoutMs, tool, policySha256, agentId, signal, backend,
+  const outcome = await fencedRun({ workspace, command, timeoutMs, tool, policySha256, agentId, signal, backend, withHome: true,
     onEgress: connection => { row("NATIVE_SHELL_EGRESS", { platform: process.platform, ...connection }); } });
   row(PERSON_COMMAND, { via, platform: process.platform, commandSha256: sha256Hex(command), timeoutMs, ...runForRecord(outcome) });
   if (outcome.failure !== null && !outcome.cancelled) throw new PersonCommandRefused(outcome.failure.kind === "unavailable" ? NO_FENCE : outcome.failure.reason);

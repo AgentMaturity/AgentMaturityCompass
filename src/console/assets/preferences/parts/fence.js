@@ -1,5 +1,6 @@
-// The fence around the commands of an AI: a try of it, and the way to try a command of one's own.
+// The fence around the commands of an AI: a try of it, the way to try a command of one's own, and what builds downloaded.
 import { apiNativeRequest } from "../../api.js";
+import { readApi } from "../../hpKit.js";
 import { html } from "../../look/html.js";
 import { btn, cmd } from "../../look/kit.js";
 import { table } from "../../look/parts/table.js";
@@ -8,8 +9,11 @@ import { note } from "./note.js";
 
 export const fence = {
   id: "fence", group: "rules",
+  load: async (me) => canMeasure(me) ? { downloads: await readApi("/api/v1/fence/downloads").catch(() => null) } : {},
   lines: (data, { me }) => canMeasure(me) ? [{ title: "The fence around commands", result: data?.sentence, control: btn("Try the fence", { act: "fence-try", off: data?.busy }),
-    text: "AMC runs three harmless commands inside the fence and shows what it stopped.", find: "sandbox bash shell terminal safe isolation network test" }] : [],
+    text: "AMC runs three harmless commands inside the fence and shows what it stopped.", find: "sandbox bash shell terminal safe isolation network test" },
+  { title: "Downloads of commands", result: data?.emptied, text: `${data?.downloads === undefined ? "Looking…" : data.downloads?.sentence ?? "AMC cannot read the size now."} Commands keep them, so the next build is quick.`,
+    control: data?.downloads?.bytes > 0 && btn("Empty it", { act: "fence-empty", off: data.emptying }), find: "cache npm packages space disk build clean delete" }] : [],
   more: (data) => html`<p>Closed for commands: Git's hooks and settings, and the folders from which an editor or another assistant starts programs. A command can still commit, when this folder knows your name. It can change <code>package.json</code>. Look at such a change before you run it yourself.</p>
     ${data?.tries?.length > 0 && html`<div class="card">${table(["What AMC tried", "What happened"], data.tries.map((one) => [one.title, one.sentence]))}</div>`}
     ${cmd("amc sandbox try -- npm test", "Runs a command of your own inside the same fence. Write it after the two lines.")}`,
@@ -19,6 +23,15 @@ export const fence = {
       const found = await apiNativeRequest("/api/v1/fence/try", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: {} })
         .catch((error) => ({ sentence: error.message, tries: [] }));
       note(api, "fence", { ...found, busy: false });
+    },
+    "fence-empty": (_, __, api) => api.ask("Empty the downloads of commands?", "The next build downloads what it needs again. Nothing in your project changes.",
+      html`${btn("Empty it", { act: "fence-empty-now" })}${btn("Leave it", { act: "amc-shut", quiet: true })}`),
+    async "fence-empty-now"(_, __, api) {
+      api.shut();
+      note(api, "fence", { emptying: true });
+      const found = await apiNativeRequest("/api/v1/fence/downloads/empty", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: {} })
+        .then((downloads) => ({ downloads, emptied: downloads.sentence }), (error) => ({ emptied: error.message }));
+      note(api, "fence", { ...found, emptying: false });
     }
   }
 };

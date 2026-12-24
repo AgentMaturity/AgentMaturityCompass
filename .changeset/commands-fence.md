@@ -10,6 +10,10 @@ Commands cannot change Git's hooks and settings, what these settings name, or th
 
 An AI can start a command that runs on, such as a development server or a long build, while it goes on changing files. One question starts it, it may run for up to 2 hours, and the checks after a change run beside it.
 
+Commands keep a home folder of their own for each workspace, so the second build is quick. They find Node from nvm or Volta, Python from pyenv, Ruby from rbenv, Rust from rustup, tools from asdf and mise, and the Java that `JAVA_HOME` names. `amc sandbox downloads` shows the space, `amc sandbox downloads empty` frees it, and Settings has both. New routes `GET /api/v1/fence/downloads` and `POST /api/v1/fence/downloads/empty`.
+
 In `amc chat`, a line that begins with `!` runs a command of your own inside the same fence, and its output goes along with your next message. With `!!` it stays out of the chat. `amc sandbox try -- npm test` does it from your shell. `amc sandbox try` and the button **Try the fence** under Settings run three harmless commands and show what the fence stopped. New route `POST /api/v1/fence/try`, which takes no command.
 
 freeze-exception: SH-UI - `amc sandbox try` Try the fence around commands: three fixed tries, or a command of your own after --.
+freeze-exception: SH-UI - `amc sandbox downloads` Show how much space the downloads of commands take, such as packages of a build.
+freeze-exception: SH-UI - `amc sandbox downloads empty` Delete the downloads of commands of this folder. The next build downloads what it needs again.

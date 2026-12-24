@@ -7,6 +7,7 @@
 import { realpathSync } from "node:fs";
 import type { ToolDefinition } from "../toolhub/toolsSchema.js";
 import { bwrapBackend } from "./bwrapBackend.js";
+import { withCommandHome } from "./commandHome.js";
 import { quoteEntries } from "./egress/shellEgressProxy.js";
 import { runRemoteShell } from "./remoteExecution.js";
 import { SandboxRunner } from "./sandboxRunner.js";
@@ -28,11 +29,13 @@ interface FencedRun {
   /** Writes down each connection before it opens. When it throws, the connection does not open. */
   readonly onEgress: (row: ShellEgressRow) => void;
   readonly signal?: AbortSignal | undefined;
+  /** For the commands of a person: the home folder that stays, and their tools (commandHome.ts). Not for a call of AMC itself. */
+  readonly withHome?: boolean | undefined;
   /** Only for tests. */
   readonly backend?: SandboxBackend | undefined;
 }
 
-export async function fencedRun({ workspace, command, timeoutMs, tool, policySha256, agentId, onEgress, signal, backend = shellFence() }: FencedRun): Promise<SandboxOutcome> {
+export async function fencedRun({ workspace, command, timeoutMs, tool, policySha256, agentId, onEgress, signal, withHome = false, backend = shellFence() }: FencedRun): Promise<SandboxOutcome> {
   // Loaded late: the check of the signed list reads files that import the fence.
   const { nativeShellSandboxPolicy } = await import("./nativeSandboxPolicy.js");
   const root = realpathSync(workspace);
@@ -40,5 +43,6 @@ export async function fencedRun({ workspace, command, timeoutMs, tool, policySha
     egressHowToAllow: entries => `add ${quoteEntries(entries)} under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign` };
   const remote = tool.nativeSandbox?.remote;
   if (remote !== undefined) return runRemoteShell(remote, { script: command, workspace, cwd: root, policy });
-  return new SandboxRunner({ backends: [backend] }).run(["/bin/sh", "-c", command], root, policy);
+  const run = (extra: Partial<SandboxPolicy>) => new SandboxRunner({ backends: [backend] }).run(["/bin/sh", "-c", command], root, { ...policy, ...extra });
+  return withHome ? withCommandHome(root, policy.readDeny ?? [], run) : run({});
 }

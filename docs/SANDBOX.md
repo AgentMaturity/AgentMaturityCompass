@@ -86,7 +86,7 @@ records `boundary`, `hostWrites`, `reads`, `network` (`denied` or
 
 | | Linux (`linux-bwrap`) | macOS (`macos-seatbelt`) |
 |---|---|---|
-| Writes | Signed `writableDirectories`; private `/tmp` and `/dev` | Signed `writableDirectories`, a private per-call `TMPDIR` (also `HOME`), `/dev/null` |
+| Writes | Signed `writableDirectories`; private `/tmp` and `/dev`; the home folder of commands | Signed `writableDirectories`, a private per-call `TMPDIR`, the home folder of commands, `/dev/null` |
 | Reads (`reads`) | Runtime roots and the workspace, read-only; `.amc`, workspace `readDeny` paths and the deny-list's paths inside the workspace masked (`workspace-ro-and-runtime`) | Everything your user can read, except the deny-list below (`open-except-denylist`) |
 | Network | Denied: separate network namespace and a seccomp socket filter; with a signed egress allowlist, only AMC's per-call proxy, through a relay inside the namespace (not yet run on Linux) | Denied, Unix sockets included, except socket files in the command's own `TMPDIR`; with a signed egress allowlist, also AMC's per-call proxy |
 | Processes | RLIMIT_NPROC of your process count at launch (from `/proc`) plus `maxProcesses` (default 256) | RLIMIT_NPROC of the count the kernel charges to your user at launch (measured from the kernel, not `ps`) plus `maxProcesses`; the shell refuses to run if the kernel does not enforce it |
@@ -312,6 +312,34 @@ A rule against `git push` also stops `git -C . push`, `git -c a=b push` and
 The signed row about a command says that Git's places were closed, how many places there
 were, and how many got another name. It does not say which.
 
+## The home folder of commands, and your own tools
+
+Commands have a home folder of their own, one for each workspace. What a build downloads
+or prepares stays there, so the next one is quick. It lies among your caches, open for
+nobody else: `~/Library/Caches/amc/commands/…` on a Mac, `$XDG_CACHE_HOME/amc/commands/…`
+or `~/.cache/amc/commands/…` on Linux. The folder for short-lived files is new for each
+command. A command can leave something wrong in this home folder for the next one, as it
+can in `node_modules`. Both stay inside the fence. No program of yours reads the folder,
+and AMC's own Git calls and the try of the fence do not get it. When the folder is a link,
+lies in the workspace or in a closed place, or cannot be made, a command gets a new, empty
+home instead.
+
+`amc sandbox downloads` shows how much it holds, and `amc sandbox downloads empty` empties
+it. **Settings**, **What an AI may do** shows the same. AMC empties nothing while a command
+runs, or while a legal hold covers caches. A signed row `COMMAND_DOWNLOADS_EMPTIED` holds
+the person and the size.
+
+Tools that you installed for yourself look for the rest of themselves in your home folder.
+AMC tells a command where these places are, when they exist: `RUSTUP_HOME`, `PYENV_ROOT`,
+`RBENV_ROOT`, `VOLTA_HOME`, `ASDF_DATA_DIR`, `MISE_DATA_DIR`, `NVM_DIR` and `JAVA_HOME`. It
+takes each from the environment that AMC runs in, or uses the usual place. A command can
+read them and not change them. A place in a closed folder is left out, and so is one that
+holds your whole home folder or the workspace. On Linux AMC mounts these places and
+`~/.cargo/bin`, and puts the entries of your `PATH` that lie in them before the system's.
+The signed row holds the names, never where they lead.
+
+No other name of your environment reaches a command. An owner cannot add one yet.
+
 ## A command of your own, and a try of the fence
 
 In the chat of the terminal, a line that begins with `!` is a command of your own:
@@ -356,7 +384,7 @@ computer has a fence.
 On macOS the native shell runs `/bin/sh` through `/usr/bin/sandbox-exec` with a
 profile AMC writes per call. Writes are allowed only to the signed
 `writableDirectories`, a private per-call temporary directory (the shell's
-`TMPDIR` and `HOME`) and `/dev/null`. Reads and writes are denied for `~/.ssh`,
+`TMPDIR`), the home folder of commands (above) and `/dev/null`. Reads and writes are denied for `~/.ssh`,
 `~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.gnupg`, `~/.kube`, `~/.docker`,
 `~/.netrc`, `~/.npmrc`, `~/Library/Keychains`, `~/.amc`, AMC's own home
 (`AMC_HOME`: provider credentials, high-water marks, workspace trust; and always
@@ -384,8 +412,8 @@ and opening apps (`open`), AppleEvents (`osascript`), launchd jobs
 (`launchctl`, `at`), and signals to or inspection of processes outside the
 shell's own process group are denied, so the shell cannot ask launchd,
 LaunchServices or another app to start a process outside the profile. The
-environment is `PATH`, `HOME`, `TMPDIR`, `LANG` and, with egress, the proxy
-variables; AMC credentials are not passed.
+environment is `PATH`, `HOME`, `TMPDIR`, `LANG`, the names of your own tools (above) and,
+with egress, the proxy variables; AMC credentials are not passed.
 
 `sandbox-exec` reports nothing when it applies a profile, so AMC measures it:
 before the command starts, a wrapper inside the profile must fail to write a

@@ -7,6 +7,7 @@ export const runSentences: Readonly<Record<string, string>> = {
   AGENT_TRAFFIC_DRIFT_REPORT: "AMC compared the recent work of an agent with its earlier work.",
   AGENT_UPDATE_POLICY_DECISION: "AMC applied the rules for updates to an agent.",
   AUTHZ_DECISION: "AMC recorded a permission decision.",
+  COMMAND_DOWNLOADS_EMPTIED: "A person emptied the folder with the downloads of commands.",
   COMPACTION_FILES_RESTORED: "AMC added files again after it shortened a chat.",
   COMPACTION_SUMMARY_PLAN: "AMC planned a summary to shorten a chat.",
   CONTEXT_OVERFLOW_RECOVERY: "A chat was too long for the AI. AMC shortened it.",

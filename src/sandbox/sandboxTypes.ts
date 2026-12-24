@@ -49,6 +49,12 @@ export interface SandboxPolicy {
   readonly readOnly?: readonly string[];
   /** Names of files and folders in the workspace that the command may neither read nor write (hiddenNames.ts). */
   readonly hiddenNames?: readonly string[];
+  /** The home folder that stays for the commands of this workspace (commandHome.ts). Without it a command gets a new, empty one. */
+  readonly home?: string;
+  /** Places outside of the workspace that the command may read and not change (toolHomes.ts). Real paths. */
+  readonly readAlso?: readonly string[];
+  /** Names that lead to programs of the person, such as NVM_DIR, with their real places (toolHomes.ts). */
+  readonly toolNames?: Readonly<Record<string, string>>;
   /** Present only with a signed egress allowlist: hosts reachable through AMC's per-call proxy. */
   readonly allowHosts?: readonly string[];
   /** Processes the command may add to the user's kernel-charged count at launch (RLIMIT_NPROC); absent applies no cap. */
@@ -114,6 +120,9 @@ export interface SandboxOutcome {
     readonly closed?: { readonly files: number; readonly folders: readonly string[]; readonly folderCount: number };
     /** Places where programs of the person start what stands there: Git's hooks and settings, folders of editors (closedPlaces.ts). */
     readonly closedPlaces?: { readonly git: boolean; readonly places: number; readonly names: number; readonly renamed: number };
+    /** Whether the command had the home folder that stays, and the names that AMC added for programs of the person. Never a value. */
+    readonly keptHome?: boolean;
+    readonly toolNames?: readonly string[];
     readonly readonlyRoots: readonly string[];
     readonly privateWritableRoots: readonly string[];
     readonly launcherStatus: "command-exited";

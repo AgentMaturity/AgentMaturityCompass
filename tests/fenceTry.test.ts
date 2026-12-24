@@ -1,11 +1,13 @@
 /** "Try the fence": three fixed tries, what really happened, one signed row, and a page that can send no command. */
 import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
-import { describe, expect, test } from "vitest";
+import { join } from "node:path";
+import { describe, expect, test, vi } from "vitest";
 import { handleFenceRoute } from "../src/api/fenceRouter.js";
 import type { OwnerRouteContext } from "../src/api/ownerRoute.js";
 import { addUser, createSession, initUsersConfig } from "../src/auth/authApi.js";
+import { commandHomePath, withCommandHome } from "../src/sandbox/commandHome.js";
 import { shellFence } from "../src/sandbox/fencedRun.js";
 import { tryFence } from "../src/sandbox/fenceTry.js";
 import type { SandboxBackend } from "../src/sandbox/sandboxTypes.js";
@@ -66,8 +68,8 @@ describe("three tries", () => {
 
 describe("the page", () => {
   const context = (principalId: string | undefined): OwnerRouteContext => ({ workspace: at().project, nativeTasks: { principalId, executionAllowed: () => true } as unknown as NonNullable<OwnerRouteContext["nativeTasks"]> });
-  const ask = (body: object, principalId: string | undefined = "session:LOCAL_USER:00000000-0000-4000-8000-000000000001") =>
-    callRoute((path, method, req, res) => handleFenceRoute(path, method, req, res, context(principalId)), at().project, "POST", "/api/v1/fence/try", body as Record<string, unknown>);
+  const ask = (body: object, principalId: string | undefined = "session:LOCAL_USER:00000000-0000-4000-8000-000000000001", method = "POST", path = "/api/v1/fence/try") =>
+    callRoute((pathname, verb, req, res) => handleFenceRoute(pathname, verb, req, res, context(principalId)), at().project, method, path, method === "GET" ? undefined : body as Record<string, unknown>);
 
   test("it takes no command, and nobody without an account", async () => {
     for (const body of [{ command: "ls" }, { cmd: ["ls"] }, { tries: [] }]) expect((await ask(body)).status).toBe(400);
@@ -75,20 +77,38 @@ describe("the page", () => {
     expect(rowsNamed(at(), "PERSON_COMMAND")).toEqual([]);
   }, 60_000);
 
+  test("it shows the size of the downloads without their folder, and empties them for a person", async () => {
+    vi.stubEnv("AMC_HOME", join(at().home, ".amc"));
+    const downloads = "/api/v1/fence/downloads", home = commandHomePath(at().project);
+    mkdirSync(home, { recursive: true }); writeFileSync(join(home, "a"), Buffer.alloc(3_000_000));
+    const size = await ask({}, undefined, "GET", downloads);
+    expect(size.status).toBe(200);
+    expect(size.json).toMatchObject({ data: { bytes: 3_000_000, sentence: "Downloads of commands take 3 MB." } });
+    expect(size.body).not.toContain(home);
+    expect((await ask({ folder: "/" }, undefined, "POST", `${downloads}/empty`)).status).toBe(400);
+    expect((await ask({}, "LOCAL_ADMIN", "POST", `${downloads}/empty`)).status).toBe(403);
+    await withCommandHome(at().project, [], async () => { expect((await ask({}, undefined, "POST", `${downloads}/empty`)).status).toBe(409); });
+    expect((await ask({}, undefined, "POST", `${downloads}/empty`)).json).toMatchObject({ data: { bytes: 0, sentence: expect.stringContaining("That was 3 MB") as string } });
+    expect(existsSync(home)).toBe(false);
+    expect(rowsNamed(at(), "COMMAND_DOWNLOADS_EMPTIED")).toHaveLength(1);
+  }, 60_000);
+
   test("through AMC itself: a person who may start work gets the results, a reader and a stranger get nothing", async () => {
     signCommands(at());
     const dir = at().project, password = randomUUID(), { owner } = initUsersConfig({ workspace: dir, username: "ana", password });
     const [operator, viewer] = (["OPERATOR", "VIEWER"] as const).map(role => addUser({ workspace: dir, username: role.toLowerCase(), password, roles: [role] }));
     const api = await startStudioApiServer({ workspace: dir, host: "127.0.0.1", port: 0, token: randomUUID() });
-    const send = async (user: typeof owner | null, body: object = {}) => {
+    const send = async (user: typeof owner | null, body: object = {}, path = "try", method = "POST") => {
       const session = user && createSession({ workspace: dir, user });
-      const response = await fetch(`${api.url}/api/v1/fence/try`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", origin: api.url,
+      const response = await fetch(`${api.url}/api/v1/fence/${path}`, { method, ...(method === "GET" ? {} : { body: JSON.stringify(body) }), headers: { "content-type": "application/json", origin: api.url,
         ...(session ? { cookie: `amc_session=${session.token}`, [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE, [NATIVE_CSRF_HEADER]: nativeCsrfTokenForSession(session.payload) } : {}) } });
       return { status: response.status, text: await response.text() };
     };
     try {
       expect((await send(null)).status).toBe(401);
       expect((await send(viewer!)).status).toBe(403);
+      expect([(await send(null, {}, "downloads", "GET")).status, (await send(owner, {}, "downloads", "GET")).status]).toEqual([401, 200]);
+      expect([(await send(null, {}, "downloads/empty")).status, (await send(viewer!, {}, "downloads/empty")).status, (await send(owner, {}, "downloads/empty")).status]).toEqual([401, 403, 200]);
       expect((await send(owner, { command: "ls" })).status).toBe(400);
       expect(rowsNamed(at(), "PERSON_COMMAND")).toEqual([]);
       const here = shellFence().available().ok; // a computer without a fence says so and runs nothing
