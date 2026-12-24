@@ -17,7 +17,7 @@ import { readEventPayload } from "./eventPayload.js";
 import { readNativeSessionEvents } from "./readNativeSessionEvents.js";
 import { extractEnvelope } from "./sessionTypes.js";
 
-export interface DraftRoute { readonly provider?: string; readonly model?: string; readonly baseUrl?: string; readonly credential?: string; readonly credentialsHome?: string }
+export interface DraftRoute { readonly provider?: string; readonly model?: string; readonly baseUrl?: string; readonly credential?: string; readonly credentialsHome?: string; readonly credentialsFile?: string }
 /** `words`: the fork copies only the words of the parent (./forkWords.ts). */
 interface DraftWay { readonly keep?: string; readonly words?: boolean }
 type RunCommand = (args: readonly string[], input: string) => Pick<SpawnSyncReturns<string>, "status" | "stdout" | "stderr">;
@@ -71,7 +71,7 @@ function draftTurnText(workspace: string, forkSessionId: string): string {
 /** The run that asks for the draft, and what it reads. A caller that can stop a program starts it itself (/compact in the chat). */
 export function handoffDraftRun(parentSessionId: string, route: DraftRoute, how: DraftWay = {}): { readonly args: readonly string[]; readonly input: string } {
   const flags = [["--provider", route.provider], ["--model", route.model], ["--base-url", route.baseUrl], ["--credential", route.credential],
-    ["--credentials-home", route.credentialsHome]].flatMap(([flag, value]) => value === undefined ? [] : [flag!, value]);
+    ["--credentials-home", route.credentialsHome], ["--credentials-file", route.credentialsFile]].flatMap(([flag, value]) => value === undefined ? [] : [flag!, value]);
   return { input: handoffDraftPrompt(how.keep), args: ["agent-loop", "run", "--fork-from", parentSessionId, ...(how.words === true ? ["--fork-words"] : []), "--tools", "none", "--json", ...flags, "--", "-"] };
 }
 
