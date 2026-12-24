@@ -61,6 +61,7 @@ import { handleDomainProofRoute } from './domainProofRouter.js';
 import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
+import { handleLeavesRoute } from './leavesRouter.js';
 import { handleChatsRoute } from './chatsRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
@@ -214,6 +215,10 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleAboutYouRoute
+  },
+  {
+    id: 'leaves', description: 'Which ways out of this computer are open, and what went out (docs/WHAT_LEAVES.md)',
+    prefixes: ['/api/v1/leaves'], methods: ['GET'], auth: 'protected', validationPolicy: 'router-local', handler: handleLeavesRoute
   },
   {
     id: 'settings',

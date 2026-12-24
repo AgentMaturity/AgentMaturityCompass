@@ -113,6 +113,7 @@ Start with a question, give an agent a job or check a signed record. Historical 
 - [Your Chats](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/CHATS.md): how you sort, find and close chats, and where AMC keeps your order
 - [About You](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ABOUT_YOU.md): what you tell AMC about yourself, which AI gets it, and what deleting does
 - [Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS.md): how you change the way AMC looks and works for you, where AMC keeps it, and which value counts
+- [What Leaves This Computer](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WHAT_LEAVES.md): every way out that AMC has, what goes there, and who sees it
 - [List of Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS_LIST.md): every setting with its values
 
 ## Operate And Deploy

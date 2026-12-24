@@ -1,5 +1,5 @@
 // The settings page has more than settings: copies, a check of AMC, the way to the pages of the workspace. These are its
-// parts. An area of AMC adds a file in parts/ and its name in the list below. Only people with an account see them.
+// parts. An area of AMC adds a file in parts/ and its name in the list below. Only people with an account see them, but for a part with everybody: true.
 //
 //   id      its name, and the start of the names of its acts, for example "copies-measure"
 //   group   where it stands (SETTING_GROUPS in src/settings/settingTypes.ts)
@@ -11,10 +11,11 @@
 //   acts    what its buttons do (look/frame.js). note(api, id, patch) puts what an act found out beside the data
 import { copies } from "./parts/copies.js";
 import { here } from "./parts/here.js";
+import { leaves } from "./parts/leaves.js";
 import { mac } from "./parts/mac.js";
 import { places } from "./parts/places.js";
 
-export const PARTS = [copies, mac, here, places];
-export const partsFor = (me) => me.thisComputer ? [] : PARTS;
+export const PARTS = [leaves, copies, mac, here, places];
+export const partsFor = (me) => me.thisComputer ? PARTS.filter((part) => part.everybody) : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

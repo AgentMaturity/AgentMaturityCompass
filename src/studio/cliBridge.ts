@@ -226,7 +226,7 @@ function listsActivityOnly(argv: readonly string[]): boolean {
  */
 function ownPersonCommand(argv: readonly string[]): string | null {
   const [command = "", sub = ""] = commandWords(argv);
-  if (command === "me" || command === "settings") return command;
+  if (command === "me" || command === "settings" || command === "leaves") return command;
   if (command === "session" && ["open", "rename", "away", "back", "find", "project"].includes(sub)) return `session ${sub}`;
   if (command === "sessions" && sub === "list" && !listsActivityOnly(argv)) return "sessions list";
   return command === "usage" && argv.some(word => /^(--by=)?project$/.test(word)) ? "usage --by project" : null;

@@ -185,6 +185,7 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     if (pathname === "/api/v1/mcp/servers" || pathname.startsWith("/api/v1/vault/secret/")) {
       return { access: "owner", roles: [...OWNER_ROLES] };
     }
+    if (pathname === "/api/v1/leaves/went") return { access: "attest", roles: [...ATTESTER_ROLES] };
     if (pathname === "/api/v1/config/logs") {
       return { access: "verify", roles: [...VERIFIER_ROLES] };
     }

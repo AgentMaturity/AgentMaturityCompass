@@ -57,6 +57,7 @@ export const toolboxPages = [
   ["standard", "The open file format", "Show your records", "How AMC's files are built, and if a file follows it.", "json export", "Open Standard"],
   ["compliance", "Records for one law", "Show your records", "Which records fit it. AMC cannot say that you follow it.", "regulation standard framework eu act gdpr hipaa iso nist soc", "Compliance"],
   ["settings", "Settings", "Look after AMC", "How AMC looks and works for you, copies, and where things are.", "preferences options theme dark light glass update motion transparency thinking", "Workspace settings"],
+  ["leaves", "What leaves this computer", "Look after AMC", "What AMC sends out, and to whom.", "privacy telemetry data internet network upload cloud", "What leaves this computer"],
   ["users", "People and roles", "Look after AMC", "Who may decide what. Invite someone, or take someone out.", "team member password approver auditor owner", "Users"],
   ["connect", "Connect something", "Look after AMC", "Connect an AI, a program, a tool or messages.", "chatgpt key ollama teams watch", "Connect something"],
   ["integrations", "Connections", "Look after AMC", "Your AIs, agents, tools and messages.", "hook api teams jira slack notify", "Connections"],
