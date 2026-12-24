@@ -68,7 +68,8 @@ export const GOVERNANCE_ORDER = HARNESS_IDENTITY_ORDER + 50;
 const CONTEXT_RULE =
   "Runtime context reaches you as a user-role snapshot that is refreshed between " +
   "steps. The most recent snapshot supersedes every earlier one; treat superseded " +
-  "snapshots as history rather than as current fact.";
+  "snapshots as history rather than as current fact. A part that the most recent snapshot " +
+  "names as unchanged still holds in full, as an earlier snapshot gave it.";
 
 /**
  * What the model is told about human-in-the-loop — emitted only when it is true.
