@@ -316,6 +316,7 @@ function staticAssets() {
     assetPath("assets/look/parts/ways.css"),
     assetPath("assets/look/boxes.js"),
     assetPath("assets/look/find.js"),
+    assetPath("assets/look/findMore.js"),
     assetPath("assets/look/frame.js"),
     assetPath("assets/look/html.js"),
     assetPath("assets/look/icons.js"),

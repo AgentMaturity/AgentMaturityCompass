@@ -304,7 +304,7 @@ function listen(acts, api) {
     const control = pressed(event);
     if (control) void press(control); // not click(): the focus stays, for example in the message field
   }, true);
-  acts["amc-key"] = (id) => { shut(); const control = run(id); return control && press(control); };
+  acts["amc-key"] = (id) => { const control = run(id); return control && press(control); };
 }
 
 function keys(event) {
@@ -320,10 +320,10 @@ const frameActs = (api, frame, begin) => ({
       btn("Open My Workspace", { to: "./open-my-workspace", go: true }))
     : api.ask("Use AMC for real", html`Type <code>amc</code> in a terminal.`,
       btn("Copy command", { act: "amc-copy", val: "amc", icon: "copy" })),
-  "amc-find": () => openFind(),
+  "amc-find": () => openFind({ me: api.me }),
   "amc-keys": () => openKeys(),
   ...noticeActs,
-  "amc-tools": () => openFind({ typing: false }),
+  "amc-tools": () => openFind({ me: api.me, typing: false }),
   "amc-person": () => openPersonMenu(api.me),
   "amc-more": () => openMoreMenu(api.me),
   "amc-shut": shut,
