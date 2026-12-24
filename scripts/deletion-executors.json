@@ -2365,7 +2365,7 @@
     {
       "siteId": "src/sandbox/seatbeltNativeShell.ts:rmSync:046a6218d4127c76:1",
       "path": "src/sandbox/seatbeltNativeShell.ts",
-      "line": 228,
+      "line": 237,
       "call": "rmSync",
       "source": "if (launcher) rmSync(launcher, { recursive: true, force: true });",
       "status": "blocked-pending",

@@ -132,8 +132,8 @@ versioned ordered inbox contract is introduced by the v3 provider encoder.
 
 ## Bounds and reconstruction outcomes
 
-Native admission remains eight images, 4 MiB raw per image and 8 MiB total raw
-image bytes. V3 applies the count/aggregate bound to the full projected image
+Native admission takes twenty images, 5 MiB raw per image and 8 MiB total raw
+image bytes. V3 takes 100 images and 20 MiB in the full projected image
 history and bounds its image-bearing serialized body to 32 MiB. Existing lower
 signed event/blob limits are not widened. PNG/JPEG/GIF/WebP checks are bounded
 header/container checks, not full codec, animation, dimension, malware or

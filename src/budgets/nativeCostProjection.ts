@@ -119,6 +119,22 @@ function freshness(snapshot: ModelMetadataSnapshot | null, now: number): NativeR
   return !Number.isFinite(age) || age < 0 ? "unknown" : age > 30 * 86400_000 ? "stale" : "current";
 }
 
+/**
+ * Without the requests that were never sent, such as one that AMC's own limits held back: they cost nothing, and as a
+ * request without a price they would look like an unknown cost. `free`: companies that nobody pays by use.
+ */
+export function sentRequests(events: readonly EvidenceEvent[], free: ReadonlySet<string> = new Set()): readonly EvidenceEvent[] {
+  const out = new Set<string>();
+  for (const row of events) {
+    if (row.event_type === "request/header" && free.size > 0 && free.has(parseRequestHeaderMeta(row.meta_json)?.providerId ?? "")) out.add(row.id);
+    if (row.event_type !== "request/failure") continue;
+    const { dispatchAttempted, headerEventId } = budgetMeta(row);
+    if (dispatchAttempted === false && typeof headerEventId === "string") out.add(headerEventId);
+  }
+  return out.size === 0 ? events : events.filter(row => row.event_type === "request/header" ? !out.has(row.id)
+    : row.event_type !== "request/response" && row.event_type !== "request/failure" || !out.has(String(budgetMeta(row).headerEventId)));
+}
+
 /** Pure readback. Never look up today's catalog when replaying an older header without a snapshot. */
 export function projectNativeCost(events: readonly EvidenceEvent[], sessionId: string, now = Date.now()): NativeCostProjection {
   const headers = new Map<string, RequestHeaderMeta>();

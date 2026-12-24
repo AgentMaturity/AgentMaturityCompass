@@ -170,12 +170,13 @@ export function labelResultsOn(res: ServerResponse, labeller: ResultLabeller): v
 
 /**
  * One body limit for every /api/v1 route (P1-55): a declared oversize is refused before any handler parses, and a
- * streamed one makes apiError answer 413 whatever status the route's own catch chose.
+ * streamed one makes apiError answer 413 whatever status the route's own catch chose. Only a message of a chat has more
+ * room, and its route counts the bytes itself.
  */
-export function admitRequestBody(req: IncomingMessage, res: ServerResponse): boolean {
+export function admitRequestBody(req: IncomingMessage, res: ServerResponse, most = MAX_JSON_BODY_BYTES): boolean {
   requestOf.set(res, req);
-  if (!(Number(req.headers?.["content-length"]) > MAX_JSON_BODY_BYTES)) return true;
-  apiError(res, 413, BODY_TOO_LARGE);
+  if (!(Number(req.headers?.["content-length"]) > most)) return true;
+  apiError(res, 413, `JSON body exceeds ${most} bytes`);
   return false;
 }
 

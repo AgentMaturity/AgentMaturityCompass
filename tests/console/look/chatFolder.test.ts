@@ -18,7 +18,7 @@ test("a blocked folder offers owners the working rules review and tells others w
 });
 
 const can = { providers: [{ id: "stub", model: "fixed" }], scope: { ready: true, message: "WRITE_HIGH", tools: [{ name: "fs.read" }] },
-  limits: { maxSteps: 8, turnTimeoutMs: 600000, maxPromptBytes: 16384, maxTokens: 8192 } };
+  limits: { maxSteps: 256, steps: 64, turnTimeoutMs: 3600000, maxPromptBytes: 16384, maxTokens: 8192 } };
 const view = { can, ai: { provider: "stub", model: null }, files: [], folder: true, agent: "clinic" };
 test("simple settings name agents only when there is a choice and explain the actual limits", () => {
   const agents = [{ agentId: "clinic", agentName: "<Clinic>" }, { agentId: "notes", agentName: "Notes" }];
@@ -28,10 +28,11 @@ test("simple settings name agents only when there is a choice and explain the ac
   expect(many).toContain('select name="agent"');
   expect(many).toContain("&lt;Clinic&gt;");
   expect(many).toContain("Read files");
-  expect(many).toContain("10 minutes");
+  expect(many).toContain("60 minutes");
   expect(many).toMatch(/class="pro"[\s\S]+id="nativeTaskAgent"[\s\S]+id="nativeTaskProvider"[\s\S]+id="nativeTaskModel"/);
   const sheet = String(folderOptions({ ...view, task: null }));
-  expect(sheet).toContain("Maximum steps");
+  expect(sheet).not.toMatch(/Maximum steps|per answer/); // the box about the AI holds them
+  expect(String(folderOptions({ ...view, task: { maxSteps: 64, toolsDigest: undefined } }))).toContain("Up to 64 steps per answer.");
   expect(sheet).toMatch(/class="pro"[\s\S]+Check the work with/);
   const preview = String(fileReview({ ...view, typed: "Hi", files: [{ name: "a.txt", text: "Notes", bytes: 5 }] }));
   expect(preview).toContain('id="nativeTaskSubmittedText"');

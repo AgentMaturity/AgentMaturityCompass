@@ -7,6 +7,7 @@ import { z } from "zod";
 import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
 import { chatView, NOBODY, settingsView } from "../settings/settingsView.js";
+import { personMonth } from "../studio/personMonth.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
 import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
@@ -19,7 +20,7 @@ const notUnderstood = (): SettingsError => new SettingsError("INPUT_INVALID", 40
 
 export async function handleSettingsRoute(
   pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
-  context: { readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean }
+  context: { readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean; readonly workspace: string }
 ): Promise<boolean> {
   if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`)) return false;
   res.setHeader("cache-control", "no-store");
@@ -47,6 +48,10 @@ export async function handleSettingsRoute(
       const ai = oneAi.safeParse(asked);
       if (!ai.success || query.length !== Object.keys(asked).length) throw notUnderstood();
       apiSuccess(res, chatView(person, { ...ai.data, model: ai.data.model ?? null }));
+    }
+    else if (pathname === `${PREFIX}/month` && method === "GET") {
+      nothingAsked();
+      apiSuccess(res, { month: person === null ? null : personMonth(context.workspace, person) });
     }
     else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
     else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));

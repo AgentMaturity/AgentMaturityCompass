@@ -1946,8 +1946,11 @@ Serve the Agent Client Protocol on stdio (for editors; prints nothing but frames
 | `--retry-max-delay <ms>` | - |
 | `--retry-max-provider-delay <ms>` | - |
 | `--max-steps <n>` | - |
+| `--stop <condition>` | - |
+| `--input-bytes <n>` | - |
 | `--context-window <tokens>` | - |
 | `--compact-threshold <fraction>` | - |
+| `--keep-recent-steps <n>` | - |
 | `--no-auto-summary` | - |
 | `--no-auto-compact` | - |
 | `--agent-id <id>` | - |
@@ -2192,11 +2195,13 @@ Ask an AI a question and continue the chat here.
 | `--max-steps <n>` | - |
 | `--context-window <tokens>` | - |
 | `--compact-threshold <fraction>` | - |
+| `--keep-recent-steps <n>` | - |
 | `--no-auto-summary` | - |
 | `--no-auto-compact` | - |
 | `--session <id>` | - |
 | `--fork-from <id>` | - |
 | `--continue` | - |
+| `--stop <condition>` | - |
 | `--ai <company/model>` | - |
 | `--set <name=value>` | - |
 | `--plan` | - |
@@ -2283,6 +2288,7 @@ Run one agent turn and report what the signed log recorded
 | `--max-steps <n>` | - |
 | `--context-window <tokens>` | - |
 | `--compact-threshold <fraction>` | - |
+| `--keep-recent-steps <n>` | - |
 | `--no-auto-summary` | - |
 | `--no-auto-compact` | - |
 | `--tools <mode>` | - |
@@ -3905,11 +3911,13 @@ Ask an AI a question and continue the chat here.
 | `--max-steps <n>` | - |
 | `--context-window <tokens>` | - |
 | `--compact-threshold <fraction>` | - |
+| `--keep-recent-steps <n>` | - |
 | `--no-auto-summary` | - |
 | `--no-auto-compact` | - |
 | `--session <id>` | - |
 | `--fork-from <id>` | - |
 | `--continue` | - |
+| `--stop <condition>` | - |
 | `--ai <company/model>` | - |
 | `--set <name=value>` | - |
 | `--plan` | - |

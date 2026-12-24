@@ -1,4 +1,4 @@
-import { assertNativeTaskData, messageNumber, nativeTaskForkSchema as forkSchema, nativeTaskStartSchema as startSchema, nativeTaskTurnSchema as turnSchema } from "../studio/nativeTaskInput.js";
+import { assertNativeTaskData, messageNumber, NATIVE_MESSAGE_BYTES, NATIVE_REQUEST_BYTES, wordsRefusal, nativeTaskForkSchema as forkSchema, nativeTaskStartSchema as startSchema, nativeTaskTurnSchema as turnSchema } from "../studio/nativeTaskInput.js";
 import { refusedChatRoutes } from "../studio/chatNext.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -28,11 +28,17 @@ export interface NativeTaskApiContext {
 const agentIdSchema = z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/, "Choose a valid agent ID.");
 const controlSchema = z.object({ expectedRevision: messageNumber }).strict();
 const releaseSchema = controlSchema.extend({ intent: z.literal("end-permission").optional() });
+const shortenSchema = controlSchema.extend({ message: z.number().int().min(1).max(1_000_000) });
+const goPastSchema = controlSchema.extend({ how: z.enum(["more", "none"]) });
 const steerSchema = controlSchema.extend({ text: z.string() });
 const listQuerySchema = z.object({ agentId: agentIdSchema.optional(), includeArchived: z.enum(["true", "false"]).optional() }).strict();
 
+/** The first and the next message of a chat may carry pictures. Any other request keeps the size of every route. */
+export const chatMessageBytes = (pathname: string, method: string): number | undefined =>
+  method === "POST" && /^\/api\/v1\/native-tasks(?:\/[a-zA-Z0-9_-]{8,128}\/turn)?$/.test(pathname) ? NATIVE_MESSAGE_BYTES : undefined;
+
 /** Native admission hashes the exact supported body: never sanitize away unknown fields first. */
-export async function bodyJsonSchema<T extends z.ZodTypeAny>(req: IncomingMessage, schema: T): Promise<z.output<T>> {
+export async function bodyJsonSchema<T extends z.ZodTypeAny>(req: IncomingMessage, schema: T, maxBytes = NATIVE_REQUEST_BYTES): Promise<z.output<T>> {
   const bytes = await new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let length = 0, refused = false;
@@ -41,7 +47,7 @@ export async function bodyJsonSchema<T extends z.ZodTypeAny>(req: IncomingMessag
       if (refused) return; // Drain without retaining an oversized request.
       const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8");
       length += bytes.length;
-      if (length > 1024 * 1024) { fail(new NativeTaskServiceError("INPUT_TOO_LARGE", 413, "Native JSON request exceeds 1 MiB.")); return; }
+      if (length > maxBytes) { fail(new NativeTaskServiceError("INPUT_TOO_LARGE", 413, `This request is larger than ${maxBytes / NATIVE_REQUEST_BYTES} MB. Send less at once.`)); return; }
       chunks.push(bytes);
     });
     req.once("end", () => { if (!refused) resolve(Buffer.concat(chunks)); });
@@ -52,7 +58,7 @@ export async function bodyJsonSchema<T extends z.ZodTypeAny>(req: IncomingMessag
   if (!Buffer.from(text, "utf8").equals(bytes)) throw new NativeTaskServiceError("INPUT_INVALID", 400, "Native JSON requires lossless UTF-8.");
   let value: unknown;
   try { value = JSON.parse(text); } catch { throw new NativeTaskServiceError("INPUT_INVALID", 400, "Native request body must be JSON."); }
-  assertNativeTaskData(value);
+  assertNativeTaskData(value, maxBytes);
   return schema.parse(value);
 }
 
@@ -76,6 +82,7 @@ function actorFor(workspace: string, context: NativeTaskApiContext, rawAgent?: s
 
 export function sendFailure(res: ServerResponse, error: unknown): void {
   if (isRequestBodyError(error)) { apiError(res, error.statusCode, error.message); return; }
+  if (error instanceof z.ZodError) error = wordsRefusal(error) ?? error;
   if (error instanceof z.ZodError) { apiError(res, 400, "AMC did not understand this request. Load the page again."); return; }
   // Native service errors are explicitly public, unlike provider/process/credential exceptions.
   if (error instanceof NativeTaskServiceError || error instanceof NativeAdmissionError) {
@@ -129,7 +136,7 @@ export async function handleNativeTasksRoute(
     }
     if (pathname === prefix && method === "POST") {
       assertQuery(params, []);
-      const input = await bodyJsonSchema(req, startSchema);
+      const input = await bodyJsonSchema(req, startSchema, NATIVE_MESSAGE_BYTES);
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Ask the owner to check its signatures before starting a chat.");
       if (input.settings?.["chat.private"]) {
@@ -142,11 +149,12 @@ export async function handleNativeTasksRoute(
       apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
       return true;
     }
-    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|live|output|draft|next))?$/);
+    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|memory|shorten|go-past|live|output|draft|next))?$/);
     if (!match) { apiError(res, 404, "AMC could not find this chat. Open the chat list again."); return true; }
     const taskId = match[1]!;
     const action = match[2];
-    assertQuery(params, action === undefined && method === "GET" ? ["agentId", "cursor", "pageCursor", "limit"] : action === "timeline" ? ["agentId", "answer"] : action === "output" ? ["agentId", "locator"] : ["agentId"]);
+    assertQuery(params, action === undefined && method === "GET" ? ["agentId", "cursor", "pageCursor", "limit", "before"] : action === "memory" ? ["agentId", "short"]
+      : action === "timeline" ? ["agentId", "answer"] : action === "output" ? ["agentId", "locator"] : ["agentId"]);
     const actor = actorFor(context.workspace, native, params.get("agentId"));
     const readChat = async (offerNext: boolean): Promise<boolean> => {
       const { directChatPerson, personalChat, chatDraft } = await import("../studio/chatDraft.js");
@@ -195,6 +203,16 @@ export async function handleNativeTasksRoute(
       }
       return true;
     }
+    if (action === "memory") {
+      if (method !== "GET") { apiError(res, 405, "The memory of a chat can only be read."); return true; }
+      const short = params.get("short"), { task } = native.service.poll(actor, taskId); // it checks whose chat this is
+      if (short !== null && !/^[a-zA-Z0-9_-]{8,128}$/.test(short)) throw new NativeTaskServiceError("QUERY_INVALID", 400, "AMC did not understand this chat address. Load the page again.");
+      if (task.sessionId === null) throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, "This chat has no record yet.");
+      const { readChatMemory } = await import("../studio/nativeTaskMemory.js");
+      if (context.revalidateAuthority?.() === false) return true;
+      apiSuccess(res, readChatMemory(context.workspace, task.sessionId, actor.agentId, short));
+      return true;
+    }
     if (action === "output") {
       if (method !== "GET") { apiError(res, 405, "A result can only be read."); return true; }
       const locator = params.get("locator") ?? "";
@@ -219,6 +237,13 @@ export async function handleNativeTasksRoute(
       return true;
     }
     if (action === undefined && method === "GET") {
+      const before = params.get("before");
+      if (before !== null) {
+        if (["cursor", "pageCursor", "limit"].some(name => params.has(name)) || !/^[1-9][0-9]{0,14}$/.test(before))
+          throw new NativeTaskServiceError("CURSOR_INVALID", 400, "Load the page again to see the earlier answers.");
+        apiSuccess(res, native.service.poll(actor, taskId, { before: Number(before) }));
+        return true;
+      }
       if (params.has("pageCursor") || params.has("limit")) {
         const pageCursor = params.get("pageCursor"), rawLimit = params.get("limit");
         if (params.has("cursor") || (pageCursor !== null && (pageCursor.length < 1 || pageCursor.length > 2048))
@@ -240,7 +265,7 @@ export async function handleNativeTasksRoute(
       apiError(res, 405, "AMC did not understand this request. Load the page again."); return true;
     }
     if (action === "turn") {
-      const input = await bodyJsonSchema(req, turnSchema);
+      const input = await bodyJsonSchema(req, turnSchema, NATIVE_MESSAGE_BYTES);
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Your message was not sent. Ask the owner to check its signatures.");
       const current = await native.service.poll(actor, taskId);
@@ -275,6 +300,20 @@ export async function handleNativeTasksRoute(
       const input = await bodyJsonSchema(req, z.unknown()); // the service says in words what a name may be
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
       apiSuccess(res, native.service.title(actor, taskId, input));
+      return true;
+    }
+    if (action === "go-past") {
+      const input = await bodyJsonSchema(req, goPastSchema);
+      if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. AMC changed no limit. Ask the owner to check its signatures.");
+      apiSuccess(res, await native.service.goPast(actor, taskId, input));
+      return true;
+    }
+    if (action === "shorten") {
+      const input = await bodyJsonSchema(req, shortenSchema);
+      if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. AMC shortened nothing. Ask the owner to check its signatures.");
+      apiSuccess(res, await native.service.shorten(actor, taskId, input));
       return true;
     }
     const { expectedRevision, intent } = action === "release" ? await bodyJsonSchema(req, releaseSchema)
