@@ -8,7 +8,8 @@ function read(path: string): string {
 
 /** The packager and the launcher files it fills (scripts/desktop). */
 function desktopSources(): string {
-  return ["scripts/package-desktop-installers.mjs", "scripts/desktop/StudioApp.m", "scripts/desktop/StudioFiles.h", "scripts/desktop/launch-studio.sh",
+  return ["scripts/package-desktop-installers.mjs", "scripts/desktop/StudioApp.m", "scripts/desktop/StudioFiles.h", "scripts/desktop/StudioMainMenu.h",
+    "scripts/desktop/launch-studio.sh",
     "scripts/desktop/studio-windows.ps1", "scripts/desktop/amc-studio-linux.sh"].map(read).join("\n");
 }
 
@@ -93,17 +94,20 @@ describe("desktop app packaging and visual identity", () => {
     expect(script).toContain('process.platform === "win32" && command === "npm"');
   });
 
-  test("macOS app has a main menu with Window and Help menus, and a Quit button while AMC starts", () => {
+  test("macOS app has the menus and keys of a Mac app, and a Quit button while AMC starts", () => {
     const script = desktopSources();
 
     for (const item of ["terminate:", "undo:", "redo:", "cut:", "copy:", "paste:", "selectAll:"]) {
       expect(script).toContain(`@selector(${item})`);
     }
-    expect(script).toContain("[NSApp setMainMenu:mainMenu];");
-    for (const item of ["reload:", "openInBrowser:", "switchWorkspace:", "stopStudio:", "showLogs:", "showAbout:"]) {
+    expect(script).toContain("NSApp.mainMenu = [self mainMenu];");
+    for (const item of ["reload:", "openInBrowser:", "switchWorkspace:", "stopStudio:", "showLogs:", "showAbout:", "openPage:", "pageBack:", "pageForward:", "resizePage:",
+      "toggleFullScreen:", "hide:", "hideOtherApplications:", "unhideAllApplications:", "keepOnTop:"]) {
       expect(script).toContain(`@selector(${item})`);
     }
-    expect(script).toContain('[self addItem:@"Reload" action:@selector(reload:) key:@"r" to:studioMenu];');
+    expect(script).toContain('[self addItem:@"Reload" action:@selector(reload:) key:@"r" to:viewMenu];');
+    expect(script).toContain('[self addPage:@"chat?chat=new" title:@"New Chat" key:@"n" to:fileMenu];');
+    expect(script).toContain('[self addPage:@"settings" title:@"Settings…" key:@"," to:appMenu];');
     expect(script).toContain("- (NSApplicationTerminateReply)applicationShouldTerminate:");
     // S-14: Window and Help menus; Quit stays on screen during a start; quitting then stops the launcher run.
     for (const item of ["performMiniaturize:", "performZoom:", "arrangeInFront:", "openHelp:"]) {

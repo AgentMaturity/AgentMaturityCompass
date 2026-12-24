@@ -9,7 +9,7 @@
   [self openAMC:nil];
   NSString *page = sender.representedObject;
   if (self.busy || ![self.mode isEqual:@"workspace"] || !self.studioURL ||
-      ![@[@"chat", @"approvals"] containsObject:page]) return;
+      ![@[@"chat?chat=new", @"approvals", @"settings"] containsObject:page]) return;
   NSURL *url = [NSURL URLWithString:page relativeToURL:[NSURL URLWithString:self.studioURL]];
   [self.webView loadRequest:[NSURLRequest requestWithURL:url.absoluteURL]];
 }
@@ -100,7 +100,7 @@
   else [self addItem:@"Stop every agent" action:@selector(stopAgents:) key:@"" to:menu].enabled = ready && !self.stoppingAgents;
   [menu addItem:NSMenuItem.separatorItem];
   [self addItem:@"Open AMC" action:@selector(openAMC:) key:@"" to:menu];
-  page(@"New chat", @"chat");
+  page(@"New chat", @"chat?chat=new");
   [menu addItemWithTitle:@"Quit AMC" action:@selector(terminate:) keyEquivalent:@"q"].target = NSApp;
   self.statusItem.menu = menu;
 }

@@ -67,6 +67,12 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (BOOL)isEvidenceURL:(NSURL *)url;
 @end
 
+@interface AMCStudioDelegate (MainMenu) <NSMenuItemValidation>
+- (NSUserDefaults *)choices;
+- (NSMenu *)mainMenu;
+- (void)restoreView;
+@end
+
 @implementation AMCStudioDelegate
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
@@ -81,7 +87,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     [NSApp terminate:nil];
     return;
   }
-  [self buildMenu];
+  NSApp.mainMenu = [self mainMenu];
   [self buildWindow];
   [self installStatus];
   [NSApp activateIgnoringOtherApps:YES];
@@ -240,7 +246,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     self.accountItem.hidden = !chat;
     self.studioURL = url.absoluteString;
     NSString *title = out[@"AMC_TITLE"];
-    self.window.title = title.length > 0 ? [NSString stringWithFormat:@"%@ — %@", AMCAppName, title] : AMCAppName;
+    self.window.title = title.length > 0 ? [NSString stringWithFormat:@"%@ · %@", AMCAppName, title] : AMCAppName;
     self.switchItem.title = [mode isEqualToString:@"demo"] ? @"Open My Workspace" : @"Try the Demo";
     [self showProgress:@"Opening your workspace"];
     __weak AMCStudioDelegate *weakSelf = self;
@@ -584,6 +590,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     [self.webView.bottomAnchor constraintEqualToAnchor:layout.bottomAnchor]
   ]];
   [[self.window contentView] addSubview:[self buildOverlay:[[self.window contentView] bounds]]];
+  [self restoreView];
   [self.window makeKeyAndOrderFront:nil];
 }
 
@@ -668,56 +675,11 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   return item;
 }
 
-// AppKit routes Cmd+Q, Cmd+R and the editing shortcuts through main-menu key equivalents.
-- (void)buildMenu {
-  NSMenu *mainMenu = [[NSMenu alloc] init];
-  NSMenu *appMenu = [[NSMenu alloc] init];
-  [self addItem:[@"About " stringByAppendingString:AMCAppName] action:@selector(showAbout:) key:@"" to:appMenu];
-  [appMenu addItem:[NSMenuItem separatorItem]];
-  [appMenu addItemWithTitle:[@"Quit " stringByAppendingString:AMCAppName] action:@selector(terminate:) keyEquivalent:@"q"];
-  [[mainMenu addItemWithTitle:@"" action:nil keyEquivalent:@""] setSubmenu:appMenu];
-  NSMenu *editMenu = [[NSMenu alloc] initWithTitle:@"Edit"];
-  [editMenu addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
-  [editMenu addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];
-  [editMenu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
-  [editMenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
-  [editMenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
-  [editMenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
-  [[mainMenu addItemWithTitle:@"Edit" action:nil keyEquivalent:@""] setSubmenu:editMenu];
-  NSMenu *studioMenu = [[NSMenu alloc] initWithTitle:@"Studio"];
-  [self addItem:@"Reload" action:@selector(reload:) key:@"r" to:studioMenu];
-  [self addItem:@"Open in Browser" action:@selector(openInBrowser:) key:@"o" to:studioMenu];
-#ifdef AMC_PREVIEW
-  [self addItem:@"Show Recorder Fingerprint" action:@selector(showRecorder:) key:@"" to:studioMenu];
-#endif
-  self.accountItem = [self addItem:@"Keep my work" action:@selector(keepMyWork:) key:@"" to:studioMenu];
-  self.accountItem.hidden = YES;
-  self.switchItem = [self addItem:@"Try the Demo" action:@selector(switchWorkspace:) key:@"" to:studioMenu];
-  [studioMenu addItem:[NSMenuItem separatorItem]];
-  [self addItem:@"Stop AMC" action:@selector(stopStudio:) key:@"" to:studioMenu];
-  [self addItem:@"Show Logs" action:@selector(showLogs:) key:@"" to:studioMenu];
-  [studioMenu addItem:[NSMenuItem separatorItem]];
-  [studioMenu addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
-  [[mainMenu addItemWithTitle:@"Studio" action:nil keyEquivalent:@""] setSubmenu:studioMenu];
-  NSMenu *windowMenu = [[NSMenu alloc] initWithTitle:@"Window"];
-  [windowMenu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
-  [windowMenu addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
-  [windowMenu addItem:[NSMenuItem separatorItem]];
-  [windowMenu addItemWithTitle:@"Bring All to Front" action:@selector(arrangeInFront:) keyEquivalent:@""];
-  [[mainMenu addItemWithTitle:@"Window" action:nil keyEquivalent:@""] setSubmenu:windowMenu];
-  NSMenu *helpMenu = [[NSMenu alloc] initWithTitle:@"Help"];
-  [self addItem:[AMCAppName stringByAppendingString:@" Help"] action:@selector(openHelp:) key:@"?" to:helpMenu];
-  [self addItem:@"Show Logs" action:@selector(showLogs:) key:@"" to:helpMenu];
-  [[mainMenu addItemWithTitle:@"Help" action:nil keyEquivalent:@""] setSubmenu:helpMenu];
-  [NSApp setMainMenu:mainMenu];
-  [NSApp setWindowsMenu:windowMenu];
-  [NSApp setHelpMenu:helpMenu];
-}
-
 @end
 
 #import "StudioMenu.h"
 #import "StudioFiles.h"
+#import "StudioMainMenu.h"
 
 int main(int argc, const char * argv[]) {
   @autoreleasepool {
