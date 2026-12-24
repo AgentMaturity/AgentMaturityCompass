@@ -928,6 +928,7 @@ export class Ledger {
     capability?: symbol; /* only the A4 store holds one: it opens the reserved `a4-` namespace */ }): void {
     this.assertTrustedWriter();
     assertSessionNamespace(this.db, params.sessionId, params.binaryPath, params.capability);
+    if (!this.unsignedSignatures) this.monitorSigningKey(); // without the key this session could never get a row or a seal
     const startedTs = Date.now();
     this.db.prepare(`INSERT INTO sessions
         (session_id, started_ts, ended_ts, runtime, binary_path, binary_sha256, session_final_event_hash, session_seal_sig)

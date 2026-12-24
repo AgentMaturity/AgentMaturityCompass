@@ -496,7 +496,7 @@ it("keeps protection after policy downgrade or removal and refuses raw payload p
 });
 
 it("verifies protected backup contents before publication and refuses restore with no payload key", async () => {
-  const root = workspace();
+  const root = realpathSync(workspace()); // the folder itself: through a link the refused try below writes elsewhere
   policy(root, true);
   await encryptExistingLedger(root);
   const row = record(root, "backup", true);
@@ -514,6 +514,9 @@ it("verifies protected backup contents before publication and refuses restore wi
   await expect(restoreBackup({ workspace: root, backupFile: backup.outFile, toDir, trust })).rejects.toThrow();
   expect(existsSync(toDir)).toBe(false);
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "g19-local-vault-fixture");
+  const afterRefusal = openLedger(root, { readonly: true });
+  try { expect(afterRefusal.db.prepare("SELECT session_id FROM sessions WHERE ended_ts IS NULL").pluck().all()).toEqual([]); }
+  finally { afterRefusal.close(); }
   await expect(restoreBackup({ workspace: root, backupFile: backup.outFile, toDir, trust })).resolves.toMatchObject({ ledger: { ok: true } });
   const ledger = openLedger(root);
   try { ledger.db.prepare("UPDATE evidence_events SET payload_inline = ? WHERE id = ?").run(canary, row.id); }

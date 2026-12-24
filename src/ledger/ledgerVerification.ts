@@ -449,10 +449,13 @@ export function anchoredStoreVerifier(trust?: TrustContext, asOf?: number): Anch
       // The head record's own check of a store at another path, used by writers' preflights too: no checkpoint comparison.
       // The record names a folder's real place. A workspace made through a link has the link's name, so there the name
       // alone differs (`onlyMoved`): its rows, seals and key verified, and it is still this store.
+      // A restore judges its open sessions at the backup's time, and at the present: it may have gone on since.
       try {
-        const read = verifyLedger(path, { expectedMonitorFingerprint: identity, checkpointComparison: false,
-          ...(asOf === undefined ? {} : { now: asOf }), ...(trust ? { trust } : {}) });
-        verified = read.ok || read.onlyMoved === true;
+        verified = [...new Set([asOf, undefined])].some(now => {
+          const read = verifyLedger(path, { expectedMonitorFingerprint: identity, checkpointComparison: false,
+            ...(now === undefined ? {} : { now }), ...(trust ? { trust } : {}) });
+          return read.ok || read.onlyMoved === true;
+        });
       } catch { verified = false; }
       seen.set(key, verified);
     }
