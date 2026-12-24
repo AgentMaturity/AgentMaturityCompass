@@ -1,6 +1,8 @@
 // What the page knows about its chat, and how an answer comes back. The frame holds the state of the page (api.state), and
 // `now` makes of it what the parts draw. ask.js sends the questions.
 import { btn } from "../look/kit.js";
+import { givenName, note, unnote } from "../look/noted.js";
+import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { hush, listen } from "./aloud.js";
 import { COMPANIES, PLAN, known, madeUp, nameOf, offerOf, ordered, recall, same, takeNext } from "./ais.js";
@@ -226,9 +228,10 @@ export function followOpen(api) {
     poured.again();
     if (following?.waiting) showNote("c-complete", true);
   }
+  if (chat && !writing(chat.task)) unnote(open); // the person sees how it ended
   if (api.state.pending || api.state.stale || !chat || !writing(chat.task) || following?.id === open) return;
   leave();
-  following = { id: open, turn: `${open}/${chat.task.revision}`, ...follow(open, {
+  following = { id: open, began: Date.now(), turn: `${open}/${chat.task.revision}`, ...follow(open, {
     words: (text) => poured.to(text),
     waiting: (yes) => { following.waiting = yes; showNote("c-complete", yes); },
     held: (yes) => showNote("c-held", yes),
@@ -254,6 +257,7 @@ export function followOpen(api) {
       showNote("c-lost", true);
     }
   }, chat.task.revision) };
+  note(api.state.agent, open, chat.task.revision); // from now on every page of AMC tells how it ended
 }
 
 async function seen(api, chat) {
@@ -287,9 +291,27 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
   // A question that never got into the record has no answer either, and nobody says why.
   const nobodySays = !task.helperId && sent && task.turnEndReason !== "cancelled";
   const fail = task.trial || task.queue ? null : badEnd(api.state, chat, ai) ?? (nobodySays ? failOf(api.state, "unknown", ai, { text: sent.text }) : null);
+  const began = following?.began, stoppedHere = api.state.halted && api.state.halted === task.lastClientRequestId;
+  const ok = !fail && !["stopped", "failed"].includes(task.state) && task.turnEndReason !== "cancelled";
   leave();
   const wish = api.state.wishId && api.state.wishId === task.lastClientRequestId && !fail && task.turnEndReason === "complete";
   const offered = api.state.offered ?? (wish ? turnsOf(chat.events, task).at(-1)?.n : null);
-  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail: fail && { ...fail, live: true }, stopping: false, ...unreadBack(api.state, chat) });
+  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail: fail && { ...fail, live: true }, stopping: false,
+    telling: ok && !stoppedHere && shallAsk(began) ? task.taskId : null, ...unreadBack(api.state, chat) });
+  if (!stoppedHere) tellSoon(api, task, ok);
   await learnMore(api);
 }
+
+/** For look/notices.js. */
+/** Nobody waits for an answer that they stopped, that the next message has followed already, or that another AI gives now
+ *  (takeOver.js). As long as AMC asks for that AI, it is too early to say how it ended. */
+function tellSoon(api, task, ok) {
+  setTimeout(() => {
+    const { open, fail, chats } = api.state, here = open === task.taskId;
+    if (here && fail?.checking) return tellSoon(api, task, ok);
+    if (here ? now(api.state).busy || fail?.goes : !ok && !chats?.some(({ taskId }) => taskId === task.taskId)) return undefined;
+    return tell(task, ok);
+  }, 500);
+}
+const tell = (task, ok) => dispatchEvent(new CustomEvent("amc-answer-ready", { detail: { id: task.taskId, revision: task.revision, ok,
+  needs: Boolean(task.handed), path: `./chat${chatLocation(rawId(task.taskId))}`, name: givenName(task) } }));

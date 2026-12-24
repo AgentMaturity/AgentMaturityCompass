@@ -43,9 +43,65 @@ An action already running may finish. Close programs AMC only watches where they
 
 ## Keyboard
 
-Press **Command+K** on Mac or **Ctrl+K** elsewhere to find a page. Type its name, move with **↑** or **↓** and press **Enter**. **Escape** closes Find. **Tab** and **Shift+Tab** move between controls.
+Press **Command+K** on Mac or **Ctrl+K** elsewhere to open Find. Type a word: a page, the name of a chat or an agent, a setting, or something to do, such as "new chat" or "dark". Move with **↑** or **↓** and press **Enter**. **Escape** closes Find. The search runs in the page, so what you type is not sent. Only the last row, **Look for “…” in all your chats**, looks through what you asked and what the AI answered. It asks your own AMC, and no AI gets your words. No row says yes for you. **Tab** and **Shift+Tab** move between controls.
 
-In Chat, **Enter** sends and **Shift+Enter** starts a line. While an answer is being written, **Enter** keeps your message until the answer is complete. **Command+Enter** or **Ctrl+Enter** sends it into the running work of a chat with a folder. **↑** in an empty message brings back your earlier questions. **/** in an empty message opens the list of what the chat can do, and **@** opens the files of the folder.
+In Chat, **Enter** sends and **Shift+Enter** starts a line. Under **Settings**, **Keyboard** you can let Enter send only a text of one line, or let it always start a new line. Then **Command+Enter** or **Ctrl+Enter** sends, and the line under the field says so. A word that you are still composing is never sent. Under Pro, **Mark spelling mistakes** switches the marks of your browser in that field on or off (`keys.spelling`).
+
+While an answer is being written, **Enter** keeps your message until the answer is complete. **Command+Enter** or **Ctrl+Enter** sends it into the running work of a chat with a folder. When Command or Ctrl with Enter sends already, add **Shift** for that. **↑** in an empty message brings back your earlier questions. **/** in an empty message opens the list of what the chat can do, and **@** opens the files of the folder.
+
+**Command+/** or **Ctrl+/** shows all shortcuts. They are also under your picture, **Keyboard shortcuts**. A shortcut that belongs to another page is grey there and names the page.
+
+| What | On a Mac | Elsewhere |
+| --- | --- | --- |
+| New chat | Command+Shift+O, in the Mac app Command+N | Ctrl+Shift+O |
+| Settings | Command+, | Ctrl+, |
+| Stop the answer | Escape | Escape |
+| Copy the last answer | Command+Shift+C | Ctrl+Shift+C |
+| Choose the AI | Command+Shift+I | Ctrl+Alt+I |
+| Next chat | Command+Shift+. | Ctrl+Shift+. |
+| Chat before | Command+Shift+, | Ctrl+Shift+, |
+| Next chat that waits for you | Command+Option+A | Ctrl+Alt+A |
+| Show or hide the list of chats | Command+B | Ctrl+B |
+
+You can give each action other keys, or none: open **Settings**, **Keyboard**, **Shortcuts** with Pro, or press **Change shortcuts** in the list of all shortcuts. Press **Change**, then the keys. Your keys need Command, Ctrl or Alt, so that a letter alone still writes a letter. AMC refuses keys that your browser keeps, such as Command+W, and the ones for copying and pasting. When another action has the keys already, AMC names it, and **Use it here** moves them. Then the other action has no key.
+
+In a terminal, one command writes the whole list: `amc settings set keys.own new-chat=mod+shift+y copy-answer=`. `mod` is Command on a Mac and Ctrl elsewhere, `alt` is Option on a Mac, and nothing after `=` means no key. The names stand beside the actions on the settings page. A name that AMC does not know, or keys that it refuses on the page, change nothing.
+
+A shortcut presses the same button that you can press. Where that button is missing or switched off, nothing happens. No shortcut says yes to a request. A yes needs your eyes.
+
+## Notices
+
+The title of the tab says what waits: **(2) Chat · AMC** means that two things need you, and **• Chat · AMC** that an answer got ready while you looked at something else.
+
+AMC can also show a notice of your browser. Open **Settings**, **Sounds and messages** and press **Allow**. AMC asks once in Chat too, after a long answer that came while you were away. Choose there whether AMC tells you that an answer is ready (never, when you are away, or always) and that an agent needs you. A press on a notice opens the chat or the requests. No notice can say yes.
+
+The Mac app shows notices too, also while its window is closed. With an account it follows the same choices: what AMC tells you, the names, the sound, the quiet hours and the news during long work. Open **Settings**, **Sounds and messages** in the app and press **Allow** once. Without an account you choose in the menu **AMC**, **Notices**.
+
+You can leave the chat while the AI answers. Every page of AMC looks after your last 20 running chats in that browser. When you work on another page of AMC, a short note there says that the answer is ready. When you are away, the notice comes. This counts for chats that you began in this browser, also with Codex. AMC looks every 30 seconds.
+
+- **A sound with each notice** is off at first. Your computer makes the sound, so its volume and its silent mode count.
+- **Quiet hours** hold notices back, for example from 22:00 to 07:00. The number in the title of the tab goes on. Afterwards one notice says how many there were: "While it was quiet: 3 things." When somebody stops every agent, AMC tells you at once, as long as **Tell me when an agent needs me** is on. A request that nobody answers in time ends without a yes. In a terminal: `amc settings set messages.quiet 22:00-07:00`.
+- **News during long work** (Pro) is off at first. It tells you every 10, 30 or 60 minutes how long the AI works and how many steps it took: "Still working after 30 minutes, 14 steps: 5 reads, 3 changes." It comes only while no page of AMC is in front, and not in quiet hours. The steps of Codex are not counted. In a terminal: `amc settings set messages.progress 30m`.
+
+A page of AMC must stay open in that browser. With no page open, no notice comes. A window in the back looks every 30 seconds, and a browser can stretch that to a minute. Your own browser makes the notice, so it goes through no other service. Browsers allow notices only on this computer or over https.
+
+A notice never holds what you wrote or what the AI answered. With **Show the name of the chat** it has the name that you gave the chat. A chat without such a name is called "A chat". While **I am showing my screen** is on, no name stands in a notice.
+
+## The page AMC opens with
+
+AMC opens Home. Under **Settings**, **This computer** you can choose another page: the last chat, a new chat, Approvals, or the page you left. It counts when you open the address without a page name, when you sign in, and when you open the link that the terminal prints. Until you choose, that link opens Chat. For "The page I left" the browser keeps only the name of the page.
+
+A press on Home is always Home, and a link that names a page opens that page. Approvals needs an account. Without one, AMC opens Home instead. In a terminal: `amc settings set start.page last-chat`.
+
+## Since you were here
+
+When you come back after more than four hours, Home tells you in a few lines what happened: answers that are ready, requests that ran out of time, what agents changed and what was refused, and a score that moved. Each line opens the place it was counted from. AMC counts these numbers from the records. No AI writes them, and no words of a chat stand there. Answers of Codex are not counted. **Got it** puts the lines away.
+
+Your browser keeps the time of your last key press or pointer move in AMC, and nothing else. You need an account for these lines. When AMC could not read every record, it says so.
+
+## A tip on Home
+
+When nothing needs you, one line at the end of Home names something small that you can use, such as "Cmd+/ shows all shortcuts." The day chooses it, and AMC keeps no list of the tips you saw. **No more tips** ends them. Under **Settings**, **Look and reading** you can switch them on again. In a terminal: `amc settings set start.tips off`.
 
 ## Reference
 

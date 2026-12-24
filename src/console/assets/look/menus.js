@@ -35,6 +35,7 @@ export function openPersonMenu(me) {
     ${line("list", "House rules", { to: "./house-rules" })}
     ${line("folder", "Folders", { to: "./folders" })}
     ${line("sliders", "Settings", { to: "./settings" })}
+    ${line("list", "Keyboard shortcuts", { act: "amc-keys" })}
     ${line("toolbox", "All tools", { to: "./toolbox" })}
     ${line("eye", ...coverLine())}
     ${me?.userId === "local-demo" && html`${line("agents", "Check my agent", { to: "./agent?agent=default" })}

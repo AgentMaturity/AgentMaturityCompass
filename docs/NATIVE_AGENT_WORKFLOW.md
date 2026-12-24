@@ -92,6 +92,7 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | `/plan` | Switches planning on or off: the AI only reads and hands you a plan. |
 | `/steer MESSAGE` | Says something while the AI works, the same as Enter. |
 | `/edit` | Opens your own editor (`VISUAL`, `EDITOR`, or `nano`). What you save stands in the box, and Enter sends it. Ctrl+G does the same with the words that stand in the box. |
+| `/keys [words]` | Shows your keys and gives an action other ones, or switches vim keys on and off. |
 | `/btw QUESTION`, `/side` | Asks something beside the chat, for example what a word means. The AI answers in a copy of the chat, without tools, and the chat goes on as it was: its AI never sees the question or the answer. |
 | `/queue` | Shows the messages that wait until the answer is there. |
 | `/show` | Opens the last step of the last answer that had steps, `/show 3` step 3, `/show all` every step, read again from the checked record. |
@@ -110,6 +111,10 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | Ctrl+C | While the AI works, asks AMC to cancel. In a box with words, empties the box. On an empty box, leaves the chat. Read the resulting status; cancellation is not successful task completion. |
 
 A message can have several lines. Ctrl+J, Alt+Enter, or `\` and then Enter start a new line; Shift+Enter does too in a terminal that sends it. A pasted text is one message. When it has more than ten lines or more than 1,000 letters, the box shows a short form such as `[pasted text 1, 48 lines]`, and AMC sends the whole text. A pasted text is never a command, an `@path` in it attaches no file, and control signs are left out. The up arrow brings back your earlier questions to this agent in this folder, also those of earlier chats, and Ctrl+R searches them. A question of an earlier chat comes back as words only: an `@path` in it attaches the file again when you type the name anew. AMC reads them from the signed record. When a folder has several accounts, only an owner gets the questions of other chats. A message that you did not send is not kept.
+
+Your terminal or tmux may need Ctrl+J, Ctrl+R or Ctrl+G for itself. Then give the action other keys: `/keys search ctrl+f`. The names are `line` (a new line), `search` (earlier questions) and `editor`. Ctrl or Alt with one letter, and F1 to F12 can be used. `/keys search usual` puts one back, and `/keys` shows them all. AMC keeps Ctrl+C, Ctrl+D and Ctrl+Z, so that you can always stop, leave and go back to your shell. While AMC asks you for a yes, every key goes to that question as it is.
+
+`/keys vim` switches vim keys on for the box, and `/keys normal` switches them off. Letters are written at first. Esc leaves the writing, and the cursor becomes a block where the terminal can show that. Then these keys work: `h` `j` `k` `l` `w` `b` `e` `0` `$` move, `x` `D` `dd` delete, and `d` or `c` with `w`, `b`, `e`, `0` or `$` deletes or changes that far. `cc` and `C` change, `p` puts the deleted words back, `u` undoes, and `i` `a` `I` `A` `o` write again. Enter sends in both. While the AI works, Esc stops it when the box is empty or when you are not writing. The settings are `terminal.keys` and `terminal.vim`.
 
 The editor of `/edit` and Ctrl+G starts without a shell and gets neither your keys nor the password of the folder. Your words lie in a private file that AMC removes when the editor is closed. When the chat itself is ended from outside meanwhile, that file stays. An editor with a window of its own needs a switch that makes it wait, as in `EDITOR="code --wait"`. When the editor ends with a fault, the box gets the words that it saved last, or keeps the ones from before. With `TERM=dumb` the box takes single lines.
 

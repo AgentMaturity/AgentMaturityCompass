@@ -4,6 +4,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, seg } from "../look/kit.js";
 import { fontNote } from "../look/letters.js";
+import { OWN_FIELDS } from "./ownFields.js";
 
 /** A value for data-val: the name of the setting and the choice. */
 const NAMED = "=";
@@ -44,6 +45,7 @@ export const valueWords = ({ control, value }) => control.kind === "choice" ? co
 function field(one, name, does) {
   const { control, id, value } = one, off = (one.locked || ["organisation", "ai"].includes(one.from)) && html` disabled`;
   const what = html`id="${name}" name="words" data-setting="${id}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}`;
+  if (OWN_FIELDS[id]) return OWN_FIELDS[id](one, name, Boolean(off));
   if (control.kind === "switch") return html`<button type="button" class="s-sw" role="switch" id="${name}" data-act="${does}-switch" data-val="${id}"
     aria-checked="${String(value)}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}><i></i>${value ? "On" : "Off"}</button>`;
   if (control.kind === "choice") {
@@ -70,7 +72,7 @@ const WIDE = ["text", "list", "map"];
 const from = (one, does) => ({
   organisation: html`<span>Your organisation set this for this computer.</span>`,
   chat: html`<button type="button" class="s-back" data-act="${does}-back" data-val="${one.id}" aria-label="As usual: ${one.title}">As usual</button>`,
-  you: does === "set" && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`,
+  you: does === "set" && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="${one.control.kind === "map" ? "Put all back" : "Put back"}: ${one.title}">${one.control.kind === "map" ? "Put all back" : "Put back"}</button>`,
   workspace: !one.locked && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`
 })[one.from];
 

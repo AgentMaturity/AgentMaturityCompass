@@ -118,6 +118,10 @@ const everyTime = (ask) => ask && html`<div class="c-every"><span>${ico("memory"
   <span><strong>Every time?</strong> “${ask.text}”</span></span>${
   btn("Yes, remember it", { act: "yes" })}${btn("No", { act: "no", quiet: true })}</div>`;
 
+/** Once, after a long answer that came while the person was away (look/notices.js). */
+const shallTell = html`<div class="c-every"><span>${ico("chat", 20)}<span>Shall AMC tell you when an answer is ready?</span></span>${
+  btn("Tell me", { act: "amc-notices" })}${btn("No", { act: "amc-notices-no", quiet: true })}</div>`;
+
 const madeUpNote = (ai) => madeUp(ai) && html`<span class="c-made-up">Made-up data. No AI ran.</span>`;
 
 const restOf = ({ task }, index) => `c-unseen-${task?.taskId ?? "new"}-${index}`;
@@ -149,7 +153,7 @@ function answer(turn, index, now, last) {
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
-    ${last && usedLine(used)}${turn.say && foot(turn, index, now, last)}${last && everyTime(ask)}</div>`;
+    ${last && usedLine(used)}${turn.say && foot(turn, index, now, last)}${last && everyTime(ask)}${last && now.telling && now.telling === task.taskId && shallTell}</div>`;
 }
 
 const paper = (ai, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${nameOf(ai)}">

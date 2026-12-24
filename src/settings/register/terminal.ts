@@ -18,6 +18,17 @@ export const TERMINAL_SETTINGS = {
     find: "terminal color no-color monochrome ansi", pro: true, takesEffect: "now",
     control: { kind: "choice", values: { terminal: "As the terminal does", never: "Never" }, default: "terminal" }
   },
+  "terminal.vim": {
+    group: "keys", title: "Vim keys in the terminal", help: "In the message box of amc chat. Esc leaves the writing and i writes again. In the chat itself: /keys vim",
+    find: "vi editor modal normal insert mode", pro: true, takesEffect: "now",
+    control: { kind: "switch", default: false }
+  },
+  "terminal.keys": {
+    group: "keys", title: "Keys in the terminal",
+    help: "Other keys for amc chat, when your terminal needs the first ones itself. The names are line, search and editor, one on each line, for example search=ctrl+f. In the chat itself: /keys",
+    find: "shortcut hotkey keybinding key binding remap tmux ctrl", pro: true, takesEffect: "now",
+    control: { kind: "map", most: 10, longest: 20, default: {} }
+  },
   "terminal.menu": {
     group: "computer", title: "Start with the menu", help: "The command amc alone opens a menu. Off shows the score of the folder in its place.",
     find: "terminal front door start no-menu", pro: true, takesEffect: "now",

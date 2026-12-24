@@ -120,9 +120,10 @@ export function shownAgain(api, patch, words) {
 const hasRoom = () => !globalThis.amcNarrow(980).matches && !globalThis.amcNarrow(560, "height").matches;
 /** Draws the page with or without the column. The keyboard goes on at the button that undoes it. */
 async function hideList(api, hidden) {
+  const pressed = document.activeElement?.matches(".c-all, .c-hide"); // a key leaves the caret in the message
   await keepChoices({ "list.hidden": hidden });
   api.draw({});
-  document.querySelector(hidden ? ".c-all" : ".c-hide")?.focus();
+  if (pressed) document.querySelector(hidden ? ".c-all" : ".c-hide")?.focus();
 }
 
 export const markActs = {

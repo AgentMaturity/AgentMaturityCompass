@@ -9,6 +9,8 @@ import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
 import { keepMyWork } from "../look/parts/account.js";
 import { agentUrl, builder, clock, cost, day, deadline, demo, greetingName, owner, planUrl, projects, records, stamp } from "./facts.js";
+import { sinceCard } from "./since.js";
+import { tip } from "./tips.js";
 import { blocked, jobDoor, notices, stopWords, summary, update } from "./common.js";
 
 const PARTS = ["aspire", "assemble", "adapt", "activate"];
@@ -216,8 +218,9 @@ function more(s, d) {
 export function view(s) {
   const problem = blocked(s, "Home");
   if (problem) return problem;
-  if (s.me.thisComputer) return first(s, "Welcome to AMC.");
-  const d = day(s);
+  if (s.me.thisComputer) return html`${first(s, "Welcome to AMC.")}${tip(s)}`;
+  const d = day(s), two = s.house?.approvals?.askTwoAgain, asks = owner(s.me) && two?.length > 0 && two;
   return html`<div class="h-page ${s.offline ? "stale" : ""}" id="homeStart" data-a4-access="${owner(s.me) ? "owner" : "operator"}">
-    ${notices(s)}${owner(s.me) && s.house?.approvals?.askTwoAgain?.length > 0 && ownYesQuestion(s.house.approvals.askTwoAgain, s.writing)}${headline(s, d)}${d.kind !== "first" && today(s)}${more(s, d)}${(!demo(s.me) || s.offline || s.kill === null) && update(s)}</div>`;
+    ${notices(s)}${asks && ownYesQuestion(asks, s.writing)}${headline(s, d)}${d.kind !== "first" && html`<div id="homeSince">${sinceCard(s)}</div>${today(s)}`}${more(s, d)}${
+      (d.kind === "first" || d.kind === "quiet" && !d.steps && !asks) && tip(s)}${(!demo(s.me) || s.offline || s.kill === null) && update(s)}</div>`;
 }

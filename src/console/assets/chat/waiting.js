@@ -5,6 +5,7 @@
 // the memory of the window only. In a chat with a folder the words can also go into the running work (steer.js).
 import { chosen } from "../choices.js";
 import { html } from "../look/html.js";
+import { sendNames } from "../look/keys.js";
 import { btn } from "../look/kit.js";
 import { ask, clean, pack, refuse, tooLong } from "./ask.js";
 import { field, keepDraft, windowKey, write } from "./bar.js";
@@ -138,9 +139,10 @@ export function waitingList(view) {
 export const busyButtons = (view) => html`<div class="c-while"><button type="button" class="c-act" data-act="later">After this answer</button>${
   takesNow(view) && html`<button type="button" class="c-act" data-act="send-now"${(view.steering || view.stale) && html` disabled`}>Send it now</button>`}</div>`;
 export const busyLine = (view) => {
-  if (!takesNow(view)) return "Enter keeps your message until this answer is complete. Then it goes out.";
-  return enterIsNow(view) ? "Enter sends your message into the running work. Cmd or Ctrl with Enter keeps it until this answer is complete."
-    : "Enter keeps your message until this answer is complete. Cmd or Ctrl with Enter sends it into the running work.";
+  const [enter, other] = sendNames();
+  if (!takesNow(view)) return `${enter} keeps your message until this answer is complete. Then it goes out.`;
+  return enterIsNow(view) ? `${enter} sends your message into the running work. ${other} keeps it until this answer is complete.`
+    : `${enter} keeps your message until this answer is complete. ${other} sends it into the running work.`;
 };
 
 /* ---- the presses ---- */

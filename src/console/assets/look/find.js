@@ -1,12 +1,13 @@
-// Find: every page of AMC in one box. Without words it shows all of them by section, which is also "All tools".
-import { say, show } from "./boxes.js";
-import { coverLine } from "./cover.js";
+// Find: things to do, chats, settings and every page of AMC in one box. Without words it shows all pages by section, which is
+// also "All tools". findMore.js knows everything that is not a page.
+import { say, show, shut } from "./boxes.js";
+import { actions, lookInside, readMore } from "./findMore.js";
 import { fill, html } from "./html.js";
 import { ico } from "./icons.js";
 import { address } from "./kit.js";
 import { sections } from "./places.js";
 
-const MOST = 8;
+const MOST = 8, OF_A_KIND = 3; // so many chats or settings that the pages keep some room
 const wordsOf = (text) => String(text ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** The pages that have every typed word at the start of one of their own words. A match in the name comes first. */
@@ -17,45 +18,61 @@ export function search(typed, pages, limit = MOST) {
   return [...hits.filter((page) => has(page.name)), ...hits.filter((page) => !has(page.name))].slice(0, limit);
 }
 
-/** What a person can do from here, beside the pages. A press runs an act of the frame. */
-function doing() {
-  const [name, { act, text }] = coverLine();
-  return { name, act, text, icon: "eye", words: "cover hide names share screen call private uncover" };
+function row({ to, act, val, id, name, text, icon, keys }) {
+  const inside = html`${ico(icon)}<span><strong>${name}</strong>${text && html`<small>${text}</small>`}</span>${keys}`;
+  const option = html`role="option" aria-selected="false" tabindex="-1" id="hit-${id ?? (to ? to.slice(2) : `${act}-${val}`)}"`;
+  return to ? html`<a ${option} href="${address(to)}">${inside}</a>`
+    : html`<button type="button" ${option} data-act="${act}" data-val="${val}">${inside}</button>`;
 }
-const row = (page) => page.act ? html`<button type="button" role="option" aria-selected="false" tabindex="-1" id="hit-${page.act}" data-act="${page.act}">${
-  ico(page.icon)}<span><strong>${page.name}</strong><small>${page.text}</small></span></button>` : html`<a role="option" aria-selected="false" tabindex="-1" id="hit-${page.to.slice(2)}" href="${address(page.to)}">${
-  ico(page.icon)}<span><strong>${page.name}</strong>${page.text && html`<small>${page.text}</small>`}</span></a>`;
 const group = ([title, pages]) => html`<div role="group" aria-label="${title}"><p aria-hidden="true">${title}</p>${pages.map(row)}</div>`;
 
 /** `typing`: the person wants to write at once. Without it a phone keeps its keyboard down and shows the whole list. */
-export function openFind({ typing = true } = {}) {
-  const all = [...sections(), ["On this screen", [doing()]]];
-  const pages = all.flatMap(([, own]) => own);
+export function openFind({ me, typing = true } = {}) {
+  const doing = actions(me), [places, ...others] = sections();
+  const all = typing ? [places, ["Do", doing], ...others] : [places, ...others];
+  const kinds = { doing, chats: [], agents: [], settings: [], pages: [places, ...others].flatMap(([, own]) => own) };
   show(html`<label class="find-in">${ico("search", 24)}<input id="find-in" type="text" role="combobox" enterkeyhint="go" autocomplete="off"
-      autocapitalize="off" spellcheck="false" aria-label="Find a page" aria-expanded="true" aria-controls="found" aria-autocomplete="list"
+      autocapitalize="off" spellcheck="false" aria-label="Find" aria-expanded="true" aria-controls="found" aria-autocomplete="list"
       placeholder="What do you want to do or find?" ${typing && html`autofocus`}></label>
-    <div id="found" class="found" role="listbox" aria-label="Pages"${!typing && html` tabindex="-1" autofocus`}></div>
+    <div id="found" class="found" role="listbox" aria-label="Results"${!typing && html` tabindex="-1" autofocus`}></div>
     <p class="found-none" hidden></p>`, { label: typing ? "Find" : "All tools", look: "finder" });
   const field = document.getElementById("find-in");
-  const refresh = () => list(field, all, pages);
-  field.addEventListener("input", refresh);
+  const refresh = () => list(field, all, kinds, me);
+  field.addEventListener("input", () => {
+    delete field.dataset.steered;
+    refresh();
+  });
   field.addEventListener("keydown", steer);
+  // The box closes before a row does its work. A setting of the page that is open changes only the end of the address.
+  document.getElementById("found").addEventListener("click", ({ target }) => { if (target.closest("[role=option]")) shut(); });
   refresh();
+  if (typing) readMore(me, (kind, rows) => {
+    if (!field.isConnected) return;
+    kinds[kind] = rows;
+    if (field.value.trim()) refresh();
+  });
+}
+
+/** What can be done comes first, then chats and agents, settings, pages. A match in the name counts more than any other one. */
+function hitsOf(typed, { doing, pages, ...lists }) {
+  const few = Object.values(lists).flatMap((rows) => search(typed, rows, OF_A_KIND));
+  return search(typed, [...doing, ...few, ...pages.filter(({ to }) => !doing.some((one) => one.to === to))]);
 }
 
 let tell = 0;
 /** Draws what fits the typed words, marks the first hit, and says how many there are when the person stops typing. */
-function list(field, all, pages) {
+function list(field, all, kinds, me) {
   const typed = field.value.trim();
-  const hits = typed ? search(typed, pages) : pages;
+  const named = typed ? hitsOf(typed, kinds) : kinds.pages, hits = typed ? [...named, ...lookInside(me, typed)] : named;
   const [found, none] = [document.getElementById("found"), document.querySelector(".found-none")];
+  const marked = "steered" in field.dataset ? field.getAttribute("aria-activedescendant") : null; // more rows came meanwhile
   fill(found, html`${typed ? hits.map(row) : all.map(group)}`);
   found.scrollTop = 0;
   found.hidden = !hits.length;
   none.hidden = Boolean(hits.length);
-  none.textContent = `No page of AMC has the words “${typed}”. Try one word, such as “people”, “rules” or “score”.`;
+  none.textContent = `Nothing in AMC has the words “${typed}”. Try one word.`;
   field.setAttribute("aria-expanded", String(Boolean(hits.length)));
-  mark(field, typed ? found.querySelector("[role=option]") : undefined);
+  mark(field, typed ? document.getElementById(marked) ?? found.querySelector("[role=option]") : undefined);
   clearTimeout(tell);
   if (typed) tell = setTimeout(() => say(hits.length ? `${hits.length} found. First: ${hits[0].name}` : none.textContent), 500);
 }
@@ -78,5 +95,6 @@ function steer(event) {
   }
   if (!step || !options.length) return;
   event.preventDefault();
+  event.target.dataset.steered = "";
   mark(event.target, options.at((now < 0 && step < 0 ? 0 : now) + step) ?? options[0]);
 }

@@ -34,6 +34,22 @@
 /* The picture stands beside the parts, so the words of its bar need a wider window here than in self.css. */
 @media (max-width: 1120px) { .s-part .y-bartop > span:not(.word) { visibility: hidden; } }
 
+/* All shortcuts, and the field that waits for new keys. */
+.s-keys { margin: 0; padding: 0; list-style: none; }
+.s-keys:focus { outline: 0; }
+.s-keys li { display: grid; grid-template-columns: minmax(0, 1fr) auto 232px; gap: 6px 24px; align-items: center; min-height: 52px; border-top: 1px solid var(--line-2); }
+.s-keys strong { font-weight: 600; }
+.s-keys code { color: var(--ink-3); font-size: 13px; }
+.s-keys small { max-width: 30ch; color: var(--ink-3); font-size: 14px; }
+.s-keydo { display: flex; gap: 18px; }
+.s-keydo .s-back { margin-block: 0; }
+.s-keynext { width: 100%; min-height: 60px; margin-top: 18px; padding: 10px 18px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sunk); font-size: 20px; text-align: center; }
+#key-said { min-height: 1.5em; }
+
+.s-quiet { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.s-quiet label { display: inline-flex; gap: 10px; align-items: center; color: var(--ink-2); }
+.s-quiet input { width: auto; font-variant-numeric: tabular-nums; }
+
 .s-none, .s-hidden { margin-top: 26px; color: var(--ink-2); }
 .s-part .y-lines { margin-top: 22px; }
 .s-part .y-lines h3 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }

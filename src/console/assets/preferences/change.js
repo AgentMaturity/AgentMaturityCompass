@@ -6,6 +6,8 @@ import { readApi } from "../hpKit.js";
 import { fill, html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { PARTS } from "./parts.js";
+import { quietActs } from "./quietHours.js";
+import { shortcutActs } from "./shortcuts.js";
 import { controlOf, rowsOf, typedValue, valueWords } from "./rows.js";
 import { partView } from "./view.js";
 
@@ -90,6 +92,8 @@ export function changed(api, field) {
 
 export const acts = {
   ...Object.assign({}, ...PARTS.map((part) => part.acts)),
+  ...shortcutActs(change),
+  ...quietActs(change),
   "set-switch": (id, _, api) => change(api, id, !settingAt(api, id).value),
   "set-choice": (named, _, api) => change(api, named.split("=", 1)[0], named.slice(named.indexOf("=") + 1)),
   "set-tick"(named, _, api) {

@@ -466,11 +466,16 @@ export function forgetPendingCount() {
 }
 
 async function countPending() {
+  return (await itemsForMe())?.length ?? null;
+}
+
+/** What waits for a decision of the signed-in person. null: AMC cannot say it completely now. */
+export async function itemsForMe() {
   if (leaving || healthProbe !== undefined) return null;
   const { data } = await apiGet("/api/v1/console/waiting");
   if (!data?.person || !Array.isArray(data.items) || !data.sources ||
       Object.values(data.sources).some(status => status === "partly" || status === "unavailable")) return null;
-  return data.items.filter(item => item.you === "decide" && !item.stopped).length;
+  return data.items.filter(item => item.you === "decide" && !item.stopped);
 }
 
 export async function apiGet(path, options) {

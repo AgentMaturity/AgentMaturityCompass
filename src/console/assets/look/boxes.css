@@ -85,6 +85,18 @@ dialog::backdrop {
   right: 14px;
 }
 
+/* All shortcuts. */
+.shortcuts { width: min(880px, 100vw / var(--z) - 28px); }
+.k-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 44px; }
+.k-cols h3 { margin-top: 22px; color: var(--ink-3); font-size: 14px; font-weight: 600; }
+.k-cols ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.k-cols li { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--line-2); }
+.k-cols li.off { color: var(--ink-3); }
+.k-cols small { display: block; font-size: 14px; }
+.k-none { color: var(--ink-3); font-size: 14px; }
+.k-caps { display: flex; flex: none; gap: 5px; }
+.k-caps kbd { min-width: 26px; padding: 5px 8px; color: inherit; font-size: 13px; text-align: center; }
+
 /* A menu. A small one does not darken the page. A sheet on a phone does. */
 .menu {
   position: fixed;
@@ -103,7 +115,7 @@ dialog::backdrop {
   align-items: center;
   gap: 13px;
   width: 100%;
-  min-height: 52px;
+  min-height: 48px;
   padding: 8px 12px;
   border: 0;
   border-radius: 14px;
@@ -150,6 +162,14 @@ dialog::backdrop {
   color: var(--ink-2);
   font-size: 15px;
   font-weight: 600;
+}
+
+/* The menu of the person stands there whole in a window of 900 pixels. */
+@media (max-height: 940px) {
+  .menu :is(.pop-in, .pop-lines) > :is(a, button, .menu-who) {
+    min-height: 44px;
+    padding-block: 6px;
+  }
 }
 
 @media (min-width: 861px) {
@@ -241,7 +261,7 @@ dialog::backdrop {
   background: var(--hover);
 }
 
-.found span {
+.found :is(a, button) > span:not(.k-caps) {
   display: grid;
   flex: 1;
 }

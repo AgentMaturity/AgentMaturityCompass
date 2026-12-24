@@ -1,4 +1,5 @@
 const CACHE_NAME = "amc-console-v68";
+importScripts("./look/noticeWorker.js");
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -318,13 +319,22 @@ function staticAssets() {
     assetPath("assets/traceCovered.js"),
     assetPath("assets/look/dates.js"),
     assetPath("assets/look/find.js"),
+    assetPath("assets/look/findMore.js"),
     assetPath("assets/look/frame.js"),
     assetPath("assets/look/html.js"),
     assetPath("assets/look/icons.js"),
+    assetPath("assets/look/keys.js"),
+    assetPath("assets/look/ownKeys.js"),
     assetPath("assets/look/kit.js"),
     assetPath("assets/look/light.js"),
     assetPath("assets/look/letters.js"),
     assetPath("assets/look/menus.js"),
+    assetPath("assets/look/notices.js"),
+    assetPath("assets/look/noted.js"),
+    assetPath("assets/look/quiet.js"),
+    assetPath("assets/look/startPage.js"),
+    assetPath("assets/look/visit.js"),
+    assetPath("assets/look/noticeWorker.js"),
     assetPath("assets/look/places.js"),
     assetPath("assets/look/code.js"),
     assetPath("assets/look/words.js"),
@@ -494,6 +504,10 @@ function staticAssets() {
     assetPath("assets/preferences/parts/mac.js"),
     assetPath("assets/preferences/parts/models.js"),
     assetPath("assets/preferences/parts/note.js"),
+    assetPath("assets/preferences/parts/notices.js"),
+    assetPath("assets/preferences/ownFields.js"),
+    assetPath("assets/preferences/quietHours.js"),
+    assetPath("assets/preferences/shortcuts.js"),
     assetPath("assets/preferences/parts/places.js"),
     assetPath("assets/preferences/rows.js"),
     assetPath("assets/preferences/view.js"),
@@ -552,6 +566,8 @@ function staticAssets() {
     assetPath("assets/home/facts.js"),
     assetPath("assets/home/read.js"),
     assetPath("assets/home/routes.js"),
+    assetPath("assets/home/since.js"),
+    assetPath("assets/home/tips.js"),
     assetPath("assets/home/view.js"),
     assetPath("assets/lifecycle.js"),
     assetPath("assets/look/agentPage.css"),

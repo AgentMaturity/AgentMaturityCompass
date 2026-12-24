@@ -51,6 +51,30 @@ function showGroup(api, group, backwards = false) {
   api.say(document.querySelector("#app [data-range]")?.textContent || "");
 }
 
+/** The search at the foot of the page, for its form and for a link that brings its filters. */
+export async function readActivity(filters) {
+  const params = new URLSearchParams();
+  for (const [key, text] of Object.entries(filters)) {
+    if (!text) continue;
+    const name = ({ Agent: "agentId", ActivityQuery: "query" })[key] || key[0].toLowerCase() + key.slice(1);
+    params.set(name, name.startsWith("created") ? new Date(text).toISOString() : text);
+  }
+  let activity, searchError;
+  try {
+    const path = "/approvals/requests?" + params;
+    activity = await get(path);
+    if (activity.integrity?.reasonCodes?.includes("APPROVAL_ACTIVITY_INVENTORY_CHANGED")) activity = await get(path);
+  } catch { searchError = "AMC could not read these requests. Check the filters and try again."; }
+  return { activity, searchError, filters, searching: true };
+}
+
+/** Home leads here: ?agent=…&status=EXPIRED&after=<milliseconds>. The form shows the time in minutes of this computer. */
+export function filtersFrom(params) {
+  const after = new Date(Number(params.get("after")));
+  const local = Number.isNaN(after.getTime()) ? "" : new Date(after.getTime() - after.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  return { Agent: params.get("agent") || "default", Status: params.get("status") || "", CreatedAfter: local };
+}
+
 export const listActs = {
   group(value, button, api) { showGroup(api, Number(value)); },
   async tab(value, button, api) {
@@ -71,19 +95,8 @@ export const listActs = {
     if (api.state.busy) return;
     api.set({ busy: true });
     const filters = Object.fromEntries(new FormData(form));
-    const params = new URLSearchParams();
-    for (const [key, text] of Object.entries(filters)) {
-      if (!text) continue;
-      const name = ({ Agent: "agentId", ActivityQuery: "query" })[key] || key[0].toLowerCase() + key.slice(1);
-      params.set(name, name.startsWith("created") ? new Date(text).toISOString() : text);
-    }
-    let activity, searchError;
-    try {
-      const path = "/approvals/requests?" + params;
-      activity = await get(path);
-      if (activity.integrity?.reasonCodes?.includes("APPROVAL_ACTIVITY_INVENTORY_CHANGED")) activity = await get(path);
-    } catch { searchError = "AMC could not read these requests. Check the filters and try again."; }
-    if (!api.state.signedOut) api.draw({ activity, searchError, filters, searching: true, busy: false });
+    const found = await readActivity(filters);
+    if (!api.state.signedOut) api.draw({ ...found, busy: false });
   }
 };
 

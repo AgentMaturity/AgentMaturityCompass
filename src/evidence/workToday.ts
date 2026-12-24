@@ -27,13 +27,16 @@ const words = new Map<string, string>([
   ["session/heartbeat", "Chat checked in"]
 ]);
 
-const previous = new WeakMap<ReturnType<typeof workSnapshot>, { since: number; until: number; data: Today }>();
+/** One counted answer for each start time: Home asks for today and for the time since the last visit. */
+const STARTS = 8;
+const previous = new WeakMap<ReturnType<typeof workSnapshot>, Map<number, { until: number; data: Today }>>();
 
 export function today(workspace: string, since = localDayStart(Date.now()), now = Date.now()): Today {
   const snapshot = workSnapshot(workspace);
   const { marks, runs, problems } = snapshot;
-  const cached = previous.get(snapshot);
-  if (cached && cached.since === since && cached.until <= now) return cached.data;
+  const kept = previous.get(snapshot) ?? new Map<number, { until: number; data: Today }>();
+  const cached = kept.get(since);
+  if (cached && cached.until <= now) return cached.data;
   const agents = new Map<string, AgentDay>();
   const spans = new Map<string, AgentDay["spans"][number]>();
   const last: Today["last"] = [];
@@ -59,6 +62,9 @@ export function today(workspace: string, since = localDayStart(Date.now()), now 
     if (last.length > 7) last.shift();
   }
   const data = { agents: [...agents.values()], last: last.reverse(), complete: problems.length === 0, problems };
-  if ((marks.at(-1)?.ts ?? 0) <= now) previous.set(snapshot, { since, until: now, data });
+  if ((marks.at(-1)?.ts ?? 0) <= now) {
+    if (kept.size >= STARTS) kept.delete(kept.keys().next().value!);
+    previous.set(snapshot, kept.set(since, { until: now, data }));
+  }
   return data;
 }

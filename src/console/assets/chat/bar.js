@@ -1,10 +1,12 @@
 // The message bar: the field, what goes along with the words, who answers, and one line that says where the words go.
 import { allow, refused } from "../look/parts/aiRules.js";
 import { getCurrentUser } from "../api.js";
+import { chosen } from "../choices.js";
 import { fileReview, RESTS, setupProblem } from "./setup.js";
 import { agent } from "./taskAddress.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
+import { sendWords, sends } from "../look/keys.js";
 import { goesTo, madeUp, modelOf, nameOf, pickName } from "./ais.js";
 import { codex, scope } from "./programView.js";
 import { newRules } from "./whole.js";
@@ -74,6 +76,12 @@ const line = (ai, folder, web) => (!ai ? "Write first. Then you choose which AI 
 /** What the empty field says. */
 const hint = (ai) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${ai?.helperId ? "" : ", or type / for more"}`;
 
+/** Whether the browser marks spelling mistakes (keys.spelling). Without a choice the browser does what it always does. */
+function spelling() {
+  const how = chosen("keys.spelling");
+  return how === "on" ? html` spellcheck="true"` : how === "off" && html` spellcheck="false"`;
+}
+
 /**
  * @param {object} now { typed, ai, busy, stopping, folder, files }
  * @param {boolean} big the main thing on the page: a new chat
@@ -87,7 +95,7 @@ export const bar = (view, big) => {
   return html`<form class="c-bar pane" data-act="send"${
   big && html` data-lamp="1.15"`}>${!ai?.helperId && waitingList(view)}
   <label class="sr" for="c-in">Your message</label>
-  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai)}">${typed}</textarea>
+  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai)}"${spelling()}>${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
   <p class="c-reading-files" id="c-reading" role="status"${!readingLine(view.open) && html` hidden`}>${readingLine(view.open)}</p>
   ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
@@ -101,7 +109,7 @@ export const bar = (view, big) => {
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? pickName(ai) : "Choose an AI", `Which AI answers: ${ai ? pickName(ai) : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : line(ai, folder, view.web)}</p>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : line(ai, folder, view.web)}${!queues && sendWords() && ` ${sendWords()}`}</p>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 
@@ -114,14 +122,13 @@ export function grow(box) {
   box.style.height = `${Math.min(box.scrollHeight, TALLEST)}px`;
 }
 
-/** Enter sends, Shift and Enter starts a new line. A key press while a word is being composed never sends. Cmd or Ctrl with
- *  Enter leaves a mark on the form: while an AI works it is the other way to send (waiting.js). */
+/** What Enter does is a choice of the person (look/keys.js). A key press while a word is being composed never sends. The other way
+ *  to send leaves a mark on the form, which counts while an AI works (waiting.js). */
 export function sendOnEnter(event) {
-  // 229: Safari marks the Enter that ends a composed word in this way only.
-  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  const { form, value } = event.currentTarget, way = sends(event, value, chosen("keys.send"));
+  if (!way) return;
   event.preventDefault();
   if (event.repeat) return;
-  const { form } = event.currentTarget;
-  if (event.metaKey || event.ctrlKey) form.dataset.other = "";
+  if (way === "other") form.dataset.other = "";
   form.requestSubmit();
 }
