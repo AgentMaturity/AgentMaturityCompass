@@ -191,7 +191,7 @@ test("a tool explains an unverified score quietly and never promotes an unknown 
   expect(note).not.toMatch(/status-bad|<details open/);
   expect(toolClaim({ claimKind: "__proto__" })).toContain("Not checked yet");
   expect(toolClaim({ claimKind: '"><b>' })).not.toContain("<b>");
-  expect(toolClaim({ claimKind: "self_reported" })).toContain("A person said so. AMC has not checked it yet.");
+  expect(toolClaim({ claimKind: "self_reported" })).toContain("AMC has no evidence of its own for this yet. An agent or a person may have said so.");
   expect(toolClaim({ claimKind: "observed", statusDimensions: { result: "fail" } })).toContain("failed");
 });
 
@@ -214,7 +214,7 @@ test.each(["budgets", "leases", "audit", "assurance"])("%s keeps assessment noti
     expect(banner.querySelector("summary")?.textContent).toContain("Not checked yet");
     const strip = doc.getElementById("claimStrip")!;
     expect(strip.querySelectorAll(".claim-note")).toHaveLength(1);
-    expect(strip.textContent).toContain("A person said so.");
+    expect(strip.textContent).toContain("AMC has no evidence of its own for this yet.");
     const legend = doc.getElementById("claim-legend")!;
     expect(legend.open).toBe(false);
     expect(legend.querySelector("b")).toBeNull();

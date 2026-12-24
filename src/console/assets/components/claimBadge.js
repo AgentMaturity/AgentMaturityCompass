@@ -61,7 +61,7 @@ export function claimLegendHtml() {
 
 const TOOL_LABELS = {
   synthetic_example: ["made", "Made-up data. This example cannot count as evidence."],
-  self_reported: ["said", "A person said so. AMC has not checked it yet."],
+  self_reported: ["said", "AMC has no evidence of its own for this yet. An agent or a person may have said so."],
   observed: ["seen", "AMC recorded what happened."],
   independently_reviewed: ["checked", "An independent reviewer approved this result."]
 };

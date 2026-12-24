@@ -7,7 +7,7 @@ import { apiGet, applyRoleGates, showSignIn, whoami } from "./api.js";
 import { plainErrorText } from "./plainError.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-export const TONE = { ok: "var(--accent)", wait: "var(--wait)", stop: "var(--stop)", none: "var(--line-strong)", ink: "var(--ink)", muted: "var(--muted)" };
+export const TONE = { ok: "var(--mark-2)", wait: "var(--wait)", stop: "var(--stop)", none: "var(--line-strong)", ink: "var(--ink)", muted: "var(--muted)" };
 
 /** An element: `props` sets class, id, text, and any other attribute; children are nodes or strings (as text). */
 export function el(tag, props = {}, ...children) {
