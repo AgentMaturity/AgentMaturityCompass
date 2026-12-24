@@ -40,6 +40,12 @@ export const MESSAGE_SETTINGS = {
     control: { kind: "text", longest: 11, default: "",
       like: { pattern: "^(?!(.{5})-\\1$)(?:[01]\\d|2[0-3]):[0-5]\\d-(?:[01]\\d|2[0-3]):[0-5]\\d$", words: "Write two different times, such as 22:00-07:00." } }
   },
+  "start.tips": {
+    group: "look", title: "Tips on Home",
+    help: "One small tip a day at the end of Home, when nothing needs you.",
+    find: "tip hint help learn beginner", page: true, takesEffect: "now",
+    control: { kind: "switch", default: true }
+  },
   "start.page": {
     group: "computer", title: "The page AMC opens with",
     help: "When you start AMC or sign in. A page that needs an account opens Home until you have one. The link in the terminal opens Chat until you choose another page here.",

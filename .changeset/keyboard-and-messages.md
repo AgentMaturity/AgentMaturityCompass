@@ -14,6 +14,8 @@ You choose the page AMC opens with (`start.page`): Home, the last chat, a new ch
 
 When you come back after more than four hours, Home says what happened since: answers that are ready, requests that ran out of time, what agents changed and a score that moved. Each line opens the place it was counted from.
 
+When nothing needs you, Home ends with one small tip for the day. **No more tips** ends them (`start.tips`).
+
 You choose what Enter does in a chat with the setting `keys.send`: it sends, it sends only a text of one line, or it always starts a new line. In the last two cases Command+Enter or Ctrl+Enter sends.
 
 Find opens more than pages. It knows your chats and agents by name, every setting, and things to do on the page, each with its shortcut. What you type stays in the page.

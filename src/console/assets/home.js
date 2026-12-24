@@ -6,6 +6,7 @@ import { installWelcomeGuide } from "./welcomeGuide.js";
 import { load, watch } from "./home/read.js";
 import { acts } from "./home/actions.js";
 import { sinceActs, tellSince } from "./home/since.js";
+import { tipActs } from "./home/tips.js";
 import { view } from "./home/view.js";
 import { agents } from "./agents/facts.js";
 
@@ -15,7 +16,7 @@ void start({
   page: "home", title: "Home",
   load: api => load(api, "home", api.me.thisComputer ? [] : demo(api.me) ? ["kill"] : ["kill", "waiting"]),
   render: s => view({ ...s, agents: agents(s) }),
-  acts: { ...acts, ...sinceActs },
+  acts: { ...acts, ...sinceActs, ...tipActs },
   mount(main, api) {
     const home = main.querySelector("#homeStart");
     if (!home) return;
