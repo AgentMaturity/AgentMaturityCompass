@@ -16,7 +16,7 @@ export const SETTING_GROUPS = {
   records: { title: "Records and copies", about: "Keep a copy of the workspace, and decide how long things stay." },
   computer: { title: "This computer", about: "The version of AMC, and a check of its set-up." },
   workspace: { title: "The workspace", about: "What counts for everybody here. Each place says who may change it." },
-  sets: { title: "Your settings elsewhere", about: "Ready-made sets, and taking your settings with you." }
+  sets: { title: "Sets and moving", about: "Change many settings with one press. You see each change before it counts." }
 } as const satisfies Record<string, { readonly title: string; readonly about: string }>;
 export type SettingGroup = keyof typeof SETTING_GROUPS;
 
@@ -44,6 +44,8 @@ export interface Setting {
   readonly careful?: string;
   /** More words that find it. */
   readonly find?: string;
+  /** The words that a choice sends to an AI, by the name of the choice. The person can read them beside the setting. */
+  readonly reads?: Readonly<Record<string, string>>;
   /** Shown only in Pro. */
   readonly pro?: true;
   /** The pages of the console read it, so a page gets it with the sign-in. */

@@ -25,6 +25,7 @@ import { assertNativeTaskData, nativeTaskForkSchema } from "./nativeTaskInput.js
 import type { ChatAi } from "../settings/chatSettings.js";
 import { checkedPrivate } from "./nativeTaskPrivate.js";
 import { chosenSteps, settingsForChat, settingsForNext } from "./nativeTaskSettings.js";
+import type { ChatOfAi } from "./nativeTaskTools.js";
 import { authenticatedHistory, ChatTooLongError } from "./nativeTaskProjection.js";
 import { SETTLE_MS } from "./nativeTaskReads.js";
 import { assertNativeStorageAdmission } from "./nativeResidency.js";
@@ -81,7 +82,7 @@ export interface ForkHooks {
   carryName(from: Entry, to: Entry): void;
   view(entry: Entry): NativeTaskView;
   /** The AI, with what this workspace adds to the settings of such a chat. */
-  chatAi(ai: ChatAi, chat: Pick<NativeTaskDescriptor, "toolNames">): ChatAi;
+  chatAi(ai: ChatAi, chat: ChatOfAi): ChatAi;
 }
 
 const unfinished = (): never => { throw new NativeTaskServiceError("TURN_BUSY", 409, "The last answer is not finished yet. Wait for it, or stop it, then try again."); };
@@ -274,7 +275,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       hooks.assertUniqueSubmission(actor, taskId, clientRequestId);
       hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
       if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
-      const now = Date.now(), usual = settingsForChat(actor.principalId, hooks.chatAi(ai, { ...today }), undefined);
+      const now = Date.now(), usual = settingsForChat(actor.principalId, hooks.chatAi(ai, { agentId: actor.agentId, ...today }), undefined);
       const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId, demo: actor.demo,
         sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }) } : {}),
         ...usual, maxSteps: chosenSteps(usual.settings) ?? hooks.maxSteps, maxTokens: chatMaxTokens(provider, ai.model, { length: usual.settings?.["chat.max-tokens"] }),

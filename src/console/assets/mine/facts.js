@@ -3,13 +3,24 @@ import { PROGRAMS, SMALL } from "../chat/ais.js";
 
 export const kinds = { name: "What to call you", answers: "How you like answers", language: "Your language",
   work: "Your work", tools: "Which AI for what" };
+/** The kinds a chat can have been given: the ones above, and the two texts of the person. */
+const given = { ...kinds, text: "Your text for every AI", way: "Your own way of answering" };
+export const ownCount = (text, { textCharacters }, most = textCharacters) => `${text.length.toLocaleString("en")} of ${most.toLocaleString("en")} characters`;
 export const jobs = { write: "Texts", research: "Research", code: "Code", data: "Tables and numbers", plan: "Plans" };
+/** The languages that a press can choose, on this page and under an answer in a chat. */
+export const LANGUAGES = {
+  de: "German", en: "English", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", tr: "Turkish", ar: "Arabic",
+  hi: "Hindi", zh: "Chinese"
+};
 export const questions = {
   name: ["What should AMC call you?"],
   answers: ["Short answers or long ones?", ["Short", "Short answers first. Details when I ask."], ["Long", "Long answers, with the reasons."]],
-  language: ["Which language?", ["English", "Answer in English."], ["German", "Answer in German."], ["Other", ""]]
+  language: ["Which language?", ...Object.values(LANGUAGES).map((name) => [name, `Answer in ${name}.`]), ["Other", ""]]
 };
 
+/** Half a year. Then the page asks once whether a line is still true. Nothing happens by itself. */
+const OLD = 183 * 24 * 60 * 60 * 1000;
+export const isOld = (line, now) => line.on && now - Date.parse(line.checked ?? line.at) > OLD;
 export function origin(line, now) {
   const from = line.from === "asked" ? line.because || "You chose it" : line.from === "you" ? "You wrote it"
     : line.from === "brought" ? "Brought from " + (line.assistant || "another assistant") : "Source unknown";
@@ -23,9 +34,10 @@ export function noteHeading(note, back, preview) {
   if (!note.allowed) return ["Switched off here.", "No AI gets your note."];
   if (!note.on) return ["Paused.", "No AI gets new lines.", "Nothing is lost. Your lines wait behind the glass."];
   const n = note.lines.filter(l => l.on !== false).length;
-  if (!n && note.lines.length) return ["All lines are off.", "No lines go along."];
-  return [n ? count(n, "line") + " about you." : "Nothing about you yet.",
-    !n ? "Answer what you like." : note.goesAlong ? "Your chosen AIs can read this." : "No lines go along.",
+  const own = note.always?.on;
+  if (!n && note.lines.length && !own) return ["All lines are off.", "No lines go along."];
+  return [n ? count(n, "line") + " about you." : own ? "Your text for every AI." : "Nothing about you yet.",
+    !n && !own ? "Answer what you like." : note.goesAlong ? "Your chosen AIs can read this." : "Nothing goes along.",
     "AMC remembers what you tell it, and asks before it remembers anything else."];
 }
 
@@ -46,8 +58,8 @@ export function companyChange(was, company) {
 
 export function usedKinds(answer) {
   if (!answer) return "AMC cannot confirm what this chat was given.";
-  const used = new Set(answer.map(kind => kinds[kind]));
-  return used.size ? "AMC included " + [...used].join(", ").toLowerCase() + "." : "AMC added no lines.";
+  const used = new Set(answer.map(kind => given[kind]));
+  return used.size ? "AMC included " + [...used].map((words) => words[0].toLowerCase() + words.slice(1)).join(", ") + "." : "AMC added no lines.";
 }
 
 export function choices(note, options) {

@@ -9,7 +9,9 @@ import { btn } from "../look/kit.js";
 import { ask, clean, pack, refuse, tooLong } from "./ask.js";
 import { field, keepDraft, windowKey, write } from "./bar.js";
 import { now } from "./flow.js";
+import { questionIn } from "./forThisChat.js";
 import { mayGo } from "./menus.js";
+import { notice } from "./remember.js";
 import { steer } from "./steer.js";
 import { over } from "./turns.js";
 
@@ -101,6 +103,7 @@ async function sendFirst(api, byItself = false) {
   if (!first) return;
   if (first.lost.length) return void change(0, null, api);
   keep(open, { items, after: NEXT });
+  notice(api, first.text);
   if (await ask(api, first.text, first.files, undefined, false, byItself)) return;
   keep(open, { items: [first, ...listOf(open).items], after: null });
   if (api.state.open === open) api.draw({});
@@ -162,7 +165,9 @@ export const waitingActs = {
   async later(_, __, api) {
     if (!await mayGo(api)) return undefined;
     // While AMC read the files the answer can have ended. Then nothing is left to wait for.
-    return now(api.state).busy ? later(api) : ask(api, field().value, api.state.files);
+    if (now(api.state).busy) return later(api);
+    notice(api, field().value);
+    return ask(api, field().value, api.state.files);
   },
   "send-now": async (_, __, api) => (await mayGo(api) ? sendNow(api) : undefined),
   "wait-first": (_, __, api) => sendFirst(api),
@@ -201,7 +206,7 @@ export function earlier(event, api) {
     event.preventDefault();
     return change(items.length - 1, null, api);
   }
-  const asked = now(api.state).turns.map(({ you }) => you).filter((you, at, all) => you && you !== all[at + 1]);
+  const asked = now(api.state).turns.map(({ you }) => questionIn(you)).filter((you, at, all) => you && you !== all[at + 1]);
   const at = again ? brought.at + (up ? -1 : 1) : asked.length - 1;
   if (at < 0) return event.preventDefault();
   if (!asked[at] && !again) return;

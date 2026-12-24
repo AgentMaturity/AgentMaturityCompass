@@ -36,7 +36,8 @@ import { renderPrompt } from "../prompt/assembly/interpolate.js";
 import { ContextPluginHost } from "../prompt/context/contextHost.js";
 import { createContextPreStep } from "../prompt/context/contextPreStep.js";
 import { compositionSource, type CompositionSource } from "../prompt/context/compositionProvenance.js";
-import { createSessionTouchedPaths, lastRecordedContextSnapshot, prepareCompositionEvidence, recordCompositionSources, recordNativeComposition } from "../prompt/context/nativeCompositionContext.js";
+import { createSessionTouches, lastRecordedContextSnapshot, prepareCompositionEvidence, recordCompositionSources, recordNativeComposition } from "../prompt/context/nativeCompositionContext.js";
+import { withoutRepeats, type AskedAi } from "../prompt/context/unchangedParts.js";
 import { createUntrustedContentRecorder } from "../prompt/context/untrustedContentEvidence.js";
 import { projectNativeResourceStatus, type NativeResourceStatus } from "../prompt/context/nativeResourceStatus.js";
 import { LlmRouteError } from "../llm/adapter/adapterRegistry.js";
@@ -60,12 +61,14 @@ export interface NativePromptOptions {
   readonly newMessageId?: () => string;
   readonly session?: NativeContextSession;
   readonly resourceStatus?: () => NativeResourceStatus;
+  /** The AI that the steps ask, so that a switch to another one sends every part whole again. */
+  readonly route?: AskedAi;
 }
 
 export function composeNativePrompt(profile: AgentPromptProfile, options: NativePromptOptions = {}): NativePrompt {
   const registry = buildAgentPromptRegistry(profile);
   const host = new ContextPluginHost(profile.contextPlugins);
-  const touchedPaths = createSessionTouchedPaths();
+  const touches = createSessionTouches();
   const recordUntrusted = createUntrustedContentRecorder();
   let disposed = false;
   const seam = createContextPreStep({ registry, host,
@@ -73,11 +76,19 @@ export function composeNativePrompt(profile: AgentPromptProfile, options: Native
     ...(options.newMessageId === undefined ? {} : { newMessageId: options.newMessageId }),
     touchedPaths: input => {
       const session = input.contextSession ?? options.session;
-      return session === undefined ? [] : touchedPaths(session);
+      return session === undefined ? [] : touches(session).paths;
+    },
+    touchedFiles: input => {
+      const session = input.contextSession ?? options.session;
+      return session === undefined ? [] : touches(session).files;
     },
     previousSnapshot: input => {
       const session = input.contextSession ?? options.session;
       return session === undefined ? undefined : lastRecordedContextSnapshot(session);
+    },
+    withoutRepeats: (input, contexts) => {
+      const session = input.contextSession ?? options.session;
+      return session === undefined ? contexts : withoutRepeats(session, contexts, options.route);
     },
     onSnapshot: (input, contexts, snapshot) => {
       const session = input.contextSession ?? options.session;
@@ -155,7 +166,7 @@ export function composeNativeAgent(init: NativeAgentInit): NativeAgent {
     let promptSections: readonly string[];
     let promptAssembly: PromptAssembly | string;
     if ("profile" in init.prompt) {
-      prompt = composeNativePrompt(init.prompt.profile, { sessionId: session.sessionId, session,
+      prompt = composeNativePrompt(init.prompt.profile, { sessionId: session.sessionId, session, route: init.route,
         ...(init.resourceStatus === undefined ? {} : { resourceStatus: init.resourceStatus }) });
       const assembly = prompt.registry.assemble({ sessionId: session.sessionId });
       promptAssembly = assembly;

@@ -10,6 +10,9 @@ import { resolveAgentId } from "../../fleet/paths.js";
 import { chatCommandLimits, chatDefaults, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
 import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
+import { styleWords } from "../../prompt/answerStyles.js";
+import { keepsOwnInstruction } from "../../prompt/ownInstruction.js";
+import { OWN_WAY } from "../../you/ownWay.js";
 import { homeFolder } from "../../setup/homeFolder.js";
 import { monthStop, withMonth } from "../../studio/personMonth.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
@@ -125,6 +128,15 @@ function toolArgs(folder: string, opts: AskOptions, tools: string): string[] {
   return ["--tools", "workspace", "--approval-mode", wanted === "read" ? "plan" : "default"];
 }
 
+/** The words of the way of answering that was typed with --set. A script gets nothing of the person who runs it. */
+function wayFor(opts: AskOptions): string | null {
+  const asked = forOneStart(opts.set), style = asked["chat.style"];
+  if (style === OWN_WAY || asked["chat.about-me"] === true) throw new AskRefusal("amc ask sends nothing that AMC knows about you. A ready way of answering works, for example: --set chat.style=short");
+  const way = styleWords(style);
+  if (way !== null && opts.shape !== undefined) throw new AskRefusal("An answer in a shape has no way of answering. Leave out --shape or --set chat.style.");
+  return way;
+}
+
 async function runQuestion(argv: readonly string[], question: string, opts: AskOptions, host: AskHost, answer: AskAnswer, agentId: string): Promise<number> {
   const held: string[] = [];
   let failed = false, code: number | null = null;
@@ -158,7 +170,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
   try {
     const wrong = conflict(opts);
     if (wrong !== null) throw new AskRefusal(wrong);
-    forOneStart(opts.set); // A mistyped name is refused before a new folder is set up.
+    const way = wayFor(opts); // A mistyped name is refused before a new folder is set up.
     const shape = opts.shape === undefined ? null : readShape(opts.shape, process.cwd());
     goToFolder(person);
     if (opts.tools === "ask" && !person()) throw new AskRefusal(NOBODY_FOR_A_YES);
@@ -183,7 +195,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...address }, setupDeps(host.error, person()));
     assertWayOut(folder, ai);
     const { tools, maxTokens } = chatDefaults(folder, ai.provider, ai.model, opts.set);
-    assertForOneStart(opts.set, { thinking: false }, { ...ai, tools });
+    assertForOneStart(opts.set, { thinking: false }, { ...ai, tools, ownInstruction: keepsOwnInstruction(folder, { agentId }) });
     const chosen = { ...(earlier === null ? {} : { forkFrom: earlier.id }), ...(opts.set === undefined ? {} : { set: opts.set }), ...(opts.stop === undefined ? {} : { stop: opts.stop }) };
     const { flags } = usualThinking(folder, chosen, { ...ai, tools }), limits = usualLimits(folder, chosen, { ...ai, tools });
     if (shape !== null) {
@@ -199,7 +211,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     }
     const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
       ...(opts.baseUrl === undefined ? [] : ["--base-url", opts.baseUrl]), ...(opts.credential === undefined ? [] : ["--credential", opts.credential]),
-      "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, chosen), ...limits, maxSteps: usualSteps(folder, opts.set === undefined ? {} : { set: opts.set }, ai.provider), stop: withMonth(limits.stop, monthStop(folder, terminalPerson(folder), ai, null)) }),
+      "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, chosen), ...limits, maxSteps: usualSteps(folder, opts.set === undefined ? {} : { set: opts.set }, ai.provider), stop: withMonth(limits.stop, monthStop(folder, terminalPerson(folder), ai, null)) }), ...(way === null ? [] : [`--persona=${way}`]),
       ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...images.flatMap(file => ["--image", file])],
       question, opts, host, answer, agentId);
     result = answer.result(exitCode);

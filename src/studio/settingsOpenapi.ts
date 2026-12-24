@@ -7,12 +7,15 @@ const list = (items: object) => ({ type: "array", items });
 const value = { description: "A yes or no, a number, words, a list of words, or words by name. The control says which." };
 const words = {
   id: { ...text, enum: [...SETTING_IDS] }, group: text, title: text, help: text, careful: text, find: text, value, takesEffect: text,
+  reads: { type: "object", additionalProperties: text, description: "The words that a choice sends to an AI, by the name of the choice." },
+  own: { ...full({ written: flag, note: { type: ["string", "null"], description: "Why the words stay out of the chats." } }), description: "Only for a setting with a choice that the person writes: whether it is written." },
   pro: { const: true }, page: { const: true }, chat: { const: true, description: "One chat can have its own value." },
   control: object({ kind: { ...text, enum: ["switch", "choice", "number", "text", "list", "map"] }, default: value }, ["kind", "default"])
 };
 const always = ["id", "group", "title", "help", "value", "from", "takesEffect", "control"];
 const setting = object({ ...words,
   from: { ...text, enum: ["default", "you", "organisation"], description: "organisation: the administrator of this computer set it, so it cannot be changed here." },
+  start: { ...value, description: "What the administrator of this computer chose to begin with. It stands in the place of control.default, and the person may change it. Absent: control.default counts." },
   offered: { ...list(value), description: "The entries that make sense for this person now." },
   note: { ...text, description: "Why there is nothing to choose yet." }
 }, always);
@@ -23,7 +26,10 @@ const chatSetting = object({ ...words,
   note: { ...text, description: "Why a value is missing, or why the usual choice does not count here." }
 }, always);
 const view = full({ groups: list(full({ id: text, title: text, about: text })), settings: list(setting),
-  keeps: { ...flag, description: "Whether AMC keeps changes for this person. Without an account the browser can keep them." }, problem: { type: ["string", "null"] } });
+  keeps: { ...flag, description: "Whether AMC keeps changes for this person. Without an account the browser can keep them." }, problem: { type: ["string", "null"] },
+  before: { type: ["object", "null"], additionalProperties: value, description: "What the last change replaced. Send it as values to take that change back. Null: there is nothing to take back." },
+  sets: list(object({ id: text, title: text, about: text, values: { type: "object", additionalProperties: value, description: "The settings it changes. Null: what AMC came with. Send the wanted ones as values." },
+    mine: { const: true, description: "The person kept it." } }, ["id", "title", "about", "values"])) });
 const write = { sessionOnly: true, nativeIntent: true, data: view, responses: {
   "400": { description: "A value does not fit its setting. The error says what it can be. Nothing changed." },
   "403": { description: "Nobody with an account is signed in, or the organisation set this value." },
@@ -32,10 +38,14 @@ const write = { sessionOnly: true, nativeIntent: true, data: view, responses: {
   "503": { description: "Another window is saving the settings. Try again." }
 } };
 
+const oneName = { ...full({ name: { ...text, minLength: 1, maxLength: 40 } }), additionalProperties: false };
+
 const digest = { ...text, pattern: "^[a-f0-9]{64}$" };
 const keptView = full({
   settings: list(object({ ...words, id: text, from: { ...text, enum: ["default", "workspace"] }, file: { ...text, description: "The signed file it stands in." },
     at: { ...text, description: "Where it stands in that file." } }, [...always, "file", "at"])),
+  start: { type: ["object", "null"], description: "The set Usual here: what an owner suggests to everybody who works here. Send the wanted values to PATCH /settings. Null: nothing is suggested.",
+    properties: { id: text, title: text, about: text, values: { type: "object", additionalProperties: value } } },
   files: list(full({ file: text, seen: { type: ["string", "null"], description: "Send it back with a change. Null while nothing in this file can be changed." },
     problem: { type: ["string", "null"], description: "Why nothing in this file can be changed." } }))
 });
@@ -64,7 +74,7 @@ export function settingsOperations(): Paths {
     { method: "GET", path: "/settings", summary: "Read the signed-in person's settings", data: view,
       description: "Every personal setting with its words, its value and where the value comes from. Without an account the answer holds the defaults." },
     { method: "GET", path: "/settings/chat", summary: "Read what a new chat with one AI can choose", data: full({ settings: list(chatSetting) }),
-      query: { provider: text, model: text, tools: { ...text, enum: ["none", "workspace", "web"] } }, requiredQuery: ["provider", "tools"],
+      query: { provider: text, model: text, tools: { ...text, enum: ["none", "workspace", "web"] }, agentId: text }, requiredQuery: ["provider", "tools"],
       description: "Every chat setting with the values this AI takes, and the value that a new chat starts with. Send another one in settings when you start the chat." },
     { method: "GET", path: "/settings/month", summary: "Read what the signed-in person's chats cost this month",
       data: full({ month: { type: ["object", "null"], required: ["since", "usd", "uncounted"], additionalProperties: false, properties: { since: { type: "integer" }, usd: { type: "number" }, uncounted: { type: "integer" } } } }),
@@ -73,6 +83,15 @@ export function settingsOperations(): Paths {
       description: "values names the settings to change. null puts one back to its default. Either all of them change or none.",
       body: { ...full({ values: { type: "object", minProperties: 1, additionalProperties: value } }), additionalProperties: false } },
     { method: "DELETE", path: "/settings", ...write, summary: "Put all settings of the signed-in person back",
-      body: { ...full({ confirmed: { const: true } }), additionalProperties: false } }
+      body: { ...full({ confirmed: { const: true } }), additionalProperties: false } },
+    { method: "GET", path: "/settings/file", summary: "Read the signed-in person's settings as a file to take along", data: full({ text }),
+      query: { aboutMe: { const: "yes", description: "Also the lines of About you." } }, description: "Only what the person changed. It holds no key and no rule of the workspace." },
+    { method: "POST", path: "/settings/file", summary: "Read a file with settings without changing anything", sessionOnly: true, nativeIntent: true,
+      description: "The answer says what fits this AMC and what stays behind. Send the wanted values with PATCH /settings, and the wanted lines with POST /about-you/lines.",
+      data: full({ title: text, values: { type: "object", additionalProperties: value }, lines: list(full({ kind: text, text })), left: list(full({ what: text, why: text })) }),
+      body: { ...full({ text: { ...text, description: "The words of the file." } }), additionalProperties: false },
+      responses: { "400": { description: "FILE_REFUSED: AMC does not know this file. The error says what to choose." } } },
+    { method: "POST", path: "/settings/sets", ...write, summary: "Keep the signed-in person's settings as a set", description: "The same name again replaces that set.", body: oneName },
+    { method: "DELETE", path: "/settings/sets", ...write, summary: "Remove a set that the signed-in person kept", body: oneName }
   ]);
 }
