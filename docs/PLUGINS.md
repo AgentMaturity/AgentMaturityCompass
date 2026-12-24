@@ -1,5 +1,8 @@
 # Plugin Development Guide
 
+The page **Add-ons** also holds the plugins for Claude Code, which bring skills and commands for your AIs. Those are
+explained in [Skills](NATIVE_SKILLS.md#claude-code-plugins). This guide is about add-ons for AMC itself.
+
 ## Overview
 
 AMC plugins are **content-only** extension bundles. They do not run code. This is a deliberate security decision. Plugins extend AMC through declarative assets: assurance packs, policy configurations, compliance maps, adapters, and more.

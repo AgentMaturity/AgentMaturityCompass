@@ -431,8 +431,8 @@ export type SkillCommand =
   | { readonly kind: "unknown-skill"; readonly name: string; readonly known: readonly string[] }
   | { readonly kind: "message" };
 
-/** A `/name` or `/ns:name` is a bare word after the slash — `/usr/bin/thing` is a path someone typed. */
-const COMMAND = new RegExp(`^\\/(${SEGMENT}(?::${SEGMENT})?|[a-zA-Z0-9][a-zA-Z0-9_-]*)(?:\\s+([\\s\\S]*))?$`);
+/** A `/name`, `/ns:name` or, for a command of a plugin, `/plugin:ns:name` is a bare word after the slash — `/usr/bin/thing` is a path someone typed. */
+const COMMAND = new RegExp(`^\\/(${SEGMENT}(?::${SEGMENT}){0,2}|[a-zA-Z0-9][a-zA-Z0-9_-]*)(?:\\s+([\\s\\S]*))?$`);
 
 /**
  * Read a user's line as a skill invocation, or as an ordinary message.

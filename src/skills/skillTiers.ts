@@ -13,7 +13,7 @@ import { verifySkillSignature, type SignatureVerdict } from "./skillSignature.js
 import { readSkillTrust, realSkillPath, reviewKey, type SkillTrustOptions, type SkillTrustStore } from "./skillTrustStore.js";
 import { scanSkillFiles, type SkillTreeScan } from "./skillTreeScan.js";
 import { isReadyPlace, readyAsWritten, readyTasks } from "./readyTasks.js";
-import { onlyWhenAsked, readSkillSwitches, type OnlyWhenAsked, type SkillSwitches } from "./skillSwitches.js";
+import { isPluginOff, onlyWhenAsked, readSkillSwitches, type OnlyWhenAsked, type SkillSwitches } from "./skillSwitches.js";
 import { pluginSkillLayers } from "./claudePlugins.js";
 
 /**
@@ -24,7 +24,7 @@ import { pluginSkillLayers } from "./claudePlugins.js";
  * apart and before them, so a skill wins over a command of its name and a link among the commands costs no skill.
  *   1. `~/.agents/skills` (the home folder that Codex, Cursor, Gemini CLI and others share),
  *   2. `~/.claude/skills` (Claude Code's home skills; `AMC_CLAUDE_HOME` moves the `.claude` folder),
- *   3. the skills of plugins a person added (`amc skills add-plugin`), named `<plugin>:<skill>`,
+ *   3. the skills and commands of plugins a person added (`amc skills add-plugin`) and did not switch off, named `<plugin>:<skill>`,
  *   4. each project `.claude/skills` beside an `.amc/skills` the caller already admitted (so only in a trusted folder),
  *   5. the roots `workspaceSkillRoots` returns: AMC's own home first, then the folder's.
  * Newly read roots sit below AMC's own, so they can never shadow a skill that loads today. Each new layer, and AMC's home,
@@ -80,7 +80,7 @@ export interface GovernOptions extends SkillTrustOptions {
   readonly claudeHome?: string;
 }
 
-interface Layer { readonly root: string; readonly scope: SkillScope; readonly namespace?: string; readonly source?: string }
+interface Layer { readonly root: string; readonly scope: SkillScope; readonly namespace?: string; readonly source?: string; readonly commands?: "only" }
 
 export function defaultClaudeHome(env: NodeJS.ProcessEnv = process.env): string {
   const set = env.AMC_CLAUDE_HOME?.trim();
@@ -95,7 +95,8 @@ export function newLayers(roots: readonly string[], store: SkillTrustStore | "co
   if (roots.length === 0) return [];
   const projects = roots.filter(root => basename(root) === "skills" && basename(dirname(root)) === ".amc")
     .map(root => ({ root: join(dirname(dirname(root)), ".claude", "skills"), scope: "claude-project" as const }));
-  const plugins = store === "corrupt" ? [] : pluginSkillLayers(store.plugins).map(layer => ({ ...layer, scope: "plugin" as const }));
+  const switches = readSkillSwitches(opts);
+  const plugins = store === "corrupt" ? [] : pluginSkillLayers(store.plugins.filter(one => !isPluginOff(switches, one.name))).map(layer => ({ ...layer, scope: "plugin" as const }));
   // Already among the roots when the person works in the home folder itself.
   const shared = [sharedAgentsFolder("skills")].filter(root => !roots.includes(root)).map(root => ({ root, scope: "agents-home" as const }));
   return [...shared, { root: join(opts.claudeHome ?? defaultClaudeHome(opts.env), "skills"), scope: "claude-home" }, ...plugins, ...projects];
@@ -267,7 +268,7 @@ export function* governedSkillSteps(roots: readonly string[], opts: GovernOption
   const base = apart.reduce((lower, upper) => overlaySkillCatalogs(lower, upper));
   const entries = new Map<string, Entry>();
   for (const task of roots.length === 0 ? [] : readyTasks()) if (reading?.name === undefined || reading.name === task.skill.name) entries.set(task.skill.name, { winner: comesWithAmc(task, ctx), shadows: [], alsoHeld: [] });
-  for (const layer of newLayers(roots, store, opts)) for (const commands of layer.scope.startsWith("claude-") ? ["only", false] as const : [false] as const) {
+  for (const layer of newLayers(roots, store, opts)) for (const commands of layer.scope.startsWith("claude-") ? ["only", false] as const : [layer.commands ?? false] as const) {
     const onlyName = layer.namespace && reading?.name ? reading.name.slice(layer.namespace.length + 1) : reading?.name;
     const catalog = yield* skillCatalogSteps([layer.root], undefined, { ...options, ...(onlyName !== undefined && { onlyName }), commands });
     for (const skill of catalog.skills) {

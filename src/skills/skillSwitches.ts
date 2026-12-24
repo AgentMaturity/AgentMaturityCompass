@@ -14,7 +14,8 @@ import type { SkillTrustOptions } from "./skillTrustStore.js";
  *
  * It is a file of its own (`<AMC home>/state/skill-switches.json`) because the store of decisions is read strictly: a word
  * more in it would make an older AMC refuse every accepted skill. A switch only takes something away. While AMC cannot
- * read this file, no AI starts a skill by itself.
+ * read this file, no AI starts a skill by itself, and nothing of an added plugin loads. `plugins` holds the names of the
+ * plugins that are switched off.
  */
 export const SKILL_SWITCHES_REL = "state/skill-switches.json";
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -45,19 +46,33 @@ export function onlyWhenAsked(switches: SkillSwitches | "corrupt", realPlace: st
   return isClosed(switches, realPlace) ? "skill" : null;
 }
 
+/** Did a person switch this plugin off? While the file cannot be read, AMC does not know, so every plugin is off. */
+export const isPluginOff = (switches: SkillSwitches | "corrupt", name: string): boolean => switches === "corrupt" || Object.hasOwn(switches.plugins ?? {}, name);
+
 const without = <T>(record: Readonly<Record<string, T>>, keys: readonly string[]): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key)));
 
-/** Closes or opens the skills at these places, or all of them. The caller has made sure that a person decided it. */
-export function switchSkills(which: readonly string[] | "all", closed: boolean, by: string, opts: SkillTrustOptions = {}): void {
+type Note = z.infer<typeof closedSchema>;
+function changeSwitches(by: string, opts: SkillTrustOptions, change: (now: SkillSwitches, note: Note) => SkillSwitches): void {
   const home = homeOf(opts);
   mkdirSync(home, { recursive: true, mode: 0o700 });
   withControlFileLock({ root: ensureContainedDir(home, "state"), name: "skill-switches", operation: () => {
     const now = readSkillSwitches(opts);
     if (now === "corrupt") throw new Error(`${home}/${SKILL_SWITCHES_REL} cannot be read`);
-    const { all: _all, ...rest } = now, note = { at: new Date().toISOString(), by };
-    const next: SkillSwitches = which === "all" ? { ...rest, ...(closed ? { all: note } : {}) }
-      : { ...now, only: { ...without(now.only, which.map(sha256Hex)), ...(closed ? Object.fromEntries(which.map(place => [sha256Hex(place), note])) : {}) } };
-    writeContained(home, SKILL_SWITCHES_REL, canonicalize(fileSchema.parse(next)), 0o600);
+    writeContained(home, SKILL_SWITCHES_REL, canonicalize(fileSchema.parse(change(now, { at: new Date().toISOString(), by }))), 0o600);
   } });
   houseChanged(home, "SKILLS_CHANGED");
+}
+
+/** Closes or opens the skills at these places, or all of them. The caller has made sure that a person decided it. */
+export function switchSkills(which: readonly string[] | "all", closed: boolean, by: string, opts: SkillTrustOptions = {}): void {
+  changeSwitches(by, opts, (now, note) => {
+    const { all: _all, ...rest } = now;
+    return which === "all" ? { ...rest, ...(closed ? { all: note } : {}) }
+      : { ...now, only: { ...without(now.only, which.map(sha256Hex)), ...(closed ? Object.fromEntries(which.map(place => [sha256Hex(place), note])) : {}) } };
+  });
+}
+
+/** Switches an added plugin off or on. */
+export function switchPlugin(name: string, off: boolean, by: string, opts: SkillTrustOptions = {}): void {
+  changeSwitches(by, opts, (now, note) => ({ ...now, plugins: { ...without(now.plugins ?? {}, [name]), ...(off ? { [name]: note } : {}) } }));
 }

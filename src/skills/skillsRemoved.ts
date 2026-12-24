@@ -45,6 +45,15 @@ export function setSkillAside(skill: SkillPlace, amcHome: string = resolveAmcHom
   houseChanged(amcHome, "SKILLS_CHANGED");
 }
 
+const PLUGIN_COPY = /^claude-plugins\/[^/]+$/;
+/** Moves the copy of a plugin that AMC fetched out of the folder where AMC reads it. A folder that somebody else keeps is never touched; then it answers false. */
+export function setPluginAside(root: string, amcHome: string = resolveAmcHome()): boolean {
+  const home = realSkillPath(amcHome), rel = relative(home, realSkillPath(root)).split(sep).join("/");
+  if (!PLUGIN_COPY.test(rel) || !isPlainRelativePath(rel) || !isTaken(join(home, rel))) return false;
+  renameSync(join(home, rel), join(ensureContainedDir(home, `${newLot()}/${dirname(rel)}`), basename(rel)));
+  return true;
+}
+
 /** Every removed skill, the one removed last first. */
 export function removedSkills(amcHome: string = resolveAmcHome(), options?: Parameters<typeof buildSkillCatalog>[2]): RemovedSkill[] {
   const home = realSkillPath(amcHome);

@@ -18,7 +18,11 @@ The new page **Hooks** says every hook of a folder as a sentence and shows the p
 
 In the terminal chat, `/skills` lists your skills and starts one, `/skills waiting` names the ones that wait for you and why, and `/hooks` says whether your hooks run. Both pages say when a change counts and have the button **Read again**.
 
+The page **Add-ons** shows the plugins for Claude Code that you added: where each came from, its version, how many of its skills work or wait, and what AMC does not start. An owner switches one off or on, removes it, or takes another version. **Add a plugin** takes an address and an exact version, shows what is inside, and keeps it after a second password. The commands in a plugin's folder `commands` work now too. New routes: `GET /api/v1/addons`, `POST /api/v1/addons/look`, `POST /api/v1/addons/add` and `POST /api/v1/addons/decision`. AMC sets the copy of an older version aside now. An older version of AMC does not know the switch and would use the plugin again.
+
 freeze-exception: SH-UI - `amc skills accept` Accept several skills at once, only where AMC read every file and found nothing.
 freeze-exception: SH-UI - `amc skills by-itself` Let an AI start skills by itself, or only when you type a name; for all skills, or for one.
+freeze-exception: SH-UI - `amc skills plugins` Show the added Claude Code plugins: where each came from, what works and what waits.
+freeze-exception: SH-UI - `amc skills plugin` Switch an added Claude Code plugin off or on, or remove it.
 freeze-exception: SH-UI - `amc native-extension hooks off` Switch one hook off, such as PreToolUse:1, or all of them for now.
 freeze-exception: SH-UI - `amc native-extension hooks on` Switch one hook on again, or all of them.

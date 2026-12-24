@@ -1,0 +1,37 @@
+/** /api/v1/addons in Studio's API description. src/api/pluginAddons.ts answers it and docs/PLUGINS.md explains it. */
+import { full, integer, list, only, protectedEndpoints, text, type Paths } from "../studio/protectedOpenapi.js";
+
+const orNull = (description: string) => ({ type: ["string", "null"], description });
+const password = { ...text, format: "password", minLength: 1, maxLength: 1_024, description: "The owner's own password, checked again. It is never written down." };
+const mark = (description: string) => ({ ...text, pattern: "^[a-f0-9]{64}$", description });
+const address = { ...text, maxLength: 2_200, description: "An https address of a repository, or a link to one version of it." };
+const version = { ...text, maxLength: 100, description: "The whole commit, 40 letters and digits. Empty when the link names it." };
+const plugin = full({
+  name: text, state: { ...text, enum: ["on", "off", "changed", "gone"], description: "`changed`: its manifest is another one than on the day it was added, so nothing of it loads." },
+  address: orNull("Null for a plugin from a folder of this computer."), version: orNull("The commit."), folder: text, addedAt: text, mark: mark("The fingerprint of the manifest that a person added."),
+  work: { ...integer, description: "Skills that work." }, wait: { ...integer, description: "Skills that wait for a person." }, refused: { ...integer, description: "Skills that AMC refuses." },
+  leaves: { ...text, description: "What it brings and AMC does not start, as a sentence." }
+});
+const addons = full({ plugins: list(plugin), counts: { ...text, description: "When a change of them counts." } });
+const found = full({
+  name: text, address: text, host: text, version: text, files: integer, bytes: integer, mark: mark("The fingerprint of all its files."), skills: list(full({ name: text, about: text })), skillCount: integer, leaves: text,
+  instead: { ...full({ address: orNull("Null for a folder."), version: orNull("Null for a folder."), folder: text }), nullable: true, description: "The plugin of this name that goes away for this one." }
+});
+const responses = {
+  "400": { description: "AMC did not understand the request." },
+  "403": { description: "Not an owner with an account at this computer, an AI's process, a wrong password, or records that do not verify." },
+  "409": { description: "The plugin is not in a state for this step, the address gave other files than before, or AMC could not fetch it. Nothing was changed." },
+  "429": { description: "Too many wrong passwords. Retry-After says how many seconds to wait." }
+};
+const write = { method: "POST", sessionOnly: true, nativeIntent: true, responses } as const;
+
+export function addonsOperations(): Paths {
+  return protectedEndpoints("Add-ons", [
+    { method: "GET", path: "/addons", sessionOnly: true, summary: "Read the plugins of Claude Code that a person added, and what works", data: addons, description: "Only a workspace owner on this computer can read them." },
+    { ...write, path: "/addons/look", data: found, summary: "Fetch a plugin and show what is in it", description: "Writes a signed row first. Keeps nothing and starts nothing.", body: only({ address, version, password }) },
+    { ...write, path: "/addons/add", data: addons, summary: "Fetch the same version again and keep it", description: "Its skills wait until a person accepts each one. A plugin of this name that is here already is set aside.",
+      body: only({ address, version, mark: mark("What `POST /addons/look` returned."), password }) },
+    { ...write, path: "/addons/decision", data: addons, summary: "Switch a plugin off or on, or remove it", description: "Removing sets the copy that AMC fetched aside. A folder of this computer stays where it is.",
+      body: only({ decision: { ...text, enum: ["on", "off", "remove"] }, name: text, mark: mark("The `mark` of the plugin that the person looks at."), password }) }
+  ]);
+}

@@ -78,7 +78,8 @@ function homeRoots(credentialsHome: string | undefined, env: NodeJS.ProcessEnv):
   // By real path, as `workspaceSkillRoots` names a home: one reached through a link would otherwise look new in every session.
   return [...homes.map(home => ({ path: join(realSkillPath(home), "skills"), commands: true })),
     { path: sharedAgentsFolder("skills"), commands: false }, ...["skills", "commands"].map(inner => claudeRoot(join(defaultClaudeHome(env), inner), inner)),
-    ...plugins.map(layer => ({ path: layer.root, commands: false }))];
+    // One that is switched off is watched too: switched on during a chat, its skills would otherwise look written by that chat.
+    ...plugins.map(layer => ({ path: layer.root, commands: layer.commands ?? false }))];
 }
 
 /** What every watched skill looks like now, keyed by real path. A walk (`full`) also looks for new roots. */

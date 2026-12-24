@@ -162,12 +162,32 @@ climbs out with `..`, or breaks a limit, makes the skill a listed problem. Files
 ### Claude Code plugins
 
 `amc skills add-plugin <folder>` adds a plugin from a folder on this machine that holds `.claude-plugin/plugin.json`.
-AMC reads `name` and `skills` (default: the `skills` folder; each path must stay inside the plugin folder). The plugin's
-skills appear as `<plugin>:<skill>` and load only once reviewed or signed. Its hooks, MCP servers, commands and agents are
-listed, never started. If the manifest changes, AMC stops reading the plugin until you add it again.
+AMC reads `name` and `skills` (default: the `skills` folder; each path must stay inside the plugin folder), and the
+command files in its folder `commands`. They appear as `<plugin>:<skill>` and load only once reviewed or signed. When the
+manifest names other places for its commands, AMC leaves the folder `commands` out, as Claude Code does. Its hooks, MCP
+servers and agents are counted, in the manifest and in the usual places (`hooks/hooks.json`, `.mcp.json`, `agents/`), and
+never started. If the manifest changes, AMC stops reading the plugin until you add it again.
 
-`amc skills add-plugin --git <url> --commit <sha>` fetches a plugin from git at one commit. This is implemented but NOT
-TESTED, and it has never fetched from a real remote. The rules:
+The page **Add-ons** (Connections, then Pro) shows every plugin that you added, where it came from, which version it is,
+how many of its skills work and how many wait. An owner at this computer does the same there as in a terminal:
+
+| On the page | In a terminal |
+|---|---|
+| The list | `amc skills plugins` |
+| The switch on a card | `amc skills plugin off <name>`, `amc skills plugin on <name>` |
+| **Remove it** | `amc skills plugin remove <name>` |
+| **Add a plugin**, **Take another version** | `amc skills add-plugin --git <url> --commit <sha>` |
+
+A plugin that is off brings nothing into any chat, also not when you type a name. Its place in the list and your decisions
+about its skills stay. Removing sets the copy that AMC fetched aside, under `<AMC home>/removed-skills`. A plugin that you
+added from your own folder keeps that folder.
+
+On the page you type an address and a version, or paste a link to one commit. AMC fetches twice: once to show what is in
+the plugin, and once more, after you typed your password again, to keep it. The second copy must have the same files as the
+first. Before each fetch AMC writes a signed row with the address, the version and who asked.
+
+`amc skills add-plugin --git <url> --commit <sha>` fetches a plugin from git at one commit. AMC was tried with local
+repositories only, and it has never fetched from a real remote. The rules for the terminal and the page:
 
 - You run it at an interactive terminal; an AI agent's process, or a workspace in agent mode, is refused before anything
   is fetched. AMC has no signed host allow-list for skills or extensions, so you confirm the host by typing it (for
@@ -193,7 +213,7 @@ TESTED, and it has never fetched from a real remote. The rules:
 - The plugin's record keeps the URL and the commit. `amc skills list` and `inbox` show "fetched from <url> at <commit>"
   beside each of its skills, and the session's signed skill discovery row names the same source. The record itself lives
   in `<AMC home>/state/skill-trust.json`, which is not signed. Adding the same plugin at another commit lands in another
-  folder, so each of its skills needs a new review. The folder of the earlier commit is left in place.
+  folder, so each of its skills needs a new review. AMC sets the folder of the earlier commit aside.
 
 ### Importing from Claude Code or Codex
 
