@@ -31,6 +31,12 @@ export function chatCopyFor(workspace: string, sessionId: string, next: { readon
   return "whole";
 }
 
+/** The rows of this chat are not in the record any more: the file was moved, emptied or put back from an older copy. */
+export function recordGone(workspace: string, sessionId: string): boolean {
+  try { loadSessionEventHistory({ workspace, sessionId }); return false; }
+  catch (error) { return error instanceof SessionHistoryRefused && error.code === "MISSING"; }
+}
+
 /** True only when the record shows that nothing went to an AI since then: no chat that began after it holds a request, and `opened`, an old chat that goes on, holds no new one. */
 export function nothingWasSent(workspace: string, since: number, opened: string | null = null): boolean {
   try {
