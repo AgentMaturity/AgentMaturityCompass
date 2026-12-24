@@ -5,11 +5,11 @@ import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import {
-  COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, keepNext, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, remember, same, sees, stays
+  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, keepNext, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, pickName, remember, same, sees, stays
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { again, question } from "./ask.js";
-import { now, openChat, usable } from "./flow.js";
+import { inMenu, now, openChat } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { helperGroup, scope } from "./programView.js";
 import { factsLine, pricesNote } from "./aiFacts.js";
@@ -40,8 +40,8 @@ export function menu({ show }, button, title, content, look = "") {
 let offered = [], picked = take;
 const offer = (ai, now) => {
   offered.push(ai);
-  return line(madeUp(ai) ? "eye" : onThisComputer(ai) ? "computer" : "cloud", modelOf(ai), {
-    act: "take", val: offered.length - 1, text: html`${whereTo(ai)}${factsLine(ai)}`, on: now ? same(ai, now) : undefined
+  return line(madeUp(ai) ? "eye" : onThisComputer(ai) ? "computer" : "cloud", pickName(ai), {
+    act: "take", val: offered.length - 1, text: html`${calledOf(ai) && `${modelOf(ai)} · `}${whereTo(ai)}${factsLine(ai)}`, on: now ? same(ai, now) : undefined
   });
 };
 function whereTo(ai) {
@@ -57,12 +57,13 @@ const small = (can) => (offerOf(can, { provider: SMALL })?.models ?? []).map(({ 
   ({ provider: SMALL, model: id, name, leaves: false, pictures: false }));
 const houseOf = (provider) => (provider === PLAN ? "your ChatGPT plan" : companyOf({ provider }));
 
-/** The AIs that this browser knows, then a way to the others of the same companies. The one that answers now has a mark. */
+/** The AIs of the menu, then a way to the others of the same companies. The one that answers now has a mark. */
 export function choices({ can, ai: now }, { without, pick = take } = {}) {
   offered = [];
   picked = pick;
-  const known = usable(can), own = small(can).filter((ai) => !offerOf(can, ai)?.refused && !known.some((one) => same(one, ai)));
-  const ais = [...known.slice(0, 6), ...own].filter((ai) => !without || !same(ai, without));
+  const listed = inMenu(can, without), here = !without && now && !listed.some((one) => same(one, now)) && !madeUp(now) && now.model && !now.helperId;
+  const known = here ? [...listed, now] : listed, own = small(can).filter((ai) => !offerOf(can, ai)?.refused && !known.some((one) => same(one, ai)));
+  const ais = [...known, ...own].filter((ai) => !without || !same(ai, without));
   const more = can.providers.filter(p => !p.refused).filter(({ id, credential }) => id === PLAN || ((Object.hasOwn(COMPANIES, id) || id === "openai-responses") && credential?.configured)
     || (Object.hasOwn(PROGRAMS, id) && ais.some(({ provider }) => provider === id)));
   return html`${unavailable(can)}${ais.map((ai) => offer(ai, without ? null : now))}${more.length > 0 && html`<hr>`}${more.map(({ id }) =>

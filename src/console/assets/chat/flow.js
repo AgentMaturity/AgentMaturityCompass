@@ -44,12 +44,19 @@ export function now(state) {
   };
 }
 
-function available(can, ai) {
+/** Whether this AI can answer now, as far as this page knows. */
+export function available(can, ai) {
   const offer = offerOf(can, ai);
   return offer && !offer.refused && (offer.local || offer.credential?.configured !== false)
     && (!ai.model || !offer.models || offer.models.some(model => model.id === ai.model));
 }
 
+const mine = can => ordered(can).filter(ai => available(can, ai));
+/** The menu: the AIs that the person chose for it, in their order. Without any, the last six that this browser knows. */
+export const inMenu = (can, without) => {
+  const own = mine(can).filter(ai => !without || !same(ai, without));
+  return own.length ? own : usable(can).slice(0, 6);
+};
 /** The AIs that can answer now: the ones that this browser knows, the last chosen one first, then the others of the order. */
 export const usable = can => [...recall(), ...ordered(can).filter(ai => !recall().some(one => same(one, ai)))].filter(ai => available(can, ai));
 
@@ -59,7 +66,7 @@ export function aiFor(can, newest) {
   if (can.demo) return known({ provider: "stub" }); // the example has no other AI, so nobody has to choose
   const company = can.providers.find(({ id, credential, refused }) => !refused && credential?.configured && Object.hasOwn(COMPANIES, id));
   const ready = company?.id ?? can.providers.find(p => p.id === PLAN && !p.refused)?.id, next = nextOne();
-  return (next && available(can, next) ? next : null) ?? ordered(can).find(ai => available(can, ai)) ?? usable(can)[0]
+  return (next && available(can, next) ? next : null) ?? mine(can)[0] ?? usable(can)[0]
     ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? known(newest) : null) ?? (ready ? known({ provider: ready }) : null);
 }
 
@@ -103,7 +110,7 @@ export function stateFor(state, chat) {
     observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat ? chat.task.tools === "web" : usualWeb(state.can, ai), folder: null, two: null, halted: null
+    times: [], used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: chat ? chat.task.tools === "web" : usualWeb(state.can, ai), folder: null, two: null, halted: null
   };
 }
 

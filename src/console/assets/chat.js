@@ -16,6 +16,7 @@ import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, w
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
+import { acts as kindActs, kinds } from "./chat/kinds.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
@@ -112,7 +113,7 @@ const usualNote = text => text && html`<p class="small" role="status">${text}</p
 
 const fresh = (view, me) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${bar(view, true)}${usualNote(whyNot(view.can, view.ai))}${keepMyWork(me)}
+  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${bar(view, true)}${usualNote(whyNot(view.can, view.ai))}${kinds(view)}${keepMyWork(me)}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}
@@ -245,6 +246,7 @@ function seek(target, { say }) {
 /* ---- the presses ---- */
 
 const acts = {
+  ...kindActs,
   async decide(step, button, api) {
     await decide(step, button, api);
     await look();

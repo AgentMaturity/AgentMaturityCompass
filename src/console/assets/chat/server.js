@@ -2,7 +2,7 @@
 import { apiGet, apiNativeRequest, getCurrentUser, withBase } from "../api.js";
 import { owner } from "../self/facts.js";
 import { askRecord } from "../evidence/ask.js";
-import { PLAN } from "./ais.js";
+import { PLAN, useNames } from "./ais.js";
 import { programProblem } from "./programView.js";
 
 import { agent } from "./taskAddress.js";
@@ -19,6 +19,7 @@ export async function options() {
   checkSession(data);
   if (data.agentId && data.agentId !== agent()) throw new Error("AMC returned setup for another agent.");
   proof = data.nativeCsrfToken;
+  useNames(data.start?.ais);
   const me = getCurrentUser();
   return { ...data, owner: owner(me) && !me.isAdmin };
 }

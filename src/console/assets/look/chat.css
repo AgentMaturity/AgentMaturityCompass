@@ -561,8 +561,15 @@
   font-size: 20px;
 }
 
-.c-ideas {
+.c-ideas,
+.c-kinds {
   justify-content: center;
+}
+
+.c-kinds .pill[aria-pressed=true] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ground);
 }
 
 /* ---- two answers to one question ---- */
