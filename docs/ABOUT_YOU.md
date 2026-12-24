@@ -14,12 +14,21 @@ One file for each person, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`
 It holds:
 
 - your lines: at most 24, each up to 160 characters. The lines that go along with a message have at most 1,500 characters together. AMC notes for each line a number, what it is about, the day, and where it came from: you wrote it, you said yes to a question from AMC, or you brought it from another assistant. When you change the words of a line, AMC notes that you wrote it on that day.
+- your text for every AI: one text with up to 4,000 characters and its own line breaks. See below.
 - your AIs in the order you like them, the AI you want first for a kind of work, and the AI companies that get no lines.
 - which buttons under an answer you pressed, how often and in which chats, and what you answered when AMC asked about them. No word of a chat is in it. AMC shows a button only while it has a question about it.
 
-AMC does not keep a line in which it finds an email address, a phone number, an ID number, a card number, a key, a password or another long number. It says what it found, and you use other words. It can miss one, so do not write such things here.
+AMC does not keep a line, or a text with a line, in which it finds an email address, a phone number, an ID number, a card number, a key, a password or another long number. It says what it found, and you use other words. It can miss one, so do not write such things here.
 
 Only the computer account that runs AMC, and an administrator of that computer, can read the file. It is not encrypted and not signed. AMC does not change it for a program that an AI agent started. It knows such a program by the marks that agents leave in its environment, and AMC leaves one in the commands and hooks that it runs for an AI. A program of that computer account without such a mark can still change the file. An outside agent or a tool server that you connect gets no mark from AMC.
+
+## One text for every AI
+
+"What every AI should know" is the place for a longer text, as Claude Code, Codex and ChatGPT have it. Write it at the top of the page About you, or open Settings, "What every AI is told", and press "Write". In the terminal, type `amc me always "Use metric units."` or `amc me always --file notes.md`. The page "Bring your things" can take a `CLAUDE.md` or an `AGENTS.md` over as one text.
+
+It counts for your account in this folder, and everything on this page about lines holds for it too: who gets it, the pause, a company that you switch off, a regulated project, a chat that stops, and a copy of a chat. When a line of it looks like a key, a password or an address, AMC keeps nothing and names the number of that line.
+
+The whole text goes along with the first message of a chat, and again after you change it, after you ask another AI, or after a long chat was shortened. The messages between only name it by a random number. An AI on this computer gets the whole text with each message, because it can lose the beginning of a long chat. When you switch the text off or delete it, your next message no longer names it, and AMC has told the AI that it then no longer holds.
 
 ## Which AI gets it
 
@@ -63,7 +72,7 @@ AMC counts when you press a button such as Shorter under an answer. When you pre
 ## What deleting does
 
 - AMC does not add a line to your next message when you deleted it or switched it off. A changed line goes along with its new words.
-- Deleting everything removes your lines, your choices and what AMC counted. The list of the companies that you switched off stays, so none of them gets lines again without your yes. When AMC cannot read that list, it deletes the whole file. Then check which companies are switched off.
+- Deleting everything removes your lines, your text, your choices and what AMC counted. The list of the companies that you switched off stays, so none of them gets lines again without your yes. When AMC cannot read that list, it deletes the whole file. Then check which companies are switched off.
 - Old chats keep the words. The signed record of a chat holds what the AI was given, and AMC does not change records. For each line it also names a random number and what the line is about, and it holds a mark of you: the first 16 characters of a checksum of your account number, or of `this-computer`, and the number of the chat. When you go on with an old chat, its AI still sees the earlier messages, with the lines that came with them. Start a new chat to leave them behind.
 - A copy of a chat, for example to ask another AI, leaves the lines out. Earlier answers in it can still repeat them. The next message in it brings the lines of that day.
 - When AMC shortened a long chat, the short version was written by an AI and can repeat a wish.
@@ -74,6 +83,8 @@ AMC counts when you press a button such as Shorter under an answer. When you pre
 ```bash
 amc me                              # shows your lines with their numbers
 amc me add "Short answers first."   # keeps a line
+amc me always "Use metric units."   # keeps one text for every AI; --file notes.md takes it from a file
+amc me always --off                 # switches the text off; --on switches it on again
 amc me off 2                        # switches line 2 off; add the same sentence again to switch it on
 amc me forget 2                     # deletes line 2
 amc me forget --all                 # deletes everything; companies you switched off stay switched off
@@ -91,9 +102,10 @@ Every route works on the file of the signed-in person. No role opens the file of
 
 | Route | Does |
 | --- | --- |
-| `GET /api/v1/about-you` | Your lines and choices, the exact words that go along with a message, the questions that wait for an answer, and whether this project lets an AI get the lines |
+| `GET /api/v1/about-you` | Your lines, your text and your choices, the exact words that go along with a message, the questions that wait for an answer, and whether this project lets an AI get the lines |
 | `PATCH /api/v1/about-you` | `on`, `hiddenFrom`, `order`, `work` |
 | `DELETE /api/v1/about-you` | Deletes everything but the list of companies that are switched off. The body is `{"confirmed":true}` |
+| `PUT /api/v1/about-you/always` | Keeps your text for every AI with `text`, or switches it with `on`. An empty text takes it away |
 | `POST /api/v1/about-you/lines` | Keeps one line, or up to 24 together |
 | `PATCH`, `DELETE /api/v1/about-you/lines/{id}` | Changes, switches or deletes one line |
 | `POST /api/v1/about-you/signals` | Counts one press and answers with a question or `null` |

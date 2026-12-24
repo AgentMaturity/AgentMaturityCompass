@@ -3,7 +3,7 @@ import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { onReturn, stale } from "../self/reads.js";
 import { change, get, loadMine, writes } from "./common.js";
-import { choices, companyChange, questions } from "./facts.js";
+import { choices, companyChange, ownCount, questions } from "./facts.js";
 
 const path = "about-you";
 export const load = ({ me }) => loadMine(me, path, async () => {
@@ -41,7 +41,7 @@ export const acts = {
   "v-as": (as, _, api) => api.draw({ as }),
   "v-copy": (_, button, api) => api.copy(api.state.note.goesAlong.text, { button }),
   "v-wipe": (_, b, api) => api.ask("Delete everything about you?",
-    "All lines, what AMC noticed, the pause and your AI choices go. Companies you switched off stay off. AMC may ask again. Old chats keep the words they were given. You cannot take this back.",
+    "All lines, your text, what AMC noticed, the pause and your AI choices go. Companies you switched off stay off. AMC may ask again. Old chats keep the words they were given. You cannot take this back.",
     html`${btn("Delete everything", { act: "v-wiped" })}${btn("Keep it", { act: "amc-shut", quiet: true })}`),
   ...writes({
     "v-name": (_, form, api) => {
@@ -56,6 +56,13 @@ export const acts = {
       const text = form.elements.words.value;
       return id === "new" ? add(api, api.state.kind, text) : save(api, "/lines/" + encodeURIComponent(id), { text }, "PATCH");
     },
+    "v-own": async (_, form, api) => {
+      const text = form.elements.words.value;
+      if (!text.trim() && !api.state.note.always) return api.toast("Write what every AI should know first.");
+      await save(api, "/always", { text }, "PUT", { own: undefined, first: false });
+    },
+    "v-own-on": (_, b, api) => save(api, "/always", { on: !api.state.note.always.on }, "PUT"),
+    "v-own-gone": (_, b, api) => save(api, "/always", { text: "" }, "PUT", { own: undefined, first: false, result: "Deleted. Old chats keep the words they were given." }),
     "v-switch": (id, _, api) => save(api, "/lines/" + encodeURIComponent(id), { on: !line(api, id).on }, "PATCH"),
     "v-delete": (id, _, api) => save(api, "/lines/" + encodeURIComponent(id), {}, "DELETE", {
       gone: api.state.note.allowed && line(api, id).on ? line(api, id) : null, result: "Forgotten. Old chats keep the words they were given.", first: false
@@ -90,18 +97,23 @@ export function mount(main, api) {
     void get(path + "/used").then(data => api.draw({ recent: data.chats }), () => api.draw({ recent: null }));
   }
   const stop = onReturn(api, async (_, safe) => {
-    if (api.state.edit || main.querySelector("#v-name")?.value) return;
+    if (api.state.edit || api.state.own !== undefined || main.querySelector("#v-name")?.value) return;
     const before = api.state.note;
     try {
       const note = await get(path);
       if (safe() && api.state.note === before) api.draw({ note, reading: false, now: Date.now(), at: Date.now(), result: "" });
     } catch { if (safe()) api.toast(stale(api.state.at), { stay: true }); }
   });
-  const input = main.querySelector(".v-in");
+  const own = main.querySelector("#v-own-words");
+  own?.addEventListener("input", () => {
+    api.set({ own: own.value });
+    main.querySelector("#v-own-count").textContent = ownCount(own.value, api.state.note.limits);
+  });
+  const input = main.querySelector(".v-edit .v-in");
   if (!input) return stop;
   const count = () => {
     const n = api.state.note.limits.lineCharacters - input.value.length;
-    main.querySelector(".v-count").textContent = n < 0 ? -n + " too many" : n + " left";
+    main.querySelector(".v-edit .v-count").textContent = n < 0 ? -n + " too many" : n + " left";
   };
   count();
   input.addEventListener("input", () => { api.set({ draft: input.value }); count(); });

@@ -3,6 +3,9 @@ import { PROGRAMS, SMALL } from "../chat/ais.js";
 
 export const kinds = { name: "What to call you", answers: "How you like answers", language: "Your language",
   work: "Your work", tools: "Which AI for what" };
+/** The kinds a chat can have been given: the ones above, and the person's own text. */
+const given = { ...kinds, text: "Your text for every AI" };
+export const ownCount = (text, { textCharacters: most }) => `${text.length.toLocaleString("en")} of ${most.toLocaleString("en")} characters`;
 export const jobs = { write: "Texts", research: "Research", code: "Code", data: "Tables and numbers", plan: "Plans" };
 export const questions = {
   name: ["What should AMC call you?"],
@@ -23,9 +26,10 @@ export function noteHeading(note, back, preview) {
   if (!note.allowed) return ["Switched off here.", "No AI gets your note."];
   if (!note.on) return ["Paused.", "No AI gets new lines.", "Nothing is lost. Your lines wait behind the glass."];
   const n = note.lines.filter(l => l.on !== false).length;
-  if (!n && note.lines.length) return ["All lines are off.", "No lines go along."];
-  return [n ? count(n, "line") + " about you." : "Nothing about you yet.",
-    !n ? "Answer what you like." : note.goesAlong ? "Your chosen AIs can read this." : "No lines go along.",
+  const own = note.always?.on;
+  if (!n && note.lines.length && !own) return ["All lines are off.", "No lines go along."];
+  return [n ? count(n, "line") + " about you." : own ? "Your text for every AI." : "Nothing about you yet.",
+    !n && !own ? "Answer what you like." : note.goesAlong ? "Your chosen AIs can read this." : "Nothing goes along.",
     "AMC remembers what you tell it, and asks before it remembers anything else."];
 }
 
@@ -46,7 +50,7 @@ export function companyChange(was, company) {
 
 export function usedKinds(answer) {
   if (!answer) return "AMC cannot confirm what this chat was given.";
-  const used = new Set(answer.map(kind => kinds[kind]));
+  const used = new Set(answer.map(kind => given[kind]));
   return used.size ? "AMC included " + [...used].join(", ").toLowerCase() + "." : "AMC added no lines.";
 }
 

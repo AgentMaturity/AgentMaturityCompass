@@ -7,7 +7,8 @@
  * every other case the whole text goes out: a changed file, one that went and came back, a chat that was shortened, a
  * copy of a chat, a helper with rows of its own, a text that was redacted before it was kept, a row that cannot be read.
  *
- * What a person told about themselves has rules of its own (./aboutYouContext.ts) and is never touched here.
+ * The lines about a person go out with each message as they are. Their text for every AI is named by its random number, never
+ * by a mark of the words (./aboutYouContext.ts).
  */
 import type { NativeContextSession } from "../../agent/loopTypes.js";
 import { credentialOptionalOrigin } from "../../llm/providers/openaiCompatibleRoutes.js";
@@ -19,7 +20,7 @@ import { sha256Hex } from "../../utils/hash.js";
 import { cleanLabel } from "../../utils/untrustedFence.js";
 import { isContextSnapshot } from "../assembly/interpolate.js";
 import type { AssembledContext } from "../assembly/promptTypes.js";
-import { ABOUT_YOU_CONTEXT } from "./aboutYouContext.js";
+import { ABOUT_YOU_CONTEXT, textsIn } from "./aboutYouContext.js";
 import { WORKSPACE_INSTRUCTIONS_CONTEXT } from "./contextTypes.js";
 
 /** A shorter part costs no more than the line that would stand for it. */
@@ -33,14 +34,12 @@ export interface AskedAi { readonly providerId: string; readonly model: string }
  * Such a note is no new rule. A changed file always shows, because its own sha256 stands in the same line.
  */
 const withoutStep = (text: string): string => text.replace(/; touch event "[^"\n]{1,200}"/g, "");
-const sameText = ({ name, text }: AssembledContext): string => name === WORKSPACE_INSTRUCTIONS_CONTEXT ? withoutStep(text) : text;
 
 /** The line that stands for a part. It carries a mark of the exact text, so two versions of a part cannot be mixed up. */
-function unchangedLine(part: AssembledContext): string {
-  const { name, text } = part;
+function unchangedLine({ name, text }: AssembledContext): string {
   // Another part is known to the AI by its first words. They can come from a file, so they are cleaned like a path.
   const what = name === WORKSPACE_INSTRUCTIONS_CONTEXT ? "Workspace instructions" : `The part that begins "${cleanLabel(text.slice(0, 80))}"`;
-  return `${what}: unchanged, mark ${sha256Hex(sameText(part)).slice(0, 16)}. The whole text stands in an earlier snapshot of this chat and still holds.`;
+  return `${what}: unchanged, mark ${sha256Hex(name === WORKSPACE_INSTRUCTIONS_CONTEXT ? withoutStep(text) : text).slice(0, 16)}. The whole text stands in an earlier snapshot of this chat and still holds.`;
 }
 
 /**
@@ -69,20 +68,24 @@ function* snapshotsOf(session: NativeContextSession, rows: readonly EvidenceEven
   }
 }
 
+/** What can stand in the chat once: the text, the line that takes its place, and how two versions are compared. */
+interface Repeated { readonly text: string; readonly line: string; readonly same: (text: string) => string }
+const repeatedIn = (part: AssembledContext): readonly Repeated[] => (part.name === ABOUT_YOU_CONTEXT ? textsIn(part.text).map(one => ({ ...one, same: String }))
+  : [{ text: part.text, line: unchangedLine(part), same: part.name === WORKSPACE_INSTRUCTIONS_CONTEXT ? withoutStep : String }]).filter(({ text }) => text.length > WORTH_IT);
+
 /** The parts as they go out at this step. */
 export function withoutRepeats(session: NativeContextSession, parts: readonly AssembledContext[], route?: AskedAi): readonly AssembledContext[] {
-  const long = parts.filter(part => part.name !== ABOUT_YOU_CONTEXT && part.text.length > WORTH_IT);
-  if (long.length === 0) return parts;
+  const open = new Set(parts.flatMap(repeatedIn)), unchanged: Repeated[] = [];
+  if (open.size === 0) return parts;
   const rows = session.readEvents();
   if (mayForget(rows, route)) return parts;
-  const open = new Map(long.map(part => [part.name, { part, line: unchangedLine(part) }])), unchanged = new Map<string, string>();
   for (const snapshot of snapshotsOf(session, rows)) {
-    for (const [name, { part, line }] of open) {
-      if ((part.name === WORKSPACE_INSTRUCTIONS_CONTEXT ? withoutStep(snapshot) : snapshot).includes(sameText(part))) unchanged.set(name, line);
-      else if (snapshot.includes(line)) continue;
-      open.delete(name);
+    for (const one of open) {
+      if (one.same(snapshot).includes(one.same(one.text))) unchanged.push(one);
+      else if (snapshot.includes(one.line)) continue;
+      open.delete(one);
     }
     if (open.size === 0) break;
   }
-  return parts.map(part => ({ ...part, text: unchanged.get(part.name) ?? part.text }));
+  return parts.map(part => ({ ...part, text: unchanged.reduce((text, one) => text.replace(one.text, () => one.line), part.text) }));
 }

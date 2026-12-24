@@ -4,7 +4,7 @@ import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
 import { facts, lede } from "../look/parts/facts.js";
 import { notice, unavailable } from "./common.js";
-import { choices, jobs, kinds, noteHeading, origin, questions, recipients, usedKinds } from "./facts.js";
+import { choices, jobs, kinds, noteHeading, origin, ownCount, questions, recipients, usedKinds } from "./facts.js";
 
 const press = (label, act, val, quiet = false) => btn(label, { act, val, quiet });
 const named = (label, what, act, value) => html`<button type="button" class="btn" data-act="${act}"
@@ -58,10 +58,27 @@ function work(s) {
     ${btn("Put your AIs in order", { to: "./integrations?view=ais" })}</details>`;
 }
 
+/** One text of the person's own. A switched off text stays, and where nothing new may be kept it can still go away. */
+function always(s, write) {
+  const { always: own, limits } = s.note;
+  if (!own && !write) return "";
+  const typed = s.own ?? own?.text ?? "";
+  return html`<section class="v-kind v-mine"><h3>What every AI should know</h3><form data-act="v-own">
+    ${write ? html`<label class="sr" for="v-own-words">What every AI should know</label>
+      <textarea class="v-in" rows="4" name="words" id="v-own-words" aria-describedby="v-own-about v-own-count"
+        placeholder="For example: I write for customers in Spain. Use metric units.">${typed}</textarea>
+      <p class="v-count tiny" id="v-own-count">${ownCount(typed, limits)}</p>` : html`<pre class="v-exact">${own.text}</pre>`}
+    <p class="tiny" id="v-own-about">It counts for your account in this folder. It goes along when a chat begins and after you change it.</p>
+    ${!s.readOnly && html`<div class="v-do">${write && html`<button class="btn" type="submit">Save</button>`}
+      ${own && html`<button type="button" role="switch" class="v-sw" aria-checked="${String(own.on)}" aria-label="Your text goes along"
+        data-act="v-own-on"><i></i><span>${own.on ? "On" : "Off"}</span></button>${press("Delete the text", "v-own-gone", "", true)}`}</div>`}</form></section>`;
+}
+
 function front(s) {
   const { note } = s, write = note.allowed && !s.readOnly;
   return html`<h2>To every AI I ask</h2><p class="v-to">${note.goesAlong && note.allowed && note.on
     ? "Only AIs you allow may read this." : "Nothing here goes along with your questions."}</p>
+    ${always(s, write)}
     ${Object.entries(kinds).map(([kind, title]) => {
       const lines = note.lines.filter(l => l.kind === kind);
       const ask = write && s.first && questions[kind] && !s.skips?.includes(kind) && !lines.length;
@@ -99,7 +116,8 @@ function head(s, firms, text) {
       ${!back && note.allowed && !s.readOnly && btn(note.on ? "Pause" : "End the pause", { act: "v-pause", go: paused })}`}</div>
     <div class="v-pro pro">${facts([
       ["On the paper", `${note.lines.length} of ${note.limits.lines} lines`],
-      ["Goes along", text ? `${note.goesAlong.lines} ${note.goesAlong.lines === 1 ? "line" : "lines"}, ${note.goesAlong.characters} of ${note.limits.onCharacters.toLocaleString("en")} characters` : "Nothing"],
+      ["Your text", note.always ? `${ownCount(note.always.text, note.limits)}${note.always.on ? "" : ", off"}` : "None"],
+      ["Lines that go along", text ? `${note.goesAlong.lines} ${note.goesAlong.lines === 1 ? "line" : "lines"}, ${note.goesAlong.characters} of ${note.limits.onCharacters.toLocaleString("en")} characters` : "Nothing"],
       ["File", "state/about-you/<account number>.json in the AMC folder. The file is unsigned and unencrypted."],
       ["Kept", "The signed record of the chat includes the words sent after your question."]])}
       <p>In the terminal, lines belong to the account with the name of your computer account.</p>
@@ -131,7 +149,7 @@ function below(s, firms) {
         html`<div class="v-none"><p>${s.recent === null ? "AMC could not check your chats." : s.recent ? "No answer has used them yet." : "Checking your chats…"}</p>
           ${btn("See all your chats", { to: "./chat", quiet: true })}</div>`}</section>
     ${!s.readOnly && html`<section class="block v-part v-end"><h2>Start with an empty sheet</h2><div>
-      <p>AMC deletes your lines, what it noticed and your AI choices. Companies you switched off stay off.</p>
+      <p>AMC deletes your lines, your text, what it noticed and your AI choices. Companies you switched off stay off.</p>
       ${press("Delete everything", "v-wipe")}</div></section>`}`;
 }
 

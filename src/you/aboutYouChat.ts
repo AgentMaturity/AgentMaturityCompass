@@ -15,7 +15,7 @@ import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import type { EvidenceEvent } from "../types.js";
 import { mayGetLines } from "./aboutYouCompanies.js";
 import { aboutYouAllowed, browserPerson, terminalPerson } from "./aboutYouPerson.js";
-import { linesForAi } from "./aboutYouLines.js";
+import { wordsForAi } from "./alwaysText.js";
 import { NOTHING_KEPT, readAboutYou, type AboutYou } from "./aboutYouStore.js";
 
 interface Chat {
@@ -82,7 +82,7 @@ function linesFor(person: string, chat: Chat): readonly GivenLine[] {
   try {
     const value = kept(person, chat);
     if (value === "damaged") return [];
-    const lines = linesForAi(value);
+    const lines = wordsForAi(value);
     return lines.length > 0 && mayRead(value, chat) && !worksForOthers(chat) ? lines : [];
   } catch {
     // A wish is never worth a failed message: when anything here cannot be read, the AI gets no lines.

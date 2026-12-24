@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { Option, type Command } from "commander";
+import { changeAlways } from "./you/alwaysText.js";
 import { aiName } from "./you/aboutYouCompanies.js";
 import { addLines, changeLine, forgetLine, keptText } from "./you/aboutYouLines.js";
 import { assertAboutYouAllowed, terminalPerson } from "./you/aboutYouPerson.js";
@@ -43,10 +45,11 @@ function show(workspace: string, person: string): string {
     person === THIS_COMPUTER ? "About you, for the terminal of this computer. An account in the browser has its own lines."
       : "About you, for your account in this folder.",
     ...lines.flatMap(line => [`${line.number}. ${line.text}${line.on ? "" : " (off)"}`, `   ${cameFrom(line)}`]),
-    ...(lines.length === 0 && !damaged ? ['AMC keeps no lines about you yet. Add one: amc me add "Short answers first."'] : []),
+    ...(view.always === null ? [] : [`Your text for every AI${view.always.on ? "" : " (off)"}:`, ...view.always.text.split("\n").map(line => `  ${line}`)]),
+    ...(lines.length === 0 && view.always === null && !damaged ? ['AMC keeps no lines about you yet. Add one: amc me add "Short answers first."'] : []),
     ...new Set([reason, problem, problem === DAMAGED ? EVERYTHING : null].filter(text => text !== null)),
     ...(on ? [] : [`You paused your lines, so AMC adds them to no message. ${OLD_CHATS}`]),
-    ...(view.goesAlong === null ? [] : ["In your own chats, the AI gets the lines that are on."]),
+    ...(view.goesAlong === null ? [] : ["In your own chats, the AI gets what is on here."]),
     ...(lines.some(line => line.kind === "tools") ? ["AMC keeps the lines about your tools for itself. No AI gets them."] : []),
     ...(without.length === 0 ? [] : [`These get no lines: ${without.join(", ")}.`]),
     ...(view.order.length === 0 ? [] : [`Your AIs, first one first: ${view.order.map(ai => aiName(ai.provider)).join(", ")}.`]),
@@ -79,6 +82,17 @@ export function registerAboutYouCommands(program: Command): void {
       assertAboutYouAllowed(workspace);
       const text = keptText(words.join(" ")), { lines } = changeAboutYou(person, value => addLines(value, [{ kind, text }], "you"), { workspace });
       return `Kept as line ${lines.find(line => line.text === text)!.number}: ${text}`;
+    }));
+  me.command("always [text]").description("Write one text that every AI you chat with gets, or switch it on or off")
+    .option("--file <path>", "take the text from this file").option("--off", "switch the text off and keep it").option("--on", "switch it on again")
+    .action((words: string | undefined, { file, off, on }: { file?: string; off?: boolean; on?: boolean }) => answer((workspace, person) => {
+      if ([words, file, off, on].filter(one => one !== undefined).length !== 1) throw new Error('Say one thing: amc me always "Use metric units.", --file notes.md, --off or --on. An empty text "" takes it away.');
+      const text = file === undefined ? words : readFileSync(file, "utf8");
+      if (file !== undefined && !text!.trim()) throw new Error("This file has no words, so your text stays as it is.");
+      if (text?.trim() || on) assertAboutYouAllowed(workspace);
+      const { always } = changeAboutYou(person, value => changeAlways(value, text === undefined ? { on: on === true } : { text }), { workspace });
+      if (always === undefined) return `Your text is gone. ${OLD_CHATS}`;
+      return always.on ? `Kept, ${always.text.length.toLocaleString("en-US")} characters. Every AI you chat with gets it from your next message on.` : "Off. No message brings it now. To switch it on again: amc me always --on";
     }));
   me.command("off <number>").description("Switch one line off. amc me shows the numbers")
     .action((number: string) => oneLine(number, (value, id) => changeLine(value, id, { on: false }), text => `Off: ${text}\nTo switch it on again, add the same sentence again.`));

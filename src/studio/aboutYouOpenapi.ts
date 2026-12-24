@@ -22,13 +22,14 @@ const view = {
   on: flag, allowed: flag, reason: { ...orNull, description: "Why no AI gets the lines here, or only an AI on this computer does." }, damaged: flag,
   lines: list(full({ id, number: { ...integer, description: "The number in amc me. It stays with the line, so the list can have gaps." }, kind, text, on: flag, from: { ...text, enum: ["you", "asked", "brought"] }, because: orNull,
     assistant: { ...orNull, description: "The name of the assistant a line was brought from." }, at: { ...text, format: "date-time" } })),
+  always: { anyOf: [full({ text, on: flag, at: { ...text, format: "date-time" } }), { type: "null" }], description: "The person's own text for every AI, null when there is none." },
   goesAlong: { anyOf: [full({ text, lines: integer, characters: integer }), { type: "null" }],
     description: "Word for word what goes along with a message now, null when nothing does. A line of the kind tools stays with AMC. characters counts the lines and not the words AMC puts before them. An AI of a company with gets false in companies gets none of it." },
   noticed: list(full({ signal: text, count: integer, chats: integer, kind, text, because: text, ask: { ...id, description: "The number of the question that waits for an answer." } })),
   order: list(choice), work: object(Object.fromEntries(WORK_KINDS.map(work => [work, choice]))), hiddenFrom: stringList,
   companies: list(full({ name: text, ais: stringList,
     gets: { ...flag, description: "Whether hiddenFrom leaves the lines to the AIs of this company. It stays true during a pause and where allowed is false: goesAlong says what goes along now." } })),
-  limits: full({ lines: integer, lineCharacters: integer, onCharacters: integer })
+  limits: full({ lines: integer, lineCharacters: integer, onCharacters: integer, textCharacters: integer })
 };
 const changed = full({ ...view, added: { ...stringList, description: "The numbers of the lines this request added." } });
 const refused = {
@@ -48,6 +49,9 @@ export function aboutYouOperations(): Paths {
       body: some({ on: flag, hiddenFrom: newList(text), order: newList(choice), work: byWork({ anyOf: [choice, { type: "null" }] }) }) },
     { method: "DELETE", path: "/about-you", ...write, summary: "Delete everything AMC keeps about the signed-in person",
       description: "Only hiddenFrom stays, so that no company reads again without a new yes. Signed records of old chats keep the words that the AI was given.", body: only({ confirmed: { const: true } }) },
+    { method: "PUT", path: "/about-you/always", ...write, summary: "Write one text for every AI, or switch it on or off",
+      description: "Line breaks stay. New words switch the text on. An empty text takes it away. When a line holds what looks like a key, a password or an address, nothing changes and the error names the line, never its words.",
+      body: some({ text: { ...text, description: `At most ${ABOUT_YOU_LIMITS.textCharacters} characters.` }, on: flag }), responses: { ...refused, ...missing } },
     { method: "POST", path: "/about-you/lines", ...write, summary: "Keep one line, or several together or none of them",
       description: "Words that are there already are switched on and not kept twice.",
       body: { oneOf: [newLine, only({ lines: { ...list(newLine, ABOUT_YOU_LIMITS.lines), minItems: 1 }, from: { ...text, enum: ["you", "brought"], default: "you" },
@@ -66,7 +70,7 @@ export function aboutYouOperations(): Paths {
       description: "The answer counts until the person deletes everything.",
       body: { oneOf: [only({ answer: { const: "yes" }, text: sentence }, ["answer"]), only({ answer: { const: "no" } })] }, responses: { ...refused, ...missing } },
     { method: "GET", path: "/about-you/used", query: { chat: text }, summary: "Read the last four chats that used your note or the lines sent in one chat",
-      description: "Read from the signed record of the chat. A line stays in the chat, so the AI reads it again with every later message. text is null when the words of the record were removed.",
+      description: "Read from the signed record of the chat. The kind text is the text for every AI. A line stays in the chat, so the AI reads it again with every later message. text is null when the words of the record were removed.",
       data: { oneOf: [full({ turns: list(full({ turn: integer, lines: list(full({ id, kind, text: orNull })) })) }),
         full({ chats: list(full({ chat: text, at: integer, kinds: stringList }), 4) })] },
       responses: { "404": { description: "This chat is not one of the signed-in person." }, "409": { description: "AMC cannot confirm the record of this chat." } } }

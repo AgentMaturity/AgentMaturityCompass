@@ -15,6 +15,9 @@
 /* the margin note begins level with the small heading of its group */
 .v-kind{margin-top:15px}
 .v-kind h3{margin:0;padding-left:206px;font-size:14.5px;line-height:20px;font-weight:600;letter-spacing:0;color:var(--ink-3)}
+.v-mine{margin:22px 0 26px}
+.v-kind.v-mine h3{padding-left:0}
+.v-mine .v-in{max-height:420px;margin:8px 0 0;font-size:17px;overflow:auto}
 .v-kind li:first-child>.v-from{margin-top:-20px}
 .v-line+.v-line{margin-top:8px}
 .v-kind small{margin-left:6px;font-size:14px;font-weight:500}

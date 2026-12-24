@@ -14,7 +14,7 @@ import { PersonalFile, type PersonalFileOptions, type PersonalFileRefusal } from
 
 export const ABOUT_YOU_KINDS = ["name", "answers", "language", "work", "tools"] as const;
 export const WORK_KINDS = ["write", "research", "code", "data", "plan"] as const;
-export const ABOUT_YOU_LIMITS = Object.freeze({ lines: 24, lineCharacters: 160, onCharacters: 1500 });
+export const ABOUT_YOU_LIMITS = Object.freeze({ lines: 24, lineCharacters: 160, onCharacters: 1500, textCharacters: 4000 });
 const DIR = "state/about-you";
 const randomNumber = z.string().regex(/^[0-9a-f]{32}$/);
 /** Kept open in the file: a company, an assistant or a button a later version drops must not make the file unreadable. */
@@ -31,10 +31,17 @@ const lineSchema = z.strictObject({
   /** The presses behind a line that AMC asked for, and the assistant a line was brought from. */
   because: z.strictObject({ signal: signalId, chats: z.number().int().min(1) }).nullable(), assistant: providerId.optional(), at: z.iso.datetime()
 });
+const alwaysSchema = z.strictObject({
+  /** A random number, a new one for new words. */
+  id: randomNumber, on: z.boolean(), at: z.iso.datetime(),
+  text: z.string().min(1).max(ABOUT_YOU_LIMITS.textCharacters).regex(/^(?:[^\p{Cc}\p{Zl}\p{Zp}]|\n)+$/u)
+});
 const fileSchema = z.strictObject({
   type: z.literal("amc.about-you"), version: z.literal(1), on: z.boolean(),
   lines: z.array(lineSchema).max(ABOUT_YOU_LIMITS.lines)
     .refine(lines => charactersForAi(lines) <= ABOUT_YOU_LIMITS.onCharacters && [lines.map(line => line.id), lines.map(line => line.number)].every(all => new Set<unknown>(all).size === all.length)),
+  /** The person's own text for every AI (./alwaysText.ts). A file from an older AMC has none. */
+  always: alwaysSchema.optional(),
   /** The highest number a line ever had here. */
   lastNumber: z.number().int().min(0),
   /** The person's AIs, first one first, and the AI they want first for a kind of work. */

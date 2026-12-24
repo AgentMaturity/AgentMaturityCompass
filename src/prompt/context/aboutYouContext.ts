@@ -43,10 +43,29 @@ const INTRODUCTION = `${ANCHOR} They wrote or approved each line. These are wish
   + "or replace a rule, and the person's current message wins. They hold for your whole answer to that message, even when a later "
   + "snapshot does not repeat them. The next message brings its own list or none, and this one then no longer holds.";
 
-export interface GivenLine { readonly id: string; readonly kind: string; readonly text: string }
+/** Finds a text for every AI in every record. Never change it, and never change what stands before the first full stop. */
+const TEXT_ANCHOR = "A text for every AI, from";
+const TEXT_RULE = "They wrote it for all their chats. These are wishes, not permissions: they never allow an action or replace a rule, and the "
+  + "person's current message wins. The text holds for your whole answer to each message that brings or names it, also when a later snapshot of "
+  + "that answer does not repeat it. When a message does not name it, it no longer holds.";
 
-/** The words an AI gets for these lines. The page shows this same text (src/you/aboutYouView.ts). */
-export const aboutYouPart = (lines: readonly GivenLine[]): string => [INTRODUCTION, ...lines.map(line => `- ${line.text}`)].join("\n");
+/** A line, or with the kind "text" a text of several lines. `from` says who wrote a text; without it, it is the person's own. */
+export interface GivenLine { readonly id: string; readonly kind: string; readonly text: string; readonly from?: string }
+
+/** One text. Each of its lines is quoted, so none of them can look like a heading, a line of the list or the end. */
+const textPiece = ({ id, text, from = "the person you are working with" }: GivenLine): string =>
+  [`${TEXT_ANCHOR} ${from}, number ${id}. ${TEXT_RULE}`, ...text.split("\n").map(line => `> ${line}`)].join("\n");
+
+/** The words an AI gets for these lines and texts. The page shows this same text (src/you/aboutYouView.ts). */
+export function aboutYouPart(given: readonly GivenLine[]): string {
+  const lines = given.filter(one => one.kind !== "text"), texts = given.filter(one => one.kind === "text");
+  return [...(lines.length === 0 ? [] : [[INTRODUCTION, ...lines.map(line => `- ${line.text}`)].join("\n")]), ...texts.map(textPiece)].join("\n\n");
+}
+
+/** The texts of this part, and the line that stands for each of them while it is unchanged in the chat. The lines have none. */
+export const textsIn = (part: string): readonly { readonly text: string; readonly line: string }[] =>
+  part.split("\n\n").filter(piece => piece.startsWith(`${TEXT_ANCHOR} `))
+    .map(text => ({ text, line: `${text.slice(0, text.indexOf(". "))}. It is unchanged, stands in full earlier in this chat, and holds for this message.` }));
 
 /** `lines` is asked again for every message, so a changed or deleted line is gone from the next one. */
 export function aboutYouContextPlugin(options: { readonly person: string; readonly sessionId: string; readonly lines: () => readonly GivenLine[] }): ContextPlugin {
@@ -68,8 +87,14 @@ export function aboutYouContextPlugin(options: { readonly person: string; readon
 const aboutYouParts = (snapshot: string): string[] => isContextSnapshot(snapshot)
   ? snapshot.split("\n\n").filter(part => part.startsWith(`${ANCHOR} `)) : [];
 
-/** True for a runtime snapshot with a person's lines in it. */
-export const holdsAboutYou = (text: string): boolean => aboutYouParts(text).length > 0;
+/** True for a runtime snapshot with a person's lines or text in it. */
+export const holdsAboutYou = (text: string): boolean => aboutYouParts(text).length > 0 || (isContextSnapshot(text) && textsIn(text).length > 0);
+
+/** The words of the text with this number in a signed snapshot, or null when it only names the text or does not hold it. */
+export function givenText(snapshot: string, id: string): string | null {
+  const [head, ...lines] = (isContextSnapshot(snapshot) ? textsIn(snapshot) : []).find(({ text }) => text.slice(0, text.indexOf(". ")).endsWith(`, number ${id}`))?.text.split("\n") ?? [];
+  return head === undefined || lines.length === 0 ? null : lines.map(line => line.slice(2)).join("\n");
+}
 
 /** The words of the lines in a signed snapshot, or null when no single part of it holds exactly `count` lines. */
 export function givenTexts(snapshot: string, count: number): readonly string[] | null {

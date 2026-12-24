@@ -4,6 +4,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { changeAlways } from "../you/alwaysText.js";
 import { changeChoices } from "../you/aboutYouChoices.js";
 import { isKnownAi } from "../you/aboutYouCompanies.js";
 import { addLines, changeLine, forgetLine } from "../you/aboutYouLines.js";
@@ -20,6 +21,7 @@ const newLine = z.strictObject({ kind: z.enum(ABOUT_YOU_KINDS), text: z.string()
 const newLines = z.strictObject({ lines: z.array(newLine).min(1).max(ABOUT_YOU_LIMITS.lines), from: z.enum(["you", "brought"]).default("you"), assistant: providerId.optional() })
   .refine(({ from, assistant }) => from === "brought" || assistant === undefined);
 const lineChange = z.strictObject({ text: z.string().optional(), on: z.boolean().optional() }).refine(something);
+const always = z.strictObject({ text: z.string().optional(), on: z.boolean().optional() }).refine(something);
 const knownAi = z.string().refine(isKnownAi);
 const aiChoice = choiceSchema.extend({ provider: knownAi });
 const choices = z.strictObject({
@@ -90,6 +92,14 @@ export async function handleAboutYouRoute(
       if (await words(yes) === null) return true;
       removeAboutYou(person);
       apiSuccess(res, { ...aboutYouView(workspace, person), added: [] });
+      return true;
+    }
+    if (pathname === "/api/v1/about-you/always" && method === "PUT") {
+      await change(always, (value, input) => {
+        // Taking words away and switching them off works everywhere.
+        if (input.text?.trim() || input.on === true) assertAboutYouAllowed(workspace);
+        return changeAlways(value, input);
+      });
       return true;
     }
     if (pathname === "/api/v1/about-you/lines" && method === "POST") {
