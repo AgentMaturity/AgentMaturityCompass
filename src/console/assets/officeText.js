@@ -6,7 +6,7 @@
 // and the caller stops unpacking at MOST_UNPACKED.
 
 export const MOST_BYTES = 20 * 1024 * 1024, MOST_UNPACKED = 48 * 1024 * 1024;
-const MOST_ENTRIES = 10_000, MOST_CELLS = 400_000, MOST_COLUMNS = 512;
+const MOST_ENTRIES = 10_000, MOST_CELLS = 400_000, MOST_COLUMNS = 512, MOST_NESTED = 50, LONGEST_FORMAT = 255; // Excel allows 255 letters
 const KINDS = { docx: "word", docm: "word", xlsx: "excel", xlsm: "excel", pptx: "slides", pptm: "slides", odt: "open", ods: "open", odp: "open" };
 
 /** @param {string} name */
@@ -19,6 +19,7 @@ export class OfficeProblem extends Error {
 }
 const BROKEN = "AMC cannot read this file. Open it in its own program and save it again.";
 const broken = () => new OfficeProblem(BROKEN);
+const tooLarge = () => new OfficeProblem("It is much larger inside than it looks. AMC stopped reading it.");
 
 /* ---- the archive ---- */
 
@@ -114,7 +115,7 @@ function walk(xml, on) {
 /* ---- the words ---- */
 
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();
-const tidy = (text) => text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+const tidy = (text) => text.split("\n").map((line) => line.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 const off = (value) => value === "0" || value === "false" || value === "off";
 const LEFT_OUT = new Set(["annotation", "tracked-changes", "notes", "moveFrom", "Fallback"]); // "Fallback" says the same as what stands before it
 
@@ -140,7 +141,7 @@ function paragraphs(xml, office) {
       else if (name === "pStyle") { const level = /^(?:heading|berschrift|titre|t.?tulo)\s?([1-6])$/i.exec(value("val") ?? "")?.[1]; if (level) mark = `${"#".repeat(Number(level))} `; }
       else if (name === "numPr" || name === "list-item") mark ||= "- ";
       else if (name === "table" && !office) out.push("", `## ${oneLine(value("name") ?? "")}`);
-      else if (name === "tr" || name === "table-row") tables.push({ cells: [], cell: [] });
+      else if (name === "tr" || name === "table-row") { if (tables.length >= MOST_NESTED) throw broken(); tables.push({ cells: [], cell: [] }); }
       else if ((name === "tc" || name === "table-cell") && tables.length) tables.at(-1).cell = [];
     },
     close(name) {
@@ -176,6 +177,7 @@ function slides(files) {
   for (const [index, name] of order.entries()) {
     const xml = files.get(name);
     if (!xml) continue;
+    files.delete(name); // a list can name one slide a thousand times
     if (/<(?:\w+:)?sld\s[^>]*\sshow="(?:0|false)"/.test(xml.slice(0, 4000))) { left += 1; continue; }
     out.push(`# Slide ${index + 1}\n${paragraphs(xml, true)}`);
   }
@@ -210,7 +212,7 @@ function looks(xml) {
   };
   if (xml) walk(xml, {
     open(name, value) {
-      if (name === "numFmt") own.set(Number(value("numFmtId")), value("formatCode") ?? "");
+      if (name === "numFmt") own.set(Number(value("numFmtId")), (value("formatCode") ?? "").slice(0, LONGEST_FORMAT));
       else if (name === "cellXfs") cells = true;
       else if (name === "xf" && cells) styles.push(Number(value("numFmtId")));
     },
@@ -247,11 +249,13 @@ function sheet(xml, { shared, styles, old, room }) {
     close(name) {
       if (name === "v" || name === "t") taking = false;
       else if (name === "c" && column < MOST_COLUMNS) {
-        if ((room.cells -= 1) < 0) throw new OfficeProblem("It has too many cells. Save the part that you need as a file of its own.");
-        const text = plain(words);
+        const text = plain(words), said = kind === "s" ? shared[Number(text)] ?? "" : kind === "b" ? (text === "1" ? "TRUE" : "FALSE") : kind === "n" ? shownAs(text, look, old) : text;
+        if (!said) return;
+        if ((room.cells -= 1 + Math.max(0, column - row.length)) < 0) throw new OfficeProblem("It has too many cells. Save the part that you need as a file of its own.");
+        if ((room.letters -= said.length) < 0) throw tooLarge(); // many cells can name one long text
         while (row.length < column) row.push("");
-        row[column] = kind === "s" ? shared[Number(text)] ?? "" : kind === "b" ? (text === "1" ? "TRUE" : "FALSE") : kind === "n" ? shownAs(text, look, old) : text;
-      } else if (name === "row" && row.some(Boolean)) out.push(row.map(cellText).join(",").replace(/,+$/, ""));
+        row[column] = said;
+      } else if (name === "row" && row.length) out.push(row.map(cellText).join(","));
     },
     text(text) { if (taking) words += text; }
   });
@@ -265,8 +269,12 @@ function sheets(files) {
     if (name === "workbookPr") old = ["1", "true"].includes(value("date1904") ?? "");
     else if (name === "sheet") { if ((value("state") ?? "visible") === "visible") all.push([value("name") ?? "", at.get(value("r:id"))]); else left += 1; }
   }, close() {}, text() {} });
-  const room = { cells: MOST_CELLS };
-  for (const [name, part] of all) if (files.has(part)) out.push(`## ${oneLine(name)}\n${sheet(files.get(part), { shared, styles, old, room })}`);
+  const room = { cells: MOST_CELLS, letters: MOST_UNPACKED };
+  for (const [name, part] of all) {
+    if (!files.has(part)) continue;
+    out.push(`## ${oneLine(name)}\n${sheet(files.get(part), { shared, styles, old, room })}`);
+    files.delete(part); // a list can name one sheet a thousand times
+  }
   if (left) out.push(`[${left} hidden ${left === 1 ? "sheet" : "sheets"} left out]`);
   return out.join("\n\n");
 }
@@ -288,7 +296,7 @@ export function wordsOf(fileName, parts) {
 async function unpack(data, room) {
   const chunks = [], reader = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
   for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    if ((room.bytes -= next.value.length) < 0) { await reader.cancel(); throw new OfficeProblem("It is much larger inside than it looks. AMC stopped reading it."); }
+    if ((room.bytes -= next.value.length) < 0) { await reader.cancel(); throw tooLarge(); }
     chunks.push(next.value);
   }
   return new Uint8Array(await new Blob(chunks).arrayBuffer());
