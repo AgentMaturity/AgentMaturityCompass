@@ -59,7 +59,7 @@ function sorted(way, state) {
 }
 
 const WAYS = {
-  archive: { title: (n) => `Close ${count(n)} for good?`, text: "Nobody can write in them again. You can still read them under Put away.", button: (n) => `Close ${count(n)}`, done: "closed", all: (n) => `${count(n)} ${n === 1 ? "is" : "are"} closed for good.` },
+  archive: { title: (n) => `Close ${count(n)} for good?`, text: "Nobody can write in them again. You can still read them under “Put away”.", button: (n) => `Close ${count(n)}`, done: "closed", all: (n) => `${count(n)} ${n === 1 ? "is" : "are"} closed for good.` },
   forget: { title: (n) => `Delete the words of ${count(n)}?`, text: "This cannot be undone. AMC keeps a signed note of each, without the words. A copy of a chat holds the same words: tick it too.", button: (n) => `Delete ${count(n)}`, done: "deleted", all: (n) => `The words of ${count(n)} are deleted.` }
 };
 
@@ -95,7 +95,7 @@ async function yes(way, _, api) {
     try {
       // AMC says first whether it can delete, so that a chat which it has to keep is not closed for that.
       if (way === "forget") await askDeletion(task.taskId);
-      if (!closed) await archive(task);
+      if (!closed) await archive(task, task);
       closed = true;
       if (way === "forget") await deleteWords(task.taskId);
       gone.push(task);
@@ -115,8 +115,12 @@ async function yes(way, _, api) {
 
 export const tidyActs = {
   tidy: (on, _, api) => drawList(api, { tidy: on === "off" ? null : { picked: [] } }),
-  "tidy-old": (_, __, api) => drawList(api, { tidy: { picked: tidyable(api.state)
-    .filter((task) => task.updatedAt < Date.now() - OLD * DAY && !isPinned(task, api.state.sorted)).map(({ taskId }) => taskId) } }),
+  /** Only what the person sees: words in the search field hide the others. */
+  "tidy-old"(_, button, api) {
+    const hidden = new Set([...button.closest(".c-days").querySelectorAll("li[hidden] [data-tick]")].map(({ value }) => value));
+    drawList(api, { tidy: { picked: tidyable(api.state).filter((task) => !hidden.has(task.taskId) && task.updatedAt < Date.now() - OLD * DAY
+      && !isPinned(task, api.state.sorted)).map(({ taskId }) => taskId) } });
+  },
   "tidy-do": choose,
   "tidy-yes": yes,
   "tidy-stop"(_, button, api) { api.state.tidying.on = false; button.disabled = true; },

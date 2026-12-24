@@ -91,7 +91,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("tidying many chats", 
       expect(await box(page).innerText()).toContain("You stopped. 2 chats stayed as before.");
       await page.keyboard.press("Escape");
       expect(await names(page)).toHaveLength(4);
-      await list(page).getByRole("button", { name: "Closed chats" }).waitFor();
+      await list(page).getByRole("button", { name: "Put away", exact: true }).waitFor();
     }, { chats });
   });
 
