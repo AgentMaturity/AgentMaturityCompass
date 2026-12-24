@@ -25,11 +25,15 @@ export function inBrowser() {
   } catch { return {}; } // no storage, or not ours
 }
 
-/** `here`: the browser keeps the marks. `closed`: how many chats were closed for good. */
+const NOT_READ = "AMC could not read how you sorted your chats. Some that you put away can stand here, and pins are missing. Load the page again.";
+/** `here`: the browser keeps the marks, for a person without an account here. `closed`: how many chats were closed for good. `unread`: AMC gave no answer. */
 export async function loadMarks() {
   try {
     return await chatMarks();
-  } catch { return { marks: inBrowser(), closed: 0, problem: null, here: true }; }
+  } catch (error) {
+    if ([403, 404].includes(error?.status)) return { marks: inBrowser(), closed: 0, problem: null, here: true };
+    return { marks: {}, closed: 0, problem: NOT_READ, unread: true };
+  }
 }
 
 const DAY = 86_400_000;
@@ -93,7 +97,7 @@ export async function pinAlong(api, from, to) {
 /** Another window can have sorted the list meanwhile. */
 export async function marksAgain(api) {
   const sorted = await loadMarks();
-  if (api.state.signedOut || JSON.stringify(sorted) === JSON.stringify(api.state.sorted)) return;
+  if (api.state.signedOut || sorted.unread || JSON.stringify(sorted) === JSON.stringify(api.state.sorted)) return;
   api.draw({ sorted });
 }
 
