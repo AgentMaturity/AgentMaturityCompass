@@ -401,6 +401,7 @@ function staticAssets() {
     assetPath("assets/skills/actions.js"),
     assetPath("assets/skills/draft.js"),
     assetPath("assets/skills/facts.js"),
+    assetPath("assets/skills/take.js"),
     assetPath("assets/skills/view.js"),
     assetPath("assets/skillsPage.js"),
     assetPath("assets/hooks/actions.js"),
