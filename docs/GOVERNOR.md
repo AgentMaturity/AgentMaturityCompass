@@ -72,6 +72,26 @@ that names a tool AMC does not have now. Tools of a connected program come back 
 
 The same list counts for Claude Code, Gemini CLI, pi and DeepSeek Harness when AMC's hooks control them in this folder.
 
+## The rules in a terminal
+
+`amc rules show` prints the same rules, and `amc rules try git push` says whether that would run. Nothing starts.
+
+| Command | What it does |
+| --- | --- |
+| `amc rules never "git push"` | Never runs a command that begins with these words |
+| `amc rules ask "npm publish"` | Always asks before a command that begins with these words |
+| `amc rules allow "npm test"` | Runs exactly this command without a question in a chat, under the same conditions as on the page |
+| `amc rules only "npm"` | Runs only commands that begin with these words. With `--exact`, only this command |
+| `amc rules remove "git push"` | Takes every rule for this command away |
+
+Each of them first says what changes, asks for every point that makes AMC less strict, and then asks "Sign this change?". Without a
+yes nothing changes. It needs a person at a terminal: a shell that an AI started cannot sign. Under **Earlier rules** such a change
+stands as made "in the terminal of this computer", because a terminal does not say which account is typing. `--json` prints the answer
+as JSON. Put a command with options of its own in quotes.
+
+In the terminal chat, `/rules` shows the rules and `/rules try git push` tries them. `/permissions` does the same. The chat signs
+nothing. It follows new rules from your next question on.
+
 ## Would this run?
 
 On top of **What an AI may do** anybody with an account writes a command, a file or a web address and chooses **Look**. AMC

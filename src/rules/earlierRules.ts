@@ -4,6 +4,7 @@ import { startingToolsConfig } from "../setup/startingRules.js";
 import { defaultToolsConfig, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { canonicalize } from "../utils/json.js";
+import { THIS_COMPUTER } from "../you/personalFile.js";
 import { ListRefusal, type ListEdit } from "./listChange.js";
 import { listBytes, listRows, parseList } from "./listRows.js";
 import { byName } from "./ruleWords.js";
@@ -49,7 +50,7 @@ export function earlierRules(workspace: string): EarlierList[] {
     if (!known.has(digest)) { const kept = earlier(workspace, digest); known.set(digest, kept === null || config === null ? LIST_GONE : whyNot(kept.list, config)); }
     return known.get(digest)!;
   };
-  return [...rows.map(({ at, ownerId, digest, words }) => ({ digest, at, who: names.get(ownerId) ?? null, words, why: why(digest) })),
+  return [...rows.map(({ at, ownerId, digest, words }) => ({ digest, at, who: ownerId === THIS_COMPUTER ? "in the terminal of this computer" : names.get(ownerId) ?? null, words, why: why(digest) })),
     ...(oldest === undefined ? [] : [{ digest: oldest.previous, at: null, who: null, words: ["The list before these changes."], why: why(oldest.previous) }])];
 }
 

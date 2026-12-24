@@ -1,9 +1,17 @@
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { Command } from "commander";
+import inquirer from "inquirer";
 import { LEGEND, NOT_TRUSTED_LINE, notReadLine } from "./rules/ruleCoverage.js";
-import { cut, shownSpan } from "./rules/ruleControls.js";
 import { PROPOSE_CAP, proposeRuleEntries, type RulesProposal } from "./rules/ruleProposal.js";
+import { cut, redacted, shownSpan } from "./rules/ruleControls.js";
+import { ListRefusal } from "./rules/listChange.js";
+import { rulesView } from "./rules/listView.js";
+import { changeFor, NOT_SIGNED, personRefusal, RULE_WORDS, showLines, signChange, tryLines, type RuleChange } from "./rules/rulesCli.js";
+import { tryCall } from "./rules/tryCall.js";
+import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { isVaultLockedError, VAULT_LOCKED_MESSAGE } from "./vault/vaultLockedError.js";
 
 /** Every printed line: sentence text, paths and notes come from workspace files, so controls are shown as escapes. */
 const print = (lines: readonly string[]): void => console.log(lines.map(line => escapeTerminalControls(line)).join("\n"));
@@ -44,9 +52,54 @@ function renderProposal(proposal: RulesProposal): string[] {
   return out;
 }
 
+type Json = { json?: boolean };
+/** No text of the list that looks like a key reaches the output. */
+const json = (value: unknown): string => JSON.stringify(value, (_key, one: unknown) => typeof one === "string" ? redacted(one) : one, 2);
+
+/** Runs one command in this folder. What went wrong goes to stderr, with --json as JSON to stdout. */
+async function answer(options: Json, work: (workspace: string) => string | Promise<string>): Promise<void> {
+  const workspace = process.cwd();
+  try {
+    if (!existsSync(join(workspace, ".amc"))) throw new ListRefusal("NOT_POSSIBLE", "AMC is not set up in this folder. Go to your workspace, or start here with: amc");
+    console.log(escapeTerminalControls(await work(workspace)));
+  } catch (error) {
+    const message = isVaultLockedError(error) ? VAULT_LOCKED_MESSAGE : toErrorMessage(error);
+    if (options.json) console.log(json({ ok: false, code: error instanceof ListRefusal ? error.code : "RULES_FAILED", message }));
+    else console.error(escapeTerminalControls(message));
+    process.exitCode = 1;
+  }
+}
+
+/** One change: what it does, then the questions, then the signature. The words go to stderr, so that --json stays alone on stdout. */
+const change = (options: Json, asked: (workspace: string) => RuleChange): Promise<void> => answer(options, async (workspace) => {
+  const refusal = personRefusal(workspace);
+  if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal);
+  const prompt = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
+  const signed = await signChange(workspace, changeFor(workspace, asked(workspace)), (text) => { process.stderr.write(`${escapeTerminalControls(text)}\n`); },
+    async (message) => (await prompt<{ yes: boolean }>([{ type: "confirm", name: "yes", default: false, message: escapeTerminalControls(message) }])).yes === true);
+  if (signed === null) { process.exitCode = 1; return options.json ? json({ ok: false, code: "NOT_SIGNED", message: NOT_SIGNED }) : NOT_SIGNED; }
+  return options.json ? json({ ok: true, ...signed }) : "AMC signed the change. See the rules: amc rules show";
+});
+
+/** `amc rules show`, `try`, `never`, `only`, `ask`, `allow` and `remove`: the page What an AI may do, in a terminal. */
+function registerRuleChanges(rules: Command): void {
+  const words = (name: string, says: string): Command => rules.command(`${name} <command...>`).description(says).option("--json", "JSON output").allowUnknownOption();
+  rules.command("show").description("Show what an AI may do in this folder").option("--json", "JSON output")
+    .action((options: Json) => answer(options, (workspace) => options.json ? json(rulesView(workspace)) : showLines(workspace).join("\n")));
+  words("try", "Ask whether a command, a file or a web address would run. Nothing starts")
+    .action((text: string[], options: Json) => answer(options, (workspace) => options.json ? json(tryCall(workspace, { text: text.join(" "), agentId: process.env.AMC_AGENT_ID }))
+      : tryLines(workspace, text.join(" "), process.env.AMC_AGENT_ID).join("\n")));
+  const says = { never: "Never run a command that begins with these words", ask: "Always ask before a command that begins with these words", allow: "Run exactly this command without a question in a chat" } as const;
+  for (const name of ["never", "ask", "allow"] as const) words(name, says[name]).action((text: string[], options: Json) => change(options, () => ({ list: RULE_WORDS[name], text: text.join(" ") })));
+  words("only", "Run only commands that begin with these words, and no other").option("--exact", "only exactly this command")
+    .action((text: string[], options: Json & { exact?: boolean }) => change(options, () => ({ list: options.exact ? "exact" : RULE_WORDS.only, text: text.join(" ") })));
+  words("remove", "Take the rules for this command away").action((text: string[], options: Json) => change(options, () => ({ remove: text.join(" ") })));
+}
+
 /** HL-03: `amc rules propose [dir]`. Prints an entry to review and sign; never writes, signs or applies anything. */
 export function registerRulesCommands(program: Command): void {
-  const rules = program.command("rules").description("Turn commands read from instruction files into deny patterns a person reviews and signs");
+  const rules = program.command("rules").description("Show, try and change what an AI may do in this folder");
+  registerRuleChanges(rules);
   rules.command("propose [dir]")
     .description("Print deny patterns for the native bash entry for commands read from instruction files that it runs today (nothing is written)")
     .option("--json", "print JSON (amc.rules-propose/v1)")

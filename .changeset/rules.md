@@ -21,3 +21,13 @@ An owner names commands that always ask. An owner can also name one whole comman
 An owner names the web sites that agents may open, for example docs.python.org, on the same page. The name counts exactly, and nothing else opens. An owner who works alone can sign that the own yes is enough to open web pages. AMC asks for the password before it signs that one yes is enough, for commands too, and a question about a page shows the whole address.
 
 An owner can turn sentences such as "never run `npm publish`" in AGENTS.md and CLAUDE.md into rules. AMC shows each sentence beside its rule, and the owner ticks and signs.
+
+The same rules stand in the terminal: `amc rules show`, `try`, `never`, `only`, `ask`, `allow` and `remove`. A change says first what it does and needs a yes from a person at the terminal. In the terminal chat, `/rules` and `/permissions` show the rules and try a command.
+
+freeze-exception: SH-UI - `amc rules show` prints what an AI may do in this folder.
+freeze-exception: SH-UI - `amc rules try` says whether a command, a file or a web address would run.
+freeze-exception: SH-UI - `amc rules never` adds a command that never runs.
+freeze-exception: SH-UI - `amc rules only` lets only commands run that begin with these words.
+freeze-exception: SH-UI - `amc rules ask` adds a command that always asks.
+freeze-exception: SH-UI - `amc rules allow` lets one exact command run without a question.
+freeze-exception: SH-UI - `amc rules remove` takes the rules for a command away.
