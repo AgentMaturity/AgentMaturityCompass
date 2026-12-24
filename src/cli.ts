@@ -8345,8 +8345,7 @@ ops
   .description("Re-sign an edited .amc/ops-policy.yaml so the ledger, retention and payload caps apply it")
   .action(async () => {
     const workspace = process.cwd();
-    const policy = loadOpsPolicy(workspace);
-    const sigPath = await signOpsPolicyAsync(workspace);
+    const sigPath = await signOpsPolicyAsync(workspace), policy = loadOpsPolicy(workspace);
     console.log(chalk.green(`Ops policy signed: ${sigPath}`));
     console.log(`retention.maxPayloadBytesPerEvent: ${policy.opsPolicy.retention.maxPayloadBytesPerEvent}`);
   });
