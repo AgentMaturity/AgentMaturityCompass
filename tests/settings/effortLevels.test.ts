@@ -14,6 +14,7 @@ describe("the levels of an AI", () => {
     ["anthropic", "claude-sonnet-5-5", "web", THINKS, THINKS],
     ["anthropic", "claude-opus-4-5-20251101", "none", GEMINI, GEMINI],
     ["anthropic", "claude-of-tomorrow", "none", ["off"], ["off"]],
+    ["anthropic", null, "none", ALL, []],
     // Google: AMC can ask for four levels, and the company's page says which ones a model has.
     ["gemini", "gemini-3-pro-preview", "none", GEMINI, ["low", "high"]],
     ["gemini", "gemini-3.8-flash", "workspace", GEMINI, ["low", "medium", "high"]],

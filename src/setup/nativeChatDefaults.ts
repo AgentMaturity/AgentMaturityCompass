@@ -25,13 +25,15 @@ export function chatDefaults(workspace: string, provider: string, model: string 
 
 /**
  * How hard the AI thinks in a new chat, as the person usually wants it (docs/SETTINGS.md), or as the AI needs it. A flag
- * about thinking leaves all of it to the person, and a chat that goes on keeps what it started with.
+ * about thinking leaves all of it to the person. A chat that goes on keeps what it started with, so there only the needs
+ * of the AI count.
  */
-export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget">, ai: ChatAi):
+export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget">, ai: ChatAi):
   { readonly flags: Pick<NativeChatOptions, "effort">; readonly note?: string } {
-  if ([typed.session, typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: {} };
+  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: {} };
   const mine = settingsOf(terminalPerson(workspace), { workspace });
   const { value, from, note } = chatChoices(ai, mine).find(choice => choice.id === "chat.effort")!;
+  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: {} };
   // The note matters where the AI decides, or where the person's own choice does not count.
   return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
 }

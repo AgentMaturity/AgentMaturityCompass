@@ -29,12 +29,12 @@ import { describeTurnCheck, needsCheckWarning } from "../agent/turnVerification.
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { NATIVE_INTERACTIVE_COMMANDS, nativeInteractiveCompleter } from "./nativeInteractiveCommands.js";
 import { listNativeInteractiveSessions, renderNativeInteractiveSession, assertNativeInteractiveSelection, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
-import { createNativeInteractiveBookmark, listNativeInteractiveBookmarks, navigateNativeInteractiveBookmark } from "./nativeInteractiveBookmarks.js";
+import type { ChatCommandView } from "./chat-commands/command.js";
+import { CHAT_COMMANDS } from "./chat-commands/index.js";
 import { runNativeInteractiveCommand } from "./nativeInteractiveCommandAudit.js";
 import { createNativeInteractiveMcpView } from "./nativeInteractiveMcp.js";
 import { renderNativeInteractiveToolResults } from "./nativeInteractiveResults.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
-import { listNativeQueuedSubmissions, withdrawNativeQueuedSubmission } from "./nativeInteractiveWithdraw.js";
 import { nativeUnknownUsageNotice } from "../budgets/nativeBudgetAdmission.js";
 import { VAULT_LOCKED_PREFIX } from "../vault/vaultLockedError.js";
 import { chatVaultPassphrase } from "./nativeChatVault.js";
@@ -46,7 +46,7 @@ import { chatApprovalMode, chatDefaults, usualThinking } from "./nativeChatDefau
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
-import { renderExitSummary, renderTurnFooter, renderStatusLines, renderCostLines } from "./nativeChatSummary.js";
+import { renderExitSummary, renderTurnFooter, renderStatusLines } from "./nativeChatSummary.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, type ChatSettings } from "./nativeChatInput.js";
 import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 
@@ -472,7 +472,6 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       if (text === "/mcp") { for (const line of mcpView.render()) io.log(line); return false; }
       if (text === "/plan") { const next = togglePlanMode(planMode, planRefusal); planMode = next.on; (next.refused ? io.error : say)(next.message); return false; }
-      if (text === "/cost") { for (const line of renderCostLines(previousSummary)) say(line); return false; }
       if (text === "/status") {
         const scope: string[] = [];
         const toolset = tools === "workspace" ? toolsetNow() : null;
@@ -494,17 +493,20 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         try { nativeRouteFor(provider!, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }) }, next); }
         catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "That model cannot be used with this provider.")); return false; }
         model = next;
-        options = { ...options, effort: typed.effort, ...usualThinking(cwd, typed, { provider: provider!, model: next, tools }).flags };
+        const fitting = usualThinking(cwd, typed, { provider: provider!, model: next, tools });
+        options = { ...options, effort: typed.effort, ...fitting.flags };
         if (options.maxTokens === undefined) maxTokens = chatDefaults(cwd, provider!, next).maxTokens;
         // A session keeps the model it was started with, so the conversation continues in a new session (a fork).
         if (sessionId !== null && forkFrom === null) forkFrom = sessionId;
         say(`Model set to ${escapeTerminalControls(next)}.${forkFrom === null ? "" : ` Your next task continues this conversation in a new session that uses it; session ${forkFrom} is kept as it is.`}`);
+        if (fitting.note !== undefined) say(fitting.note);
         return false;
       }
       if (text === "/clear") {
         if (process.stdout.isTTY && process.env.TERM !== "dumb") process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
         const earlier = sessionId;
         sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null;
+        options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags };
         say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
         return false;
       }
@@ -528,34 +530,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           if (confirm !== "resume") { io.log("Session selection cancelled; no writer acquired."); return false; }
           selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
           sessionId = selected.sessionId; forkFrom = null; previousSummary = null;
+          options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags };
           io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
         } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }
-        return false;
-      }
-      if (text === "/bookmark") {
-        if (sessionId === null || forkFrom !== null) throw new Error("Run a task or select its recorded session before bookmarking a turn.");
-        const name = await question("Bookmark name (blank cancels): ");
-        if (!name?.trim()) return false;
-        const turn = await question("Sealed turn number (blank selects latest sealed turn): ");
-        if (turn === null) return false;
-        if (turn.trim() && !/^[1-9][0-9]*$/.test(turn.trim())) throw new Error("Choose a positive sealed turn number.");
-        const bookmark = await createNativeInteractiveBookmark(cwd, { name, sessionId, ...(turn.trim() ? { turn: Number(turn.trim()) } : {}) });
-        io.log(escapeTerminalControls(`Bookmark saved: ${bookmark.name} · session ${bookmark.sessionId} · turn ${bookmark.turn} · seal ${bookmark.sealEventHash}`));
-        return false;
-      }
-      if (text === "/bookmarks") {
-        const bookmarks = listNativeInteractiveBookmarks(cwd);
-        io.log("Signed bookmarks (target evidence checked on navigation; no writer acquired):");
-        bookmarks.forEach((bookmark, at) => io.log(escapeTerminalControls(`${at + 1}. ${bookmark.name} · session ${bookmark.sessionId} · turn ${bookmark.turn}`)));
-        if (!bookmarks.length) return false;
-        const choice = await question("Bookmark number to inspect (blank cancels): ");
-        if (!choice?.trim()) return false;
-        const selected = /^[1-9][0-9]*$/.test(choice.trim()) ? bookmarks[Number(choice.trim()) - 1] : undefined;
-        if (!selected) throw new Error("Choose a listed bookmark number.");
-        const target = navigateNativeInteractiveBookmark(cwd, selected.name, selected);
-        io.log(escapeTerminalControls(`Verified bookmark: ${target.bookmark.name} · session ${target.bookmark.sessionId} · turn ${target.bookmark.turn} · seal ${target.bookmark.sealEventHash}`));
-        for (const event of target.events) io.log(escapeTerminalControls(`  ${event.event_type} · ${event.id} · ${event.event_hash}`));
-        io.log("Bookmark inspection complete; no writer acquired. Use /resume to select a session for a new task.");
         return false;
       }
       if (text === "/extensions") {
@@ -605,21 +582,6 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         else io.log("Compaction recorded; original evidence is retained. /verify checks reconstruction separately.");
         return false;
       }
-      if (text === "/withdraw") {
-        if (sessionId === null || forkFrom !== null) throw new Error("Run a task or select its recorded session before withdrawing a queued submission.");
-        const queued = listNativeQueuedSubmissions(cwd, sessionId);
-        io.log(queued.pending.length ? "Queued submissions not yet dispatched to a turn:" : "No queued submission is pending in this session.");
-        for (const item of queued.pending) io.log(escapeTerminalControls(`  ${item.messageId} · ${item.target} · from ${item.origin}`));
-        const id = await question("Message ID to withdraw (blank cancels): ");
-        if (!id?.trim()) return false;
-        const outcome = withdrawNativeQueuedSubmission(cwd, sessionId, id.trim(), queued.headEventId);
-        const shown = escapeTerminalControls(outcome.messageId);
-        io.log(outcome.status === "withdrawn" ? `Withdrawn: ${shown} was removed from the queue by a signed cancel row; other queued work is unchanged.`
-          : outcome.status === "in-flight" ? `Not withdrawn: ${shown} was already dispatched to a turn that has no recorded ending; it is in flight or its outcome is TOOL_OUTCOME_UNKNOWN. /inspect shows what was recorded.`
-            : outcome.status === "dispatched" ? `Not withdrawn: ${shown} was already dispatched to a recorded turn. /inspect shows its outcome.`
-              : outcome.status === "already-withdrawn" ? `Not changed: ${shown} was already withdrawn.` : `Not withdrawn: no queued submission ${shown} exists in this session.`);
-        return false;
-      }
       if (text === "/fork cancel") {
         if (forkFrom === null) io.log("No fork is queued.");
         else {
@@ -651,10 +613,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       return false;
     };
+    const commandView = (): ChatCommandView => ({ workspace: cwd, agentId: guide.agentId, provider: provider!, model, tools, sessionId, copyWaits: forkFrom !== null, summary: previousSummary,
+      say, log: io.log, error: io.error, question, amc: execute });
     while (!closed) {
-      const entered = await question("you> ");
-      if (entered === null) break;
-      const text = entered.trim();
+      const typedLine = await question("you> ");
+      if (typedLine === null) break;
+      let entered = typedLine, text = entered.trim();
       if (text.length === 0) continue;
       if (text.startsWith("/") && (entered[0] !== "/" || !/^\/[a-z][a-z0-9_-]{0,63}(?::[a-z0-9][a-z0-9_-]{0,63})?(?:[ \t]+[\s\S]*)?$/.test(text))) {
         io.error("Slash commands must start at the first character and use lowercase names (ns:name for a namespaced command). /help lists commands."); continue;
@@ -662,11 +626,15 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const name = /^\/([^ \t]+)/.exec(text)?.[1];
       if (name === "steer") { io.error("Steering needs a running task. Type /steer followed by your message while the task is working."); continue; }
       if (NATIVE_INTERACTIVE_COMMANDS.some(command => command.name === name)) {
-        if (text !== `/${name}` && text !== "/fork cancel" && name !== "model") { io.error(`/${name} prompts for its inputs; use /help.`); continue; }
+        const own = CHAT_COMMANDS.find(command => command.name === name);
+        if (own === undefined && text !== `/${name}` && text !== "/fork cancel" && name !== "model") { io.error(`/${name} prompts for its inputs; use /help.`); continue; }
         try {
-          if (await runNativeInteractiveCommand({ workspace: cwd, command: name!, sessionId }, () => handleBuiltin(text))) break;
-        } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.")); io.fail(); }
-        continue;
+          const done = await runNativeInteractiveCommand({ workspace: cwd, command: name!, sessionId },
+            async () => own === undefined ? handleBuiltin(text) : own.run(text.slice(name!.length + 1).trim(), commandView()));
+          if (done === true) break;
+          if (typeof done !== "string" || done.trim() === "") continue;
+          entered = done; text = done.trim(); // the command wrote the question
+        } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.")); io.fail(); continue; }
       }
       let prompt = entered;
       if (!text.startsWith("/")) {

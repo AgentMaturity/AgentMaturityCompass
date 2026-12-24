@@ -34,6 +34,8 @@ export function effortLevels(provider: string, model: string | null, tools: stri
   const offered = mustNotThink(provider, tools) ? ["off"] as const : EFFORT_LEVELS.filter(effort => takes(provider, model, effort));
   // Ollama says itself what a model can do (`thinking.values` in /api/show). AMC does not ask it yet.
   if (provider === "ollama") return { offered, known: [] };
+  // The levels of Claude differ from model to model, so without its name none of them is sure.
+  if (provider === "anthropic" && model === null) return { offered, known: [] };
   if (provider !== "gemini" && provider !== "gemini-audio") return { offered, known: offered };
   const named = GEMINI_KNOWN.find(([name]) => name.test(model ?? ""))?.[1] ?? [];
   return { offered, known: offered.filter(effort => named.includes(effort)) };

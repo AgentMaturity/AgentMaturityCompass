@@ -2,42 +2,24 @@
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 // The audit row of a slash command has its own tests.
 vi.mock("../../src/setup/nativeInteractiveCommandAudit.js", () => ({ runNativeInteractiveCommand: async (_input: unknown, run: () => Promise<unknown>) => run() }));
-const seam = vi.hoisted(() => ({ answers: [] as string[], commands: [] as string[][] }));
-vi.mock("node:readline", async importOriginal => {
-  const { EventEmitter } = await import("node:events");
-  return { ...await importOriginal<typeof import("node:readline")>(), createInterface: () => {
-    const terminal = new EventEmitter();
-    return Object.assign(terminal, { close: () => { terminal.emit("close"); },
-      question: (_prompt: string, _options: unknown, answer: (line: string) => void) => { queueMicrotask(() => { answer(seam.answers.shift() ?? "/exit"); }); } });
-  } };
-});
-vi.mock("node:child_process", async importOriginal => {
-  const { EventEmitter } = await import("node:events"), { PassThrough } = await import("node:stream");
-  return { ...await importOriginal<typeof import("node:child_process")>(), spawn: (_executable: string, argv: string[]) => {
-    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true });
-    seam.commands.push(argv);
-    child.stdin.on("finish", () => {
-      child.stdout.end(JSON.stringify({ sessionId: `session-${seam.commands.length}`, driverStatus: "idle", assistantText: ["OK"], endings: [{ reason: "complete" }], validation: { status: "not-requested" } }));
-      child.stderr.end();
-      queueMicrotask(() => { child.emit("close", 0); });
-    });
-    return child;
-  } };
-});
+vi.mock("node:readline", async original => (await import("../helpers/terminalChat.js")).typedLines(await original()));
+vi.mock("node:child_process", async original => (await import("../helpers/terminalChat.js")).silentAi(await original()));
 
 import { initUsersConfig, usersConfigPath } from "../../src/auth/authApi.js";
 import { changeSettings } from "../../src/settings/settingsStore.js";
 import { usualThinking } from "../../src/setup/nativeChatDefaults.js";
+import { SessionService } from "../../src/session/sessionService.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../../src/setup/nativeInteractiveSession.js";
+import { sha256Hex } from "../../src/utils/hash.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { THIS_COMPUTER } from "../../src/you/personalFile.js";
 import { installLayer } from "../helpers/managedLayer.js";
+import { asTerminal, flagIn, talk } from "../helpers/terminalChat.js";
 import { trustFolderForTest } from "../helpers/trustFolder.js";
 import { at, ownHome } from "./home.js";
 
@@ -55,11 +37,19 @@ describe("how hard the AI thinks in a new chat of the terminal", () => {
     expect(usual()).toEqual({ flags: { effort: "high" } });
   });
 
-  test("is left alone in a chat that goes on, and where the person typed anything about thinking", () => {
+  test("is left alone where the person typed anything about thinking", () => {
     changeSettings(THIS_COMPUTER, { "chat.effort": "high" });
-    for (const typed of [{ session: "a-chat" }, { effort: "low" }, { effort: "auto" }, { thinking: "disabled" }, { reasoningEffort: "low" }, { thinkingBudget: "2048" }]) {
+    for (const typed of [{ effort: "low" }, { effort: "auto" }, { thinking: "disabled" }, { reasoningEffort: "low" }, { thinkingBudget: "2048" }]) {
       expect(usual(typed), JSON.stringify(typed)).toEqual({ flags: {} });
       expect(usual(typed, DEEPSEEK), JSON.stringify(typed)).toEqual({ flags: {} });
+    }
+  });
+
+  test("does not change a chat that goes on, which still gets what the AI needs", () => {
+    changeSettings(THIS_COMPUTER, { "chat.effort": "high" });
+    for (const typed of [{ session: "a-chat" }, { forkFrom: "a-chat" }]) {
+      expect(usual(typed), JSON.stringify(typed)).toEqual({ flags: {} });
+      expect(usual(typed, DEEPSEEK), JSON.stringify(typed)).toEqual({ flags: { effort: "off" }, note: FOLDER });
     }
   });
 
@@ -91,25 +81,16 @@ describe("how hard the AI thinks in a new chat of the terminal", () => {
 });
 
 describe("amc chat", () => {
-  const screen = (["stdin", "stdout"] as const).map(name => [process[name], Object.getOwnPropertyDescriptor(process[name], "isTTY")] as const);
+  asTerminal();
   beforeEach(() => {
-    for (const [stream] of screen) Object.defineProperty(stream, "isTTY", { configurable: true, value: true });
-    vi.spyOn(process.stdout, "write").mockReturnValue(true); vi.spyOn(process.stderr, "write").mockReturnValue(true);
-    seam.commands = [];
     initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
     trustFolderForTest(at.project);
   });
-  afterEach(() => { for (const [stream, before] of screen) if (before) Object.defineProperty(stream, "isTTY", before); else Reflect.deleteProperty(stream, "isTTY"); });
 
   /** What each message told the AI about thinking, and all that the person read. */
   async function chat(answers: readonly string[], more: Partial<NativeChatOptions>): Promise<{ readonly levels: readonly (string | undefined)[]; readonly said: string }> {
-    const said: string[] = [], problems: string[] = [];
-    seam.answers = [...answers, "/exit"];
-    await runNativeInteractiveSession({ workspace: at.project, agentId: "default", credentialsHome: at.home, credentialsFile: join(at.home, "credentials.yaml"), userEnvPath: join(at.home, "none.env"),
-      env: { ANTHROPIC_API_KEY: "a-key-of-this-test", DEEPSEEK_API_KEY: "a-key-of-this-test" }, tools: "none", ...more },
-    { log: line => { said.push(line); }, error: line => { problems.push(line); }, fail: () => { problems.push("failed"); } });
-    expect(problems, said.join("\n")).toEqual([]);
-    return { levels: seam.commands.filter(argv => argv.includes("run")).map(argv => argv.includes("--effort") ? argv[argv.indexOf("--effort") + 1] : undefined), said: said.join(" ") };
+    const talked = await talk(runNativeInteractiveSession, at, answers, more);
+    return { levels: flagIn(talked, "--effort"), said: talked.said };
   }
 
   test("sends the usual level with each message, and looks again when the person takes another model", async () => {
@@ -130,6 +111,15 @@ describe("amc chat", () => {
       expect(levels).toEqual(expected);
       expect(said).toContain('Your usual choice "Hard" does not count here.');
     }, 60_000);
+
+  test("leaves a chat that is taken up again as it was, and thinks as usual in the next new one", async () => {
+    changeSettings(THIS_COMPUTER, { "chat.effort": "high" });
+    const earlier = new SessionService(at.project);
+    earlier.open({ agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") });
+    earlier.releaseWithoutClosing();
+    const { levels } = await chat(["Hello", "/resume", "1", "resume", "Again", "/clear", "Something new"], { provider: "anthropic", model: "claude-opus-5" });
+    expect(levels).toEqual(["high", undefined, "high"]);
+  }, 60_000);
 
   test("tells the person before the first message why the AI does not think", async () => {
     const { levels, said } = await chat(["Hello"], { provider: "deepseek", model: "deepseek-chat" });
