@@ -90,7 +90,7 @@ records `boundary`, `hostWrites`, `reads`, `network` (`denied` or
 | Reads (`reads`) | Runtime roots and the workspace, read-only; `.amc`, workspace `readDeny` paths and the deny-list's paths inside the workspace masked (`workspace-ro-and-runtime`) | Everything your user can read, except the deny-list below (`open-except-denylist`). With `homeReading: closed`, nothing in the home folders except this folder, the home of commands and your tools (`home-closed`) |
 | Network | Denied: separate network namespace and a seccomp socket filter; with a signed egress allowlist, only AMC's per-call proxy, through a relay inside the namespace (not yet run on Linux) | Denied, Unix sockets included, except socket files in the command's own `TMPDIR` and AMC's per-call proxy, which lets through only what the signed egress allowlist names |
 | Processes | RLIMIT_NPROC of your process count at launch (from `/proc`) plus `maxProcesses` (default 256) | RLIMIT_NPROC of the count the kernel charges to your user at launch (measured from the kernel, not `ps`) plus `maxProcesses`; the shell refuses to run if the kernel does not enforce it |
-| Process cleanup | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Bubblewrap uses a private PID namespace. | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Processes outside the group are undetected. |
+| Process cleanup | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Bubblewrap uses a private PID namespace. | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits, and looks for programs that left the group (below). |
 
 ### Processes left running after a shell call
 
@@ -115,8 +115,24 @@ command names, arguments or environment values.
 
 On macOS, Seatbelt confines the shell's access. Cleanup covers the original
 process group for both confined and explicitly unconfined calls. Processes in
-that group can ignore `SIGTERM`. They cannot ignore `SIGKILL`. AMC's group check
-does not detect processes that have left the group.
+that group can ignore `SIGTERM`. They cannot ignore `SIGKILL`.
+
+After a confined command on macOS, AMC also looks for programs that left the
+group, for example with `setsid` or `detached: true` in Node. It ends a program
+whose environment names the private temporary folder of this command, and
+everything that such a program started. The output says which: "AMC ended a
+program that this command had left running: node (number 4242)." A command
+started with `job_start` has a folder of its own and runs on.
+
+macOS hides the environment of its own programs, such as `/bin/sh` and
+`/usr/bin/perl`. When one of those may come from the command, AMC leaves it
+running, names it with its number, and records that it did not see everything
+end. The same goes for a program without `TMPDIR` in its environment. The result
+of the step is then unknown until a person settles it with `amc action resolve`.
+AMC does not see a program that got another `TMPDIR`, or one without it that
+works outside the folders of the command and is not from `/bin` or `/usr/bin`.
+When the list of processes cannot be read in time, the record says so. An
+explicitly unconfined call has only the check of the group.
 
 On Linux, Bubblewrap uses a private PID namespace. The kernel ends the
 processes inside it when the namespace's initial process exits, including
