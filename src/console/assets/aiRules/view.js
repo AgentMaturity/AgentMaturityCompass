@@ -4,6 +4,7 @@ import { btn, cmd } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
 import { account, owner, rolesOf, time } from "../self/facts.js";
 import { close, lead, waiting } from "../self/parts.js";
+import { commandSites, siteTicks } from "./commandSites.js";
 
 const mayChange = s => owner(s.me) && !!s.me.nativeCsrfToken && !s.readOnly;
 /** The list itself can change only while no signed plan fixes it. The number of people for a yes can change then too. */
@@ -108,7 +109,7 @@ function sites(s, one) {
       ${broad.length > 0 && html`<h3>Programs that work through ToolHub</h3><p>Here a name also opens every site below it.</p><ul class="i-list">${broad.map(name => html`<li><code dir="auto">${name}</code></li>`)}</ul>`}</div>`}</details>`;
 }
 
-const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}${closed(s, one)}${sites(s, one)}</div>${action(s, one, one.title)}</li>`;
+const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}${commandSites(s, one, mayChangeList(s))}${closed(s, one)}${sites(s, one)}</div>${action(s, one, one.title)}</li>`;
 
 function tool(s, one) {
   return [html`<strong>${one.label}</strong><br><code>${one.name}</code>`, one.kind,
@@ -150,8 +151,9 @@ export function view(s) {
 
 const tick = (name, words) => html`<label class="y-pick"><input type="checkbox" id="${name}" name="${name}" value="1">${words}</label>`;
 /** What a command can reach, before the owner decides. The ticks are off at first. */
-export const commandsForm = ({ about, ownYes: { refusal } }, web) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
+export const commandsForm = ({ about, ownYes: { refusal } }, web, sets) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
   ${about.map(text => html`<p>${text}</p>`)}
+  ${siteTicks(sets)}
   ${refusal === null ? html`<fieldset>${tick("ownYes", "My own yes is enough to run a command")}</fieldset>` : html`<p>${refusal}</p>`}
   ${web && !web.on && web.refusal === null && html`<fieldset>${tick("ownYesWeb", "My own yes is enough to open web pages")}</fieldset>`}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
@@ -183,7 +185,7 @@ export const broughtForm = ({ file, rules, without, had, allowed }) => html`<for
   ${without.length > 0 && html`<details><summary>${without.length === 1 ? "1 rule does not come along" : `${without.length} rules do not come along`}</summary><ul>${without.map(one => html`<li><code dir="auto">${one.from}</code><br>${one.why}</li>`)}</ul></details>`}
   <div class="actions">${rules.length > 0 && html`<button class="btn go" type="submit">Read what changes</button>`}${close(rules.length > 0 ? "Cancel" : "Close")}</div></form>`;
 
-const question = ({ on, commands, rule, looking, back, closed: files, site, sentences, bring, ownYes: own }) => sentences || bring ? "Add these rules?" : site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
+const question = ({ on, commands, rule, looking, back, closed: files, reach, site, sentences, bring, ownYes: own }) => sentences || bring ? "Add these rules?" : reach ? reach.on ? "Let commands reach this?" : "Close this for commands?" : site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
 const ANSWERED = { never: "refused", asks: "asks first", free: "runs without a question", open: "not refused" };
 /** Last week again. The numbers come first, and each step is for Pro. Its words are text and nothing else. */
 const week = ({ words, shown }) => html`<h3>Last week with this change</h3>${words.map(text => html`<p>${text}</p>`)}

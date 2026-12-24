@@ -55,6 +55,9 @@ export const outsideList = (step) => step.status !== "completed" && /^\[amc\] gu
 /** Whether a step wanted a file that the rules keep closed. */
 export const closedFile = (step) => step.status !== "completed" && /^\[amc\] guard denied: [^\n]*?path '[^\n]*' blocked by denylist/.test(step.output || "");
 
+/** Whether AMC's filter kept a command from a web site. The command could print these words itself, so they lead to a page and name nothing. */
+export const siteClosed = (step) => /^bash(?:\s|$)/.test(step.text) && /^amc: blocked a network connection to /m.test(step.output || "");
+
 /** The signed rule in whose place nobody was asked before a command, or "". The engine writes it first and lets no output begin that way. */
 export const byRule = (step) => /^\[amc\] Ran without a question\. Rule: ([^\n]{1,1024})\.(?:\n|$)/.exec(step.output || "")?.[1] ?? "";
 

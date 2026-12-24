@@ -76,26 +76,29 @@ function broughtWords(tool: ToolDefinition): string[] {
 
 const LISTS = [["allow", "paths", "may work in"], ["deny", "paths", "stays out of"], ["allow", "hostAllowlist", "may reach"], ["allow", "binariesAllowlist", "may start"],
   ["allow", "commands", "may run what begins with"], ["allow", "exactCommands", "may run exactly"], ["deny", "argvRegexDenylist", "never runs"],
-  ["nativeSandbox", "hiddenNames", "may not open"], ["questions", "always", "always asks before"], ["questions", "skip", "runs without a question"]] as const;
+  ["nativeSandbox", "hiddenNames", "may not open"], ["nativeSandbox", "egress", "may reach"], ["questions", "always", "always asks before"], ["questions", "skip", "runs without a question"]] as const;
 type Side = typeof LISTS[number][0];
-const listed = (tool: ToolDefinition, side: Side, key: string): readonly string[] => (tool[side] as Readonly<Record<string, readonly string[] | undefined>> | undefined)?.[key] ?? [];
+const listed = (tool: ToolDefinition, side: Side, key: string): readonly string[] => key === "egress" ? tool.nativeSandbox?.egress?.allowHosts ?? [] : (tool[side] as Readonly<Record<string, readonly string[] | undefined>> | undefined)?.[key] ?? [];
 const shown = (key: string, items: readonly string[]): string => [...new Set(items.map((item) => key === "argvRegexDenylist" ? patternWords(item) : closedName(item)))]
   .filter((item, _at, all) => !(item.endsWith("/") && all.includes(item.slice(0, -1)))).join(", ");
 /** One tool's line without its lists and without the examples and notes, which decide nothing. */
 const rest = ({ allow, deny, nativeSandbox, questions: _questions, ruleExamples: _examples, why: _why, source: _source, removeWhen: _until, reviewBy: _review, ...tool }: ToolDefinition, fenced = true): string => canonicalize({ ...tool,
-  fence: fenced && nativeSandbox ? { ...nativeSandbox, hiddenNames: null } : null, other: [allow, deny].map((side) => Object.fromEntries(Object.entries(side ?? {}).filter(([key]) => !LISTS.some(([, name]) => name === key)))) });
+  fence: fenced && nativeSandbox ? { ...nativeSandbox, hiddenNames: null, egress: null } : null, other: [allow, deny].map((side) => Object.fromEntries(Object.entries(side ?? {}).filter(([key]) => !LISTS.some(([, name]) => name === key)))) });
 
+/** AMC's filter sees the name of a site and not what goes there, so the owner reads this with every site. */
+const SENDS_TOO = "A command can also send something to a site that is open, not only load from it.";
 /** What a fence lets commands do that ran without files to change before. Whatever is not usual in it has its own words. */
 function fenceWords({ egress, writableDirectories, kind: _kind, hiddenNames: _hidden, homeReading: _home, remote, readDeny, maxProcesses, ...others }: Fence): string {
   const wide = writableDirectories.filter((place) => place !== "."), whole = wide.length < writableDirectories.length, more = Object.keys(others);
   const change = whole ? `Commands can change files in this folder.${wide.length > 0 ? ` They can also change files in: ${wide.join(", ")}.` : ""}` : wide.length > 0 ? `Commands can change files in: ${wide.join(", ")}.` : "Commands can change no file here.";
-  return `${change}${remote ? ` ${remoteWords(remote)}` : ""}${readDeny?.length ? ` They may not open: ${readDeny.join(", ")}.` : ""}${maxProcesses === undefined ? "" : ` They can start up to ${maxProcesses} programs at once.`}${egress ? ` They can reach: ${egress.allowHosts.join(", ")}.` : ""}${more.length > 0 ? ` The list also sets ${more.join(", ")} for them.` : ""}`;
+  return `${change}${remote ? ` ${remoteWords(remote)}` : ""}${readDeny?.length ? ` They may not open: ${readDeny.join(", ")}.` : ""}${maxProcesses === undefined ? "" : ` They can start up to ${maxProcesses} programs at once.`}${egress ? ` They can reach: ${egress.allowHosts.join(", ")}. ${SENDS_TOO}` : ""}${more.length > 0 ? ` The list also sets ${more.join(", ")} for them.` : ""}`;
 }
 function toolChange(before: ToolDefinition, after: ToolDefinition, files: readonly ToolDefinition[]): string[] {
   const name = toolName(after.name), fence = before.nativeSandbox === undefined && after.nativeSandbox !== undefined;
   const lines = LISTS.flatMap(([side, key, does]) => {
     const old = listed(before, side, key), now = listed(after, side, key);
     const more = now.filter((item) => !old.includes(item)), less = old.filter((item) => !now.includes(item));
+    if (key === "egress") return fence ? [] : [...(more.length > 0 ? [`Commands can reach: ${shown(key, more)}.`] : []), ...(less.length > 0 ? [`Commands can no longer reach: ${shown(key, less)}.`] : [])];
     if (key === "hiddenNames") return [...(more.length > 0 ? [`Commands may not read or change these files: ${shown(key, more)}.`] : []), ...(less.length > 0 ? [`Commands may read and change these files again: ${shown(key, less)}.`] : [])];
     if (key === "skip") return [...(more.length > 0 ? [`Runs without a question from now on: ${shown(key, more)}.`] : []), ...(less.length > 0 ? [`Asks again: ${shown(key, less)}.`] : [])];
     if (key === "hostAllowlist" && siteWords(after.name, "") !== null) return [...(more.length > 0 ? [siteWords(after.name, shown(key, more))!] : []), ...(less.length > 0 ? [`Agents can no longer ${after.name === "web_fetch" ? "open pages on" : "search with"}: ${shown(key, less)}.`] : [])];
@@ -141,7 +144,7 @@ function skipWords(tool: ToolDefinition, commands: readonly string[]): string {
 }
 
 const HOME_OPEN = "On a Mac, commands can read your home folder again, except the places where programs keep keys.";
-const POINT = /^tools: allowedTools\[([^\]]+)\](?:\.(allow|deny|nativeSandbox|questions)(?:\.(\w+))?)? /;
+const POINT = /^tools: allowedTools\[([^\]]+)\](?:\.(allow|deny|nativeSandbox|questions)(?:\.(\w+)(?:\.\w+)?)?)? /;
 /** One point of `configWeakenings.tools` as a sentence. A point without a sentence is shown as it is, never left out. */
 export function weakerWords(point: string, before: ToolsConfig, after: ToolsConfig): string {
   const [, id, side, key] = POINT.exec(point) ?? [], name = (id ?? "").replace(/^mcp:[^/]+\//, "");
@@ -155,6 +158,7 @@ export function weakerWords(point: string, before: ToolsConfig, after: ToolsConf
   if (does === undefined) return point;
   if ((key === "commands" || key === "exactCommands") && now.allow?.commands === undefined && now.allow?.exactCommands === undefined) return `${toolName(now.name)}: every command may run again, except those under Never.`;
   const [was, is] = [listed(old, side as Side, key), listed(now, side as Side, key)], less = was.filter((item) => !is.includes(item));
+  if (key === "egress") return `Commands can reach more web sites: ${shown(key, is.filter((item) => !was.includes(item)))}. ${SENDS_TOO}${now.questions?.skip ? ` This also counts for commands that run without a question.` : ""}`;
   if (key === "homeReading") return HOME_OPEN;
   if (key === "hiddenNames") return `Commands may read and change these files again: ${shown(key, less)}.`;
   if (key === "always") return `AMC no longer always asks before: ${shown(key, less)}.`;

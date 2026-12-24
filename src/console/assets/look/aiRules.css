@@ -30,6 +30,9 @@
 .i-list { list-style: none; margin: 0; padding: 0; }
 .i-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .i-list code { overflow-wrap: anywhere; }
+.i-sets li { padding: 8px 0; color: var(--ink-2); }
+.i-sets strong { color: var(--ink); }
+.i-sets small { overflow-wrap: anywhere; }
 .i-tried { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; }
 .i-tried dd { margin: 0; }
 @media (max-width: 600px) { .i-tried { grid-template-columns: 1fr; } .i-tried dd { margin-bottom: 8px; } }

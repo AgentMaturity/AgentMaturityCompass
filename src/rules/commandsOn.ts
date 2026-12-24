@@ -13,6 +13,7 @@ import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { sha256Hex } from "../utils/hash.js";
 import { commandsFenced } from "./callRule.js";
 import { commandRulesView, type CommandRulesView } from "./commandRules.js";
+import { editCommandSites, PACKAGES_RUN, type SetId } from "./commandSites.js";
 import { changeList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
 import { asksForTwoAgain, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes, withoutOwnYes, type OwnYesKind } from "./ownYes.js";
 import { namesOfToday } from "./closedNames.js";
@@ -85,7 +86,7 @@ function aboutCommands({ workspace }: RulesInForce, tool: ToolDefinition): strin
   const never = (tool.deny?.argvRegexDenylist ?? []).map(patternWords);
   let perDay: number | undefined;
   try { perDay = budgetForAgent(loadVerifiedBudgetsConfig(workspace), "default")?.daily.maxToolExecutes.WRITE_HIGH; } catch { perDay = 0; }
-  return ["Commands run inside a fence. They can change files in this folder, and they cannot reach the network. AMC asks before each one.",
+  return ["Commands run inside a fence. They can change files in this folder, and they reach no web site that you do not open. AMC asks before each one.",
     ...(tool.nativeSandbox?.hiddenNames === undefined ? [`A command can read every file in this folder, also secret ones such as .env.${readsOutside("it", tool)} So look at it before you say yes.`]
       : [`${CLOSED_FOR_COMMANDS} ${KEPT_IN_GIT}${readsOutside("it", tool)}`]),
     ...(never.length > 0 ? [`These never run: ${never.join(", ")}.`] : []),
@@ -105,11 +106,14 @@ type Change = Omit<ListChangeInput, "edit"> & { readonly confirmOwner: () => Pro
 const ownYesNotes = (workspace: string, kinds: readonly OwnYesKind[]): string[] => [...(kinds.length > 0 ? ["Your own yes does not count for work that goes on after you leave."] : []), ...(kinds.includes("web") && kindOutcomes(rulesNow(workspace), ["NETWORK_EXTERNAL"], "web_fetch")[0]!.afterYes === "simulated"
   ? ["AMC only simulates opening a web page here for now, also after your yes."] : [])];
 
-/** Without `approve` it says what would change. The digest covers both files, so the owner signs what stood on the page. */
-export async function letCommandsRun(input: Change, kinds: readonly OwnYesKind[]): Promise<ListPreview | ListSigned> {
+/** Without `approve` it says what would change. The digest covers both files, so the owner signs what stood on the page. `sets`: the groups of web sites that commands may reach from the start. */
+export async function letCommandsRun(input: Change, kinds: readonly OwnYesKind[], sets: readonly SetId[] = []): Promise<ListPreview | ListSigned> {
   const { workspace, approve } = input, refusal = commandsRefusal(workspace);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal);
-  const list = (more: Partial<ListChangeInput> = {}) => changeList({ ...input, approve: undefined, edit: edit(workspace), tried: (before, after) => limitsUnknown(workspace, before, after), signsNext: kinds, outcomeOf: kinds.includes("commands") ? () => "It runs inside the fence." : undefined, ...more });
+  const list = (more: Partial<ListChangeInput> = {}) => changeList({ ...input, approve: undefined, edit: (document, now) => {
+    const running = edit(workspace)(document, now) as ToolsConfig;
+    return sets.length === 0 ? running : editCommandSites(workspace, { sets, on: true })(document, running);
+  }, tried: (before, after) => [limitsUnknown(workspace, before, after), sets.some((id) => id !== "github") ? PACKAGES_RUN : null].filter(Boolean).join(" ") || null, signsNext: kinds, outcomeOf: kinds.includes("commands") ? () => "It runs inside the fence." : undefined, ...more });
   const again = () => ({ rules: rulesAfterwards(workspace), kinds, on: true, fenced: true });
   let seen: ListPreview;
   const own = kinds.length > 0 ? previewOwnYes(again()) : null;

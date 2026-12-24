@@ -294,6 +294,8 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "rules never",
     "rules only",
     "rules remove",
+    "sandbox sites add",
+    "sandbox sites remove",
     "standard generate",
     "trust enable-notary",
     "trust init",

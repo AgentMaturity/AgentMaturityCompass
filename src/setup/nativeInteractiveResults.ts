@@ -1,4 +1,7 @@
 import chalk from "chalk";
+import { wantedSites } from "../rules/commandSites.js";
+import { reachedList } from "../sandbox/egress/reachedList.js";
+import { siteOrGroup } from "../sandbox/egress/siteSets.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
@@ -67,6 +70,14 @@ function firstLine(text: string): string {
   return `${short(lines[0]!, 100)}${lines.length > 1 ? chalk.dim(` (+${lines.length - 1} more line${lines.length === 2 ? "" : "s"})`) : ""}`;
 }
 
+/** A command of this turn wanted a web site that is closed: which one, from the signed rows, and what the owner types to open it. */
+function closedSites(workspace: string, sessionId: string, turn: readonly EvidenceEvent[]): string[] {
+  const stopped = turn.some(({ event_type: type, meta_json: meta }) => { if (type !== "audit") return false; const about = JSON.parse(meta) as Record<string, unknown>; return about.auditType === "NATIVE_SHELL_EGRESS" && about.decision === "deny"; });
+  const names = stopped ? wantedSites(workspace, reachedList(workspace, { sessionId }).sites) : [];
+  return names.length === 0 ? [] : [`A command could not reach ${escapeTerminalControls(names.join(", "))}.`,
+    chalk.dim(`To let commands reach it, an owner types this in another terminal in this folder: amc sandbox sites add ${escapeTerminalControls([...new Set(names.map(siteOrGroup))].join(" "))}`)];
+}
+
 /**
  * One line per tool call of the session's latest turn: what was called, on what, and its recorded result or failure.
  * `shown` names the calls that the person saw already, while the AI worked. Read-only: the reader takes no writer. A tool outcome never establishes task completion.
@@ -107,6 +118,7 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
       const word = outcome === "CANCELLED" ? "cancelled" : outcome === "ERROR" ? "failed" : "outcome unknown";
       return `  ${chalk.red("✗")} ${head} · ${word}: ${exit}${firstLine(text)}${spill}`;
     });
+    lines.push(...closedSites(workspace, sessionId, current));
     if (results.length > MAX_RESULTS) lines.unshift(chalk.dim(`  (${results.length - MAX_RESULTS} earlier tool calls in this turn not shown; /inspect lists them)`));
     return lines;
   } catch (error) {

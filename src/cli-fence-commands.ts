@@ -1,4 +1,7 @@
 import type { Command } from "commander";
+import { signInTerminal } from "./cli-rules-commands.js";
+import { aboutSites, editCommandSites, pickedSites, siteLines, sitesNow } from "./rules/commandSites.js";
+import { ListRefusal } from "./rules/listRefusal.js";
 import { assertPersonAtTerminal, runPersonCommand } from "./sandbox/personCommand.js";
 import { commandDownloads, emptyCommandDownloads } from "./sandbox/commandDownloads.js";
 import { NoSuchChat, reachedList } from "./sandbox/egress/reachedList.js";
@@ -54,6 +57,13 @@ export function registerFenceCommands(sandbox: Command): void {
       }
     });
 
+  const sites = sandbox.command("sites").description("Show which web sites commands may reach")
+    .option("--json", "JSON output")
+    .action(({ json }: { json?: boolean }) => { try { console.log(json ? JSON.stringify(sitesNow(process.cwd()), null, 2) : siteLines(sitesNow(process.cwd())).map(escapeTerminalControls).join("\n")); } catch (error) { refused(error); } });
+  const change = (on: boolean) => (names: string[]) => signInTerminal({}, async (workspace) => ({ edit: editCommandSites(workspace, { ...pickedSites(names), on }), tried: aboutSites }));
+  sites.command("add <site...>").description("Let commands reach a web site, or a ready group: npm, python, rust, github").action(change(true));
+  sites.command("remove <site...>").description("Close a web site or a ready group for commands again").action(change(false));
+
   const downloads = sandbox.command("downloads")
     .description("Show how much space the downloads of commands take, such as packages of a build")
     .action(async () => {
@@ -74,7 +84,7 @@ export function registerFenceCommands(sandbox: Command): void {
 
 /** A refusal is one plain line. Every other error goes on. */
 function refused(error: unknown): void {
-  if (!(error instanceof FenceStop)) throw error;
+  if (!(error instanceof FenceStop || error instanceof ListRefusal)) throw error;
   console.error(escapeTerminalControls(error.message));
   process.exitCode = 1;
 }

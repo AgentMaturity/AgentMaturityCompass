@@ -578,8 +578,34 @@ unconfined-grader opt-in.
 ## Shell egress allowlist
 
 Without `egress`, the native shell reaches nothing. On a Mac AMC's filter runs all the
-same, with an empty list, so each try gets the words below and a signed row. To let it reach named hosts,
-add a signed allowlist to the `bash` entry and run `amc tools sign`:
+same, with an empty list, so each try gets the words below and a signed row.
+
+An owner opens sites on the page **What an AI may do**, under **Run commands**, **Web sites
+for commands**, or in a terminal. A ready group opens what one package program needs:
+
+```text
+$ amc sandbox sites add npm
+Commands can reach: registry.npmjs.org, registry.yarnpkg.com.
+A package can run a program of its own while it is installed. It runs inside the fence too.
+```
+
+| Group | Sites |
+| --- | --- |
+| `npm` | `registry.npmjs.org`, `registry.yarnpkg.com` |
+| `python` | `pypi.org`, `files.pythonhosted.org` |
+| `rust` | `index.crates.io`, `static.crates.io` |
+| `github` | `github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `raw.githubusercontent.com`, `release-assets.githubusercontent.com` |
+
+`amc sandbox sites` shows what is open and what commands wanted to reach.
+`amc sandbox sites remove npm` closes a group again, and a name such as `example.org` works in
+its place. No ready group has a site that is made for uploads or notes. AMC sees the
+name of a site and not what goes there, so a command can also send something to a site that
+is open. Each change is signed, stands under **Earlier rules**, and ends the open chats of
+this folder. An agent cannot make one: the page asks for an owner, and the command asks
+for a person at a terminal. AMC refuses a site that the organisation closes, and an
+address inside your own network.
+
+The same list by hand, in the `bash` entry of `.amc/tools.yaml`, before `amc tools sign`:
 
 ```yaml
 nativeSandbox:
@@ -611,7 +637,7 @@ connects only to the addresses it checked, trying each in turn. Denials answer H
 the command's error output ends with one plain line per blocked host, for example:
 
 ```text
-amc: blocked a network connection to example.org port 443: example.org is not in the egress allowlist. To allow it, add "example.org" under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign.
+amc: blocked a network connection to example.org port 443: example.org is not in the egress allowlist. To allow it, an owner opens What an AI may do, or types in a terminal of their own: amc sandbox sites add example.org.
 ```
 
 On macOS the proxy also holds its port on `::1`, so the profile's

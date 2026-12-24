@@ -8,7 +8,7 @@ import { bringForm, broughtForm, commandsForm, mayReadEarlier, review, sentences
 const SENTENCES = `${PATH}/sentences`;
 export const load = async ({ me }) => ({ me, tried: null, rules: await readApi(PATH).catch(() => null),
   agents: await readApi("/api/v1/fleet/agents").then(({ agents }) => agents, () => []),
-  earlier: mayReadEarlier(me) ? await readApi(`${PATH}/earlier`).then(({ lists }) => lists, () => null) : [], message: "", readOnly: false,
+  wanted: await readApi("/api/v1/fence/reached").then(({ wanted }) => wanted, () => []), earlier: mayReadEarlier(me) ? await readApi(`${PATH}/earlier`).then(({ lists }) => lists, () => null) : [], message: "", readOnly: false,
   sentences: owner(me) ? await readApi(SENTENCES).then(({ ready }) => ready.filter(({ list }) => list === "never").length, () => 0) : 0, asked: null, which: "", at: Date.now() });
 
 /** The list that stands open, so that it stays open after an answer. */
@@ -34,8 +34,8 @@ async function read(change, api) {
 
 export const acts = {
   switch: write((value, _button, api) => read(JSON.parse(value), api)),
-  commands: write((_value, _button, api) => { api.show(commandsForm(api.state.rules.commands, api.state.rules.sites?.ownYes), { label: "Let agents run commands", look: "ask" }); }),
-  askCommands: write((_value, form, api) => { const fields = new FormData(form); return read({ commands: true, ownYes: fields.has("ownYes"), ownYesWeb: fields.has("ownYesWeb") }, api); }),
+  commands: write((_value, _button, api) => { api.show(commandsForm(api.state.rules.commands, api.state.rules.sites?.ownYes, api.state.rules.reach?.sets), { label: "Let agents run commands", look: "ask" }); }),
+  askCommands: write((_value, form, api) => { const fields = new FormData(form); return read({ commands: true, ownYes: fields.has("ownYes"), ownYesWeb: fields.has("ownYesWeb"), sets: fields.getAll("sets") }, api); }),
   addRule: write((_value, form, api) => {
     const fields = new FormData(form), chosen = fields.get("list"), hidden = ["starts", "exact"].includes(chosen) && document.documentElement.dataset.depth !== "pro", list = hidden || !chosen ? "never" : chosen;
     api.set({ list }); // after a refusal the choice still stands beside the words
@@ -75,6 +75,7 @@ export const acts = {
     api.draw({ tried, agent, message: "" }); // an older message above would keep the answer from being read aloud
   },
   closeName: write((_value, form, api) => read({ closed: { name: String(new FormData(form).get("name")), on: true } }, api)),
+  addReach: write((_value, form, api) => read({ reach: { name: String(new FormData(form).get("name")), on: true } }, api)),
   addSite: write((_value, form, api) => {
     const fields = new FormData(form), use = document.documentElement.dataset.depth === "pro" && fields.get("for") === "search" ? "search" : "pages";
     api.set({ use });
@@ -102,6 +103,6 @@ export const acts = {
     }
     api.shut();
     for (const field of document.querySelectorAll(".i-add input[id]")) field.value = ""; // what was signed does not stay in its field
-    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking || change.sentences ? "commands" : change.closed ? "closed" : change.site ? "sites" : "" });
+    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking || change.sentences ? "commands" : change.closed ? "closed" : change.reach ? "reach" : change.site ? "sites" : "" });
   })
 };
