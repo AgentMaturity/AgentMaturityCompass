@@ -436,6 +436,7 @@ function staticAssets() {
     assetPath("assets/houseRules.js"),
     assetPath("assets/houseRules/acts.js"),
     assetPath("assets/houseRules/facts.js"),
+    assetPath("assets/houseRules/larger.js"),
     assetPath("assets/houseRules/view.js"),
     assetPath("assets/self/facts.js"),
     assetPath("assets/self/signature.js"),
