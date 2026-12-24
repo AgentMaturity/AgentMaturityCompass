@@ -22,9 +22,9 @@ export function namesForNewChat(workspace: string, actor: NativeTaskActor, offer
   return [...offered, ...(actor.pageChat && !actor.demo && !inBackground ? handOver(signed).filter((name) => name !== QUESTION || mayAsk(actor)) : [])].sort();
 }
 
-/** Whether the AI of a new chat with this folder may ask this person questions. */
+/** Whether the AI of a new chat of the page with this folder may ask this person questions. */
 export const asksHere = (workspace: string, actor: NativeTaskActor, signed: Named): boolean =>
-  Boolean(actor.pageChat) && !actor.demo && handOver(signed).includes(QUESTION) && mayAsk(actor) && ordinaryWorkspace(workspace);
+  !actor.demo && handOver(signed).includes(QUESTION) && mayAsk(actor) && ordinaryWorkspace(workspace);
 
 /** Every name that a chat may have pinned under this signed list. */
 export const pinnable = (offered: Named, signed: Named): Set<string> => new Set([...offered.map(({ name }) => name), ...handOver(signed)]);

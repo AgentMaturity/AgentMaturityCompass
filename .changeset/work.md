@@ -13,3 +13,5 @@ When an AI in a folder needs a decision, it asks you in the chat, with choices t
 In `amc chat`, `/plan` with words after it sends them as a planned question. When the plan is ready, the terminal shows all of it and asks: 1 Do it, 2 Change it, 3 Keep it and do nothing.
 
 Under **Settings, Chat** you choose how a new chat begins: with your folder, and with your usual way of working. `amc chat` takes **Plan first** from there too.
+
+If you do not know how to describe a task, press **Ask me first, then plan** under the message box of a new chat with a folder. The AI asks you one question at a time and then makes a plan.

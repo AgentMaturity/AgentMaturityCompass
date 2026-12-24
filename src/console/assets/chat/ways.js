@@ -2,7 +2,7 @@
 // of the folder (src/studio/chatWay.ts). The names are the ones that /mode has in the terminal.
 import { html } from "../look/html.js";
 import { line } from "../look/kit.js";
-import { field, pill } from "./bar.js";
+import { field, keepDraft, pill, write } from "./bar.js";
 import { now } from "./flow.js";
 import { menu } from "./menus.js";
 
@@ -34,7 +34,20 @@ export function wayPill(view) {
     off: view.busy && "“Send now” goes to the answer that is being written, and that one keeps its way." });
 }
 
+const TALK = "Ask me what you need to know, one question at a time with choices. Then make a plan.";
+/** The first idea of a new chat with a folder. Without the tool for questions the AI could not ask, so it is not there. */
+export const talkFirst = ({ can, settings }) => Boolean(can.scope.questions) && canWork({ can, settings }, "plan") &&
+  html`<button type="button" class="pill" data-act="talk-first">Ask me first, then plan</button>`;
+
 export const wayMenuActs = {
+  /** Fills the field and chooses "Plan first". Nothing is sent: the person adds the task. */
+  "talk-first"(_, __, api) {
+    const typed = field().value.trim(), text = typed.includes(TALK) ? typed : [typed, TALK].filter(Boolean).join("\n\n");
+    write(text);
+    keepDraft(api.state.open, text);
+    api.draw({ typed: text, way: "plan" });
+    field()?.focus();
+  },
   way(_, button, api) {
     const view = now(api.state), { way = "usual" } = view, why = noWays(view), ways = view.can.scope.ways ?? [];
     const pro = document.documentElement.dataset.depth === "pro";
