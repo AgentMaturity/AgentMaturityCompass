@@ -100,6 +100,26 @@ test("a file of the folder opens in the program that the person chose, and only 
   } finally { delete process.env.SSH_CONNECTION; }
 }, 120_000);
 
+test("the person of the chat lists, finds and reads the files of the folder, and nobody else does", async () => {
+  writeFileSync(join(f.workspace, "workspace", "output", ".env"), "KEY=1");
+  const list = (query = "", options = {}) => f.request(`/api/v1/changes/files?chat=${chat}${query}`, { identity: "other", ...options });
+  const file = (path: string, options = {}) => f.request(`/api/v1/changes/files/text?chat=${chat}&path=${encodeURIComponent(path)}`, { identity: "other", ...options });
+  const out = await list("&in=workspace/output");
+  expect(out.status, JSON.stringify(out.body)).toBe(200);
+  expect(out.body.data).toEqual({ in: "workspace/output", more: false, left: 1, entries: ["a.txt", "b.txt"].map((name) => ({ path: `workspace/output/${name}`, name, kind: "file", size: expect.any(Number), changed: true })) });
+  // The search runs in its worker, as in the program that people have.
+  expect((await list("&find=OUTPUT%20b.t")).body.data.entries).toEqual([{ path: "workspace/output/b.txt", name: "b.txt", kind: "file", size: null, changed: true }]);
+  expect((await list("&in=workspace/output&hidden=1")).body.data.entries.map(({ name }: { name: string }) => name)).toEqual([".env", "a.txt", "b.txt"]);
+  expect((await file("workspace/output/a.txt")).body.data).toEqual({ path: "workspace/output/a.txt", size: 23, text: "one\n<script>x</script>\n", why: null, closed: false });
+  const keys = await file("workspace/output/.env");
+  expect(keys.body.data).toMatchObject({ text: null, closed: true, why: "This file usually holds keys. AMC does not show it." });
+  expect(JSON.stringify(keys.body)).not.toContain("KEY=1");
+  for (const path of ["../x", "/etc/hosts", ".amc/tools.yaml"]) expect(await file(path), path).toMatchObject({ status: 409, body: { code: "CHANGES_FILES_OUTSIDE" } });
+  expect((await list("&in=../..")).status).toBe(409);
+  for (const odd of ["&hidden=2", "&in=a&in=b", "&more=1"]) expect((await list(odd)).status, odd).toBe(400);
+  for (const identity of ["owner", "viewer", "nobody"]) for (const ask of [list("", { identity }), file("workspace/output/a.txt", { identity })]) expect((await ask).status, identity).toBeGreaterThanOrEqual(401);
+}, 120_000);
+
 test("nobody else reads it: another person, a program, or somebody at another computer", async () => {
   expect(await read(`chat=${chat}`, { identity: "owner" })).toMatchObject({ status: 404, body: { code: "CHAT_UNKNOWN" } });
   expect((await read(`chat=${chat}`, { identity: "viewer" })).status).toBe(403);

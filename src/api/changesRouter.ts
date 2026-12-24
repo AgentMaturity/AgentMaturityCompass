@@ -6,7 +6,8 @@ import { pathsDeniedByPolicy } from "../session/sessionRewind.js";
 import { ChangesRefused } from "../session/sessionRewindChanges.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { directChatPerson, personalChat } from "../studio/chatDraft.js";
-import { chatChanges, forPage, stillWorking } from "../studio/chatChanges.js";
+import { chatChanges, filesToPutBack, forPage, stillWorking } from "../studio/chatChanges.js";
+import { findFiles, folderFile, folderList } from "../studio/folderFiles.js";
 import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
 import { busy, putBackList, putFilesBack } from "../studio/putFilesBack.js";
@@ -37,11 +38,13 @@ const commit = z.strictObject({
   chat: asked.shape.chat, agentId: asked.shape.agentId, message: z.string().min(1).max(LONGEST_MESSAGE), password: putBack.shape.password,
   files: z.array(z.strictObject({ path: z.string().min(1).max(4_096), mark: z.string().regex(/^[a-f0-9]{32}$/) })).min(1).max(300)
 });
+const files = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, in: z.string().max(4_096).optional(), find: z.string().max(200).optional(), hidden: z.literal("1").optional() });
+const fileText = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, path: z.string().min(1).max(4_096) });
 const opening = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, path: z.string().min(1).max(4_096), line: z.number().int().min(1).max(9_999_999).optional() });
 const STATUS = { UNKNOWN: 404, ANSWER_UNKNOWN: 404, UNREADABLE: 409, CHANGED: 409 } as const;
 
-function question(req: IncomingMessage): z.infer<typeof asked> {
-  const query = new URL(req.url ?? "/", "http://studio.invalid").searchParams, parsed = asked.safeParse(Object.fromEntries(query));
+function question<S extends z.ZodType>(req: IncomingMessage, schema: S): z.output<S> {
+  const query = new URL(req.url ?? "/", "http://studio.invalid").searchParams, parsed = schema.safeParse(Object.fromEntries(query));
   if (!parsed.success || new Set(query.keys()).size !== [...query.keys()].length) throw new StepRefusal(400, "INPUT_INVALID", "AMC did not understand this address. Open the changes from the chat.");
   return parsed.data;
 }
@@ -54,7 +57,7 @@ function chatOf(req: IncomingMessage, { workspace, nativeTasks }: OwnerRouteCont
   return found;
 }
 
-/** Only a chat that works in the folder opens its files. */
+/** Only a chat that works in the folder sees its files and opens them. */
 function folderChatOf(...[req, context, which]: Parameters<typeof chatOf>): NativeTaskDescriptor {
   const chat = chatOf(req, context, which);
   if (chat.tools !== "workspace") throw new StepRefusal(409, "CHAT_NO_FOLDER", "This chat does not work in the folder.");
@@ -73,17 +76,30 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
   res.setHeader("cache-control", "no-store");
   try {
     if (pathname === "/api/v1/changes" && method === "GET") {
-      const { answer, ...which } = question(req), chat = chatOf(req, context, which);
+      const { answer, ...which } = question(req, asked), chat = chatOf(req, context, which);
       apiSuccess(res, chatChanges(context.workspace, chat, answer));
       return true;
     }
     if (pathname === "/api/v1/changes/git" && method === "GET") {
-      const which = question(req), chat = chatOf(req, context, which);
+      const which = question(req, asked), chat = chatOf(req, context, which);
       if (chat.tools !== "workspace" || which.answer !== undefined) throw new StepRefusal(409, "CHAT_NO_FOLDER", "This chat does not work in the folder.");
       // The Git folder holds more than this chat: a file that the signed rules close to the AI keeps its text here too.
       const denied = pathsDeniedByPolicy(context.workspace), closed = (path: string): boolean => denied("fs.read", join(context.workspace, path));
       const open = await openGitChanges(context.workspace, { lines: 5_000, closed }).catch((error: unknown) => { throw new StepRefusal(409, "CHANGES_NO_GIT", error instanceof GitRefused ? error.message.replace(SHOWN_ANYWAY, "Press Whole chat to see what this chat changed.") : "AMC could not read the Git folder."); });
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, { files: forPage(open.files), more: open.more });
+      return true;
+    }
+    if (pathname === "/api/v1/changes/files" && method === "GET") {
+      const { in: folder = "", find = "", hidden, ...which } = question(req, files), chat = folderChatOf(req, context, which);
+      const changed = new Set(filesToPutBack(context.workspace, chat).files.map(({ path }) => path));
+      const list = find.trim() === "" ? folderList(context.workspace, folder, hidden === "1", changed) : await findFiles(context.workspace, find, hidden === "1", changed);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, list);
+      return true;
+    }
+    if (pathname === "/api/v1/changes/files/text" && method === "GET") {
+      const { path, ...which } = question(req, fileText);
+      folderChatOf(req, context, which);
+      apiSuccess(res, folderFile(context.workspace, path));
       return true;
     }
     if (pathname === "/api/v1/changes/open" && method === "POST") {
@@ -96,7 +112,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     }
     if (pathname === "/api/v1/changes/put-back" && method === "GET") {
       ownerOf(context);
-      const { answer, ...which } = question(req);
+      const { answer, ...which } = question(req, asked);
       apiSuccess(res, putBackList(context.workspace, chatOf(req, context, which), answer));
       return true;
     }
@@ -109,7 +125,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
       return true;
     }
     if (pathname === "/api/v1/changes/commit" && method === "GET") {
-      const owner = ownerOf(context), which = question(req), plan = await commitPlan(commitPlace(context.workspace, chatOf(req, context, which), owner));
+      const owner = ownerOf(context), which = question(req, asked), plan = await commitPlan(commitPlace(context.workspace, chatOf(req, context, which), owner));
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, plan);
       return true;
     }

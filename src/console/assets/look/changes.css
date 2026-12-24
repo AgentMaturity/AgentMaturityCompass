@@ -1,4 +1,20 @@
 /* What an answer changed. Every class here starts with h-. A sign stands before each line, so colour is never the only hint. */
+.h-tabs { margin-bottom: 22px; }
+.h-find { display: flex; gap: 10px; max-width: 40em; margin-block: 22px 14px; }
+.h-find input { flex: 1; min-width: 0; min-height: 48px; margin: 0; padding: 10px 18px; border: 1px solid var(--edge); border-radius: var(--r-pill); background: var(--solid); color: var(--ink); appearance: none; }
+.h-way ol { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 10px; padding: 0; list-style: none; }
+.h-way li { display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+.h-way li + li::before { content: "/"; margin-inline: 4px; color: var(--ink-3); }
+.h-list { margin: 0 0 14px; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--solid); list-style: none; }
+.h-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: start; }
+button.h-entry { cursor: pointer; }
+button.h-entry:hover { background: var(--hover); }
+.h-entry .ico, .h-entry svg { flex: none; }
+.h-name { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+.h-size { color: var(--ink-3); font-size: .9em; white-space: nowrap; }
+.h-one { margin-top: 22px; padding: 20px; }
+.h-file.h-one > p { margin: 6px 0; padding: 0; }
+.h-one pre { max-height: 70vh; margin: 14px 0 0; padding: 14px 16px; overflow: auto; border-radius: 12px; background: var(--sunk); font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 .h-sum { margin-top: 14px; font-size: 18px; }
 .h-count { display: inline-flex; gap: 10px; font-family: var(--mono); font-size: .9em; white-space: nowrap; }
 .h-count .is-new { color: var(--mark-2); }

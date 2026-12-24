@@ -1,9 +1,10 @@
-// The page Changes: what an answer or a chat changed in the files of this folder (src/api/changesRouter.ts), and putting them back.
+// The page Changes: what an answer or a chat changed in the files of this folder (src/api/changesRouter.ts), putting them back, and the files themselves.
 import { apiNativeRequest } from "./api.js";
 import { newNumber } from "./chat/ask.js";
 import { deliver } from "./chat/send.js";
 import { read as readChat } from "./chat/server.js";
 import { commitActs } from "./changes/commit.js";
+import { filesPart } from "./changes/files.js";
 import { openActs } from "./changes/open.js";
 import { putBackActs, wordsOf } from "./changes/putBack.js";
 import { remarks } from "./changes/remarks.js";
@@ -32,6 +33,9 @@ const pro = () => document.documentElement.dataset.depth === "pro";
 const wide = matchMedia("(min-width: 1000px)");
 let scopeNow = answer ? "answer" : "chat", asks = query.get("back") === "1"; // the menu of the chat leads straight to the question
 const show = (scope) => read(scopeNow = scope);
+/** The two parts of the page. The address names the open one, so that it stands there again after a reload. */
+const folder = filesPart({ chat, agent });
+const readTab = async (tab) => tab === "files" ? { tab, files: await folder.read() } : { tab, ...await show(scopeNow) };
 
 /** The page counts the answer as the chat does. AMC adds the change to the question (src/skills/ready/change.ts). */
 let sending = false;
@@ -57,15 +61,23 @@ const steps = { chat, agent, reload: () => show(scopeNow) }, back = putBackActs(
 
 void start({
   page: "changes", title: "Changes", place: "chat", render: changesView,
-  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), opens: chosen("code.editor"), side: pro() && wide.matches, done: null, made: null, ...await show(scopeNow) }),
+  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), opens: chosen("code.editor"), side: pro() && wide.matches, done: null, made: null, scope: scopeNow, data: null, failure: "", ...await readTab(query.get("view") === "files" ? "files" : "changes") }),
   acts: {
+    "h-tab": async (tab, _, api) => {
+      const now = new URLSearchParams(location.search);
+      if (tab === "files") now.set("view", "files"); else now.delete("view");
+      history.replaceState(null, "", `?${now}`);
+      api.draw({ ...await readTab(tab), done: null, made: null });
+      api.say(document.querySelector(".lede h1")?.innerText ?? "");
+    },
     "h-scope": async (scope, _, api) => { api.draw({ ...await show(scope), done: null, made: null }); api.say(document.querySelector(".lede h1")?.innerText ?? ""); },
     "h-side": (side, _, api) => api.draw({ side: side === "two" }),
     "h-review": review,
     ...notes.acts,
     ...back,
     ...commitActs(steps),
-    ...openActs(steps)
+    ...openActs(steps),
+    ...folder.acts
   },
   // Two columns belong to Pro. Whoever goes back to Simple gets one column again.
   mount: (main, api) => {

@@ -297,6 +297,12 @@ Both ways, and `--file`, put back chosen files. The signed rows then carry `chos
 
 Each file on the page has a button "Show in folder". Under Settings, This computer, "Files open in" (`code.editor`) you choose VS Code, Cursor, Zed, Sublime Text, Xcode or a JetBrains program instead; the file then opens there at the first new line. AMC starts only programs of this list, from their usual places or from PATH, never one that lies in the folder of the workspace. It works at the computer where AMC runs; "Copy the path" in Pro serves the rest. AMC never asks the system to open the file itself, because that could start a program. Nothing is signed and no path is written down.
 
+### See the files of the folder
+
+In a chat that works in a folder, open the menu of the chat and choose "Files of this folder". The same list stands on the page "Changes" under "Files". Open a folder, or look for a file by words of its name. A mark shows what this chat changed. Press a file to read it, up to 256 KB of text. "Ask about this file" puts its name into the message field, for example `@notes/menu.md`. Nothing is sent before you send it.
+
+This view only reads. It does not follow links and shows nothing outside the folder. Of a file that usually holds keys, such as `.env`, you see the name and not the text. The same goes for a file that the signed rules of the folder close to the AI. Text that looks like a key is hidden. In Pro, "Show hidden files" adds names that start with a dot and files that `.gitignore` names.
+
 ### Make a commit of your change
 
 On the page "Changes", an owner who chose Pro presses "Commit…". In `amc chat`, type `/commit`; outside the chat, run `amc session commit [chat]`. AMC lists the open files of the Git folder, with the ones of this chat chosen. You choose the files and write the words. On the page AMC asks for your password, in a terminal for the word `commit`. The commit holds only the chosen files, in your name. What you added to the next commit before stays there. Nothing is sent anywhere.

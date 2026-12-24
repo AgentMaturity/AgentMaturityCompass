@@ -5,6 +5,7 @@ import { html } from "../look/html.js";
 import { btn, cmd, seg } from "../look/kit.js";
 import { back, lede } from "../look/parts/facts.js";
 import { pairsOf, rowsOf } from "./lines.js";
+import { filesView } from "./files.js";
 import { firstLine, openButtons } from "./open.js";
 import { placeOf } from "./remarks.js";
 
@@ -97,10 +98,16 @@ function doing({ scope, data, owner, done }) {
 }
 
 export function changesView(state) {
-  const { chat, agent, answer, scope, side, data, failure, made } = state;
-  const scopes = [answer && ["answer", `Answer ${answer}`], ["chat", "Whole chat"], ["git", "All open changes"]].filter(Boolean);
+  const { chat, agent } = state;
   return html`${back(`./chat?${new URLSearchParams({ ...(agent !== "default" && { agent }), chat })}`, "Back to the chat")}
-    ${headline(state)}
+    <div class="h-tabs">${seg("h-tab", state.tab ?? "changes", [["changes", "What changed"], ["files", "Files"]], "What this page shows")}</div>
+    ${state.tab === "files" ? filesView(state) : changesPart(state)}`;
+}
+
+function changesPart(state) {
+  const { answer, scope, side, data, failure, made } = state;
+  const scopes = [answer && ["answer", `Answer ${answer}`], ["chat", "Whole chat"], ["git", "All open changes"]].filter(Boolean);
+  return html`${headline(state)}
     <div class="h-tools">${answer && html`<div class="${data?.files.length || scope !== "answer" ? "pro" : ""}">${seg("h-scope", scope, scopes, "What to show")}</div>`}
       ${!answer && html`<div class="pro">${seg("h-scope", scope, scopes, "What to show")}</div>`}
       ${data?.files.length > 0 && html`<div class="pro h-side">${seg("h-side", side ? "two" : "one", [["one", "One column"], ["two", "Two columns"]], "How to show it")}</div>`}</div>

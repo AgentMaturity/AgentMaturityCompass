@@ -1,0 +1,74 @@
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import type { Browser } from "@playwright/test";
+import { filesView, mention, sizeOf } from "../../../src/console/assets/changes/files.js";
+import { recordMenu } from "../../../src/console/assets/chat/record.js";
+import { BUSY_MAC, pageIsThere, startBrowser, withLook } from "./standIn.js";
+
+pageIsThere("changes");
+const chat = "a".repeat(64);
+const entry = (path: string, more = {}) => ({ path, name: path.split("/").at(-1)!, kind: "file", size: 2_048, changed: false, ...more });
+const files = { folder: "", find: "", hidden: false, file: null, failure: "", list: { in: "", more: false, left: 3, entries: [entry("notes", { kind: "folder", size: null }), entry("<b>.md", { changed: true }), entry("away", { kind: "other", size: null })] } };
+
+test("a file is named for the AI as the terminal reads it, and sizes are short", () => {
+  expect([mention("src/app.ts"), mention("my notes.md")]).toEqual(["@src/app.ts", '@"my notes.md"']);
+  expect([null, 12, 2_048, 3_145_728].map(sizeOf)).toEqual(["", "12 bytes", "2 KB", "3.0 MB"]);
+});
+
+test("the list marks what the chat changed, a link cannot be pressed, and names are text", () => {
+  const page = String(filesView({ files, opens: "folder" }));
+  expect(page).toMatch(/&lt;b&gt;\.md[^]*Changed in this chat/);
+  expect(page).not.toContain("<b>.md");
+  expect(page).toContain("A link. AMC does not follow it.");
+  expect(page).not.toContain('data-val="away"');
+  expect(page).toContain("Show hidden files (3)");
+  expect(String(filesView({ files: { ...files, find: "x", list: { ...files.list, entries: [] } }, opens: "folder" }))).toContain("No file here has these words in its name.");
+  expect(String(filesView({ files: { ...files, list: null, failure: "This chat does not work in the folder." }, opens: "folder" }))).toMatch(/role="alert">This chat does not work in the folder\./);
+  const closed = String(filesView({ files: { ...files, file: { path: ".env", size: 5, text: null, why: "This file usually holds keys. AMC does not show it.", closed: true } }, opens: "folder" }));
+  expect(closed).toContain("This file usually holds keys. AMC does not show it.");
+  expect(closed).not.toContain("<pre");
+  expect(closed, "the AI may not read it either").not.toContain("Ask about this file");
+});
+
+test("a chat that works in the folder leads there from its menu, and no other chat does", () => {
+  const menu = (tools: string) => String(recordMenu({ task: { taskId: chat, agentId: "default", tools, state: "idle", history: {} }, turns: [], archived: false, can: { scope: {} } }));
+  expect(menu("workspace")).toContain(`href="./changes?chat=${chat}&amp;view=files"`);
+  expect(menu("none")).not.toContain("Files of this folder");
+});
+
+describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in the browser", () => {
+  let browser: Browser;
+  beforeAll(async () => { browser = await startBrowser(); });
+  afterAll(async () => { await browser?.close(); });
+
+  test("a person walks through the folders, finds a file, reads it and asks about it", { timeout: BUSY_MAC }, async () => {
+    const asked: string[] = [];
+    await withLook(browser, async ({ page, console: base, trouble }) => {
+      await page.route(/\/api\/v1\/changes\/files(\/text)?\?/, (route) => {
+        const query = new URL(route.request().url()).searchParams, text = route.request().url().includes("/files/text");
+        query.delete("chat");
+        asked.push(`${text ? "text " : ""}${query.toString()}`);
+        const list = { in: query.get("in") ?? "", more: false, left: 0, entries: query.has("in") || query.has("find") ? [entry("notes/my menu.md")] : files.list.entries };
+        return route.fulfill({ json: { ok: true, data: text ? { path: "notes/my menu.md", size: 9, text: "<i>soup</i>", why: null } : list } });
+      });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`${base}/changes?chat=${chat}&view=files`);
+      await page.getByRole("heading", { name: /The files of this folder/ }).waitFor();
+      await page.locator('[data-act="h-in"][data-val="notes"]').focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: /my menu\.md/ }).waitFor();
+      expect(await page.evaluate(() => document.activeElement?.id), "the focus follows").toBe("h-here");
+      await page.getByRole("button", { name: "The folder" }).click();
+      await page.getByRole("button", { name: /^notes/ }).waitFor();
+      await page.getByRole("searchbox", { name: "Look for a file by its name" }).last().fill("menu");
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: /notes\/my menu\.md/ }).click();
+      expect(await page.locator(".h-one pre").textContent()).toBe("<i>soup</i>");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(asked).toEqual(["", "in=notes", "", "find=menu", "text path=notes%2Fmy+menu.md"]);
+      await page.getByRole("button", { name: "Ask about this file" }).click();
+      await page.waitForURL(`**/chat?chat=${chat}`);
+      expect(await page.evaluate(() => Object.values(sessionStorage).join("|"))).toContain('@"notes/my menu.md" ');
+      expect(trouble).toEqual([]);
+    });
+  });
+});

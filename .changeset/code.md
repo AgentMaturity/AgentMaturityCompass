@@ -16,5 +16,7 @@ You can make a commit of your change. On the page "Changes", an owner presses "C
 
 A file opens in your own editor. Each file on the page "Changes" has a button "Show in folder". Under Settings, "Files open in" (`code.editor`), choose VS Code, Cursor, Zed, Sublime Text, Xcode or a JetBrains program, and the file opens there at the first new line.
 
+You see the files of the folder beside the chat. The menu of a chat that works in a folder has "Files of this folder". Look through the folders, find a file by its name, read it, and press "Ask about this file" to put its name into the message field. The view only reads, follows no links, and shows no text of files that usually hold keys.
+
 freeze-exception: SH-UI - `amc session changes` Show what a chat changed in your files, line by line.
 freeze-exception: SH-UI - `amc session commit` Make a Git commit of the files a chat changed; you choose the files and the words.
