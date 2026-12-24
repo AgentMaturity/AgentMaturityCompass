@@ -18,6 +18,7 @@ import { AMCNativeClient, AMCNativeRefusedError } from "../sdk/nativeAgentClient
 import type { ForkWords } from "../session/forkWords.js";
 import { bindStudioSteeringLaunch, bindStudioTurn } from "../sdk/nativeSdkLaunch.js";
 import { CHAT_MAX_TOKENS, chatMaxTokens } from "../llm/chatOutputLimit.js";
+import { whyNotFast } from "../llm/fastRules.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -519,13 +520,15 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           task.trial?.approvedPlan && task.trial.projectId === trial.binding.projectId))
           throw new NativeTaskServiceError("APPROVED_EXAMPLE_BUSY", 409, "This project is already running an example. Wait for it to finish.");
         if (tasks.length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
-        const chosen = actor.pageChat ? settingsForChat(actor.principalId, { provider: input.provider, model: input.model ?? null, tools: input.tools, background: input.detached === true }, input.settings) : {};
+        const slow = input.fast ? whyNotFast(input.provider, input.model ?? "", workspace, actor.agentId) : null;
+        if (slow !== null) throw new NativeTaskServiceError("FAST_UNAVAILABLE", 409, slow);
+        const chosen = actor.pageChat ? settingsForChat(actor.principalId, { provider: input.provider, model: input.model ?? null, tools: input.tools, background: input.detached === true, workspace, agentId: actor.agentId }, input.settings) : {};
         const now = Date.now();
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
           ...(!trial && !source && !input.detached && input.tools === "workspace" ? folderChatMode(workspace, actor) : {}),
           ...(admittedNames ? { toolNames: admittedNames } : {}),
-          ...chosen,
+          ...chosen, ...(input.fast ? { fast: true as const } : {}),
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),

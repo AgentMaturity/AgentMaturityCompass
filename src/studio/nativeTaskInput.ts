@@ -51,9 +51,10 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   toolNames: toolNamesSchema.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
   detached: z.literal(true).optional(), ...payload,
-  maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional()
+  maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(), fast: z.literal(true).optional()
 }).strict().superRefine((value, context) => {
   exactlyOne(value, context);
+  if (value.fast && (value.tools === "web" || value.detached)) context.addIssue({ code: "custom", message: "Only a chat without the web can use the faster way." });
   if (value.tools === "web" && value.detached) context.addIssue({ code: "custom", message: "Only a chat can use the web." });
   if ((value.tools === "workspace") !== (value.toolsDigest !== undefined))
     context.addIssue({ code: "custom", message: "Workspace tools require the displayed scope digest; no-tools tasks must omit it." });

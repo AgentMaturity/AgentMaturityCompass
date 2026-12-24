@@ -35,7 +35,7 @@ An organisation sets values in its [managed policy](https://github.com/AgentMatu
 
 ## Settings of the workspace
 
-Some settings count for everybody in a workspace, for example when a copy is too old. They stand in the signed files of the workspace, and the list of all settings names the file for each one. Everybody who signed in can read them. Only an owner can change them, on the settings page or in a terminal in the folder of the workspace.
+Some settings count for everybody in a workspace, for example when a copy is too old, or how hard an AI may think at most. They stand in the signed files of the workspace, and the list of all settings names the file for each one. Everybody who signed in can read them. Only an owner can change them, on the settings page or in a terminal in the folder of the workspace.
 
 - AMC signs the changed file and leaves a signed note in the evidence. The note says who changed what, and when.
 - A change that makes AMC less strict needs a second yes. The page asks for it, and the terminal wants `--yes`.

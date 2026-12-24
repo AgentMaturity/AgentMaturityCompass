@@ -48,6 +48,8 @@ export interface NativeTaskStart {
   readonly maxTokens?: number;
   /** Choices for this chat by the name of the setting (docs/SETTINGS.md). They win over the ones the person keeps. */
   readonly settings?: Readonly<Record<string, SettingValue>>;
+  /** The faster way of this AI, for this one chat, at a higher price (src/llm/fastRules.ts). */
+  readonly fast?: true;
 }
 /** Original bytes only. Filenames, URLs, paths and caller-supplied commitments are not authority. */
 export type NativeTaskInputPart =
@@ -176,6 +178,7 @@ export interface NativeTaskView {
   readonly maxSteps: number; readonly maxTokens: number;
   /** The settings the chat started with, except for plain defaults. */
   readonly settings?: Readonly<Record<string, SettingValue>>;
+  readonly fast?: true;
   readonly state: NativeTaskState; readonly createdAt: number; readonly updatedAt: number;
   readonly archived: boolean;
   /** The chat that this one comes from, and the chat that goes on in place of this one. */
