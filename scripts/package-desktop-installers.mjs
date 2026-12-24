@@ -256,7 +256,7 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   writeUpdateCheck(resourcesDir);
   // The app carries its own copy so it still starts after it is moved out of the extracted folder.
   if (!preview) cpSync(join(targetDir, tarballName), join(resourcesDir, tarballName));
-  for (const file of ["menu.js", "startLink.mjs"]) {
+  for (const file of ["menu.js", "startLink.mjs", "own-folder.sh"]) {
     cpSync(join(root, "scripts", "desktop", file), join(resourcesDir, file));
   }
   for (const icon of [studioMacIconName, "NeedleTemplate.png", "NeedleTemplate@2x.png"]) {

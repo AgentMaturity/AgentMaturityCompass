@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawn } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { afterEach, expect, test } from "vitest";
 import { desktopFile } from "../scripts/desktop/files.mjs";
 
@@ -78,7 +79,11 @@ cp "${stubs}/amc-stub" "$3/node_modules/.bin/amc"
 vault=unset
 [ -z "$AMC_VAULT_PASSPHRASE" ] || vault=set
 echo "amc $* vault=$vault" >>"${calls}"
-if [ "$1" = up ]; then mkdir -p .amc/studio; printf '{"pid":1,"apiPort":%s}' "$CONSOLE_PORT" > .amc/studio/state.json; fi
+[ -z "$AMC_APP_FOLDER" ] || echo "tool $(command -v only-in-my-shell) in $(pwd -P)" >>"${calls}"
+if [ "$1" = up ] && [ -n "$UP_FAILS" ]; then echo "$UP_FAILS" >&2; exit 1; fi
+if [ "$1" = up ] && ! grep -q terminal .amc/studio/state.json 2>/dev/null; then mkdir -p .amc/studio; printf '{"pid":1,"apiPort":%s}' "$CONSOLE_PORT" > .amc/studio/state.json; fi
+[ "$1" != up ] || [ -z "$AMC_APP_FOLDER" ] || echo made > made-by-an-agent.txt
+if [ "$1" = down ]; then kill "$(sed 's/.*"pid":\\([0-9]*\\).*/\\1/' .amc/studio/state.json)"; rm .amc/studio/state.json; fi
 if [ "$1 $2" = "user init" ]; then printf '%s' "$(cat "$6")" > "${dir}/user-init-password"; mkdir -p .amc; echo users > .amc/users.yaml; fi
 if [ "$1 $2" = "user password" ]; then printf '%s' "$(cat "$5")" > "${dir}/server-password"; fi
 exit 0
@@ -92,8 +97,10 @@ const action = process.argv[2];
 if (action === "first") writeFileSync(file,"first",{flag:"wx"});
 else if (action === "state") process.stdout.write(readFileSync(file,"utf8")==="first"?"first":"owner");
 else if (action === "chat") process.stdout.write(randomBytes(24).toString("base64url"));
+else if (action === "login") await import(${JSON.stringify(pathToFileURL(resolve("scripts/desktop/startLink.mjs")).href)});
 else if (action !== "verify") process.exit(1);
 `);
+  copyFileSync(resolve("scripts/desktop/own-folder.sh"), join(resources, "own-folder.sh"));
   const script = launcher(resources);
   const run = (mode: string, env: Record<string, string> = {}, path = `${stubs}:${dirname(process.execPath)}:/usr/bin:/bin`) =>
     new Promise<{ status: number | null; lines: string[] }>((done) => {
@@ -105,10 +112,10 @@ else if (action !== "verify") process.exit(1);
     child.stdout.on("data", (chunk) => { out += String(chunk); });
     child.on("close", (status) => done({ status, lines: out.trim().split("\n") }));
   });
-  const secret = (service: string) => readFileSync(join(keychain, `${service}.${workspaceKey()}`), "utf8");
+  const secret = (service: string, folder?: string) => readFileSync(join(keychain, `${service}.${workspaceKey(folder)}`), "utf8");
   // The remembered-passphrase store's account (src/vault/passphraseStore.ts): sha256 of the resolved workspace path.
-  const workspaceKey = () => createHash("sha256").update(realpathSync(join(support, "workspace"))).digest("hex").slice(0, 32);
-  return { dir, support, calls, run, secret, workspaceKey };
+  const workspaceKey = (folder = join(support, "workspace")) => createHash("sha256").update(realpathSync(folder)).digest("hex").slice(0, 32);
+  return { dir, resources, support, calls, run, secret, workspaceKey };
 }
 
 test.skipIf(process.platform === "win32")("first launch opens a limited chat and only account creates and signs in the owner", async () => {
@@ -332,4 +339,177 @@ test.skipIf(process.platform === "win32")("Stop preserves unreadable Studio stat
   expect(result.status).toBe(1);
   expect(result.lines.at(-1)).toMatch(/^AMC_ERROR=.*check whether Studio stopped/);
   expect(readFileSync(state,"utf8")).toBe("not-json");
+});
+
+/* ---- a folder that the person chose (AMC_APP_FOLDER) ---- */
+
+const mode = (path: string) => statSync(path).mode & 0o777;
+
+function project(box: ReturnType<typeof sandbox>, name = `Größe "eins" o'zwei`) {
+  const folder = join(realpathSync(box.dir), name);
+  mkdirSync(folder);
+  chmodSync(folder, 0o755);
+  writeFileSync(join(folder, "notes.txt"), "mine");
+  chmodSync(join(folder, "notes.txt"), 0o644);
+  // A program that only the shell of this person knows, a place inside the project and a place that is no full path.
+  const tools = join(box.dir, "tools"), shell = join(box.dir, "stubs", "my-shell");
+  mkdirSync(tools);
+  mkdirSync(join(folder, "bin"));
+  for (const place of [tools, join(folder, "bin")]) writeFileSync(join(place, "only-in-my-shell"), "#!/bin/sh\n", { mode: 0o755 });
+  writeFileSync(shell, `#!/bin/sh\necho Welcome back\necho "$1" >>"${box.dir}/shell-asked"\nPATH="${folder}/bin:bin:$PATH:${tools}" exec /bin/sh -c "$2"\n`, { mode: 0o755 });
+  mkdirSync(join(box.dir, "home"));
+  return { folder, tools, env: (port: number) => ({ LANG: "en_US.UTF-8", AMC_APP_FOLDER: folder, SHELL: shell, CONSOLE_PORT: String(port), AMC_STUDIO_PORT: String(port) }) };
+}
+
+test.skipIf(process.platform === "win32")("a folder of my own opens with its own people and Keychain entry, and its files keep their rights", async () => {
+  const box = sandbox(), { folder, tools, env } = project(box);
+  const server = await consoleServer(() => box.secret("amc-console", folder));
+  const look = await box.run("info", env(server.port));
+  expect(look.status).toBe(0);
+  expect(look.lines).toContain("AMC_WORKSPACE_DIR=" + folder);
+  expect(look.lines).toContain("AMC_FOLDER_NEW=1");
+  expect(existsSync(join(folder, ".amc"))).toBe(false);
+
+  const first = await box.run("workspace", env(server.port));
+  expect(first.lines.join("\n")).not.toContain("AMC_ERROR");
+  expect(first.lines).toContain(`AMC_TITLE=Größe "eins" o'zwei`);
+  expect(first.lines).not.toContain("AMC_STAYS=1");
+  expect(first.lines.at(-1)?.split("#")[0]).toBe(`AMC_STUDIO_URL=http://127.0.0.1:${server.port}/console/chat`);
+  expect([mode(folder), mode(join(folder, "notes.txt")), readFileSync(join(folder, "notes.txt"), "utf8")]).toEqual([0o755, 0o644, "mine"]);
+  // What an agent makes gets the usual rights of this computer. AMC's own records are closed for others.
+  expect(mode(join(folder, "made-by-an-agent.txt"))).toBe(0o666 & ~process.umask());
+  expect(mode(join(folder, ".amc"))).toBe(0o700);
+  const calls = readFileSync(box.calls, "utf8");
+  expect(calls).toContain("amc up --no-open --no-baseline vault=set");
+  expect(calls).toContain(`tool ${join(tools, "only-in-my-shell")} in ${folder}`);
+  expect(readFileSync(join(box.dir, "shell-asked"), "utf8")).toBe("-ilc\n");
+  expect(readdirSync(join(box.support, "Logs"))).toEqual(["studio-launcher.log"]);
+  expect((await box.run("info", env(server.port))).lines).not.toContain("AMC_FOLDER_NEW=1");
+
+  const account = await box.run("account", env(server.port));
+  expect(account.lines).toContain("AMC_SESSION=session-token-0123456789abcdef");
+  const people = () => readdirSync(box.support).filter((name) => name.startsWith("console-user"));
+  expect(people()).toEqual(["console-user-" + box.workspaceKey(folder)]);
+
+  // My Workspace is another place: nobody has an account there, and its records are not those of the project.
+  const home = await box.run("workspace", { CONSOLE_PORT: String(server.port) });
+  expect(home.lines).toContain("AMC_TITLE=My workspace");
+  expect(home.lines.at(-1)).toContain("/console/chat#start=");
+  expect(mode(join(box.support, "workspace"))).toBe(0o700);
+  expect(box.secret("amc-vault") === box.secret("amc-vault", folder)).toBe(false);
+  expect(people()).toHaveLength(1);
+}, 30_000);
+
+test.skipIf(process.platform === "win32")("a folder from the terminal keeps its rights, and says what to type when the app does not know its password", async () => {
+  const box = sandbox(), { folder, env } = project(box);
+  const server = await consoleServer(() => "a password that only the person knows");
+  const records = join(folder, ".amc");
+  mkdirSync(records);
+  chmodSync(records, 0o755);
+  writeFileSync(join(records, "vault.amcvault"), "vault");
+  const words = /^AMC_ERROR=This folder was set up in the terminal, so the app does not have its passphrase yet\. .* up --no-baseline and press Return\..*Then click Retry\.$/;
+  const nobody = await box.run("workspace", env(server.port));
+  expect(nobody.status).toBe(1);
+  expect(nobody.lines.at(-1)).toMatch(words);
+  expect(nobody.lines.at(-1)).toContain(`cd "${folder.replaceAll('"', '\\"')}"`);
+  expect(readFileSync(box.calls, "utf8")).not.toContain("security -i");
+  // With people in it, AMC itself says that it found no passphrase.
+  writeFileSync(join(records, "users.yaml"), "somebody");
+  const people = await box.run("workspace", { ...env(server.port), UP_FAILS: "This workspace already has a vault, and no passphrase for it was found in the Keychain." });
+  expect(people.lines.at(-1)).toMatch(words);
+  const other = await box.run("workspace", { ...env(server.port), UP_FAILS: "something else" });
+  expect(other.lines.at(-1)).toMatch(/^AMC_ERROR=AMC could not start/);
+
+  // An owner made in the terminal signs in on the page. The app has no password for it and hands over no sign-in.
+  const owner = await box.run("workspace", env(server.port));
+  expect(owner.status).toBe(0);
+  expect(owner.lines.at(-1)).toBe(`AMC_STUDIO_URL=http://127.0.0.1:${server.port}/console/`);
+  expect(owner.lines.join("\n")).not.toContain("AMC_SESSION");
+  expect(server.logins).toHaveLength(0);
+  expect(mode(records)).toBe(0o755);
+}, 30_000);
+
+test.skipIf(process.platform === "win32")("leaving a folder stops the AMC of the app there, and leaves alone what a terminal started", async () => {
+  const box = sandbox(), { folder, tools, env } = project(box);
+  const server = await consoleServer(() => "unused");
+  const state = join(folder, ".amc", "studio", "state.json");
+  const live: ReturnType<typeof spawn>[] = [];
+  const start = (port: number) => {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "_studio-daemon", "--workspace", folder], { stdio: "ignore" });
+    live.push(child);
+    mkdirSync(dirname(state), { recursive: true });
+    writeFileSync(state, JSON.stringify({ pid: child.pid, startedTs: 5, apiPort: port, by: "terminal" }));
+    return child;
+  };
+  try {
+    await box.run("workspace", env(server.port)); // installs the runtime
+    const terminal = start(server.port);
+    const opened = await box.run("workspace", { ...env(server.port), AMC_STUDIO_PORT: "3232" });
+    expect(opened.lines).toEqual(expect.arrayContaining(["AMC_STARTED=0", "AMC_STAYS=1"]));
+    expect(opened.lines.at(-1)).toContain(`http://127.0.0.1:${server.port}/console/`);
+    expect((await box.run("leave", { ...env(server.port), AMC_STUDIO_PORT: "3232" })).status).toBe(0);
+    expect(terminal.exitCode ?? terminal.signalCode).toBe(null);
+    expect(existsSync(state)).toBe(true);
+    // On the port of the app it is the app's own. Node.js can be known to the person's own shell only.
+    writeFileSync(join(tools, "node"), `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+    const bare = `${join(box.dir, "stubs")}:/usr/bin:/bin`;
+    expect(await box.run("leave", { ...env(server.port), AMC_LAUNCHER_FALLBACK_PATH: "" }, bare)).toEqual({ status: 0, lines: [""] });
+    expect(existsSync(state)).toBe(false);
+    expect(terminal.signalCode).toBe("SIGTERM");
+    // A folder that is gone has nothing to stop, so nobody is caught in it.
+    expect((await box.run("leave", { ...env(server.port), AMC_APP_FOLDER: folder + "-gone" })).status).toBe(0);
+  } finally { for (const child of live) child.kill("SIGKILL"); }
+}, 30_000);
+
+test.skipIf(process.platform === "win32")("the launcher refuses folders that are no project, starts nothing there and makes none again", async () => {
+  const box = sandbox(), { folder } = project(box);
+  const home = join(realpathSync(box.dir), "home"), own = /AMC needs a folder of its own\. Choose a project folder, not your whole home folder\./;
+  mkdirSync(join(box.support, "runtime"), { recursive: true });
+  mkdirSync(join(folder, ".amc", "keys"), { recursive: true });
+  mkdirSync(join(home, "Library", "Application Support", "Agent Maturity Compass Preview"), { recursive: true });
+  const locked = join(box.dir, "locked");
+  mkdirSync(locked);
+  chmodSync(locked, 0o555);
+  const cases: [string, RegExp][] = [["/", own], [dirname(home), own], [home, own], [box.support, own], [join(box.support, "runtime"), own],
+    [join(folder, ".amc"), own], [join(folder, ".amc", "keys"), own], [box.resources, own],
+    [join(home, "Library", "Application Support", "Agent Maturity Compass Preview"), own],
+    [join(folder, "gone"), /This folder is not there any more\./], [join(folder, "notes.txt"), /This folder is not there any more\./],
+    ["gone", /This folder is not there any more\./], [folder + "\nAMC_STATUS=other", /without line breaks/],
+    ...(process.getuid?.() === 0 ? [] : [[locked, /AMC cannot write to this folder\./] as [string, RegExp]])];
+  for (const [path, words] of cases) {
+    for (const act of ["info", "workspace"]) {
+      const run = await box.run(act, { AMC_APP_FOLDER: path });
+      expect(run.status, path).toBe(1);
+      expect(run.lines, path).toEqual([expect.stringMatching(words)]);
+    }
+  }
+  expect(existsSync(box.calls)).toBe(false);
+  expect(existsSync(join(folder, "gone"))).toBe(false);
+}, 30_000);
+
+test.skipIf(process.platform === "win32")("a shell that does not answer holds the start up only for a moment and does not go on", async () => {
+  const box = sandbox(), { env } = project(box);
+  const server = await consoleServer(() => "unused");
+  writeFileSync(join(box.dir, "stubs", "my-shell"), `#!/bin/sh\ntrap '' TERM\necho $$ > "${box.dir}/shell-pid"\nwhile :; do sleep 1; done\n`, { mode: 0o755 });
+  const run = await box.run("workspace", { ...env(server.port), AMC_LAUNCHER_SHELL_LIMIT: "1" });
+  expect(run.status).toBe(0);
+  expect(run.lines.at(-1)).toContain("/console/chat#start=");
+  const asked = Number(readFileSync(join(box.dir, "shell-pid"), "utf8"));
+  expect(() => process.kill(asked, 0)).toThrow();
+}, 30_000);
+
+test.skipIf(process.platform === "win32")("the sign-in helper says nothing about a password that is refused, and tells it from a console that does not answer", async () => {
+  const server = await consoleServer(() => "right");
+  const login = (password: string, port: number) => new Promise<{ status: number | null; out: string; err: string }>((done) => {
+    const child = spawn(process.execPath, [resolve("scripts/desktop/startLink.mjs"), "login", "unused", String(port), "me"], { stdio: "pipe" });
+    let out = "", err = "";
+    child.stdout.on("data", (chunk) => { out += String(chunk); });
+    child.stderr.on("data", (chunk) => { err += String(chunk); });
+    child.on("close", (status) => done({ status, out, err }));
+    child.stdin.end(password + "\n");
+  });
+  expect(await login("right", server.port)).toEqual({ status: 0, out: "session-token-0123456789abcdef\n", err: "" });
+  expect(await login("secret words", server.port)).toEqual({ status: 3, out: "", err: "Console sign-in refused: HTTP 401\n" });
+  await new Promise((done) => servers.pop()!.close(done));
+  expect(await login("secret words", server.port)).toEqual({ status: 1, out: "", err: "Console sign-in did not answer.\n" });
 });

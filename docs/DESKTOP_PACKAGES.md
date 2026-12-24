@@ -107,6 +107,20 @@ The native macOS build renders AMC in a native WebKit window. It needs macOS 13.
 
 Studio > Try the Demo switches to the view-only sample workspace. Studio > Open My Workspace returns to your private workspace. Only one runs at a time.
 
+### Work in a folder of your own
+
+Choose **File**, then **Open Folder** (Command-O), and pick the folder of your project. The chats and records are then those of this folder. With an owner account the agents can read and change its files, within the rules you set. The window names the folder.
+
+- **Open Recent** lists the last five folders. **My Workspace** takes you back. **Show Folder in Finder** shows where you are. The app opens the same folder at the next start.
+- AMC keeps the records inside the folder, in `.amc`, and asks before it makes one. Only your user account can open a new `.amc`. The folder and your files keep their rights, and what an agent makes gets the usual ones.
+- Each folder has its own chats, people and rules. An account counts for one folder. To let agents work in a second one, choose **Keep my work** there too.
+- One AMC runs in the app at a time. If an agent is working, or AMC could not check, it asks before it stops. The same question comes before the demo. An AMC that you started in a terminal goes on when the app leaves its folder.
+- AMC refuses your whole home folder, the top of a disk, its own folders, a folder of somebody else and one where it cannot write.
+- When AMC starts in a folder, it asks your own shell once where your programs are (its `PATH`), and waits five seconds at most. It uses nothing else that the shell prints. So an agent finds the programs that you find in a terminal.
+- Was the folder set up in a terminal? The app may not know its passphrase yet. Then it shows one line for the terminal. Say yes to both questions there, and click **Retry**. An owner account made in a terminal signs in on the page with its own password.
+
+Instructions, programs and tool servers that a folder brings along stay off until you trust the folder. AMC Preview always works in a folder of its own.
+
 ### How the app signs you in
 
 - The launcher generates a vault passphrase and writes it to the macOS Keychain entry that `amc up` already reads (service `amc-vault`, one account per workspace). It reaches `security` on stdin and `amc` in its environment; it is never shown, written to a file, or passed as a command argument.
@@ -129,7 +143,7 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 ### Menus, quitting and errors
 
 - **AMC** menu: About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log and the console account; Settings (Command-comma); Services; Hide (Command-H) and Quit (Command-Q).
-- **File**: New Chat (Command-N) and Close Window (Command-W). **View**: Back (Command-[) and Forward (Command-]), Reload (Command-R), Bigger, Smaller and Actual Size (Command with plus, minus and 0), and full screen (Control-Command-F). AMC keeps the size of the page, from 75 to 200 percent, on this Mac.
+- **File**: New Chat (Command-N), Open Folder (Command-O), Open Recent, My Workspace, Show Folder in Finder and Close Window (Command-W). **View**: Back (Command-[) and Forward (Command-]), Reload (Command-R), Bigger, Smaller and Actual Size (Command with plus, minus and 0), and full screen (Control-Command-F). AMC keeps the size of the page, from 75 to 200 percent, on this Mac.
 - **Studio**: Open in Browser (Shift-Command-O), Keep my work, Try the Demo or Open My Workspace, Stop AMC, Show Logs. **Window**: Minimize (Command-M), Zoom, Keep on Top, Bring All to Front. **Help**: AMC Help (opens https://agentmaturity.co/docs/) and Show Logs.
 - Items that need a page of your workspace are grey while AMC starts and in the demo. A right click on the Dock icon offers New Chat, What Needs You and, with an owner account, Stop Every Agent.
 - Quitting leaves a server that was already running open. Choose **Stop AMC** in the **Studio** menu to stop it. If the app started the server, you can stop it on quit or keep it running. **Do not ask again** saves that choice. AMC asks again before stopping if the latest check found work in progress or could not tell. In either case, keeping it running is the default. Quitting during startup cancels the launch.

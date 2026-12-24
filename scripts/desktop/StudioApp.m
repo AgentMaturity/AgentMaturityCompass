@@ -43,7 +43,11 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 @property (strong) NSButton *logsButton;
 @property (strong) NSTask *launcherTask; // the launcher run that starts or switches Studio, while it runs
 @property (strong) NSMenuItem *switchItem;
+@property (strong) NSMenu *recentMenu;
 @property (copy) NSDictionary<NSString *, NSString *> *info;
+@property (copy) NSString *folder; // a folder of the person, or nil for My Workspace
+@property (copy) NSArray *leftPages; // pages of folders that were open before
+@property (assign) BOOL folderStays; // a terminal started AMC in this folder, so it goes on when the app leaves
 @property (copy) NSString *mode;
 @property (copy) NSString *studioURL;
 @property (assign) BOOL busy;
@@ -73,6 +77,13 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)restoreView;
 @end
 
+@interface AMCStudioDelegate (Folders)
+- (void)readFolder;
+- (void)addFoldersTo:(NSMenu *)menu;
+- (BOOL)mayLeave:(NSString *)what;
+- (void)openWorkspace:(id)sender;
+@end
+
 @implementation AMCStudioDelegate
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
@@ -88,6 +99,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     return;
   }
   NSApp.mainMenu = [self mainMenu];
+  [self readFolder];
   [self buildWindow];
   [self installStatus];
   [NSApp activateIgnoringOtherApps:YES];
@@ -116,6 +128,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   if (self.createNewWorkspace && [mode isEqualToString:@"workspace"]) env[@"AMC_PREVIEW_NEW_WORKSPACE"] = @"1";
 #endif
   env[@"AMC_TRACK_INSTANCE"] = @"1";
+  env[@"AMC_APP_FOLDER"] = self.folder; // nil takes away what the app inherited
   [env removeObjectForKey:@"AMC_STOP_INSTANCE"];
   if (self.terminating && [mode isEqual:@"stop"] && self.startedInstance)
     env[@"AMC_STOP_INSTANCE"] = self.startedInstance;
@@ -244,10 +257,12 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       self.createNewWorkspace = NO;
     }
     self.accountItem.hidden = !chat;
+    self.folderStays = out[@"AMC_STAYS"] != nil;
     self.studioURL = url.absoluteString;
     NSString *title = out[@"AMC_TITLE"];
     self.window.title = title.length > 0 ? [NSString stringWithFormat:@"%@ · %@", AMCAppName, title] : AMCAppName;
-    self.switchItem.title = [mode isEqualToString:@"demo"] ? @"Open My Workspace" : @"Try the Demo";
+    self.switchItem.title = ![mode isEqualToString:@"demo"] ? @"Try the Demo" : self.folder ?
+      [NSString stringWithFormat:@"Open “%@”", self.folder.lastPathComponent] : @"Open My Workspace";
     [self showProgress:@"Opening your workspace"];
     __weak AMCStudioDelegate *weakSelf = self;
     [self clearStaleWebData:out[@"AMC_PACKAGE_DIGEST"] then:^{
@@ -283,7 +298,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   if (self.busy || self.terminating) return;
   if ([self.mode isEqualToString:@"demo"] || self.mode == nil) {
     [self showFirstRun];
-  } else {
+  } else if ([self mayLeave:@"Opening the demo"]) {
     [self start:@"demo"];
   }
 }
@@ -645,6 +660,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)recover:(NSButton *)button {
   if ([button.title isEqual:@"Get AMC"]) [self openOutside:[NSURL URLWithString:@"https://agentmaturity.co/"]];
   else if ([button.title isEqual:@"Get Node.js"]) [self openOutside:[NSURL URLWithString:@"https://nodejs.org/"]];
+  else if ([button.title isEqual:@"Open My Workspace"]) [self openWorkspace:button];
   else if ([button.title isEqual:@"Show Workspace"]) [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:self.workspaceDir]];
   else if ([button.title isEqual:@"Open Keychain Access"]) {
     NSURL *app = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:@"com.apple.keychainaccess"];
@@ -680,6 +696,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 #import "StudioMenu.h"
 #import "StudioFiles.h"
 #import "StudioMainMenu.h"
+#import "StudioFolders.h"
 
 int main(int argc, const char * argv[]) {
   @autoreleasepool {

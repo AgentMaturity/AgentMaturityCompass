@@ -20,9 +20,9 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
     [self isConsoleURL:self.webView.URL];
 }
 
-// Only pages of the workspace that is open now. The list can still hold the demo, or a sign-in at another address.
+// Only pages of the workspace that is open now. The list can still hold the demo, another folder, or a sign-in at another address.
 - (BOOL)canGo:(WKBackForwardListItem *)item {
-  return item && [self isConsoleURL:item.URL] && [item.URL.path hasPrefix:[NSURL URLWithString:self.studioURL].path];
+  return item && ![self.leftPages containsObject:item] && [self isConsoleURL:item.URL] && [item.URL.path hasPrefix:[NSURL URLWithString:self.studioURL].path];
 }
 
 - (void)pageBack:(id)sender { if ([self canGo:self.webView.backForwardList.backItem]) [self.webView goBack]; }
@@ -64,7 +64,9 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
     return seen && AMCPageSize(now, item.tag) != now;
   }
   if (action == @selector(openInBrowser:) || action == @selector(keepMyWork:)) return [self pageReady];
-  if (action == @selector(reload:) || action == @selector(switchWorkspace:) || action == @selector(stopStudio:))
+  if (action == @selector(clearRecent:)) return self.recentMenu.numberOfItems > 1;
+  if (action == @selector(openWorkspace:)) item.state = self.folder ? NSControlStateValueOff : NSControlStateValueOn;
+  if (action == @selector(chooseFolder:) || action == @selector(openRecent:) || action == @selector(openWorkspace:) || action == @selector(reload:) || action == @selector(switchWorkspace:) || action == @selector(stopStudio:))
     return !self.busy && !self.terminating && !self.window.attachedSheet;
   return YES;
 }
@@ -110,6 +112,7 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
 
   NSMenu *fileMenu = add(@"File");
   [self addPage:@"chat?chat=new" title:@"New Chat" key:@"n" to:fileMenu];
+  [self addFoldersTo:fileMenu];
   [fileMenu addItem:NSMenuItem.separatorItem];
   [fileMenu addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
 

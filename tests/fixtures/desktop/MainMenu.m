@@ -13,12 +13,16 @@
 @end
 @interface Page : Place
 @property double pageZoom;
+@property BOOL hidden;
 @property (strong) Place *backItem, *forwardItem;
 @property (copy) NSString *asked;
 @property NSUInteger went;
 @end
 @implementation Page
 - (id)backForwardList { return self; }
+- (NSArray *)backList { return self.backItem ? @[self.backItem] : @[]; }
+- (NSArray *)forwardList { return self.forwardItem ? @[self.forwardItem] : @[]; }
+- (id)currentItem { return nil; }
 - (void)goBack { self.went++; }
 - (void)goForward { self.went++; }
 - (void)loadRequest:(NSURLRequest *)request { self.asked = request.URL.absoluteString; }
@@ -26,7 +30,7 @@
 @interface Frame : NSObject
 @property BOOL visible;
 @property NSInteger level;
-@property (strong) id attachedSheet;
+@property (strong) id attachedSheet, backgroundColor;
 @end
 @implementation Frame
 - (BOOL)isVisible { return self.visible; }
@@ -37,6 +41,10 @@
 @property (strong) NSMutableDictionary *kept;
 @end
 @implementation Choices
+- (NSString *)stringForKey:(NSString *)key { return self.kept[key]; }
+- (NSArray *)arrayForKey:(NSString *)key { return self.kept[key]; }
+- (void)setObject:(id)value forKey:(NSString *)key { self.kept[key] = value; }
+- (void)removeObjectForKey:(NSString *)key { [self.kept removeObjectForKey:key]; }
 - (NSInteger)integerForKey:(NSString *)key { return [self.kept[key] integerValue]; }
 - (BOOL)boolForKey:(NSString *)key { return [self.kept[key] boolValue]; }
 - (void)setInteger:(NSInteger)value forKey:(NSString *)key { self.kept[key] = @(value); }
@@ -44,8 +52,26 @@
 @end
 @interface TestApp : AMCStudioDelegate
 @property (strong) Choices *store;
+// What the launcher was asked and for which folder, its answers, the questions to the person, and which they refuse.
+@property (strong) NSMutableArray<NSString *> *runs, *asked;
+@property (strong) NSDictionary *answers;
+@property (copy) NSString *refuse;
 @end
 @implementation TestApp
+- (void)runLauncher:(NSString *)mode onLine:(void (^)(NSString *, NSString *))onLine done:(void (^)(int))done {
+  [self.runs addObject:[NSString stringWithFormat:@"%@ %@", mode, self.folder ?: @"-"]];
+  NSDictionary *answer = self.answers[mode];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    for (NSString *key in answer) onLine(key, answer[key]);
+    done(answer[@"AMC_ERROR"] ? 1 : 0);
+  });
+}
+- (void)start:(NSString *)mode { [self.runs addObject:[NSString stringWithFormat:@"start %@ %@", mode, self.folder ?: @"-"]]; }
+- (BOOL)ask:(NSString *)question detail:(NSString *)detail stay:(NSString *)stay go:(NSString *)go {
+  [self.asked addObject:detail];
+  return ![go isEqual:self.refuse];
+}
+- (void)tell:(NSString *)message detail:(NSString *)detail { [self.asked addObject:detail]; }
 - (NSUserDefaults *)choices { return (id)self.store; }
 - (void)openAMC:(id)sender { [self.window makeKeyAndOrderFront:nil]; }
 @end
@@ -61,6 +87,98 @@ static NSMenuItem *find(NSMenu *menu, NSString *title) {
   walk(menu, ^(NSMenuItem *item) { if (!found && [item.title isEqual:title]) found = item; });
   assert(found);
   return found;
+}
+
+static NSString *go(TestApp *app, NSString *folder) {
+  app.runs = [NSMutableArray array];
+  app.asked = [NSMutableArray array];
+  [app enterFolder:folder];
+  for (int i = 0; app.busy && i < 200; i++) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+  assert(!app.busy);
+  return [app.runs componentsJoinedByString:@", "];
+}
+static void running(TestApp *app, NSNumber *working) {
+  app.mode = @"workspace";
+  app.studioURL = @"http://127.0.0.1:3232/console/";
+  app.overlay.hidden = YES;
+  app.folderStays = NO;
+  app.working = working;
+}
+
+// Going from folder to folder, without a launcher, a page or a real preference.
+static void folders(TestApp *app, NSMenu *menu, Page *page) {
+  char real[PATH_MAX];
+  NSString *home = @(realpath(NSTemporaryDirectory().fileSystemRepresentation, real));
+  NSString *one = [home stringByAppendingPathComponent:@"amc-menu-gone-1"], *two = [home stringByAppendingPathComponent:@"amc-menu-gone-2"];
+  app.answers = @{};
+  assert([find(menu, @"Open Folder…").keyEquivalent isEqual:@"o"] && ![app validateMenuItem:find(menu, @"Clear Menu")]);
+  running(app, @0);
+  assert([app validateMenuItem:find(menu, @"My Workspace")] && find(menu, @"My Workspace").state == NSControlStateValueOn);
+
+  // The question about .amc comes only where AMC is new, and "Cancel" leaves everything as it was.
+  app.answers = @{@"info": @{@"AMC_FOLDER_NEW": @"1", @"AMC_WORKSPACE_DIR": one}};
+  app.refuse = @"Open";
+  assert([go(app, one) isEqual:[@"info " stringByAppendingString:one]]);
+  assert(!app.folder && !app.store.kept[AMCFolderKey] && app.studioURL && [app.asked isEqual:@[@"AMC keeps the records of this folder inside it, in a folder named .amc."]]);
+  app.refuse = nil;
+  page.backItem = [Place at:@"http://127.0.0.1:3232/console/chat?id=old"];
+  assert([app canGo:(id)page.backItem]);
+  // AMC stops in the old folder first. Only then the new one starts and is kept.
+  assert([go(app, one) isEqual:([NSString stringWithFormat:@"info %@, leave -, start workspace %@", one, one])]);
+  assert([app.folder isEqual:one] && [app.store.kept[AMCFolderKey] isEqual:one] && [app.workspaceDir isEqual:one]);
+  running(app, @0);
+  assert(![app canGo:(id)page.backItem]); // a chat of the folder before
+  assert([app validateMenuItem:find(menu, @"My Workspace")] && find(menu, @"My Workspace").state == NSControlStateValueOff);
+  assert([go(app, one) isEqual:@""]); // open already
+
+  // Running work is asked about first. Unknown counts as running, and an AMC of the terminal is not stopped.
+  app.answers = @{};
+  running(app, @1);
+  app.refuse = @"Stop and Open";
+  assert([go(app, two) isEqual:[@"info " stringByAppendingString:two]] && [app.folder isEqual:one]);
+  assert([app.asked isEqual:@[@"1 agent is working in this folder. Opening another folder stops AMC here."]]);
+  running(app, nil);
+  assert([go(app, two) hasPrefix:@"info"] && [app.asked[0] hasPrefix:@"AMC could not check"]);
+  app.runs = [NSMutableArray array];
+  running(app, @2);
+  [app switchWorkspace:nil];
+  assert(!app.runs.count && [app.asked.lastObject isEqual:@"2 agents are working in this folder. Opening the demo stops AMC here."]);
+  app.refuse = nil;
+  [app switchWorkspace:nil];
+  assert([app.runs isEqual:@[[@"start demo " stringByAppendingString:one]]]);
+  app.folderStays = YES;
+  assert([go(app, two) hasSuffix:two] && !app.asked.count && !app.folderStays);
+
+  // A folder that the launcher refuses changes nothing. A stop that fails keeps the old folder.
+  running(app, @0);
+  app.answers = @{@"info": @{@"AMC_ERROR": @"This folder is not there any more."}};
+  assert([go(app, one) isEqual:[@"info " stringByAppendingString:one]] && [app.asked isEqual:@[@"This folder is not there any more."]] && app.studioURL);
+  app.answers = @{@"leave": @{@"AMC_ERROR": @"AMC Studio is still stopping."}};
+  assert([go(app, nil) isEqual:([NSString stringWithFormat:@"info -, leave %@", two])] && [app.folder isEqual:two] && [app.store.kept[AMCFolderKey] isEqual:two]);
+
+  // The last five, the newest first. The list opens them, and clearing it leaves the open folder alone.
+  NSArray *kept = app.store.kept[AMCRecentKey];
+  assert([kept isEqual:(@[two, one])]);
+  assert([find(menu, two.stringByAbbreviatingWithTildeInPath).representedObject isEqual:two]);
+  assert([AMCRecent(@[@"/a", @"/b", @"/c", @"/d", @"/e"], @"/c") isEqual:(@[@"/c", @"/a", @"/b", @"/d", @"/e"])]);
+  assert([AMCRecent(@[@"/a", @"/b", @"/c", @"/d", @"/e", @3, @"no path"], @"/f") isEqual:(@[@"/f", @"/a", @"/b", @"/c", @"/d"])]);
+  assert([app validateMenuItem:find(menu, @"Clear Menu")]);
+  [app clearRecent:nil];
+  assert(app.recentMenu.numberOfItems == 1 && [app.folder isEqual:two]);
+  app.folder = nil;
+  [app readFolder];
+  assert([app.folder isEqual:two]);
+
+  // The way out of a folder that is gone.
+  app.answers = @{};
+  app.studioURL = nil;
+  app.retryButton = [NSButton buttonWithTitle:@"" target:nil action:nil];
+  [app showProblem:@"This folder is not there any more. Open another one with File, Open Folder." action:@"Retry"];
+  assert([app.retryButton.title isEqual:@"Open My Workspace"]);
+  app.runs = [NSMutableArray array];
+  [app recover:app.retryButton];
+  for (int i = 0; app.busy && i < 200; i++) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+  assert([app.runs.lastObject isEqual:@"start workspace -"] && !app.folder && !app.store.kept[AMCFolderKey]);
 }
 
 int main(void) {
@@ -170,6 +288,7 @@ int main(void) {
     assert([app validateMenuItem:top] && top.state == NSControlStateValueOn && window.level == NSFloatingWindowLevel);
     [app keepOnTop:top];
     assert([app validateMenuItem:top] && top.state == NSControlStateValueOff && window.level == NSNormalWindowLevel);
+    folders(app, menu, page);
   }
   puts("The menu is right");
   return 0;
