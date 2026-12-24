@@ -114,6 +114,11 @@ test("a receipt distinguishes a vote from execution and preserves the server's s
     expect(output).toContain(sentence);
     expect(output.includes(String(ico("check", 28)))).toBe(happened === "ran");
   }
+  // A yes to a new list of AIs is certain, so it carries no question mark.
+  const list = { ...record, request: { ...record.request, toolName: "residency.allowed-ais" } };
+  const voted = String(decisionView({ ...state, record: list, result: { step: "yes", title: "You said yes.", detail: "An owner can now use the new list." } }));
+  expect(voted).toContain(String(ico("approvals", 28)));
+  expect(voted).not.toContain(String(ico("unknown", 28)));
 });
 
 import { reviewedRecord } from "../../../src/console/assets/approvals/actions.js";
