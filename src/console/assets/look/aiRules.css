@@ -17,9 +17,12 @@
 .i-which summary { min-height: 44px; margin-top: 8px; display: inline-flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 5px; }
 .i-which h3 { margin: 20px 0 4px; font-size: 16px; }
 .i-add { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 8px 0 12px; }
-.i-add label:first-child, .i-add #rule-hint { flex-basis: 100%; margin: 0; }
+.i-add label:first-child, .i-add :is(#rule-hint, #try-hint) { flex-basis: 100%; margin: 0; }
 .i-add :is(input, select) { min-height: 44px; min-width: 0; max-width: 100%; padding: 10px; color: var(--ink); background: var(--solid); border: 1px solid var(--edge); border-radius: var(--r-ctl); }
 .i-add input { flex: 1 1 200px; }
 .i-list { list-style: none; margin: 0; padding: 0; }
 .i-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .i-list code { overflow-wrap: anywhere; }
+.i-tried { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; }
+.i-tried dd { margin: 0; }
+@media (max-width: 600px) { .i-tried { grid-template-columns: 1fr; } .i-tried dd { margin-bottom: 8px; } }

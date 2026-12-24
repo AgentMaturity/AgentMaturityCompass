@@ -2,7 +2,7 @@
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
-import { account, owner, time } from "../self/facts.js";
+import { account, owner, rolesOf, time } from "../self/facts.js";
 import { close, lead, waiting } from "../self/parts.js";
 
 const mayChange = s => owner(s.me) && !!s.me.nativeCsrfToken && !s.readOnly;
@@ -97,6 +97,19 @@ function tool(s, one) {
     action(s, one, one.label)];
 }
 
+const ANSWERS = { yes: "Yes.", asks: "It asks.", never: "Never." };
+/** "Would this run?": AMC looks at the rules and starts nothing. */
+function tryIt(s) {
+  const { tried, agents = [] } = s;
+  return html`<section class="block" aria-labelledby="try-title"><h2 id="try-title">Would this run?</h2>
+    <form data-act="tryIt" class="i-add"><label for="try-text">A command, a file or a web address</label>
+      <input id="try-text" name="text" required maxlength="8192" autocomplete="off" autocapitalize="none" spellcheck="false" dir="auto" placeholder="npm test" aria-describedby="try-hint">
+      ${agents.length > 1 && html`<label class="pro" for="try-agent">Agent<br><select id="try-agent" name="agent">${agents.map(({ id }) => html`<option value="${id}"${id === s.agent && html` selected`}>${id}</option>`)}</select></label>`}
+      <button class="btn" type="submit">Look</button><p id="try-hint">AMC starts nothing here. It only looks at the rules.</p></form>
+    <div role="status">${tried && (tried.why ? html`<p>${tried.why}</p>` : html`<p><code dir="auto">${tried.text}</code></p><dl class="i-tried">${tried.rows.map(one => html`<dt>${one.what}</dt><dd><strong>${ANSWERS[one.is]}</strong> ${one.sentence}</dd>`)}</dl>
+      ${tried.roles.length > 0 && html`<p class="pro">These roles can say yes: ${rolesOf(tried.roles)}.</p>`}`)}</div></section>`;
+}
+
 export function view(s) {
   const pending = waiting(s, "What an AI may do");
   if (pending) return pending;
@@ -105,7 +118,7 @@ export function view(s) {
     ${s.message && html`<p role="status" class="y-said">${s.message}</p>`}
     ${!rules && html`<p role="alert">AMC could not read the rules now. Open the page again.</p>`}
     ${rules?.problem && html`<p role="alert">${rules.problem}</p>`}
-    ${rules?.rows.length > 0 && html`<ul class="card i-rows">${rules.rows.map(one => row(s, one))}</ul>
+    ${rules?.rows.length > 0 && html`${tryIt(s)}<ul class="card i-rows">${rules.rows.map(one => row(s, one))}</ul>
     <div class="pro"><section class="block"><h2>All tools</h2><div class="card i-tools">${table(["Tool", "Kind", "What happens now", "Switch"], rules.tools.map(one => tool(s, one)))}</div></section>
       <p>These rules also count for Claude Code, Gemini CLI, pi and DeepSeek Harness, when AMC's hooks control them here.</p>
       <p>Private chats: ${rules.privateChats ? "allowed" : "not allowed"}. <a class="link" href="./settings#rules">Change this in Settings</a></p>

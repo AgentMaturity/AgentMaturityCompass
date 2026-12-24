@@ -1,9 +1,11 @@
+import { apiPost } from "../api.js";
 import { readApi } from "../hpKit.js";
 import { stillHere } from "../self/reads.js";
 import { ask, PATH, why } from "./ownYes.js";
 import { commandsForm, mayReadEarlier, review } from "./view.js";
 
-export const load = async ({ me }) => ({ me, rules: await readApi(PATH).catch(() => null),
+export const load = async ({ me }) => ({ me, tried: null, rules: await readApi(PATH).catch(() => null),
+  agents: await readApi("/api/v1/fleet/agents").then(({ agents }) => agents, () => []),
   earlier: mayReadEarlier(me) ? await readApi(`${PATH}/earlier`).then(({ lists }) => lists, () => null) : [], message: "", readOnly: false, asked: null, which: "", at: Date.now() });
 
 /** The list that stands open, so that it stays open after an answer. */
@@ -36,6 +38,15 @@ export const acts = {
     api.set({ list }); // after a refusal the choice still stands beside the words
     return read({ rule: { list, text: String(fields.get("text")), on: true } }, api);
   }),
+  /** Anybody who reads the page may ask. A look changes nothing, so it needs no owner. */
+  tryIt: async (_value, form, api) => {
+    if (api.state.busy) return;
+    const fields = new FormData(form), text = String(fields.get("text")).trim(), agent = document.documentElement.dataset.depth === "pro" ? fields.get("agent") || undefined : undefined;
+    api.set({ busy: true });
+    const tried = await apiPost(`${PATH}/try`, { text, ...(agent && { agentId: agent }) }).then(({ data }) => ({ ...data, text }), error => ({ why: why(error) }));
+    api.set({ busy: false });
+    api.draw({ tried, agent });
+  },
   closeName: write((_value, form, api) => read({ closed: { name: String(new FormData(form).get("name")), on: true } }, api)),
   sign: write(async (_value, form, api) => {
     const { change, seen } = api.state.asked, ticked = new FormData(form).getAll("weaker");

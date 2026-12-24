@@ -58,6 +58,8 @@ export interface ListChangeInput {
   readonly approve?: string;
   /** The points of `weaker` that the owner confirmed. */
   readonly confirmed?: readonly string[];
+  /** What else the owner reads first, about the list now and then. */
+  readonly tried?: (before: ToolsConfig, after: ToolsConfig) => string;
   /** What the words say about a call of a tool that comes on, when a second change follows and alters the answer. */
   readonly outcomeOf?: () => string;
 }
@@ -70,7 +72,7 @@ export function planFixesList(workspace: string): boolean {
 /** The version only says which AMC can read the file, and an example only tests a rule. Neither limits a call. */
 const NO_LIMIT = /^tools: (?:version|allowedTools\[[^\]]+\]\.ruleExamples) /;
 export const lessStrict = (before: ToolsConfig, after: ToolsConfig): string[] => configWeakenings.tools(before, after).filter((point) => !NO_LIMIT.test(point));
-interface Planned { readonly held: OrgPairsSnapshot; readonly before: Buffer; readonly next: Buffer; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[] }
+interface Planned { readonly held: OrgPairsSnapshot; readonly before: Buffer; readonly next: Buffer; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[]; readonly lists: readonly [ToolsConfig, ToolsConfig] }
 
 function edited(bytes: Buffer, now: ToolsConfig, edit: ListEdit): { readonly next: Buffer; readonly then: ToolsConfig } {
   const document = YAML.parseDocument(bytes.toString("utf8"));
@@ -100,7 +102,7 @@ function plan({ workspace, edit, outcomeOf }: ListChangeInput): Planned {
   const { words } = changeWords(config, then, outcomeOf ?? ((tool) => tool.context?.kind === "mcp" ? "" : shortOutcome(tool.name === "bash" ? kindOutcomes(rules, ["WRITE_HIGH"], "bash")[0]! : kinds.get(tool.actionClass)!)));
   const weaker = [...new Set(lessStrict(config, then).map((point) => weakerWords(point, config, then)))];
   const seen = { words: words.length > 0 ? words : ["Only a note or an example changes."], weaker };
-  return { held, before, next, ...seen, digest: sha256Hex(canonicalize({ ...seen, before: digestSha256, next: sha256Hex(next) })) };
+  return { held, before, next, ...seen, lists: [config, then], digest: sha256Hex(canonicalize({ ...seen, before: digestSha256, next: sha256Hex(next) })) };
 }
 
 /** What else happens: questions and chats that end, and places that have to hear of the new list. */
@@ -122,8 +124,8 @@ export async function changeList(input: ListChangeInput): Promise<ListPreview | 
   const allowed = (): void => { input.checkOwner(); assertOwnerMode(workspace, "tools sign"); };
   allowed();
   if (approve === undefined) {
-    const { before, digest, words, weaker } = plan(input);
-    return { signed: false, digest, words, weaker, also: alsoChanges(workspace, sha256Hex(before)) };
+    const { before, digest, words, weaker, lists } = plan(input);
+    return { signed: false, digest, words, weaker, also: [...(input.tried === undefined ? [] : [input.tried(...lists)]), ...alsoChanges(workspace, sha256Hex(before))] };
   }
   if (process.env.AMC_NO_SIGN === "1") throw new ListRefusal("RULES_NOT_TRUSTED", "AMC runs without signing here, so it changed nothing.");
   try {

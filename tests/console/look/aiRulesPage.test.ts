@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { acts } from "../../../src/console/assets/aiRules/acts.js";
 import { ownYesQuestion } from "../../../src/console/assets/aiRules/ownYes.js";
 import { commandsForm, review, view } from "../../../src/console/assets/aiRules/view.js";
@@ -68,6 +68,15 @@ test("which commands: Never stands in the simple view, only these commands and p
   expect(asks).not.toMatch(/<option value="skip">|"looking"/);
 });
 
+test("would this run: everybody has the field, and the answer stands beside the words as text", () => {
+  expect(draw({ me: me("VIEWER") })).toMatch(/<h2 id="try-title">Would this run\?<\/h2>[\s\S]*data-act="tryIt"/);
+  const tried = { text: "<b>x</b>", kind: "file", rows: [{ what: "Read this file", is: "yes", sentence: "It runs without a question." }, { what: "Change this file", is: "asks", sentence: "It asks first." }], roles: ["OWNER", "APPROVER"] };
+  const page = draw({ tried, agents: [{ id: "default" }, { id: "writer" }], agent: "writer" });
+  for (const words of ["&lt;b&gt;x&lt;/b&gt;", "<dt>Read this file</dt><dd><strong>Yes.</strong>", "<strong>It asks.</strong>", '<p class="pro">These roles can say yes:', '<option value="writer" selected>']) expect(page).toContain(words);
+  expect(draw({ tried: { why: "Shorten <i>this</i>." } })).toContain("Shorten &lt;i&gt;this&lt;/i&gt;.");
+  expect(draw({ agents: [{ id: "default" }] })).not.toContain("try-agent");
+});
+
 test("earlier rules: owners and auditors read them under Pro, and only an owner puts one back", () => {
   const earlier = [{ digest, at: 1_766_000_000_000, who: "a<b>na", words: ["Switched off: List files."], why: "This list counts now." }, { digest: "b".repeat(64), at: null, who: null, words: ["The list before these changes."], why: null }];
   const page = (role: string, more: object = {}) => { const all = draw({ me: me(role), earlier, ...more }), at = all.indexOf("Earlier rules"); expect(at === -1 || at > all.indexOf('<div class="pro">')).toBe(true); return at === -1 ? "" : all.slice(at); };
@@ -109,6 +118,7 @@ const waits = { digest, words: ["Switched on: Ask helpers."], weaker: ["Agents m
 screen("ai-rules", ".i-rows", () => {
   let signed = false, asked = false;
   return { instead(path, method) {
+    if (path === "/api/v1/policy/ai-rules/try") return data({ kind: "command", rows: [{ what: "Run this command", is: "never", sentence: "A rule says never: git push." }], roles: [] });
     if (path !== "/api/v1/policy/ai-rules") return false;
     if (method === "GET") return data(signed ? { ...rules, rows: rules.rows.map((row) => row.id === "4" ? { ...row, on: true, sentence: "Yes, now.", action: { names: ["tool-4"], on: false } } : row) } : rules);
     const first = !signed && !asked;
@@ -119,6 +129,9 @@ screen("ai-rules", ".i-rows", () => {
   } };
 }, async ({ page }) => {
   expect(await page.locator(".i-row").count()).toBe(6);
+  await page.getByLabel("A command, a file or a web address").fill("git push");
+  await page.getByRole("button", { name: "Look", exact: true }).click();
+  await page.getByText("Never. A rule says never: git push.").waitFor();
   await page.getByRole("button", { name: "Switch on: Ask helpers" }).click();
   await page.getByText("One open question ends.").waitFor();
   const request = page.waitForRequest((one) => one.method() === "POST" && one.url().endsWith("/policy/ai-rules"));
@@ -129,7 +142,22 @@ screen("ai-rules", ".i-rows", () => {
   await page.getByText("Yes, now.").waitFor();
 }, async (page) => { await page.locator(".i-row").first().waitFor(); });
 
-test("the acts are the two steps of a change", () => { expect(Object.keys(acts)).toEqual(["switch", "commands", "askCommands", "addRule", "closeName", "sign"]); });
+test("would this run: the answer of AMC reaches the page together with the words that were asked", async () => {
+  const answer = { kind: "command", rows: [{ what: "Run this command", is: "never", sentence: "A rule says never: git push." }], roles: [] }, sent: unknown[] = [];
+  vi.stubGlobal("window", { location: { pathname: "/console/ai-rules" }, dispatchEvent: () => true });
+  vi.stubGlobal("document", { cookie: "", documentElement: { dataset: { depth: "simple" } } });
+  vi.stubGlobal("FormData", class { get(name: string) { return { text: " git push ", agent: "writer" }[name]; } });
+  vi.stubGlobal("fetch", async (url: string, { body }: { body: string }) => { sent.push(String(url), JSON.parse(body)); return Response.json({ ok: true, data: answer }); });
+  try {
+    let drawn = {};
+    await acts.tryIt("", {}, { state: {}, set() {}, draw(next: object) { drawn = next; } });
+    expect(drawn).not.toHaveProperty("tried.why");
+    expect(sent).toEqual([expect.stringMatching(/\/policy\/ai-rules\/try$/), { text: "git push" }]);
+    expect(draw(drawn)).toContain("<strong>Never.</strong> A rule says never: git push.");
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("the acts are the two steps of a change", () => { expect(Object.keys(acts)).toEqual(["switch", "commands", "askCommands", "addRule", "tryIt", "closeName", "sign"]); });
 
 test("secret files: which names are closed, one more, and whether commands keep to them", () => {
   const files = { usual: [".env", "*.key"], open: 2, own: ["<i>a</i>.csv"], byHand: ["./b/**"], differ: true, commands: "open", notes: ["Commands can still read them."] };

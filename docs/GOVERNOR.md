@@ -72,6 +72,20 @@ that names a tool AMC does not have now. Tools of a connected program come back 
 
 The same list counts for Claude Code, Gemini CLI, pi and DeepSeek Harness when AMC's hooks control them in this folder.
 
+## Would this run?
+
+On top of **What an AI may do** anybody with an account writes a command, a file or a web address and chooses **Look**. AMC
+answers "Yes", "It asks" or "Never", and says which rule decided. For a file it answers for reading and for changing. It starts
+nothing, keeps nothing, and asks the same rules in the same order as a real call: the list of tools, the organisation, the
+rules of the agent, a stop, the limit of the day and the number of people who have to say yes. "Never" also stands for a call
+that AMC only simulates after a yes.
+
+An owner who adds a rule reads the same answer before signing: "git pull: asks today, and never runs after this change."
+**Pro** adds the choice of an agent, and the roles of which somebody can say yes.
+
+In a terminal: `amc enforce check default bash "git push"`, or `amc enforce check default fs.read docs/a.md`. `--json` gives
+`allow`, `ask` or `deny` with the reason.
+
 ## Let agents run commands
 
 Choose **Let agents run commands** on the same page. The form says what a command can reach: it changes files in this

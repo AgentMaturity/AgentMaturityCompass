@@ -9,6 +9,8 @@ import { changeList, ListRefusal } from "../rules/listChange.js";
 import { rulesView } from "../rules/listView.js";
 import { keepOwnYes } from "../rules/ownYes.js";
 import { switchTools } from "../rules/toolSwitch.js";
+import { changeTried, tryCall } from "../rules/tryCall.js";
+import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { apiError, apiRequestError, apiSuccess, bodyWithoutQuery } from "./apiHelpers.js";
 import { signedInOwner } from "./rulesRouter.js";
@@ -18,6 +20,7 @@ const change = z.union([z.strictObject({ names: z.array(z.string().min(1).max(12
   z.strictObject({ rule: z.strictObject({ list: z.enum(["never", "always", "skip", "starts", "exact"]), text: z.string().max(4096), on: z.boolean() }) }), z.strictObject({ looking: z.literal(true) }),
   z.strictObject({ closed: z.union([z.strictObject({ name: z.string().max(4096), on: z.boolean() }), z.strictObject({ all: z.enum(["usual", "same"]) }), z.strictObject({ commands: z.boolean() })]) }),
   z.strictObject({ back: z.string().regex(/^[a-f0-9]{64}$/) })]);
+const tried = z.strictObject({ text: z.string().max(65_536), agentId: z.string().min(1).max(128).optional() });
 const body = z.strictObject({ change, approve: z.string().regex(/^[a-f0-9]{64}$/).optional(), confirmed: z.array(z.string().max(4096)).max(256).optional() });
 
 export async function handleAiRulesRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, workspace: string,
@@ -34,15 +37,21 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
     catch (error) { apiRequestError(res, error, "AMC could not read the earlier rules. Run amc verify all to see what is wrong.", 409); }
     return true;
   }
+  if (pathname === "/api/v1/policy/ai-rules/try" && method === "POST") {
+    res.setHeader("cache-control", "no-store");
+    try { apiSuccess(res, tryCall(workspace, await bodyWithoutQuery(req, tried))); }
+    catch (error) { refuse(res, error); }
+    return true;
+  }
   if (pathname === "/api/v1/policy/ai-rules" && method === "POST") {
     const owner = signedInOwner(res, revalidateAuthority, browserOwnerId);
     if (owner === null) return true;
     try {
-      const { change: asked, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer };
+      const { change: asked, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer }, about = (text: string) => ({ tried: (before: ToolsConfig, after: ToolsConfig) => changeTried(workspace, text, before, after) });
       const result = "names" in asked ? await changeList({ ...input, edit: switchTools(workspace, asked.names, asked.on) })
-        : "rule" in asked ? await changeList({ ...input, edit: editCommandRule(workspace, asked.rule) })
+        : "rule" in asked ? await changeList({ ...input, ...(asked.rule.on ? about(asked.rule.text.trim()) : {}), edit: editCommandRule(workspace, asked.rule) })
         : "looking" in asked ? await changeList({ ...input, edit: letLookAround(workspace) })
-        : "closed" in asked ? await changeList({ ...input, edit: editClosedNames(workspace, asked.closed) })
+        : "closed" in asked ? await changeList({ ...input, ...("name" in asked.closed ? about(asked.closed.name.trim()) : {}), edit: editClosedNames(workspace, asked.closed) })
         : "back" in asked ? await changeList({ ...input, edit: putBack(workspace, asked.back) })
         : "commands" in asked ? await letCommandsRun(input, asked.ownYes)
           : asked.ownYes !== "keep" ? await changeOwnYes(input, asked.ownYes === "on")

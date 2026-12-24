@@ -15,3 +15,5 @@ Owners and auditors see who changed these rules when, and an owner puts an earli
 An owner closes more files by their name, for example customers.csv or *.sqlite, for every tool that opens files at once. A folder with an older list gets the usual names that it lacks with one press.
 
 An owner names commands that always ask. An owner can also name one whole command, such as npm test, that runs without a question in a chat of AMC. That counts only inside the fence, with the secret files closed for commands, and where one yes is enough. The fence cannot close secret files yet, so for now every command still asks, and the page says so.
+
+"Would this run?" on the page What an AI may do answers for a command, a file or a web address: yes, it asks, or never, and which rule decided. Nothing starts. Before an owner signs a rule, the page says what it changes for these words. `amc enforce check` asks the same rules now. Before, it said allow to everything.
