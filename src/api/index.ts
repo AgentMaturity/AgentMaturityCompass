@@ -60,6 +60,7 @@ import { handleMarketplaceRoute } from '../marketplace/marketplaceRouter.js';
 import { handleDomainProofRoute } from './domainProofRouter.js';
 import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
+import { handleInstructionsRoute } from './instructionsRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
@@ -194,10 +195,19 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'about-you',
     description: "The signed-in person's own file: what they told AMC about themselves, and which AI gets it (docs/ABOUT_YOU.md)",
     prefixes: ['/api/v1/about-you'],
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleAboutYouRoute
+  },
+  {
+    id: 'instructions',
+    description: 'What the folder of this AMC tells the AIs that work in it: which instruction files count, one to read, and a change by an owner (docs/FOLDER_INSTRUCTIONS.md)',
+    prefixes: ['/api/v1/instructions'],
+    methods: ['GET', 'PUT'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleInstructionsRoute
   },
   {
     id: 'settings',

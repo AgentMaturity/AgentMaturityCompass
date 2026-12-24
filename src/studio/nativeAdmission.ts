@@ -67,13 +67,14 @@ export function isNativeStudioPath(pathname: string): boolean {
     || pathname === "/api/v1/a4" || pathname.startsWith("/api/v1/a4/")
     || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/")
     || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/")
-    || isOwnerPath(pathname);
+    || pathname === "/api/v1/instructions" || isOwnerPath(pathname);
 }
 
-/** The skills of this computer, and bringing things from another program: Studio hands these routers the owner who signed in. */
+/** The skills of this computer, bringing things from another program, and the text of the folder's instruction files: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
-    || pathname === "/api/v1/bring" || pathname.startsWith("/api/v1/bring/");
+    || pathname === "/api/v1/bring" || pathname.startsWith("/api/v1/bring/")
+    || pathname.startsWith("/api/v1/instructions/");
 }
 
 /** Where an `a4_comment` session credential is admitted: every A4 read, and posting a comment. Nothing else. */

@@ -256,6 +256,7 @@ import { registerSessionCommands } from "./cli-session-commands.js";
 import { registerDsarCommands } from "./cli-subject-rights-commands.js";
 import { registerMemoryCommands } from "./cli-memory-commands.js";
 import { registerAboutYouCommands } from "./cli-about-you-commands.js";
+import { registerInstructionsCommands } from "./cli-instructions-commands.js";
 import { registerSettingsCommands } from "./cli-settings-commands.js";
 import { registerSpillCommands } from "./cli-spill-commands.js";
 import { registerWireCommands } from "./wire/wireCli.js";
@@ -23751,6 +23752,7 @@ registerModelsCommands(program);
 registerLoginCommands(program);
 registerA4Commands(program);
 registerAboutYouCommands(program);
+registerInstructionsCommands(program);
 registerSettingsCommands(program);
 guideTerminalCommands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {
