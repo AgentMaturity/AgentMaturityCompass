@@ -15,14 +15,27 @@ import { loadOriginPolicy, NativeToolRefusal } from "./builtin/nativeToolBreadth
 
 const TOOL = "web_search", READ = 100;
 
-/** The service that an owner named, or null. Throws `AisUnreadable`. Results from sites that an owner closed never reach an AI. */
+/** The address of a result as AMC reads it, or null: no web page, or on a site that an owner closed. */
+function openAddress(url: string, closed: readonly string[]): string | null {
+  if (!URL.canParse(url)) return null;
+  const { protocol, hostname, href } = new URL(url);
+  return /^https?:$/.test(protocol) && siteAbove(canonicalHost(hostname), closed) === undefined ? href : null;
+}
+
+/**
+ * The service that an owner named, or null. Throws `AisUnreadable`. Work can go on for hours, so each search reads the
+ * signed file again: a service that an owner took away gets no more words, and a site closed since then is left out.
+ */
 export function workspaceSearch(workspace: string): WebSearchProvider | null {
-  const { service, results, wait, never } = readAis(workspace).file.ais.search;
+  const { service, results, wait } = readAis(workspace).file.ais.search;
   if (service === "") return null;
-  const provider = searxngSearchProvider(searchOrigin(service)), closed = never.map(site => siteName(site) ?? site);
-  const open = (url: string): boolean => { try { return siteAbove(canonicalHost(new URL(url).hostname), closed) === undefined; } catch { return false; } };
-  return { ...provider, most: results, waitMs: wait * 1000,
-    search: async request => (await provider.search({ ...request, limit: READ })).filter(({ url }) => open(url)).slice(0, request.limit) };
+  const provider = searxngSearchProvider(searchOrigin(service));
+  return { ...provider, most: results, waitMs: wait * 1000, search: async request => {
+    if (readAis(workspace).file.ais.search.service !== service) throw new NativeToolRefusal(TOOL, "an owner changed the search service of this workspace. Start again to search.");
+    const found = await provider.search({ ...request, limit: READ }), now = readAis(workspace).file.ais.search;
+    const closed = now.never.map(site => siteName(site) ?? site);
+    return found.flatMap(one => { const url = openAddress(one.url, closed); return url === null ? [] : [{ ...one, url }]; }).slice(0, Math.min(request.limit, now.results));
+  } };
 }
 
 /** The same for a program that runs an agent. A file that does not check out gives none, and the tool then refuses each call. */

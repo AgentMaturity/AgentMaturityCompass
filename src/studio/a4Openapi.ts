@@ -105,8 +105,8 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     "200": json("A retry returned the recorded transition for this request ID.", ref("A4MutationResponse")),
     "201": json("Attached the result of the signed plan named in the latest tuning step.", ref("A4MechanicAttached"))
   };
-  const keys = operation("See, save, test or remove the key of one AI company, ask what is left there, list its models, or start a sign-in with OpenRouter", "A4Response", {
-    write: true, body: "A4CompanyKeys", localOwnerResponse: "Local owner or first person before account setup. A local operator may ask for the models only. The companies and whether a key is saved, a test result, what is left, the models, or the page to open. No answer holds a key.",
+  const keys = operation("See, save, test or remove the key of one AI company, ask what is left there, list its models, test the search service, or start a sign-in with OpenRouter", "A4Response", {
+    write: true, body: "A4CompanyKeys", localOwnerResponse: "Local owner or first person before account setup. A local operator may ask for the models only. The companies and whether a key is saved, the search service and what keeps agents from using it, a test result, what is left, the models, or the page to open. No answer holds a key.",
     conflict: "A4_KEY_REPLACE (confirm replacement), A4_KEY_FROM_ENVIRONMENT, A4_KEY_MISSING, A4_KEY_STORE_UNUSABLE or A4_MODELS_UNAVAILABLE." });
   keys.responses = { ...keys.responses,
     "422": json("A4_KEY_REFUSED, A4_KEY_OTHER_COMPANY or A4_KEY_OTHER_ADDRESS: this key does not go there. Nothing was saved, and an older key stays.", ref("A4Error")),
@@ -401,7 +401,10 @@ export function a4Schemas(): Record<string, unknown> {
       practiceAction("preview",{change:object({op:{enum:["install","renew","mode","remove"]},provider:{enum:["claude-code","codex"]},
         agentId:string,mode:{enum:["observe","control"]},programDir:string})})] },
     A4CompanyKeys: { oneOf: [
-      object({ action: { const: "status" } }),
+      object({ action: { const: "status" }, agent: { type: "string", pattern: "^[a-z0-9_-]{1,128}$", description: "The keys of this agent stand beside the usual ones then." } }, ["action"]),
+      object({ action: { const: "agent-key" }, provider: company, keyName: { type: "string", maxLength: 64, description: "The name of a key for one agent alone." },
+        key: { type: "string", maxLength: 16384, description: "Goes in and never comes out. Without it, AMC tests the key that is saved under this name." }, confirmed: { const: true } }, ["action", "provider", "keyName"]),
+      object({ action: { const: "search-test" } }),
       object({ action: { const: "save" }, provider: company, key: { type: "string", maxLength: 16384, description: "Goes in and never comes out." }, confirmed: { const: true },
         address: { type: "string", maxLength: 300, description: "The own address that the person read, for a key that goes there. Refused when another address counts." } }, ["action", "provider", "key"]),
       object({ action: { const: "test" }, provider: company }),

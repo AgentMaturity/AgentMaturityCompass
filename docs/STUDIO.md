@@ -119,11 +119,11 @@ An owner does three things, once for the workspace:
 
 Connections and the menu "What may it use in this chat?" say which of these is still missing. **Test it** makes one search for the word "AMC".
 
-A new chat then has **The web** for these AIs too. The AI gets one tool, the search, and no file. AMC shows the words of each search and asks before it goes out. In a chat with a folder, the search is one more tool. A chat that runs already does not change: start a new one. `amc chat --tools workspace` and `amc agent-loop run` use the same service, unless `--web-search-searxng` names another one.
+A new chat then has **The web** for these AIs too. The AI gets one tool, the search, and no file. AMC shows the words of each search and asks before it goes out, as House rules say. In a chat with a folder, the search is one more tool. A chat that runs already does not change: start a new one. `amc chat --tools workspace` and `amc agent-loop run` use the same service, unless `--web-search-searxng` names another one.
 
 - Whoever runs the service sees the words of each search and the address of the computer that runs AMC. The service gets nothing else from the chat.
 - `web.results` says how many results one search gives at most, from 1 to 20. AMC starts with 5. `web.wait` says how long AMC waits, from 5 to 60 seconds. It starts with 20.
-- Results from a site in `web.closed-sites` never reach the AI.
+- Results from a site in `web.closed-sites` never reach the AI. This counts from the next search on, also in work that runs already. Work that runs also stops searching when an owner takes the service away or names another one.
 - The AI is told that strangers wrote the results. AMC takes out what looks like a key or a password. An AI can still believe what they say.
 - Each search is in the signed record: the service, a checksum of the words, and how many results came back.
 
