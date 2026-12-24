@@ -3,7 +3,7 @@
 A folder can hold files that every AI reads before your question, such as `AGENTS.md` or `CLAUDE.md`. This page shows them, says which ones count, and lets an owner change them.
 
 - **On the page:** Settings, "What every AI is told", "This folder", "Open". The page "What shapes an agent" and "Find" lead there too.
-- **In the terminal:** `amc instructions`, and `/instructions` in a chat. Both name the full path of each file and change nothing, because you have your own editor there. `amc instructions --json` gives the same list to a program.
+- **In the terminal:** `amc instructions`, and `/instructions` in a chat. Both name the full path of each file. To change a file there, use your own editor. `amc instructions --json` gives the same list to a program.
 
 ## The list
 
@@ -28,6 +28,8 @@ The list shows the top folder. The same names count in a subfolder as soon as an
 
 An owner who signed in at the computer where AMC runs can open a file, change it and save it. When there is no `AGENTS.md` yet, the page offers one to begin with: it counts for everybody who works in the folder. `AGENTS.local.md` counts for this copy of the folder and wins over the shared files. A file that another one takes in with `@name` can be read here and not changed.
 
+To add one line to `AGENTS.local.md`, write "Remember that ..." in a chat with the folder and press "Only in this folder", or type `amc instructions add "Use tabs."`.
+
 A change counts from the next step of an AI on, in open chats too.
 
 AMC saves nothing when:
@@ -51,4 +53,4 @@ When a file of the folder does not count, the page says it once, under the first
 
 ## For programs
 
-`GET /api/v1/instructions` reads the list. `GET /api/v1/instructions/file?name=AGENTS.md` reads one file, and `PUT /api/v1/instructions/file` saves one. A file is asked for by its name in the list, never by a path of the computer.
+`GET /api/v1/instructions` reads the list. `GET /api/v1/instructions/file?name=AGENTS.md` reads one file. `PUT /api/v1/instructions/file` saves one, and `POST /api/v1/instructions/lines` adds a line to `AGENTS.local.md`. A file is asked for by its name in the list, never by a path of the computer.

@@ -7,6 +7,7 @@ import { assertAboutYouAllowed, terminalPerson } from "./you/aboutYouPerson.js";
 import { workLine } from "./you/aboutYouSignals.js";
 import { ABOUT_YOU_KINDS, changeAboutYou, DAMAGED, removeAboutYou, whyDamaged, type AboutYou, type AboutYouKind, type AboutYouLine, type WorkKind } from "./you/aboutYouStore.js";
 import { aboutYouView, type LineView } from "./you/aboutYouView.js";
+import { rememberedSentence, rememberWords } from "./you/remember.js";
 import { THIS_COMPUTER } from "./you/personalFile.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
@@ -78,8 +79,10 @@ export function registerAboutYouCommands(program: Command): void {
     .action(({ json }: { json?: boolean }) => answer((workspace, person) => json ? JSON.stringify(aboutYouView(workspace, person), null, 2) : show(workspace, person)));
   me.command("add <sentence...>").description("Keep one sentence about you, for every AI you chat with")
     .addOption(new Option("--kind <kind>", "what the sentence is about").choices(ABOUT_YOU_KINDS).default("answers"))
-    .action((words: string[], { kind }: { kind: AboutYouKind }) => answer((workspace, person) => {
+    .addOption(new Option("--from-chat", "as /remember in a chat keeps it").hideHelp())
+    .action((words: string[], { kind, fromChat }: { kind: AboutYouKind; fromChat?: boolean }) => answer((workspace, person) => {
       assertAboutYouAllowed(workspace);
+      if (fromChat) return rememberedSentence(changeAboutYou(person, value => rememberWords(value, words.join(" ")), { workspace }), words.join(" "));
       const text = keptText(words.join(" ")), { lines } = changeAboutYou(person, value => addLines(value, [{ kind, text }], "you"), { workspace });
       return `Kept as line ${lines.find(line => line.text === text)!.number}: ${text}`;
     }));

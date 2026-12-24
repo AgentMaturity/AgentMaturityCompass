@@ -1,10 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { getMode } from "../mode/mode.js";
-import { FIRST_FILES, openInstruction, planInstruction } from "../prompt/context/folderInstructionEdit.js";
+import { FIRST_FILES, openInstruction, planInstruction, planLine, type PlannedInstruction } from "../prompt/context/folderInstructionEdit.js";
 import { folderInstructions } from "../prompt/context/folderInstructions.js";
 import { StepRefusal } from "../studio/localOwner.js";
-import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
+import { saveInstruction } from "../studio/instructionSave.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
 
@@ -14,6 +14,7 @@ import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteConte
  */
 const PREFIX = "/api/v1/instructions";
 const change = z.strictObject({ name: z.string().min(1).max(4_096), text: z.string(), sha256: z.string().regex(/^[a-f0-9]{64}$/).nullable() });
+const line = z.strictObject({ text: z.string().max(10_000) });
 
 const listFor = (workspace: string) => {
   const list = folderInstructions(workspace);
@@ -27,20 +28,15 @@ function nameIn(req: IncomingMessage): string {
   return name;
 }
 
-/** Checked first. Then the signed row, then the file: no change without a row, and a row of its own when it did not work out. */
-async function save(req: IncomingMessage, context: OwnerRouteContext): Promise<object | null> {
+/** Everything is checked before the first row is written. */
+async function save<T>(req: IncomingMessage, context: OwnerRouteContext, schema: z.ZodType<T>, planned: (workspace: string, input: T) => PlannedInstruction): Promise<object | null> {
   const owner = ownerOf(context), { workspace } = context;
   if (getMode(workspace) === "agent") throw new StepRefusal(403, "AGENT_MODE", "AMC is running for agents. Open it in owner mode.");
-  const { name, text, sha256 } = await ownerInput(req, context, change, "Nothing was saved.");
+  const input = await ownerInput(req, context, schema, "Nothing was saved.");
   if (context.revalidateAuthority?.() === false) return null;
-  const plan = planInstruction(workspace, name, text, sha256);
-  if (plan.before !== plan.after) {
-    const record = (auditType: string): Promise<unknown> => writeStudioAuditEventAsync({ workspace, auditType, severity: "MEDIUM",
-      payload: { by: "page", user: owner.userId, username: owner.username, file: name, beforeSha256: plan.before, afterSha256: plan.after } });
-    await record("INSTRUCTION_FILE_CHANGED");
-    try { plan.run(); } catch (error) { await record("INSTRUCTION_FILE_NOT_CHANGED"); throw error; }
-  }
-  return { ...listFor(workspace), file: openInstruction(workspace, name) };
+  const plan = planned(workspace, input);
+  await saveInstruction(workspace, plan, { by: "page", user: owner.userId, username: owner.username });
+  return { ...listFor(workspace), file: openInstruction(workspace, plan.name) };
 }
 
 export async function handleInstructionsRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
@@ -55,7 +51,12 @@ export async function handleInstructionsRoute(pathname: string, method: string, 
       return true;
     }
     if (pathname === "/api/v1/instructions/file" && method === "PUT") {
-      const saved = await save(req, context);
+      const saved = await save(req, context, change, (workspace, { name, text, sha256 }) => planInstruction(workspace, name, text, sha256));
+      if (saved !== null) apiSuccess(res, saved);
+      return true;
+    }
+    if (pathname === "/api/v1/instructions/lines" && method === "POST") {
+      const saved = await save(req, context, line, (workspace, { text }) => planLine(workspace, text));
       if (saved !== null) apiSuccess(res, saved);
       return true;
     }

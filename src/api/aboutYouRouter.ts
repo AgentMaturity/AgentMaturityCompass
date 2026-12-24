@@ -13,11 +13,14 @@ import { answerAsk, assertPress, countPress, type Ask } from "../you/aboutYouSig
 import { ABOUT_YOU_KINDS, ABOUT_YOU_LIMITS, AboutYouError, changeAboutYou, choiceSchema, providerId, readAboutYou, removeAboutYou, WORK_KINDS, type AboutYou } from "../you/aboutYouStore.js";
 import { firstNumberOf, ownChat, recentUses, usedAboutYou } from "../you/aboutYouUsed.js";
 import { aboutYouView } from "../you/aboutYouView.js";
+import { rememberedSentence, rememberWords } from "../you/remember.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError, pathParam } from "./apiHelpers.js";
 import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
 
 const something = (value: object): boolean => Object.keys(value).length > 0;
 const newLine = z.strictObject({ kind: z.enum(ABOUT_YOU_KINDS), text: z.string() });
+/** Without a kind it comes from a chat: "Remember that ...". */
+const fromChat = z.strictObject({ text: z.string() });
 const newLines = z.strictObject({ lines: z.array(newLine).min(1).max(ABOUT_YOU_LIMITS.lines), from: z.enum(["you", "brought"]).default("you"), assistant: providerId.optional() })
   .refine(({ from, assistant }) => from === "brought" || assistant === undefined);
 const lineChange = z.strictObject({ text: z.string().optional(), on: z.boolean().optional() }).refine(something);
@@ -103,8 +106,9 @@ export async function handleAboutYouRoute(
       return true;
     }
     if (pathname === "/api/v1/about-you/lines" && method === "POST") {
-      await change(z.union([newLine, newLines]), (value, input) => {
+      await change(z.union([newLine, newLines, fromChat]), (value, input) => {
         assertAboutYouAllowed(workspace);
+        if (!("lines" in input) && !("kind" in input)) return rememberWords(value, input.text);
         if (!("lines" in input)) return addLines(value, [input], "you");
         return addLines(value, input.lines, input.from, input.assistant === undefined ? {} : { assistant: input.assistant });
       });

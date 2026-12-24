@@ -31,6 +31,9 @@ export function instructionsOperations(): Paths {
     { method: "PUT", path: "/instructions/file", sessionOnly: true, nativeIntent: true, summary: "Save one instruction file",
       description: "sha256 is the checksum that the file had when the person opened it, null for a new one. Another checksum by now changes nothing. An open chat gets the new words with its next step. One signed row names the person, the file and both checksums, never the words.",
       body: only({ name, text: words, sha256: { type: ["string", "null"], pattern: "^[a-f0-9]{64}$" } }), data: full({ ...view, file: opened }),
-      responses: { ...refused, "409": { description: "The file changed, is too long, holds what looks like a key, or the part that AMC wrote would change. The error says which." } } }
+      responses: { ...refused, "409": { description: "The file changed, is too long, holds what looks like a key, or the part that AMC wrote would change. The error says which." } } },
+    { method: "POST", path: "/instructions/lines", sessionOnly: true, nativeIntent: true, summary: "Add one line to AGENTS.local.md",
+      description: "The line goes to the end of the file, and AMC makes the file when there is none. It is checked and recorded like a whole file.",
+      body: only({ text }), data: full({ ...view, file: opened }), responses: { ...refused, "409": { description: "The file would be too long, or the line holds what looks like a key." } } }
   ]);
 }

@@ -14,5 +14,8 @@ Start a chat in which the AI gets nothing that AMC knows about you: "Use what AM
 
 See what a folder tells the AI: which of `AGENTS.md`, `CLAUDE.md` and the other instruction files count, why one does not, and change them or write the first one. The page is "What this folder tells the AI". The terminal has `amc instructions` and `/instructions`. A chat says once when a file of its folder does not count.
 
+Write "Remember that ..." in a chat, or `/remember` in the terminal chat, and keep the sentence for every chat or only for this folder.
+
 freeze-exception: SH-UI - `amc me always` writes the text for every AI in the terminal.
 freeze-exception: SH-UI - `amc instructions` shows which instruction files of a folder count.
+freeze-exception: SH-UI - `amc instructions add` adds one line to the file for this copy of the folder.

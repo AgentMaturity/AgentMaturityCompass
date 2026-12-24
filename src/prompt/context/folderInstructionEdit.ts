@@ -9,6 +9,7 @@ import { KEY_SHAPED_SECRET_TYPES, lineFinder, secretRegions } from "../../shield
 import { changedMeanwhile, StepRefusal } from "../../studio/localOwner.js";
 import { containedExists, isPlainRelativePath, writeContained } from "../../utils/containedFs.js";
 import { sha256Hex } from "../../utils/hash.js";
+import { plainLine } from "../../you/aboutYouText.js";
 import { FILE_LIMIT, folderInstructions, kilobytes } from "./folderInstructions.js";
 import { DEFAULT_MAX_INSTRUCTION_FILE_BYTES, readBoundedInstructionText } from "./instructionFiles.js";
 
@@ -123,4 +124,12 @@ export function planInstruction(workspace: string, name: string, text: string, r
       throw new StepRefusal(409, "FILE_NOT_SAVED", "AMC could not write this file. Look at the rights of the folder, then try again.");
     }
   } };
+}
+
+/** One more line at the end of AGENTS.local.md, for a person who says "remember this, only in this folder". */
+export function planLine(workspace: string, words: string): PlannedInstruction {
+  const [, name] = FIRST_FILES, line = plainLine(words), { before, amc, after, sha256 } = openInstruction(workspace, name);
+  if (line === "") throw new StepRefusal(400, "FILE_NOT_SAVED", "There are no words to keep. Write one short sentence.");
+  const text = `${before}${amc ?? ""}${after}`.trimEnd();
+  return planInstruction(workspace, name, `${text}${text === "" ? "" : "\n"}- ${line}\n`, sha256);
 }

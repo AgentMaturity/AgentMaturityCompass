@@ -30,6 +30,20 @@ It counts for your account in this folder, and everything on this page about lin
 
 The whole text goes along with the first message of a chat, and again after you change it, after you ask another AI, or after a long chat was shortened. The messages between only name it by a random number. An AI on this computer gets the whole text with each message, because it can lose the beginning of a long chat. When you switch the text off or delete it, your next message no longer names it, and AMC has told the AI that it then no longer holds.
 
+## "Remember that ..."
+
+Write "Remember that I work in Hamburg." in a chat. Under your question AMC asks whether to keep it. You can change the words first.
+
+- "Keep it for every chat" makes it a line about you. More than 160 characters go to the end of your text for every AI.
+- "Only in this folder" adds one line to `AGENTS.local.md`, the file for this copy of the folder. An owner sees it, in a chat with a folder. [What this folder tells the AI](FOLDER_INSTRUCTIONS.md) explains the file.
+- "No" keeps nothing. AMC does not ask again for this message.
+
+For this, the page looks at the first words of the message that you typed: "Remember that", "Remember:", "From now on", "Merk dir:", "Merk dir, dass", "Ab jetzt" and words like them. It looks at no answer, no file and no message from a helper, no AI decides about it, and nothing goes out for it.
+
+In the terminal chat, type `/remember I work in Hamburg.` and AMC asks the same.
+
+While About you is paused, AMC keeps no such line for every chat, because no AI would get it.
+
 ## How an AI answers
 
 Choose how an AI answers: Normal, Short, Thorough, Explains, Teaches me, Formal or Asks back.
