@@ -8,6 +8,9 @@ const buckets = { type: "array", items: object({ key: text, ...cost }) };
 const alive = { enum: [true, false, "unknown"] };
 const hours = { type: ["integer", "null"], minimum: 1, maximum: 168 };
 const agent = { agentId: text };
+const dayCount = { ...integer, minimum: 1, maximum: 3650 };
+const details = object({ name: { ...text, maxLength: 60 }, endDays: { ...dayCount, description: "A new note ends after this many days." }, reviewDays: { ...dayCount, description: "A person looks at a new note again after this many days. Fewer than endDays." },
+  seen: { ...text, pattern: "^[a-f0-9]{64}$", description: "The fingerprint of the signed file that the person saw." } }, ["name", "endDays", "reviewDays", "seen"]);
 const limit = { ...integer, default: 25 };
 const orgRun = { redacted: { ...flag, default: true } };
 const lifecycle = { ...agent, redacted: { ...flag, default: false, description: "Set true to receive a redacted artifact." } };
@@ -44,6 +47,11 @@ export function runtimeOperations(): Paths {
       { method: "POST", path: "/fleet/quiet", summary: "Set how often an agent should have a record, or clear the interval with null",
         sessionOnly: true, nativeIntent: true, body: { ...object({ ...agent, everyHours: hours }, ["agentId", "everyHours"]), additionalProperties: false },
         data: object({ ...agent, everyHours: hours }), responses: { "409": { description: "AMC could not sign the change." } } },
+      { method: "GET", path: "/agents/{id}/details", sessionOnly: true, summary: "Read the name of an agent and how long its notes last", data: details, responses: notFound },
+      { method: "POST", path: "/agents/{id}/details", sessionOnly: true, nativeIntent: true, summary: "Change the name of an agent and how long its new notes last",
+        description: "AMC signs the file of the agent again. The inner name and all old records and notes stay as they are.",
+        body: { ...details, additionalProperties: false }, data: details,
+        responses: { ...notFound, "409": { description: "Another agent has the name, the file changed meanwhile, or its signature does not fit." } } },
       { method: "GET", path: "/agents/{id}/counts", summary: "Count work since the latest recorded production deployment or rollback",
         query: { since: { const: "release" } }, requiredQuery: ["since"], responses: notFound,
         data: object({ since: integer, sessions: integer, actions: integer, asked: integer, refused: integer, unknownEnds: integer, complete: flag }) },

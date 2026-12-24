@@ -160,6 +160,12 @@ A program can end without telling AMC. Then the line says "AMC cannot tell wheth
 
 In the terminal, `amc status` has one line about it: `Working now: …`.
 
+## Give an agent another name
+
+An owner opens the page of an agent, for example from **Agents**, and presses **Change its name**. A name has 60 letters at most, and no two agents share one. The records keep the inner name of the agent, so they stay with it. AMC signs the change and writes it in the audit log. An agent that came from a plan has the name of its plan.
+
+Pro also sets how long the notes of this agent last. Notes are the lessons that AMC keeps from its runs. Usually a note ends after 90 days, and a person looks at it again after 30. Other numbers count for new notes only.
+
 ## Work towards a goal in the terminal
 
 In `amc chat`, type `/goal` and what should be true at the end:

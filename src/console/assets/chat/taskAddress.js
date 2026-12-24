@@ -18,8 +18,11 @@ export function taskAddress(search) {
 }
 
 export const agent = () => new URLSearchParams(globalThis.location?.search).get("agent") || "default";
-/** What people call the agent of this chat: "" for AMC's own, the id until AMC has read its list of agents. */
-export const agentName = (id, agents) => id === "default" ? "" : agents?.find(a => a.agentId === id)?.agentName || id;
+/** What people call the agent of this chat: "" for AMC's own while nobody named it, the id until AMC has read its list of agents. */
+export function agentName(id, agents) {
+  const name = agents?.find(a => a.agentId === id)?.agentName;
+  return id === "default" && (!name || name === "Default Agent") ? "" : name || id;
+}
 /** The agent's name before the name of a chat, unless that begins with it. */
 export function agentLabel(id, agents, chat = "") {
   const name = agentName(id, agents);

@@ -39,8 +39,8 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .description("Write governed reasoning memory from an EpisodeRecord (held for review until accepted)")
     .option("--agent <agentId>", "agent ID (overrides global --agent)")
     .option("--consumer <csv>", "allowed consumers. Add native only for summaries the agent may recall after review", "score,recommendation,fixer,studio")
-    .option("--ttl-days <n>", "days until expiry", "90")
-    .option("--review-days <n>", "days until review", "30")
+    .option("--ttl-days <n>", "days until expiry (default: the days set for this agent, or 90)")
+    .option("--review-days <n>", "days until review (default: the days set for this agent, or 30)")
     .option("--summary <text>", "override generated summary")
     .option("--json", "print JSON")
     .action(async (episode: string, opts: { agent?: string; consumer?: string; ttlDays?: string; reviewDays?: string; summary?: string; json?: boolean }) => {
@@ -53,8 +53,8 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
           .split(",")
           .map((value) => value.trim())
           .filter((value) => value.length > 0) as ReasoningMemoryConsumer[],
-        ttlDays: Number.parseInt(opts.ttlDays ?? "90", 10) || 90,
-        reviewDays: Number.parseInt(opts.reviewDays ?? "30", 10) || 30,
+        ttlDays: Number.parseInt(opts.ttlDays ?? "", 10) || undefined,
+        reviewDays: Number.parseInt(opts.reviewDays ?? "", 10) || undefined,
         summaryOverride: opts.summary
       });
       if (opts.json) {
