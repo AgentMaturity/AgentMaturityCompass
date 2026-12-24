@@ -6,6 +6,8 @@
 //
 // Every character goes through html`…`. A link leads to an http address only and says where. A picture is never loaded.
 // The work grows with the length of the text and no faster, also for a text that was made to be slow.
+import { chosen } from "../choices.js";
+import { coloured } from "./code.js";
 import { html } from "./html.js";
 import { ico } from "./icons.js";
 
@@ -228,11 +230,20 @@ function table(lines, from, { live }) {
   let end = from + 2;
   while (end < lines.length && lines[end].includes("|")) end += 1;
   const rows = lines.slice(from + 2, end).map(cellsOf).filter((cells) => !live || cells.some(Boolean));
-  return [html`<div class="w-table" tabindex="0" role="region" aria-label="Table"><table><thead>${row("th", cellsOf(lines[from]))}</thead><tbody>${
-    rows.map((cells) => row("td", cells))}</tbody></table></div>`, end];
+  const head = cellsOf(lines[from]), whole = !live || end < lines.length;
+  return [html`<div class="w-sheet"><div class="w-table" tabindex="0" role="region" aria-label="Table"><table><thead>${row("th", head)}</thead><tbody>${
+    rows.map((cells) => row("td", cells))}</tbody></table></div>${whole && copyButton(asSheet([head, ...rows], sides.length), "Copy the table")}</div>`, end];
 }
 
-function fence(lines, from) {
+const copyButton = (text, label) => html`<button type="button" class="icon-btn" data-act="amc-copy" data-val="${text}" aria-label="${label}">${ico("copy", 18)}</button>`;
+
+/** What stands in a cell without its marks. Tabs between the cells and a line for each row: a sheet takes them apart. */
+const SIGNS = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+const cellText = (text) => String(html`${inline(text)}`).replace(/<[^>]+>/g, (tag) => (tag === "<br>" ? " " : ""))
+  .replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => SIGNS[name]).replace(/\s+/g, " ");
+const asSheet = (rows, width) => rows.map((cells) => Array.from({ length: width }, (_, at) => cellText(cells[at] ?? "")).join("\t")).join("\n");
+
+function fence(lines, from, { live }) {
   const [, sign, about] = FENCE.exec(lines[from]);
   const margin = indentOf(lines[from]);
   const closes = (line) => /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1].startsWith(sign);
@@ -240,8 +251,10 @@ function fence(lines, from) {
   while (end < lines.length && !closes(lines[end])) end += 1;
   const text = lines.slice(from + 1, end).map((line) => dedent(line, margin)).join("\n");
   const language = /^\s*([\w+#.-]{1,20})/.exec(about)?.[1] ?? "Code";
-  return [html`<div class="w-code"><div class="w-head"><span>${language}</span><button type="button" class="icon-btn" data-act="amc-copy" data-val="${
-    text}" aria-label="Copy the code">${ico("copy", 18)}</button></div><pre tabindex="0"><code>${text}</code></pre></div>`, end + 1];
+  const whole = !live || end < lines.length; // as long as the words arrive the block is drawn again and again
+  return [html`<div class="w-code"><div class="w-head"><span>${language}</span><label class="w-wrap"><input type="checkbox"${
+    chosen("look.code-wrap") === true && html` checked`}>Wrap</label>${copyButton(text, "Copy the code")}</div><pre tabindex="0"><code>${
+    whole ? coloured(text, language) : text}</code></pre></div>`, end + 1];
 }
 
 function quote(lines, from, options) {
@@ -318,7 +331,7 @@ const deeper = ({ live, depth }, lines, end, tight) => ({ live: live && end >= l
 
 function blockAt(lines, at, options) {
   const line = lines[at];
-  if (FENCE.test(line)) return fence(lines, at);
+  if (FENCE.test(line)) return fence(lines, at, options);
   if (HEAD.test(line)) {
     const title = HEAD.exec(line)[1].trimEnd().replace(/(?:^|[ \t])#+$/, "");
     return [title && html`<p class="w-h">${strong(inline(title, options))}</p>`, at + 1];

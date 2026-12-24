@@ -29,15 +29,21 @@ describe("the forms that an AI uses", () => {
   });
 
   test("a table, with sides, a bar inside a cell and a short row", () => {
-    expect(show("Here:\n| Day | Letters |\n| :-- | --: |\n| `a|b` | 1\\|2 |\n| Tue |\n\nEnd")).toBe('<p>Here:</p><div class="w-table" tabindex="0" role="region" aria-label="Table"><table>'
+    expect(show("Here:\n| Day | Letters |\n| :-- | --: |\n| `a|b` | 1\\|2 |\n| Tue |\n\nEnd")).toMatch(/^<p>Here:<\/p><div class="w-sheet">.*<\/div><p>End<\/p>$/s);
+    expect(show("| Day | Letters |\n| :-- | --: |\n| `a|b` | 1\\|2 |\n| Tue |\n")).toContain('<div class="w-table" tabindex="0" role="region" aria-label="Table"><table>'
       + '<thead><tr><th>Day</th><th class="w-right">Letters</th></tr></thead>'
-      + '<tbody><tr><td><code>a|b</code></td><td class="w-right">1|2</td></tr><tr><td>Tue</td><td class="w-right"></td></tr></tbody></table></div><p>End</p>');
+      + '<tbody><tr><td><code>a|b</code></td><td class="w-right">1|2</td></tr><tr><td>Tue</td><td class="w-right"></td></tr></tbody></table></div><button');
     expect(show("a | b is no table")).toBe("<p>a | b is no table</p>");
+  });
+
+  test("a table is copied for a sheet: tabs between the cells, words without their marks, every row as long as the head", () => {
+    expect(show("| **Day** | A [link](https://example.com) |\n| - | - |\n| a & \"b\" <c><br>d | `x|y` |\n| Tue |"))
+      .toContain('data-act="amc-copy" data-val="Day\tA link (example.com)\na &amp; &quot;b&quot; &lt;c&gt; d\tx|y\nTue\t" aria-label="Copy the table"');
   });
 
   test("a block of code keeps every sign, and its button copies it whole", () => {
     const text = show("```js\nconst a = `x`;\n\n  **no**\n```\nafter");
-    expect(text).toContain('<pre tabindex="0"><code>const a = `x`;\n\n  **no**</code></pre>');
+    expect(text).toContain('<pre tabindex="0"><code><span class="k-w">const</span> a = <span class="k-s">`x`</span>;\n\n  **no**</code></pre>');
     expect(text).toContain('data-act="amc-copy" data-val="const a = `x`;\n\n  **no**" aria-label="Copy the code"');
     expect(text).toContain("<span>js</span>");
     expect(text).toMatch(/<p>after<\/p>$/);
@@ -89,12 +95,18 @@ describe("while the words still arrive", () => {
   test("a table shows when its form is clear, and grows from there", () => {
     for (const half of ["Here:\n\n|", "Here:\n\n| Day | Let", "Here:\n\n| Day |\n|", "Here:\n\n| Day |\n| --"]) expect(live(half)).toBe("<p>Here:</p>");
     expect(live("| Day |\n| --- |")).toContain("<th>Day</th>");
+    expect(live("| Day |\n| --- |")).not.toContain("Copy the table");
+    expect(live("| Day |\n| --- |\n| Mon |\n\nx")).toContain("Copy the table");
     expect(live("| Day |\n| --- |\n| Mon")).toContain("<td>Mon</td>");
   });
 
   test("a mark at the start of a line waits for its words", () => {
     for (const half of ["#", "##", "-", "1.", "`", "``", ">", "--"]) expect(live(`a\n\n${half}`)).toBe("<p>a</p>");
+    // Code gets its colours when it is whole, and is one block all the time, because grow() counts them.
     expect(live("```js\nlet a")).toContain('<pre tabindex="0"><code>let a</code></pre>');
+    expect(live("```js\nlet a\n```\n")).toContain('<span class="k-w">let</span>');
+    expect(show("```js\nlet a")).toContain('<span class="k-w">let</span>');
+    expect(live("```js\nlet a\n```")).toMatch(/^<div class="w-code">(?:(?!<div).)*<div class="w-head">.*<\/pre><\/div>$/s);
   });
 });
 

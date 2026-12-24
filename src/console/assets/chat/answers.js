@@ -2,7 +2,7 @@
 // on from it in a new chat, give the chat a name, take it out of the list.
 import { recordMenu } from "./record.js";
 import { withWork } from "./setup.js";
-import { html } from "../look/html.js";
+import { fill, html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { ico } from "../look/icons.js";
 import { known, modelOf } from "./ais.js";
@@ -34,10 +34,17 @@ async function wish(api, words, name) {
   if (question && api.state.open === id) api.draw({ ask: question });
 }
 
+/** An answer without what belongs to this page only: the buttons, and the head over a block of code. */
+function forLetter(say) {
+  const sheet = document.createElement("template");
+  fill(sheet, asWords(say));
+  for (const part of sheet.content.querySelectorAll(".w-head, button")) part.remove();
+  return sheet.innerHTML;
+}
 /** Copies the words with their form: a heading stays a heading in a letter, and plain programs get the same as text. */
 const copyAnswer = async (index, button, api) => {
   const { say, n } = turnAt(api, index), id = api.state.open;
-  const copied = await api.copy(say, { button, rich: api.state.ai?.helperId ? undefined : String(asWords(say)) });
+  const copied = await api.copy(say, { button, rich: api.state.ai?.helperId ? undefined : forLetter(say) });
   if (copied && n && api.state.open === id && !api.state.offered) api.draw({ offered: n });
   return copied;
 };

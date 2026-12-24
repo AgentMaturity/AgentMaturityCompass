@@ -26,10 +26,15 @@
 
 .words :is(ul, ol) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: .5em;
   margin: 0;
   padding: 0 0 0 1.6em;
   list-style: revert;
+}
+
+.words > * + :is(ul, ol) {
+  margin-top: .78em;
 }
 
 .words li::marker {
@@ -128,6 +133,22 @@
   font-weight: 600;
 }
 
+/* The button stands over the end of the head row, which keeps room for it. */
+.w-sheet {
+  position: relative;
+}
+
+.w-sheet > .icon-btn {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  background: var(--sunk);
+}
+
+.w-sheet:has(> .icon-btn) th:last-child {
+  padding-right: 52px;
+}
+
 .w-table .w-right {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -159,11 +180,61 @@
   scrollbar-width: thin;
 }
 
+.w-head > span {
+  flex: 1;
+}
+
+.w-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 10px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.w-wrap input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--mark-2);
+}
+
 .w-code code {
   font-size: 14.5px;
   line-height: 1.6;
   white-space: pre;
   overflow-wrap: normal;
+}
+
+.w-code:has(.w-wrap input:checked) code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* What a person chose for code (src/settings/register/page.ts). */
+[data-look-code-size="small"] .w-code code {
+  font-size: 13px;
+}
+
+[data-look-code-size="large"] .w-code code {
+  font-size: 17px;
+}
+
+[data-look-code-letters="computer"] .words code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* The pieces that code.js marks. */
+.k-c { color: var(--ink-3); }
+.k-w { color: var(--code-word); }
+.k-s { color: var(--code-text); }
+.k-n { color: var(--code-number); }
+.k-m { color: var(--code-mark); }
+
+[data-look-code-colours="false"] .w-code code span {
+  color: inherit;
 }
 
 :is(.w-table, .w-code pre):focus-visible {
@@ -231,8 +302,15 @@
     width: auto;
   }
 
-  .c-sheet .actions {
+  .c-sheet .actions,
+  .c-sheet .w-wrap,
+  .c-sheet .words .icon-btn,
+  .c-page .icon-btn {
     display: none;
+  }
+
+  .w-code code {
+    white-space: pre-wrap;
   }
 
   .c-sheet .pop-in,

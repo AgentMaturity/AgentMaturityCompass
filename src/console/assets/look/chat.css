@@ -217,6 +217,7 @@
 .c-turns {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a long line of code moves in its own frame and makes nothing wider */
   gap: 34px;
   margin: 0;
   padding: 12px 0 0;
@@ -225,6 +226,7 @@
 
 .c-turn {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 22px;
 }
