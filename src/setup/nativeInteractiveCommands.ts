@@ -15,7 +15,6 @@ export const NATIVE_INTERACTIVE_COMMANDS: readonly { readonly name: string; read
   { name: "fork", description: "Queue a child session; /fork cancel clears the queue." },
   { name: "sessions", description: "Browse recorded sessions without acquiring a writer." },
   { name: "resume", description: "Inspect and select a recorded session to resume." },
-  { name: "mcp", description: "Show the last mounted MCP receipt and tool grants." },
   { name: "extensions", description: "List loaded signed extensions and their commands." },
   { name: "load", description: "Load an already signed extension manifest." },
   { name: "unload", description: "Unload an extension for future turns." },

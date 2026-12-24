@@ -376,7 +376,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (options.mcpConfigSha256 !== undefined && options.mcpConfig === undefined) {
       io.error("--mcp-config-sha256 requires --mcp-config."); io.fail(); return;
     }
-    let mcpArgs: string[] = [];
+    let mcpArgs: string[] = [], namedMcp: string[] = [], mcpBefore: { readonly chat: string; readonly mcp: McpForChat } | null = null;
     const asksPerson = modeGated || approvalClass !== undefined, reviewClass = approvalClass !== undefined && isActionClass(approvalClass) ? approvalClass : "WRITE_HIGH";
     if (options.mcpConfig !== undefined) {
       if (tools !== "workspace" || !asksPerson) {
@@ -384,8 +384,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       try {
         // The run child repeats this review against the forwarded pins before any server starts.
-        mcpArgs = reviewNativeMcpConfigurations(options.mcpConfig, options.mcpConfigSha256, cwd, reviewClass)
-          .flatMap(({ config }) => ["--mcp-config", config.path, "--mcp-config-sha256", config.sha256]);
+        const named = reviewNativeMcpConfigurations(options.mcpConfig, options.mcpConfigSha256, cwd, reviewClass);
+        namedMcp = named.map(({ config }) => config.config.server.id);
+        mcpArgs = named.flatMap(({ config }) => ["--mcp-config", config.path, "--mcp-config-sha256", config.sha256]);
       } catch (error) {
         io.error(error instanceof NativeMcpConfigError ? error.message : "MCP chat preflight refused before server startup."); io.fail(); return;
       }
@@ -457,8 +458,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const asks = "When a rule asks first, read the request here. If you can decide alone, type y or n and press Enter. Otherwise a signed-in reviewer decides.";
       if (approvalMode !== undefined && approvalMode.ok) say(`Approval mode: ${approvalMode.mode}${modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
       if (approvalClass !== undefined) say(`Approval required: ${approvalClass}, risk ${approvalRisk}. ${asks}`);
-      if (mcpArgs.length > 0) say("MCP tools use each reviewed catalog and pinned config. Each turn starts and disposes its own configured servers; a changed catalog or config refuses the run. /mcp shows each mount.");
-      if (mcp.kept.length > 0) say(`Tool programs in this chat: ${mcp.kept.map(({ name }) => name.slice(name.indexOf(":") + 1)).join(", ")}. A chat keeps the ones it began with. Without them: amc chat --no-mcp`);
+      if (mcpArgs.length > 0) say("MCP tools use each reviewed catalog and pinned config. Each turn starts and disposes its own configured servers; a changed catalog or config refuses the run. /mcp details shows each mount.");
+      if (mcp.kept.length > 0) say(`Tool programs in this chat: ${mcp.kept.map(({ name }) => name.slice(name.indexOf(":") + 1)).join(", ")}. See, try and switch them: /mcp. Without them: amc chat --no-mcp`);
       for (const line of mcp.says) say(line);
       if (extensions.list().length > 0) say(`Signed native extensions: ${extensions.list().map(item => item.id).join(", ")}. /extensions lists their commands and reviewed digests.`);
       if (validation) say(`Public task checks: ${validation.checks.map(check => check.title).join(", ")}. Existing shell permissions and approvals still apply.`);
@@ -487,7 +488,6 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (skills.length) io.log("Installed skill names (resolved on use): " + skills.map(name => `/${escapeTerminalControls(name)}`).join(", "));
         return false;
       }
-      if (text === "/mcp") { for (const line of mcpView.render()) io.log(line); return false; }
       if (text === "/plan") { const next = togglePlanMode(planMode, planRefusal); planMode = next.on; (next.refused ? io.error : say)(next.message); return false; }
       if (text === "/status") {
         const scope: string[] = [];
@@ -520,11 +520,16 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         return false;
       }
       if (text === "/clear") {
+        // A new chat has the tool programs that are on now.
+        const its = options.mcp === false ? NO_MCP_FOR_CHAT : chosenMcp(undefined);
+        if (its.stop !== null) { io.error(its.stop); return false; }
+        mcp = its;
         if (process.stdout.isTTY && process.env.TERM !== "dumb") process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
         const earlier = sessionId;
         sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null;
         options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags };
         say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
+        for (const line of its.says) say(line);
         return false;
       }
       if (text === "/sessions" || text === "/resume") {
@@ -606,6 +611,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (text === "/fork cancel") {
         if (forkFrom === null) io.log("No fork is queued.");
         else {
+          // The chat itself is bound to the tool programs that it began with.
+          if (mcpBefore !== null && mcpBefore.chat === sessionId) mcp = mcpBefore.mcp;
           forkFrom = null;
           io.log(sessionId === null ? "Queued fork cleared. The next task starts a new independent session; no existing history was changed."
             : `Queued fork cleared. The next task resumes ${sessionId}; no existing history was changed.`);
@@ -634,8 +641,18 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       return false;
     };
+    /** `/mcp on` and `/mcp off`. A recorded chat is bound to its tool programs, so it goes on in a copy, as after /model. */
+    const useMcp = (servers: ChatServers): readonly string[] => {
+      const its = chosenMcp(servers);
+      if (its.stop !== null) throw new Error(its.stop);
+      if (JSON.stringify(its.kept) !== JSON.stringify(mcp.kept)) {
+        if (sessionId !== null && mcpBefore?.chat !== sessionId) mcpBefore = { chat: sessionId, mcp };
+        forkFrom ??= sessionId; mcp = its;
+      }
+      return its.says;
+    };
     const commandView = (): ChatCommandView => ({ workspace: cwd, agentId: guide.agentId, provider: provider!, model, tools, sessionId, copyWaits: forkFrom !== null, summary: previousSummary,
-      say, log: io.log, error: io.error, question, amc: execute });
+      say, log: io.log, error: io.error, question, amc: execute, servers: { home: options.credentialsHome, get now() { return mcp.kept; }, named: namedMcp, last: () => mcpView.render(), use: useMcp } });
     while (!closed) {
       const typedLine = await question("you> ");
       if (typedLine === null) break;

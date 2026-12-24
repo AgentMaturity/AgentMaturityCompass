@@ -83,7 +83,7 @@ amc chat --no-mcp         # one chat without any of them
 
 - The servers start side by side. When one fails, the chat goes on without it, and one line says which one, its last words, and `amc mcp test <name>`. With `--must` the chat does not start.
 - A server whose tools or settings changed since your yes stays out until you look again with `amc mcp review <name>`.
-- A chat keeps the servers that it began with. When you switch one on or off, that counts from the next new chat. When a server of an older chat is gone or has a new yes, AMC goes on in a copy, and the first chat stays as it is.
+- A chat keeps the servers that it began with. When you switch one on or off, that counts from the next new chat. Inside the chat of the terminal, `/mcp` does it for this chat too. When a server of an older chat is gone or has a new yes, AMC goes on in a copy, and the first chat stays as it is.
 - The AI sees only the name of a tool at first. It searches for the tool, loads it and calls it. AMC asks you before a call, as the rules of this folder say.
 - Servers stay out of a chat that only plans, of a chat without the tools of this folder, and of a chat in which nobody can answer a question. The folder must be set up: `amc init --coding`.
 - To add a server to one chat yourself, use `--mcp <name>`. It starts beside the ones that are on, and the chat does not start without it.
@@ -92,6 +92,25 @@ amc chat --no-mcp         # one chat without any of them
 - A chat of the page ends with its servers: after a new yes to one of them, or when it is gone, that chat takes no more questions and AMC says to start a new one.
 - Only a person can switch. The signed record gets a row for each switch, and for each server that a chat left out. With a locked vault `on` is refused; `off` works, and says that the row is missing.
 - `amc mcp add --yes` in a script that an AI started allows the tools but does not switch the server on.
+
+## Inside the terminal chat
+
+You need not leave `amc chat` to see or switch your servers.
+
+```text
+/mcp                 each server, and whether this chat has it
+/mcp off notion      this folder and this chat go on without it
+/mcp on notion       with it again
+/mcp test notion     start it once and say whether it works
+/mcp login notion    sign in to its service
+/mcp details         what the last answer started
+```
+
+- A recorded chat is bound to the servers that it began with. So after `/mcp on` or `/mcp off` your next question goes on in a copy, as after `/model`, and the first chat stays as it is. `/fork cancel` keeps the first chat and gives it its servers back; the switch in the folder stays.
+- AMC cannot copy a chat with a long result, or with steps that only its own AI can read, for example after Ollama used a tool. AMC says so, and that chat keeps its servers. `/clear` starts a new chat with the ones that are on.
+- A yes to tools is not given inside a chat, because it changes the rules of the folder. AMC names the command for it: `amc mcp review <name>`.
+- A server that you named with `--mcp` at the start stays for the whole chat.
+- While AMC waits for a sign-in, Enter stops the wait.
 
 ## Add one on the page
 

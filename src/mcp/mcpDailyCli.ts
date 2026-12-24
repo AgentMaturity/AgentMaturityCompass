@@ -3,19 +3,11 @@ import { isActionClass } from "../governor/actionCatalog.js";
 import { loadNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { jsonForTerminal, MCP_ADD_DEFAULT_CLASS, shownServerText } from "./mcpAddReview.js";
 import { reviewAndAllowMcpServer, signInAtTerminal } from "./mcpAddReviewCli.js";
-import { checkMcpServer, whyMcpFailed, type McpCheck } from "./mcpCheck.js";
-import { McpReviewStopped, signInForMcpTools } from "./mcpReviewSteps.js";
-import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs, type ScopedMcpConfig } from "./mcpScopes.js";
+import { MCP_NOT_RECORDED, mcpServiceOf, signInMcpByName, switchMcpOffByName, switchMcpOnByName } from "./mcpByName.js";
+import { checkMcpServer, type McpCheck } from "./mcpCheck.js";
+import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs } from "./mcpScopes.js";
 import { fail } from "./mcpScopesCli.js";
 import { planMcpSignOut } from "./mcpSignOut.js";
-import { mcpInUse, switchMcp } from "./mcpUse.js";
-
-/** Its address, when it is a service that people sign in to. */
-function serviceOf({ id, config: { server } }: ScopedMcpConfig): { readonly url: string; readonly origin: string } {
-  if (server.transport !== "streamable-http") throw new McpScopeError(`${id} is a program on this computer. It has no sign-in in AMC.`);
-  if (server.headerRefs !== undefined) throw new McpScopeError(`${id} gets a saved key and has no sign-in. To save another key: amc credentials set ${Object.values(server.headerRefs)[0]}`);
-  return server;
-}
 
 /** The short commands for a server that is saved already. Each takes the server's name, or `project:name` and `user:name` when both places have one. */
 export function registerMcpDailyCommands(mcp: Command): void {
@@ -49,18 +41,13 @@ export function registerMcpDailyCommands(mcp: Command): void {
           ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }), again: { file, allowed: here === "allowed", asSaved } });
       } catch (error) { fail(error, opts.json === true); }
     });
-  const saved = (name: string, workspace: string, home?: string): boolean => {
-    try { findScopedMcp(workspace, name, scopedMcpDirs(workspace, home)); return true; } catch { return false; }
-  };
   mcp.command("on <name>")
     .description("Start a saved MCP server with each new chat in this folder; with --must a chat does not start without it")
     .option("--must", "end the start of a chat when this server does not start")
     .option("--credentials-home <dir>", "AMC home for the user scope")
     .action((name: string, opts: { must?: boolean; credentialsHome?: string }) => {
       try {
-        const workspace = process.cwd(), { id, scope, here } = findScopedMcp(workspace, name, scopedMcpDirs(workspace, opts.credentialsHome));
-        if (here !== "allowed") throw new McpScopeError(`${id} ${here === "changed" ? "changed since your yes" : "is not allowed in this folder yet"}. Look at its tools first: amc mcp review ${id}`);
-        switchMcp(workspace, `${scope}:${id}`, opts.must ? "must" : "on", opts.credentialsHome);
+        const { id } = switchMcpOnByName(process.cwd(), name, opts.must === true, opts.credentialsHome);
         console.log(`${id} is on in this folder${opts.must ? ", and a chat does not start without it" : ""}. Start a chat: amc chat`);
       } catch (error) { fail(error, false); }
     });
@@ -69,14 +56,9 @@ export function registerMcpDailyCommands(mcp: Command): void {
     .option("--credentials-home <dir>", "AMC home for the user scope")
     .action((name: string, opts: { credentialsHome?: string }) => {
       try {
-        const workspace = process.cwd(), use = mcpInUse(workspace, opts.credentialsHome);
-        // Also one whose file is gone. A list that AMC cannot read is refused by the switch itself.
-        const listed = use === "damaged" ? [] : Object.keys(use).filter(entry => entry === name || entry.endsWith(`:${name}`));
-        if (listed.length > 1) throw new McpScopeError(`${name} is on twice. Say which one: amc mcp off project:${name} or amc mcp off user:${name}`);
-        const entry = listed[0] ?? (({ scope, id }) => `${scope}:${id}`)(findScopedMcp(workspace, name, scopedMcpDirs(workspace, opts.credentialsHome)));
-        const { recorded } = switchMcp(workspace, entry, "off", opts.credentialsHome), id = entry.slice(entry.indexOf(":") + 1);
-        console.log(`${id} is off in this folder.${saved(entry, workspace, opts.credentialsHome) ? ` Your yes to its tools stays. On again: amc mcp on ${id}` : ""}`);
-        if (!recorded) console.error("AMC could not write that into its record (is the vault unlocked? amc vault unlock).");
+        const { id, saved, recorded } = switchMcpOffByName(process.cwd(), name, opts.credentialsHome);
+        console.log(`${id} is off in this folder.${saved ? ` Your yes to its tools stays. On again: amc mcp on ${id}` : ""}`);
+        if (!recorded) console.error(MCP_NOT_RECORDED);
       } catch (error) { fail(error, false); }
     });
   mcp.command("login <name>")
@@ -84,17 +66,11 @@ export function registerMcpDailyCommands(mcp: Command): void {
     .option("--credentials-home <dir>", "AMC home for the user scope and the sign-in")
     .action(async (name: string, opts: { credentialsHome?: string }) => {
       try {
-        const workspace = process.cwd(), dirs = scopedMcpDirs(workspace, opts.credentialsHome), entry = findScopedMcp(workspace, name, dirs), { id, here, config } = entry;
-        const service = serviceOf(entry);
-        if (process.stdin.isTTY !== true) throw new McpScopeError(`A person has to sign in: run amc mcp login ${id} in a terminal.`);
-        // The yes to its tools comes with the sign-in part of the settings, so the look does both.
-        if (here !== "allowed" || !("auth" in config.server)) throw new McpScopeError(`${id} ${here === "changed" ? "changed since your yes" : here === "not-yet" ? "is not allowed in this folder yet" : "was added without a sign-in"}. Look at its tools, and sign in on the way: amc mcp review ${id}`);
-        const { catalog } = await signInForMcpTools({ workspace, dirs, scope: entry.scope, config, ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }) }, signInAtTerminal(id));
-        console.log(`You are signed in to ${id} (${new URL(service.url).host}).${catalog.digest === config.expectedCatalogDigest ? " Its tools are the ones you allowed." : ` Its tools changed since your yes: amc mcp review ${id}`}`);
-      } catch (error) {
-        if (!(error instanceof McpReviewStopped)) return fail(error, false);
-        fail(new McpScopeError(error.step === "record" ? "AMC could not write its record, so it asked for no sign-in (is the vault unlocked? amc vault unlock)." : `You are not signed in. ${whyMcpFailed(error.cause)}`), false);
-      }
+        console.log(await signInMcpByName(process.cwd(), name, id => {
+          if (process.stdin.isTTY !== true) throw new McpScopeError(`A person has to sign in: run amc mcp login ${id} in a terminal.`);
+          return signInAtTerminal(id);
+        }, opts.credentialsHome));
+      } catch (error) { fail(error, false); }
     });
   mcp.command("logout <name>")
     .description("Forget the sign-in for a saved MCP server on this computer; works without a network")
@@ -102,7 +78,7 @@ export function registerMcpDailyCommands(mcp: Command): void {
     .action(async (name: string, opts: { credentialsHome?: string }) => {
       try {
         const workspace = process.cwd(), dirs = scopedMcpDirs(workspace, opts.credentialsHome), entry = findScopedMcp(workspace, name, dirs), { id } = entry;
-        serviceOf(entry);
+        mcpServiceOf(entry);
         const signIn = await planMcpSignOut(workspace, entry, opts.credentialsHome);
         if (signIn === null) { console.log(`You are not signed in to ${id}.`); return; }
         const { others } = signIn;
