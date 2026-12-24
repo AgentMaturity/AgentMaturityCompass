@@ -1805,7 +1805,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         json(res, 200, {
           ...(marked && { thisComputer: true, account: peopleState(options.workspace) === "owner" }),
           userId: session.payload.userId,
-          ...(own && { createdTs: own.createdTs, fullName: own.fullName, secondStep: needsSecondStep(own, signInRule(options.workspace)) }),
+          ...(own && { createdTs: own.createdTs, fullName: own.fullName, endsTs: own.endsTs, lent: own.lent, secondStep: needsSecondStep(own, signInRule(options.workspace)) }),
           ...sessionSettings(marked ? null : `${session.authSource}:${session.payload.userId}`),
           nativeCsrfToken: nativeCsrfTokenForSession(session.payload),
           username: session.payload.username,
@@ -5167,7 +5167,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const users = listHumanUsers(options.workspace).map((user) => ({
           userId: user.userId,
           username: user.username, fullName: user.fullName,
-          roles: user.roles,
+          roles: user.ownRoles ?? user.roles, lent: user.lent, endsTs: user.endsTs, ended: user.ended,
           status: user.status, secondStep: user.secondStep,
           createdTs: user.createdTs
         }));
@@ -5193,7 +5193,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const user = await addUserAsync({
           workspace: options.workspace,
           username: parsed.username,
-          password: parsed.password, fullName: parsed.fullName,
+          password: parsed.password, fullName: parsed.fullName, endsTs: parsed.endsTs,
           roles: parseUserRoles(parsed.roles)
         }, { assertAuthorized: assertUsersMutationAuthorized, actor: sessionActor(auth), onAudit });
         json(res, 200, { auditEventId,
