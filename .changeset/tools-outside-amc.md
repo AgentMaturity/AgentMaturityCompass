@@ -10,7 +10,7 @@ A tool program that you allowed is on in that folder, and `amc chat` starts it b
 
 Inside the chat of the terminal, `/mcp` lists your tool programs. `/mcp off`, `/mcp on`, `/mcp test` and `/mcp login` with a name do there what the commands do outside. After a switch the chat goes on in a copy, and the first one stays as it is. `/mcp details` shows what `/mcp` showed before.
 
-The chat of the page has them too. The box that sets how the AI works in a chat shows one switch for each tool program that this folder allows, and the ones that are on come along by themselves. A request says "Use delete_note of notes", on the page and in the terminal.
+The chat of the page has them too. The box that sets how the AI works in a chat shows one switch for each tool program that this folder allows, and the ones that are on come along by themselves. A request says "Use delete_note of notes", on the page and in the terminal. Tool programs stay out of a private chat, because AMC keeps the record of their work.
 
 Connections has a list of your tool programs. You see what each one may do, try it, look at its tools again, switch it on or off for new chats, or remove it. `amc mcp remove` now takes away the tools of the program in this folder and your sign-in too, and names the saved keys that stay.
 

@@ -110,7 +110,7 @@ amc chat --no-mcp         # one chat without any of them
 - Servers stay out of a chat that only plans, of a chat without the tools of this folder, and of a chat in which nobody can answer a question. The folder must be set up: `amc init --coding`.
 - To add a server to one chat yourself, use `--mcp <name>`. It starts beside the ones that are on, and the chat does not start without it.
 - Which ones are on stands in `<AMC home>/state/mcp-use/this-computer.json`, only for you on this computer. A project cannot switch one on. The list is not a yes: a server without your yes in this folder never starts.
-- The chat of the page has the same servers. The button beside the message field that sets how the AI works lists them under **Tool programs**, with one switch each for this chat. The line under the field names the ones that the AI may use. A request names the tool as the server does: `Use delete_note of notes`. The page sends names only; AMC looks each server up, and the signed record of the chat keeps its name, the fingerprint of its settings and its tools. Only the owner can use them there, at this computer. They stay out of a chat that searches the web, out of work that goes on after you leave, and out of a chat with an AI that cannot use tools. A server that is on by itself never keeps your question from going out: when it is not ready, the question goes without it, and the page says why.
+- The chat of the page has the same servers. The button beside the message field that sets how the AI works lists them under **Tool programs**, with one switch each for this chat. The line under the field names the ones that the AI may use. A request names the tool as the server does: `Use delete_note of notes`. The page sends names only; AMC looks each server up, and the signed record of the chat keeps its name, the fingerprint of its settings and its tools. Only the owner can use them there, at this computer. They stay out of a private chat, because AMC keeps the record of their work, out of a chat that searches the web, out of work that goes on after you leave, and out of a chat with an AI that cannot use tools. A server that is on by itself never keeps your question from going out: when it is not ready, the question goes without it, and the page says why.
 - A chat of the page ends with its servers: after a new yes to one of them, or when it is gone, that chat takes no more questions and AMC says to start a new one.
 - Only a person can switch. The signed record gets a row for each switch, and for each server that a chat left out. With a locked vault `on` is refused; `off` works, and says that the row is missing.
 - `amc mcp add --yes` in a script that an AI started allows the tools but does not switch the server on.
@@ -133,6 +133,7 @@ You need not leave `amc chat` to see or switch your servers.
 - A yes to tools is not given inside a chat, because it changes the rules of the folder. AMC names the command for it: `amc mcp review <name>`.
 - A server that you named with `--mcp` at the start stays for the whole chat.
 - While AMC waits for a sign-in, Enter stops the wait.
+- `/mcp` and a prepared request do not run while the AI works. AMC keeps the line and does it after the answer.
 
 ## Prepared requests and pages in a message
 
@@ -143,7 +144,7 @@ In the terminal chat, type the name of a program and press Tab:
 - `/notes:` shows its prepared requests, and `/notes:weekly` takes one. Fill its open places behind it: `/notes:weekly red team`, or by name, `/notes:weekly team="red team" tone=short`. AMC asks for a place that has to be filled. Words that are left over go along as your own.
 - `@notes:` shows its pages, and `What is in @notes:note://team/plan?` adds that page.
 
-On the page, press the plus beside the field, or type `/` or `@` in it. Under **From your tool programs**, choose the program and then what you need. It stands beside your words like a file, and you can take it out again.
+On the page, press the plus beside the field, or type `/` or `@` in it. Behind the plus and `/` your programs stand under **From your tool programs**, behind `@` under **Pages of your tool programs**. Choose the program and then what you need. It stands beside your words like a file, and you can take it out again.
 
 You can do this with the programs of your chat that this folder allows. The pages need the yes "The AI may read the pages that this program offers", from the look at its tools. AMC starts the program for the list and for the text, and signs a row before each start. A request that was taken stands in the record as `NATIVE_MCP_PROMPT`, a page as a line of the program with its address and its sha256.
 
