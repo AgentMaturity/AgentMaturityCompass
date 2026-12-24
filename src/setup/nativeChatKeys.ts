@@ -83,6 +83,8 @@ const letterAt = (line: string, at: number): number => at < line.length ? String
 function moved(key: string, words: Words): { readonly to: number; readonly through?: true } | null {
   const { line, cursor } = words, all = [...line.matchAll(WORD)].map(({ index, 0: word }) => ({ from: index, last: index + word.length - 1 }));
   switch (key) {
+    // As in vim, cw changes the word under the cursor and leaves the blank behind it. On a blank it is w.
+    case "cw": { const word = all.find(({ from, last }) => from <= cursor && cursor <= last); return word === undefined ? moved("w", words) : { to: word.last, through: true }; }
     case "w": return { to: all.find(({ from }) => from > cursor)?.from ?? line.length };
     case "b": return { to: all.filter(({ from }) => from < cursor).at(-1)?.from ?? 0 };
     case "e": return { to: all.find(({ last }) => last > cursor)?.last ?? Math.max(line.length - 1, 0), through: true };
@@ -122,8 +124,7 @@ export function createVimKeys(): VimKeys {
     if (pending !== null) {
       const done = (step: Step): Step => pending === "c" ? write(step) : step;
       if (letter === pending) return done(takeRow(words, pending === "d"));
-      // As in vim, cw changes the word and leaves the blank behind it.
-      const end = moved(pending === "c" && letter === "w" ? "e" : letter, words);
+      const end = moved(pending === "c" && letter === "w" ? "cw" : letter, words);
       if (end === null) return nothing;
       const to = end.through === true ? end.to + letterAt(line, end.to) : end.to;
       return done(take(words, Math.min(cursor, to), Math.max(cursor, to)));
@@ -167,7 +168,9 @@ export function createVimKeys(): VimKeys {
         // In an empty box there is nothing to move in, so Esc stops the AI at once.
         if (key.name !== "escape" || words.line === "") return { words: null, key };
         writes = false;
-        return words.cursor > rowStart(words) ? { words: null, key: { name: "left" } } : nothing;
+        // Drawn anew, for Node leaves the rest of a row as it was when several keys come at once.
+        const before = [...line.slice(rowStart(words), cursor)].at(-1)?.length ?? 0;
+        return put(line, cursor - before);
       }
       if (key.name === "escape" && waits !== null) { waits = null; return nothing; }
       if (key.ctrl === true || key.meta === true || text === undefined || !/^[^\x00-\x1f\x7f]+$/.test(text)) { waits = null; return { words: null, key }; }

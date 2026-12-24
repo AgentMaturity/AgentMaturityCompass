@@ -16,7 +16,7 @@ When you come back after more than four hours, Home says what happened since: an
 
 When nothing needs you, Home ends with one small tip for the day. **No more tips** ends them (`start.tips`).
 
-You choose what Enter does in a chat with the setting `keys.send`: it sends, it sends only a text of one line, or it always starts a new line. In the last two cases Command+Enter or Ctrl+Enter sends.
+You choose what Enter does in a chat with the setting `keys.send`: it sends, it sends only a text of one line, or it always starts a new line. In the last two cases Command+Enter or Ctrl+Enter sends. While an answer is being written, Shift with them sends the other way once.
 
 `keys.spelling` switches the spelling marks of the browser on or off in the message field.
 
