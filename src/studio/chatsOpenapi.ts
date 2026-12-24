@@ -3,6 +3,8 @@ import { full, integer, object, only, protectedEndpoints, text, type Paths } fro
 
 const away = { ...integer, minimum: 0, description: "The number of messages when the person put the chat away. A new message brings it back." };
 const marks = { type: "object", additionalProperties: object({ away }), description: "By the number of the chat. A chat without a mark is not here." };
+const kept = { "404": { description: "The person has no such chat." }, "409": { description: "A rule, a legal hold, or the record of work keeps the words, or the chat is still open. The answer says which. AMC deleted nothing." } };
+const number = { ...text, description: "The number of the chat, as the list of chats gives it." };
 const nobody = { "403": { description: "Nobody signed in at this computer." } };
 
 export function chatsOperations(): Paths {
@@ -15,6 +17,13 @@ export function chatsOperations(): Paths {
       body: only({ chats: { type: "object", minProperties: 1, maxProperties: 200, additionalProperties: object({ away: { type: ["integer", "null"], minimum: 0 } }) } }),
       responses: { ...nobody, "400": { description: "AMC did not understand the change. Nothing changed." },
         "409": { description: "AMC cannot change the file, or it holds 2,000 marks." }, "503": { description: "Another window is changing the marks. Try again." } } },
+    { method: "GET", path: "/chats/{number}/delete-words", parameters: { number }, summary: "Ask whether AMC can delete the words of a chat", sessionOnly: true, query: { agentId: text },
+      description: "Changes nothing. The question names the chats that can hold the same words.",
+      data: full({ question: { ...text, description: "What the person has to know before they say yes." } }), responses: { ...nobody, ...kept } },
+    { method: "POST", path: "/chats/{number}/delete-words", parameters: { number }, summary: "Delete the words of a chat that is closed for good", sessionOnly: true, nativeIntent: true, query: { agentId: text },
+      description: "The words and their files go for good. A signed note stays, with the number of the chat, the number of messages, the time and the account.",
+      body: only({ confirmed: { type: "boolean", const: true } }), data: full({ messages: integer }),
+      responses: { ...nobody, ...kept, "400": { description: "Without a clear yes AMC deletes nothing." }, "500": { description: "AMC did not get to the end. The answer says whether words can be gone." } } },
     { method: "POST", path: "/chats/search", summary: "Find words in what was said in the person's own chats", sessionOnly: true, nativeIntent: true, query: { agentId: text },
       description: "Looks for about three seconds, the newest chat first, and keeps nothing of the search. To go on, send the same words with after.",
       body: { ...object({ words: { ...text, minLength: 2, maxLength: 200 }, after: { ...text, description: "The value of after in the answer before." } }, ["words"]), additionalProperties: false },

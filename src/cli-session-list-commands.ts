@@ -1,15 +1,21 @@
 /**
- * The chats of a person at the terminal: `amc sessions list`, and `amc session open`, `rename`, `away`, `back` and `find`. The rows
- * come from src/session/chatRows.ts; docs/CHATS.md explains the commands. `open` starts `amc chat`, which checks the
+ * The chats of a person at the terminal: `amc sessions list`, and `amc session open`, `rename`, `away`, `back`, `find` and
+ * `delete`. The rows come from src/session/chatRows.ts; docs/CHATS.md explains the commands. `open` starts `amc chat`, which checks the
  * chat itself before it writes in it.
  */
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
+import { createInterface } from "node:readline/promises";
 import type { Command } from "commander";
 import chalk from "chalk";
 import { resolveAgentId } from "./fleet/paths.js";
 import { assertChatPerson, chatBy, chatsNamed, listChats, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
 import { prepareForkConversation } from "./session/forkConversation.js";
+import { resumeSession } from "./session/sessionResume.js";
 import { loadChatSettings } from "./setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "./setup/nativeChatVault.js";
+import type { ChatToDelete } from "./studio/nativeTaskDelete.js";
+import { NativeTaskDescriptors } from "./studio/nativeTaskDescriptors.js";
 import { searchChats, searchWords } from "./studio/nativeTaskSearch.js";
 import { markChats } from "./studio/nativeTaskLocalData.js";
 import { isPersonOnlyProvider, type NativeTaskProvider } from "./studio/nativeTaskTypes.js";
@@ -19,6 +25,14 @@ import { unlockVault, vaultExists, vaultStatus } from "./vault/vault.js";
 /** Starts another AMC command in this terminal and waits for its end. */
 export type StartAmc = (args: readonly string[]) => Promise<number>;
 const startAmc: StartAmc = async args => (await import("./setup/frontDoor.js")).attached(process.execPath, [...process.execArgv, process.argv[1]!, ...args], process.cwd(), process.env);
+
+/** Asks a person at this terminal. Nobody else can say yes, so there is no option that answers. */
+export type AskPerson = (question: string) => Promise<string>;
+const askPerson: AskPerson = async question => {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("AMC asks before it deletes. Type this command yourself in a terminal.");
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  try { return await prompt.question(question); } finally { prompt.close(); }
+};
 
 const say = (line: string): void => { console.log(escapeTerminalControls(line)); };
 function when(at: number): string {
@@ -83,6 +97,35 @@ function goOn(workspace: string, list: ChatList, row: ChatRow): { readonly args:
   return { args: ["--session", row.sessionId!, ...(loadChatSettings(workspace, row.sessionId!) === null ? ai : [])] };
 }
 
+/** Closes a chat of the terminal for good, under the settings that it began with. */
+function closeHere(workspace: string, list: ChatList, sessionId: string): void {
+  const opened = list.history.events.find(event => event.session_id === sessionId && event.event_type === "session/open");
+  const begun = JSON.parse(opened?.meta_json ?? "{}") as { agentId: string; harnessVersion: string; compositionDigest: string; policyDigest: string };
+  try {
+    const { service } = resumeSession({ workspace, sessionId, agentId: begun.agentId, harnessVersion: begun.harnessVersion, compositionDigest: begun.compositionDigest, policyDigest: begun.policyDigest,
+      claimant: { pid: process.pid, hostId: hostname(), bootId: randomUUID(), startedAt: Math.round(Date.now() - process.uptime() * 1000) } });
+    try { service.close({ reason: "closed" }); } finally { service.disposeWithoutClosing(); }
+  } catch { throw new Error("AMC could not close this chat, so it deleted nothing. Try again in a moment."); }
+}
+
+async function deleteHere(workspace: string, list: ChatList, row: ChatRow, ask: AskPerson): Promise<void> {
+  if (list.person === null) throw new Error(list.notes[0]);
+  if (row.sessionId === null) throw new Error("Nothing was said in this chat yet, so there is nothing to delete.");
+  if (row.state === "busy") throw new Error("This chat is open in another window. Close it there first.");
+  const { assertDeletable, copiesOf, deleteChatWords, deleteQuestion, earlierParts } = await import("./studio/nativeTaskDelete.js");
+  const descriptors = new NativeTaskDescriptors(workspace);
+  const chat: ChatToDelete = { number: row.number, agentId: list.agentId, sessionId: row.sessionId, earlier: earlierParts([...descriptors.scan()], row.number) };
+  assertDeletable(workspace, chat);
+  if (row.begun === "browser" && row.state !== "closed") throw new Error("This chat was begun in the browser and is not closed. Open it there and choose “Delete this chat” in its menu.");
+  const copies = copiesOf(workspace, chat);
+  say(`Delete “${row.name}”? ${deleteQuestion(list.rows.filter(other => copies.has(other.sessionId ?? "")).map(other => other.name))}`);
+  if ((await ask("To delete it, type yes: ")).trim().toLowerCase() !== "yes") { say("AMC deleted nothing."); return; }
+  if (row.state !== "closed") closeHere(workspace, list, row.sessionId);
+  await deleteChatWords(workspace, chat, { account: list.person, descriptors });
+  markChats(list.person, { [row.number]: { away: null, name: null } }, { workspace });
+  say("The chat is deleted. AMC signed a note of it, without the words.");
+}
+
 /** Every chat of the person in which the words were said, each as soon as it is found. */
 async function findSaid(workspace: string, list: ChatList, words: string, tell: (line: string) => void): Promise<void> {
   const short = shortNumbers(list.rows), rows = new Map(list.rows.map(row => [row.number, row]));
@@ -97,7 +140,7 @@ async function findSaid(workspace: string, list: ChatList, words: string, tell: 
   for (const note of list.notes) tell(note);
 }
 
-export function registerSessionListCommands(session: Command, start: StartAmc = startAmc): void {
+export function registerSessionListCommands(session: Command, start: StartAmc = startAmc, ask: AskPerson = askPerson): void {
   const withList = async (command: Command, act: (list: ChatList, workspace: string) => Promise<void> | void): Promise<void> => {
     const workspace = process.cwd(), { agent } = command.opts<{ agent?: string }>();
     try {
@@ -135,6 +178,7 @@ export function registerSessionListCommands(session: Command, start: StartAmc = 
     mark(list, row, workspace, null);
     say(`Back in the list: “${row.name}”`);
   });
+  person(session.command("delete <chat>").description("Delete the words of one of your chats, after a question. A signed note stays."), (list, row, workspace) => deleteHere(workspace, list, row, ask));
   session.command("find <words...>").description("Find the chats in which you or the AI said these words.")
     .option("--agent <id>", "Choose which agent's chats to use.")
     .action((words: string[], _options: unknown, command: Command) => withList(command, async (list, workspace) => {

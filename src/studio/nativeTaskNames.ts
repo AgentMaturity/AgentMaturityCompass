@@ -20,6 +20,8 @@ import type { Entry } from "./nativeTaskEntry.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 
 const AUTOMATIC_LENGTH = 60;
+/** The signed note of a chat whose words its person had deleted (nativeTaskDelete.ts). */
+export const WORDS_DELETED = "CHAT_WORDS_DELETED";
 export const REMOVED = "The words of this chat were removed";
 export const UNREADABLE = "AMC cannot read the words of this chat";
 const NEW = "New chat";

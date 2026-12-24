@@ -10,7 +10,7 @@ import type { UserRecord } from "../auth/userSchema.js";
 import { getMode } from "../mode/mode.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { chatMarks, markChats, type ChatMark } from "../studio/nativeTaskLocalData.js";
-import { firstWordsIn, nameOf, nativeTaskNames, noWordsLeft, REMOVED, UNREADABLE, WORDS_REMOVED } from "../studio/nativeTaskNames.js";
+import { firstWordsIn, nameOf, nativeTaskNames, noWordsLeft, REMOVED, UNREADABLE, WORDS_DELETED, WORDS_REMOVED } from "../studio/nativeTaskNames.js";
 import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
 import type { EvidenceEvent } from "../types.js";
 import { pathExists } from "../utils/fs.js";
@@ -83,6 +83,15 @@ function helpers(history: SessionEventHistory): ReadonlySet<string> {
   }));
 }
 
+/** The chats whose words were deleted. Their record stays, and they stand in no list. */
+function deletedChats(history: SessionEventHistory): ReadonlySet<unknown> {
+  return new Set(history.events.flatMap(row => {
+    if (!row.meta_json.includes(WORDS_DELETED)) return [];
+    const { auditType, subjectId } = JSON.parse(row.meta_json) as { auditType?: unknown; subjectId?: unknown };
+    return row.event_type === "audit" && auditType === WORDS_DELETED ? [subjectId] : [];
+  }));
+}
+
 const stateOf = (session: NativeSessionSummary): ChatRow["state"] =>
   session.state === "sealed" ? "closed" : session.state === "active" ? "busy" : session.state === "interrupted" ? "stopped" : "open";
 
@@ -96,11 +105,11 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
   const descriptors = new NativeTaskDescriptors(workspace);
   let kept: NativeTaskDescriptor[] | null = null;
   try { kept = [...descriptors.scan()]; } catch { notes.push(NO_BROWSER); }
-  const ofBrowser = new Set(kept?.map(chat => chat.sessionId)), help = helpers(history);
+  const ofBrowser = new Set(kept?.map(chat => chat.sessionId)), help = helpers(history), deleted = deletedChats(history);
   const sessions = new Map(summarizeNativeSessions(workspace, agentId, history).map(session => [session.sessionId, session]));
 
   const mine = (kept ?? []).filter(chat => here.person !== null && browserPerson(chat.principalId) === here.person && chat.agentId === agentId
-    && chat.continuedBy === undefined && !(chat.trial && chat.sessionId === null)).map(descriptor => ({ descriptor }));
+    && chat.continuedBy === undefined && chat.wordsDeletedAt === undefined && !(chat.trial && chat.sessionId === null)).map(descriptor => ({ descriptor }));
   if (!here.named && kept?.some(chat => browserPerson(chat.principalId) !== null)) notes.push(OTHER_ACCOUNT);
   const names = nativeTaskNames(workspace, descriptors);
   names.lookForList(mine);
@@ -113,7 +122,7 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
 
   // Without the records of the browser chats AMC cannot leave them out here, and one of them can be somebody else's.
   const terminal = [...sessions.values()].filter(session => session.source === "native" && session.agentId === agentId
-    && !ofBrowser.has(session.sessionId) && !help.has(session.sessionId));
+    && !ofBrowser.has(session.sessionId) && !help.has(session.sessionId) && !deleted.has(session.sessionId));
   const shown = here.seesTerminal && (kept !== null || here.alone) ? terminal : [];
   if (terminal.length > 0 && !here.seesTerminal && here.note === undefined) notes.push(OWNER_ONLY);
   const rows = new Map<string, EvidenceEvent[]>(shown.map(session => [session.sessionId, []]));

@@ -10,8 +10,11 @@ You can find a chat by words that were said in it. In the list, press **Look in 
 
 Chats that the usual clean-up moved into the signed archive stay in bookmarks, in monitoring reports, in the check before an update, in the view of traces and in the search for a privacy request, as long as their words are there.
 
+You can delete a chat. Its words, their files and its name go from this computer, and AMC signs a note with the number of messages, the time and the account. The record still verifies. Legal holds and the keeping times of your rules count, and AMC says why when it keeps a chat. On the page it is in the menu of the chat, in the terminal it is `amc session delete`. New routes: `GET` and `POST /api/v1/chats/<number>/delete-words`.
+
 freeze-exception: SH-UI - `amc session open` Go on with one of your chats. Name it by its number or its name.
 freeze-exception: SH-UI - `amc session rename` Give one of your chats another name. An empty name ("") brings back its first words.
 freeze-exception: SH-UI - `amc session away` Put a chat away. It leaves the list and does not end.
 freeze-exception: SH-UI - `amc session back` Bring a chat that you put away back into the list.
 freeze-exception: SH-UI - `amc session find` Find the chats in which you or the AI said these words.
+freeze-exception: SH-UI - `amc session delete` Delete the words of one of your chats, after a question. A signed note stays.

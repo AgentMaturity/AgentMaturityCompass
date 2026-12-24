@@ -1,6 +1,6 @@
 # Your chats
 
-This page says how you sort your chats and find them again, what ends a chat, and where AMC keeps your order.
+This page says how you sort your chats and find them again, what ends a chat, how you delete one, and where AMC keeps your order.
 
 ## Put a chat away and bring it back
 
@@ -11,6 +11,26 @@ Open the menu of a chat (the three dots) and choose **Put it away**. The chat le
 **Close for good** ends a chat. Nobody can write in it again. You can still read it: it stands under **Put away**, below **Closed for good**. A finished chat that holds only words has the button **Go on in a new chat**. AMC then copies the words into a new chat, and the old one stays as it is.
 
 AMC takes 256 chats that are not closed. A chat that you put away counts among them. To make room, close chats for good.
+
+## Delete a chat
+
+Open the menu of a chat and choose **Delete this chat**. AMC looks first whether it can, and asks. After your yes it closes the chat for good and deletes its words, the files with them, and its name. The chat leaves your list. In the terminal, type `amc session delete` with the number or the name. No option answers the question for you.
+
+The record of the chat stays, without the words. AMC adds a signed note: the number of the chat, how many messages it had, when, and which account deleted it. `amc verify` still accepts the record. The record also keeps a fingerprint (SHA-256) of each message, and the file names of pictures and texts that you added. Somebody who guesses the exact words of a short message can check the guess against its fingerprint.
+
+AMC cannot reach every copy. The company of the AI may still have your words, and so may a backup or a file that you saved. When one chat was copied from another, both hold the same words: the question names the other ones, and you delete each of them by itself.
+
+AMC keeps the words, and says so, when:
+
+- the chat worked in a folder or on the web, because its words belong to the record of that work
+- a legal hold counts for it, or the rules of the folder keep chats for some days and these are not over
+- an answer is being written, or the last answer did not end
+- it holds answers of Gemini, or readable notes that the AI of OpenAI wrote while it was thinking: they stand in the signed record itself
+- it holds a file that is too large for one record
+- AMC cannot sign in this folder, for example because the vault is locked
+- the folder keeps its chats in files (JSONL) or in a shared database (Postgres)
+
+To delete the words of one chat, AMC moves the records up to its last one into the signed archive, as the usual clean-up does. The other chats keep their words and go on.
 
 ## Find words that were said
 
@@ -31,6 +51,7 @@ A search looks for about three seconds. When there are more chats, press **Go on
 | `amc sessions list --away` | Shows what you put away |
 | `amc session open 3f2a` | Goes on with the chat |
 | `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words |
+| `amc session delete 3f2a` | Deletes its words, after a question |
 | `amc session away 3f2a`, `amc session back 3f2a` | Puts it away, brings it back |
 
 In place of the letters you can type the name, or words from it. When two chats fit, AMC asks for more letters and changes nothing.
@@ -56,5 +77,7 @@ The file holds 2,000 marks at most. Without an account on this computer, or when
 | `GET /api/v1/chats/marks?agentId=` | Your marks, and how many chats with this agent are closed for good |
 | `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back |
 | `POST /api/v1/chats/search?agentId=` | Looks in what was said: `{"words":"tomatoes"}`. `after` in the answer is set when the time was over: send the same words with it to go on |
+| `GET /api/v1/chats/<number>/delete-words?agentId=` | Says whether AMC can delete the words of the chat, and what you should know first. Changes nothing |
+| `POST /api/v1/chats/<number>/delete-words?agentId=` | Deletes the words of a chat that is closed for good: `{"confirmed":true}` |
 
 Only an owner or operator who signed in at this computer can use these addresses, and only for their own list. Changes need the proof of the open page, as all changes in Chat do.

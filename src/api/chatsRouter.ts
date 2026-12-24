@@ -1,12 +1,13 @@
 /**
- * A person's own list of chats: what is put away, and the words that were said in them. The person comes from the
- * sign-in at this computer and never from the request, and nothing here writes a record of work
- * (src/studio/nativeTaskLocalData.ts, src/studio/nativeTaskSearch.ts).
+ * A person's own list of chats: what is put away, the words that were said in them, and deleting them. The person comes from the
+ * sign-in at this computer and never from the request, and nothing here writes a record of work:
+ * a deletion leaves a note (src/studio/nativeTaskLocalData.ts, nativeTaskSearch.ts, nativeTaskDelete.ts).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
 import { directChatPerson } from "../studio/chatDraft.js";
+import { assertDeletable, copiesOf, deleteChatWords, deleteQuestion, earlierParts, type ChatToDelete } from "../studio/nativeTaskDelete.js";
 import { NativeTaskDescriptors, visible } from "../studio/nativeTaskDescriptors.js";
 import { chatMarks, chatNumber, markChange, markChats } from "../studio/nativeTaskLocalData.js";
 import { nativeTaskNames } from "../studio/nativeTaskNames.js";
@@ -21,6 +22,8 @@ const MOST_AT_ONCE = 200;
 const changes = z.strictObject({ chats: z.record(chatNumber, markChange)
   .refine(chats => Object.keys(chats).length > 0 && Object.keys(chats).length <= MOST_AT_ONCE) });
 const search = z.strictObject({ words: z.string().max(LONGEST_SEARCH * 2), after: chatNumber.optional() });
+const yes = z.strictObject({ confirmed: z.literal(true) });
+const DELETE = /^\/api\/v1\/chats\/([a-f0-9]{64})\/delete-words$/;
 const agentQuery = z.strictObject({ agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/).optional() });
 
 export async function handleChatsRoute(
@@ -60,6 +63,24 @@ export async function handleChatsRoute(
       const names = nativeTaskNames(workspace, descriptors), chats = found.hits.map(({ number }) => mine.get(number)!);
       names.look(chats);
       apiSuccess(res, { ...found, hits: found.hits.map((hit, index) => ({ ...hit, name: names.title(chats[index]!), at: chats[index]!.descriptor.updatedAt })) });
+    } else if (DELETE.test(pathname) && (method === "GET" || method === "POST")) {
+      const me = actor(), number = DELETE.exec(pathname)![1]!, descriptors = new NativeTaskDescriptors(workspace), all = descriptors.list(true);
+      const mine = all.filter(chat => visible(me, chat)), task = mine.find(chat => chat.taskId === number);
+      if (task?.sessionId == null) throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "This chat was not found.");
+      const chat: ChatToDelete = { number, agentId: task.agentId, sessionId: task.sessionId, earlier: earlierParts(mine, number) };
+      if (method === "GET") {
+        assertDeletable(workspace, chat);
+        const copies = copiesOf(workspace, chat), names = nativeTaskNames(workspace, descriptors);
+        const others = mine.filter(one => one.continuedBy === undefined && copies.has(one.sessionId ?? "")).map(descriptor => ({ descriptor }));
+        names.look(others);
+        apiSuccess(res, { question: deleteQuestion(others.map(one => names.title(one))) });
+      } else {
+        await bodyJsonSchema(req, yes);
+        let left = false;
+        const still = (): void => { left ||= context.revalidateAuthority?.() === false; if (left) throw new Error("the person signed out"); };
+        try { still(); apiSuccess(res, await deleteChatWords(workspace, chat, { account: person, descriptors, still })); }
+        catch (error) { if (!left) throw error; } // the check has answered the request
+      }
     } else apiError(res, 404, "AMC does not know this address.", "NOT_FOUND");
   } catch (error) { sendFailure(res, error); }
   return true;

@@ -14,6 +14,7 @@ const before = process.cwd();
 beforeEach(() => { process.chdir(at.folder); });
 afterEach(() => { process.chdir(before); process.exitCode = undefined; });
 
+let answer = "";
 const started: (readonly string[])[] = [];
 /** One command as a person types it: what it says, and what it starts. */
 async function amc(...args: string[]): Promise<{ readonly out: string; readonly failed: boolean; readonly starts: readonly (readonly string[])[] }> {
@@ -22,7 +23,7 @@ async function amc(...args: string[]): Promise<{ readonly out: string; readonly 
   vi.spyOn(process.stdout, "write").mockImplementation(text => { said.push(String(text).trimEnd()); return true; });
   started.length = 0; process.exitCode = undefined;
   const program = new Command().exitOverride();
-  registerSessionListCommands(program.command("session"), async command => { started.push(command); return 0; });
+  registerSessionListCommands(program.command("session"), async command => { started.push(command); return 0; }, async () => answer);
   registerLateStageCliCommands({ program, activeAgent: () => undefined, demo: program.command("demo"), dashboard: program.command("dashboard"),
     watch: program.command("watch"), monitor: program.command("monitor"), integrations: program.command("integrations"), openExternalUrl: () => false });
   try { await program.parseAsync(args, { from: "user" }); } catch (error) { said.push((error as Error).message); process.exitCode = 1; }
@@ -117,3 +118,17 @@ it("finds the chats in which words were said, in the browser and in the terminal
   vi.stubEnv("CLAUDECODE", "1");
   expect(await amc("session", "find", "tomatoes")).toMatchObject({ failed: true, out: expect.stringContaining("Only a person can open this list.") });
 });
+
+it("deletes a chat of the terminal after a yes, and says what it cannot delete", async () => {
+  const me = account(COMPUTER_ACCOUNT); browserChat(me, ["How do I water tomatoes?"]);
+  terminalChat(["Write the March invoice"]);
+  answer = "";
+  const no = await amc("session", "delete", "invoice");
+  expect(no).toMatchObject({ failed: false, out: expect.stringMatching(/^Delete “Write the March invoice”\? Its words go from this computer .*\nAMC deleted nothing\.$/) });
+  answer = "yes";
+  expect(await amc("session", "delete", "tomatoes")).toMatchObject({ failed: true, out: expect.stringContaining("begun in the browser and is not closed") });
+  expect(await amc("session", "delete", "invoice")).toMatchObject({ failed: false, out: expect.stringMatching(/The chat is deleted\. AMC signed a note of it, without the words\.$/) });
+  const { out } = await amc("sessions", "list");
+  expect(out).toContain("How do I water tomatoes?");
+  expect(out).not.toMatch(/invoice|were removed/);
+}, 60_000);
