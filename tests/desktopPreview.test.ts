@@ -34,7 +34,8 @@ test("both desktop builds open the same checker that travels with an exported re
     return text;
   }
   const page = get("desktop-check.html");
-  expect(page).toContain('href="../a4?try=1"');
+  // A file from the Finder, the Evidence page and Build an agent lead here, so the way back names none of them.
+  expect(page).toContain('<a href="../">Back to AMC</a>');
   expect(page).toContain("default-src 'none'");
   expect(page).not.toContain("<script>");
   const code = get("desktop-check.js");
