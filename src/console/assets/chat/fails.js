@@ -91,6 +91,11 @@ const FAILS = {
     html`${KEPT} Nothing was sent. Put them into <code>HTTPS_PROXY</code> in your own shell and start AMC there. AMC does not show or store them.`, AGAIN],
   proxyRefuses: ({ ai }) => [`The proxy of your company does not let requests to ${companyOf(ai)} through.`,
     `${KEPT} Nothing was sent. Ask whoever looks after your network.`, AGAIN],
+  certificateUnknown: ({ ai }) => [`This computer does not trust the certificate of ${companyOf(ai)}.`,
+    `${KEPT} AMC did not connect, and nothing was sent. If your company looks into encrypted traffic, ask for its certificate file and name it in Settings, This computer.`, AGAIN],
+  certificateEnded: ({ ai }) => [`The certificate of ${companyOf(ai)} has ended.`, `${KEPT} AMC did not connect, and nothing was sent. Check the date of this computer.`, AGAIN],
+  certificateOther: ({ ai }) => [`AMC did not get the certificate of ${companyOf(ai)}, but one of another address.`,
+    `${KEPT} AMC did not connect, and nothing was sent. Ask whoever looks after your network.`, AGAIN],
   locked: ({ why }) => ["The place where AMC keeps your keys is locked.", why || `${KEPT} Unlock it, then try again.`, AGAIN],
   untrusted: () => ["This computer does not trust this folder yet.",
     html`${KEPT} Its settings may come from somebody else. Look at them and trust them in the terminal: <code>amc trust workspace</code>`,
@@ -125,7 +130,8 @@ const KINDS = {
   DAY_LIMIT: "day", MINUTE_LIMIT: "minute", SIZE_UNKNOWN: "unsized", NO_PRICE: "unpriced",
   DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking",
   AI_REFUSED: "refusal", CHAT_TOO_LONG: "overlong",
-  PROXY_UNREADABLE: "proxyUnreadable", PROXY_AWAY: "proxyAway", PROXY_SIGN_IN: "proxySignIn", PROXY_REFUSES: "proxyRefuses"
+  PROXY_UNREADABLE: "proxyUnreadable", PROXY_AWAY: "proxyAway", PROXY_SIGN_IN: "proxySignIn", PROXY_REFUSES: "proxyRefuses",
+  CERTIFICATE_UNKNOWN: "certificateUnknown", CERTIFICATE_ENDED: "certificateEnded", CERTIFICATE_OTHER: "certificateOther"
 };
 
 /** The list of the AIs of a company: two companies have none, and only an owner may ask for the others. */

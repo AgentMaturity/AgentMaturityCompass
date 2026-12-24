@@ -1,3 +1,4 @@
+import { trustFor } from "../../net/certificates.js";
 import { constants, createPublicKey, verify, type JsonWebKeyInput, type KeyObject } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
@@ -65,6 +66,7 @@ export async function oidcFetchJson(raw: string, options: { method?: "GET" | "PO
         if (settings.all) callback(null, [{ address, family }]); else callback(null, address, family);
       };
       const body = options.form?.toString();
+      trustFor(raw);
       const send = url.protocol === "https:" ? httpsRequest : httpRequest;
       return new Promise<ObjectJson>((resolve, reject) => {
         const req = send(url, { method: options.method ?? "GET", signal, agent: false, lookup: pinned,

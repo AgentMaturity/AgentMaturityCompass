@@ -42,11 +42,11 @@ const readyzSchema = z.strictObject({ status: z.enum(["READY", "NOT_READY"]), re
   checks: z.record(z.string().max(128), z.unknown()), ts: z.number() });
 const healthzSchema = z.strictObject({ status: z.enum(["ok", "degraded"]), version: z.string().max(64), uptime: z.number(), dbStatus: z.enum(["ok", "degraded"]) });
 
-/** The system CA set, pinned per request so a process-wide CA override cannot widen it; Node's bundled roots where no system store is readable. */
+/** Node's bundled roots and the store of the computer, pinned per request so a process-wide CA override or a named file cannot widen it. */
 function systemCas(): string[] {
   const read = (tls as { getCACertificates?: (type: "system") => string[] }).getCACertificates;
   const system = typeof read === "function" ? read("system") : [];
-  return system.length > 0 ? system : [...tls.rootCertificates];
+  return [...tls.rootCertificates, ...system];
 }
 
 type Fetched = { status: number; body: Buffer } | { error: string };

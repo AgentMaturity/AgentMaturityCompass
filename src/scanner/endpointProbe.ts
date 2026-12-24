@@ -1,3 +1,4 @@
+import { trustFor } from "../net/certificates.js";
 import { formatMaturityOrdinal } from "../score/maturityTaxonomy.js";
 
 export interface EndpointProbeResult {
@@ -15,6 +16,7 @@ export async function probeEndpoint(url: string): Promise<EndpointProbeResult> {
   let reachable = false;
   let headers: Record<string, string> = {};
 
+  trustFor(url);
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);

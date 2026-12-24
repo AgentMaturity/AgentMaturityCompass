@@ -23,7 +23,10 @@ const words = {
   PROXY_UNREADABLE: "AMC cannot use the proxy that this computer names. Nothing was sent. In the terminal, amc doctor says why.",
   PROXY_AWAY: "AMC does not reach the proxy of your company. Nothing was sent. Ask whoever looks after your network.",
   PROXY_SIGN_IN: "The proxy of your company wants a name and a password. Nothing was sent. Put them into HTTPS_PROXY in your own shell. AMC does not show or store them.",
-  PROXY_REFUSES: "The proxy of your company does not let requests to this AI through. Nothing was sent. Ask whoever looks after your network."
+  PROXY_REFUSES: "The proxy of your company does not let requests to this AI through. Nothing was sent. Ask whoever looks after your network.",
+  CERTIFICATE_UNKNOWN: "The certificate of this AI company is not one that this computer trusts, so AMC does not connect. Nothing was sent. If your company looks into encrypted traffic, ask for its certificate file and name it in Settings, This computer.",
+  CERTIFICATE_ENDED: "The certificate of this AI company has ended, so AMC does not connect. Nothing was sent. Check the date of this computer.",
+  CERTIFICATE_OTHER: "The certificate that AMC got belongs to another address, so AMC does not connect. Nothing was sent. Ask whoever looks after your network."
 } as const;
 export type AiCode = keyof typeof words;
 export const aiCodes = Object.keys(words) as [AiCode, ...AiCode[]];
@@ -73,7 +76,8 @@ export function recordedAiFailure(plan: boolean, code: string, message: string):
     case "INVALID_REQUEST": return message?.endsWith(words.DEVICE_LENGTH) ? "DEVICE_LENGTH" : message === words.THINKING_LIMIT ? "THINKING_LIMIT" : "AI_CANNOT";
     case "TRANSPORT": case "TIMEOUT": return "NO_CONTACT";
     case "RATE_LIMIT": case "SERVER": return "AI_BUSY";
-    case "PROXY_UNREADABLE": case "PROXY_AWAY": case "PROXY_SIGN_IN": case "PROXY_REFUSES": return code;
+    case "PROXY_UNREADABLE": case "PROXY_AWAY": case "PROXY_SIGN_IN": case "PROXY_REFUSES":
+    case "CERTIFICATE_UNKNOWN": case "CERTIFICATE_ENDED": case "CERTIFICATE_OTHER": return code;
     default: return null;
   }
 }
