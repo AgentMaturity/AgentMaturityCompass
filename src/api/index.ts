@@ -69,6 +69,7 @@ import { handleSkillsRoute } from './skillsRouter.js';
 import { handleBringRoute } from './bringRouter.js';
 import { handleHelperKindsRoute } from './helperKindsRouter.js';
 import { handleOtherProgramsRoute } from './otherProgramsRouter.js';
+import { handleSetupsRoute } from './setupsRouter.js';
 import { handleSchedulesRoute } from './schedulesRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
@@ -201,6 +202,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleOtherProgramsRoute
+  },
+  {
+    id: 'setups',
+    description: 'Whole set-ups for chats under one name: the list, a look at a new or changed one, the signature under it, and one less (docs/HELPERS.md)',
+    prefixes: ['/api/v1/setups'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleSetupsRoute
   },
   {
     id: 'schedules',

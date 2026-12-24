@@ -3,6 +3,7 @@ import { bringOperations } from "./bringOpenapi.js";
 import { aboutYouOperations } from "./aboutYouOpenapi.js";
 import { helperKindsOperations } from "./helperKindsOpenapi.js";
 import { otherProgramsOperations } from "./otherProgramsOpenapi.js";
+import { setupsOperations } from "./setupsOpenapi.js";
 import { schedulesOperations } from "./schedulesOpenapi.js";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "./nativeTaskOpenapi.js";
 import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
@@ -19,6 +20,7 @@ export function studioExtensionPaths() {
     ...skillsOperations(),
     ...helperKindsOperations(),
     ...otherProgramsOperations(),
+    ...setupsOperations(),
     ...schedulesOperations(),
     ...bringOperations(),
     ...aboutYouOperations(),

@@ -32,6 +32,7 @@ import { chatProgram } from "./nativeTaskLaunch.js";
 import type { ChatAi } from "../settings/chatSettings.js";
 import { helpersRefusal } from "./helpersOfChat.js";
 import { settingsForChat } from "./nativeTaskSettings.js";
+import { startWithSetup, withSetupWords } from "./chatSetup.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
 import { folderChatMode } from "./folderChatApproval.js";
@@ -155,6 +156,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const chatAi = (ai: ChatAi, chat: Parameters<typeof helpersRefusal>[1]): ChatAi => ai.tools !== "workspace" ? ai : { ...ai, answerMinutes: Math.floor(LIMITS.turnTimeoutMs / 60_000),
     noHelpers: helpersRefusal(workspace, chat, offeredTools(loadVerifiedToolsConfigSnapshot(workspace)).map(tool => tool.name)) };
   function assertToolPin(d: NativeTaskDescriptor): void {
+    withSetupWords(workspace, d, null); // refuses when its set-up is not the signed one any more
     const needed = assertNativeTaskValidationPin(validationConfig, d.validation);
     if (d.tools === "workspace") {
       const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
@@ -324,7 +326,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     // stays current until the session is ours. A competing Studio cannot create its own lease.
     if (lease) persist(entry, { retiringLeaseIds: [lease.payload.leaseId] });
     entry.client = await AMCNativeClient.start(bindTaskWaitCheck(bindStudioTurn(bindStudioSteeringLaunch(chatProgram({ workspace, command, task: d, environment: childEnv,
-      systemPrompt: agentContext.systemPrompt, leaseToken: lease?.token, unconfinedShell, validationConfig, credentialsHome: amcHome, credentialsFile: file,
+      systemPrompt: withSetupWords(workspace, d, agentContext.systemPrompt), leaseToken: lease?.token, unconfinedShell, validationConfig, credentialsHome: amcHome, credentialsFile: file,
       timeoutMs: REQUEST_TIMEOUT_MS, startupSignal: entry.startupAbort.signal }), d.taskId),
       { turnTimeoutMs: d.trial ? REQUEST_TIMEOUT_MS : LIMITS.turnTimeoutMs, ...(typeof mode === "object" && mode.words ? { forkWords: mode.words } : {}),
         ...(d.trial || d.detached ? {} : { onLiveText: notice => { if (notice.sessionId === entry.descriptor.sessionId) entry.live.take(notice); },
@@ -496,6 +498,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         assertUniqueSubmission(actor, taskId, input.clientRequestId);
         const existing = descriptors.read(taskId);
         if (existing) { assertOwner(actor, existing); if (existing.submissions[0]!.bodyHash !== bodyHash || existing.trial?.reviewDigest !== trial?.binding.reviewDigest) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "AMC already used this request for another chat. Load the page again."); return existing; }
+        const chosen = startWithSetup(workspace, actor, input);
+        if (chosen) input = chosen.input;
         // An exact lost-ack retry returns its signed admission even if current
         // attachment policy changed. Only genuinely new work is re-admitted.
         requireWeb(workspace, actor, input);
@@ -528,7 +532,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const mode = !trial && !source && !input.detached && input.tools === "workspace" ? folderChatMode(workspace, actor) : {};
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
-          ...mode,
+          ...mode, ...chosen?.record,
           ...(admittedNames ? { toolNames: admittedNames } : {}),
           ...(actor.pageChat ? settingsForChat(actor.principalId, chatAi({ provider: input.provider, model: input.model ?? null, tools: input.tools }, { toolNames: input.toolNames, detached: input.detached }), input.settings) : {}),
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),

@@ -3,6 +3,7 @@
  * conversation so far, as text that every AI can read (src/session/forkWords.ts): that is how a person changes the AI in
  * the middle, asks again, or changes an earlier message.
  */
+import { assertSetupKept } from "./chatSetup.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { AMCNativeRefusedError } from "../sdk/nativeAgentErrors.js";
 import { prepareForkWords, type ForkWords, type PreparedForkWords } from "../session/forkWords.js";
@@ -116,6 +117,7 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
     const sameCompany = provider === undefined || provider === parent.provider;
     const ai = { provider: provider ?? parent.provider, model: model ?? (sameCompany ? parent.model : null), tools: parent.tools };
     assertChosenAi(actor, { ...ai, model: ai.model ?? undefined }); assertPersonal(actor, ai);
+    assertSetupKept(parent, ai, parsed.data);
     const words: ForkWords | undefined = parsed.data.words && (upTo === undefined ? {} : { upTo });
     const childId = nativeTaskId(actor.principalId, clientRequestId), bodyHash = taskBodyHash({ fork: taskId, ...parsed.data });
     if (!descriptors.read(childId)) { // An exact retry of an admitted request starts nothing.
@@ -140,7 +142,7 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
       const now = Date.now(), sameAi = ai.provider === parent.provider && ai.model === parent.model;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}),
-        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...settingsForNext(parent, hooks.chatAi(ai, parent), parsed.data.settings),
+        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...settingsForNext(parent, hooks.chatAi(ai, parent), parsed.data.settings),
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: parent.maxSteps,
         maxTokens: maxTokens ?? (sameAi ? parent.maxTokens : chatMaxTokens(ai.provider, ai.model)),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId },

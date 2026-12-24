@@ -47,6 +47,8 @@ export interface NativeTaskStart {
   readonly prompt: string;
   readonly maxSteps?: number;
   readonly maxTokens?: number;
+  /** The signed set-up this chat starts with (src/studio/chatSetup.ts). Its values come from the signed file. */
+  readonly setup?: { readonly name: string; readonly fingerprint: string };
   /** Choices for this chat by the name of the setting (docs/SETTINGS.md). They win over the ones the person keeps. */
   readonly settings?: Readonly<Record<string, SettingValue>>;
 }
@@ -175,6 +177,8 @@ export interface NativeTaskView {
   readonly plans?: readonly NativeTaskPlan[];
   readonly usage?: NativeTaskUsage;
   readonly maxSteps: number; readonly maxTokens: number;
+  /** The name of the set-up the chat started with. */
+  readonly setup?: string;
   /** The settings the chat started with, except for plain defaults. */
   readonly settings?: Readonly<Record<string, SettingValue>>;
   readonly state: NativeTaskState; readonly createdAt: number; readonly updatedAt: number;
