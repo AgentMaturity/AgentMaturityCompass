@@ -17,3 +17,5 @@ Every page writes dates and times in one form. It takes the order and the clock 
 A page that you print, or keep as a PDF, has dark words on white. The bars and shadows are gone, boxes that scroll stand there in full, and every warning stays.
 
 In the Pro view you can read AMC in **Letters** with serifs, or in **A font of your own** that is on your computer, for example OpenDyslexic. AMC says whether the browser has that font. It never loads one from the web.
+
+The pages behind **All tools** say what they mean in plain words: "Passed", "Yes" or "Not measured yet" in place of codes. A bad result keeps its hard word. The code, the place of a file and the exact numbers stand beside it in the Pro view. Where a page needs a command first, it says what the command does and what you see afterwards. **Benchmark registries** has a short form for a new source, so nobody has to write JSON.

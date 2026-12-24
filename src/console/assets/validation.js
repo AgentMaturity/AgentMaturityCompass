@@ -2,7 +2,7 @@
 // this workspace's own keys, with the state of every control, and downloads of a package and its printable binder.
 // A download is offered to auditors and owners and only for a package that verifies. Building one stays a terminal step.
 import { apiDownload } from "./api.js";
-import { fill, bars, bootPage, card, commandLine, el, empty, note, pill, readApi, table, when } from "./hpKit.js";
+import { fill, bars, bootPage, card, commandLine, count, el, empty, note, pill, readApi, table, when } from "./hpKit.js";
 
 const STATES = [["evidenced", "Evidenced", "ok"], ["partially evidenced", "Partly evidenced", "wait"], ["not evidenced", "Not evidenced", "stop"],
   ["failed", "Failed", "stop"], ["not applicable", "Not applicable", "none"]];
@@ -36,8 +36,9 @@ void bootPage(async (app) => {
   const data = await readApi("/api/v1/console/validation/packages");
   const packages = Array.isArray(data.packages) ? data.packages : [];
   if (packages.length === 0) {
-    fill(app, card("Signed records", empty("No evidence package in the workspace folder yet.", BUILD),
-      note("This page lists packages under their default names (evidence-….json) in the workspace folder; a package saved elsewhere with --out is not listed.")));
+    fill(app, card("Signed records", empty("No package yet. This command puts the signed records of one agent into a file in the workspace folder. Afterwards the file stands here, and you can check it and print it.", BUILD),
+      note("A package that you save in another folder does not appear here."),
+      el("p", { class: "muted pro", text: "This page lists the names evidence-….json. A package saved with --out is not listed." })));
     return;
   }
   const good = packages.filter((item) => item.verified).length;
@@ -46,5 +47,5 @@ void bootPage(async (app) => {
       note("Each package is checked against the keys this Studio's operator pinned, never against the keys inside the workspace, which would only check itself. A package whose signer nobody pinned does not verify. An outside reviewer checks it against a key they obtained separately."),
       commandLine("Outside check: ", "amc audit binder validation verify <package> --binder <binder> --pubkey <auditor key>")),
     ...packages.slice().reverse().map(packageCard),
-    data.total > packages.length ? note(`${data.total - packages.length} older package(s) are not shown.`) : null);
+    data.total > packages.length ? note(`${count(data.total - packages.length, "older package is", "older packages are")} not shown.`) : null);
 });

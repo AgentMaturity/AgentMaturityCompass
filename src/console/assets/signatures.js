@@ -1,7 +1,7 @@
 // Signatures (HP-40): every electronic signature on an approval decision or a record, each checked again now (sealed
 // row, embedded copy, chain link, digests, statement, policy entry, time), and the decisions that still need one.
 // Read-only: a decision is signed with "Sign..." on the Approvals page, or with --sign at a terminal.
-import { fill, visible, bars, bootPage, card, commandLine, el, empty, note, pill, readApi, table, when, words } from "./hpKit.js";
+import { fill, visible, bars, bootPage, card, commandLine, count, el, empty, note, pill, readApi, table, when, words } from "./hpKit.js";
 
 import { startTool } from "./look/tool.js";
 
@@ -42,7 +42,7 @@ async function signatures(app) {
       return [KINDS[record.record.kind] ?? record.record.kind, record.record.id, pill(label, color), signatureList(record.signatures ?? []),
         record.missing?.length ? `Still needs: ${record.missing.join(", ")}` : ""];
     }), { head: ["Kind", "Record", "State", "Signatures", "Missing"] }),
-      data.total > records.length ? note(`${data.total - records.length} older record(s) are not shown.`) : null),
+      data.total > records.length ? note(`${count(data.total - records.length, "older record is", "older records are")} not shown.`) : null),
     orphans.length ? card("Signatures not part of any decision", note("These signature rows are in the evidence but no decision embeds them; they count toward nothing."),
       table(orphans.map((orphan) => [orphan.signatureId, visible(orphan.manifestation), when(orphan.signedAt)]), { head: ["Signature", "Says", "Signed"] })) : null,
     card("Check it yourself", commandLine("In a terminal: ", "amc esign verify --all"), commandLine("List signatures for a reviewer with ", "amc esign manifest")));

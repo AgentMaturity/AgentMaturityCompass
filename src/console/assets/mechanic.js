@@ -4,7 +4,7 @@ import { apiGet } from "./api.js";
 import { renderGapTable } from "./components/gapTable.js";
 import { renderHandholdingSteps } from "./components/handholdingSteps.js";
 import { card, moreInfo, recordRows } from "./pageKit.js";
-import { plainErrorText } from "./plainError.js";
+import { plainCodeHtml, plainErrorText } from "./plainError.js";
 
 function esc(value) {
   return String(value ?? "")
@@ -51,7 +51,7 @@ async function main() {
     return;
   }
   if (!gap) {
-    root.innerHTML = card("Mechanic", "<p>Run <code>amc run</code> in the workspace folder to compare the score with your <a href='./equalizer'>target levels</a>.</p>");
+    root.innerHTML = card("Mechanic", "<p>No full score yet. Afterwards this page shows your level, your <a href='./equalizer'>goal</a> and the distance for each question. This command works out the score and signs it. Run it in the workspace folder: <code>amc run</code></p>");
     return;
   }
 
@@ -63,10 +63,10 @@ async function main() {
       ${moreInfo("How this page works", `<p>Continuous recurrence uses recurring evidence checkpoints. This dashboard compares measured maturity vs desired targets,
         then guides deterministic upgrades through instrumentation, governance, capabilities, and checkpointing.</p>`)}
       <div class="grid">
-        <div><div class="muted">Readiness</div><div class="tile-value">${esc(gap.readiness)}</div></div>
+        <div><div class="muted">Readiness</div><div class="tile-value">${plainCodeHtml(gap.readiness)}</div></div>
         <div><div class="muted">Integrity</div><div class="tile-value">${Number.isFinite(gap.global?.integrityIndex) ? gap.global.integrityIndex.toFixed(3) : "Not measured yet"}</div></div>
         <div><div class="muted">Correlation</div><div class="tile-value">${typeof gap.global?.correlationRatio === "number" ? gap.global.correlationRatio.toFixed(3) : "Not measured yet"}</div></div>
-        <div><div class="muted">Next forecast update</div><div class="tile-value">${scheduler?.scheduler?.nextRefreshTs ? stamp(scheduler.scheduler.nextRefreshTs) : "n/a"}</div></div>
+        <div><div class="muted">Next forecast update</div><div class="tile-value">${scheduler?.scheduler?.nextRefreshTs ? stamp(scheduler.scheduler.nextRefreshTs) : "None planned"}</div></div>
       </div>
     `
     )}

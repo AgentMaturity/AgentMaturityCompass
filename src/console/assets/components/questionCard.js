@@ -31,7 +31,7 @@ export function renderQuestionCard(params) {
         <span><strong>Target:</strong> ${params.question.ownerTarget === null ? "(not set)" : params.question.ownerTarget}</span>
         <span><strong>Status:</strong> ${unknown ? "Not known" : "OK"}</span>
         <span><strong>Coverage:</strong> ${typeof params.score?.evidenceCoverage === "number" ? params.score.evidenceCoverage.toFixed(2) : "n/a"}</span>
-        <span><strong>Uncertainty:</strong> ${esc(controls.uncertaintyLevel || "n/a")}</span>
+        <span><strong>Uncertainty:</strong> ${esc(controls.uncertaintyLevel || "Not known")}</span>
         <span><strong>Auto-fix:</strong> ${controls.autoFixAllowed ? "allowed" : "review"}</span>
       </div>
       ${chips.length > 0 ? `<div class="row wrap">${chips}</div>` : ""}

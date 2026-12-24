@@ -75,7 +75,9 @@ function cell(value, key = "") {
     const words = value.toLowerCase().replaceAll("_", " ");
     return `<span title="${esc(value)}">${esc(words[0].toUpperCase() + words.slice(1))}</span>`;
   }
-  return esc(workspacePath(String(value)));
+  // The place of a file says nothing to a beginner. Pro shows it.
+  const place = workspacePath(String(value));
+  return place.startsWith(".amc/") ? `<span class="simple-only">In this workspace</span><code class="pro">${esc(place)}</code>` : esc(place);
 }
 
 /** A record as rows of label and value; nested parts stay closed. The whole record sits under "Show the record". */

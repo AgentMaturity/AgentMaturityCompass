@@ -19,7 +19,8 @@ export function renderIndicatorList(container, indicators) {
         .map(
           (row) => `<li>
         <strong>${htmlEscape(row.label || row.id)}</strong>:
-        ${plainCodeHtml(row.direction, { small: true })} (z=${Number(row.robustZ || 0).toFixed(2)}, mag=${Number(row.magnitude || 0).toFixed(3)})
+        ${plainCodeHtml(row.direction, { small: true })}
+        <small class="code-note">z=${Number(row.robustZ || 0).toFixed(2)}, mag=${Number(row.magnitude || 0).toFixed(3)}</small>
         ${row.explanationTemplateId ? `<small class="code-note">${htmlEscape(row.explanationTemplateId)}</small>` : ""}
       </li>`
         )

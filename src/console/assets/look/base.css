@@ -440,12 +440,12 @@ button {
   color: var(--ground);
 }
 
-/* The detail switch: .pro shows only with "Pro", .simple-only only with "Simple". */
-.pro {
+/* The detail switch: .pro shows only with "Pro", .simple-only only with "Simple". A code beside its plain words is for Pro too. */
+.pro, .code-note {
   display: none !important;
 }
 
-[data-depth=pro] .pro {
+[data-depth=pro] :is(.pro, .code-note) {
   display: revert !important;
 }
 
