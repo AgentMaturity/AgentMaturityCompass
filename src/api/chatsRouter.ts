@@ -26,7 +26,7 @@ const changes = z.strictObject({ chats: z.record(chatNumber, markChange)
   .refine(chats => Object.keys(chats).length > 0 && Object.keys(chats).length <= MOST_AT_ONCE) });
 const search = z.strictObject({ words: z.string().max(LONGEST_SEARCH * 2), after: chatNumber.optional() });
 const yes = z.strictObject({ confirmed: z.literal(true) });
-const TERMINAL = /^\/api\/v1\/chats\/terminal(?:\/([A-Za-z0-9_-]{8,128})(\/go-on)?)?$/;
+const TERMINAL = /^\/api\/v1\/chats\/terminal\/([a-zA-Z0-9_-]{8,128})$/, GO_ON = /^\/api\/v1\/chats\/terminal\/([a-zA-Z0-9_-]{8,128})\/go-on$/;
 const goOn = z.strictObject({ clientRequestId: z.uuid() });
 const DELETE = /^\/api\/v1\/chats\/([a-f0-9]{64})\/delete-words$/;
 const agentQuery = z.strictObject({ agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/).optional() });
@@ -57,6 +57,11 @@ export async function handleChatsRoute(
     const { rows, notes } = listChats(workspace, me.agentId, { signedIn: person });
     return { rows: rows.filter(row => row.begun === "terminal"), notes };
   };
+  const oneOfTerminal = (me: NativeTaskActor, session: string): ChatRow => {
+    const row = ofTerminal(me).rows.find(one => one.number === session);
+    if (row === undefined) throw new NativeTaskServiceError("CHAT_NOT_FOUND", 404, "This chat of the terminal is not in your list. It may go on in the browser already.");
+    return row;
+  };
   try {
     if (pathname === `${PREFIX}/marks` && method === "GET") {
       const me = actor(), closed = new NativeTaskDescriptors(workspace).list(true)
@@ -77,25 +82,21 @@ export async function handleChatsRoute(
       const found = await searchChats(workspace, [...mine.values()], words, { after }), chats = found.hits.map(({ number }) => mine.get(number)!);
       names.look(chats.flatMap(one => "chat" in one ? [one.chat] : []));
       apiSuccess(res, { ...found, hits: found.hits.map((hit, index) => { const one = chats[index]!; return { ...hit, name: "chat" in one ? names.title(one.chat) : one.name, at: one.at }; }) });
-    } else if (TERMINAL.test(pathname) && method === (pathname.endsWith("/go-on") ? "POST" : "GET")) {
-      const me = actor(), session = TERMINAL.exec(pathname)![1];
-      const mine = (): ChatRow => ofTerminal(me).rows.find(row => row.number === session)
-        ?? (() => { throw new NativeTaskServiceError("CHAT_NOT_FOUND", 404, "This chat of the terminal is not in your list. It may go on in the browser already."); })();
-      if (session === undefined) {
-        const { rows, notes } = ofTerminal(me);
-        apiSuccess(res, { chats: rows.map(forPage), notes });
-      } else if (method === "GET") {
-        const row = mine(), { events, droppedEvents } = readNativeTaskProjection(workspace, session, me.agentId);
-        apiSuccess(res, { chat: forPage(row), events, droppedEvents });
-      } else {
-        const { clientRequestId } = await bodyJsonSchema(req, goOn);
-        if (context.revalidateAuthority?.() === false) return true;
-        if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. AMC copied nothing. Ask the owner to check its signatures.");
-        const task = await native.service.fromTerminal(me, session, clientRequestId, { chat: mine,
-          admit: ({ provider, tools }) => assertNativeExecutionIdentity({ actor: native.admissionActor, provider, tools }) });
-        const { name } = chatMarks(person).marks[session] ?? {};
-        apiSuccess(res, name ? native.service.title(me, task.taskId, { title: name }) : task, 202);
-      }
+    } else if (pathname === `${PREFIX}/terminal` && method === "GET") {
+      const { rows, notes } = ofTerminal(actor());
+      apiSuccess(res, { chats: rows.map(forPage), notes });
+    } else if (TERMINAL.test(pathname) && method === "GET") {
+      const me = actor(), session = TERMINAL.exec(pathname)![1]!;
+      const row = oneOfTerminal(me, session), { events, droppedEvents } = readNativeTaskProjection(workspace, session, me.agentId);
+      apiSuccess(res, { chat: forPage(row), events, droppedEvents });
+    } else if (GO_ON.test(pathname) && method === "POST") {
+      const me = actor(), session = GO_ON.exec(pathname)![1]!, { clientRequestId } = await bodyJsonSchema(req, goOn);
+      if (context.revalidateAuthority?.() === false) return true;
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. AMC copied nothing. Ask the owner to check its signatures.");
+      const task = await native.service.fromTerminal(me, session, clientRequestId, { chat: () => oneOfTerminal(me, session),
+        admit: ({ provider, tools }) => assertNativeExecutionIdentity({ actor: native.admissionActor, provider, tools }) });
+      const { name } = chatMarks(person).marks[session] ?? {};
+      apiSuccess(res, name ? native.service.title(me, task.taskId, { title: name }) : task, 202);
     } else if (DELETE.test(pathname) && (method === "GET" || method === "POST")) {
       const me = actor(), number = DELETE.exec(pathname)![1]!, descriptors = new NativeTaskDescriptors(workspace), all = descriptors.list(true);
       const mine = all.filter(chat => visible(me, chat)), task = mine.find(chat => chat.taskId === number);
