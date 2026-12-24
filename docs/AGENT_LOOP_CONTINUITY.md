@@ -233,6 +233,8 @@ tools:
 
 **Delegated agents.** Only the top-level agent runs checks. A delegated child records its own status (for its changed turns: "its parent's turn runs the checks after it" when the parent has checks on) and runs none, so several children never run the test suite at once. The parent's call that started the child counts as a change in the parent's turn, so the parent's check runs after the child's edits.
 
+**Beside a server.** While a command that the agent started in the background still runs, the checks run once after the turn's changes, and a failed one goes back to the agent. A passed one does not count as passed, because the command may change files while the check runs. The line says: "Your checks passed while a background command was running, so they do not count as passed." A turn that changes nothing starts no check.
+
 **Exit code and CI.** `amc agent-loop run` exits 1 when the turn's workspace check failed, or when a configured check could not run (it was refused, needed an approval nobody gave, ran out of time, the check list's signature did not verify, recording it failed, or background work was still running), exactly as a failed or unavailable `--validate` check does. A turn that changed files with no check set up, with checks turned off, or whose only changes were writes that ended in an error keeps exit code 0: that is recorded, not a failure. `amc agent-loop run --json` also prints the latest turn's status as `checkStatus` at the top level, next to `validation` and `turnChecks`.
 
 **Turning it off for one run.** `amc agent-loop run --no-verify-on-stop` and `amc agent-loop chat --no-verify-on-stop` skip the workspace checks for that run; a program that opens a session through the TypeScript session API can pass `verifyOnStop: false`. Each turn's record says that checks were off. ACP and Studio sessions have no such option yet: they run the workspace checks.
@@ -265,6 +267,17 @@ For each file AMC shows how many lines came and went, and the lines themselves w
 - The terminal shows up to 400 lines for each file, the page up to 5,000. A longer file is shown by name only. Open the file to see it.
 - Git runs inside the fence: without network, without writing, without hooks and without its file monitor. On a computer without a fence AMC does not start Git, and the changes of the chat are shown all the same.
 - `amc session changes` is refused in agent mode, because it shows the earlier text of files.
+
+## Commands that run on in the background
+
+An agent can start a development server or a long build and go on working. It uses `job_start`, reads the output with `job_output`, lists what runs with `job_list` and stops it with `job_kill`. The signed list has to name these four tools next to `bash`. A folder made with `amc init --coding` names them. The command runs inside the same fence as every other command.
+
+- **One question.** A person is asked about the command, once, and not about its start as well. The question says that it runs in the background and for how long at most. Where an organisation, the agent's own rules or a signed plan want a yes for each action, both questions stay. The agent goes on when you have answered, as with every other command.
+- **Other changes do not wait for it.** An ordinary command holds back every other change until it ends. A background command does not. The edit tool refuses a file that changed after the agent read it. A background command can still write a file in the moment between that check and the edit. The signed rows of both say that they ran beside each other.
+- **Time.** 30 minutes when the agent names no time, 2 hours at most. The time counts from the start of the command, not from the question. An ordinary command ends after 2 minutes, or after 10 when the agent asks for it. AMC then says that a longer one can be started with `job_start`.
+- **At most four** at once in a chat.
+- **Its end.** On the page it runs as long as the chat keeps its tools. In the terminal each answer is a program of its own, so a server lives for one answer: enough to start it, test against it and stop it. The terminal says when something was stopped that way.
+- **A server that other commands should reach** needs a connection on this computer. The fence closes those today, also between two commands.
 
 ## Rewind files and conversation
 

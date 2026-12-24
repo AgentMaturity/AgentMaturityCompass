@@ -24,7 +24,7 @@ test("one step switches commands on inside the fence, and the own yes is enough 
   const { rows, commands } = await view(dir);
   expect(rows.find(({ id }) => id === "commands")).toMatchObject({ on: false, action: { commands: true, label: "Let agents run commands" } });
   expect(commands).toMatchObject({ state: "off", refusal: null, ownYes: { on: false, refusal: null, ask: false } });
-  expect(commands!.about.join(" ")).toMatch(/inside a fence.*\.env.*These never run: rm -rf, sudo, curl, wget\..*20,000 files.*in a day\./s);
+  expect(commands!.about.join(" ")).toMatch(/inside a fence.*\.env.*These never run: rm -rf, sudo, curl, wget\..*in a day\./s);
 
   const before = everything(dir), seen = await press(dir, { commands: true, ownYes: true });
   expect(everything(dir)).toEqual(before);

@@ -1,3 +1,19 @@
+/** Git's own options that take the next word. Each one can also carry its value after "=". */
+const GIT_WITH_VALUE = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--attr-source"]);
+
+/** `git -C . push` is a `git push`. Only Git's options before its own command are left out; without one there is no extra text. */
+function gitTexts(argv: readonly string[]): string[] {
+  let at = 0;
+  while (at < argv.length && argv[at]!.startsWith("-")) at += GIT_WITH_VALUE.has(argv[at]!) ? 2 : 1;
+  return at === 0 || at >= argv.length ? [] : [["git", ...argv.slice(at)].join(" ")];
+}
+
+/** Whether a call of Git brings settings that can give another command of Git a new word, so that nobody can read what it does. */
+export function gitBringsAlias(words: readonly string[]): boolean {
+  return words.some((word, at) => /^GIT_CONFIG(?!_NOSYSTEM)(?:_\w+)?=/.test(word)
+    || (["-c", "--config-env"].includes(words[at - 1] ?? "") ? /^(?:alias|include|includeif)\./i : /^--config-env=(?:alias|include|includeif)\./i).test(word));
+}
+
 /** Extra texts for deny rules only. Keep the actual argv intact for allow rules, evidence and execution. */
 export function canonicalDenyTexts(words: readonly string[]): string[] {
   const start = words.findIndex(word => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word));
@@ -5,6 +21,7 @@ export function canonicalDenyTexts(words: readonly string[]): string[] {
   const binary = words[start]!;
   const name = binary.startsWith("/") ? binary.slice(binary.lastIndexOf("/") + 1) : binary;
   const argv = words.slice(start + 1);
+  if (name === "git") return gitTexts(argv);
   // dd takes named operands in any order. Only a whole operand starting with if= selects the input.
   if (name === "dd") {
     const inputs = argv.filter(word => word.startsWith("if="));

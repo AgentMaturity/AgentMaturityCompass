@@ -63,6 +63,7 @@ import { handleDomainProofRoute } from './domainProofRouter.js';
 import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
+import { handleFenceRoute } from './fenceRouter.js';
 import { handleChatsRoute } from './chatsRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
@@ -264,6 +265,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleSettingsRoute
   },
   {
+    id: 'fence',
+    description: 'A try of the fence around commands, with three fixed commands, and the downloads of commands (docs/SANDBOX.md)',
+    prefixes: ['/api/v1/fence'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleFenceRoute
+  },
+  {
     id: 'clinic-example', description: 'Private North Clinic example with a real stop and decision',
     prefixes: ['/api/v1/a4/examples'], methods: ['GET', 'POST', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleExampleRoute
@@ -383,7 +393,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: (pathname, method, req, res, context) => handleFirewallRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority)
+    handler: (pathname, method, req, res, context) => handleFirewallRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority, context.roles)
   },
   {
     // Before 'runtime': its prefix would match first. The kill switch records the authenticated principal (P2-26).

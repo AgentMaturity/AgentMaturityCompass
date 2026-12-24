@@ -55,15 +55,21 @@ export function withWorkingYes(policy: ActionPolicy, kinds: readonly WorkingKind
 /** Hands an AI only skills that a person accepted, so that it can start a fitting one by itself. */
 const SKILLS: ToolDefinition = { name: "skill.load", actionClass: "READ_ONLY" };
 
+/** What looks like a key of a known service stays out of the files that an AI writes: AMC refuses such a call. A list with this rule says version 3. */
+const NO_KEYS_IN_FILES = { version: 3, contentGuard: { secrets: "refuse" } } as const;
+
+/** Start a command that runs on, look at it and stop it. The command itself is asked about, and fenced, as bash. */
+export const BACKGROUND_TOOLS: readonly ToolDefinition[] = [{ name: "job_start", actionClass: "WRITE_HIGH" }, ...["job_list", "job_output", "job_kill"].map((name) => ({ name, actionClass: "READ_ONLY" as const }))];
+
 /** The tool list of a new workspace: its files, the tools that list names and search text, and the skills. No shell and nothing that uses the network. */
 export function startingToolsConfig(): ToolsConfig {
   const { tools } = defaultToolsConfig();
-  return toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(), ...searchRows(), SKILLS] } });
+  return toolsConfigSchema.parse({ tools: { ...tools, ...NO_KEYS_IN_FILES, allowedTools: [...fileToolRows(), ...searchRows(), SKILLS] } });
 }
 
-/** The line for commands: in the fence of this computer, changing files only in this folder, without the internet. */
+/** The line for commands: in the fence of this computer, changing files only in this folder, without the internet and, on a Mac, without the rest of the home folder. */
 export function fencedCommandTool(): ToolDefinition {
-  return { ...defaultTool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } };
+  return { ...defaultTool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."], homeReading: "closed" } };
 }
 
 /** The file of the coding and the regulated starter: the file tools and a confined shell. `search`: with ls, glob and grep. `before`: as AMC wrote it until 25 December 2026, to know such a list. */
@@ -71,9 +77,11 @@ export function starterToolsText({ webHosts = [], spillRead = false, search = fa
   readonly before?: boolean }): string {
   const { tools } = defaultToolsConfig();
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
-  const config = toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(before ? CLOSED_BEFORE : SECRET_PATHS), ...(search ? searchRows() : []),
-    fencedCommandTool(), ...(before ? [] : [SKILLS]),
+  const { nativeSandbox: _fence, ...plain } = fencedCommandTool(), then: ToolDefinition = { ...plain, nativeSandbox: { kind: "os-native", writableDirectories: ["."] } };
+  const config = toolsConfigSchema.parse({ tools: { ...tools, ...(before ? {} : NO_KEYS_IN_FILES), allowedTools: [...fileToolRows(before ? CLOSED_BEFORE : SECRET_PATHS), ...(search ? searchRows() : []),
+    ...(before ? [then] : [fencedCommandTool(), SKILLS]),
     ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
+    ...(spillRead && !before ? BACKGROUND_TOOLS : []),
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [
     "# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has",
@@ -82,6 +90,8 @@ export function starterToolsText({ webHosts = [], spillRead = false, search = fa
     "#       egress: { allowHosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org] }",
     "# then run: amc tools sign",
     "# Note: each entry covers ports 443 and 80 only; write host:port for another port.",
+    ...(before ? [] : ["# homeReading: on a Mac, commands read this folder and your tools, and nothing else of your home folder.",
+      "# contentGuard: AMC refuses to write what looks like a key of a known service into a file. Commands are not checked."]),
     YAML.stringify(config)
   ].join("\n");
 }

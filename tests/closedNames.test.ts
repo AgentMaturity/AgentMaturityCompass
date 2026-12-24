@@ -166,7 +166,6 @@ test("while the fence cannot close names, AMC does not say that it does, and sta
 }, 60_000);
 
 test("the switch for commands goes on together with the fence that closes names", async () => {
-  // When src/sandbox/hiddenNames.ts is here, set FENCE_HIDES_NAMES in src/sandbox/fenceFields.ts to true.
   const real = await vi.importActual<typeof import("../src/sandbox/fenceFields.js")>("../src/sandbox/fenceFields.js");
   expect(real.FENCE_HIDES_NAMES).toBe(existsSync("src/sandbox/hiddenNames.ts"));
 });

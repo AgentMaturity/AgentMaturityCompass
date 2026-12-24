@@ -1,17 +1,13 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { managedShellEgressHosts } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { DEFAULT_MAX_PROCESSES } from "./processCap.js";
 import { hiddenNamesFor } from "./fenceFields.js";
 import type { SandboxPolicy } from "./sandboxTypes.js";
-
-function within(root: string, path: string): boolean {
-  const suffix = relative(root, path);
-  return suffix === "" || (!isAbsolute(suffix) && suffix !== ".." && !suffix.startsWith(`..${sep}`));
-}
+import { FenceStop, within } from "./writeGrant.js";
 
 /** Exact relative directories only; path globs keep their separate per-call meaning. */
 function writableDirectory(workspace: string, path: string): string {
@@ -51,16 +47,18 @@ export function nativeShellSandboxPolicy(workspace: string, timeoutMs: number, s
     try {
       real = realpathSync(logical);
       if (logical !== real || !within(root, real) || !statSync(real).isDirectory()) throw new Error("invalid directory");
-    } catch { throw new Error("Native shell write grants must name existing nonsymlink workspace directories."); }
+    } catch { throw new FenceStop("The rules of this folder let commands write in a folder that is not there, or that is a link. Make that folder again, then commands work."); }
     if (within(resolve(root, ".amc"), real)) throw new Error("AMC authority paths cannot be granted to a shell.");
     // Startup files and launch agents there would run the shell's writes outside the sandbox later.
     if (within(real, home)) throw new Error("Native shell write grants cannot contain your home directory.");
     return real;
   });
   const sandbox = definition.nativeSandbox;
+  if (sandbox?.homeReading === "closed" && within(root, home)) throw new Error("This folder is your home folder, so AMC cannot close it for commands. Work in a folder of its own.");
   return { writableRoots: [...new Set(writableRoots)], timeoutMs, network: "deny", signal, scrubValues,
     sourcePolicySha256: snapshot.digestSha256,
     readDeny: (sandbox?.readDeny ?? []).map(path => readDenyPath(root, path)),
+    ...(sandbox?.homeReading === undefined ? {} : { homeReading: sandbox.homeReading }),
     maxProcesses: sandbox?.maxProcesses ?? DEFAULT_MAX_PROCESSES,
     ...hiddenNamesFor(sandbox),
     ...shellAllowHosts(sandbox?.egress?.allowHosts) };

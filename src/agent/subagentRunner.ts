@@ -9,6 +9,7 @@ import type { ApprovalMode } from "../approvals/approvalModes.js";
 import { DEFAULT_AGENT_LOOP_CONFIG, NO_HOOKS, type AgentLoopConfig, type LoopHookControl, type LoopHooks } from "./loopTypes.js";
 import type { ActionClass } from "../types.js";
 import { agentToolset } from "./agentToolset.js";
+import type { CommandLimits } from "./commandLimits.js";
 import type { NativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import type { AgentDriver } from "./agentDriver.js";
 import { composeNativeAgent } from "./nativeAgentComposition.js";
@@ -116,6 +117,8 @@ export interface DriverRunnerInit {
   readonly parentChecks?: VerifyOnStopSetting;
   /** The parent's resolved shell decision; children inherit it and never widen it. Absent, a child inherits no opt-in. */
   readonly parentShell?: NativeShellReadiness;
+  /** The numbers of the chat for commands; they count for a helper too. */
+  readonly commandLimits?: CommandLimits | undefined;
   /**
    * The parent run's lease (P1-79), which every child and grandchild composes its toolset with. Its agent is the root's
    * (`toolsetAgentId`), so each call binds the parent's principal, under the narrower of the child's scope and the lease's
@@ -409,7 +412,7 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
             const childTools = agentToolset({ workspace: init.workspace, sessionId: ctx.childSessionId,
               recorder: session, agentId: ctx.toolsetAgentId,
               ...(ctx.getGoal === undefined ? {} : { getGoal: ctx.getGoal }),
-              parentShell: init.parentShell ?? null,
+              parentShell: init.parentShell ?? null, commandLimits: init.commandLimits,
               ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
               ...(childMode === undefined ? {} : { approvalMode: childMode }),
               ...(ctx.agentDefinition?.skills === undefined ? {} : { skillAllow: ctx.agentDefinition.skills }),

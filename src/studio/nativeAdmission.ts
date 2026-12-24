@@ -70,7 +70,7 @@ export function isNativeStudioPath(pathname: string): boolean {
     || pathname === "/api/v1/changes" || pathname.startsWith("/api/v1/changes/")
     || pathname === "/api/v1/folders/here"
     || pathname === "/api/v1/chats" || pathname.startsWith("/api/v1/chats/")
-    || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/")
+    || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/") || pathname.startsWith("/api/v1/fence/")
     || isOwnerPath(pathname);
 }
 

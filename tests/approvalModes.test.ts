@@ -62,6 +62,10 @@ describe("approval modes", () => {
     expect(isGated(untrusted, "ask_user", "READ_ONLY")).toBe(false);
     expect(isGated({ ...base, toolNames: ["bash"] }, "fs.write", "WRITE_LOW")).toBe(false);
     expect(isGated({ ...base, toolNames: ["bash"] }, "bash", "WRITE_HIGH")).toBe(true);
+    // One question for a background command: about bash. Where nobody would be asked about bash, the start itself keeps its question.
+    expect(isGated(gated, "job_start", "WRITE_HIGH")).toBe(false);
+    expect(isGated(base, "job_start", null)).toBe(false);
+    expect(isGated({ ...base, toolNames: ["job_start"] }, "job_start", "WRITE_HIGH")).toBe(true);
   });
 
   it("a preset's approveTools is recorded as replaced, and the mode as an override, when --approval-mode is explicit", () => {

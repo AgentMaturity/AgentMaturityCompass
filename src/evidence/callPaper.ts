@@ -46,8 +46,8 @@ function one(tool: string, row: Record<string, unknown>, shown: Preview): Paper 
     const result = message.safeParse(aliases(row, { recipient: "to", address: "to", title: "subject", body: "text", message: "text", content: "text" }));
     if (result.success) return { kind: "message", ...result.data, text: text(result.data.text) };
   }
-  // A warning in the lines has no place on this paper.
-  if (["bash", "shell", "run_command"].includes(tool) && !shown.lines.some(line => line.startsWith("AMC could not read this command"))) {
+  // A warning in the lines has no place on this paper, and neither has the time of a command that runs on.
+  if (["bash", "shell", "run_command"].includes(tool) && !shown.lines.some(line => line.startsWith("AMC could not read this command") || line.startsWith("Runs on in the background"))) {
     const result = command.safeParse(aliases(row, { line: "command", cwd: "workdir", folder: "workdir" }));
     if (result.success && (result.data.workdir || tool === "bash")) {
       const { command: line, workdir, description: said, timeoutMs } = result.data;

@@ -42,6 +42,8 @@ export interface ToolExecution {
   /** Correlation token minted by the registry when the call enters. */
   readonly token: string;
   readonly callId: string;
+  /** A command that runs on beside other changes, for at most this long. Only nativeBackground.ts sets it, never an argument. */
+  readonly background?: Readonly<{ timeoutMs: number }>;
   /** Trusted native step identity; never taken from model arguments. */
   readonly ownerStep?: Readonly<{ sessionId: string; turn: number; step: number; callId: string }>;
   /**
@@ -169,6 +171,8 @@ export interface ToolOutcome {
   readonly outputDigest?: OutputDigest;
   /** Every file the body changed (SH-TOOLS-06c); copied from the body result, absent when it declared none. */
   readonly fileChanges?: readonly FileChange[];
+  /** Said on the call's row when it ran beside a background command, or was one (toolPipeline.ts). */
+  readonly beside?: "other changes did not wait for it" | "a background command was running";
   /** A refusal's name (HP-13: `ambiguous-canonical`, `canonical-budget`), copied from the body result for the audit row. */
   readonly refusal?: string;
 }

@@ -86,8 +86,8 @@ describe("amc init --coding (P1-40)", () => {
 
     const tools = loadVerifiedToolsConfigSnapshot(ws);
     expect(tools.signatureValid).toBe(true);
-    expect(tools.config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "ls", "glob", "grep", "bash", "skill.load", "session.spill_read"]);
-    expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."] });
+    expect(tools.config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "ls", "glob", "grep", "bash", "skill.load", "session.spill_read", "job_start", "job_list", "job_output", "job_kill"]);
+    expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."], homeReading: "closed" });
     const text = readFileSync(join(ws, ".amc", "tools.yaml"), "utf8");
     expect(text).toContain("#       egress: { allowHosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org] }");
     expect(text).toContain("# then run: amc tools sign");
@@ -172,7 +172,7 @@ describe("amc init --regulated (P1-40)", () => {
     const config = loadAMCConfig(ws);
     expect([config.profile, config.security.trustBoundaryMode]).toEqual(["prod", "isolated"]);
     expect(verifyAmcConfigSignature(ws).valid).toBe(true);
-    expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."] });
+    expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."], homeReading: "closed" });
     expect(bash(ws)?.nativeSandbox?.egress, "deny-by-default egress").toBeUndefined();
     expect(activeUserRecord(ws, report.owner.userId)).not.toBeNull();
     expect(report.readiness.ready, report.readiness.blockers.join("; ")).toBe(true);

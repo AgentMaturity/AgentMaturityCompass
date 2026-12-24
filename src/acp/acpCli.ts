@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { COMMAND_MINUTES, COMMAND_OUTPUT_KB, commandLimitsOf } from "../agent/commandLimits.js";
 import { startAcpStdio } from "./acpStdioMain.js";
 import { serveAcpStartupRefusal } from "./acpStartupRefusal.js";
 import { openKeyForEditor } from "./editorKey.js";
@@ -58,6 +59,8 @@ export function registerAcpCommands(program: Command): void {
     .option("--thinking <mode>", "enabled or disabled: DeepSeek, Anthropic (adaptive, or manual with --thinking-budget), Gemini and Ollama")
     .option("--reasoning-effort <effort>", "Sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort), Gemini MINIMAL|LOW|MEDIUM|HIGH, Ollama low|medium|high|max")
     .option("--thinking-budget <tokens>", "Anthropic manual budget_tokens (Claude 4.5/4.6; >= 1024, below --max-tokens) or Gemini thinkingBudget")
+    .option(...COMMAND_MINUTES)
+    .option(...COMMAND_OUTPUT_KB)
     .option("--cache-retention <mode>", "short or long prompt-cache retention on anthropic, openai and openai-responses routes")
     .option("--max-retries <n>", "Model-request retries after the first attempt (default 5; 0 gives up on the first failure)")
     .option("--retry-max-delay <ms>", "Local backoff ceiling in milliseconds (500 to 2147483647, default 10000)")
@@ -69,7 +72,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--no-auto-compact", "Turn automatic compaction off (on by default for a reviewed model context window)")
     .option("--agent-id <id>", "Agent identity recorded in the ledger", "default")
     .option("--system-prompt <text>", "System prompt for each session", "You are a careful assistant.")
-    .action((opts: Pick<RunOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay" | "maxSteps" | "contextWindow" | "compactThreshold" | "autoSummary" | "autoCompact"> & {
+    .action((opts: Pick<RunOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "commandMinutes" | "commandOutputKb" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay" | "maxSteps" | "contextWindow" | "compactThreshold" | "autoSummary" | "autoCompact"> & {
       provider: string;
       model?: string;
       baseUrl?: string;
@@ -135,7 +138,7 @@ export function registerAcpCommands(program: Command): void {
           ...(detachedTask === undefined ? {} : { detachedTask }), ...(privateChat ? { privateChat } : {}),
           systemPrompt: composedPrompt ? composedPrompt : opts.systemPrompt,
           tools: opts.tools as "none" | "workspace" | "web",
-          ...(opts.unsafeUnconfinedShell === true ? { unconfinedShell: true } : {}),
+          ...(opts.unsafeUnconfinedShell === true ? { unconfinedShell: true } : {}), ...commandLimitsOf(opts),
           ...(opts.trustWorkspace === true ? { trustWorkspace: true } : {}),
           ...(opts.askUser === true ? { askUser: true } : {}),
           ...(opts.keepChats === true ? { keepChats: true } : {}),

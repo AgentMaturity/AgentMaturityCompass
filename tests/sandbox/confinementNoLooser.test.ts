@@ -21,13 +21,16 @@ const PROXY_ALLOW = (port: number) => `(allow network-outbound (remote ip "local
 /** Narrows, not widens: it follows `(deny mach-lookup)`, under `(allow default)` every lookup was allowed before. */
 const MACH_ALLOW = /^\(allow mach-lookup \(global-name( "[a-z._]+")+\)\)$/;
 
+/** Added on purpose: tools such as tsx talk to themselves through a socket file in the per-call temporary folder. */
+const OWN_SOCKETS = ["bind (local", "inbound (local", "outbound (remote"].map(way => `(allow network-${way} unix-socket (subpath "/nonexistent/launch/tmp")))`);
+
 function expectNoLooser(before: string, after: string, proxyPort: number | null): void {
   const old = rules(before), now = rules(after);
   for (const rule of old.filter(rule => rule.startsWith("(deny"))) expect(now, `kept: ${rule}`).toContain(rule);
   // Every allow is one that was there before, or a narrowing exception, or the one proxy port.
   for (const rule of now.filter(rule => rule.startsWith("(allow") && !old.includes(rule))) {
     const narrowing = MACH_ALLOW.test(rule) && now.indexOf("(deny mach-lookup)") >= 0 && now.indexOf("(deny mach-lookup)") < now.indexOf(rule);
-    expect(narrowing || (proxyPort !== null && rule === PROXY_ALLOW(proxyPort)), `new allow rule: ${rule}`).toBe(true);
+    expect(narrowing || OWN_SOCKETS.includes(rule) || (proxyPort !== null && rule === PROXY_ALLOW(proxyPort)), `new allow rule: ${rule}`).toBe(true);
   }
   // The write grants are exactly the old ones, in the old order.
   const writes = (list: string[]) => list.filter(rule => rule.includes("file-write"));
@@ -49,12 +52,16 @@ describe("Seatbelt profiles are never looser than at 5551af1dc", () => {
     expectNoLooser(baseline.generic, buildSeatbeltProfile(["/nonexistent/amc-ws", "/nonexistent/amc-ws/out"], 49152), 49152);
   });
 
-  test("native shell profile, with and without a proxy, is byte for byte the old one", () => {
+  test("native shell profile, with and without a proxy, is the old one with exactly these rules more", () => {
+    // Closed by kind: socket files and pipes in the write grant. Open: socket files in the folder of this one command.
+    const more = (profile: string, network: string): string => profile
+      .replace(/(?=\(deny file-write-unlink|;; A hard link)/, '(deny file-write* (require-all (subpath "/nonexistent/amc-ws/build") (vnode-type SOCKET)))\n(deny file-read* file-write* (require-all (subpath "/nonexistent/amc-ws/build") (vnode-type FIFO)))\n')
+      .replace(network, `${network}\n${OWN_SOCKETS.join("\n")}`);
     const input = { workspace: "/nonexistent/amc-ws", writableRoots: ["/nonexistent/amc-ws/build"], privateTmp: "/nonexistent/launch/tmp" };
     const native = buildSeatbeltShellProfile({ ...input, denied: ["/nonexistent/home/.ssh", "/nonexistent/amc-ws/build/secret"], proxyPort: null });
     const proxied = buildSeatbeltShellProfile({ ...input, denied: ["/nonexistent/home/.ssh"], proxyPort: 49152 });
-    expect(native).toBe(baseline.native);
-    expect(proxied).toBe(baseline.nativeProxy);
+    expect(native).toBe(more(baseline.native, "(deny network*)"));
+    expect(proxied).toBe(more(baseline.nativeProxy, PROXY_ALLOW(49152)));
     expectNoLooser(baseline.native, native, null);
   });
 
@@ -111,15 +118,16 @@ describe("Bubblewrap arguments are never looser than at 5551af1dc", () => {
   });
 });
 
-/** Classic-BPF evaluator over seccomp_data {nr, arch, args[0] low word}. */
-function evaluate(program: Buffer, arch: number, nr: number, arg0 = 0): number {
-  const word = (offset: number) => offset === 0 ? nr >>> 0 : offset === 4 ? arch >>> 0 : offset === 16 ? arg0 >>> 0 : Number.NaN;
+/** Classic-BPF evaluator over seccomp_data {nr, arch, args[0] and args[1] low word}. */
+function evaluate(program: Buffer, arch: number, nr: number, arg0 = 0, arg1 = 0): number {
+  const word = (offset: number) => offset === 0 ? nr >>> 0 : offset === 4 ? arch >>> 0 : offset === 16 ? arg0 >>> 0 : offset === 24 ? arg1 >>> 0 : Number.NaN;
   let accumulator = 0;
   for (let pc = 0, steps = 0; pc * 8 < program.length && steps < 256; steps++) {
     const code = program.readUInt16LE(pc * 8), jt = program.readUInt8(pc * 8 + 2), jf = program.readUInt8(pc * 8 + 3), k = program.readUInt32LE(pc * 8 + 4);
     if (code === 0x20) { accumulator = word(k); pc += 1; }
     else if (code === 0x15) pc += 1 + (accumulator === k ? jt : jf);
     else if (code === 0x35) pc += 1 + (accumulator >= k ? jt : jf);
+    else if (code === 0x54) { accumulator = (accumulator & k) >>> 0; pc += 1; }
     else if (code === 0x06) return k;
     else throw new Error(`unexpected opcode ${code}`);
   }
@@ -132,8 +140,17 @@ describe("the Linux socket filter is never looser than at 5551af1dc", () => {
   const SOCKET = { x64: { socket: 41, socketpair: 53, connect: 42 }, arm64: { socket: 198, socketpair: 199, connect: 203 } } as const;
 
   for (const arch of ["x64", "arm64"] as const) {
-    test(`${arch}: the deny-all filter is byte for byte the old one`, () => {
-      expect(linuxSocketDenyFilter(arch).toString("hex")).toBe(baseline.bwrapDenyFilterHex[arch]);
+    test(`${arch}: the deny-all filter differs from the old one in one call: a connected stream pair of the family AF_UNIX`, () => {
+      const old = Buffer.from(baseline.bwrapDenyFilterHex[arch], "hex"), now = linuxSocketDenyFilter(arch), widened: string[] = [];
+      for (const archValue of [ARCH.x64, ARCH.arm64, 0x40000003]) {
+        for (const nr of [...Array.from({ length: 512 }, (_, i) => i), 0x40000000, 0x40000000 + SOCKET[arch].socketpair]) {
+          for (const family of [0, 1, 2, 10, 16]) for (const kind of [0, 1, 2, 3, 5, 0x801, 0x80001, 0x80801, 0x80802, 0x101]) {
+            const before = evaluate(old, archValue, nr, family, kind), after = evaluate(now, archValue, nr, family, kind);
+            if (before !== after) widened.push(`${archValue}/${nr}/${family}/${kind}/${after}`);
+          }
+        }
+      }
+      expect(widened).toEqual([1, 0x801, 0x80001, 0x80801].map(kind => `${ARCH[arch]}/${SOCKET[arch].socketpair}/1/${kind}/${ALLOW}`));
     });
 
     test(`${arch}: the relay filter allows only what the old one denied for Unix and IP sockets and connect`, () => {

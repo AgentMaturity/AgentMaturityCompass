@@ -145,6 +145,28 @@ More thinking can help with hard questions. It takes longer and can cost more. A
 - Without your choice: auto (The AI decides)
 - Counts: in new chats
 
+### Longest time of a command
+
+AMC stops a command of the AI after this time. A command in the background, such as a server, has its own time.
+
+With a short time, long tests or builds are stopped before they are done.
+
+- Name: `chat.command-time`
+- Can be: a number from 1 to 10 minutes
+- Without your choice: 10 minutes
+- Counts: in new chats
+
+### How much of an output the AI sees
+
+AMC leaves out the middle of a longer output. Less can cost less when you pay an AI by use.
+
+The AI can miss an error in the part that is left out.
+
+- Name: `chat.command-output`
+- Can be: `16` (16 KB), `32` (32 KB), `64` (64 KB)
+- Without your choice: 64 (64 KB)
+- Counts: in new chats
+
 ### Your questions
 
 Questions that you keep in the chat, one on each line. Type / in an empty message to use one. A word in square brackets is a blank.
@@ -250,13 +272,83 @@ Where AMC asks you first, and what it refuses.
 
 ### Private chats
 
-Whether people may open a chat whose words AMC deletes when they end it. AMC has no such chats yet. Your choice counts once it has them.
+Whether people may open a chat whose words AMC deletes when they end it.
 
 - Name: `rules.private-chats`
 - Can be: on or off
 - Without your choice: on
 - Counts: at once
 - For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.retention.privateChats`. Only an owner changes it.
+
+### Warn from this risk
+
+Each text that goes to an AI or comes back gets a number for its risk, 0 to 100. From this number on AMC warns.
+
+- Name: `filter.warn-from`
+- Can be: a number from 1 to 100
+- Without your choice: 30
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `thresholds.warnAt`. Only an owner changes it.
+
+### Refuse from this risk
+
+From this number on AMC refuses the text, when the filter is set to Block. Otherwise it writes down that it would have.
+
+- Name: `filter.refuse-from`
+- Can be: a number from 1 to 100
+- Without your choice: 70
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `thresholds.blockAt`. Only an owner changes it.
+
+### Look for hidden orders
+
+Text that tells an AI to forget its rules.
+
+- Name: `filter.injection`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `rules.promptInjection`. Only an owner changes it.
+
+### Look for keys and passwords
+
+Text that speaks of keys, passwords or tokens.
+
+- Name: `filter.keys`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `rules.secretExposure`. Only an owner changes it.
+
+### Look for orders to delete
+
+Text that asks to delete, wipe or move something and names no approval.
+
+- Name: `filter.destroy`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `rules.destructiveAction`. Only an owner changes it.
+
+### Look for personal data in answers
+
+Mail addresses and numbers of cards in what an AI answers.
+
+- Name: `filter.personal`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `rules.piiLeakage`. Only an owner changes it.
+
+### Look for very long text
+
+Text that is much longer than usual.
+
+- Name: `filter.long`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `rules.payloadAnomaly`. Only an owner changes it.
 
 ## Tools and connections
 

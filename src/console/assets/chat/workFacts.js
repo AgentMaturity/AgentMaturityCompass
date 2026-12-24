@@ -129,8 +129,9 @@ export function requestTitle(tool, call) {
     case "fs.write": return file ? "Write the file " + file : "Write a file";
     case "fs.edit": return file ? "Edit the file " + file : "Edit a file";
     case "apply_patch": return "Apply these changes to files";
-    case "bash": return first.startsWith("Command: ") && !call.lines[1]?.startsWith("         ")
-      ? "Run the command " + first.slice(9) : "Run the command shown below";
+    case "bash": return (first.startsWith("Command: ") && !call.lines[1]?.startsWith("         ")
+      ? "Run the command " + first.slice(9) : "Run the command shown below")
+      + (call.lines.some(line => line.startsWith("Runs on in the background")) ? ", in the background" : "");
     default: {
       const words = Object.hasOwn(toolWords, tool) && toolWords[tool];
       return words ? words[0][0].toUpperCase() + words[0].slice(1) : "Use " + tool + " with these arguments";
