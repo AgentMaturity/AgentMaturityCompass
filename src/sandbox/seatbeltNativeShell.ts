@@ -5,7 +5,7 @@ import { runProcess } from "../exec/runProcess.js";
 import { EgressUnavailable, proxyEnvironment, startPolicyEgress, withRefusals } from "./egress/sessionEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
 import { PROCESS_LIMIT_LIMITATION, ProcessCapUnavailable, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, withProcessLimit } from "./processCap.js";
-import { afterCommand, closedPlaces, placesForRecord, placesNote } from "./closedPlaces.js";
+import { afterCommand, closedInside, placesForRecord, placesNote } from "./closedPlaces.js";
 import { seatbeltHiddenNames } from "./hiddenNames.js";
 import { realOrLiteral } from "./seatbeltBackend.js";
 import { SEATBELT_NO_OUTSIDE_HELPERS, sbplString, seatbeltNetworkRules, seatbeltOwnSocketRules, seatbeltSocketFileRules } from "./seatbeltRules.js";
@@ -167,9 +167,7 @@ export function seatbeltNativeShell(): SandboxBackend {
         const denied = [...shellSecretPaths(), ...(policy.readDeny ?? [])].map(realOrLiteral);
         const grant = await writeGrant({ writable: writableRoots, places: outermost(writableRoots).map(root => ({ at: root, as: root })),
           denied: [join(workspace, ".amc"), ...denied], policySha256: policy.sourcePolicySha256, signal: policy.signal });
-        // Git answers inside the same fence, with nothing that it may change, so this does not ask again.
-        const closed = await closedPlaces({ workspace, writable: writableRoots, readOnly: policy.readOnly, hiddenNames: policy.hiddenNames }, ask => this.run(ask, workspace,
-          { writableRoots: [], timeoutMs: 10_000, ...(policy.readDeny ? { readDeny: policy.readDeny } : {}), ...(policy.signal ? { signal: policy.signal } : {}) }));
+        const closed = await closedInside(this, workspace, writableRoots, policy);
         if (policy.signal?.aborted) return { ...declined("The shell was cancelled before launch."), cancelled: true };
         // Short names: a socket file of the command has room for 103 characters in all.
         launcher = mkdtempSync(join(taskParent, "amc-sb-"));

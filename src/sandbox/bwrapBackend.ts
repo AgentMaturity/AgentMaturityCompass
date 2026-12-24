@@ -11,7 +11,7 @@ import { homeForRecord, pathWithin } from "./toolHomes.js";
 import { NON_INTERACTIVE_ENV } from "../utils/providerKeys.js";
 import { EGRESS_MOUNT, RELAY_NODE, SOCKET_CALLS, encodeBpf, linuxSocketEgressFilter, prepareRelayDirectory, relayCommand, socketDenyList, socketFilterHead } from "./bwrapEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
-import { afterCommand, closedMounts, closedPlaces, placesForRecord, placesNote } from "./closedPlaces.js";
+import { afterCommand, closedInside, closedMounts, placesForRecord, placesNote } from "./closedPlaces.js";
 import { pathsWithNames } from "./hiddenNames.js";
 import { realOrLiteral } from "./seatbeltBackend.js";
 import { FenceStop, WRITE_GRANT_LIMITATION, closedForRecord, closedNote, outermost, within, writeGrant } from "./writeGrant.js";
@@ -169,6 +169,16 @@ export function bwrapCommandExit(status: string): number | null {
   return child === null ? null : exit;
 }
 
+/** Opens what a mount shows, and gives the name of the open one. Pinned before launch: a renamed path cannot swap it. */
+export function pinMountSource(path: string, descriptors: number[]): string {
+  const canonical = realpathSync(path), fd = openSync(canonical, constants.O_RDONLY | constants.O_NOFOLLOW), source = `/proc/self/fd/${fd}`;
+  descriptors.push(fd);
+  if (readlinkSync(source) !== canonical) throw new Error("A mount source changed during admission.");
+  const info = fstatSync(fd);
+  if (!info.isFile() && !info.isDirectory()) throw new Error("A Linux shell mount source is not a regular file or directory.");
+  return `${source}/.`;
+}
+
 /** The confined command's whole environment; the egress token only when a proxy relays its network. */
 export function bwrapLaunchEnv(egressToken?: string, { home = "/tmp", readAlso = [], toolNames }: Pick<SandboxPolicy, "home" | "readAlso" | "toolNames"> = {}): Record<string, string> {
   // /usr/local is already mounted read-only under /usr; without it on PATH a system Node or Python installed
@@ -236,16 +246,10 @@ export function bwrapBackend(): SandboxBackend {
         const binds: BwrapBind[] = [];
         const readonlyRoots: string[] = [];
         const bind = (path: string, destination: string, writable: boolean, listed = true): string => {
-          const canonical = realpathSync(path);
-          const fd = openSync(canonical, constants.O_RDONLY | constants.O_NOFOLLOW);
-          descriptors.push(fd);
-          // Pin the source inode before launch; a renamed path cannot swap the mount source.
-          if (readlinkSync(`/proc/self/fd/${fd}`) !== canonical) throw new Error("A mount source changed during admission.");
-          const info = fstatSync(fd);
-          if (!info.isFile() && !info.isDirectory()) throw new Error("A Linux shell mount source is not a regular file or directory.");
+          const source = pinMountSource(path, descriptors);
           binds.push({ destination, writable });
           if (!writable && listed) readonlyRoots.push(destination);
-          return `/proc/self/fd/${fd}/.`;
+          return source;
         };
         for (const root of RUNTIME_ROOTS) if (existsSync(root)) bind(root, root, false);
         for (const file of RUNTIME_FILES) if (existsSync(file)) bind(file, file, false);
@@ -259,9 +263,7 @@ export function bwrapBackend(): SandboxBackend {
         const grant = await writeGrant({ writable: writableRoots, policySha256: policy.sourcePolicySha256, signal: policy.signal,
           places: proxy ? [{ at: whole, as: workspace }] : outermost(writableRoots).map(root => ({ at: pinned.get(root)!, as: root })),
           denied: [join(workspace, ".amc"), ...[...shellSecretPaths(), ...(policy.readDeny ?? [])].map(realOrLiteral)] });
-        // Git answers inside the same fence, with nothing that it may change, so this does not ask again.
-        const closed = await closedPlaces({ workspace, writable: writableRoots, readOnly: policy.readOnly, hiddenNames: policy.hiddenNames }, ask => this.run(ask, workspace,
-          { writableRoots: [], timeoutMs: 10_000, ...(policy.readDeny ? { readDeny: policy.readDeny } : {}), ...(policy.signal ? { signal: policy.signal } : {}) }));
+        const closed = await closedInside(this, workspace, writableRoots, policy);
         if (policy.signal?.aborted) return { ...declined("The shell was cancelled before launch."), cancelled: true };
         // Something that went away in the last minute gets no mount: Bubblewrap would leave an empty file in its place.
         const there = (paths: readonly string[]): string[] => paths.filter(path => existsSync(path));

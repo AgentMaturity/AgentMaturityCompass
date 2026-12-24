@@ -1,16 +1,12 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { managedShellEgressHosts } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { DEFAULT_MAX_PROCESSES } from "./processCap.js";
 import type { SandboxPolicy } from "./sandboxTypes.js";
-
-function within(root: string, path: string): boolean {
-  const suffix = relative(root, path);
-  return suffix === "" || (!isAbsolute(suffix) && suffix !== ".." && !suffix.startsWith(`..${sep}`));
-}
+import { within } from "./writeGrant.js";
 
 /** Exact relative directories only; path globs keep their separate per-call meaning. */
 function writableDirectory(workspace: string, path: string): string {

@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { getPrivateKeyPem } from "../crypto/keys.js";
+import { getSigningKey } from "../crypto/keys.js";
 import { boundProviderKey } from "../keys/keyset.js";
 import { managedFloorDenial } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
@@ -65,8 +65,8 @@ export function signedCommands(workspace: string): { readonly tool: ToolDefiniti
 export function assertCanSign(workspace: string): void {
   if (process.env.AMC_NO_SIGN === "1") return; // the row then stands in the store of unsigned rows
   try {
-    getPrivateKeyPem(workspace, "ledger-row");
-    if (boundProviderKey(workspace, "receipt") === null) getPrivateKeyPem(workspace, "receipt"); // a key service answers for itself
+    getSigningKey(workspace, "ledger-row");
+    if (boundProviderKey(workspace, "receipt") === null) getSigningKey(workspace, "receipt"); // a key service answers for itself
   }
   catch { throw new PersonCommandRefused("AMC cannot sign a record now, so nothing ran. Unlock its keys with amc vault unlock, then try again."); }
 }

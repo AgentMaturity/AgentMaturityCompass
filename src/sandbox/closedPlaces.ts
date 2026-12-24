@@ -13,7 +13,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, renameS
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { hidesName } from "./hiddenNames.js";
-import type { SandboxOutcome } from "./sandboxTypes.js";
+import type { SandboxBackend, SandboxOutcome, SandboxPolicy } from "./sandboxTypes.js";
 import { FenceStop, outermost, refusedByFence, within } from "./writeGrant.js";
 
 /** At the top of the folder. Programs of the person start what stands there. */
@@ -187,6 +187,11 @@ async function ledTo(folders: readonly string[], ask: AskInside): Promise<LedTo>
   if (before === stamp(own)) known.set(key, { stamp: stamp([...own, ...led.files]), led });
   return led;
 }
+
+/** The same for a run of a backend. Git answers inside the same fence, with nothing that it may change, so that run does not ask again. */
+export const closedInside = (backend: Pick<SandboxBackend, "run">, workspace: string, writable: readonly string[], { readOnly, hiddenNames, readDeny, signal }: SandboxPolicy): Promise<ClosedPlaces> =>
+  closedPlaces({ workspace, writable, readOnly, hiddenNames }, ask => backend.run(ask, workspace,
+    { writableRoots: [], timeoutMs: 10_000, ...(readDeny ? { readDeny } : {}), ...(signal ? { signal } : {}) }));
 
 /**
  * Pairs of a file and one setting in it. Git also names the file of a condition that does not hold now; what such a file
