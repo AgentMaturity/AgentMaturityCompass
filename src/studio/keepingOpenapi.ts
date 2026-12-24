@@ -1,9 +1,12 @@
 /** /api/v1/keeping in Studio's API description. src/api/keepingRouter.ts answers it, docs/BACKUPS.md explains it. */
-import { full, integer, list, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
+import { full, integer, list, object, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
 const card = { file: text, madeTs: integer, bytes: integer };
 const copies = { folder: { ...text, description: "Always the folder AMC copies in the home folder of the person who started AMC." }, copies: list(full(card)) };
 const floor = { anyOf: [full({ days: integer, why: stringList }), { type: "null" }], description: "The smallest number of days and who asks for it. Null when nobody does." };
+const holds = full({ holds: list(full({ id: text, reason: text, by: text, sinceTs: integer, untilTs: { type: ["integer", "null"] },
+  what: { anyOf: [full({ kind: { const: "everything" } }), full({ kind: { const: "chat" }, name: text }), full({ kind: { const: "part" } })] } })),
+  unknown: { ...integer, description: "Older holds whose signature AMC cannot check. They block every deletion." }, chats: list(full({ number: text, name: text })) });
 const refused = { "403": { description: "Not an owner with an account on this computer, or AMC only reads here." }, "409": { description: "AMC is locked, busy, or something must not be deleted now. The text says which." } };
 
 export function keepingOperations(): Paths {
@@ -12,6 +15,10 @@ export function keepingOperations(): Paths {
     { method: "POST", path: "/keeping/copies", sessionOnly: true, nativeIntent: true, summary: "Make a locked copy of the workspace and read it back",
       body: only({ password: { ...text, description: "Locks the copy. It stands in no answer and no record." } }), data: full({ made: full({ ...card, files: integer }), ...copies }),
       responses: { ...refused, "400": { description: "The password is too short." } } },
-    { method: "GET", path: "/keeping/times", sessionOnly: true, summary: "How long a law or the organisation wants records to stay here", data: full({ words: floor, checks: floor }), responses: refused }
+    { method: "GET", path: "/keeping/times", sessionOnly: true, summary: "How long a law or the organisation wants records to stay here", data: full({ words: floor, checks: floor }), responses: refused },
+    { method: "GET", path: "/keeping/holds", sessionOnly: true, summary: "What must not be deleted here, why and since when", data: holds, responses: refused },
+    { method: "POST", path: "/keeping/holds", sessionOnly: true, nativeIntent: true, summary: "Keep everything here, or one of the owner's own chats, from being deleted",
+      body: { ...object({ reason: text, chat: { ...text, description: "The number of one chat. Without it the hold counts for everything here." } }, ["reason"]), additionalProperties: false }, data: holds, responses: refused },
+    { method: "POST", path: "/keeping/holds/end", sessionOnly: true, nativeIntent: true, summary: "End a hold. Whoever placed it cannot, as long as there is another owner", body: only({ id: text, password: text }), data: holds, responses: refused }
   ]);
 }

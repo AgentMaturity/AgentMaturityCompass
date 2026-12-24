@@ -47,7 +47,7 @@ import { assertStorageAdmission } from "../../residency/checkEgress.js";
 import { hasProtectedLedgerMarker, pinProtectedLedger, protectedLedgerEnabled, PROTECTED_LEDGER_MARKER } from "../../ledger/encryption/protectedProfile.js";
 import { withPins, workspaceSelfTrust } from "../../trust/trustContext.js";
 import { assertProtectedBackupCopy } from "./protectedBackup.js";
-import { realWorkspace, withBackupDeletion } from "./backupDeletion.js";
+import { realWorkspace, withBackupDeletion, withOwnScratch } from "./backupDeletion.js";
 import { physicalPathWithMissingSuffix, isWithin } from "../../utils/pathSafety.js";
 
 /**
@@ -101,17 +101,17 @@ function operatorWorkspace(workspace: string): string {
   return root;
 }
 
-function makeScratch(workspace: string, executor: string): string {
-  return withBackupDeletion([workspace], executor, () => mkdtempSync(join(workspace, ".amc-backup-scratch-")));
+function makeScratch(workspace: string, executor: string, admit = withBackupDeletion): string {
+  return admit([workspace], executor, () => mkdtempSync(join(workspace, ".amc-backup-scratch-")));
 }
 
-function removeScratch(workspace: string, path: string, executor: string): void {
+function removeScratch(workspace: string, path: string, executor: string, admit = withBackupDeletion): void {
   if (lstatSync(path, { throwIfNoEntry: false }) === undefined) return;
-  withBackupDeletion([workspace], executor, () => rmSync(path, { recursive: true, force: true }));
+  admit([workspace], executor, () => rmSync(path, { recursive: true, force: true }));
 }
 
-function cleanupScratch(workspace: string, path: string, executor: string, failure?: { cause: unknown }): void {
-  try { removeScratch(workspace, path, executor); }
+function cleanupScratch(workspace: string, path: string, executor: string, failure?: { cause: unknown }, admit = withBackupDeletion): void {
+  try { removeScratch(workspace, path, executor, admit); }
   catch (cleanup) {
     if (failure) throw new AggregateError([failure.cause, cleanup], `operation and scratch cleanup failed: ${String(failure.cause)}; ${String(cleanup)}`, failure);
     throw cleanup;
@@ -384,10 +384,10 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
     let snapshotDir: string | undefined;
     let snapshotFailure: { cause: unknown } | undefined;
     let snapshots: ReturnType<typeof snapshotSqliteFiles>;
-    try { snapshots = snapshotSqliteFiles(workspace, files, () => snapshotDir ??= makeScratch(operator, "backup.sqlite-scratch-admit")); }
+    try { snapshots = snapshotSqliteFiles(workspace, files, () => snapshotDir ??= makeScratch(operator, "backup.sqlite-scratch-admit", withOwnScratch)); }
     catch (cause) { snapshotFailure = { cause }; throw cause; }
-    finally { if (snapshotDir) cleanupScratch(operator, snapshotDir, "backup.sqlite-scratch", snapshotFailure); }
-    const temp = makeScratch(operator, "backup.create-async-scratch-admit");
+    finally { if (snapshotDir) cleanupScratch(operator, snapshotDir, "backup.sqlite-scratch", snapshotFailure, withOwnScratch); }
+    const temp = makeScratch(operator, "backup.create-async-scratch-admit", withOwnScratch);
     const progress: BackupAttemptProgress = { plannedPublication: null, archiveSha256: null, archiveWriteAttempted: false,
       archiveWriteReturned: false, opsAuditAttempted: false, opsAudit: null, transparencyAttempted: false, transparency: null };
     let failed = false, primary: unknown;
@@ -467,7 +467,7 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
       const publication = { outFile, manifestPath: `${outFile}#manifest.json`, backupId }, archiveSha256 = sha256Hex(archiveBytes);
       progress.plannedPublication = publication; progress.archiveSha256 = archiveSha256;
       assertPreparing(signed);
-      removeScratch(operator, temp, "backup.create-async-scratch");
+      removeScratch(operator, temp, "backup.create-async-scratch", withOwnScratch);
       const operatorLedger = join(workspace, ".amc", "evidence.sqlite");
       if (realpathSync(operator) === realpathSync(workspace) && original.has(operatorLedger) && !selected.has(".amc/evidence.sqlite")) {
         original.set(operatorLedger, backupFileState(operatorLedger));
@@ -508,7 +508,7 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
       return publication;
     } catch (cause) { failed = true; primary = cause; throw cause; }
     finally {
-      try { removeScratch(operator, temp, "backup.create-async-scratch"); }
+      try { removeScratch(operator, temp, "backup.create-async-scratch", withOwnScratch); }
       // oxlint-disable-next-line no-unsafe-finally -- A cleanup failure must surface, with any primary failure, instead of reporting success.
       catch (cleanup) { throw new BackupCleanupIncompleteError(Object.freeze({ ...progress }), temp, failed, primary, cleanup); }
     }

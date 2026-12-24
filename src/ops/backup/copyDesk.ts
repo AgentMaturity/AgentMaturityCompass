@@ -58,7 +58,7 @@ function refusal(error: unknown): StepRefusal {
   if (error instanceof StepRefusal) return error;
   if (isVaultLockedError(error) || (error instanceof Error && /vault (?:is )?locked/i.test(error.message)))
     return new StepRefusal(409, "VAULT_LOCKED", `AMC is locked, so it cannot sign. An owner opens it with the passphrase. ${NOTHING}`);
-  if (error instanceof DeletionDenied) return new StepRefusal(409, "COPY_HELD", `Something in this workspace must not be deleted now, and AMC would have to tidy up behind the copy. ${NOTHING}`);
+  if (error instanceof DeletionDenied) return new StepRefusal(409, "COPY_HELD", `AMC cannot read the signed list of what must not be deleted. Look at "Do not delete" first. ${NOTHING}`);
   if (error instanceof BackupPublicationIncompleteError) return new StepRefusal(409, "COPY_NOT_NOTED", "The copy is there, but AMC could not write it into its records. Make another one.");
   if (error instanceof Error && error.message.startsWith("backup inputs changed")) return new StepRefusal(409, "COPY_BUSY", `AMC was still writing records. Wait until the agents are quiet and try again. ${NOTHING}`);
   // The text of any other error can name folders, so it stays in the terminal.

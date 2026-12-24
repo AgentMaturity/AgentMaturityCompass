@@ -31,6 +31,14 @@ With **Pro**, the same group has three numbers: **Keep the words** (words of cha
 
 AMC removes nothing by itself. **Show what would go** counts first. **Tidy up now** then removes the words of older records for good, and moves older records into the archive. The signed line that says what happened, when and by whom stays. Words that must not be deleted stay as well, and AMC never deletes an archive file. In a terminal: `amc settings list records`, `amc retention run --dry-run` and `amc retention run`.
 
+## Do not delete
+
+While a case is open, records must stay. With **Pro**, press **Keep something**, choose everything here or one of your own chats, and write why. AMC signs the reason, your name and the day into its list of legal holds. From then on every way to delete those records is refused, for everybody and also in a terminal: deleting a chat, tidying up, and removing data for a person who asks for it. When AMC cannot read the list, it deletes nothing.
+
+Ending it takes the password of an owner. Whoever placed it cannot end it as long as the workspace has another owner. The records say who placed and who ended it, without the reason. A person who can open the key store of this workspace can still end a hold with `amc legal-hold --release` in a terminal.
+
+New copies work while something is held, because a copy deletes nothing. Replacing an older copy and restoring one are refused until the hold ends. In a folder that belongs to no tenant, `amc legal-hold --issue` takes `--tenant this-workspace`. A hold with any other tenant blocks every deletion there, whatever it names.
+
 ## In a terminal
 
 A copy goes to any place that you name.

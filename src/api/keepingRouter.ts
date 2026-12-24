@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { copyFolder, listCopies, makeCopy } from "../ops/backup/copyDesk.js";
+import { assertMayEnd, endHold, holdsFor, placeHold } from "../ops/holds/holdDesk.js";
 import { RegimeRetentionRefused, retentionFloorOf } from "../ops/retention/regimeRetention.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import { apiSuccess } from "./apiHelpers.js";
@@ -8,6 +9,10 @@ import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ow
 
 /** Settings, "Records and copies": what an owner does there beyond changing a value. Only for the owner who signed in here. */
 const password = z.string().min(1).max(1_024), newCopy = z.strictObject({ password });
+const oneLine = z.string().trim().min(3).max(500).regex(/^[^\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]*$/u);
+const newHold = z.strictObject({ reason: oneLine, chat: z.string().regex(/^[a-f0-9]{64}$/).optional() });
+const oldHold = z.strictObject({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/), password });
+const NOTHING = "Nothing was changed.";
 const NO_COPY = "AMC made no copy.";
 
 /** The smallest numbers that a law or the organisation asks for in this workspace. */
@@ -24,7 +29,7 @@ export async function handleKeepingRoute(pathname: string, method: string, req: 
   const { workspace } = context, at = `${method} ${pathname}`;
   const copies = () => ({ folder: copyFolder(), copies: listCopies(workspace) });
   try {
-    ownerOf(context);
+    const owner = ownerOf(context);
     // Asked again right before something happens. When the sign-in ended, it has answered already.
     const still = (nothing: string): void => { if (context.revalidateAuthority?.() === false) throw new StepRefusal(403, "SESSION_REQUIRED", `Your sign-in ended. ${nothing}`); };
     if (at === "GET /api/v1/keeping/copies") { apiSuccess(res, copies()); return true; }
@@ -36,6 +41,23 @@ export async function handleKeepingRoute(pathname: string, method: string, req: 
       return true;
     }
     if (at === "GET /api/v1/keeping/times") { apiSuccess(res, floors(workspace)); return true; }
+    if (at === "GET /api/v1/keeping/holds") { apiSuccess(res, holdsFor(workspace, owner)); return true; }
+    if (at === "POST /api/v1/keeping/holds") {
+      const wish = await ownerInput(req, context, newHold, NOTHING);
+      still(NOTHING);
+      placeHold(workspace, owner, wish);
+      apiSuccess(res, holdsFor(workspace, owner));
+      return true;
+    }
+    if (at === "POST /api/v1/keeping/holds/end") {
+      const { id, password: word } = await ownerInput(req, context, oldHold, NOTHING);
+      assertMayEnd(workspace, owner, id);
+      await owner.confirm(word, { about: "ending a hold on deleting", nothing: NOTHING });
+      still(NOTHING);
+      endHold(workspace, owner, id);
+      apiSuccess(res, holdsFor(workspace, owner));
+      return true;
+    }
     return false;
   } catch (error) {
     if (!res.headersSent) answerRefusal(res, error);
