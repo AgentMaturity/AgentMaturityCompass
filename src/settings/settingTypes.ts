@@ -4,6 +4,7 @@ import { z } from "zod";
 /** The parts of the settings page, in this order. */
 export const SETTING_GROUPS = {
   look: { title: "Look and reading", about: "How AMC looks to you." },
+  account: { title: "Your account", about: "How long you stay signed in, and when AMC locks." },
   chat: { title: "Chat", about: "How your chats work." },
   ai: { title: "AIs and thinking", about: "Which AI answers, and how hard it thinks." },
   told: { title: "What every AI is told", about: "What AMC tells each AI about you and the answers you like." },

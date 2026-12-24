@@ -67,9 +67,15 @@ export function isNativeStudioPath(pathname: string): boolean {
     || pathname === "/api/v1/mcp/servers" || pathname === "/api/v1/native-tasks" || pathname.startsWith("/api/v1/native-tasks/")
     || pathname === "/api/v1/a4" || pathname.startsWith("/api/v1/a4/")
     || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/")
-    || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/") || pathname === "/api/v1/account/password"
+    || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/") || isOwnAccountPath(pathname)
     || isOwnerPath(pathname);
 }
+
+/** Where people change their own account, and an owner the rules for all of them: these routers get the sign-in itself. */
+export function isOwnAccountPath(pathname: string): boolean {
+  return ["/api/v1/account/password", SIGN_IN_RULES_PATH].includes(pathname);
+}
+export const SIGN_IN_RULES_PATH = "/api/v1/account/sign-in-rules";
 
 /** The skills of this computer, its way out, and bringing things from another program: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {

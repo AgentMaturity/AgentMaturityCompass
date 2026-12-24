@@ -1,5 +1,5 @@
 import type { UserRole } from "../auth/roles.js";
-import { isOwnerPath } from "../studio/nativeAdmission.js";
+import { isOwnAccountPath, isOwnerPath, SIGN_IN_RULES_PATH } from "../studio/nativeAdmission.js";
 
 export type ApiAccessClass = "read" | "analyze" | "verify" | "attest" | "approve" | "operate" | "owner";
 
@@ -176,7 +176,7 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
   }
 
   // Skills, and bringing things from another program: the answers name folders of this computer and hold the text of its files.
-  if (isOwnerPath(pathname) || matchesPrefix(pathname, "/api/v1/a4/examples")) {
+  if (isOwnerPath(pathname) || pathname === SIGN_IN_RULES_PATH || matchesPrefix(pathname, "/api/v1/a4/examples")) {
     return { access: "owner", roles: [...OWNER_ROLES] };
   }
   if (/^\/api\/v1\/native-tasks\/[^/]+\/(draft|next)$/.test(pathname)) return { access: "operate", roles: [...OPERATOR_ROLES] };
@@ -221,7 +221,7 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
   }
 
   // Everybody who can sign in reads and changes what AMC keeps about themselves, their own settings and their own password. The routers open no other person's file.
-  if (matchesPrefix(pathname, "/api/v1/about-you") || matchesPrefix(pathname, "/api/v1/settings") || pathname === "/api/v1/account/password") {
+  if (matchesPrefix(pathname, "/api/v1/about-you") || matchesPrefix(pathname, "/api/v1/settings") || isOwnAccountPath(pathname)) {
     return { access: "read", roles: [...HUMAN_READ_ROLES] };
   }
 

@@ -133,6 +133,7 @@ import { createSigningThrottle } from "./loginThrottle.js";
 import { handleStudioEsignRoutes, withDecisionCode } from "./studioEsignRoutes.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps, resolveClientAddress } from "./clientAddress.js";
 import { allowedHostnamesFrom, hostAllowed } from "./hostAllow.js";
+import { answerLockRoute, lockedAnswer } from "../auth/lock.js";
 import { bindSessionAuthority, type SessionAuthority } from "../auth/sessionAuthority.js";
 import { routerSecretValid } from "./routerSecret.js";
 import { applySecurityHeaders, isConsoleStaticAsset } from "./securityHeaders.js";
@@ -1356,7 +1357,9 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json(res, 403, ACCOUNT_NEEDED); return;
         }
       }
-      if (pathname === "/auth/start" || pathname === "/auth/login" || pathname === "/auth/first-owner" || pathname === "/auth/owner-check") {
+      const locked = secretEquals(req.headers["x-amc-admin-token"], options.token) ? null : await lockedAnswer(options.workspace, req, pathname);
+      if (locked) { orgSse.checkClients(); json(res, 401, locked); return; }
+      if (pathname === "/auth/start" || pathname === "/auth/login" || pathname === "/auth/first-owner" || pathname === "/auth/owner-check" || pathname === "/auth/unlock") {
         if (!authLimiter(`auth:${clientIp}`)) {
           json(res, 429, { error: "too many login attempts" });
           return;
@@ -1742,6 +1745,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
+      if (await answerLockRoute({ workspace: options.workspace, req, res, pathname, origins: traceAdmission.origins(), throttle: signingThrottle,
+        read: () => readBody(req, 16_384), answer: (status, body) => json(res, status, body), closeNews: () => orgSse.checkClients() })) return;
       if ((pathname === "/auth/sessions" && req.method === "GET") || (pathname === "/auth/logout" && req.method === "POST")) {
         const raw = req.method === "POST" ? await readBody(req, options.maxRequestBytes ?? 1_048_576) : undefined;
         const { ok, payload } = sessionFromRequest({ workspace: options.workspace, req });
