@@ -14,17 +14,23 @@ const ONE = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
 // Node 20 and early 22 have neither: there only the file counts, which Node reads itself at its start.
 const store = tls as { getCACertificates?: (type: "default" | "system") => string[]; setDefaultCACertificates?: (certificates: string[]) => void };
 
+interface Certificates { readonly certificates: string[]; readonly problem: string | null }
+const without = (problem: string): Certificates => ({ certificates: [], problem });
+
+/** The certificates in a text, and nothing else of it. */
+export function certificatesIn(text: string): Certificates {
+  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)) return without("This file holds a private key. AMC did not use it. Take the certificate of your company instead.");
+  let certificates: string[];
+  try { certificates = (text.match(ONE) ?? []).map((one) => new X509Certificate(one).toString().trim()); } catch { return without("AMC cannot read this certificate file."); }
+  return certificates.length === 0 || text.length > MAX_FILE_BYTES ? without("This file holds no certificate.") : { certificates, problem: null };
+}
+
 /** A certificate file, read by AMC itself: Node only warns about a damaged one and goes on without it. */
-export function readCertificates(file: string): { readonly certificates: string[]; readonly problem: string | null } {
-  const refused = (problem: string) => ({ certificates: [], problem });
+export function readCertificates(file: string): Certificates {
   try {
-    if (!statSync(file).isFile() || statSync(file).size > MAX_FILE_BYTES) return refused("This file holds no certificate.");
-    const text = readFileSync(file, "utf8");
-    if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)) return refused("This file holds a private key. AMC did not use it. Take the certificate of your company instead.");
-    const certificates = text.match(ONE) ?? [];
-    for (const one of certificates) new X509Certificate(one);
-    return certificates.length === 0 ? refused("This file holds no certificate.") : { certificates, problem: null };
-  } catch { return refused("AMC cannot read this certificate file."); }
+    const stat = statSync(file);
+    return stat.isFile() && stat.size <= MAX_FILE_BYTES ? certificatesIn(readFileSync(file, "utf8")) : without("This file holds no certificate.");
+  } catch { return without("AMC cannot read this certificate file."); }
 }
 
 /** The certificates that the shell names, for a request that brings a list of its own. */
@@ -58,25 +64,38 @@ export function certificateWords(code: unknown, host: string): { readonly kind: 
     ? "AMC cannot read the certificate file that NODE_EXTRA_CA_CERTS names." : "If your company looks into encrypted traffic, name its certificate file in Settings, This computer."}` };
 }
 
-/** A name out of a certificate is somebody else's text. */
-const plain = (value: unknown): string => String(value ?? "").replace(/[^\p{L}\p{N} .,&'()_-]/gu, "").trim().slice(0, 80);
+/** The name in a certificate, for a person. It is somebody else's text. */
+export function plainName(of: { readonly O?: unknown; readonly CN?: unknown } | undefined): string {
+  const plain = (value: unknown): string => String(value ?? "").replace(/[^\p{L}\p{N} .,&'()_-]/gu, "").trim().slice(0, 80);
+  return plain(of?.O) || plain(of?.CN) || "somebody that AMC does not know";
+}
 
 /**
- * Who stands between this computer and `host`: the name in the last certificate when it is not one of the usual public ones,
- * else null. A usual request without words and without a key, so that it takes the same way as a chat. Ask the rules of the
- * workspace first (checkEgress).
+ * Does this chain lead to one of the usual public certificates? A server often sends one step more than a program needs,
+ * signed by an old certificate that no list holds any more. So every step counts, and the signature decides, not the name.
+ */
+export function leadsToPublic(chain: readonly X509Certificate[], roots: readonly string[] = tls.rootCertificates): boolean {
+  const usual = roots.map((one) => new X509Certificate(one));
+  return chain.some((one) => usual.some((root) => one.fingerprint256 === root.fingerprint256 || (one.checkIssued(root) && one.verify(root.publicKey))));
+}
+
+/**
+ * Who stands between this computer and `host`: the name in the last certificate when the chain does not lead to one of the
+ * usual public ones, else null. A usual request without words and without a key, so that it takes the same way as a chat.
+ * Ask the rules of the workspace first (checkEgress).
  */
 export function openedBy(host: string): Promise<string | null> {
   return new Promise((resolve, reject) => {
     const asked = request({ host, method: "HEAD", path: "/", signal: AbortSignal.timeout(10_000) }, (response) => {
       let last: DetailedPeerCertificate = (response.socket as TLSSocket).getPeerCertificate(true);
-      for (let depth = 0; depth < 10 && last.issuerCertificate && last.issuerCertificate !== last; depth++) last = last.issuerCertificate;
+      const chain = last.raw ? [new X509Certificate(last.raw)] : [];
+      while (chain.length > 0 && chain.length < 10 && last.issuerCertificate && last.issuerCertificate !== last) {
+        last = last.issuerCertificate;
+        chain.push(new X509Certificate(last.raw));
+      }
       response.destroy();
-      if (!last.raw) return reject(new Error("no certificate"));
-      const { subject, issuer, fingerprint256 } = new X509Certificate(last.raw);
-      const usual = tls.rootCertificates.map((one) => new X509Certificate(one));
-      if (usual.some((one) => one.fingerprint256 === fingerprint256 || (subject !== issuer && one.subject === issuer))) return resolve(null);
-      resolve(plain(last.issuer?.O) || plain(last.issuer?.CN) || "somebody that AMC does not know");
+      if (chain.length === 0) reject(new Error("no certificate"));
+      else resolve(leadsToPublic(chain) ? null : plainName(last.issuer));
     });
     asked.once("error", reject);
     asked.end();

@@ -17,17 +17,31 @@ amc up
 - When AMC runs already, type `amc down` first. Node reads these names only when a program starts.
 - `amc doctor` shows the proxy that counts, without its name and password.
 
-The proxy wants a name and a password? Put them into the address: `http://name:password@proxy.example.org:8080`. AMC does not show or store them, and commands of an AI do not get them.
+## Or set it up in Settings
+
+When you start AMC without a shell, for example with the AMC app: open **Settings**, **This computer**, **Company network**. Only an owner changes this, and only at the computer where AMC runs.
+
+- Type the address of the proxy and the addresses that go without it, and choose the certificate file of your company.
+- **Take it from this Mac** fills in the proxy of the computer. AMC does not load settings from a script at an address.
+- **Try it** asks one AI company whether the way is open. It sends no key and no words, and saves nothing. It also says when somebody opens the traffic on the way.
+- The certificate counts at once. The proxy counts after you close AMC and open it again.
+- In Pro stands a list with the addresses that this workspace needs, for the people who look after your network.
+
+AMC keeps this in the signed file `.amc/studio/network.yaml`. A signed row in the evidence says who changed it. A name in the shell counts first. Commands in a terminal take only the names of the shell.
+
+## A proxy with a password
+
+The proxy wants a name and a password? Put them into the address: `http://name:password@proxy.example.org:8080`. AMC does not show or store them, and commands of an AI do not get them. Settings does not take them.
 
 ## The certificate of your company
 
 Some companies open encrypted traffic to look at it. Requests then show a certificate of the company.
 
 - AMC trusts what this computer trusts, as a browser does. Where your company set up the computer, there is nothing to do.
-- Otherwise ask for the certificate file and name it: `export NODE_EXTRA_CA_CERTS=/path/to/company.pem`.
+- Otherwise ask for the certificate file. Choose it in Settings, or name it in the shell: `export NODE_EXTRA_CA_CERTS=/path/to/company.pem`.
 - With Node older than 22.19, only the named file counts.
 
-Whoever runs such a certificate may be able to read what goes out.
+Whoever runs such a certificate may be able to read what goes out. To see whether somebody does, open an AI in Connections with Pro switched on and press **Look who opens the traffic**.
 
 When a certificate is unknown, has ended or belongs to another address, AMC does not connect. Nothing is sent. You cannot accept it with a click.
 
