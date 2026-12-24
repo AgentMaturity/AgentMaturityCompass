@@ -17,7 +17,7 @@ export function accountEvent(type: string): boolean {
 }
 
 const namedChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE",
-  "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE"]);
+  "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE", "FOLDER_TRUSTED", "FOLDER_TRUST_ENDED", "FOLDER_TRUST_NOT_CHANGED"]);
 const changes = new Set([...namedChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
   "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED"]);
@@ -110,6 +110,9 @@ export const sentences: Readonly<Record<string, string>> = {
   NATIVE_SKILL_TOOLS_CLOSED: "The tools that a skill closed stay closed in a chat that goes on.",
   SKILL_DECIDED: "An owner decided about a skill.",
   SKILL_DECISION_FAILED: "AMC could not carry out a decision about a skill.",
+  FOLDER_TRUSTED: "An owner trusted this folder.",
+  FOLDER_TRUST_ENDED: "An owner stopped trusting a folder.",
+  FOLDER_TRUST_NOT_CHANGED: "AMC could not write its list of trusted folders.",
   BRING_APPLIED: "An owner chose things to copy from another program.",
   BRING_UNDONE: "An owner chose to take a copy back.",
   BRING_INCOMPLETE: "AMC could not copy or take back everything.",

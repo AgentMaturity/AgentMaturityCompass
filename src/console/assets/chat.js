@@ -28,6 +28,7 @@ import { talk } from "./chat/talk.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
+import { folderActs, folderNote } from "./folders/card.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
 import { ico } from "./look/icons.js";
@@ -176,6 +177,7 @@ function mount(main, api) {
   first = false;
   // With a mouse the person can write at once. On a phone the keyboard would jump over the page.
   if (matchMedia("(hover: hover)").matches) box?.focus({ preventScroll: true });
+  void folderNote(api);
   void learnMore(api);
   void learnNames(api);
   // Skills belong to an account.
@@ -258,6 +260,7 @@ const acts = {
   ...helpActs,
   ...twoActs,
   ...wayActs,
+  ...folderActs(),
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   send(_, __, api) {
     if (api.state.pending || api.state.stale) return;
