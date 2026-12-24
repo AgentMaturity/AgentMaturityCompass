@@ -30,7 +30,7 @@ export interface ChangeReview {
   /** Remarks whose quote does not stand where they say. */
   readonly dropped: number;
   readonly parts: readonly AskedPart[];
-  /** Files of a part that no question reached, because AMC or the person stopped before. */
+  /** Files with a part that no question reached, because AMC or the person stopped before. */
   readonly notReached: readonly string[];
   readonly problem: string | null;
   readonly usage: JudgeUsage | null;
@@ -86,6 +86,5 @@ export async function reviewChange(input: ReviewInput): Promise<ChangeReview> {
       if (forAll) break;
     }
   } finally { log.close(); }
-  const reached = new Set(asked.flatMap(part => part.files));
-  return { remarks, dropped, parts: asked, problem, usage, notReached: [...new Set(parts.slice(asked.length).flatMap(part => part.files))].filter(file => !reached.has(file)) };
+  return { remarks, dropped, parts: asked, problem, usage, notReached: [...new Set(parts.slice(asked.length).flatMap(part => part.files))] };
 }

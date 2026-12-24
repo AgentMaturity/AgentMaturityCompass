@@ -2,6 +2,7 @@
 import { AskRefusal } from "../cli/ask/askWords.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { oneLineText } from "../utils/terminalEscape.js";
 import { fenceUntrusted } from "../utils/untrustedFence.js";
 
 /** A reason to stop that a person can act on. */
@@ -38,11 +39,16 @@ export const CHANGE_REVIEW_SHA256 = sha256Hex(canonicalize({ contract: "amc-chan
   tools: "none", maxSteps: 1, sample: sha256Hex(changeReviewQuestion("1 File: a.ts (new file)\n2 @@ -0,0 +1 @@\n3 +a")) }));
 
 const count = (many: number, one: string, more: string): string => `${many} ${many === 1 ? one : more}`;
-/** The first ten names, and how many more there are. */
-export const named = (names: readonly string[]): string => `${names.slice(0, 10).join(", ")}${names.length > 10 ? ` and ${names.length - 10} more` : ""}`;
+/** A name for a command to copy, in quotes that sh, fish and PowerShell read alike. Null for one that could end the quotes. */
+const typed = (name: string): string | null => /^[\w./@+][\w./@+-]*$/.test(name) ? name : /['‘’‚‛\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) ? null : `'${name}'`;
+/** The first ten names, and how many more there are. A name comes from the change, so it is shown on one line and never interpreted. */
+export const named = (names: readonly string[]): string => `${names.slice(0, 10).map(name => oneLineText(name, 200)).join(", ")}${names.length > 10 ? ` and ${names.length - 10} more` : ""}`;
 
 export const ADVICE = "This is advice; it approves nothing.";
 export const NOTHING_CHANGED = "There is no change to review here.";
+export const NOTHING_REVIEWED = "AMC reviewed nothing.";
+export const NOT_THERE = (names: readonly string[]): string => `AMC finds no file or folder ${named(names)} here, and no change with ${names.length === 1 ? "this name" : "these names"}. AMC reviewed nothing.`;
+export const HOLDS_A_CHANGE = (name: string): string => `To review the change that stands in ${named([name])}, name it with --diff: amc review --diff ${typed(name) ?? "change.diff"}`;
 export const NOT_A_CHANGE = "AMC cannot read this change as a whole, so it reviewed nothing. It reads what git diff prints. For example: git diff > change.diff, and then: amc review --diff change.diff";
 export const NOT_GIT = "This folder is not a Git folder, or Git is not installed. AMC can review a file with a change: amc review --diff change.diff";
 export const NO_FENCE_HERE = "AMC looks at Git only inside its fence, and there is none on this computer. Type git diff > change.diff, then amc review --diff change.diff.";
@@ -50,8 +56,9 @@ export const GIT_FAILED = "Git could not show the changes of this folder. Type g
 export const BRANCH_UNKNOWN = (name: string): string => `Git does not know "${name}" in this folder. See the names with: git branch --all`;
 export const NO_COMMON_START = (name: string): string => `Git finds no place where this branch left "${name}". When only a part of the history is here, get the rest first: git fetch --unshallow`;
 export const FILE_MISSING = (name: string): string => `AMC cannot open the file "${name}".`;
-export const TOO_LARGE_FILE = "This change is larger than 4 MB, so AMC reviewed nothing. Name one folder or file: amc review -- src/api";
-export const TOO_LONG = (parts: number | null): string => `This change is too long for one review: ${parts === null ? `more than ${MAX_PARTS}` : parts} parts, and ${MAX_PARTS} is the limit. AMC reviewed nothing. Name one folder or file: amc review -- src/api`;
+const SMALLER_FILE = "Make a smaller one, for example: git diff -- src/api > change.diff";
+export const TOO_LARGE_FILE = `This change is larger than 4 MB, so AMC reviewed nothing. ${SMALLER_FILE}`;
+export const TOO_LONG = (parts: number | null, fromGit: boolean): string => `This change is too long for one review: ${parts === null ? `more than ${MAX_PARTS}` : parts} parts, and ${MAX_PARTS} is the limit. AMC reviewed nothing. ${fromGit ? "Name one folder or file: amc review -- src/api" : SMALLER_FILE}`;
 export const ONE_WAY = "Choose one of these: the changes of this folder, --diff with a file, or - for a pipe. --against and names of files go along only with the changes of this folder.";
 export const NO_STAND_IN = "The stand-in cannot review a change. It only shows how AMC works. Name an AI, for example: amc review --ai ollama/llama3.2";
 export const LOCKED_PIPE = "The key of this folder is locked, and AMC signs every review with it. Type amc review without a pipe. It asks git by itself.";
@@ -64,7 +71,10 @@ export const STOPPED = "You stopped the review.";
 export const NOT_KNOWN = (files: readonly string[]): string => `Git does not know ${count(files.length, "new file", "new files")} yet, so AMC did not read ${files.length === 1 ? "it" : "them"}: ${named(files)}. Type git add first.`;
 export const LEFT_OUT = (files: readonly string[]): string => `AMC sent nothing of ${count(files.length, "file", "files")}, because files with such names often hold keys or do not belong to the project: ${named(files)}.`;
 export const NO_LINES = (files: readonly string[]): string => `There are no lines to read in: ${named(files)}.`;
-export const TOO_LARGE_ALONE = (files: readonly string[]): string => `AMC did not review ${named(files)}, because what changed there is too long for its fence. Type git diff HEAD -- ${files[0]} > change.diff, then amc review --diff change.diff.`;
+export const TOO_LARGE_ALONE = (files: readonly string[], against: string | undefined): string => {
+  const first = typed(files[0]!), from = against === undefined ? "HEAD" : `--merge-base ${typed(against) ?? "main"}`;
+  return `AMC did not review ${named(files)}, because what changed there is too long for its fence. Type git diff ${from}${first === null ? "" : ` -- ${first}`} > change.diff, then amc review --diff change.diff.`;
+};
 export const UNREADABLE = (files: readonly string[]): string => `The AI gave no answer that AMC can read about ${named(files)}. ${files.length === 1 ? "This file counts" : "These files count"} as not reviewed.`;
 export const NOT_REACHED = (files: readonly string[]): string => `Not reviewed: ${named(files)}.`;
 export const UNSURE = (files: readonly string[]): string => `The AI could not tell about ${named(files)}.`;

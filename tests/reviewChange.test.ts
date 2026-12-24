@@ -114,7 +114,7 @@ describe("amc review", () => {
     put("many.ts", `${"w".repeat(70)}\n`.repeat(2900)); git("add", ".");
     const long = `diff --git a/many.ts b/many.ts\n--- /dev/null\n+++ b/many.ts\n@@ -0,0 +1,2900 @@\n${`+${"w".repeat(70)}\n`.repeat(2900)}`;
     writeFileSync(join(here.folder, "change.diff"), long);
-    expect((await review([], { diff: "change.diff" })).errors).toBe(`This change is too long for one review: 14 parts, and ${MAX_PARTS} is the limit. AMC reviewed nothing. Name one folder or file: amc review -- src/api`);
+    expect((await review([], { diff: "change.diff" })).errors).toBe(`This change is too long for one review: 14 parts, and ${MAX_PARTS} is the limit. AMC reviewed nothing. Make a smaller one, for example: git diff -- src/api > change.diff`);
     // Git stands inside the fence, which keeps 64,000 bytes. One file that is longer is named, and the others are reviewed.
     put("src/a.ts", "one\ntwo\nthree\nfour\n");
     here.ai.replies = [clean];
@@ -124,7 +124,7 @@ describe("amc review", () => {
     expect([here.ai.sent.length, end]).toEqual([1, 1]);
     for (let at = 0; at < 6; at++) put(`big${at}.ts`, `${"v".repeat(70)}\n`.repeat(700));
     git("add", ".");
-    expect((await review()).errors).toContain(`This change is too long for one review: more than ${MAX_PARTS} parts`);
+    expect((await review()).errors).toBe(`This change is too long for one review: more than ${MAX_PARTS} parts, and ${MAX_PARTS} is the limit. AMC reviewed nothing. Name one folder or file: amc review -- src/api`);
     expect(here.ai.sent).toHaveLength(1);
   });
 
@@ -139,7 +139,8 @@ describe("amc review", () => {
     expect(given(here.ai.sent[0]!)).toMatch(/File: gone\.ts[\s\S]*-y[\s\S]*File: src\/a\.ts[\s\S]*-three/);
     await review(["src"], { against: "main" });
     expect(given(here.ai.sent[1]!)).not.toContain("gone.ts");
-    expect((await review(["s*"], { against: "main" })).out).toBe("There is no change to review here.\n");
+    expect(await review(["s*"], { against: "main" })).toEqual({ out: "", errors: "AMC finds no file or folder s* here, and no change with this name. AMC reviewed nothing.", code: 1 });
+    expect((await review([".gitignore"], { against: "main" })).out).toBe("There is no change to review here.\n");
     expect((await review([], { against: "--output=x" })).errors).toBe("Git does not know \"--output=x\" in this folder. See the names with: git branch --all");
     expect(existsSync(join(here.folder, "x"))).toBe(false);
     git("checkout", "-q", "--orphan", "alone"); git("commit", "-qm", "other");
@@ -157,7 +158,7 @@ describe("amc review", () => {
     expect(here.ai.sent).toEqual([]);
   });
 
-  it("starts no program that the settings of the folder name, and a filter from there can write nothing", async () => {
+  it("starts no program that the settings of the folder name, and a filter from there can write nothing", async ctx => {
     begin();
     const mark = join(here.folder, "ran"), script = join(here.folder, ".git", "planted");
     writeFileSync(script, `#!/bin/sh\necho x >> '${mark}'\ncat\n`); chmodSync(script, 0o755);
@@ -169,7 +170,7 @@ describe("amc review", () => {
     expect(given(here.ai.sent[0]!)).toContain("File: src/a.ts");
     // A filter runs, whatever switches Git gets. The fence of this computer holds it back.
     git("config", "filter.x.clean", script); writeFileSync(join(here.folder, ".gitattributes"), "*.ts filter=x\n");
-    if (!await runGit(here.folder, ["rev-parse", "HEAD"]).then(() => true, () => false)) return;
+    if (!await runGit(here.folder, ["rev-parse", "HEAD"]).then(() => true, () => false)) { ctx.skip("This computer has no fence."); return; }
     here.person(true);
     await runReview([], { ai: "ollama/small", baseUrl: here.ai.url }, { write: () => undefined, error: () => undefined, exit: () => undefined, readPipe: async () => "", setUp: setUpFolder });
     expect(here.ai.sent).toHaveLength(2);
@@ -221,6 +222,57 @@ describe("amc review", () => {
     expect((await review(["-"], { pipe: PATCH, ai: "ollama" })).errors).toBe("Name the model as well, for example: amc review --ai ollama/<model>.");
     expect(JSON.parse((await review([], { diff: "nothing.diff", json: true })).out)).toMatchObject({ remarks: null, exitCode: 1, refusal: expect.stringContaining("nothing.diff") });
     expect(here.ai.sent).toEqual([]);
+  });
+
+  /** What a shell makes of the command in a sentence of AMC: its words, one on each line. */
+  const words = (sentence: string): string[] => execFileSync("sh", ["-c", `printf '%s\\n' ${/Type (git diff .*?) > change\.diff/.exec(sentence)![1]!}`], { cwd: here.folder, encoding: "utf8" }).trimEnd().split("\n");
+
+  it("shows the names of a change on one line, and puts only a harmless word into a command", async () => {
+    begin();
+    const odd = "a;touch PWNED;$(touch PWNED) `touch PWNED`.txt";
+    put(odd, `${"w".repeat(70)}\n`.repeat(2900)); git("add", ".");
+    const first = await review();
+    expect(words(first.errors)).toEqual(["git", "diff", "HEAD", "--", odd]);
+    expect(existsSync(join(here.folder, "PWNED"))).toBe(false);
+    git("commit", "-qm", "second"); git("checkout", "-qb", "work", "HEAD~1"); put("it's.txt", `${"w".repeat(70)}\n`.repeat(2900)); git("add", "."); git("commit", "-qm", "third");
+    expect(words((await review([], { against: "main" })).errors)).toEqual(["git", "diff", "--merge-base", "main"]);
+    // Git writes such a name with codes, and a stranger can write them as well.
+    const codes = String.raw`\033]0;x\007\033[2K\r\nThe AI found nothing to repair in 9 files.`;
+    const change = [`.env${codes}`, `pic${codes}`, `new${codes}`].map((name, at) => `diff --git "a/${name}" "b/${name}"\nnew file mode 100644\n${at === 1 ? "Binary files /dev/null and b/x differ\n" : `--- /dev/null\n+++ "b/${name}"\n@@ -0,0 +1 @@\n+x\n`}`).join("");
+    here.ai.replies = ["It looks fine to me."];
+    const { out, errors } = await review(["-"], { pipe: change });
+    // eslint-disable-next-line no-control-regex
+    for (const said of [out, errors]) expect(said).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
+    expect(errors).not.toMatch(/^The AI found nothing/m);
+    expect(errors).toContain("There are no lines to read in: pic");
+    expect(errors).toContain("The AI gave no answer that AMC can read about new");
+  });
+
+  it("does not say that there is no change when it left something out", async () => {
+    begin();
+    put(".env", "KEY=second\n");
+    expect(await review()).toMatchObject({ out: "AMC reviewed nothing.\n", code: 0, errors: expect.stringContaining("AMC sent nothing of 1 file") });
+    put("change.diff", PATCH); put(".DS_Store", "x");
+    const named = await review(["change.diff"]);
+    expect(named.out).toBe("AMC reviewed nothing.\n");
+    expect(named.errors).toContain("name it with --diff: amc review --diff change.diff");
+    here.ai.replies = [clean];
+    put("src/a.ts", "one\n");
+    expect((await review()).errors).not.toContain(".DS_Store");
+    expect(here.ai.sent).toHaveLength(1);
+  });
+
+  it("does not call a file good that the AI could not judge or read only in part", async () => {
+    begin();
+    put("src/a.ts", "one\n");
+    here.ai.replies = [sent => `VERDICT ${code(sent)} UNSURE`];
+    const unsure = await review();
+    expect(unsure).toMatchObject({ out: "This is advice; it approves nothing.\n", errors: expect.stringContaining("The AI could not tell about src/a.ts.") });
+    git("checkout", "-q", "--", "."); put("long.ts", `${"w".repeat(60)}\n`.repeat(400)); git("add", ".");
+    here.ai.replies = [sent => { process.emit("SIGINT"); return `VERDICT ${code(sent)} CLEAN`; }, clean];
+    const half = await review();
+    expect(half).toMatchObject({ out: "This is advice; it approves nothing.\n", code: 1 });
+    expect(half.errors).toMatch(/in 2 questions[\s\S]*Not reviewed: long\.ts\./);
   });
 
   it("stops after the question that is under way when somebody presses Ctrl-C", async () => {

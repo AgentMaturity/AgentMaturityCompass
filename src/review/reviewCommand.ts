@@ -1,6 +1,6 @@
 /** `amc review`: what an AI finds in the changes of this folder, each remark with its file, its line and a quote. */
 import { existsSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import { resolveAgentId } from "../fleet/paths.js";
 import { STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { aiAsTyped, aiInWords, findAi, splitAi, type AskAi } from "../cli/ask/askAi.js";
@@ -89,13 +89,22 @@ export async function runReview(paths: readonly string[], opts: ReviewOptions, h
     const { files, leftOut, noLines, unknown, change } = readable(pipe ? changeFromPipe(await host.readPipe()) : opts.diff !== undefined ? changeFromFile(resolve(opts.diff))
       : await changeFromGit(realpathSync(process.cwd()), { against: opts.against, paths, enough, ...(host.fence === undefined ? {} : { backend: host.fence }) }), fromGit);
     const beside = [...(unknown.length > 0 ? [words.NOT_KNOWN(unknown)] : []), ...(leftOut.length > 0 ? [words.LEFT_OUT(leftOut)] : []),
-      ...(noLines.length > 0 ? [words.NO_LINES(noLines)] : []), ...(change.tooLarge.length > 0 ? [words.TOO_LARGE_ALONE(change.tooLarge)] : [])];
+      ...(noLines.length > 0 ? [words.NO_LINES(noLines)] : []), ...(change.tooLarge.length > 0 ? [words.TOO_LARGE_ALONE(change.tooLarge, opts.against)] : [])];
     const about = { notReviewed: change.tooLarge, leftOut, noLines, unknownToGit: unknown };
     const parts = changeParts(files, MAX_JUDGED_CHARS);
-    if (change.more || parts.length > words.MAX_PARTS) throw new words.ReviewRefusal(words.TOO_LONG(change.more ? null : parts.length));
+    if (change.more || parts.length > words.MAX_PARTS) throw new words.ReviewRefusal(words.TOO_LONG(change.more ? null : parts.length, fromGit));
+    // Git says nothing about a name that it does not know, and a script would take that for a clean review.
+    const seen = [...files.flatMap(file => [file.path, file.was ?? file.path]), ...leftOut, ...noLines, ...unknown, ...change.tooLarge];
+    const missing = !fromGit ? [] : paths.filter(name => { const plain = posix.normalize(name).replace(/\/$/, ""); return !existsSync(name) && !seen.some(one => one === plain || one.startsWith(`${plain}/`)); });
+    if (missing.length > 0) throw new words.ReviewRefusal(words.NOT_THERE(missing));
     if (parts.length === 0) {
       const exitCode = change.tooLarge.length > 0 ? 1 : 0;
-      if (opts.json) json({ remarks: [], reviewed: [], ...about, unsure: [], droppedRemarks: 0, parts: [], usage: null, exitCode }); else { host.write(`${words.NOTHING_CHANGED}\n`); beside.forEach(say); }
+      if (opts.json) json({ remarks: [], reviewed: [], ...about, unsure: [], droppedRemarks: 0, parts: [], usage: null, exitCode }); else {
+        host.write(`${beside.length === 0 ? words.NOTHING_CHANGED : words.NOTHING_REVIEWED}\n`);
+        beside.forEach(say);
+        const patch = fromGit ? paths.find(name => /\.(?:diff|patch)$/.test(name)) : undefined;
+        if (patch !== undefined) say(words.HOLDS_A_CHANGE(patch));
+      }
       host.exit(exitCode);
       return;
     }
@@ -122,7 +131,7 @@ export async function runReview(paths: readonly string[], opts: ReviewOptions, h
     if (opts.json) {
       json({ remarks: review.remarks, reviewed, ...about, notReviewed, unsure, droppedRemarks: review.dropped, parts: review.parts, usage: review.usage, exitCode, ...(review.problem === null ? {} : { problem: review.problem }) });
     } else {
-      show(review, reviewed.length, host.write);
+      show(review, reviewed.filter(file => !unsure.includes(file) || review.remarks.some(remark => remark.file === file)).length, host.write);
       for (const line of [...(unsure.length > 0 ? [words.UNSURE(unsure)] : []), ...(review.dropped > 0 ? [words.DROPPED(review.dropped)] : []), ...(unreadable.length > 0 ? [words.UNREADABLE(unreadable)] : []),
         ...(review.problem === null ? [] : [review.problem]), ...(review.notReached.length > 0 ? [words.NOT_REACHED(review.notReached)] : [])]) say(line);
       const records = review.parts.flatMap(part => part.record ?? []);

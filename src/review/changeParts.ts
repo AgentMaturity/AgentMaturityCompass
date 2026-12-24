@@ -13,7 +13,7 @@ interface ChangedLine { readonly text: string; readonly side: Side; readonly lin
 export interface ChangedPlace { readonly head: string; readonly from: number; readonly lines: readonly ChangedLine[] }
 export interface ChangedFile {
   readonly path: string;
-  /** The earlier name of a file that has a new one now. */
+  /** The earlier name of a file that has a new one now, or the file that it was copied from. */
   readonly was: string | null;
   readonly kind: "new" | "removed" | "renamed" | "changed";
   /** Other rights, for example. */
@@ -79,10 +79,11 @@ export function readChange(text: string): ChangedFile[] {
 }
 
 function header(file: Draft, line: string): void {
-  const [, word, value] = /^(new file|deleted file|rename from|rename to|copy to|old mode|new mode|Binary files|GIT binary patch)(?: (.*))?$/.exec(line) ?? [];
+  const [, word, value] = /^(new file|deleted file|rename from|rename to|copy from|copy to|old mode|new mode|Binary files|GIT binary patch)(?: (.*))?$/.exec(line) ?? [];
   if (word === "new file") file.kind = "new";
   else if (word === "deleted file") file.kind = "removed";
   else if (word === "rename from") { file.kind = "renamed"; file.was = plainName(value ?? ""); }
+  else if (word === "copy from") file.was = plainName(value ?? "");
   else if (word === "rename to" || word === "copy to") file.path = plainName(value ?? "");
   else if (word === "old mode" || word === "new mode") file.notes.push(line);
   else if (word !== undefined) file.noLines = true;
