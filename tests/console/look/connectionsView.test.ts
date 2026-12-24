@@ -252,11 +252,11 @@ test("the two template paths and an empty month do not inflate the board", () =>
   expect(verify(full)).not.toMatch(/No verified event|No qualified/);
 });
 
-test("Teams starts with four switches and exposes twelve more, including on saved channels", () => {
+test("Teams starts with four switches and exposes thirteen more, including on saved channels", () => {
   const page = verify({...full,view:"messages"});
   expect(page).toContain("Where do I get this address?");
   expect(page.match(/name="events"[^>]* checked/g)).toHaveLength(4);
-  expect(page.match(/name="events"/g)).toHaveLength(16);
+  expect(page.match(/name="events"/g)).toHaveLength(17);
   expect(page.match(/<summary>More<\/summary>/g)).toHaveLength(2);
   expect(page.indexOf("teams-address")).toBeLessThan(page.indexOf("event-PROJECT_WAITING"));
 });
