@@ -42,7 +42,7 @@ An owner can give everybody in the workspace a start. **Suggest my settings to e
 - The suggestion stands in `.amc/ops-policy.yaml` under `startSettings`. AMC signs the change and leaves a signed note, as for the other settings of the workspace.
 - **Suggest nothing** takes it away. Who has used the set keeps the settings.
 
-In a terminal, in the folder of the workspace: `amc settings use usual-here`. An owner suggests with `amc settings set start.for-everybody look.theme=dark chat.effort=high`. This takes the place of what was suggested before.
+In a terminal, in the folder of the workspace: `amc settings use usual-here`. An owner suggests with `amc settings set start.for-everybody look.theme=dark chat.effort=high`. This takes the place of what was suggested before. AMC signs it, so the terminal needs the passphrase of the key store, as for every setting of the workspace.
 
 A value that nobody may change is something else: the organisation sets it in its managed policy, see below.
 
