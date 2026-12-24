@@ -16,12 +16,14 @@
 @property (strong) NSMutableArray<NSString *> *told, *went;
 @property NSUInteger choosers;
 @property (copy) NSURL *chosen; // in File, Check a File
-@property BOOL loaded;
+@property BOOL loaded, looks;
 @end
 @implementation TestApp
 - (void)openAMC:(id)sender {}
 - (void)tell:(NSString *)message detail:(NSString *)detail { [self.told addObject:message]; }
-- (void)refreshStatus {}
+// AMC answers with a person as soon as `looks` is on.
+- (void)refreshStatus { if (self.looks) [super refreshStatus]; }
+- (void)runMenuScript:(NSString *)reason done:(void (^)(id))done { done(@{@"who": @"owner", @"rows": @[]}); }
 - (void)loadPage:(NSString *)page { [self.went addObject:page]; }
 - (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple on:(NSWindow *)window completion:(void (^)(NSArray<NSURL *> *))finish { self.choosers++; finish(check && !multiple && self.chosen ? @[self.chosen] : nil); }
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation { self.loaded = YES; }
@@ -97,7 +99,9 @@ int main(int argc, const char *argv[]) {
     [app giveFileToChecker];
     assert(AMCFileToCheck);
     stand(@"assets/desktop-check.html");
-    [app giveFileToChecker];
+    app.looks = YES;
+    [app refreshStatus];
+    app.looks = NO;
     until(^BOOL { return !AMCFileInHand && [run(held) length]; });
     assert([run(held) isEqual:@"Größe 1.amcaudit|sealed words"] && !app.choosers && app.told.count == 5);
     assert([run(@"return document.activeElement.id + '|' + document.getElementById('status').textContent") isEqual:@"code|"]);
