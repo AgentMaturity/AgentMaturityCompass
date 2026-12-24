@@ -84,6 +84,8 @@ export interface ToolApprovalGateOptions {
   readonly gatesClasses?: ReadonlySet<ActionClass>;
   /** Tools never asked about even when their class is gated (a mode's `ask_user`). */
   readonly exemptToolNames?: readonly string[];
+  /** A person answers every question, also one about reading: no signed exception answers it, and one yes is the least. */
+  readonly everyStep?: true;
   /**
    * HP-28 (review M4): a person can answer a question this gate would not have asked, such as a PermissionRequest hook's
    * "ask" (a terminal or the chat approval channel). Absent: such an "ask" is refused at once instead of waiting.
@@ -112,6 +114,7 @@ function refusalText(decision: ApprovalDecision, toolName: string): string {
 /** One question: about the authorization intent when the call has one, else about the raw call as before. */
 async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions, call: {
   readonly callId: string; readonly toolName: string; readonly where: string; readonly signal?: AbortSignal;
+  readonly actionClass: ActionClass | null;
   readonly intent: AuthorizationIntentResult | null; readonly legacyPayload: Record<string, unknown>;
   readonly display: ApprovalAskDisplay; readonly argumentCoercions?: ToolCallRequest["argumentCoercions"];
 }): Promise<ApprovalDecision> {
@@ -122,8 +125,8 @@ async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions,
     toolCallId: call.callId,
     toolName: call.toolName,
     // An authorized class is approved under its own signed rule; a grant under another class never matches it.
-    actionClass: intent?.payload.actionClass ?? reviewedClass ?? options.actionClass,
-    ...(options.detached ? { classFloor: options.actionClass, humanRequired: true as const } : {}),
+    actionClass: intent?.payload.actionClass ?? reviewedClass ?? (options.everyStep && call.actionClass === "READ_ONLY" ? call.actionClass : options.actionClass),
+    ...(options.detached ? { classFloor: options.actionClass, humanRequired: true as const } : options.everyStep ? { humanRequired: true as const } : {}),
     riskTier: options.riskTier,
     question: intent === null ? `The agent wants to call "${call.toolName}" ${call.where}.` : `${intent.question} ${call.where}.`,
     // Hashed into the engine request's `intentHash`, so the grant is bound to THESE facts and a later call with
@@ -161,7 +164,7 @@ export function gateToolCallsOnApproval(
     gates: (call) => asks(call.name, call.actionClass),
     ...(options.forcedQuestions === true ? { forcedQuestions: true } : {}),
     ask: async (execution, intent) => {
-      const decision = await ask(approval, options, { callId: execution.callId, toolName: execution.name, intent,
+      const decision = await ask(approval, options, { callId: execution.callId, toolName: execution.name, actionClass: execution.actionClass, intent,
         where: `from inside the program of call ${execution.rootCallId}`, signal: execution.signal,
         legacyPayload: { toolName: execution.name, arguments: execution.arguments }, display: { arguments: execution.arguments } });
       return decision.proceed ? { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] } : null;
@@ -208,7 +211,7 @@ export function gateToolCallsOnApproval(
         return inner.execute({ ...request, refusedBeforeApproval: early,
           beforeEffect: () => `not run: the automatic checks refused it before anyone was asked (${early.reason})` });
       }
-      const decision = await ask(approval, options, { callId: request.callId, toolName: request.toolName, intent,
+      const decision = await ask(approval, options, { callId: request.callId, toolName: request.toolName, actionClass: classOf(request.toolName, request.rawArguments), intent,
         where: `during turn ${request.turn}, step ${request.step}`, signal: request.signal,
         // Without an intent, the model's own arguments, verbatim.
         legacyPayload: { toolName: request.toolName, rawArguments: request.rawArguments }, display: { rawArguments: request.rawArguments },

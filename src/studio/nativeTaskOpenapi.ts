@@ -1,3 +1,4 @@
+import { NATIVE_TASK_WAYS } from "../acp/acpRuntimeContracts.js";
 import { aiCodes } from "../llm/aiFailures.js";
 import { completionStatuses, completionReasons } from "../agent/taskCompletion.js";
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
@@ -17,7 +18,7 @@ const uuid = { type: "string", format: "uuid" };
 const digest = { type: "string", pattern: "^[a-f0-9]{64}$" };
 const provider = { type: "string", enum: [...STUDIO_NATIVE_PROVIDERS, "chatgpt", "ondevice"] };
 const tools = { type: "string", enum: ["none", "workspace", "web"] };
-const way = { type: "string", enum: ["plan"], description: "How the AI works for this one message of a chat with a folder. plan: the answer only reads and ends with a plan. Without it the AI works as usual." };
+const way = { type: "string", enum: [...NATIVE_TASK_WAYS], description: "How the AI works for this one message of a chat with a folder. plan: the answer only reads and ends with a plan. read: it only reads. ask-all: it asks before every step, also before it reads. Without it the AI works as usual." };
 const toolNames = { type: "array", items: { type: "string", pattern: "^[a-z][a-z0-9_.-]{0,127}$" },
   minItems: 1, maxItems: 64, uniqueItems: true, description: "Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting this list keeps the full signed scope." };
 const chatSettings = { type: "object", maxProperties: 64, additionalProperties: { description: "A yes or no, a number, words, a list of words, or words by name." } };
@@ -306,7 +307,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       tools: { type: "array", items: object({ name: string, actionClass: string, paths: strings, deniedPaths: strings, hosts: strings, binaries: strings,
         nativeSandbox: { oneOf: [{ type: "null" }, object({ kind: { type: "string", enum: ["linux-bwrap", "os-native"] }, writableDirectories: strings,
           egress: object({ allowHosts: strings }), readDeny: strings, maxProcesses: integer }, ["kind", "writableDirectories"])] }
-      }) }, message: string }),
+      }) }, message: string, ways: { type: "array", items: way, description: "The ways that a message in a chat with this folder and agent may have." },
+      questions: { type: "boolean", const: true, description: "In a new chat with this folder the AI may ask the person questions." } }, undefined, ["ways", "questions"]),
     NativeTaskOptions: object({ schemaVersion: { type: "string", const: "2026-09-08" }, agentId: agent, demo: bool,
       providers: { type: "array", items: object({ id: provider, local: bool, refused: { const: "rules" },
         web: object({ available: bool, message: string, cost: string }, ["available", "message"]),

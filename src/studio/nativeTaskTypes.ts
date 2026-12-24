@@ -5,6 +5,7 @@ export { isPersonOnlyProvider, isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, STUD
 import type { DelegationChainView } from "../agent/delegationChain.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import type { AcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
+import type { NativeTaskWay } from "../acp/acpRuntimeContracts.js";
 import type { ExecutionStatus } from "../execution/executionContract.js";
 import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
 import type { TrialLaunch } from "./nativeTrial.js";
@@ -44,7 +45,7 @@ export interface NativeTaskStart {
   readonly toolNames?: readonly string[];
   readonly validation?: NativeTaskValidationSelection;
   /** How the AI works for this one message (src/studio/chatWay.ts). */
-  readonly way?: "plan";
+  readonly way?: NativeTaskWay;
   readonly prompt: string;
   readonly maxSteps?: number;
   readonly maxTokens?: number;
@@ -65,7 +66,7 @@ export type NativeTaskPrompt =
   | { readonly prompt?: never; readonly input: NativeTaskStructuredInput };
 /** Keep the historical text-only NativeTaskStart type available to existing callers. */
 export type NativeTaskStartRequest = Omit<NativeTaskStart, "prompt"> & NativeTaskPrompt;
-export type NativeTaskTurn = NativeTaskPrompt & { readonly clientRequestId: string; readonly expectedRevision: number; readonly way?: "plan" };
+export type NativeTaskTurn = NativeTaskPrompt & { readonly clientRequestId: string; readonly expectedRevision: number; readonly way?: NativeTaskWay };
 export interface NativeTaskInputCapabilities {
   readonly formats: readonly ("text" | NativeTaskStructuredInput["format"])[];
   readonly imageMimeTypes: readonly string[]; readonly audioMimeTypes: readonly string[];
@@ -95,6 +96,8 @@ export interface NativeTaskToolScope {
     readonly nativeSandbox: { readonly kind: "linux-bwrap" | "os-native"; readonly writableDirectories: readonly string[];
       readonly egress?: { readonly allowHosts: readonly string[] }; readonly readDeny?: readonly string[]; readonly maxProcesses?: number } | null }[];
   readonly message: string;
+  /** The ways that a message here may have (src/studio/chatWay.ts), and whether the AI may ask the person questions in a new chat. */
+  readonly ways?: readonly NativeTaskWay[]; readonly questions?: true;
 }
 export interface NativeTaskConfiguration {
   readonly detachedAvailable?: boolean;
@@ -173,7 +176,7 @@ export interface NativeTaskView {
   /** Latest authenticated standing lists, separate from historical transcript and approvals. */
   readonly plans?: readonly NativeTaskPlan[];
   /** The way of the last message, and what its answer handed to the person (src/studio/handedOver.ts). */
-  readonly way?: "plan"; readonly handed?: import("./handedOver.js").HandedOver;
+  readonly way?: NativeTaskWay; readonly handed?: import("./handedOver.js").HandedOver;
   readonly usage?: NativeTaskUsage;
   readonly maxSteps: number; readonly maxTokens: number;
   /** The settings the chat started with, except for plain defaults. */

@@ -46,7 +46,8 @@ import { createAcpPermissionHandler } from "./acpPermission.js";
 import { readNativeApprovalActor } from "../setup/nativeApprovalIdentity.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
-import type { AcpForkSessionFactory, AcpForkSessionParams } from "./acpRuntimeContracts.js";
+import type { AcpForkSessionFactory, AcpForkSessionParams, NativeTaskWay } from "./acpRuntimeContracts.js";
+import { RECORD_TOOL_NAMES } from "../setup/startingRules.js";
 import { forkSession } from "../session/sessionResume.js";
 import { nativeStartNotice } from "../session/nativeSessionService.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
@@ -147,8 +148,8 @@ export interface AcpStdioInit {
   readonly trustWorkspace?: boolean;
   /** `--ask-user`: ask_user goes to the client as `_amc/ask_user`, answers signed host-side (WP40). Workspace tools only. */
   readonly askUser?: boolean;
-  /** The answers of this program only read and may end with a plan (src/agent/planMode.ts). In no digest: the next program of the same session may work as usual. */
-  readonly planMode?: true;
+  /** How the answers of this program work. In no digest: the next program of the same session may work as usual. */
+  readonly way?: NativeTaskWay;
   /** `--web-search-searxng`: the opt-in web_search provider origin (WP40). Workspace tools only. */
   readonly webSearchSearxng?: string;
   readonly expectedToolsDigest?: string;
@@ -320,6 +321,11 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     actionClass: actionClass as ToolApprovalGateOptions["actionClass"], riskTier: riskTier as ToolApprovalGateOptions["riskTier"] };
   // JSON.stringify loses Set members. Preserve the exact pre-mode encoding for earlier sessions.
   const modeIdentity = mode ? { approvalMode: mode.mode, gatesClasses: mode.gate ? [...mode.gate.gatesClasses].sort() : null } : {};
+  // This way asks before reading too. It takes the gate of `untrusted` for these answers, and both identities below keep the
+  // mode of the chat. The four tools that only write into the chat's own record need no yes.
+  const everything = init.way === "ask-all" && mode ? composeApprovalMode({ approvalMode: "untrusted" }) : undefined;
+  const strictGate = everything?.gate && { ...everything.gate, exemptToolNames: RECORD_TOOL_NAMES, everyStep: true as const };
+  const composed = everything && strictGate ? { mode: everything.mode, gate: strictGate } : mode;
   init = mergeScopedMcpSelection(init, init.workspace);
   if (init.mcpConfigSha256 !== undefined && init.mcpConfig === undefined) throw new NativeMcpConfigError("ACP MCP digest pin requires an explicit config path.", "mcp-config-unpaired");
   if (init.mcpConfig !== undefined && (tools !== "workspace" || !approval)) throw new Error("ACP MCP requires --tools workspace and a signed approval gate.");
@@ -428,7 +434,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       policyDigest: sha256Hex(JSON.stringify({ tools: init.tools ?? tools, signedTools: tools === "workspace" ? loadVerifiedToolsConfigSnapshot(params.workspace).digestSha256 : null, approval, ...modeIdentity, mcp: mcpIdentity,
         ...(validation === undefined ? {} : { validation }),
         ...toolScope })),
-      ...(mode ? { composedApproval: mode } : {}), ...(init.planMode ? { planMode: true as const } : {}),
+      ...(composed ? { composedApproval: composed } : {}), ...(init.way === "plan" ? { planMode: true as const } : init.way === "read" ? { planMode: "read" as const } : {}),
       ...(init.steeringTaskId !== undefined && init.askUser !== true && init.toolNames?.includes("ask_user") ? { questionsEndAnswer: true as const } : {}),
       tools, maxSteps, ...shellOptIn, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
       ...(validation === undefined ? {} : { validation }), ...lease,
@@ -448,7 +454,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const nativeSession = (session: AgentSessionInit & { sessionId: string }, signal: AbortSignal, resumed: boolean, approvalRaised?: AcpApprovalRaisedHook) => prepareAcpNativeSession({
     // The original signed identity pins this recovery rule. A replacement writer can only summarize prior work.
     session: resumed && init.detachedTask ? recoveryOnly(session) : session, signal, ...(resumed ? { claimant } : {}),
-    ...(approval && !(resumed && init.detachedTask) ? { approval } : {}), ...(mcp.length ? { mcp: mcp.map(entry => entry.config) } : {}),
+    ...(approval && !(resumed && init.detachedTask) ? { approval: strictGate ?? approval } : {}), ...(mcp.length ? { mcp: mcp.map(entry => entry.config) } : {}),
     ...(init.credentialsHome === undefined ? {} : { credentialsHome: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { credentialsFile: init.credentialsFile }),
     initiator: init.initiator ?? cliInitiator(),

@@ -89,7 +89,7 @@ const FAILS = {
   untrusted: () => ["This computer does not trust this folder yet.",
     html`${KEPT} Its settings may come from somebody else. Look at them and trust them in the terminal: <code>amc trust workspace</code>`,
     AGAIN],
-  way: ({ why }) => ["AMC cannot plan first in this chat.", `${why ?? ""} ${KEPT} Press Plan first to turn it off.`.trim(), AGAIN],
+  way: ({ why }) => ["AMC cannot work in this way here.", `${why ?? ""} ${KEPT} Choose another way of working at the message box.`.trim(), AGAIN],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
   webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],

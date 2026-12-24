@@ -101,7 +101,7 @@ function writingNow(turn, view) {
   const step = turn.steps.at(-1);
   const searching = task?.tools === "web" && step?.status === "in_progress" && step.text === "web_search";
   const state = stopping ? "is stopping" : waitingLine(task, view.decisions, view.stale) ||
-    (searching ? "Searching the web" : view.waits && view.sent.newWay && !view.sent.there ? `is getting ready to ${view.sent.way ? "plan" : "work"}` : task ? "is writing" : "is getting ready");
+    (searching ? "Searching the web" : view.waits && view.sent.newWay && !view.sent.there ? `is getting ready to ${{ plan: "plan", read: "read" }[view.sent.way] ?? "work"}` : task ? "is writing" : "is getting ready");
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
   return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>${
     state}</span>${madeUpNote(ai)}</p>${steps(turn.steps)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>

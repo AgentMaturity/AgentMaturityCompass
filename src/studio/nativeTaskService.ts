@@ -33,10 +33,10 @@ import { settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
 import { folderChatMode } from "./folderChatApproval.js";
-import { namesForNewChat, pinnable } from "./chatToolNames.js";
+import { asksHere, namesForNewChat, pinnable } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
-import { assertWay, wayNow, withWay } from "./chatWay.js";
+import { assertWay, wayNow, waysHere, withWay } from "./chatWay.js";
 import { handedView } from "./handedOver.js";
 import { nativeTaskNames } from "./nativeTaskNames.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
@@ -251,17 +251,18 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     const tools = loadVerifiedToolsConfigSnapshot(workspace);
     let supportedTools: ReturnType<typeof offeredTools> = [];
     let toolBlockers: readonly string[] = [];
-    let ready = false;
+    let ready = false, folder = {};
     try {
       const readiness = checkToolsetReadiness(workspace, { snapshot: tools, ...(shellOptIn ? { unconfinedShell: shellOptIn } : {}) });
       supportedTools = offeredTools(tools, readiness.shell);
       const unmet = workspaceToolBlockers(workspace, readiness.blockers);
       toolBlockers = !supportedTools.length && !unmet.blockers.length ? ["None of the signed tools can run in this Studio session."] : unmet.blockers;
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
+      if (ready && !actor.demo) folder = { ways: waysHere(workspace, actor.agentId), ...(asksHere(workspace, actor, selectSupportedNativeTools(tools)) ? { questions: true } : {}) };
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
     const providers = webOptions(workspace, actor, await describeProviders(actor.demo, actor.plan));
     return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: LIMITS,
-      scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true,
+      scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true, ...folder,
         tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
           paths: t.allow?.paths ?? [], deniedPaths: t.deny?.paths ?? [], hosts: t.allow?.hostAllowlist ?? [], binaries: t.allow?.binariesAllowlist ?? [],
           nativeSandbox: t.nativeSandbox ?? null })),

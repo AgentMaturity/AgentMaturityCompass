@@ -7,6 +7,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { goesTo, madeUp, modelOf, nameOf } from "./ais.js";
 import { codex, scope } from "./programView.js";
+import { underField, wayPill } from "./ways.js";
 
 const TALLEST = 200; // pixels, as in chat.css
 export const field = () => document.getElementById("c-in");
@@ -51,8 +52,9 @@ export function write(text) {
 const chip = ({ name, type }, index) => html`<li>${ico(type === "image" ? "picture" : "file", 18)}<span>${name}</span>
   <button type="button" class="c-x"  data-act="drop" data-val="${index}" aria-label="Take ${name} out">${ico("close", 16)}</button></li>`;
 
-const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="button" class="c-pill ${cls}" data-act="${act}"
-  aria-label="${label}">${
+/** `off`: why it cannot be pressed now. */
+export const pill = (act, name, label, { icon, cls = "", off = "" } = {}) => html`<button type="button" class="c-pill ${cls}" data-act="${act}"
+  aria-label="${label}"${off && html` disabled title="${off}"`}>${
   icon && ico(icon, 20)}<span>${name}</span>${ico("down", 16)}</button>`;
 
 const round = (busy, stopping, blocked) => (busy
@@ -61,10 +63,10 @@ const round = (busy, stopping, blocked) => (busy
 
 /** What stands under the field: where the next words go, and what the AI may use. */
 const line = (ai, folder, web, way) => (!ai ? "Write first. Then you choose which AI answers."
-  : `${web ? "It may search the web. " : folder && way ? "It only reads in the folder of this workspace and shows you a plan. " : folder ? "It may use the folder of this workspace, and asks before it changes something. " : ""}${goesTo(ai)}`);
+  : `${web ? "It may search the web. " : folder ? underField(way) : ""}${goesTo(ai)}`);
 
 /** A plan stands in front of the person and has no answer yet. */
-export const plansOpen = ({ task, way, declined }) => Boolean(way && task?.handed?.kind === "plan" && !task.handed.unconfirmed && !task.handed.answered && declined !== task.handed.turn);
+export const plansOpen = ({ task, declined }) => Boolean(task?.handed?.kind === "plan" && !task.handed.unconfirmed && !task.handed.answered && declined !== task.handed.turn);
 
 /** What the empty field says. A skill is offered where an owner has allowed one. */
 const hint = (ai, skilled, reply) => reply ? "What should be different?" : `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${skilled ? ", or type / for a skill" : ""}`;
@@ -81,7 +83,7 @@ export const bar = (view, big) => {
   return html`<form class="c-bar pane" data-act="send"${
   big && html` data-lamp="1.15"`}>
   <label class="sr" for="c-in">Your message</label>
-  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, skilled && !ai?.helperId, !busy && plansOpen(view))}">${typed}</textarea>
+  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, skilled && !ai?.helperId, !busy && view.way === "plan" && plansOpen(view))}">${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
   ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
@@ -89,8 +91,7 @@ export const bar = (view, big) => {
     ${ai?.helperId ? html`<i></i>` : html`${folder ? pill("may", "A folder", "What it may use: a folder", { icon: "folder" })
     : view.web ? pill("may", "The web", "What it may use: the web", { icon: "globe" })
     : pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" })}
-    ${folder && html`<button type="button" class="c-pill" data-act="plan-first" aria-pressed="${view.way === "plan"}"${
-    busy && html` disabled title="Send now goes to the answer that is being written, and that one keeps its way."`}>${ico("list", 20)}<span>Plan first</span></button>`}
+    ${folder && wayPill(view)}
     <button type="button" class="c-round${Object.keys(view.tune ?? {}).length > 0 ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
     ${busy && task?.tools === "workspace" && !task.trial && !stopping && html`<button class="c-act" type="submit"
       ${(view.steering || view.stale) && html` disabled`}>Send now</button>`}

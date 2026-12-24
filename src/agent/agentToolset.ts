@@ -167,7 +167,7 @@ export interface AgentToolsetOptions {
   /** Skill roots `skill.load` advertises and loads from. Defaults to the workspace's own `.amc/skills`. */
   readonly skillRoots?: readonly string[];
   /** Plan mode (SH-LOOP-04): narrow the registry to READ_ONLY before any call. The names withheld are `planModeWithheld`. */
-  readonly planMode?: boolean;
+  readonly planMode?: boolean | "read";
   /** Session the evidence rows belong to. Defaults to a per-agent bucket. */
   /**
    * The session tool evidence belongs to. REQUIRED, and deliberately so.
@@ -718,7 +718,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
 
   // HP-08: plan_exit exists only in a plan-mode turn; it records the plan and ends the turn, and changes no mode.
   if (options.planMode === true && recorder !== undefined) registry.define(planExitTool((row) => recorder.recordProjectedEvidence(row)));
-  const planModeWithheld = options.planMode === true ? applyPlanMode(registry) : null;
+  const planModeWithheld = options.planMode ? applyPlanMode(registry) : null;
   const seam = pipelineToolSeam({ registry, pipeline, agentId });
   const closeHandles = (): void => { ledgerHandle?.close(); ledgerHandle = null; journal?.close(); journal = null; };
   const hasOwnedWork = (): boolean => activeShells.size > 0 || shellCleanup.size > 0 || background.hasOwnedWork() || delegates.hasOwnedWork();
