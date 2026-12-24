@@ -8,5 +8,11 @@ export const TOLD_SETTINGS = {
     find: "output style tone length concise verbose explanatory learning formal personality", chat: true, takesEffect: "chat",
     control: { kind: "choice", values: { normal: "Normal", short: "Short", thorough: "Thorough", explains: "Explains", teaches: "Teaches me", formal: "Formal", asks: "Asks back" }, default: "normal" },
     reads: ANSWER_STYLES
+  },
+  "chat.about-me": {
+    group: "told", title: "Use what AMC knows about me",
+    help: "Off: the AI gets no line and no text from About you. The rules of a folder and the way it answers stay. When you switch it off in a chat that goes on, older answers can still repeat your lines.",
+    find: "private memory personalization forget incognito without me", chat: true, takesEffect: "chat",
+    control: { kind: "switch", default: true }
   }
 } as const satisfies Record<string, Setting>;

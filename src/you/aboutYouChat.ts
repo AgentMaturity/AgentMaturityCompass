@@ -40,8 +40,8 @@ export interface AboutYouInChat {
  * not go on with a chat that has some.
  */
 export function browserAboutYou(chat: Chat & { readonly principal: string | undefined }): AboutYouInChat {
-  const person = browserPerson(chat.principal);
-  return { ...(person === null ? {} : { part: partFor(person, chat) }), stops: rows => mustStop(person, chat, rows) };
+  const person = browserPerson(chat.principal), part = person === null ? undefined : partFor(person, chat);
+  return { ...(part === undefined ? {} : { part }), stops: rows => mustStop(person, chat, rows) };
 }
 
 /**
@@ -52,10 +52,19 @@ export function browserAboutYou(chat: Chat & { readonly principal: string | unde
 export function terminalAboutYou(chat: Chat & { readonly goesOn: boolean }): readonly ContextPlugin[] | null {
   const person = terminalPerson(chat.workspace);
   if (chat.goesOn && mustStop(person, chat, readNativeSessionEvents(chat.workspace, chat.sessionId))) return null;
-  return person === null || process.env[LIVE_FRAME_ENV] !== "1" ? [] : [partFor(person, chat)];
+  const part = person === null || process.env[LIVE_FRAME_ENV] !== "1" ? undefined : partFor(person, chat);
+  return part === undefined ? [] : [part];
 }
 
-const partFor = (person: string, chat: Chat): ContextPlugin => aboutYouContextPlugin({ person, sessionId: chat.sessionId, lines: () => linesFor(person, chat) });
+/**
+ * Set for the program of a chat in which the person wants to be nobody: `none`. The value can only take something away, so
+ * every other one counts as `none` too.
+ */
+export const CHAT_ABOUT_YOU_ENV = "AMC_CHAT_ABOUT_YOU";
+
+/** Nothing when the person switched it off for this chat. Then no mark of the person stands in the record of the parts either. */
+const partFor = (person: string, chat: Chat): ContextPlugin | undefined => process.env[CHAT_ABOUT_YOU_ENV] !== undefined ? undefined
+  : aboutYouContextPlugin({ person, sessionId: chat.sessionId, lines: () => linesFor(person, chat) });
 const kept = (person: string, { amcHome }: Chat): AboutYou | "damaged" => readAboutYou(person, amcHome === undefined ? {} : { amcHome });
 
 /** Whether the person and the project let every AI of this chat read the lines now. */

@@ -56,6 +56,12 @@ No AI gets the lines
 
 `amc me --json` shows word for word what goes along with a message, in `goesAlong`. When no line goes along, AMC sends exactly what it would send without this feature.
 
+## A chat without what AMC knows about you
+
+Press "Tune" before your first message and switch "Use what AMC knows about me" off. This chat then gets no line and no text from this page, and AMC keeps the chat like every other one. The rules of a folder and the way an AI answers stay. The signed record of the chat says that the switch was off.
+
+You can also switch it off in a chat that goes on. AMC then goes on in a copy without your lines, but the older answers in the copy can still repeat them. A chat with a folder keeps the choice it started with. In Settings, "What every AI is told", the same switch counts for all new chats, and so does `amc settings set chat.about-me off` in the terminal. For one chat in the terminal, start it with `AMC_CHAT_ABOUT_YOU=none amc agent-loop chat`.
+
 ## When you switch off an AI company
 
 No AI of that company gets the lines. ChatGPT, Codex and OpenAI are one company. As soon as one company is off, an AI gets no lines either when AMC cannot tell who reads them:

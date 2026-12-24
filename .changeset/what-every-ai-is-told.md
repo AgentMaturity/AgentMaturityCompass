@@ -10,4 +10,6 @@ Write one text that every AI you chat with gets, up to 4,000 characters, on the 
 
 Choose how an AI answers: Normal, Short, Thorough, Explains, Teaches me, Formal or Asks back. The setting `chat.style` counts for new chats, "Tune" and `/style` for one chat.
 
+Start a chat in which the AI gets nothing that AMC knows about you: "Use what AMC knows about me" under "Tune", or the setting `chat.about-me` for all new chats.
+
 freeze-exception: SH-UI - `amc me always` writes the text for every AI in the terminal.
