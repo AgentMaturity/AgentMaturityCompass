@@ -25,8 +25,12 @@ amc agent use salesbot
 amc fleet tag salesbot --owner "Priya Shah"
 ```
 
+AMC writes a first `.amc/fleet.yaml` when it makes the workspace, and `amc fleet init` puts your own name into it. Once the
+file holds settings of your own, the command leaves it as it is and says so. Change the file, then sign it with
+`amc fix-signatures`.
+
 `amc fleet tag <agent> --owner "<name>"` names the person or team answerable for an agent. `--env` still sets the
-environment, and both can be given together.
+environment, and both can be given together. AMC then saves both, or neither when it cannot read a file it needs.
 
 ## Which agent a command means
 

@@ -201,6 +201,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     }, undefined, ["verdict"]),
     NativeTask: object({ taskId: digest, sessionId: nullableString, agentId: agent, revision: integer,
       title: { ...string, description: "The name that the person gave, or the first words of the first message." },
+      named: { const: true, description: "The person gave the title. Without this field the title holds words of the chat." },
       forkedFrom: { ...digest, description: "The chat that this one comes from." }, continuedBy: { ...digest, description: "The chat that goes on in place of this one. This one takes no more messages." },
       queue: ref("NativeTaskQueue"),
       trial: object({ projectId: string, headSeq: integer, headDigest: digest, answersDigest: digest, contextDigest: digest,
@@ -236,7 +237,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
+    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

@@ -2,13 +2,15 @@
  * P2-06-D4: `amc backup restore` decides every refusal before it writes. A restore with --force into another
  * workspace's initialised directory is refused and leaves that workspace's bytes unchanged.
  */
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import Database from "better-sqlite3";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { createBackup, printBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import { setMode } from "../src/mode/mode.js";
 import { readStoreHead } from "../src/session/ledgerHeadAnchor.js";
 import { closeSqlitePool } from "../src/storage/sqlitePool.js";
 import { JsonlSessionEventStore } from "../src/persistence/jsonl/jsonlSessionEventStore.js";
@@ -73,6 +75,30 @@ function setup() {
   const backup = createBackup({ workspace: a, outFile: join(root, "a.amcbackup") });
   return { root, a, b, backup };
 }
+
+it("amc backup restore asks for the owner of the workspace it names, also when it starts in another folder", () => {
+  const { root, a, backup } = setup(), target = join(root, "c"), elsewhere = join(root, "elsewhere");
+  mkdirSync(elsewhere);
+  const restore = () => {
+    const run = spawnSync(process.execPath, ["--import", resolve("node_modules/tsx/dist/loader.mjs"), resolve("src/cli.ts"), "backup", "restore", backup.outFile,
+      "--workspace", a, "--to", target, "--pubkey", join(a, ".amc", "keys", "auditor_ed25519.pub")], { cwd: elsewhere, env: { ...process.env, NO_COLOR: "1" }, encoding: "utf8", timeout: 120_000 });
+    return { status: run.status, said: `${run.stdout}${run.stderr}` };
+  };
+  const records = () => {
+    const ledger = openLedger(a, { readonly: true });
+    try { return ledger.getAllEvents().filter(event => event.meta_json.includes("BACKUP_RESTORE_RESULT")).length; } finally { ledger.close(); }
+  };
+  setMode(a, "agent");
+  const refused = restore();
+  expect(refused.status, refused.said).toBe(1);
+  expect(refused.said).toContain("Command 'backup restore' is blocked in agent mode. Switch to owner mode with: amc mode owner");
+  expect({ target: existsSync(target), records: records() }).toEqual({ target: false, records: 0 });
+
+  setMode(a, "owner");
+  const restored = restore();
+  expect(restored.said).toContain(target);
+  expect({ target: existsSync(target), records: records() }).toEqual({ target: true, records: 1 });
+}, 120_000);
 
 it("refuses --force into another workspace and leaves its bytes unchanged", async () => {
   const { a, b, backup } = setup();

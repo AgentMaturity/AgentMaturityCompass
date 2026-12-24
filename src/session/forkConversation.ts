@@ -63,6 +63,8 @@ function wholeResult(source: EvidenceEvent): { readonly whole?: { readonly bytes
 export interface ForkPart {
   readonly source: EvidenceEvent;
   readonly copy: (session: SessionService) => SessionEventRef;
+  /** What the AI of the old chat was thinking, not what it said. */
+  readonly thought?: true;
 }
 
 /** Preflight every byte and supported dependency BEFORE a child or writer exists.
@@ -142,7 +144,7 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
     } else {
       return historyRefuse("UNSUPPORTED_FORMAT", "Fork conversation contains an unsupported role, kind or source event; no child was created.");
     }
-    return { source, copy };
+    return { source, copy, ...(entry.part.kind === "thinking" && { thought: true as const }) };
   });
   if (pending.size) historyRefuse("UNSEALED", "Fork conversation has unresolved tool calls; reconcile the parent explicitly.");
   return parts;
@@ -157,7 +159,9 @@ export function copyForkConversation(session: SessionService, parts: readonly Fo
     }
     const forkSource = { ...wholeResult(part.source), sessionId: part.source.session_id, eventId: part.source.id, eventHash: part.source.event_hash,
       turn: extractEnvelope(part.source.meta_json)!.turn };
-    const writer = writers.get(part.source.id), facts = { copiedEventId: copied.eventId, forkSource, ...(writer && { writer }) };
+    // A copied thought belongs to an earlier answer. Request assembly asks this mark who gets it back (historyRuleTwo.ts).
+    const writer = writers.get(part.source.id);
+    const facts = { copiedEventId: copied.eventId, forkSource, ...(writer && { writer }), ...(part.thought && { copiedThought: true }) };
     session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(facts), meta: facts });
   }
 }

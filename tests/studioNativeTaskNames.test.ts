@@ -86,14 +86,16 @@ describe("the name of a chat", () => {
     const id = chat(["How do I water tomatoes when it is very hot outside and nobody is at home?", "And in winter?"]), service = studio(), before = kept(id);
     const automatic = "How do I water tomatoes when it is very hot outside and";
     expect(titleOf(service, id)).toBe(automatic);
-    expect(service.title(actor, id, { title: "  Watering the garden " })).toMatchObject({ title: "Watering the garden", revision: 1, updatedAt: before.updatedAt });
+    expect(service.title(actor, id, { title: "  Watering the garden " })).toMatchObject({ title: "Watering the garden", named: true, revision: 1, updatedAt: before.updatedAt });
     expect(titleOf(service, id)).toBe("Watering the garden");
     expect(titleOf(studio(), id)).toBe("Watering the garden"); // AMC was started again
     const { name, ...rest } = kept(id);
     expect(rest).toEqual(before);
     expect(file(id)).not.toContain("garden");
     expect(Buffer.from(name!, "base64").toString("utf8")).not.toContain("garden");
-    expect(service.title(actor, id, { title: "" }).title).toBe(automatic);
+    const back = service.title(actor, id, { title: "" });
+    expect(back.title).toBe(automatic);
+    expect(back).not.toHaveProperty("named");
     expect(kept(id)).toEqual(before);
   });
 
@@ -144,6 +146,7 @@ describe("the name of a chat", () => {
     lockVault(root); vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
     const service = studio();
     expect(listed(service, id).title).toBe("AMC cannot read the words of this chat");
+    expect(listed(service, id)).not.toHaveProperty("named");
     expect(() => service.title(actor, id, { title: "Other" })).toThrow(expect.objectContaining({ statusCode: 409,
       message: "AMC could not lock this name away like your messages, so it did not save it. Unlock the vault, then try again." }));
     expect(kept(id)).toEqual(before);

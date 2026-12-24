@@ -30,10 +30,18 @@ refused (`src/domains/operatingProfiles/operatingProfileEmit.ts`,
 `assertOutsideSignedConfigTree`), because `.amc/**` holds signed configs and a
 file nobody signed must not look like one.
 
+A profile that you signed or changed stays as it is when you run
+`amc domain apply` again, and so does its signature. A profile from an older
+version of AMC stays too when AMC would write it differently now. The command
+says so. To get AMC's own profile again, name another file with
+`--profile-out <path>`.
+
 `amc domain apply` still writes exactly what it wrote at `8f57ce63`: the
 guardrails block in the agent config file (`AGENTS.md` by default) and
 `.amc/guardrails.yaml` for the agent. The profile is additive; every
 pre-existing JSON field keeps its name and type (`tests/domainApply.test.ts`).
+In `.amc/guardrails.yaml` your own rules and notes stay, and the command adds
+only the proposals that are missing.
 
 When the Digital Health Record question `HLT-DHR-1` is proposed, domain apply
 shows one **experimental** mapping to `L0-IDN-01`. It covers only AMC's own

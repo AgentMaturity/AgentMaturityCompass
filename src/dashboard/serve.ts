@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { extname, join, resolve } from "node:path";
 import { handleApiRoute } from "../api/index.js";
 import { resolveAgentId } from "../fleet/paths.js";
+import { requestUrl } from "../utils/controlHttpResponses.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { isWithin } from "../utils/pathSafety.js";
 import { agentDashboardDir } from "./build.js";
@@ -152,15 +153,8 @@ export async function serveDashboard(input: ServeDashboardInput): Promise<Dashbo
   const dashboardCapability = randomBytes(32).toString("base64url");
 
   const server: Server = createServer(async (req, res) => {
-    let url: URL;
-    try {
-      url = new URL(req.url ?? "/", "http://localhost");
-    } catch {
-      res.statusCode = 400;
-      res.setHeader("content-type", "text/plain; charset=utf-8");
-      res.end("Bad request");
-      return;
-    }
+    const url = requestUrl(req, res);
+    if (!url) return;
 
     if (url.pathname === "/api/v1/health" || url.pathname.startsWith("/api/v1/guardrails")) {
       res.setHeader("cache-control", "no-store");

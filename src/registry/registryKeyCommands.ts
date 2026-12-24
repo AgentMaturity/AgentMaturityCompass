@@ -14,9 +14,8 @@ export function registerRegistryRotateKey(registry: Command, kind: RegistryKind)
     .option("--key-out <file>", "where to write the new private key (outside the registry directory)")
     .action((opts: { dir: string; registryKey: string; keyOut?: string }) => {
       const params = { dir: opts.dir, registryKeyPath: opts.registryKey, keyOut: opts.keyOut };
-      // The bench registry commands run only in owner mode; the plugin registry commands have no mode gate.
-      const guard = () => assertOwnerMode(process.cwd(), "bench registry rotate-key");
-      if (kind === "bench") guard();
+      const guard = () => assertOwnerMode(process.cwd(), `${kind} registry rotate-key`);
+      guard();
       const out = kind === "bench" ? rotateBenchRegistryKey(params, { beforePublish: guard }) : rotatePluginRegistryKey(params);
       console.log(`Registry key rotated: ${out.pubPath}`);
       console.log(`key: ${out.keyPath}`);

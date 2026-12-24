@@ -15,7 +15,7 @@ test("the first action leads from Chat to evidence and a plan before the termina
   const start = read("docs/START_HERE.md").split("## First recorded action")[1]!.split("<!-- first-run:begin -->")[0]!;
   const preview = start.split("### Use a terminal")[0]!;
   expect(readme).toContain("(docs/START_HERE.md#first-recorded-action)");
-  const desktop = read("scripts/desktop/StudioApp.m");
+  const desktop = read("scripts/desktop/StudioApp.m") + read("scripts/desktop/StudioMainMenu.h");
   const assets = (file: string) => read("src/console/assets/" + file);
   const steps = preview.split("### Use your own AI")[0]!;
   expect(steps.match(/^\d+\. /gm)?.length).toBeLessThanOrEqual(7);

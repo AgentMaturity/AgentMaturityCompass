@@ -155,6 +155,8 @@ export function nativeTaskNames(workspace: string, descriptors: NativeTaskDescri
   function title(entry: Named): string {
     return given(entry) ?? entry.words?.title ?? NEW;
   }
+  /** Whether that name is one that the person gave. A notice of the computer never shows the words of a chat. */
+  function named(entry: Entry): boolean { return given(entry) !== undefined; }
 
   /** Sets the name that a person gave. Secrets in it are hidden, as in a message, and an empty one brings the automatic name back. */
   function give(entry: Named, input: unknown): void {
@@ -171,5 +173,5 @@ export function nativeTaskNames(workspace: string, descriptors: NativeTaskDescri
     const name = given(from);
     if (name !== undefined) rename(to, sealed(to.descriptor.taskId, name));
   }
-  return { look, lookForList, title, give, carry };
+  return { look, lookForList, title, named, give, carry };
 }

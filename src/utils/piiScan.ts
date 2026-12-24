@@ -22,11 +22,9 @@ export function visitStrings(value: unknown, visit: (path: string, text: string)
   }
 }
 
-function redactSnippet(input: string): string {
-  if (input.length <= 8) {
-    return "<REDACTED>";
-  }
-  return `${input.slice(0, 3)}***${input.slice(-3)}`;
+/** Shows the two ends of a value only when they are at most a fifth of it, so a short address or key stays hidden as a whole. */
+export function redactSnippet(input: string, shown = 3): string {
+  return input.length < shown * 10 ? "<REDACTED>" : `${input.slice(0, shown)}***${input.slice(-shown)}`;
 }
 
 /** The two formats recognise different path roots and quoting characters. */

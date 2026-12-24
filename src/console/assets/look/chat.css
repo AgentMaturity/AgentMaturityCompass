@@ -699,7 +699,7 @@
     font-size: 16.5px;
   }
 
-  .c-foot {
+  .c-do {
     margin-left: -9px;
   }
 
@@ -728,8 +728,8 @@
   }
 }
 
-/* A low window: the page itself moves, and no bar takes the room of the words. */
-@media (max-height: 560px) {
+/* A low window, and paper: the page itself moves, and no bar takes the room of the words. */
+@media print, (max-height: 560px) {
   [data-page=chat] main:has(.c-room:not(.is-new)) {
     height: auto;
   }
@@ -752,6 +752,18 @@
   .c-act.c-all {
     display: inline-flex;
   }
+}
+
+/* On paper stands the talk alone, in black. Safari cuts a line in two where a page ends inside a grid. */
+@media print {
+  [data-page=chat] main { --ink: black; --ink-2: #444; color: var(--ink); }
+  [data-page=chat] :is(.sky, .top, .tabs), .c-room > .c-list, .c-talk > .c-dock, .c-room .c-head button, .c-do { display: none; }
+  .c-room, .c-turns, .c-turn { display: block; }
+  .c-turn > * { margin-top: 22px; }
+  .c-turn > .c-you { width: fit-content; margin-left: auto; }
+  .c-talk :is(tr, .c-you) { break-inside: avoid; }
+  .c-talk :is(.w-table, pre) { overflow: visible; }
+  .c-talk pre { white-space: pre-wrap; }
 }
 
 /* ---- wishes of the person: from the system, or from Settings ---- */

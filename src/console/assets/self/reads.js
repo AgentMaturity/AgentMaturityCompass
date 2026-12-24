@@ -27,6 +27,7 @@ export function issue(error) {
   const { status, code, message } = error;
   if (code === "CATALOG_RECOVERY_ONLY") return "AMC was updated. First somebody must check what changed on the Build an agent page.";
   if (code === "ACCOUNT_NEEDED") return "This needs an account so AMC knows who decided.";
+  if (code === "AGENT_MODE") return "AMC is running for agents. Open it in owner mode.";
   if (code === "KEY_REVOKED") return "The key that signs this was taken back. Check the settings before trying again.";
   if (code === "REQUEST_CONFLICT" || code === "LIMITS_CHANGED") return "It changed while you were reading. Open it again.";
   if (/LOCK_BUSY/.test(message)) return "Another window is saving. Try again in a moment.";
