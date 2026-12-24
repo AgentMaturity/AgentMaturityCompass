@@ -14,6 +14,7 @@ import type { ToolHubService } from "../toolhub/toolhubServer.js";
 import { AI_REVIEW_TOOL, aiReviewFor } from "../residency/aiReview.js";
 import { studioRule } from "../approvals/approvalEligibility.js";
 import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
+import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { isToolhubCommand, privateCommandOption } from "../toolhub/commandArguments.js";
 import { displayWord } from "../toolhub/blastRadiusConsent.js";
 import { visibleApprovalName } from "../utils/terminalEscape.js";
@@ -303,6 +304,14 @@ function coercedCall(workspace: string, call: { toolName: string; rawArguments: 
   return { toolName: call.toolName, rawArguments: JSON.stringify(again.arguments), adjusted: again.coercions };
 }
 
+/** A check of this folder that AMC starts itself after changes. No AI called it, so its command comes from the signed list, and only while it is the recorded one. */
+function checkOfFolder(workspace: string, events: readonly EvidenceEvent[], sessionId: string, callId: string): { toolName: string; rawArguments: string } | null {
+  const started = events.map((row) => row.session_id === sessionId && row.event_type === "audit" ? meta(row) : {}).find((row) => row.phase === "check-start" && row.callId === callId);
+  const check = started && loadVerifiedToolsConfigSnapshot(workspace).config?.tools.afterEdits?.checks.find(({ id }) => id === started.checkId);
+  const rawArguments = check && JSON.stringify({ command: check.command, timeoutMs: check.timeoutMs ?? 120_000 });
+  return rawArguments && sha256Hex(rawArguments) === started.argumentsSha256 ? { toolName: "bash", rawArguments } : null;
+}
+
 /** The approval's own session row, then the tool call it asked about; null when no session recorded it. */
 function recordedCall(workspace: string, request: ApprovalRequestRecord): null | { toolName: string; rawArguments: string; adjusted?: Coercions } | { unavailable: string } {
   const events = loadCompleteSessionEventHistory({ workspace }).events;
@@ -310,7 +319,7 @@ function recordedCall(workspace: string, request: ApprovalRequestRecord): null |
   const callId = asked === undefined ? null : text(meta(asked).toolCallId);
   const call = callId === null ? undefined
     : events.find((row) => row.session_id === asked!.session_id && row.event_type === "tool/call" && meta(row).toolCallId === callId);
-  if (call === undefined) return null;
+  if (call === undefined) return callId === null ? null : checkOfFolder(workspace, events, asked!.session_id, callId);
   const payload = readEventPayload(workspace, call);
   if (payload.status !== "ok") return { unavailable: "the recorded arguments cannot be read here (the vault may be locked)" };
   if (sha256Hex(payload.bytes) !== call.payload_sha256) return { unavailable: "the recorded arguments failed their digest check, so they are not shown" };

@@ -21,11 +21,13 @@ In Pro, **Helpers may** has two choices:
 - **Only read** is the usual one.
 - **Do what this chat may do, with the same questions**: a helper can also change files, run commands and open web pages, as far as the chat itself can.
 
-A helper asks you wherever the chat would ask. The question stands in the chat like any other, with the line "The helper reviewer asks for this." Your yes counts for this one step of this one helper. A no ends only that step. While you think, the time of the answer and the time of that helper stand still.
+A helper asks you wherever the chat would ask. The question stands in the chat like any other, with the line "The helper reviewer asks for this." Your yes counts for this one step of this one helper. A no ends only that step. While you think, the time of the answer and the time of that helper stand still. A rule that lets a command run without a question counts for the chat, and a helper still asks.
 
 One helper at a time changes files. When a second one wants to, it hears that and gives back what should change. When you stop a helper or the answer, its open questions are taken back.
 
 **What changed** under an answer lists the files that the chat itself changed. It says when helpers worked too, and does not list or put back their files. Open the helper to see each change that it made.
+
+When the folder has signed checks, AMC runs them after an answer that used helpers, also when they only read. If a check needs a yes, the question shows its command.
 
 ## See them at work, and stop one
 

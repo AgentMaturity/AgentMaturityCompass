@@ -32,4 +32,4 @@ Pro can let the helpers of a chat do more: **Helpers may** has the choice **Do w
 
 **Set-ups for chats** on the page Agents saves an AI with your words, its tools, its steps, its helpers and when it asks, under one name. The owner looks at the entry and signs it. A chat starts with it from that page, from the list of AIs, or with `amc chat --preset "<name>"`. One chat can be stricter than its set-up, not looser. A set-up in `.amc/agents.yaml` can now also say when it asks (`approvalMode`) and how hard the AI thinks (`effort`), and entries without them keep their fingerprint.
 
-Forecasts by plan run each day at the planned time. `amc trust pin-monitor` works after a yes in a folder that AMC set up itself.
+When a check of the folder needs a yes in a chat, the question shows its command. Forecasts by plan run each day at the planned time. `amc trust pin-monitor` works after a yes in a folder that AMC set up itself.
