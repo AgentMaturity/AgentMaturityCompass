@@ -14,8 +14,8 @@ static NSString *AMCCleanLog(NSString *log, NSString *home) {
   // The start of a key can be missing where the log was cut, and its end when the log stops there.
   text = AMCSwap(text, @"\\A(?:(?!-----BEGIN )[\\s\\S])*?-----END [^\\n]*", out);
   text = AMCSwap(text, @"-----BEGIN [\\s\\S]*?(?:-----END [^\\n]*|\\z)", out);
-  // A name such as AMC_VAULT_PASSPHRASE, "password" or _authToken, then the rest of its line.
-  text = AMCSwap(text, @"((?:pass(?:word|phrase|wd|code)?|secret|token|key|authorization|cookie|session|credentials?|(?:check|setup|pairing|recovery|sign-in|one-time)[ _-]?codes?)[\"']?[ \\t]*[:=][ \\t]*)[^\\s][^\\n]*",
+  // A name such as AMC_VAULT_PASSPHRASE, "password" or _authToken, then the rest of its line, or the next line when it ends there.
+  text = AMCSwap(text, @"((?:pass(?:word|phrase|wd|code)?|secret|token|key|authorization|cookie|session|credentials?|(?:check|setup|pairing|recovery|sign-in|one-time)[ _-]?codes?)[\"']?[ \\t]*[:=]\\s*)[^\\s][^\\n]*",
     [@"$1" stringByAppendingString:out]);
   text = AMCSwap(text, @"(--?(?:password|passphrase|secret|token|key|code)[ \\t]+)[^\\n]+", [@"$1" stringByAppendingString:out]);
   text = AMCSwap(text, @"((?:start|owner)(?:=|%3d))[^\\s]+", [@"$1" stringByAppendingString:out]);
@@ -57,14 +57,14 @@ static NSString *AMCLogEnd(NSString *path) {
   return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding] : nil;
 }
 
-// The Terminal reads a quoted name as it is. Nil for a name that would press a key there.
+// The programs of the person keep the first place. The Terminal reads a quoted name as it is. Nil for a name that would press a key there.
 static NSString *AMCTerminalLines(NSString *runtime, NSString *folder) {
   NSString *(^quoted)(NSString *) = ^(NSString *name) {
     return [NSString stringWithFormat:@"'%@'", [name stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"]];
   };
   for (NSString *name in @[runtime ?: @"", folder ?: @""])
     if (![name hasPrefix:@"/"] || [name rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].length) return nil;
-  return [NSString stringWithFormat:@"export PATH=%@:\"$PATH\"\ncd %@", quoted([runtime stringByAppendingPathComponent:@"node_modules/.bin"]), quoted(folder)];
+  return [NSString stringWithFormat:@"export PATH=\"$PATH\":%@\ncd %@", quoted([runtime stringByAppendingPathComponent:@"node_modules/.bin"]), quoted(folder)];
 }
 
 @implementation AMCStudioDelegate (Report)

@@ -49,7 +49,7 @@ func TestDesktopReceiptTypes(t *testing.T) {
 	const base = "http://127.0.0.1:33232"
 	const blob = "blob:" + base + "/abc"
 	for _, name := range []string{"AMC-drafts.zip", "Check list (1).csv", "run.json", "sample.txt", "AMC-reply-checks.json", "actions.jsonl",
-		"Größe.md", "résumé.txt", "見積もり.csv", "case-0123456789abcdef.amcaudit", "north-clinic.amcaudit", strings.Repeat("見", 170) + ".csv"} {
+		"Größe.md", "résumé.txt", "- fix this list.md", "_plan.md", "見積もり.csv", "case-0123456789abcdef.amcaudit", "north-clinic.amcaudit", strings.Repeat("見", 170) + ".csv"} {
 		if !workspaceDownload(blob, name) {
 			t.Error("valid AMC export", name)
 		}

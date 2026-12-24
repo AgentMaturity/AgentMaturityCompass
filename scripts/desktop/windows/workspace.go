@@ -37,7 +37,7 @@ func providerSignIn(address string, clicked bool) bool {
 
 // Keep the same evidence formats as the Mac preview's StudioDownloads.h.
 // WebView2 handles the file picker and chooses the destination on this PC.
-var exportName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{M}\p{N}_. +()-]*\.(json|csv|txt|pdf|md|zip|jsonl|yaml|yml|amcaudit)$`)
+var exportName = regexp.MustCompile(`^[\p{L}\p{N}_-][\p{L}\p{M}\p{N}_. +()-]*\.(json|csv|txt|pdf|md|zip|jsonl|yaml|yml|amcaudit)$`)
 
 func workspaceDownload(address, name string) bool {
 	root := "http://" + studioHost()

@@ -42,7 +42,7 @@ int main(void) {
     NSString *home = @"/Users/kim";
     for (NSString *line in @[
       @"open http://127.0.0.1:3232/console/chat#start=%@", @"http://127.0.0.1:3232/console/login#owner=%@&next=1", @"next=%%23start%%3D%@",
-      @"AMC_VAULT_PASSPHRASE=two words %@", @"Password: %@", @"{\"password\": \"%@\"}", @"//registry.example/:_authToken=%@", @"export OPENAI_API_KEY='%@'",
+      @"AMC_VAULT_PASSPHRASE=two words %@", @"Password: %@", @"Vault passphrase:\n\n  %@", @"{\"password\": \"%@\"}", @"//registry.example/:_authToken=%@", @"export OPENAI_API_KEY='%@'",
       @"set-cookie: amc_session=%@; Path=/", @"amc login --password %@", @"check code: %@", @"Authorization: Digest %@", @"sent Bearer %@", @"proxy http://kim:%@@proxy.example:8080/",
       @"proxy http://kim:a@%@@proxy.example", @"key sk-" @"ant-%@-tail", @"pass\x1b[1mword\x1b[0m=%@",
       @"-----BEGIN " @"PRIVATE KEY-----\nMC4C/%@\nAQ+/\n-----END PRIVATE" @" KEY-----", @"-----BEGIN " @"PRIVATE KEY-----\nMC4C/%@", @"MC4C/%@\n-----END PRIVATE" @" KEY-----\nafter"]) {
@@ -81,7 +81,7 @@ int main(void) {
         NSTask *task = [NSTask new];
         NSPipe *said = [NSPipe pipe];
         task.executableURL = [NSURL fileURLWithPath:shell];
-        task.arguments = @[@"-c", [lines stringByAppendingString:@" && pwd && printf '%s' \"${PATH%%:*}\""]];
+        task.arguments = @[@"-c", [lines stringByAppendingString:@" && pwd && printf '%s' \"${PATH##*:}\""]];
         task.currentDirectoryURL = [NSURL fileURLWithPath:root];
         task.standardOutput = said;
         assert([task launchAndReturnError:nil]);

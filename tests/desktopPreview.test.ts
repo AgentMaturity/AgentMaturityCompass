@@ -225,10 +225,10 @@ test.skipIf(process.platform !== "darwin")("the Mac app saves names in every lan
 int main(void) { @autoreleasepool {
   for (NSString *name in @[@"AMC-run-123456789abc.json", @"fleet.csv", @"candidate-123.txt", @"amc-review-digital-health-record-linked.txt", @"report.pdf",
       @"plan.md", @"history.zip", @"stream.jsonl", @"pack.yml", @"policy.yaml",
-      @"Größe.md", @"résumé.txt", @"re\u0301sume\u0301.txt", @"見積もり.csv", @"case-0123456789abcdef.amcaudit", @"north-clinic.amcaudit"]) {
+      @"Größe.md", @"résumé.txt", @"re\u0301sume\u0301.txt", @"見積もり.csv", @"- fix this list.md", @"_plan.md", @"case-0123456789abcdef.amcaudit", @"north-clinic.amcaudit"]) {
     if (![AMCBlobFilename(name) isEqualToString:name]) return 1;
   }
-  for (NSString *bad in @[@"../fleet.csv", @"bad.command", @"bad.html", @"amc-review-digital-health-record-linked.html", @"name\\n.csv", @"x.svg", @".hidden.txt", @"../x.md", @"x.command", @"a/b.md", @"good\u202Etxt.md"]) {
+  for (NSString *bad in @[@"../fleet.csv", @"bad.command", @"bad.html", @"amc-review-digital-health-record-linked.html", @"name\\n.csv", @"x.svg", @".hidden.txt", @"-/x.md", @"../x.md", @"x.command", @"a/b.md", @"good\u202Etxt.md"]) {
     if (AMCBlobFilename(bad) != nil) return 2;
   }
   return 0;

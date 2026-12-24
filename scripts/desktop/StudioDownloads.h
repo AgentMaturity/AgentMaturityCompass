@@ -5,6 +5,6 @@
 static inline NSString *AMCBlobFilename(NSString *suggestedName) {
   if (!suggestedName || suggestedName.length > 180) return nil;
   NSPredicate *plain = [NSPredicate predicateWithFormat:@"SELF MATCHES %@",
-    @"[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}_. +()-]*[.](json|csv|txt|pdf|md|zip|jsonl|yaml|yml|amcaudit)"];
+    @"[\\p{L}\\p{N}_-][\\p{L}\\p{M}\\p{N}_. +()-]*[.](json|csv|txt|pdf|md|zip|jsonl|yaml|yml|amcaudit)"];
   return [plain evaluateWithObject:suggestedName] ? suggestedName : nil;
 }
