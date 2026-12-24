@@ -159,7 +159,7 @@ import { gradeContext } from "./diagnostic/questionApplicability.js";
 import { GRADE_MINIMUM, REGRESSION_GATE } from "./unified/grades.js";
 import { surveyScope } from "./diagnostic/surveyScope.js";
 import { printIncompleteSurvey } from "./cli/questionApplicabilityCli.js";
-import { printNoAgentInstructionFile, printTopGaps, refuseNewFolderWithoutTerminal, refuseUnknownAgent, scoreStep } from "./cli/firstRunGuards.js";
+import { printNoAgentInstructionFile, printTopGaps, refuseMistypedAgent, refuseNewFolderWithoutTerminal, refuseUnknownAgent, scoreStep } from "./cli/firstRunGuards.js";
 import { getProviderTemplateById, listProviderTemplates, providerTemplateChoices } from "./providers/providerTemplates.js";
 import { runSandboxCommand } from "./sandbox/sandbox.js";
 import { attestIngestSessionAsync, ingestEvidence, type IngestType } from "./ingest/ingest.js";
@@ -2164,9 +2164,9 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   const folder = command !== "" || opensFrontDoor(process.cwd()) ? homeFolder(command) : null;
   if (folder) { process.chdir(folder); inHomeFolder = true; }
   const opts = actionCommand.optsWithGlobals<{ agent?: string; color?: boolean }>();
-  if (opts.agent && opts.agent.trim().length > 0) {
-    process.env.AMC_AGENT_ID = opts.agent.trim();
-  }
+  const named = opts.agent?.trim();
+  if (named && isWorkspaceInitialized(process.cwd())) refuseMistypedAgent(process.cwd(), command, named, program.opts().agent !== undefined);
+  if (named) process.env.AMC_AGENT_ID = named;
   if (opts.color === false || process.env.NO_COLOR || (chalk.level > 0 && coloursOff())) {
     process.env.NO_COLOR = "1";
     chalk.level = 0;
