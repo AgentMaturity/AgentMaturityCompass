@@ -7,6 +7,7 @@ import { btn, seg } from "../look/kit.js";
 import { ico } from "../look/icons.js";
 import { info, lede } from "./parts.js";
 import { canManage } from "./review.js";
+import { signInActs, signInScreen } from "./serverSignIn.js";
 import { toolActs, toolsScreen } from "./serverTools.js";
 
 const LIST = "./integrations?view=servers";
@@ -91,7 +92,7 @@ function start(add) {
       <div class="actions"><button type="submit" class="btn go"${(!ready || add.running) && html` disabled`}>Look at its tools</button>${!add.saved && btn("Change it", { act: "addBack" })}</div></form>`;
 }
 
-const steps = { form, start, tools: toolsScreen };
+const steps = { form, start, sign: signInScreen, tools: toolsScreen };
 export function addServer(s) {
   if (!canManage(s)) return html`${lede("Add a tool program.", "", "Open AMC on the computer where it runs, as its owner. Tool programs start there.")}${btn("Go to Connections", { to: "./integrations", go: true })}`;
   const add = s.add ?? empty;
@@ -105,7 +106,8 @@ export function keepMarks(main, api) {
     if (mark) api.draw({ add: { ...add, marks: { ...add.marks, [mark]: target.type === "checkbox" ? target.checked : target.value } } });
   };
   main.addEventListener("change", listen);
-  return () => main.removeEventListener("change", listen);
+  const leave = signing.waitHere(api);
+  return () => { main.removeEventListener("change", listen); leave(); };
 }
 
 /* ---- the steps ---- */
@@ -121,6 +123,7 @@ const draw = (api, more) => api.draw({ add: { ...api.state.add ?? empty, ...more
 const turn = (api, more) => { draw(api, more); scrollTo(0, 0); };
 const again = (api, more) => api.draw({ add: { ...typed(api), note: "", ...more } });
 
+const signing = signInActs(turn);
 /** AMC reads what is written, starts nothing, and gives back the whole start with a word for the next step. */
 async function plan(api, body, more = {}) {
   const { word, notes, name, id, saved, runs, keys } = await change(api, "mcp/servers/plan", body);
@@ -135,10 +138,13 @@ async function fresh(api, run) {
   }
 }
 
-/** The tools of a saved program once more, from its own page. */
-export async function lookAgain(api, { sha256 }, name) {
-  api.set({ view: "add-server", add: empty });
-  try { await plan(api, { saved: name, sha256 }); } catch (error) { api.set({ view: "servers", add: undefined }); throw error; }
+/** A saved program once more, from its own page: look at its tools, or sign in to its service. */
+export async function lookAgain(api, { sha256 }, name, signIn = false) {
+  api.set({ view: "add-server", add: empty, result: "", gone: "" });
+  try {
+    await plan(api, { saved: name, sha256 }, signIn ? { step: "sign", sign: { state: "start" } } : {});
+    if (signIn) await signing.begin(api);
+  } catch (error) { api.draw({ view: "servers", add: undefined }); throw error; }
 }
 
 const fromText = ({ name, url, command, args }) => ({ ...empty, name, ...(url ? { way: "address", address: url } : { way: "program", line: lineOf([command, ...args]) }) });
@@ -152,7 +158,7 @@ export const addActs = {
   addAgain: (at, _, api) => draw(api, { marks: { ...api.state.add.marks, [`again${at}`]: true } }),
   addBack: (_, __, api) => turn(api, { step: "form", why: "" }),
   addUse: (at, _, api) => use(api, api.state.add.programs[at]),
-  ...toolActs(fresh),
+  ...toolActs(fresh), ...signing.acts,
   ...writes({
     addText: async (_, box, api) => {
       const area = box.querySelector("textarea"), { programs } = await change(api, "mcp/servers/text", { text: area.value });
@@ -189,8 +195,9 @@ export const addActs = {
         const { state, word, why, ...seen } = await change(api, "mcp/servers/look", { word: add.word, password, ...(add.unpinned && { unpinned: true }) });
         if (state === "tools") turn(api, { step: "tools", word, seen, marks: {} });
         else if (state === "unpinned") draw(api, { word, unpinned: true, why: "It was not started yet. Read the sentence above your password, then write the password again." });
+        else if (state === "sign-in") turn(api, { step: "sign", word, sign: { state: "start" } });
         // The word is used up, so the next press needs a new one.
-        else await plan(api, add.body, { unpinned: add.unpinned, why: state === "sign-in" ? "This service wants a sign-in first." : `That did not work. ${why}` });
+        else await plan(api, add.body, { unpinned: add.unpinned, why: `That did not work. ${why}` });
       } finally { if (api.state.add?.running) draw(api, { running: false }); }
     })
   })

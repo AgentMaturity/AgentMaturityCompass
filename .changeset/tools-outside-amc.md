@@ -14,6 +14,8 @@ Connections has a list of your tool programs. You see what each one may do, try 
 
 You can add one there too, without the terminal: an address, a program on this computer, or the text from the web page of a service. The page shows the whole start before your password, and then each tool in the program's own words, with a warning when AMC's scan found something. You tick the ones to allow, and see for each kind whether AMC asks you, asks two people, or does not call the program. In the terminal, `--tool list_notes:READ_ONLY` gives one tool its own kind.
 
+A service that wants a sign-in has the buttons Sign in and Sign out on its page. AMC shows the rights that the service asks for and a link to its sign-in page, waits, and goes on to the tools by itself. The window of the service now says whether the sign-in worked.
+
 freeze-exception: SH-UI - `amc mcp review` Look at the tools of a saved MCP server and allow them in this folder, also after it changed.
 freeze-exception: SH-UI - `amc mcp login` Sign in to the service behind a saved MCP server, in your browser.
 freeze-exception: SH-UI - `amc mcp logout` Forget the sign-in for a saved MCP server on this computer; works without a network.

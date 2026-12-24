@@ -46,6 +46,17 @@ test.each([
   expect(text.includes('data-act="serverTry"')).toBe(!("state" in server));
 });
 
+test("a service shows Sign in or Sign out, whichever fits", () => {
+  const service = { transport: "streamable-http", runs: "https://notion.example/mcp" };
+  const out = check(one({ ...service, signedIn: false })), signedIn = check(one({ ...service, signedIn: true }));
+  expect(out).toContain("Wants a sign-in.");
+  expect(out).toContain('data-act="serverSignIn"');
+  expect(out).not.toContain('data-act="serverSignOut"');
+  expect(signedIn).toContain('data-act="serverSignOut"');
+  expect(signedIn).not.toContain('data-act="serverSignIn"');
+  expect(check(one({}))).not.toContain("serverSign");
+});
+
 test("others read why it is not here, and the box before a removal says what stays", () => {
   for (const more of [{ mcp: null, direct: false }, { me: { userId: "b", roles: ["OPERATOR"] } }, { remote: true }, { can: { providers: [], demo: true } }]) {
     const text = String(view({ ...base, ...more }));

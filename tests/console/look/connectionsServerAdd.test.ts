@@ -68,6 +68,21 @@ test("each tool stands there in its own words, as words, with a warning and with
   expect(here).toContain("New since your last yes");
 });
 
+test("the sign-in: a tick before the name, the rights before the link, and only an address of the web", () => {
+  const sign = (more: object, saved = false) => check({ step: "sign", id: "notion", full: "user:notion", saved, word: "w", marks: {}, sign: more });
+  expect(sign({ state: "start" })).toContain("AMC does not see your password there.");
+  const name = sign({ state: "name" });
+  expect(name).toContain("notion wants to know which program asks. AMC sends its name and this computer’s return address, and nothing about you.");
+  expect(name).toMatch(/type="checkbox" id="sign-tell" required/);
+  const open = sign({ state: "open", address: "https://notion.example/authorize?a=1&b=2", host: "notion.example", rights: ["read<b>"], more: true });
+  expect(open.indexOf("read&lt;b&gt;")).toBeLessThan(open.indexOf("Open the sign-in page of notion.example"));
+  expect(open).toContain('href="https://notion.example/authorize?a=1&amp;b=2" target="_blank" rel="noopener noreferrer"');
+  expect(open).toContain("the service wants more rights now");
+  expect(sign({ state: "open", address: "https://a.example", host: "a.example", rights: [], more: false })).toContain("does not say here which rights");
+  expect(() => sign({ state: "open", address: "javascript:alert(1)", host: "a", rights: [], more: false })).toThrow(/cannot lead/);
+  expect(sign({ state: "failed", why: "Nobody <i>finished</i>" }, true)).toContain("Nobody &lt;i&gt;finished");
+});
+
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Adding", { timeout: BUSY_MAC }, () => {
   for (const [colorScheme, width] of [["dark", 1440], ["light", 390]] as const) test(`with the keyboard, from the form to the yes · ${colorScheme} ${width}`, async () => {
     const browser = await startBrowser(), sent: [string, Record<string, unknown>][] = [];
@@ -116,6 +131,40 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Adding", { timeout: B
           ["allow", { word: "t".repeat(32), seen: seen.seen, tools: [{ name: "delete_note", kind: "WRITE_LOW", sure: true }] }]]);
         expect(trouble).toEqual([]);
       }, { colorScheme }, { instead: (path, method, ...rest) => path === "/api/v1/mcp/servers" ? { status: 200, body: { ok: true, data: { servers: [saved], problems: [] } } } : answer(path, method, ...rest) });
+    } finally { await browser.close(); }
+  });
+
+  test("the page waits for the sign-in and goes on to the tools by itself", async () => {
+    const browser = await startBrowser(), sent: string[] = [];
+    let looks = 0;
+    try {
+      await withLook(browser, async ({ page: tab, console: home, trouble }) => {
+        await tab.route("**/api/v1/mcp/servers/*", (route) => {
+          const what = route.request().url().split("/").at(-1)!, body = route.request().postDataJSON() as { tell?: boolean };
+          sent.push(what);
+          const open = { state: "open", word: "o".repeat(32), address: `${home}/integrations?practice=1`, host: "notion.example", rights: ["read_pages"], more: false };
+          return route.fulfill({ json: { ok: true, data: what === "plan" ? { word: "p".repeat(32), notes: [], name: "user:notion", id: "notion", saved: false, runs: { address: "https://notion.example/mcp" }, keys: [] }
+            : what === "look" ? { state: "sign-in", word: "s".repeat(32) } : what === "sign-in" ? body.tell ? open : { state: "name", word: "n".repeat(32) }
+            : looks++ < 1 ? open : { state: "tools", word: "t".repeat(32), ...seen } } });
+        });
+        await tab.goto(`${home}/integrations?view=add-server`);
+        await tab.getByLabel("Name", { exact: true }).fill("Notion");
+        await tab.getByLabel("Address").fill("https://notion.example/mcp");
+        await tab.getByLabel("Address").press("Enter");
+        await tab.getByLabel("Your password").fill("made-up");
+        await tab.getByLabel("Your password").press("Enter");
+        await tab.getByRole("button", { name: "Sign in", exact: true }).press("Enter");
+        await tab.getByRole("checkbox", { name: "Allow it" }).press("Space");
+        await tab.getByRole("button", { name: "Go on" }).press("Enter");
+        await tab.getByRole("link", { name: "Open the sign-in page of notion.example" }).waitFor();
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await tab.getByRole("heading", { name: "What may notion do?" }).waitFor();
+        // The tools stay: nothing is asked any more.
+        await tab.waitForTimeout(2_500);
+        expect(await tab.getByRole("heading", { level: 1 }).textContent()).toBe("What may notion do?");
+        expect(sent).toEqual(["plan", "look", "sign-in", "sign-in", "waiting", "waiting"]);
+        expect(trouble).toEqual([]);
+      }, { colorScheme: "light" }, { instead: (path, method, ...rest) => path === "/api/v1/mcp/servers" ? { status: 200, body: { ok: true, data: { servers: [], problems: [] } } } : answer(path, method, ...rest) });
     } finally { await browser.close(); }
   });
 });

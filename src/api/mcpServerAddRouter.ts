@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { keyStoreWords } from "../credentials/credentialsVault.js";
-import { CredentialsError, ShadowedWriteError } from "../credentials/credentialsErrors.js";
+import { ShadowedWriteError } from "../credentials/credentialsErrors.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import { toolNamesTaken } from "../importers/bringMcp.js";
 import { shownServerText } from "../mcp/mcpAddReview.js";
@@ -11,6 +11,7 @@ import { McpExecutableRefused } from "../mcp/mcpExecutablePin.js";
 import { keepLook, mcpFormsFrom, mcpKeyStore, NAME_TAKEN, planNewMcp, planSavedMcp, planShown, seeLook, takeLook, toolsShown, yesFor, type McpLook } from "../mcp/mcpLook.js";
 import { McpReviewStopped, readMcpTools, saveMcpYes, wantsSignIn } from "../mcp/mcpReviewSteps.js";
 import { findScopedMcp } from "../mcp/mcpScopes.js";
+import { beginMcpSignIn, mcpSignInNews, stopMcpSignIn } from "../mcp/mcpSignInWait.js";
 import { mcpInUse, mcpUseName, McpUseError, switchMcp } from "../mcp/mcpUse.js";
 import { NativeMcpConfigError } from "../setup/nativeMcpConfig.js";
 import { admitFolderContent } from "../security/workspaceTrust.js";
@@ -18,6 +19,7 @@ import { changedMeanwhile, StepRefusal, type LocalOwner } from "../studio/localO
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import type { ActionClass } from "../types.js";
+import { vaultStatus } from "../vault/vault.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { apiSuccess } from "./apiHelpers.js";
 import { inPageWords, locked, ownerHere, recordMcpStep, type McpStepContext } from "./mcpServerStepsRouter.js";
@@ -38,9 +40,11 @@ const planBody = z.union([
 const textBody = z.strictObject({ text: z.string().min(1).max(200_000) });
 const keyBody = z.strictObject({ word, name: keyName, value: z.string().min(1).max(16_384), bearer: z.boolean().optional() });
 const lookBody = z.strictObject({ word, password: z.string().min(1).max(1_024), unpinned: z.literal(true).optional() });
+const signInBody = z.strictObject({ word, tell: z.literal(true).optional() }), waitingBody = z.strictObject({ word, stop: z.literal(true).optional() });
 const allowBody = z.strictObject({ word, seen: z.string().min(1).max(128), tools: z.array(z.strictObject({ name: z.string().min(1).max(256), kind: z.enum(ACTION_CLASSES as [ActionClass, ...ActionClass[]]), sure: z.boolean().optional() })).max(1_000) });
 
-const NOT_SAVED = "Nothing was saved.", NOT_STARTED = "It was not started.", NO_KEY = "The key was not saved.";
+const NOT_SIGNED_IN = "You are not signed in.", NOT_SAVED = "Nothing was saved.", NOT_STARTED = "It was not started.", NO_KEY = "The key was not saved.";
+const SIGN_IN_HERE = "Sign in on the computer where AMC runs. The way back leads there.";
 const nameOf = ({ target }: McpLook): string => `${target.scope}:${target.config.server.id}`;
 
 /** The signed list of tools of this folder. Without a good one no yes could be kept, so it is looked at before anything starts. */
@@ -54,6 +58,9 @@ function assertSameAsBefore({ target, again }: McpLook): void {
   if (!again) { if (toolNamesTaken(target.dirs).has(target.config.server.id)) throw new StepRefusal(409, "MCP_NAME_TAKEN", NAME_TAKEN); }
   else if (findScopedMcp(target.workspace, again.name, target.dirs).sha256 !== again.file.sha256) throw changedMeanwhile("MCP_CHANGED");
 }
+
+/** Before a word is used up, so that the same page goes on once the vault is open. */
+function assertVaultOpen(workspace: string, nothing: string): void { if (!vaultStatus(workspace).unlocked) throw locked(nothing); }
 
 async function saveKey(context: McpStepContext, owner: LocalOwner, input: z.infer<typeof keyBody>): Promise<unknown> {
   const { workspace } = context, look = seeLook(input.word, owner.userId, workspace), key = look.keys.find(({ name }) => name === input.name), { server } = look.target.config;
@@ -70,8 +77,7 @@ async function saveKey(context: McpStepContext, owner: LocalOwner, input: z.infe
     } finally { await store.close(); }
   } catch (error) {
     if (error instanceof ShadowedWriteError) throw new StepRefusal(409, "MCP_KEY_ELSEWHERE", `This key comes from the environment that AMC was started with, so it cannot be changed here. ${NO_KEY}`);
-    if (error instanceof CredentialsError || (error instanceof Error && error.name.startsWith("Credential"))) throw new StepRefusal(409, "MCP_KEY_STORE", keyStoreWords(error));
-    throw error;
+    throw error instanceof StepRefusal || isVaultLockedError(error) ? error : new StepRefusal(409, "MCP_KEY_STORE", keyStoreWords(error));
   }
   return { saved: true };
 }
@@ -91,6 +97,7 @@ async function look(context: McpStepContext, owner: LocalOwner, input: z.infer<t
   if (missing) throw new StepRefusal(409, "MCP_KEY_MISSING", `Write the key ${shownServerText(missing.name, 80)} first. ${NOT_STARTED}`);
   try { await owner.confirm(input.password, { about: `tool program ${id}`, nothing: NOT_STARTED }); } finally { input.password = ""; }
   if (context.revalidateAuthority?.() === false) return null;
+  assertVaultOpen(workspace, NOT_STARTED);
   const kept = takeLook(input.word, owner.userId, workspace);
   assertSameAsBefore(kept);
   await recordMcpStep(context, owner, NOT_STARTED, "look at its tools", nameOf(kept));
@@ -102,9 +109,30 @@ async function look(context: McpStepContext, owner: LocalOwner, input: z.infer<t
     if (!(error instanceof McpReviewStopped)) throw error;
     if (error.step === "record") throw locked(NOT_STARTED);
     if (error.step === "unpinned") return { state: "unpinned", word: keepLook(owner.userId, kept) };
-    if (wantsSignIn(error.cause, target.config)) return { state: "sign-in", word: keepLook(owner.userId, kept) };
+    if (wantsSignIn(error.cause, target.config)) return { state: "sign-in", word: keepLook(owner.userId, { ...kept, confirmed: true }) };
     return { state: "failed", why: whyNot(error.cause) };
   }
+}
+
+/** How far a sign-in is, and the tools at its end. Only a look with the password goes on to a yes; a saved program has one already. */
+function signInAnswer({ workspace }: McpStepContext, { userId }: LocalOwner, word: string): unknown {
+  const { look: before, name, news } = mcpSignInNews(word, userId, workspace);
+  if (news.state === "open") return { ...news, word };
+  if (news.state === "name") return { state: "name", word: keepLook(userId, before) };
+  if (news.state === "failed") { if (news.locked) throw locked(NOT_SIGNED_IN); return { state: "failed", why: news.why, word: keepLook(userId, before) }; }
+  if (!before.confirmed) return { state: "signed-in", changed: news.read.catalog.digest !== before.again?.file.config.expectedCatalogDigest };
+  const next = { ...before, target: { ...before.target, config: news.config }, read: news.read };
+  return { state: "tools", name, word: keepLook(userId, next), ...toolsShown(next) };
+}
+async function signIn(context: McpStepContext, owner: LocalOwner, input: z.infer<typeof signInBody>): Promise<unknown> {
+  const { workspace } = context, { target, confirmed, again } = seeLook(input.word, owner.userId, workspace), { server } = target.config;
+  if (server.transport !== "streamable-http" || server.headerRefs !== undefined) throw new StepRefusal(409, "MCP_NO_SIGN_IN", `This tool program has no sign-in. ${NOT_SIGNED_IN}`);
+  if (!confirmed && !(again?.allowed && server.auth !== undefined)) throw new StepRefusal(409, "MCP_LOOK_FIRST", "Look at its tools first. The sign-in comes on the way.");
+  assertVaultOpen(workspace, NOT_SIGNED_IN);
+  const kept = takeLook(input.word, owner.userId, workspace), name = nameOf(kept);
+  assertSameAsBefore(kept);
+  await recordMcpStep(context, owner, NOT_SIGNED_IN, "sign in", name, { service: new URL(server.url).host, ...(input.tell ? { nameTold: true } : {}) });
+  return signInAnswer(context, owner, await beginMcpSignIn(owner.userId, name, kept, input.tell === true));
 }
 
 async function allow(context: McpStepContext, owner: LocalOwner, input: z.infer<typeof allowBody>): Promise<unknown> {
@@ -130,10 +158,10 @@ async function allow(context: McpStepContext, owner: LocalOwner, input: z.infer<
 
 export async function handleMcpServerAddRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: McpStepContext): Promise<boolean> {
   if (method !== "POST") return false;
-  const step = async <T>(schema: z.ZodType<T>, nothing: string, run: (owner: LocalOwner, input: T) => unknown): Promise<true> => {
+  const step = async <T>(schema: z.ZodType<T>, nothing: string, run: (owner: LocalOwner, input: T) => unknown, where?: string): Promise<true> => {
     res.setHeader("cache-control", "no-store");
     try {
-      const owner = ownerHere(req, context), input = await ownerInput(req, context, schema, nothing);
+      const owner = ownerHere(req, context, where), input = await ownerInput(req, context, schema, nothing);
       try {
         const answer = await run(owner, input);
         if (context.revalidateAuthority?.() !== false) apiSuccess(res, answer);
@@ -158,6 +186,9 @@ export async function handleMcpServerAddRoute(pathname: string, method: string, 
     });
     case "/api/v1/mcp/servers/key": return step(keyBody, NO_KEY, (owner, input) => saveKey(context, owner, input));
     case "/api/v1/mcp/servers/look": return step(lookBody, NOT_STARTED, (owner, input) => look(context, owner, input));
+    case "/api/v1/mcp/servers/sign-in": return step(signInBody, NOT_SIGNED_IN, (owner, input) => signIn(context, owner, input), SIGN_IN_HERE);
+    case "/api/v1/mcp/servers/waiting": return step(waitingBody, NOT_SIGNED_IN, (owner, input) => input.stop
+      ? { state: "start", word: keepLook(owner.userId, stopMcpSignIn(input.word, owner.userId, context.workspace)) } : signInAnswer(context, owner, input.word), SIGN_IN_HERE);
     case "/api/v1/mcp/servers/allow": return step(allowBody, NOT_SAVED, (owner, input) => allow(context, owner, input));
     default: return false;
   }

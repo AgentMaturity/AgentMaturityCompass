@@ -18,6 +18,8 @@ const filledIn = (more: Readonly<Record<string, object>>, needed: string[]) => (
 const read = { type: "object", required: ["state"], properties: { state: { ...text, enum: ["tools", "unpinned", "sign-in", "failed"] }, word, seen: { ...text, description: "The fingerprint of what the program offers." },
   tools: { type: "array", items: { type: "object" } }, kinds: { type: "array", items: { type: "object" } }, why: text } };
 
+const waiting = object({ state: { ...text, enum: ["start", "name", "open", "failed", "tools", "signed-in"] }, word, address: text, host: text, rights: stringList, more: flag, changed: flag, why: text }, ["state"]);
+
 export function mcpServersOperations(): Paths {
   return protectedEndpoints("MCP", [
     { method: "POST", path: "/mcp/servers/text", ...write, summary: "Read the tool programs in a pasted text", description: "Starts and saves nothing. A value that stands there for a key is left out of the answer.",
@@ -32,6 +34,13 @@ export function mcpServersOperations(): Paths {
     { method: "POST", path: "/mcp/servers/allow", ...write, summary: "Allow the chosen tools of a program in this folder", responses: refused,
       body: only({ word, seen: text, tools: { type: "array", items: object({ name: text, kind: text, sure: flag }, ["name", "kind"]) } }),
       data: object({ name: text, tools: integer, on: flag }, ["name", "tools", "on"]) },
+    { method: "POST", path: "/mcp/servers/sign-in", ...write, summary: "Begin a sign-in to the service behind a tool program", body: { ...object({ word, tell: flag }, ["word"]), additionalProperties: false },
+      description: "Gives back the address of the service that the person opens. With `tell`, AMC may tell the service its name and this computer's return address.", responses: refused, data: waiting },
+    { method: "POST", path: "/mcp/servers/waiting", ...write, summary: "Ask how far a sign-in is, or stop it", description: "No answer holds the token or the code.",
+      body: { ...object({ word, stop: flag }, ["word"]), additionalProperties: false }, responses: refused, data: waiting },
+    { method: "POST", path: "/mcp/servers/{name}/sign-out", ...write, summary: "Forget the sign-in to the service behind a saved tool program", description: "Calls nobody. When another program uses the same sign-in, it asks first.",
+      body: { ...object({ sha256, sure: flag }, ["sha256"]), additionalProperties: false }, responses: refused,
+      data: object({ state: { ...text, enum: ["signed-out", "asks", "not-signed-in"] }, others: stringList, recorded: flag }, ["state", "others"]) },
     { method: "POST", path: "/mcp/servers/{name}/try", ...write, summary: "Start a saved tool program once and see whether it works",
       description: "The name is `user:notes` or `project:notes`. Only a program that this folder allows is started.", body: only({ sha256 }), responses: refused,
       data: object({ state: { ...text, enum: ["works", "changed", "sign-in", "failed", "not-allowed"] }, tools: integer, ms: integer,

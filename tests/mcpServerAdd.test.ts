@@ -2,12 +2,13 @@
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { openLedger } from "../src/ledger/ledger.js";
 import { keepLook, seeLook, takeLook, type McpLook } from "../src/mcp/mcpLook.js";
 import { nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
 import { loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
+import { lockVault, unlockVault } from "../src/vault/vault.js";
 import { mcpFolders } from "./helpers/mcpFolder.js";
 import { mcpPage, PAGE_PASSWORD } from "./helpers/mcpPage.js";
 import { publicTaskHttpFixture } from "./helpers/publicTaskHttpFixture.js";
@@ -51,6 +52,9 @@ test("a program: the whole start, its key, each tool in its own words, two kinds
     expect((await post("key", { word, name: "NOTES_KEY", value: "a-made-up\nvalue" })).code).toBe("MCP_KEY_FORM");
     expect((await post("key", { word, name: "NOTES_KEY", value: " a-made-up-value " })).data).toEqual({ saved: true });
     expect((await post("look", { word, password: "wrong" })).status).toBe(403);
+    lockVault(workspace); vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
+    expect((await post("look", { word, password })).error).toBe("AMC's key store is closed, because AMC was started without its passphrase. Stop AMC and start it again with: amc up");
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "mcp-folders-fixture"); unlockVault(workspace, "mcp-folders-fixture");
     expect(existsSync(join(workspace, "starts.log"))).toBe(false);
 
     const look = (await post("look", { word, password })).data;

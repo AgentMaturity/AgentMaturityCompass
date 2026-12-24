@@ -6,7 +6,7 @@
  * Tokens and codes are never logged, put in a URL or returned in a receipt.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import {
   NATIVE_MCP_AUTHORIZE_HINT, NativeMcpOAuthRefused, discoverNativeMcpAuthorizationServer, discoverNativeMcpProtectedResource, isLoopbackHttp, nativeMcpOAuthNetwork, type NativeMcpOAuthNetwork,
   nativeMcpOAuthChallenge, nativeMcpOAuthFetch, nativeMcpOAuthUrl, nativeMcpScopes,
@@ -103,15 +103,17 @@ async function clientIdFor(config: NativeMcpOAuthConfig, server: NativeMcpAuthor
   return registered.client_id;
 }
 
-/** Loopback redirect only (security-considerations §Communication Security); first callback wins. */
+/** Loopback redirect only (security-considerations §Communication Security); first callback wins. Its window waits for `tell`, so it never says more than what happened. */
 async function loopbackCallback(port: number, signal?: AbortSignal) {
   let settle!: (value: URLSearchParams | Error) => void;
   const outcome = new Promise<URLSearchParams | Error>(resolve => { settle = resolve; });
+  let person: ServerResponse | undefined;
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (request.method !== "GET" || url.pathname !== "/callback") { response.writeHead(404).end(); return; }
-    response.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" })
-      .end("AMC received the authorization response. Return to the terminal.");
+    response.writeHead(person ? 409 : 200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+    if (person) { response.end("This sign-in is over. Close this window and go back to AMC."); return; }
+    person = response;
     settle(url.searchParams);
   });
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", () => resolve()); })
@@ -123,6 +125,10 @@ async function loopbackCallback(port: number, signal?: AbortSignal) {
   return {
     redirectUri: `http://127.0.0.1:${typeof address === "object" && address ? address.port : port}/callback`,
     wait: async () => { const value = await outcome; if (value instanceof Error) throw value; return value; },
+    tell: async (text: string) => {
+      if (!person || person.destroyed) return;
+      await new Promise<void>(resolve => { person!.once("close", resolve).end(text, () => resolve()); });
+    },
     close: () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); server.closeAllConnections(); server.close(); }
   };
 }
@@ -180,7 +186,11 @@ export async function authorizeNativeMcpOAuth(options: {
       scopes: token.scopes ?? scopes, accessToken: token.accessToken,
       ...(token.refreshToken ? { refreshToken: token.refreshToken } : {}), ...(token.expiresAt ? { expiresAt: token.expiresAt } : {}) };
     await options.store.save(grant);
+    await callback.tell("Signed in. You can close this window and go back to AMC.");
     return nativeMcpOAuthReceipt(grant);
+  } catch (error) {
+    await callback.tell("That did not work. Close this window. AMC says why.");
+    throw error;
   } finally { callback.close(); }
 }
 

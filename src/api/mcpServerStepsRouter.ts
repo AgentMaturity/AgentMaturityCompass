@@ -1,7 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { CredentialsError } from "../credentials/credentialsErrors.js";
+import { CredentialVaultLockedError, keyStoreWords } from "../credentials/credentialsVault.js";
 import { checkMcpServer } from "../mcp/mcpCheck.js";
 import { removeMcp } from "../mcp/mcpRemove.js";
+import { planMcpSignOut } from "../mcp/mcpSignOut.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "../mcp/mcpScopes.js";
 import { McpUseError, mcpUseName, switchMcp } from "../mcp/mcpUse.js";
 import { changedMeanwhile, StepRefusal, type LocalOwner } from "../studio/localOwner.js";
@@ -21,14 +24,15 @@ export interface McpStepContext extends OwnerRouteContext { readonly roles?: Rea
 
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const tryBody = z.strictObject({ sha256 }), switchBody = z.strictObject({ sha256, to: z.enum(["on", "off", "must"]) });
+const signOutBody = z.strictObject({ sha256, sure: z.literal(true).optional() });
 const removeBody = z.strictObject({ sha256, password: z.string().min(1).max(1_024) });
 
 export const locked = (nothing: string): StepRefusal => new StepRefusal(409, "VAULT_LOCKED", `The vault is locked, so AMC cannot sign its record. ${nothing} Unlock it, then try again.`);
 
 /** The owner at this computer. Everybody else gets the way there, before anything is read. */
-export function ownerHere(req: IncomingMessage, context: McpStepContext): LocalOwner {
+export function ownerHere(req: IncomingMessage, context: McpStepContext, where = "Open AMC on the computer where it runs, as its owner. Tool programs start there."): LocalOwner {
   if (!isOwnerHere(req, context.nativeTasks, context.roles)) {
-    throw new StepRefusal(403, "OWNER_HERE_ONLY", "Open AMC on the computer where it runs, as its owner. Tool programs start there.");
+    throw new StepRefusal(403, "OWNER_HERE_ONLY", where);
   }
   return ownerOf(context);
 }
@@ -37,6 +41,7 @@ export function ownerHere(req: IncomingMessage, context: McpStepContext): LocalO
 export function inPageWords(error: unknown, nothing: string): unknown {
   if (isVaultLockedError(error)) return locked(nothing);
   if (error instanceof McpUseError) return error.code === "NO_RECORD" ? locked(nothing) : new StepRefusal(409, error.code, error.message);
+  if (error instanceof CredentialsError || error instanceof CredentialVaultLockedError) return new StepRefusal(409, "MCP_KEY_STORE", keyStoreWords(error));
   if (!(error instanceof McpScopeError)) return error;
   if (error.code === "mcp-scope-missing") return new StepRefusal(404, "MCP_UNKNOWN", `AMC has no tool program with this name any more. ${nothing}`);
   if (error.code === "mcp-scope-untrusted-folder") return new StepRefusal(409, "FOLDER_NOT_TRUSTED", `This computer does not trust this folder yet, and the program belongs to the folder. ${nothing}`);
@@ -95,6 +100,16 @@ export async function handleMcpServerStepsRoute(pathname: string, method: string
       if (to !== "off" || vaultStatus(workspace).unlocked) await recordMcpStep(context, owner, NOTHING, SWITCH[to], name);
       switchMcp(workspace, name, to);
       return { use: to };
+    });
+    const signingOut = pathParam(pathname, "/api/v1/mcp/servers/:name/sign-out");
+    if (signingOut && method === "POST") return await step(signingOut.name!, signOutBody, NOTHING, async (owner, name, entry, { sure }) => {
+      const signIn = await planMcpSignOut(workspace, entry), others = signIn?.others ?? [];
+      if (!signIn) return { state: "not-signed-in", others };
+      // Another program loses the sign-in too, so the person hears that first.
+      if (others.length > 0 && !sure) return { state: "asks", others };
+      // This only takes something away, so a locked vault does not keep the person signed in.
+      if (vaultStatus(workspace).unlocked) await recordMcpStep(context, owner, NOTHING, "sign out", name);
+      return { state: "signed-out", others, recorded: (await signIn.end()).recorded };
     });
     const removing = pathParam(pathname, "/api/v1/mcp/servers/:name/remove");
     if (removing && method === "POST") return await step(removing.name!, removeBody, NOT_REMOVED, async (owner, name, _entry, input) => {

@@ -83,6 +83,8 @@ export interface McpSignInPerson {
   readonly open: (url: string) => void;
   /** May AMC tell the service its name and this computer's return address? Asked once for each service, and never answered by AMC. */
   readonly mayRegister: () => Promise<boolean>;
+  /** Ends the wait. */
+  readonly signal?: AbortSignal;
 }
 /** Signs a person in to a service and reads its tools with that. `config` holds the sign-in part, which a yes then saves. Never the token. */
 export async function signInForMcpTools(target: McpReviewTarget, person: McpSignInPerson): Promise<McpToolsRead & { readonly config: NativeMcpConfiguration }> {
@@ -94,7 +96,7 @@ export async function signInForMcpTools(target: McpReviewTarget, person: McpSign
     recordNativeMcpPinAudit(workspace, { serverId, status: "tools-read", reason: "with a sign-in" });
     step = "start";
     const { catalog } = await authorizeNativeMcpCatalog(config, { workspace, ...(target.credentialsHome === undefined ? {} : { credentialsHome: target.credentialsHome }),
-      onAuthorizationUrl: person.open, mayRegister: async () => registered ||= await person.mayRegister(),
+      onAuthorizationUrl: person.open, ...(person.signal ? { signal: person.signal } : {}), mayRegister: async () => registered ||= await person.mayRegister(),
       onSignedIn: ({ scopes }) => { recordNativeMcpPinAudit(workspace, { serverId, status: "signed-in", reason: mcpRightsWords(server.url, scopes) }); } });
     return { catalog, launch: undefined, config: registered ? { schemaVersion, server: { ...server, auth: { ...auth, allowDynamicRegistration: true } } } : config };
   } catch (error) { throw new McpReviewStopped(step, error); }

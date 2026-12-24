@@ -29,6 +29,8 @@ export interface McpLook {
   /** A program that is saved already, with the file as it was. */
   readonly again?: { readonly name: string; readonly file: LoadedNativeMcpConfiguration; readonly allowed: boolean };
   readonly read?: McpToolsRead;
+  /** The owner gave the password for this look, and the service wants a sign-in first. */
+  readonly confirmed?: boolean;
 }
 interface Kept extends McpLook { readonly userId: string; readonly until: number }
 const looks = new Map<string, Kept>();

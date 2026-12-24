@@ -23,7 +23,7 @@ const USED = { on: "On. Each new chat in this folder starts it.", must: "On. A c
   unknown: "AMC cannot read which programs are on, so none starts by itself." };
 const TRIED = { works: ({ tools, ms }) => `Works. ${count(tools, "tool")}, ${(ms / 1000).toFixed(1)} seconds.`, changed: () => SAVED.changed,
   "sign-in": () => "Wants a sign-in.", failed: ({ transport }) => transport === "stdio" ? "Did not start." : "Did not answer.", "not-allowed": () => SAVED["not-here"] };
-const stateOf = (one, tried) => tried ? TRIED[tried.state]({ ...one, ...tried }) : SAVED[one.state] ?? USED[one.use];
+const stateOf = (one, tried) => tried ? TRIED[tried.state]({ ...one, ...tried }) : SAVED[one.state] ?? (one.signedIn === false ? TRIED["sign-in"]() : USED[one.use]);
 
 /** On or off for new chats in this folder. */
 function onOff(one, setting = "on") {
@@ -48,12 +48,12 @@ function list({ mcp, tried = {} }) {
 
 const kinds = (one) => one.tools.map((tool, i) => [tool, plainCode(one.kinds[i])]);
 function one(s, server) {
-  const { tried = {}, trying } = s, name = nameOf(server), last = tried[name], allowed = server.state === "reviewed";
+  const { tried = {}, trying } = s, name = nameOf(server), last = tried[name], allowed = server.state === "reviewed", wants = allowed && (last?.state === "sign-in" || server.signedIn === false);
   return html`${away}${lede(`${server.id}.`, "", stateOf(server, last))}
     ${last?.why && html`<p class="l-result" data-result>${last.why}</p>`}
     ${trying === name && html`<p role="status">AMC starts it once and asks for its tools.</p>`}
-    <div class="actions">${allowed && btn("Try it", { act: "serverTry", val: name, go: true, off: Boolean(trying) })}
-      ${btn("Look at its tools", { act: "serverLook", val: name, go: !allowed })}${btn("Remove it", { act: "serverRemove", val: name })}</div>
+    <div class="actions">${wants && btn("Sign in", { act: "serverSignIn", val: name, go: true })}${allowed && btn("Try it", { act: "serverTry", val: name, go: !wants, off: Boolean(trying) })}
+      ${btn("Look at its tools", { act: "serverLook", val: name, go: !allowed })}${server.signedIn && btn("Sign out", { act: "serverSignOut", val: name })}${btn("Remove it", { act: "serverRemove", val: name })}</div>
     <ul class="s-rows l-servers"><li class="s-row"><div><h2>In new chats</h2><p>Each new chat in this folder starts it. One chat can still leave it out.</p></div>${onOff(server)}</li>
       ${allowed && html`<li class="s-row pro"><div><h2>Needed</h2><p>A chat does not start when this program does not start.</p></div>${onOff(server, "must")}</li>`}</ul>
     <section class="block"><h2>What it may do</h2>${server.tools.length > 0 ? info(kinds(server)) : html`<p>No tool is allowed yet.</p>`}</section>
@@ -80,6 +80,10 @@ export function removeBox(server) {
       <div class="actions"><button type="submit" class="btn">Remove it</button>${btn("Keep it", { act: "amc-shut" })}</div></form>`;
 }
 
+const signOutBox = (server, others) => html`<h2 tabindex="-1">Sign out of ${server.id}?</h2>
+  <p>${others.join(", ")} ${others.length === 1 ? "uses" : "use"} the same sign-in, so it ends there too.</p>
+  <div class="actions">${btn("Sign out", { act: "serverSignOut", val: `${nameOf(server)} sure` })}${btn("Stay signed in", { act: "amc-shut" })}</div>`;
+
 /* ---- the steps ---- */
 
 const find = (api, name) => api.state.mcp.servers.find((one) => same(one, name));
@@ -90,6 +94,16 @@ export const serverActs = {
   serverRemove: (name, _, api) => api.show(removeBox(find(api, name)), { label: "Remove a tool program", look: "ask" }),
   ...writes({
     serverLook: (name, _, api) => lookAgain(api, find(api, name), name),
+    // One that was allowed without a sign-in gets that with a new look, because the yes covers its settings too.
+    serverSignIn: (name, _, api) => { const one = find(api, name); return lookAgain(api, one, name, one.signedIn !== undefined); },
+    serverSignOut: async (value, _, api) => {
+      const [name, sure] = value.split(" "), one = find(api, name), { state, others, recorded } = await step(api, one, "sign-out", sure ? { sure: true } : {});
+      if (state === "asks") return api.show(signOutBox(one, others), { label: "Sign out", look: "ask" });
+      if (sure) api.shut();
+      const { [name]: _before, ...tried } = api.state.tried ?? {}, gone = [one.id, ...others];
+      api.draw({ tried, mcp: { ...api.state.mcp, servers: api.state.mcp.servers.map((other) => gone.includes(other.id) && other.signedIn ? { ...other, signedIn: false } : other) },
+        result: `You are signed out of ${one.id} on this computer. The service may still list AMC in your account there. You can remove it on its page.${recorded === false ? " AMC could not write that into its record, because the vault is locked." : ""}` });
+    },
     serverSwitch: async (value, _, api) => {
       const [name, setting] = value.split(" "), one = find(api, name), to = setting === "must" ? one.use === "must" ? "on" : "must" : isOn(one) ? "off" : "on", { use } = await step(api, one, "switch", { to });
       api.draw({ mcp: keep(api.state.mcp, name, { use }) });

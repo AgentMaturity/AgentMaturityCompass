@@ -106,6 +106,22 @@ What the page sends in a later step is a random word, never the program or its a
 
 The addresses behind the page are `POST /api/v1/mcp/servers/text`, `/plan`, `/key`, `/look` and `/allow`.
 
+When the service wants a sign-in, **Look at its tools** leads to that first, and the tools come after it.
+
+## Sign in and out on the page
+
+A service that wants a sign-in has **Sign in** or **Sign out** on its page under **Tool programs**.
+
+1. A service may want to know which program asks. The page says that AMC sends its name and this computer's return address, and nothing about you. Nothing goes there before you tick **Allow it**.
+2. The page shows the rights that the service asks for, and a link to its sign-in page. AMC opens nothing itself. You sign in there, and AMC does not see your password.
+3. AMC waits for up to five minutes and goes on by itself. The window of the service says at the end whether it worked. When nobody finishes, or the answer does not belong to this sign-in, nothing changes and the page says so.
+
+When a service wants more rights later, the page names them and asks you to sign in once more. **Sign out** forgets the sign-in on this computer and calls nobody. When another tool program uses the same sign-in, the page names it first.
+
+A sign-in works only in a browser on the computer where AMC runs, because the way back leads there. The signed record gets your name with each sign-in and sign-out, and the service with the rights that it gave. The token and the code are in no answer of AMC and no record. The link is shown to you alone, and it is not in the record.
+
+The addresses behind the page are `POST /api/v1/mcp/servers/sign-in`, `/waiting` and `/api/v1/mcp/servers/<scope>:<name>/sign-out`.
+
 ## See, try, switch and remove on the page
 
 The Connections page has a list of all saved servers under **Tool programs**, for the owner at the computer where AMC runs. Nobody else sees it, and it does not work through the network or in the practice AMC.
