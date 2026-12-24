@@ -37,7 +37,7 @@ const whole = event => object(event) && integer(event.cursor) && EVENT_KINDS.has
   && (event.attachment === undefined || (object(event.attachment) && event.kind === "user"
     && integer(event.attachment.byteLength) && event.attachment.byteLength >= 1
     && typeof event.attachment.sha256 === "string" && /^[a-f0-9]{64}$/.test(event.attachment.sha256)
-    && (event.attachment.type === "image" && ["image/png","image/jpeg","image/gif","image/webp"].includes(event.attachment.mimeType)
+    && (event.attachment.type === "image" && ["image/png","image/jpeg","image/gif","image/webp","application/pdf"].includes(event.attachment.mimeType)
       || event.attachment.type === "audio" && event.attachment.mimeType === "audio/wav")));
 
 /** The parts of the same chat that stand before `before`, in their order. Throws when one of them does not belong there. */

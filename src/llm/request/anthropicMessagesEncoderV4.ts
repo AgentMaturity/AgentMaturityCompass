@@ -1,4 +1,4 @@
-import { assertNativeImageBytes, MAX_REQUEST_IMAGE_BYTES, MAX_REQUEST_IMAGES } from "../../attachments/nativeImageInput.js";
+import { assertNativeFileBytes, PDF_MEDIA_TYPE, MAX_REQUEST_IMAGE_BYTES, MAX_REQUEST_IMAGES } from "../../attachments/nativeImageInput.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import { ANTHROPIC_MESSAGES_ENCODER_ID, anthropicMessagesEncoderV2, encodePart } from "./anthropicMessagesEncoder.js";
@@ -14,6 +14,8 @@ type AnthropicThinkingEncoding = (part: Extract<EncodablePart, { kind: "thinking
  * Native signed user images, inline base64, with v3 tool identity/cache behavior.
  * Official wire reference retrieved 2026-09-10:
  * https://platform.claude.com/docs/en/build-with-claude/vision
+ * A PDF is a "document" block of the same form (https://platform.claude.com/docs/en/build-with-claude/pdf-support, 2026-12-25).
+ * No request with one existed before, so no recorded request changes.
  * No URL fetch, Files API dependency, resizing, invented MIME, or model probe.
  * Versions 1/2/3 remain registered and keep refusing images.
  */
@@ -52,12 +54,12 @@ export function encodeAnthropicImageWire(request: EncodableRequest, thinking: An
         continue;
       }
       if (message.role !== "user" || !Buffer.isBuffer(part.bytes)) throw new RequestEncodingError("A user image requires original signed payload bytes, not a digest or URL.");
-      try { assertNativeImageBytes(part.bytes, part.mediaType); }
+      try { assertNativeFileBytes(part.bytes, part.mediaType); }
       catch (error) { throw new RequestEncodingError(error instanceof Error ? error.message : "Invalid image payload."); }
       if (sha256Hex(part.bytes) !== part.sha256) throw new RequestEncodingError("Image bytes disagree with their committed SHA-256.");
       imageBytes += part.bytes.length;
       if (++imageCount > MAX_REQUEST_IMAGES || imageBytes > MAX_REQUEST_IMAGE_BYTES) throw new RequestEncodingError("Image history exceeds native request image count/byte limits; no truncation was performed.");
-      content.push({ type: "image", source: { type: "base64", media_type: part.mediaType, data: part.bytes.toString("base64") } });
+      content.push({ type: part.mediaType === PDF_MEDIA_TYPE ? "document" : "image", source: { type: "base64", media_type: part.mediaType, data: part.bytes.toString("base64") } });
     }
     if (content.length === 0) continue;
     const role = message.role === "assistant" ? "assistant" : "user";

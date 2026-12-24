@@ -3,7 +3,7 @@
 import { ALONE_TEXT_BYTES, composeNativeTaskInput, NATIVE_TEXT_ATTACHMENT_LIMIT } from "../nativeTaskSubmission.js";
 import { admit, capture, reconcile } from "./admission.js";
 import { inKB, RESTS, roomFor, setupProblem, withWork } from "./setup.js";
-import { madeUp, nameOf, offerOf, remember, same, sees } from "./ais.js";
+import { madeUp, nameOf, noPdf, offerOf, PDF, readsPdf, remember, same, sees } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
 import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } from "./flow.js";
@@ -36,12 +36,15 @@ function tooMany(state, size) {
 export function pack(state, text, files, ai) {
   const { can } = state, texts = files.filter(({ type }) => !type);
   if (texts.length > NATIVE_TEXT_ATTACHMENT_LIMIT) return { no: `Up to ${NATIVE_TEXT_ATTACHMENT_LIMIT} files fit into one message. Take some out.` };
-  if (files.some(({ type }) => type === "image") && sees(can, ai).length === 0) {
+  const pdf = files.some(({ mimeType }) => mimeType === PDF);
+  if (pdf && !readsPdf(can, ai)) return { no: `${noPdf(can, ai)} Take the PDF out, or choose another AI.` };
+  if (pdf && files.some(({ type }) => type === "audio")) return { no: "A PDF and a sound do not fit into one message. Send them one after the other." };
+  if (files.some(({ type, mimeType }) => type === "image" && mimeType !== PDF) && sees(can, ai).length === 0) {
     return { no: `${nameOf(ai)} cannot see pictures. Take the picture out, or choose another AI.` };
   }
   const seen = files.filter(({ type }) => type === "image"), size = seen.reduce((sum, { bytes }) => sum + bytes, 0), room = offerOf(can, ai)?.input;
-  if (seen.length > room?.maxImages) return { no: "Twenty pictures are the most for one message." };
-  if (size > room?.maxImagesBytes) return { no: `These pictures have ${inKB(size)} together. ${inKB(room.maxImagesBytes)} fit into one message. Send the others in a second one.` };
+  if (seen.length > room?.maxImages) return { no: `Twenty pictures${pdf ? " and PDFs" : ""} are the most for one message.` };
+  if (size > room?.maxImagesBytes) return { no: `${pdf ? "These files" : "These pictures"} have ${inKB(size)} together. ${inKB(room.maxImagesBytes)} fit into one message. Send the others in a second one.` };
   try {
     return { body: composeNativeTaskInput(text, files, offerOf(can, ai)?.input ?? null, roomFor(state)) };
   } catch {
@@ -169,8 +172,8 @@ async function failed(api, sent, kind, more, next = sent) {
     if (api.state.open === sent.open) api.draw({ files });
     return api.toast("Another window is using this chat. You see now what was said there. Your words wait in the field.", { stay: true });
   }
-  const pictures = sent.files.some(({ type }) => type);
-  api.draw({ sent: next, fail: failOf(api.state, kind, sent.ai, { ...more, text: sent.text, pictures }), fresh: true });
+  const pictures = sent.files.some(({ type }) => type), pdf = sent.files.some(({ mimeType }) => mimeType === PDF);
+  api.draw({ sent: next, fail: failOf(api.state, kind, sent.ai, { ...more, text: sent.text, pictures, pdf }), fresh: true });
 }
 
 /** The routes for keys write "CODE: sentence". A person gets the sentence. */

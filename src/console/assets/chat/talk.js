@@ -8,7 +8,7 @@ import { html } from "../look/html.js";
 import { ico, needle } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { words } from "../look/words.js";
-import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
+import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer, PDF } from "./ais.js";
 import { beginning } from "./earlier.js";
 import { shortened } from "./memory.js";
 import { takesPlace } from "./shorten.js";
@@ -53,7 +53,7 @@ const written = (text, plain) => plain ? html`<bdi>${text}</bdi>` : text;
 const question = ({ you, files, pictures, helperId }) => { const [start, rest] = folded(you); return html`<div class="c-you native-task-event-user"><p><span class="sr">You wrote: </span>${written(start, helperId)}</p>${
   rest && html`<details class="c-rest"><summary>Show the rest of this message (${size(new Blob([rest]).size)})</summary><p>${written(rest, helperId)}</p></details>`}${
   files.length + pictures.length > 0 && html`<ul class="c-files">${files.map((name) => html`<li>${ico("file", 18)}${name}</li>`)}${
-    pictures.map(({ byteLength, type, mimeType, sha256 }) => html`<li>${ico("picture", 18)}${type === "audio" ? "Audio" : "A picture"}, ${size(byteLength)}
+    pictures.map(({ byteLength, type, mimeType, sha256 }) => html`<li>${ico(mimeType === PDF ? "file" : "picture", 18)}${type === "audio" ? "Audio" : mimeType === PDF ? "A PDF" : "A picture"}, ${size(byteLength)}
       ${sha256 && html`<details><summary>Recorded original</summary>${mimeType} · ${byteLength} bytes
         <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>`; };
 

@@ -1,5 +1,5 @@
 /**
- * Every request sends all pictures of a chat again, and a company takes only so much in one request. Before a message with
+ * Every request sends all pictures and PDFs of a chat again, and a company takes only so much in one request. Before a message with
  * a picture goes out, the oldest pictures leave the memory of the AI with a signed `loop/compact` row, until the new ones
  * fit. They stay in the chat and in the record.
  */
@@ -37,7 +37,7 @@ export function makeRoomForPictures(init: Pick<StepRunnerInit, "session" | "rout
     if (bytes <= most.bytes && count <= most.pictures) break;
     if (entry.kind !== "image") continue;
     session.dropSurfaceRange({ originEventIds: [entry.originEventId],
-      reason: "An older picture left the memory of the AI, because one request cannot hold more pictures. It stays in the chat and in the record." });
+      reason: "An older picture or PDF left the memory of the AI, because one request cannot hold more of them. It stays in the chat and in the record." });
     bytes -= size; count -= 1; left += 1;
   }
   if (left > 0) for (const run of boundThoughts(live, events, positions(events), turn, route.params)) {

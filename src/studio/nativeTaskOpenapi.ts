@@ -4,7 +4,7 @@ import { completionStatuses, completionReasons } from "../agent/taskCompletion.j
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
 import { NATIVE_TASK_MAX_MESSAGES, STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
-import { MAX_NATIVE_IMAGE_BYTES } from "../attachments/nativeImageInput.js";
+import { MAX_NATIVE_PDF_BYTES } from "../attachments/nativeImageInput.js";
 import { MAX_NATIVE_AUDIO_BYTES } from "../attachments/nativeAudioInput.js";
 import { MOST_EVENTS } from "./nativeTaskProjection.js";
 import { CHAT_MAX_TEXT_BYTES } from "../utils/nativeTaskText.js";
@@ -172,10 +172,10 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     NativeTaskStructuredInput: { ...object({ format: { type: "string", enum: ["amc-image-input@2", "amc-audio-input@1"] },
       parts: { type: "array", minItems: 1, maxItems: 256, items: { oneOf: [
         object({ type: { type: "string", const: "text" }, text: { type: "string", maxLength: CHAT_MAX_TEXT_BYTES } }),
-        object({ type: { type: "string", const: "image" }, mimeType: { type: "string", enum: ["image/png", "image/jpeg", "image/gif", "image/webp"] }, data: { type: "string", minLength: 1, maxLength: Math.ceil(MAX_NATIVE_IMAGE_BYTES / 3) * 4, contentEncoding: "base64" } }),
+        object({ type: { type: "string", const: "image" }, mimeType: { type: "string", enum: ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"] }, data: { type: "string", minLength: 1, maxLength: Math.ceil(MAX_NATIVE_PDF_BYTES / 3) * 4, contentEncoding: "base64" } }),
         object({ type: { type: "string", const: "audio" }, mimeType: { type: "string", const: "audio/wav" }, data: { type: "string", minLength: 1, maxLength: Math.ceil(MAX_NATIVE_AUDIO_BYTES / 3) * 4, contentEncoding: "base64" } })
       ] } } }),
-      description: "Exact ordered text/original canonical-base64 parts; empty and adjacent text are preserved. At most eight images and eight audio parts, text of all parts together 256 KB, each file 640 KB, serialized parts 12580864 bytes and complete ACP frame 12582912 bytes. Image format requires an image and forbids audio; audio format requires audio and literal gemini-audio. Gemini refuses GIF. No URLs, filenames, paths, annotations, transcoding or client commitments. Native header checks and runtime negotiation still apply; no remote model support is claimed." },
+      description: "Exact ordered text/original canonical-base64 parts; empty and adjacent text are preserved. At most twenty images and PDFs, 7 MB together, each image 5 MB, and eight audio parts. A PDF goes as a part of type image with the MIME application/pdf, to Claude, Gemini and OpenAI Responses only. Text of all parts together 256 KB, serialized parts 12580864 bytes and complete ACP frame 12582912 bytes. Image format requires an image and forbids audio; audio format requires audio and literal gemini-audio. Gemini refuses GIF. No URLs, filenames, paths, annotations, transcoding or client commitments. Native header checks and runtime negotiation still apply; no remote model support is claimed." },
     NativeTaskControl: object({ expectedRevision: revision }),
     NativeTaskShorten: object({ expectedRevision: revision, message: { type: "integer", minimum: 1, maximum: 1_000_000, description: "The number of the last message of the chat, the one that asked for the short form." } }),
     NativeTaskRelease: object({ expectedRevision: revision,

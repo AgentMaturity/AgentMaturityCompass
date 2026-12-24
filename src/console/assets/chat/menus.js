@@ -1,11 +1,11 @@
 // The small boxes around the message bar: who answers, what the AI may use, and what goes along with the words.
-import { readNativeMediaAttachment, readNativeTextAttachment } from "../nativeTaskSubmission.js";
+import { isPdf, readNativeMediaAttachment, readNativeTextAttachment } from "../nativeTaskSubmission.js";
 import { bookmark } from "../look/boxes.js";
 import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import {
-  COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, remember, same, sees, stays
+  COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, readsPdf, remember, same, sees, stays
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { again, question } from "./ask.js";
@@ -249,7 +249,7 @@ const pictures = ({ can, ai }) => sees(can, ai);
 async function add(_, button, api) {
   if (api.state.settings?.detached) return api.toast("Background work takes text only.");
   if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
-  const { ai } = api.state, list = await skills(), takes = pictures(api.state).length > 0;
+  const { ai } = api.state, list = await skills(), takes = pictures(api.state).length > 0, reads = readsPdf(api.state.can, ai);
   const why = takes ? "Up to 5 MB, twenty in one message" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
   const cards = list.map(({ name, about }) => line("memory", name, { act: "skill", val: name, text: about }));
   const slash = cards.length > 0 ? /^\/(\S*)$/.exec(field()?.value ?? "") : null;
@@ -261,6 +261,7 @@ async function add(_, button, api) {
   menu(api, button, "Add to your message", html`
     ${line("file", "A file", { act: "pick", val: "file", text: `A text, a table or code, up to ${inKB(api.state.can.limits.maxPromptBytes)}` })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
+    ${line("file", "A PDF", { act: "pick", val: "pdf", off: !reads, text: reads ? `Up to ${inKB(offerOf(api.state.can, ai).input.maxImagesBytes)}` : ai ? noPdf(api.state.can, ai) : "Choose an AI first" })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
     ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}`);
   return undefined;
@@ -268,7 +269,7 @@ async function add(_, button, api) {
 
 function pick(kind, _, api) {
   const input = document.getElementById("c-file");
-  input.accept = kind === "picture" ? pictures(api.state).join() : kind === "audio" ? "audio/wav" : TEXTS;
+  input.accept = kind === "picture" ? pictures(api.state).join() : kind === "pdf" ? ".pdf" : kind === "audio" ? "audio/wav" : TEXTS;
   api.shut();
   input.click();
 }
@@ -277,19 +278,19 @@ function pick(kind, _, api) {
 export async function takeFiles(api, files) {
   if (api.state.settings?.detached) return api.toast("Background work takes text only.");
   if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
-  const { can, ai, open } = api.state, input = pictures(api.state).length > 0 || audio(api.state) ? offerOf(can, ai).input : null;
-  const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/") || file.type.startsWith("audio/") || /\.wav$/i.test(file.name)
+  const { can, ai, open } = api.state, input = pictures(api.state).length > 0 || readsPdf(can, ai) || audio(api.state) ? offerOf(can, ai).input : null;
+  const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/") || file.type.startsWith("audio/") || /\.wav$/i.test(file.name) || isPdf(file)
     ? readNativeMediaAttachment(file, input) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
   if (open !== api.state.open || api.state.ai?.helperId) return;
   const good = read.flatMap(({ value }) => value ?? []), bad = files.filter((__, index) => read[index].status === "rejected");
   if (good.length > 0) api.draw({ files: [...api.state.files, ...good] });
   if (bad.length > 0) {
-    const [{ name, type }] = bad, picture = type.startsWith("image/");
+    const [{ name, type }] = bad, picture = type.startsWith("image/"), pdf = isPdf(bad[0]);
     const blind = picture && pictures(api.state).length === 0;
-    const most = picture ? input?.maxFileBytes : /^audio/.test(type) ? input?.maxAudioFileBytes : can.limits.maxPromptBytes;
-    api.toast(blind ? `${ai ? `${nameOf(ai)} cannot see pictures.` : "Choose an AI first."} “${name}” does not go along.`
-      : bad[0].size > most ? `${picture ? "This picture" : `“${name}”`} has ${inKB(bad[0].size)}. Up to ${inKB(most)} fit.`
-        : `AMC could not take “${name}”. ${picture ? "Take a picture as PNG, JPEG, GIF or WebP." : "Take a file with plain text."}`,
+    const most = pdf ? input?.maxImagesBytes : picture ? input?.maxFileBytes : /^audio/.test(type) ? input?.maxAudioFileBytes : can.limits.maxPromptBytes;
+    api.toast(pdf && !readsPdf(can, ai) ? `${ai ? noPdf(can, ai) : "Choose an AI first."} “${name}” does not go along.` : blind ? `${ai ? `${nameOf(ai)} cannot see pictures.` : "Choose an AI first."} “${name}” does not go along.`
+      : bad[0].size > most ? `${pdf ? "This PDF" : picture ? "This picture" : `“${name}”`} has ${inKB(bad[0].size)}. Up to ${inKB(most)} fit.`
+        : pdf ? `“${name}” is not a PDF.` : `AMC could not take “${name}”. ${picture ? "Take a picture as PNG, JPEG, GIF or WebP." : "Take a file with plain text."}`,
     { stay: true });
   }
   field()?.focus();

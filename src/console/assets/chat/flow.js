@@ -2,7 +2,7 @@
 // `now` makes of it what the parts draw. ask.js sends the questions.
 import { btn } from "../look/kit.js";
 import { grow } from "../look/words.js";
-import { COMPANIES, PLAN, known, madeUp, offerOf, recall } from "./ais.js";
+import { COMPANIES, PLAN, known, madeUp, offerOf, PDF, recall } from "./ais.js";
 import { draft, write } from "./bar.js";
 import { endedBadly } from "./fails.js";
 import { follow, pour, tail, writing } from "./live.js";
@@ -16,7 +16,7 @@ import { alive, joined, timesOf, turnsOf } from "./turns.js";
 
 const asked = ({ text, files, ai: { provider, model, helperId } }) => ({
   you: text, files: files.filter(({ type }) => !type).map(({ name }) => name),
-  pictures: files.filter(({ type }) => type).map(({ bytes }) => ({ byteLength: bytes })), say: "", steps: [], provider, model, helperId
+  pictures: files.filter(({ type }) => type).map(({ bytes, type, mimeType }) => ({ byteLength: bytes, type, mimeType })), say: "", steps: [], provider, model, helperId
 });
 
 /** The state of the page as the parts draw it: the turns of the open chat, and whether somebody writes in it. */
@@ -79,7 +79,7 @@ function badEnd(state, { task, events }, ai) {
   if (task.helperId) return null;
   const turn = turnsOf(events, task).at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
   return kind && failOf(state, kind, ai, {
-    why: kind === "locked" ? task.error : undefined, text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, closed: task.state === "closed"
+    why: kind === "locked" ? task.error : undefined, text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed"
   });
 }
 

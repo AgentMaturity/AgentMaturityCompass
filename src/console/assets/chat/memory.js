@@ -11,7 +11,7 @@ import { partsOfMemory, shortForm } from "./server.js";
 
 const HALF = 50, NEARLY = 80; // percent
 /** What fills the memory, in the words of the box. The same names as MEMORY_PARTS in src/session/memoryParts.ts. */
-const PARTS = [["told", "What AMC tells it"], ["mine", "Your messages"], ["answers", "Its answers"], ["tools", "Results of tools"], ["pictures", "Pictures"]];
+const PARTS = [["told", "What AMC tells it"], ["mine", "Your messages"], ["answers", "Its answers"], ["tools", "Results of tools"], ["pictures", "Pictures and PDFs"]];
 
 /** Percent of the memory that is used, or null when nobody knows it. */
 export function fullness(task) {

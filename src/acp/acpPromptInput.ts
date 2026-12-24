@@ -3,7 +3,7 @@
  * Optional uri is a source annotation, NEVER a fetch instruction.
  */
 import { OLLAMA_CHAT_ID } from "../llm/providers/ollamaContract.js";
-import { materializeNativeImages, snapshotNativeImages, NativeImageInputError,
+import { materializeNativeImages, PDF_MEDIA_TYPE, snapshotNativeImages, NativeImageInputError,
   type NativeImageInput, type NativeImageMediaType, type QueuedNativeImage } from "../attachments/nativeImageInput.js";
 import type { PinnedRoute } from "../llm/adapter/adapterRegistry.js";
 import { ANTHROPIC_MESSAGES_ENCODER_ID } from "../llm/request/anthropicMessagesEncoder.js";
@@ -22,7 +22,7 @@ export interface AcpPromptBlock {
   readonly mimeType?: string;
 }
 const EXTENSIONS: Readonly<Record<NativeImageMediaType, string>> = {
-  "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"
+  "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "application/pdf": "pdf"
 };
 
 /** Capture once at launch: historical encoders and other protocols stay false.
@@ -45,8 +45,11 @@ export function acpSupportsImageInput(route?: AcpPromptRoute): boolean {
  * Refuse before an ACP turn/inbox is admitted; never silently convert GIF.
  */
 export function assertAcpRouteContent(route: AcpPromptRoute | undefined, blocks: readonly AcpPromptBlock[]): void {
+  const pdf = blocks.some(block => block.mimeType === PDF_MEDIA_TYPE);
+  if (pdf && ![ANTHROPIC_MESSAGES_ENCODER_ID, OPENAI_RESPONSES_ENCODER_ID, GEMINI_CONTENT_ID].some(id => id === route?.encoderId))
+    throw new AcpFailure(ACP_ERROR.invalidParams, "This AI gets no PDF from AMC. Claude, Gemini and OpenAI Responses do. Nothing was sent.");
   if ((route?.encoderId === OLLAMA_CHAT_ID || route?.encoderId === GEMINI_CONTENT_ID && (route.encoderVersion === 1 || route.encoderVersion === 2))
-      && blocks.some(block => block.type === "image" && !["image/png", "image/jpeg", "image/webp"].includes(block.mimeType ?? ""))) {
+      && blocks.some(block => block.type === "image" && !["image/png", "image/jpeg", "image/webp", PDF_MEDIA_TYPE].includes(block.mimeType ?? ""))) {
     throw new AcpFailure(ACP_ERROR.invalidParams, "This AI's native image input supports original PNG, JPEG and WebP only. No image conversion or fallback was performed.");
   }
 }

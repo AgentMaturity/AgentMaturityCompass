@@ -115,7 +115,7 @@ export function composeNativeTaskPrompt(prompt, attachments = [], maximumBytes =
 }
 
 const IMAGE_FORMAT = "amc-image-input@2", AUDIO_FORMAT = "amc-audio-input@1";
-const IMAGE_MIMES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const IMAGE_MIMES = ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"];
 const JSON_BODY_LIMIT = 12 * 1024 * 1024, MOST_TEXT_BYTES = 262_144;
 const byteSize = value => new TextEncoder().encode(value).byteLength;
 
@@ -133,13 +133,18 @@ export function nativeTaskMediaCapabilities(value) {
     maxTextBytes: Math.min(value.maxTextBytes, MOST_TEXT_BYTES), maxSerializedPartsBytes: Math.min(value.maxSerializedPartsBytes, JSON_BODY_LIMIT),
     maxPromptFrameBytes: Math.min(value.maxPromptFrameBytes, JSON_BODY_LIMIT),
     maxFileBytes: Number.isSafeInteger(value.maxFileBytes) && value.maxFileBytes > 0 ? value.maxFileBytes : 0,
+    maxImagesBytes: Number.isSafeInteger(value.maxImagesBytes) && value.maxImagesBytes > 0 ? value.maxImagesBytes : 0,
     maxAudioFileBytes: Number.isSafeInteger(value.maxAudioFileBytes) && value.maxAudioFileBytes > 0 ? value.maxAudioFileBytes : 0, modelSupport: "not-probed"
   };
 }
 
+/** By its name or its kind, as the person chose it. The first bytes decide in the end. */
+export const isPdf = ({ name, type }) => type === "application/pdf" || /\.pdf$/i.test(name);
+
 function originalMediaType(bytes) {
   const match = (at, values) => values.every((value, index) => bytes[at + index] === value);
   if (match(0, [137, 80, 78, 71, 13, 10, 26, 10])) return { type: "image", mimeType: "image/png" };
+  if (match(0, [37, 80, 68, 70, 45])) return { type: "image", mimeType: "application/pdf" };
   if (match(0, [255, 216, 255])) return { type: "image", mimeType: "image/jpeg" };
   if (match(0, [71, 73, 70, 56]) && (bytes[4] === 55 || bytes[4] === 57) && bytes[5] === 97) return { type: "image", mimeType: "image/gif" };
   if (match(0, [82, 73, 70, 70]) && match(8, [87, 69, 66, 80])) return { type: "image", mimeType: "image/webp" };
@@ -162,11 +167,12 @@ export async function readNativeMediaAttachment(file, discovery) {
   if (!Number.isSafeInteger(file.size) || file.size < 1 || Math.ceil(file.size / 3) * 4 > capability.maxSerializedPartsBytes) {
     throw new Error("Original media exceeds the advertised serialized input limit after base64 encoding. No file bytes were loaded or sent.");
   }
-  const most = /^audio\/|\.wav$/i.test(file.type || file.name) ? capability.maxAudioFileBytes : capability.maxFileBytes;
+  const most = /^audio\/|\.wav$/i.test(file.type || file.name) ? capability.maxAudioFileBytes : isPdf(file) ? capability.maxImagesBytes : capability.maxFileBytes;
   if (most && file.size > most) throw new Error(`One original media file may have up to ${most / 1024} KB. No file bytes were loaded or sent.`);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.byteLength !== file.size) throw new Error("The selected original media changed. Select it again; nothing was submitted.");
   const kind = originalMediaType(bytes);
+  if (isPdf(file) !== (kind.mimeType === "application/pdf")) throw new Error("The name of this file and its content disagree.");
   if (!(kind.type === "image" ? capability.imageMimeTypes : capability.audioMimeTypes).includes(kind.mimeType)) {
     throw new Error(`The pinned provider does not advertise ${kind.mimeType}. This file was not converted or silently dropped.`);
   }

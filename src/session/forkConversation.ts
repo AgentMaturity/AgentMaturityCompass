@@ -10,7 +10,7 @@ import { foldSurfaceEntries } from "./surfaceProjection.js";
 import { readPersonWords } from "./spill/spillInput.js";
 import { DEFAULT_SPILL_POLICY, extractSpillRef } from "./spill/spillTypes.js";
 import { OLLAMA_CALL_KEY_PREFIX } from "../llm/providers/ollamaToolIdentity.js";
-import { assertNativeImageBytes } from "../attachments/nativeImageInput.js";
+import { assertNativeFileBytes } from "../attachments/nativeImageInput.js";
 import { holdsAboutYou } from "../prompt/context/aboutYouContext.js";
 
 export function assertForkTurns(rows: readonly EvidenceEvent[]): void {
@@ -100,7 +100,7 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
         return historyRefuse("TAMPERED", "Fork attachment metadata does not match its signed content.");
       }
       const filename = meta.filename, mimeType = meta.mimeType, kind = entry.part.kind as "text" | "image";
-      if (kind === "image") assertNativeImageBytes(content, mimeType);
+      if (kind === "image") assertNativeFileBytes(content, mimeType);
       copy = session => session.recordUserAttachment({ filename, mimeType, kind, content });
     } else if (entry.role === "user" && entry.part.kind === "text") {
       // Keep the byte round trip exact: malformed UTF-8 is not a user message.

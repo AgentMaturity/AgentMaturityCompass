@@ -1,4 +1,4 @@
-import { assertNativeImageBytes, MAX_REQUEST_IMAGE_BYTES, MAX_REQUEST_IMAGES } from "../../attachments/nativeImageInput.js";
+import { assertNativeFileBytes, MAX_REQUEST_IMAGE_BYTES, MAX_REQUEST_IMAGES } from "../../attachments/nativeImageInput.js";
 import { assertNativeAudioBytes, MAX_NATIVE_AUDIOS, MAX_NATIVE_AUDIO_INPUT_BYTES } from "../../attachments/nativeAudioInput.js";
 import { readGeminiPart, snapshotRecordedGeminiPart } from "../../session/geminiPartMeta.js";
 import { sha256Hex } from "../../utils/hash.js";
@@ -83,8 +83,8 @@ export const geminiContentEncoderV2: RequestEncoder = {
           case "image": {
             geminiKeys(part as unknown as Record<string, unknown>, ["kind", "sha256", "mediaType", "bytes"], "image part");
             if (message.role !== "user" || !Buffer.isBuffer(part.bytes)) return geminiFail("images require original signed user payload bytes");
-            assertNativeImageBytes(part.bytes, part.mediaType);
-            if (!["image/png", "image/jpeg", "image/webp"].includes(part.mediaType!)) return geminiFail("image MIME is not supported by this Gemini encoder");
+            assertNativeFileBytes(part.bytes, part.mediaType);
+            if (!["image/png", "image/jpeg", "image/webp", "application/pdf"].includes(part.mediaType!)) return geminiFail("image MIME is not supported by this Gemini encoder");
             if (sha256Hex(part.bytes) !== part.sha256) return geminiFail("image digest does not match the signed original");
             mediaBytes += part.bytes.length;
             if (++imageCount > MAX_REQUEST_IMAGES || mediaBytes > MAX_REQUEST_IMAGE_BYTES) return geminiFail("combined image/audio history exceeds native bounds");

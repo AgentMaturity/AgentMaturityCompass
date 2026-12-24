@@ -2,6 +2,7 @@
  * What an AI still remembers of a chat: how full its memory is, what fills it, and where AMC put a short form in the place
  * of an older part. Everything is read from the signed rows. The page and the terminal use the same functions.
  */
+import { PDF_MEDIA_TYPE } from "../attachments/nativeImageInput.js";
 import { PICTURE_TOKENS } from "../budgets/pictureTokens.js";
 import type { EvidenceEvent } from "../types.js";
 import { readEventPayload } from "./eventPayload.js";
@@ -64,6 +65,8 @@ export const MEMORY_PARTS = ["told", "mine", "answers", "tools", "pictures"] as 
 export type MemoryPart = (typeof MEMORY_PARTS)[number];
 /** About four bytes of text are one token, and a picture costs tokens by its sides and not by its bytes. */
 const PICTURE_BYTES = 4 * PICTURE_TOKENS;
+/** A PDF costs tokens by its pages, and AMC does not count them: its bytes, and no more than a hundred full pages. */
+const PDF_BYTES = 4 * 100 * 3_000;
 
 /** The rows that AMC itself put between the steps, for example its note about the folder. They have the role "user". */
 export function notesOfAmc(rows: readonly EvidenceEvent[]): ReadonlySet<string> {
@@ -76,11 +79,12 @@ export function notesOfAmc(rows: readonly EvidenceEvent[]): ReadonlySet<string> 
 
 /** The size of each part in bytes of text. They show shares, not tokens. `stored`: the rows as the record keeps them. */
 export function memoryParts(workspace: string, stored: readonly EvidenceEvent[], opened: readonly EvidenceEvent[], trust?: TrustContext): Readonly<Record<MemoryPart, number>> {
+  const pdfs = new Set(opened.filter(row => row.event_type === "user/attachment" && (JSON.parse(row.meta_json) as { mimeType?: unknown }).mimeType === PDF_MEDIA_TYPE).map(row => row.id));
   const notes = notesOfAmc(opened), sum: Record<MemoryPart, number> = { told: 0, mine: 0, answers: 0, tools: 0, pictures: 0 };
   for (const { originEventId, role, kind, bytes } of describeMeasuredLiveEntries(workspace, stored, { trust })) {
     const part = kind === "image" ? "pictures" : role === "system" || notes.has(originEventId) ? "told" : role === "assistant" ? "answers"
       : role === "tool" || kind === "tool_result" ? "tools" : "mine";
-    sum[part] += kind === "image" ? PICTURE_BYTES : bytes ?? 0;
+    sum[part] += kind !== "image" ? bytes ?? 0 : pdfs.has(originEventId) ? Math.min(bytes ?? PDF_BYTES, PDF_BYTES) : PICTURE_BYTES;
   }
   return sum;
 }

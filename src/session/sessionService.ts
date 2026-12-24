@@ -17,7 +17,7 @@ import { buildStepEndMeta, buildTurnEndMeta } from "./turnLifecycleMeta.js";
 import { buildApprovalRow } from "./approvalEventMeta.js";
 import { buildLoopEventRow } from "./loopEventMeta.js";
 import { buildSessionOpenMeta } from "./sessionOpenMeta.js";
-import { assertNativeImageBytes, snapshotNativeImages } from "../attachments/nativeImageInput.js";
+import { assertNativeFileBytes, snapshotNativeImages } from "../attachments/nativeImageInput.js";
 import { stripNativeImageMetadata } from "../attachments/imageMetadataStrip.js";
 import { assertNativeAudioBytes, snapshotNativeAudio, NATIVE_AUDIO_INPUT_FORMAT } from "../attachments/nativeAudioInput.js";
 import { snapshotRecordedGeminiPart } from "./geminiPartMeta.js";
@@ -487,7 +487,7 @@ export class SessionService extends SessionEventWriter {
     const what = `Attachment ${JSON.stringify(params.filename)}`;
     const route = attachmentPayloadRoute(this.workspace, what, params.kind, bytes.byteLength);
     if (params.kind === "image") {
-      assertNativeImageBytes(bytes, params.mimeType);
+      assertNativeFileBytes(bytes, params.mimeType);
       snapshotNativeImages([{ filename: params.filename, bytes, mediaType: params.mimeType }]);
     }
     if (params.kind === "audio") {

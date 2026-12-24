@@ -52,7 +52,7 @@ export interface NativeTaskStart {
 /** Original bytes only. Filenames, URLs, paths and caller-supplied commitments are not authority. */
 export type NativeTaskInputPart =
   | { readonly type: "text"; readonly text: string }
-  | { readonly type: "image"; readonly mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp"; readonly data: string }
+  | { readonly type: "image"; readonly mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf"; readonly data: string }
   | { readonly type: "audio"; readonly mimeType: "audio/wav"; readonly data: string };
 export interface NativeTaskStructuredInput {
   readonly format: "amc-image-input@2" | "amc-audio-input@1";
@@ -68,7 +68,7 @@ export interface NativeTaskInputCapabilities {
   readonly formats: readonly ("text" | NativeTaskStructuredInput["format"])[];
   readonly imageMimeTypes: readonly string[]; readonly audioMimeTypes: readonly string[];
   readonly maxParts: number; readonly maxImages: number; readonly maxAudios: number;
-  /** As the files stand on the disk. `maxFileBytes`: one picture. `maxImagesBytes`: all pictures of one message. */
+  /** As the files stand on the disk. `maxFileBytes`: one picture. `maxImagesBytes`: all pictures and PDFs of one message, and so the most for one PDF. */
   readonly maxAudioFileBytes: number; readonly maxImagesBytes: number;
   readonly maxTextBytes: number; readonly maxFileBytes: number; readonly maxSerializedPartsBytes: number; readonly maxPromptFrameBytes: number;
   readonly modelSupport: "not-probed";

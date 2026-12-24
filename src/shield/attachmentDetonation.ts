@@ -40,7 +40,7 @@ function holdsProgram(bytes: Buffer): boolean {
 }
 
 /**
- * `picture`: the bytes of a file that was checked to be a picture. Three given bytes stand by chance in every third
+ * `picture`: the bytes of a file that was checked to be a picture or a PDF. Three given bytes stand by chance in every third
  * photo of 5 MB, so there a script needs its path and a program its header.
  */
 export function detonateAttachment(filename: string, content: string, picture?: Buffer): DetonationResult {

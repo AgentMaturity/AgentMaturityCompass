@@ -10,7 +10,10 @@ export const MAX_NATIVE_IMAGES = 20;
 export const MAX_REQUEST_IMAGE_BYTES = 20 * 1024 * 1024;
 export const MAX_REQUEST_IMAGES = 100;
 export const NATIVE_IMAGE_INPUT_FORMAT = "amc-image-input@1";
-export type NativeImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+/** A PDF goes the way of a picture: its bytes as they are, in the same signed rows. Only some companies read it. */
+export const PDF_MEDIA_TYPE = "application/pdf";
+export const MAX_NATIVE_PDF_BYTES = 7 * 1024 * 1024;
+export type NativeImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp" | typeof PDF_MEDIA_TYPE;
 export interface NativeImageInput {
   readonly filename: string;
   readonly mediaType: NativeImageMediaType;
@@ -53,14 +56,20 @@ export function assertNativeImageBytes(bytes: Buffer, mediaType: unknown): asser
   const detected = nativeImageMediaType(bytes);
   if (detected === null || detected !== mediaType) throw new NativeImageInputError("Image bytes and declared supported media type disagree, or the image header/container is malformed.");
 }
+/** A picture, or a PDF. An encoder that does not send PDF asks `assertNativeImageBytes` and so refuses one. */
+export function assertNativeFileBytes(bytes: Buffer, mediaType: unknown): asserts mediaType is NativeImageMediaType {
+  if (mediaType !== PDF_MEDIA_TYPE) return assertNativeImageBytes(bytes, mediaType);
+  if (!Buffer.isBuffer(bytes) || !bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) throw new NativeImageInputError("This file is not a PDF.");
+  if (bytes.length > MAX_NATIVE_PDF_BYTES) throw new NativeImageInputError(`This PDF is larger than ${MAX_NATIVE_PDF_BYTES / 1024 / 1024} MB.`);
+}
 export function snapshotNativeImages(images: readonly NativeImageInput[] = []): readonly QueuedNativeImage[] {
   if (!Array.isArray(images) || images.length > MAX_NATIVE_IMAGES) throw new NativeImageInputError(`At most ${MAX_NATIVE_IMAGES} native images may be queued in one input.`);
   let total = 0;
   return Object.freeze(images.map(image => {
     if (!image || typeof image.filename !== "string" || !image.filename || image.filename.length > 255
         || /[\\/\u0000-\u001f\u007f]/.test(image.filename)) throw new NativeImageInputError("An image filename must be a bounded plain filename, not a path or URL.");
-    assertNativeImageBytes(image.bytes, image.mediaType);
-    if (imageTypeForFilename(image.filename) !== image.mediaType) throw new NativeImageInputError("Image filename, media type and original bytes must agree.");
+    assertNativeFileBytes(image.bytes, image.mediaType);
+    if ((/\.pdf$/i.test(image.filename) ? PDF_MEDIA_TYPE : imageTypeForFilename(image.filename)) !== image.mediaType) throw new NativeImageInputError("Image filename, media type and original bytes must agree.");
     total += image.bytes.length;
     if (total > MAX_NATIVE_IMAGE_INPUT_BYTES) throw new NativeImageInputError("Native image input exceeds the aggregate byte limit; no input was queued.");
     const verdict = detonateAttachment(image.filename, image.bytes.toString("latin1"), image.bytes);
@@ -71,7 +80,7 @@ export function snapshotNativeImages(images: readonly NativeImageInput[] = []): 
 export function materializeNativeImages(images: readonly QueuedNativeImage[]): readonly NativeImageInput[] {
   if (!Array.isArray(images) || images.length > MAX_NATIVE_IMAGES) throw new NativeImageInputError("Malformed queued native image list.");
   const materialized = images.map(image => {
-    if (!image || typeof image.data !== "string" || image.data.length > 4 * Math.ceil(MAX_NATIVE_IMAGE_BYTES / 3)
+    if (!image || typeof image.data !== "string" || image.data.length > 4 * Math.ceil(MAX_NATIVE_PDF_BYTES / 3)
         || image.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) {
       throw new NativeImageInputError("Queued image requires bounded canonical base64, not a URL or permissively decoded text.");
     }

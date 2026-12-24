@@ -166,8 +166,8 @@ export function fileReview({ can, ai, typed, files, chat, settings }) {
       <p class="pro" id="nativeTaskDraftBytes">${error.message}</p>`;
   }
   return html`<details class="c-work" id="nativeTaskSubmissionPreview"><summary>Review files and message</summary>
-    <p>Up to 20 text files. Their text goes first with your words. Original pictures or WAV audio follow in this order.
-    The AI may get the original pictures and audio. Their names stay here. Your pictures stand encrypted on this computer, in the folder of the workspace, until an owner takes old ones away. Leave out secrets. AMC has not checked whether the AI can read them.</p>
+    <p>Up to 20 text files. Their text goes first with your words. Original pictures, PDFs or WAV audio follow in this order.
+    The AI may get the original pictures, PDFs and audio. Their names stay here. They stand encrypted on this computer, in the folder of the workspace, until an owner takes old ones away. Leave out secrets. AMC has not checked whether the AI can read them.</p>
     ${files.map((f, i) => html`<p>${f.type && `Media ${++count} · `}${f.name} <span class="pro">· ${f.bytes} bytes ${f.mimeType}</span>
       ${f.type && count > 1 && html`<button type="button" data-act="earlier" data-val="${i}"
         data-native-move-attachment="${i}">Move earlier</button>`}</p>`)}

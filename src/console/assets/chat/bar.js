@@ -5,7 +5,7 @@ import { fileReview, RESTS, setupProblem } from "./setup.js";
 import { agent } from "./taskAddress.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
-import { goesTo, madeUp, modelOf, nameOf } from "./ais.js";
+import { goesTo, madeUp, modelOf, nameOf, PDF } from "./ais.js";
 import { ring } from "./memory.js";
 import { codex, scope } from "./programView.js";
 
@@ -49,7 +49,7 @@ export function write(text) {
 
 /* ---- drawing ---- */
 
-const chip = ({ name, type }, index) => html`<li>${ico(type === "image" ? "picture" : "file", 18)}<span>${name}</span>
+const chip = ({ name, type, mimeType }, index) => html`<li>${ico(type === "image" && mimeType !== PDF ? "picture" : "file", 18)}<span>${name}</span>
   <button type="button" class="c-x"  data-act="drop" data-val="${index}" aria-label="Take ${name} out">${ico("close", 16)}</button></li>`;
 
 const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="button" class="c-pill ${cls}" data-act="${act}"
@@ -81,6 +81,7 @@ export const bar = (view, big) => {
   <label class="sr" for="c-in">Your message</label>
   <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, skilled && !ai?.helperId)}">${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
+  ${files.some(({ mimeType }) => mimeType === PDF) && html`<p class="c-goes">The AI reads each page as words and as a picture. A page can cost 1,500 to 3,000 tokens, again with each step. The whole file goes out, also its author and title.</p>`}
   ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
     ico("plus", 22)}</button>

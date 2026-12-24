@@ -4,7 +4,7 @@ import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { MAX_CHAT_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { materializeAcpImages } from "../acp/acpPromptInput.js";
 import { advertisesNativeAudio, materializeAcpAudio } from "../acp/acpAudioInput.js";
-import { MAX_NATIVE_IMAGE_BYTES, MAX_NATIVE_IMAGES, NativeImageInputError } from "../attachments/nativeImageInput.js";
+import { MAX_NATIVE_IMAGE_BYTES, MAX_NATIVE_IMAGES, MAX_NATIVE_PDF_BYTES, NativeImageInputError, PDF_MEDIA_TYPE } from "../attachments/nativeImageInput.js";
 import { encodeNativeOrderedInput, materializeNativeInputParts, snapshotNativeInputParts, NATIVE_ORDERED_INPUT_FORMAT,
   type NativeInputPart, type QueuedNativeInputPart } from "../attachments/nativeOrderedInput.js";
 import { encodeNativeAudioInput, materializeNativeAudioParts, snapshotNativeAudioParts, MAX_NATIVE_AUDIO_BYTES, NativeAudioInputError, NATIVE_AUDIO_INPUT_FORMAT,
@@ -22,7 +22,7 @@ import { CHAT_MAX_TEXT_BYTES, chatText as text, NATIVE_TASK_MAX_TEXT_BYTES } fro
 export { CHAT_MAX_TEXT_BYTES, NATIVE_TASK_MAX_TEXT_BYTES };
 // Reserve more than the worst escaped 200-character descriptor session ID plus RPC metadata.
 export const NATIVE_TASK_MAX_PARTS_BYTES = MAX_CHAT_LINE_BYTES - 2048;
-/** All pictures of one message. It is one piece in the store, a piece may have 10,485,760 bytes, and a picture grows by a third as text. */
+/** All pictures and PDFs of one message. It is one piece in the store, a piece may have 10,485,760 bytes, and a picture grows by a third as text. */
 const MAX_CHAT_PICTURES_BYTES = 7 * 1024 * 1024;
 const fileText = (most: number) => z.string().min(1).max(Math.ceil(most / 3) * 4);
 const megabytes = (bytes: number): string => `${Math.ceil(bytes / 1024 / 1024 * 10) / 10} MB`;
@@ -37,8 +37,8 @@ export function wordsRefusal(error: z.ZodError): NativeTaskServiceError | null {
   const issue = error.issues.find(item => item.code === "custom" && item.params?.tooLarge === true);
   return issue ? new NativeTaskServiceError("INPUT_TOO_LARGE", 413, issue.message) : null;
 }
-const image = z.object({ type: z.literal("image"), mimeType: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]),
-  data: fileText(MAX_NATIVE_IMAGE_BYTES) }).strict();
+const image = z.object({ type: z.literal("image"), mimeType: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp", PDF_MEDIA_TYPE]),
+  data: fileText(MAX_NATIVE_PDF_BYTES) }).strict();
 const audio = z.object({ type: z.literal("audio"), mimeType: z.literal("audio/wav"),
   data: fileText(MAX_NATIVE_AUDIO_BYTES) }).strict();
 export const nativeTaskStructuredInputSchema = z.object({
@@ -47,10 +47,10 @@ export const nativeTaskStructuredInputSchema = z.object({
 }).strict().superRefine((value, context) => {
   const images = value.parts.filter(part => part.type === "image").length;
   const audios = value.parts.filter(part => part.type === "audio").length;
-  if (images > MAX_NATIVE_IMAGES) context.addIssue({ code: "custom", params: { tooLarge: true }, message: "Twenty pictures are the most for one message." });
+  if (images > MAX_NATIVE_IMAGES) context.addIssue({ code: "custom", params: { tooLarge: true }, message: "Twenty pictures and PDFs are the most for one message." });
   const pictures = value.parts.reduce((sum, part) => sum + (part.type === "image" ? Buffer.byteLength(part.data, "base64") : 0), 0);
   if (pictures > MAX_CHAT_PICTURES_BYTES) context.addIssue({ code: "custom", params: { tooLarge: true },
-    message: `These pictures have ${megabytes(pictures)} together. 7 MB fit into one message. Send the others in a second one.` });
+    message: `${value.parts.some(part => part.type === "image" && part.mimeType === PDF_MEDIA_TYPE) ? "These files" : "These pictures"} have ${megabytes(pictures)} together. 7 MB fit into one message. Send the others in a second one.` });
   if (audios > 8 || (value.format === NATIVE_ORDERED_INPUT_FORMAT ? !images || audios > 0 : !audios))
     context.addIssue({ code: "custom", message: "Choose the exact image-bearing or audio-bearing input format, with at most eight sound files." });
   wordsFit(value.parts.reduce((sum, part) => sum + (part.type === "text" ? Buffer.byteLength(part.text, "utf8") : 0), 0), CHAT_MAX_TEXT_BYTES, "", context);
@@ -126,8 +126,10 @@ export function assertNativeTaskData(value: unknown, maxBytes = NATIVE_REQUEST_B
 export function nativeTaskInputCapabilities(provider: NativeTaskProvider): NativeTaskInputCapabilities {
   // deepseek-chat@1 refuses signed image input at its encoder; ollama-chat@1 carries images in its separate array.
   const images = ["openai", "openai-responses", "chatgpt", "anthropic", "gemini", "gemini-audio", "ollama"].includes(provider), audio = provider === "gemini-audio";
+  // Claude, Gemini and OpenAI's newer interface read a PDF. AMC sends it as it is, and never reads one itself.
+  const pdf = ["openai-responses", "anthropic", "gemini", "gemini-audio"].includes(provider) ? [PDF_MEDIA_TYPE] : [];
   return { formats: ["text", ...(images ? [NATIVE_ORDERED_INPUT_FORMAT] as const : []), ...(audio ? [NATIVE_AUDIO_INPUT_FORMAT] as const : [])],
-    imageMimeTypes: !images ? [] : provider === "gemini" || provider === "ollama" || audio ? ["image/png", "image/jpeg", "image/webp"] : ["image/png", "image/jpeg", "image/gif", "image/webp"],
+    imageMimeTypes: !images ? [] : provider === "gemini" || provider === "ollama" || audio ? ["image/png", "image/jpeg", "image/webp", ...pdf] : ["image/png", "image/jpeg", "image/gif", "image/webp", ...pdf],
     audioMimeTypes: audio ? ["audio/wav"] : [], maxParts: 256, maxImages: images ? MAX_NATIVE_IMAGES : 0, maxAudios: audio ? 8 : 0,
     maxTextBytes: CHAT_MAX_TEXT_BYTES, maxFileBytes: MAX_NATIVE_IMAGE_BYTES, maxAudioFileBytes: MAX_NATIVE_AUDIO_BYTES, maxImagesBytes: MAX_CHAT_PICTURES_BYTES, maxSerializedPartsBytes: NATIVE_TASK_MAX_PARTS_BYTES,
     maxPromptFrameBytes: MAX_CHAT_LINE_BYTES, modelSupport: "not-probed" };
@@ -157,6 +159,10 @@ export function prepareNativeTaskInput(request: NativeTaskPrompt, provider: Nati
   const parsed = nativeTaskStructuredInputSchema.safeParse(request.input);
   if (!parsed.success) throw wordsRefusal(parsed.error) ?? new NativeTaskServiceError("INPUT_INVALID", 400, "Invalid ordered native task input.");
   const input = parsed.data, supported = nativeTaskInputCapabilities(provider);
+  const pdf = input.parts.some(part => part.type === "image" && part.mimeType === PDF_MEDIA_TYPE);
+  if (pdf && !supported.imageMimeTypes.includes(PDF_MEDIA_TYPE))
+    throw new NativeTaskServiceError("INPUT_UNSUPPORTED", 400, "This AI gets no PDF from AMC. Start a new chat with Claude, Gemini or OpenAI Responses for it.");
+  if (pdf && input.format === NATIVE_AUDIO_INPUT_FORMAT) throw new NativeTaskServiceError("INPUT_UNSUPPORTED", 400, "A PDF and a sound do not fit into one message. Send them one after the other.");
   if (!supported.formats.includes(input.format) || input.parts.some(part => part.type === "image" && !supported.imageMimeTypes.includes(part.mimeType)))
     throw new NativeTaskServiceError("INPUT_UNSUPPORTED", 400, "The pinned provider does not support this original input format or MIME. No conversion or fallback was used.");
   // Include JSON escaping, base64 and a worst-case RPC envelope BEFORE any signed admission or child startup.
@@ -181,6 +187,7 @@ export function prepareNativeTaskInput(request: NativeTaskPrompt, provider: Nati
         : { type: "audio", audio: materializeAcpAudio(part, audioIndex++) });
     return Object.freeze({ kind: "audio", parts: snapshotNativeAudioParts(parts) });
   } catch (error) {
+    if (error instanceof NativeImageInputError && error.message.startsWith("This file is not a PDF")) throw new NativeTaskServiceError("INPUT_INVALID", 400, error.message);
     if (error instanceof NativeAudioInputError || error instanceof NativeImageInputError)
       throw new NativeTaskServiceError("INPUT_INVALID", 400, "Original attachment bytes, canonical base64, MIME, headers or native admission policy were refused. No attachment was converted or discarded.");
     throw error;
