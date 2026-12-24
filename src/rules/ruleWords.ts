@@ -10,6 +10,7 @@ import { BACKGROUND_TOOLS } from "../setup/startingRules.js";
 import { PROTECTED_DENY_GLOBS, SECRET_PATHS } from "../toolhub/closedPaths.js";
 import { defaultToolsConfig, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import { canonicalize } from "../utils/json.js";
+import { checkChange, checkWeaker } from "./checkWords.js";
 import { closedName, closesFiles, LOOKING } from "./keptNames.js";
 
 export { closedName, patternWords };
@@ -138,8 +139,9 @@ export function changeWords(before: ToolsConfig, after: ToolsConfig, what: (tool
   const files = [...now.values()].filter(closesFiles);
   const words = [...new Set([...inWords(came.map(({ name }) => name)).map(([name, title]) => [now.get(name)!, title] as const).map(([tool, title]) => [`Switched on: ${title}.`, what(tool), siteWords(tool.name, (tool.allow?.hostAllowlist ?? []).join(", ")), ...broughtWords(tool)].filter(Boolean).join(" ")), ...inWords(gone).map(([, title]) => `Switched off: ${title}. No agent can use it here.`),
     ...[...now.values()].flatMap((tool) => { const was = old.get(tool.name); return was === undefined ? [] : toolChange(was, tool, files); })])];
-  const others = ({ tools: { version: _version, allowedTools: _tools, ...more } }: ToolsConfig): string => canonicalize(more);
-  if (others(before) !== others(after)) words.push("The rules for the whole list change, for example the checks after an edit.");
+  words.push(...checkChange(before, after));
+  const others = ({ tools: { version: _version, allowedTools: _tools, afterEdits: _checks, ...more } }: ToolsConfig): string => canonicalize(more);
+  if (others(before) !== others(after)) words.push("The rules for the whole list change.");
   return { came: came.map(({ name }) => name), gone, words };
 }
 
@@ -158,6 +160,7 @@ const HOME_OPEN = "On a Mac, commands can read your home folder again, except th
 const POINT = /^tools: allowedTools\[([^\]]+)\](?:\.(allow|deny|nativeSandbox|questions)(?:\.(\w+)(?:\.\w+)?)?)? /;
 /** One point of `configWeakenings.tools` as a sentence. A point without a sentence is shown as it is, never left out. */
 export function weakerWords(point: string, before: ToolsConfig, after: ToolsConfig): string {
+  if (point.startsWith("tools: afterEdits")) return checkWeaker(point, before, after);
   const [, id, side, key] = POINT.exec(point) ?? [], name = (id ?? "").replace(/^mcp:[^/]+\//, "");
   const old = byName(before).get(name), now = byName(after).get(name);
   if (now === undefined) return point;

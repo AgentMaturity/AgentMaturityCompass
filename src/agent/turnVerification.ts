@@ -307,7 +307,7 @@ const REASONS: Readonly<Record<string, string>> = {
 };
 /** One plain line for a person, e.g. "Turn 3 ran 2 actions that can change files; no check ran afterwards." Escaped for a terminal. */
 export function describeTurnCheck(row: TurnCheckRow): string {
-  const watched = (row.verificationChanged ?? 0) > 0 ? " The turn also changed files listed under afterEdits.watch." : "";
+  const watched = (row.verificationChanged ?? 0) > 0 ? " It also changed files that you asked AMC to watch, for example tests." : "";
   return escapeTerminalControls(turnCheckWords(row) + watched);
 }
 function turnCheckWords(row: TurnCheckRow): string {
@@ -330,4 +330,4 @@ const COULD_NOT_RUN: ReadonlySet<string> = new Set(["check-approval-not-given", 
 export const workspaceCheckFailed = (row: TurnCheckRow | undefined): boolean => row !== undefined
   && (row.verifyOnStop === "on" || row.verifyOnStop === "config-unverified")
   && (row.status === "changed-and-checked-fail" || (row.status === "changed-unchecked" && COULD_NOT_RUN.has(row.reason ?? "")));
-export const needsCheckWarning = (row: TurnCheckRow): boolean => row.status === "changed-unchecked" || row.status === "changed-and-checked-fail";
+export const needsCheckWarning = (row: TurnCheckRow): boolean => row.status === "changed-unchecked" || row.status === "changed-and-checked-fail" || (row.verificationChanged ?? 0) > 0;

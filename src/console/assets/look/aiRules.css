@@ -39,3 +39,10 @@
 .i-said details li + li { margin-top: 12px; }
 .i-said code { overflow-wrap: anywhere; }
 .i-bring { margin-top: 16px; }
+.i-list li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.i-list small { display: block; color: var(--ink-2); }
+.i-do { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.i-check label { display: block; margin: 14px 0 6px; font-weight: 600; }
+.i-check :is(input, select) { width: 100%; min-height: 44px; padding: 10px; color: var(--ink); background: var(--solid); border: 1px solid var(--edge); border-radius: var(--r-ctl); }
+.i-list li:has(.i-do) { padding: 6px 0; }
+.i-which > .actions { margin: 14px 0; }

@@ -6,6 +6,8 @@ An owner can let the commands of an AI load packages. The page What an AI may do
 
 On a Mac an owner can also let commands start servers on this computer, for example for a test, with **Test servers** on the same page or `amc sandbox servers on`. The ports of other programs and of AMC stay closed, and AMC tries that before each command.
 
+**Checks after a change**, on the same page, keeps the commands that AMC runs after an answer that changed files, for example `npm test`. AMC finds the ones of the project, and an owner adds, changes or removes them. AMC can also run them before the first change, and say when an AI changed the test files.
+
 freeze-exception: SH-UI - `amc sandbox servers` Show whether commands may start servers on this computer.
 freeze-exception: SH-UI - `amc sandbox servers on` Let commands start servers on this computer.
 freeze-exception: SH-UI - `amc sandbox servers off` Let commands start no servers.

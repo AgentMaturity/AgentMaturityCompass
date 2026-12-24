@@ -13,7 +13,7 @@ export async function checksInTerminal({ workspace, sessionId, say, log }: Pick<
   if (sessionId === null) { say("This chat has no answer yet. Ask the AI first."); return false; }
   const { checks, rules, problem } = personChecks(workspace);
   if (problem !== null) throw new Error(problem);
-  if (checks.length === 0) { say("This folder has no checks yet. To find the ones of this project, type in a terminal:"); log("  amc tools checks suggest --write"); return false; }
+  if (checks.length === 0) { say("This folder has no checks yet. Add them on the page What an AI may do, under Checks after a change. Or find the ones of this project in a terminal:"); log("  amc tools checks suggest --write"); return false; }
   let failed = Infinity, passed = 0;
   for (const { id, title, stage } of checks) {
     if (stage > failed) { say(`${title}: left out, because an earlier check failed`); continue; }
