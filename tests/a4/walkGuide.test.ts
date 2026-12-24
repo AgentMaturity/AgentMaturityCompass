@@ -94,9 +94,9 @@ describe("an approval the project's people cannot reach is said before anyone as
       { nextGate: { gate: "completion", required: 2, rolesAllowed: ["OWNER", "AUDITOR"], roleVote: "AUDITOR", eligible: 0 } });
     const m = move(c);
     expect(m.now).toContain("needs 2 different people other than whoever wrote, built or asked for this step");
-    expect(m.now).toContain("one of them must hold the AUDITOR role");
+    expect(m.now).toContain("one of them must be an auditor");
     expect(m.now).toContain("Add 2 people below");
-    expect(m.now).toContain("OWNER or AUDITOR");
+    expect(m.now).toContain("an owner or an auditor");
     expect(m.act?.label).toBe("Add a person");
     const html = start.renderStartHere(c as never);
     expect(html).toContain('name="inviteUsername"');
@@ -158,7 +158,7 @@ describe("an approval the project's people cannot reach is said before anyone as
     expect(text).toContain("abcd-efgh");
     const existing = start.invitedText({ memberAdded: true, firstPassword: null, user: { username: "maya", created: false, workspaceRoles: ["OPERATOR"] } });
     expect(existing).toContain("cannot approve yet");
-    expect(existing).toContain("Users");
+    expect(existing).toContain("People");
     expect(existing).not.toContain("is now an approver");
     const how = start.approverHowTo("http://127.0.0.1/console/a4Project?project=a4p_1&stage=aspire");
     expect(how).toContain("private window on this one");
@@ -194,8 +194,8 @@ describe("an approval the project's people cannot reach is said before anyone as
     const c = ctx({ stage: "adapt", project: project({ stage: "adapt", step: "reviewed" }), allowed: { addMember: { allowed: true } } },
       { nextGate: { gate: "completion", required: 2, rolesAllowed: ["OWNER", "AUDITOR"], roleVote: "AUDITOR", eligible: 2, missingRoleVotes: ["AUDITOR"] } });
     const m = move(c);
-    expect(m.now).toContain("No eligible reviewer can provide the required AUDITOR vote");
-    expect(m.now).toContain("Users");
+    expect(m.now).toContain("Nobody here can answer as an auditor yet.");
+    expect(m.now).toContain("People");
     expect(m.people).toBe(true);
     expect(m.act?.href).toBe("./users");
     expect(m.now).not.toContain("Add 1 person");
@@ -238,7 +238,7 @@ describe("an approval the project's people cannot reach is said before anyone as
     const html = start.renderWhoApproves(c as never, gate);
     expect(html).not.toContain("1 other reviewer can approve");
     expect(html).toContain("An auditor still needs to approve");
-    expect(move(c).now).toContain("required AUDITOR vote");
+    expect(move(c).now).toContain("as an auditor");
   });
 
   test("an available request includes the number of reviewers before the user sends it", () => {

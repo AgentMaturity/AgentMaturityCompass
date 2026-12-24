@@ -265,6 +265,29 @@ function renderOutcomeUnknown(ctx) {
     ${rows.length ? `<label>Decision reason <textarea name="engine-reason" rows="2" maxlength="1000"></textarea></label><ul class="a4-rows">${rows.join("")}</ul>` : ""}`;
 }
 
+const RUN_BUSY = new Set(["starting", "running", "cancel-requested", "releasing", "verifying"]);
+/** Closes the AI run of Build and lets AMC check its record. Studio takes a press only for the state that was read just before. */
+async function closeRun({ task: taskId, agent }, me) {
+  const at = `/api/v1/native-tasks/${encodeURIComponent(taskId)}`, who = `?agentId=${encodeURIComponent(agent)}`;
+  const read = async () => (await apiNativeRequest(at + who)).task;
+  const settled = async (last) => {
+    let task = last;
+    for (let tries = 0; RUN_BUSY.has(task.state) && tries < 150; tries += 1) {
+      await new Promise((done) => setTimeout(done, 200));
+      task = await read();
+    }
+    return task;
+  };
+  const press = async (name, { revision }) => {
+    await apiNativeRequest(`${at}/${name}${who}`, { method: "POST", body: { expectedRevision: revision }, nativeCsrfToken: me?.nativeCsrfToken });
+    return settled(await read());
+  };
+  let task = await settled(await read());
+  if (task.canResume) task = await press("resume", task); // a run that AMC let go is closed only while it stands open
+  if (task.state !== "closed") task = await press("verify", task);
+  if (task.state !== "closed") throw new Error("AMC could not close this run. Read what it wrote, and close it there.");
+}
+
 /** The completion effect a4.assemble.apply: the owner opens it once the completion gate has its quorum; approvers decide it here. */
 function renderEffect(ctx) {
   const item = itemOf(ctx, "effect_gate");
@@ -310,6 +333,8 @@ export function register() {
   registerStageAction("assemble", "decide-engine", ({ button, value, projectId, me }) => ({ label: button.dataset.verb === "deny" ? "Deny" : "Approve",
     ...engineDecision(projectId, button.dataset.approval, button.dataset.verb, reasonOf(value), button.dataset.digest),
     got: () => rememberDecided(button.dataset.approval, me?.username) }));
+  registerStageAction("assemble", "close-run", ({ button, me }) => ({ local: true, reload: true, pending: closeRun(button.dataset, me),
+    says: "AMC closes the run and checks its record…" }));
   registerStageAction("assemble", "open-effect", ({ button, headBinding, projectPath }) => {
     if (!button.dataset.gate) throw new Error("No approved completion gate is shown. Refresh first. Nothing was sent.");
     return { label: "Ask for the second approval that applies the build", path: projectPath("/stages/assemble/effects/a4.assemble.apply/open"), body: { gateId: button.dataset.gate, ...headBinding() } };

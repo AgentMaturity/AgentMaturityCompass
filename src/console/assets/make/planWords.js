@@ -1,12 +1,13 @@
 // What the page of a plan says at every point of its way: one headline, one box, one press. The order in which things
 // are looked at is nextMove's (a4Start.js). This file only finds the words, from what the server says. Unknown is said.
-import { itemTitle } from "../a4Plain.js";
+import { STAGE_SHORT as QUARTERS, itemTitle } from "../a4Plain.js";
 import { retryMove } from "../a4PlanStep.js";
+import { answerSummary } from "../a4Choices.js";
 import { answerText } from "../a4View.js";
-import { FIELDS, isStrict } from "./answers.js";
-import { listed } from "./needs.js";
+import { FIELDS, fieldName, isStrict } from "./answers.js";
+import { listed, named } from "./needs.js";
 
-export const QUARTERS = { aspire: "Job", assemble: "Setup", adapt: "Rules", activate: "Go live" };
+export { QUARTERS };
 const AFTER = { aspire: "assemble", assemble: "adapt", adapt: "activate" };
 const list = (value) => (Array.isArray(value) ? value : []);
 export const codesOf = (readiness, id) => list(list(readiness?.items).find((item) => item.id === id)?.reasonCodes);
@@ -42,8 +43,24 @@ export function voters(ctx) {
 /** May this person check what AMC understood? Then the page asks about the three things that decide what follows. */
 export const checksOpen = (ctx) => ctx.stage === "aspire" && ctx.project.stage === "aspire" && ctx.project.step === "asked" && !ctx.project.hold && Boolean(ctx.reflection || ctx.understandingCurrent)
   && codesOf(ctx.readiness, "ask_complete").every((code) => !/^(ANSWER_MISSING|ANSWER_INVALID|ANSWER_STALE):/.test(code)) && ctx.allowed?.understand?.allowed === true;
-/** One answer in words: a list without its brackets, and everything with a structure as a4View shows it. */
-export const answerWords = (row) => (Array.isArray(row.value) && row.value.every((value) => typeof value !== "object") ? row.value.join(", ") || "none" : answerText([row], row.questionId));
+/** Answers that the file keeps as a short sign. The page says them as a person does. */
+const first = (words) => words.charAt(0).toUpperCase() + words.slice(1);
+const tongue = (code) => (/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(code) ? new Intl.DisplayNames(["en"], { type: "language" }).of(code) : code);
+const lands = (value) => first(list(value).map(placeName).join(", "));
+const SPOKEN = {
+  riskTier: (value) => first(RISK_WORDS[value] ?? value),
+  languages: (value) => list(value).map(tongue).join(", "),
+  markets: lands,
+  jurisdictions: lands,
+  stations: (value) => list(value).map(fieldName).join(", "),
+  providers: (value) => (value === "stub" ? "Made-up answers. No AI runs." : /^[\w-]+:\S+$/.test(value) ? `${named(value.split(":")[0])}, ${value.slice(value.indexOf(":") + 1)}` : value)
+};
+/** One answer in words: a choice by its name, a list without its brackets, and everything with a structure as a4View shows it. */
+export function answerWords(row, ctx = {}) {
+  if (row.value != null && Object.hasOwn(SPOKEN, row.questionId)) return SPOKEN[row.questionId](row.value) || "none";
+  if (list(ctx.questions).some(({ id }) => id === row.questionId)) return answerSummary({ ...ctx, answers: list(ctx.answers) }, row) || "none";
+  return Array.isArray(row.value) && row.value.every((value) => typeof value !== "object") ? row.value.join(", ") || "none" : answerText([row], row.questionId);
+}
 export const answerOf = (ctx, id) => list(ctx.answers).find((row) => row.questionId === id)?.value;
 
 const ASK_YES = ["confirm", "explain", "propose", "request-direction"];
@@ -58,9 +75,41 @@ export function pressOf(ctx, move) {
   if (ASK_YES.includes(press)) return { label: "Ask for approval", chain: ASK_YES };
   if (press === "complete" && ctx.project.step === "proposed") return stage === "assemble" ? { label: "Go on to the build", chain: ["complete"] } : { label: "Carry out the plan", chain: ["complete", "build"] };
   if (press === "build") return { label: stage === "assemble" ? "Start the AI run" : "Carry out the plan", chain: ["build"] };
+  if (press === "open-effect" && secondAsk(ctx, move)) return { label: "Ask them once more", chain: ["open-effect"] };
   if (press === "probe") return { label: "Test that the text arrives", chain: ["probe"] };
   if (press === "review" || press === "request-completion") return { label: "Ask for the sign-off", chain: CHAINS[press] };
   return null;
+}
+
+/** Setup and Rules ask the same people twice: first about the work, then about using it. Which side of the second question is this? */
+export function secondAsk({ stage }, move) {
+  if (!move.effect || !["assemble", "adapt"].includes(stage)) return null;
+  if (move.act?.press === "open-effect") return "ask";
+  return move.decided ? "done" : move.act?.focus?.endsWith('[name="engine-reason"]') ? "vote" : "wait";
+}
+const USES = { assemble: "puts the setup in place", adapt: "switches these rules on, for every agent in this workspace" };
+const ENDED = { DENIED: "Somebody said no. ", EXPIRED: "The time to answer was over. ", CANCELLED: "The question was taken back. " };
+function secondText({ project, stage }, move) {
+  const minutes = list(project.gateRules).find((row) => row.stage === stage && row.gate === "completion")?.second?.minutes;
+  const time = minutes ? ` They have ${minutes} minutes for it` : "";
+  switch (secondAsk({ stage }, move)) {
+    case "ask": return `${ENDED[move.ended] ?? ""}The same people say yes once more. That yes ${USES[stage]}.${time && `${time}, so tell them first.`}`;
+    case "vote": return `This yes ${USES[stage]}. The yes before it was for the work, and does not count here.`;
+    case "done": return "Now the others decide.";
+    default: return `This yes ${USES[stage]}. The yes before it does not count for it.${time && `${time}.`}`;
+  }
+}
+
+/** The AI run of Setup, between the press that starts it and the check of its result. */
+const RUN = {
+  running: { lead: ["The AI is working.", "This page goes on when it stops."], title: "It takes a moment", text: "The AI tries the first task now. You can watch it." },
+  open: { lead: ["The AI has finished.", "Read it, then close it."], title: "Is this good enough?", text: "Read what the AI wrote. Then close the run, and AMC checks its record. A closed run cannot go on." },
+  theirs: { lead: ["The AI run is open.", "Its owner closes it."], title: "Somebody else is next" }
+};
+export function runWords({ session }) {
+  const words = session && RUN[session.state];
+  if (!words || session.state !== "theirs") return words ?? null;
+  return { ...words, text: `Only ${session.owner ?? "the person who started it"} can read this run. They close it, and then the work is checked.` };
 }
 
 const QUIET = {
@@ -94,7 +143,7 @@ function atStep(ctx, move) {
       if (move.also) return ["The plan is ready.", "AMC needs one more word from you."];
       return project.step === "proposed" ? ["The plan is ready.", "Now somebody else reads it."] : ["The work is checked.", "Now other people sign it off."];
     case "direction_approved": return ["The plan is agreed.", "Now carry it out."];
-    case "built": return move.act?.press === "review" || move.act?.press === "probe" ? ["AMC has written it.", "Look at it once more."] : ["The AI run is open.", "Close it before you go on."];
+    case "built": return runWords(move)?.lead ?? (move.act?.press === "review" || move.act?.press === "probe" ? ["AMC has written it.", "Look at it once more."] : ["The AI run stopped.", "Look at it before you go on."]);
     default: return [`${QUARTERS[stage]} is done.`, stage === "activate" ? "The live key is made." : `${QUARTERS[AFTER[stage]]} comes next.`];
   }
 }
@@ -121,6 +170,8 @@ const yes = (count) => (count === 1 ? "One yes is enough." : `${count} different
 /** What happens after the press, in the words of a person. "" when a4.js says it better (nextMove's own sentence). */
 export function boxText(ctx, move) {
   const { project, stage, readiness } = ctx, gate = openGate(ctx), press = move.act?.press;
+  if (secondAsk(ctx, move)) return secondText(ctx, move);
+  if (runWords(move)) return runWords(move).text;
   if (gate?.status === "PENDING") return [Number.isSafeInteger(gate.required) && `${gate.approvals ?? 0} of ${gate.required} said yes.`,
     gate.expiresTs && `The request ends on ${day(gate.expiresTs)}.`, whoCan(ctx, gate), "A change ends the request, and you ask again."].filter(Boolean).join(" ");
   if (ASK_YES.includes(press)) return askText(ctx, readiness?.nextGate);
@@ -129,6 +180,7 @@ export function boxText(ctx, move) {
   if (project.step === "asked" && !gapsOf(ctx).length && ctx.allowed?.understand?.allowed === false) return "Nothing is needed from you now. An owner or a builder of this agent checks what AMC understood, and then asks for approval.";
   if (press === "complete" && project.step === "proposed" || press === "build") return CARRY[stage] + (stage === "assemble" ? withTools(ctx) : "");
   if (move.act?.label === "Answer the first question") return `${missing(ctx).ids.length} questions of this part still need an answer. They stand below. Then press Save answers.`;
+  if (move.waits && !press && move.now.endsWith("nothing is needed from you now.")) return "Nothing is needed from you now. An owner or a builder of this agent goes on.";
   if (press === "probe") return "AMC sends one short message to a stand-in and looks whether the text of these rules arrives. It costs nothing, and it says nothing about a real AI.";
   if (press === "complete" && stage === "adapt" && codesOf(readiness, "plan_activated").includes("ACTIVATED_AT_COMPLETION")) return "This press switches the rules on. They then count for every agent in this workspace.";
   return "";

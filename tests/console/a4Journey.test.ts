@@ -211,8 +211,8 @@ describe("one state for a project on every screen", () => {
     const adapt = start.renderStartHere({ project: k, stage: "adapt", me: { userId: "u1" }, gates: [], members: { candidates: [] }, questions: [],
       allowed: {}, readiness: { status: "COMPLETE", items: [], allowed: {}, gates: {} }, headReadiness: stopped } as never);
     expect(states(adapt).slice(0, 4)).toEqual(["done", "done", "done", "stop"]);
-    expect(adapt).toContain("Viewing Fit rules");
-    expect(adapt).toContain("This is Fit rules. The project is at Release it: Answer the questions.");
+    expect(adapt).toContain("Viewing Rules");
+    expect(adapt).toContain("This is Rules. The project is at Go live: Answer the questions.");
     expect(adapt).toMatch(/route-step is-done is-viewed/);
   });
 

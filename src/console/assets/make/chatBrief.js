@@ -85,6 +85,6 @@ export function originOf({ project, me }) {
       if (agent) params.set("agent", agent);
     } catch { /* no tab storage */ }
   }
-  return html`<p>${mine ? html`<a href="./chat?${params}">From a chat</a>` : "From a chat"}
+  return html`<p class="m-origin">${mine ? html`<a href="./chat?${params}">From a chat</a>` : "From a chat"}
     <span class="pro">Chat <code>${taskId}</code> · Answer fingerprint <code>${answerSha256}</code></span></p>`;
 }

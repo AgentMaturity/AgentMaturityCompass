@@ -25,8 +25,8 @@ export function deploymentChecks(codes, item) {
   return "Run the required safety checks and a signed diagnostic for this agent.";
 }
 export const STAGE_PLAIN = { aspire: "Say what it is for", assemble: "Build it", adapt: "Fit it to your rules", activate: "Release it" };
-/** The same four stages in at most two words, for the waypoints of a route. */
-export const STAGE_SHORT = { aspire: "Describe it", assemble: "Build it", adapt: "Fit rules", activate: "Release it" };
+/** The four parts of a plan, as every page calls them. */
+export const STAGE_SHORT = { aspire: "Job", assemble: "Setup", adapt: "Rules", activate: "Go live" };
 export const STEP_PLAIN = { asked: "Answer the questions", understood: "Check how AMC understood you", explained: "See AMC's choices explained",
   proposed: "Review the plan", direction_approved: "Approval to build recorded", built: "Build", reviewed: "Review the result",
   completion_approved: "Sign-off recorded" };

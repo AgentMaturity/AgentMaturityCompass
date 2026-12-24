@@ -99,20 +99,20 @@ const panel = (title, text, label, target, press = true, more = "") => html`<h2 
 const wait = (title, text, slot) => html`<h2 id="a4StartTitle" tabindex="-1">${title}</h2><p class="a4-now">${text}</p><div class="actions">${slot("buttons")}</div>`;
 
 /** The second question to the same people: ask, answer, wait, pack. */
-function packing({ readiness, allowed }, { move }, slot) {
+function packing({ readiness, allowed }, { move }, slot, votePlace) {
   const status = second(readiness);
   if (status === "QUORUM_MET") return allowed?.release?.allowed === true
     ? panel("Pack it for the test place", "The test key appears once, in the form below. Copy it for the person at the server.", "Pack it", `${CARD} [data-a4-action=release]`)
     : wait("An owner packs it next", "You do not have to do anything.", slot);
   if (status === "PENDING") return move.act?.focus?.includes("release-reason")
-    ? panel("Say yes a second time", "Your first yes was for the plan. This one is for the pack. Write why in the form below, then approve it there.", "Write your reason", move.act.focus, false)
+    ? html`<h2 id="a4StartTitle" tabindex="-1">Say yes a second time</h2><p class="a4-now">Your first yes was for the plan. This one is for the pack.</p>${slot("people")}${votePlace(move.act.focus)}`
     : wait("They decide once more", "Their first yes was for the plan and does not count here. Send them this page.", slot);
   const text = `Their first yes was for the plan. The pack needs its own.${status ? " The question before this one ended without enough answers." : ""}`;
   return allowed?.openEffect?.allowed === true ? panel("Ask them once more", text, "Ask them again", `${CARD} [data-a4-action=open-release]`)
     : wait("An owner asks once more", text, slot);
 }
 /** null: the plan's own words are good enough, or the server names something that must happen first. */
-function releaseStep(ctx, pieces, at, slot) {
+function releaseStep(ctx, pieces, at, slot, votePlace) {
   const { project, stage, readiness, allowed } = ctx, agreed = openGate(ctx)?.status === "QUORUM_MET";
   if (stage !== "activate" || project.hold || codesOf(readiness, "release_effect").includes("ASSURANCE_REQUIRED")) return null;
   if (at === 3 && project.step === "completion_approved") return panel("It runs for real", "A person wrote down when it started. AMC cannot see which version runs.", "See its records", RECORDS);
@@ -121,7 +121,7 @@ function releaseStep(ctx, pieces, at, slot) {
     return panel(live ? "Does it run for real?" : "Has it started in the test place?", `${live ? "The person at the server puts the live key in place and starts it."
       : "The person at the server unpacks it, puts the test key in place and starts it."} Then write that down here, with your name. AMC does not look by itself.`, "Write down that it started", RECORDS, true, html` data-act="m-receipt" data-a4-also="${FORM}"`);
   }
-  if (project.step === "proposed" && agreed) return packing(ctx, pieces, slot);
+  if (project.step === "proposed" && agreed) return packing(ctx, pieces, slot, votePlace);
   if (project.step === "reviewed" && agreed && allowed?.progress?.allowed === true) return panel("Make the live key",
     "The live key appears once, in the form below. Give it to the person at the server.", "Make it live", `${CARD} [data-a4-action=complete-activate]`);
   return null;
@@ -132,13 +132,13 @@ const cannot = (ctx) => html`<section class="pane m-q a4-step-panel" data-state=
   <div class="actions">${btn("Copy the steps for your server person", { act: "m-server", go: true })}${btn("Read the steps", { act: "m-steps", quiet: true })}</div>
   ${ctx.stage === ctx.project.stage && html`<p class="tiny">This part starts on the server. Nothing here can be sent for approval.</p>`}</section>`;
 
-export function dressRelease(ctx, pieces, { quarters, proPart, step, slot, rulesOf, historyOf, number }) {
+export function dressRelease(ctx, pieces, { quarters, proPart, step, slot, rulesOf, historyOf, votePlace, number }) {
   const at = reached(ctx), here = serverHere(ctx) || at === 3, [quiet, loud, text] = releaseWords(ctx, pieces.move);
   note = ctx.options?.workspace?.start?.deployNote ?? pieces.move.how ?? "";
   return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./a4", "Your agents")}
     <p class="m-where">${ico(here ? "check" : "stopped", 18)}<span>${here ? "This server can do all of it: the parts, the test place and real work." : "This computer can do Job, Setup and Rules. The test place and real work need a server."}</span></p>
     ${lead(quiet, loud, text)}${originOf(ctx)}<div class="m-bar">${quarters(ctx)}${number && html`<strong>${number}</strong>`}${slot("notices")}</div>
-    <div class="m-live">${here || pieces.move.act?.href ? html`<section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${openGate(ctx)?.kind === "direction" && openGate(ctx)?.status === "QUORUM_MET" && rulesOf(ctx)}${releaseStep(ctx, pieces, at, slot) ?? step(ctx, pieces)}</section>` : cannot(ctx)}${way(ctx, at)}</div>
+    <div class="m-live">${here || pieces.move.act?.href ? html`<section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${openGate(ctx)?.kind === "direction" && openGate(ctx)?.status === "QUORUM_MET" && rulesOf(ctx)}${releaseStep(ctx, pieces, at, slot, votePlace) ?? step(ctx, pieces)}</section>` : cannot(ctx)}${way(ctx, at)}</div>
     <p class="m-where"><span>${safetyWords(ctx.project.safetyTest)} ${TEST_SCOPE}</span></p>
     ${releaseFacts(ctx.stageRevision?.spec)}${historyOf(ctx)}${proPart(ctx)}<div class="m-tools">${slot("tools")}</div></div>`;
 }

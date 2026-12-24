@@ -69,6 +69,12 @@ export async function planWorlds(): Promise<Worlds> {
   worlds.mayNot = await look(job, "audrey");
   await job.p.decide(t.bob, gate, "deny", { reason: "It must not read the lists of other houses. <img src=x onerror=alert(1)>" });
   worlds.denied = await look(job, "alice");
+  // Two people of this workspace may decide, and nobody has put them on this plan.
+  const alone = new Journey(t, await A4Project.create(t.workspace, t.alice, "Order Helper"));
+  await alone.p.ok(t.alice, "/stages/aspire/answers", { answers: aspireAnswers(BRIEF) });
+  await alone.p.ok(t.alice, "/stages/aspire/understand");
+  await alone.p.proposeAspire(aspireAnswers({ ...BRIEF, markets: ["US"] }));
+  worlds.nobody = await look(alone, "alice");
   return worlds;
 }
 /** A finished agent on its way to live work. */
@@ -76,7 +82,16 @@ export async function releaseWorlds(): Promise<Worlds> {
   const t = team(), way = await start(t, "Visit Helper"), worlds: Worlds = {};
   await way.throughAspire();
   worlds.setup = await look(way, "alice");
-  await way.stage("assemble", { capabilities: ["draft refund replies"], autonomy: "advise", providers: "stub", path: "other" });
+  await way.propose("assemble", { capabilities: ["draft refund replies"], autonomy: "advise", providers: "stub", path: "other" });
+  await way.complete("assemble", await way.approve("assemble", "direction"));
+  await way.build("assemble");
+  const signed = await way.approve("assemble", "completion"), asked = async (): Promise<Record<string, unknown>> => (await way.transitions()).filter((link) => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
+  worlds.setupAsk = await look(way, "alice");
+  await way.openEffect("assemble", "completion", signed, []);
+  worlds.setupWait = await look(way, "alice");
+  worlds.setupVote = await look(way, "bob");
+  for (const who of [t.bob, t.owner]) await way.engineDecide(who, await asked());
+  await way.complete("assemble", signed);
   worlds.rules = await look(way, "alice");
   await way.stage("adapt", { audiences: ["support staff"], languages: ["en"] });
   worlds.ready = await look(way, "alice");
@@ -87,7 +102,7 @@ export async function releaseWorlds(): Promise<Worlds> {
   await way.openEffect("activate", "direction", gate, []);
   worlds.askedTwice = await look(way, "alice");
   worlds.voteTwice = await look(way, "bob");
-  const opened = (await way.transitions()).filter((link) => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
+  const opened = await asked();
   for (const who of [t.bob, t.owner]) await way.engineDecide(who, opened);
   worlds.yesTwice = await look(way, "alice");
   const made = (await way.p.ok(t.alice, "/releases", { gateId: gate.gateId })).body.data! as { release: { releaseId: string; packageDigest: string }; staging: { leaseId: string } };

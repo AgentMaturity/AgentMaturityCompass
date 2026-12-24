@@ -3,7 +3,7 @@ import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { pic } from "./pics.js";
 
-const NAMES = { anthropic: "Anthropic", openai: "OpenAI", google: "Google", xai: "xAI", openrouter: "OpenRouter", mistral: "Mistral", deepseek: "DeepSeek", moonshot: "Moonshot", stub: "a stand-in without an AI" };
+const NAMES = { anthropic: "Anthropic", openai: "OpenAI", google: "Google", xai: "xAI", openrouter: "OpenRouter", mistral: "Mistral", deepseek: "DeepSeek", moonshot: "Moonshot", stub: "made-up answers, no AI" };
 export const named = (id) => NAMES[id] ?? `${id[0].toUpperCase()}${id.slice(1)}`;
 export const listed = (names, last = "and") => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${last} ${names.at(-1)}`);
 

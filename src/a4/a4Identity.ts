@@ -166,17 +166,18 @@ export function assertMember(members: readonly A4Member[], principal: Pick<A4Pri
 }
 
 /**
- * Who can be added: ACTIVE users.yaml users plus live tracked host sessions, keyed by principal key. `limited` in host
+ * Who can be added: ACTIVE users.yaml users (with their workspace roles, so an owner is offered the ones who may decide)
+ * plus live tracked host sessions, keyed by principal key. `limited` in host
  * mode, or when users.yaml or the session records cannot be read: an unreadable source is not an empty one.
  */
 export function memberCandidates(workspace: string, hostMode: boolean, now = Date.now()): {
-  candidates: Array<{ principalKey: string; authSource: A4Principal["authSource"]; userId: string; username: string }>; limited: boolean;
+  candidates: Array<{ principalKey: string; authSource: A4Principal["authSource"]; userId: string; username: string; workspaceRoles?: UserRole[] }>; limited: boolean;
 } {
-  let local: Array<{ principalKey: string; authSource: A4Principal["authSource"]; userId: string; username: string }> = [];
+  let local: Array<{ principalKey: string; authSource: A4Principal["authSource"]; userId: string; username: string; workspaceRoles?: UserRole[] }> = [];
   let localUnreadable = false;
   try {
     local = listUsers(workspace).filter((user) => user.status === "ACTIVE")
-      .map((user) => ({ principalKey: `LOCAL_USER:${user.userId}`, authSource: "LOCAL_USER" as const, userId: user.userId, username: user.username }));
+      .map((user) => ({ principalKey: `LOCAL_USER:${user.userId}`, authSource: "LOCAL_USER" as const, userId: user.userId, username: user.username, workspaceRoles: user.roles }));
   } catch {
     localUnreadable = true;
   }

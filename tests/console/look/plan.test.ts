@@ -3,9 +3,11 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { no } from "./makeAnswers.js";
 import { inWorld, kept, planWorlds, type Worlds } from "./planWorld.js";
-import { BUSY_MAC, picture, startBrowser, withLook, type Answers, type Look } from "./standIn.js";
+import { BUSY_MAC, pageIsThere, picture, startBrowser, withLook, type Answers, type Look } from "./standIn.js";
 
 const wide = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+pageIsThere("a4Project", "make");
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the plan of an agent", { timeout: BUSY_MAC }, () => {
   let browser: Browser, worlds: Worlds;
@@ -126,6 +128,20 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the plan of an agent"
     await press(page, "Yes, I know them");
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toMatchObject({ path: "/acknowledge", body: { itemId: "sod.self_provisioned", stage: "aspire", reason: "I work with both of them." } });
+  }, {}, refuse));
+
+  test("people of this workspace who may decide are offered by name", () => open("nobody", async ({ page }) => {
+    const sent: { path: string; body: Record<string, unknown> }[] = [];
+    refusing(sent, page);
+    await title(page, "Who says yes?");
+    const people = box(page).locator(".a4-people li");
+    expect(await people.count()).toBe(2);
+    expect(await box(page).innerText()).toContain("Add who may decide on this plan.");
+    expect(await box(page).getByLabel("Their user name").isVisible()).toBe(false);
+    await picture(page, "plan-people-1440-dark");
+    await box(page).getByRole("button", { name: "Add bob to the project" }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ path: "/members", body: { principalKey: expect.stringMatching(/^LOCAL_USER:/), projectRoles: ["approver"] } });
   }, {}, refuse));
 
   test("the voter sees only eligible names and earlier examples stay out of the current count", () => {

@@ -1,9 +1,11 @@
 import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { inWorld, kept, releaseWorlds, type Worlds } from "./planWorld.js";
-import { BUSY_MAC, picture, startBrowser, withLook, type Answers, type Look } from "./standIn.js";
+import { BUSY_MAC, pageIsThere, picture, startBrowser, withLook, type Answers, type Look } from "./standIn.js";
 
 const wide = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+pageIsThere("a4Project", "make");
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the way of an agent to live work", { timeout: BUSY_MAC }, () => {
   let browser: Browser, worlds: Worlds;
@@ -21,6 +23,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the way of an agent t
 
   const box = (page: Page) => page.locator(".m-q");
   const says = (page: Page, name: string) => page.getByRole("heading", { level: 1, name }).waitFor();
+  /** What a press sends, without the page's own sign of life. */
+  const posts = (page: Page): string[] => {
+    const sent: string[] = [];
+    page.on("request", (request) => { if (request.method() === "POST" && !request.url().endsWith("/presence")) sent.push(new URL(request.url()).pathname); });
+    return sent;
+  };
   const reached = (page: Page) => page.locator(".m-place.on h2").allInnerTexts().then((names) => names.map((name) => name.split("\n")[0]!.replace(/, reached$/, "")));
 
   // What the page says at every point of the way, and which places count as reached.
@@ -53,8 +61,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the way of an agent t
 
   // The one press of each step works its own control of the Release card, and sends what that control sends.
   test.each([["yesOnce", "Ask them again", /\/stages\/activate\/effects\/[^/]+\/open$/], ["yesTwice", "Pack it", /\/releases$/], ["signedOff", "Make it live", /\/stages\/activate\/complete$/]] as const)("the press at %s", (name, label, path) => open(name, async ({ page }) => {
-    const sent: string[] = [];
-    page.on("request", (request) => { if (request.method() === "POST" && !request.url().endsWith("/presence")) sent.push(new URL(request.url()).pathname); });
+    const sent = posts(page);
     await box(page).getByRole("button", { name: label, exact: true }).click();
     await expect.poll(() => sent).toEqual([expect.stringMatching(path)]);
   }));
@@ -71,9 +78,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the way of an agent t
 
   test("a person who said yes to the plan is asked once more, for the pack", () => open("voteTwice", async ({ page }) => {
     await box(page).getByRole("heading", { name: "Say yes a second time" }).waitFor();
-    await box(page).getByRole("button", { name: "Write your reason" }).click();
-    const reason = page.locator('[data-card="release"] [name="release-reason"]');
-    await expect.poll(() => reason.evaluate((field) => field === document.activeElement)).toBe(true);
+    expect(await box(page).locator(".m-votes button").allInnerTexts()).toEqual(["Yes, pack it", "No"]);
+    await box(page).getByRole("textbox", { name: "Why? One sentence is enough." }).fill("The pack holds what the plan says.");
     await picture(page, "release-voteTwice-1440-dark");
   }));
 
@@ -88,6 +94,103 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the way of an agent t
     await page.waitForTimeout(500);
     await picture(page, `release-receipt-${name}-1440-dark`);
   }));
+
+  test("after the sign-off of Setup, the owner asks the same people once more", () => open("setupAsk", async ({ page }) => {
+    const sent = posts(page);
+    await says(page, "The work is signed off. It needs one more yes.");
+    await box(page).getByRole("heading", { name: "Ask them once more" }).waitFor();
+    expect(await box(page).innerText()).toContain("That yes puts the setup in place.");
+    const paper = await page.locator(".m-rows").innerText();
+    expect(paper).toContain("Give advice only");
+    expect(paper).toContain("Made-up answers. No AI runs.");
+    await picture(page, "plan-setupAsk-1440-dark");
+    await box(page).getByRole("button", { name: "Ask them once more", exact: true }).click();
+    await expect.poll(() => sent).toEqual([expect.stringMatching(/\/stages\/assemble\/effects\/a4\.assemble\.apply\/open$/)]);
+  }));
+
+  test("the owner who asked twice waits, and gets the message to send", () => open("setupWait", async ({ page }) => {
+    await box(page).getByRole("heading", { name: "They decide once more" }).waitFor();
+    await box(page).getByRole("button", { name: "Copy the message" }).waitFor();
+    expect(await box(page).innerText()).not.toMatch(/card|PENDING|effect/);
+    await picture(page, "plan-setupWait-1440-dark");
+  }));
+
+  /** One world, with an engine request that changes while the page stands open. */
+  const asked = (name: string, detail: () => unknown, run: (look: Look) => Promise<void>) => open(name, run, {},
+    (path) => /^\/approvals\/requests\/[^/]+\/view$/.test(path) && { status: 200, body: detail() });
+  const second = (status: string, names: string[]) => ({ status, quorum: { required: 2, received: names.length }, request: { rolesAllowed: ["APPROVER", "OWNER"] },
+    decisions: names.map((username) => ({ username, decision: "APPROVE_EXECUTE", authentication: "authenticated" })) });
+
+  test("the page of the owner turns by itself when the others have answered", () => {
+    let names: string[] = [];
+    return asked("setupWait", () => second(names.length === 2 ? "QUORUM_MET" : "PENDING", names), async ({ page }) => {
+      const reads: string[] = [];
+      await box(page).getByRole("heading", { name: "They decide once more" }).waitFor();
+      page.on("request", (request) => { if (request.url().includes("/readiness")) reads.push(request.url()); });
+      names = ["bob"];
+      await box(page).locator(".a4-people-row, .a4-second-people").getByText("bob").first().waitFor();
+      expect(reads).toEqual([]); // one answer changes the names, and the page stays as it is
+      names = ["bob", "a4-owner"];
+      await expect.poll(() => reads.length, { timeout: 15_000 }).toBeGreaterThan(0);
+    });
+  });
+
+  test("an answer given in another browser is known here", () => asked("setupVote", () => second("PENDING", ["bob"]), async ({ page }) => {
+    await box(page).getByRole("heading", { name: "You have answered" }).waitFor();
+    expect(await box(page).locator(".m-votes button").count()).toBe(0);
+  }));
+
+  test("a person answers the second question beside the plan, with a reason", () => open("setupVote", async ({ page }) => {
+    const sent = posts(page);
+    await box(page).getByRole("heading", { name: "Say yes once more" }).waitFor();
+    expect(await box(page).locator(".m-votes button").allInnerTexts()).toEqual(["Yes, put it in place", "No"]);
+    await box(page).getByRole("button", { name: "No", exact: true }).click();
+    await page.getByText("Write a decision reason first.", { exact: false }).first().waitFor();
+    expect(sent).toEqual([]);
+    await box(page).getByRole("textbox", { name: "Why? One sentence is enough." }).fill("It is what the plan said.");
+    await picture(page, "plan-setupVote-1440-dark");
+    await box(page).getByRole("button", { name: "Yes, put it in place" }).click();
+    await expect.poll(() => sent).toEqual([expect.stringMatching(/\/approvals\/apprreq_[a-f0-9]+\/approve$/)]);
+  }));
+
+  /** Setup while the AI run of its build stands open. */
+  const running = () => {
+    const world = structuredClone(worlds.setupAsk!), base = `/api/v1/a4/projects/${world.id}`, run = "f".repeat(64);
+    const data = (path: string) => world.replies[path]!.body.data as Record<string, any>;
+    const project = data(base).project ?? data(base), revision = data(`${base}/revisions/${project.revisionNo}/resolved`);
+    project.step = "built";
+    (revision.revision ?? revision).spec.build = { sessions: [{ taskId: run, ownerUsername: "alice", start: { agentId: "visit-helper" } }] };
+    const ready = data(`${base}/readiness`).readiness ?? data(`${base}/readiness`);
+    ready.allowed.review = { allowed: false, reasonCodes: ["BUILD_SESSION_OPEN"] };
+    return { world, run };
+  };
+  test("the AI run of Setup is read in Chat and closed here with one press", () => {
+    const { world, run } = running(), closed: string[] = [];
+    return withLook(browser, async ({ page, console: at }) => {
+      await page.goto(`${at}/a4Project?project=${world.id}`);
+      await says(page, "The AI has finished. Read it, then close it.");
+      expect(await box(page).getByRole("link", { name: "Read what it wrote" }).getAttribute("href")).toContain(`task=${run}`);
+      await picture(page, "plan-setupRun-1440-dark");
+      await box(page).getByRole("button", { name: "Close the run" }).click();
+      await expect.poll(() => closed).toEqual(["GET", "POST verify", "GET", "GET"]);
+      expect(await page.getByText("could not close").count()).toBe(0);
+    }, {}, { me: world.me, instead: inWorld(world, (path, method) => {
+      if (!path.startsWith(`/api/v1/native-tasks/${run}`)) return false;
+      closed.push(method === "GET" ? "GET" : `POST ${path.split("/").at(-1)}`);
+      return { status: 200, body: { ok: true, data: { task: { taskId: run, revision: 7, canResume: false, state: closed.length < 2 ? "idle" : closed.length < 4 ? "verifying" : "closed" } } } };
+    }) });
+  });
+
+  test("a run that does not close says so, and the way to read it stays", () => {
+    const { world, run } = running();
+    return withLook(browser, async ({ page, console: at }) => {
+      await page.goto(`${at}/a4Project?project=${world.id}`);
+      await box(page).getByRole("button", { name: "Close the run" }).click();
+      await page.getByText("AMC could not close this run. Read what it wrote, and close it there.").first().waitFor();
+      expect(await box(page).getByRole("link", { name: "Read what it wrote" }).isVisible()).toBe(true);
+    }, {}, { me: world.me, instead: inWorld(world, (path) => path.startsWith(`/api/v1/native-tasks/${run}`) && {
+      status: 200, body: { ok: true, data: { task: { taskId: run, revision: 7, canResume: false, state: "idle" } } } }) });
+  });
 
   for (const name of ["setup", "rules"]) test(`${name} is a paper too`, () => open(name, async ({ page }) => {
     await says(page, `${name === "setup" ? "Setup" : "Rules"} comes next. Start with what AMC knows.`);

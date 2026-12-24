@@ -254,6 +254,30 @@
   font-size: 14px;
 }
 
+.m-q .a4-people > ul {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.m-q .a4-people li {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--edge);
+}
+
+.m-q .a4-people strong {
+  display: block;
+}
+
+.m-origin {
+  margin: 16px 0 0;
+  color: var(--ink-2);
+}
+
 .m-msg {
   padding: 14px 16px;
   border-radius: var(--r-ctl);

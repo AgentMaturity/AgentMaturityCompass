@@ -25,7 +25,7 @@ import { isA4StorageHold, readA4StorageHold } from "./a4StorageHold.js";
 import { syncWaiting } from "./homeView.js";
 import { plainErrorText } from "./plainError.js";
 import { mountProjectReview } from "./a4DraftReview.js";
-import { bindProjectSigners, planReviewCurrent, showSecondPeople } from "./a4Approvals.js";
+import { bindProjectSigners, planReviewCurrent, secondVoteChanged, showSecondPeople } from "./a4Approvals.js";
 const WAIT = (error) => (error ? `<p class="status-bad" role="alert">${view.esc(error)}${/again/i.test(error) ? "" : " Reload the page to try again."}</p>` : '<p class="muted" role="status">Loading…</p>');
 
 const page = document.body.dataset.page;
@@ -420,7 +420,7 @@ function mountProject(projectId, options, session, make = null) {
     // The person votes beside the plan: the card with the reason and the buttons stands in the panel then.
     make?.placeVotes(root);
     renderHandholdingSteps(root.querySelector("#a4Steps"), view.stepRows(project, stage));
-    showSecondPeople(root);
+    showSecondPeople(root, me, render);
     mountProjectReview(root, state, stage, backgroundReload);
     bindProjectSigners(root, project, me, message => { tell(message); void backgroundReload(); });
     renderPresenceChips();
@@ -804,8 +804,9 @@ function mountProject(projectId, options, session, make = null) {
     if (name === "apply-change" && !await session.current()) return;
     const action = actionFor(name, button);
     if (action.local === true) {
+      if (action.says) tell(action.says);
       await action.pending;
-      return render();
+      return action.reload ? load().then(() => tell(action.done ?? "")) : render();
     }
     return run(action);
   }
@@ -892,7 +893,7 @@ function mountProject(projectId, options, session, make = null) {
       cursor = Math.max(cursor, update.nextCursor);
       presence = update.presence;
       renderPresenceChips();
-      if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, planReviewCurrent, root)) await load();
+      if (update.head.headSeq > state.project.headSeq || update.events.length > 0 || await planVoteChanged(state, planReviewCurrent, root) || await secondVoteChanged(root)) await load();
     } catch (error) {
       await refreshFailure(error);
     }

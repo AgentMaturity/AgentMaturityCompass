@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { withStudio } from "../withStudio.js";
-import { BUSY_MAC, picture } from "./standIn.js";
+import { BUSY_MAC, pageIsThere, picture } from "./standIn.js";
+
+pageIsThere("a4", "make");
 
 /** The pages of an agent plan in the real Studio, after a real sign-in: real routes, real records, and no AI company. */
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("an agent plan in the real Studio", { timeout: 3 * BUSY_MAC }, () => {

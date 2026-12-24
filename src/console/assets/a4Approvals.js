@@ -174,21 +174,40 @@ function planPeopleUpdate(root, holder, id) {
   };
 }
 
-export function showSecondPeople(root) {
+const readRequest = (id) => apiGet(`/approvals/requests/${encodeURIComponent(id)}/view`);
+/** `again` draws the page once more. The record knows a person's own answer also after another tab or another browser gave it. */
+export function showSecondPeople(root, me, again) {
   const holder = root?.querySelector("[data-a4-second]"), id = holder?.getAttribute("data-a4-second");
   if (!id) return;
   if (holder.dataset.planStatus) {
     const update = planPeopleUpdate(root, holder, id);
-    apiGet(`/approvals/requests/${encodeURIComponent(id)}/view`).then(update, () => update(null));
+    readRequest(id).then(update, () => update(null));
     return;
   }
   if (secondPeople.has(id)) holder.innerHTML = secondPeople.get(id);
-  apiGet(`/approvals/requests/${encodeURIComponent(id)}/view`).then((detail) => {
-    const html = approvalPeopleHtml({ status: approvalStatus(detail), quorum: detail?.quorum }, detail);
-    secondPeople.set(id, html);
-    const now = root?.querySelector(`[data-a4-second="${CSS.escape(id)}"]`);
-    if (now) now.innerHTML = html;
+  readRequest(id).then((detail) => {
+    drawSecond(root, id, detail);
+    const name = me?.username;
+    if (!name || decidedByMe(name, id) || !Array.isArray(detail?.decisions) || !detail.decisions.some((row) => row?.username === name)) return;
+    rememberDecided(id, name);
+    again?.();
   }).catch(() => root?.querySelector(`[data-a4-second="${CSS.escape(id)}"] [data-a4-second-fallback]`)?.removeAttribute("hidden"));
+}
+
+function drawSecond(root, id, detail) {
+  const html = approvalPeopleHtml({ status: approvalStatus(detail), quorum: detail?.quorum }, detail);
+  secondPeople.set(id, html);
+  const holder = root?.querySelector(`[data-a4-second="${CSS.escape(id)}"]`);
+  if (holder) holder.innerHTML = html;
+}
+
+/** An answer to the second request of Setup or Go live adds no event to the project, so an open page asks the request itself. */
+export async function secondVoteChanged(root) {
+  const id = root?.querySelector("[data-a4-second]:not([data-plan-status])")?.getAttribute("data-a4-second");
+  const detail = id ? await readRequest(id).catch(() => null) : null;
+  if (!approvalStatus(detail)) return false;
+  drawSecond(root, id, detail);
+  return approvalStatus(detail) !== "PENDING";
 }
 
 /** A signed settings edit can change the project review without adding a project event or an engine vote. */

@@ -13,7 +13,7 @@ import { approvalPeople, moveState, projectState, releaseBlocked, releaseEvidenc
 import { moreInfo, noticeChip, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
 import { plainErrorText } from "./plainError.js";
-import { AUDIT_RULE, canInvite, inviteForm, practiceBanner, requestApprovalLabel, savedAnswersForReview, stageBanner } from "./a4View.js";
+import { AUDIT_RULE, canInvite, inviteForm, knownReviewers, practiceBanner, requestApprovalLabel, savedAnswersForReview, stageBanner } from "./a4View.js";
 import { actionButton, gateOffer, waitForPlanReview, reasonsText, STAGES, STAGE_PLAIN, STEP_NEXT, STEP_PLAIN, STEP_TITLES, TRUTH, esc, previewNoticeHtml, renderCreateForm } from "./a4View.js";
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -177,12 +177,13 @@ function releaseMove(ctx) {
 function sessionMove(ctx) {
   const codes = list(ctx.allowed?.review?.reasonCodes);
   const session = list(ctx.stageRevision?.spec?.build?.sessions)[0];
+  const run = (state) => session && { state, taskId: session.taskId, agentId: session.start?.agentId ?? ctx.project.agentId, owner: session.ownerUsername };
   const href = session ? `./native-tasks?agent=${encodeURIComponent(session.start?.agentId ?? ctx.project.agentId)}&task=${encodeURIComponent(session.taskId)}`
     + `&project=${encodeURIComponent(ctx.project.projectId)}` : "./native-tasks";
   // Only the session's owner can read it, so this page cannot tell whether it started: say what is true either way.
   if (codes.includes("SESSION_OWNER_REQUIRED")) return { now: `${session?.ownerUsername ? `${session.ownerUsername} pressed Build, and only they` : "Only the person who pressed Build"} `
-    + "can see its build session. If it did not start, they press Build again; if it ran, they close it and run Review." };
-  if (codes.includes("BUILD_RUNNING")) return { now: "The build session is still running. Open it, wait until it stops, then press Close and verify there.", act: { label: "Open the build session", href } };
+    + "can see its build session. If it did not start, they press Build again; if it ran, they close it and run Review.", session: run("theirs") };
+  if (codes.includes("BUILD_RUNNING")) return { now: "The build session is still running. Open it, wait until it stops, then press Close and verify there.", act: { label: "Open the build session", href }, session: run("running") };
   // The session never started (BUILD_RETRYABLE): Build runs again from here, under the same checks as the first Build.
   const again = codes.includes("BUILD_RETRYABLE") ? { label: "Build again", press: "build" } : undefined;
   if (codes.includes("NATIVE_RESIDENCY_REFUSED")) return { now: `The build session did not start. ${HOLD_WORDS} After that, press Build again.`, act: again };
@@ -194,7 +195,7 @@ function sessionMove(ctx) {
   if (codes.includes("BUILD_FAILED")) return { now: "The build session did not finish. Open it on Run a task: press Release for later if it is offered, then Resume session. "
     + "Then send a follow-up, or press Close and verify and come back for Review.", act: { label: "Open the build session", href } };
   return { now: "Close the build session: it opens on Run a task. Press Close and verify there, then Back to the agent project. Review comes next.",
-    act: { label: "Close the build session", href } };
+    act: { label: "Close the build session", href }, session: run("open") };
 }
 /** Storage admission's hold and the commands that end it (src/residency/admissionWords.ts). */
 const HOLD_WORDS = "AMC holds every new session in this workspace until a signed destination registry matches its active compiled plan. "
@@ -236,7 +237,7 @@ export function invitedText(data) {
   const canApprove = roles.some((role) => ["APPROVER", "AUDITOR", "OWNER"].includes(role));
   const added = data?.memberAdded === false ? `${name}'s account is ready. Add them to this project on the Members card. `
     : canApprove ? `${name} is now an approver on this project. `
-    : `${name} joined the project but cannot approve yet. An owner can review their access in Users. `;
+    : `${name} joined the project but cannot approve yet. An owner can look at their role under People. `;
   const access = roles.length ? `Workspace roles for ${name} are ${roles.join(", ")}. ` : "";
   const password = typeof data?.firstPassword === "string" ? `Their first password, shown only this once: ${data.firstPassword}. Write it down now and give it to them privately.`
     : data?.user?.created === false ? "Their password and workspace roles have not changed." : "AMC has no copy of their first password.";
@@ -299,15 +300,15 @@ function gateMove(ctx, kind) {
     if (review?.needsReview) return ctx.allowed?.openEffect?.allowed ? { effect: true, now: "The earlier review no longer covers these settings. Check them and open a fresh request.",
       act: { label: "Re-open the plan review", press: "open-effect" } } : { now: "The owner needs to open a fresh plan review before you can vote.", waits: true };
     if (decision && !decision.known) return { now: "AMC could not confirm the latest plan votes. Refresh before applying any rules.", waits: true };
-    if (needed && effect.includes("EFFECT_GATE_NOT_OPEN")) return { effect: true, now: `Approved. Completing ${title(stage)} ${what}, which is a second request: `
+    const effectStatus = prefixed(effect, "APPROVAL_STATUS:")[0], ended = !adapt && ["DENIED", "EXPIRED", "CANCELLED"].includes(effectStatus);
+    if (needed && (ended || effect.includes("EFFECT_GATE_NOT_OPEN"))) return { effect: true, ended: ended ? effectStatus : null, now: `Approved. Completing ${title(stage)} ${what}, which is a second request: `
       + `a project owner opens it, then the required people approve it on the ${cardName}.`, act: { label: adapt ? "Open the plan review" : "Ask for the second approval that applies the build", press: "open-effect" } };
-    const effectStatus = prefixed(effect, "APPROVAL_STATUS:")[0];
     if (needed && effectStatus && effectStatus !== "QUORUM_MET" && effectStatus !== "CONSUMED") {
       // Whoever the completion gate excludes (its requester, authors, builders) is excluded from the effect's request too.
       const excludedHere = typeof me?.userId === "string" && list(liveGate(ctx, "completion")?.excludedKeys).some((key) => String(key).endsWith(`:${me.userId}`));
       // Readiness names no engine decisions; this tab remembers its own (a4Who.decidedByMe), as the card's buttons do.
       const requestId = String(prefixed(effect, "APPROVAL_REQUEST:")[0] ?? "").split(":")[0];
-      if (requestId && decidedByMe(me?.username, requestId)) return { effect: true, now: `You have decided the second request, which ${what}. `
+      if (requestId && decidedByMe(me?.username, requestId)) return { effect: true, decided: true, now: `You have decided the second request, which ${what}. `
         + `Waiting for the other approvers on the ${cardName} (now ${effectStatus}).`, why: WAITING_HOW, act: COPY_LINK };
       if (!excludedHere && ctx.allowed?.requestChanges?.allowed === true) return { effect: true, now: `Your approval is needed on a second request, which ${what}: `
         + `the approval of the completion above does not count for it. Write a reason on the ${cardName}, then press Approve there. If you have approved it already, nothing more is needed from you.`,
@@ -319,7 +320,7 @@ function gateMove(ctx, kind) {
       ? { now: "Plan and storage approved. Apply these rules to every agent in this workspace?",
         act: { label: decision.label, press: "complete" } }
       : { now: "Check the latest plan review before continuing.", waits: true };
-    return { now: `Approved. Complete ${title(stage)} to move the project on.`, act: { label: `Complete ${title(stage)}`, press: "complete" } };
+    return { now: `Finish ${STAGE_SHORT[stage]}${stage === "activate" ? "." : ", and the next part begins."}`, act: { label: `Finish ${STAGE_SHORT[stage]}`, press: "complete" } };
   }
   if (status === "PENDING") {
     const sod = codesOf(readiness, "sod");
@@ -342,7 +343,7 @@ function gateMove(ctx, kind) {
       why: WAITING_HOW, act: COPY_LINK };
     if (refusals.includes("GATE_ROLE_NOT_ALLOWED")) {
       const roles = list(gate.request?.rolesAllowed);
-      return { now: `This step needs ${roles.join(" or ") || "another role"}. Ask a workspace owner to check your access in Users, or invite a reviewer who has that role.` };
+      return { now: `Only ${roles.map(aRole).join(" or ") || "a person with another role"} can decide this step. Ask an owner to look at your role under People, or to add somebody who has that role.` };
     }
     // Someone who cannot approve reads why here, not only in a disabled button's tooltip (A4-07).
     if (ctx.allowed?.decide && ctx.allowed.decide.allowed !== true && refusals.length) {
@@ -407,25 +408,29 @@ function addReviewer(ctx) {
   return peopleMove(ctx, { required: 1, eligible: 0, open: false });
 }
 
+const aRole = (role) => `${/^[AO]/.test(role) ? "an" : "a"} ${role.toLowerCase()}`;
 /** Adding anyone ends solo self-approval. Count the other people the step will then need. */
 function peopleMove(ctx, { required, eligible, recorded = 0, rolesAllowed = [], roleVote, missingRoleVotes, open }) {
   const solo = ctx.readiness?.selfApprovalAllowed === true;
   const more = Math.max(solo ? required : required - eligible, 0);
   const owner = canInvite(ctx);
   const missing = list(missingRoleVotes);
+  const known = owner ? knownReviewers(ctx, missing.length ? missing : list(rolesAllowed).length ? rolesAllowed : ["APPROVER", "OWNER"]) : [];
   const available = Math.max(eligible - recorded, 0);
   const gap = (recorded ? `${recorded} ${recorded === 1 ? "approval" : "approvals"} recorded. ` : "")
-    + (missing.length ? `No eligible reviewer can provide the required ${missing.join(" or ")} vote. ` : "")
+    + (missing.length ? `Nobody here can answer as ${missing.map(aRole).join(" or ")} yet. ` : "")
     + (available > 0 && !solo ? (missing.length ? "" : `Only ${available} can approve it now. `) : "Nobody else here can approve it yet. ");
-  const how = missing.length ? (owner ? "Review who can approve in Users. You can also invite another reviewer." : "Ask a workspace owner to check access in Users.")
+  const how = missing.length ? (owner ? "Look at the roles under People, or add another person there." : "Ask an owner to look at the roles under People.")
     : owner ? `Add ${more} ${more === 1 ? "person" : "people"} below.` : "Ask a workspace owner to add them.";
   const now = `This approval needs ${required} ${required === 1 ? "person" : "different people"} other than whoever wrote, built or asked for this step`
-    + `${roleVote ? `, and one of them must hold the ${roleVote} role` : ""}. ${gap}${how}`
-    + (list(rolesAllowed).length ? ` Each reviewer needs ${rolesAllowed.join(" or ")}.` : "")
+    + `${roleVote ? `, and one of them must be ${aRole(roleVote)}` : ""}. ${gap}${how}`
+    + (list(rolesAllowed).length ? ` Each of them must be ${rolesAllowed.map(aRole).join(" or ")}.` : "")
     + (required === 1 ? " Later steps need two reviewers." : "");
   const why = [solo ? "Adding a person ends self-approval on this workspace for good, so from then on others approve your steps." : "",
     open ? "Adding a person cancels this request. Ask for approval again after adding them." : ""].filter(Boolean).join(" ");
-  const act = missing.length ? { label: "Review access in Users", href: "./users" }
+  if (known.length) return { people: true, known, why, now: `${more <= 1 ? "One other person has" : `${more} other people have`} to say yes. Add who may decide on this plan.${
+    missing.length ? ` AMC needs ${missing.map(aRole).join(" and ")}.` : ""}${open ? " Then ask for approval again." : ""}` };
+  const act = missing.length ? { label: "Look at the roles", href: "./users" }
     : { label: "Add a person", focus: '.a4-start [name="inviteUsername"]' };
   return { now, ...(why ? { why } : {}), ...(owner ? { people: true, act } : {}) };
 }
@@ -461,7 +466,7 @@ export function renderWhoApproves(ctx, gate, formShown = false) {
     ${roles.length ? roles.map(code).join(" or ") : "that the approval policy names"}${auditor ? ", one of them holding AUDITOR" : ""}, who are members of this project
     (workspace owners count). ${who}</p>
     <p>Approved so far: ${approved.length ? approved.map(esc).join(", ") : "nobody yet"}.${availability && !formShown ? ` ${esc(availability)}` : ""}</p>
-    ${formShown ? "" : `<p class="muted">Need another reviewer? A workspace owner can invite them on the Members card or check their access in Users.
+    ${formShown ? "" : `<p class="muted">Need another reviewer? An owner can add them on the Members card, or look at their role under People.
     Adding a member cancels this request. Ask for approval again after adding them. ${NOT_INDEPENDENT}.</p>`}</div>`;
 }
 
@@ -520,7 +525,7 @@ export function renderStartHere(ctx, dress = null) {
         </div></div>`
       : second ? `<div class="a4-second-people" data-a4-second="${esc(second)}"><div hidden data-a4-second-fallback>${firstPeople}</div></div>` : firstPeople,
     buttons: `${primary(move.act, move.also, "a4-primary", hold)}${primary(move.other, null, "secondary")}`,
-    invite: move.people ? `${inviteForm(ctx, "people")}<p class="muted">${NOT_INDEPENDENT}.</p>` : "",
+    invite: move.people ? `${inviteForm(ctx, "people", move.known)}<p class="muted">${NOT_INDEPENDENT}.</p>` : "",
     folds: `${move.how ? fold("How to release it", `<p class="muted">${esc(move.how).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`, "how") : ""}
       ${move.why ? fold("Tell me more", `<p class="muted">${esc(move.why)}</p>`, "why") : ""}
       ${live && !move.effect ? fold("Who must approve?", renderWhoApproves(ctx, live, move.people === true), "who") : ""}
@@ -620,7 +625,7 @@ const ERROR_TEXT = {
   A4_STEP_ORDER: ["That step is not next yet.", "Follow the next step at the top of the page."],
   A4_NOT_READY: [null, "See Missing requirements on this page."],
   SOD_VIOLATION: ["You cannot approve your own work (separation of duties).", "Ask another approver to decide it."],
-  PRINCIPAL_ROLE_INSUFFICIENT: ["Your workspace role cannot decide this.", "Ask a workspace owner to review your access in Users."],
+  PRINCIPAL_ROLE_INSUFFICIENT: ["Your workspace role cannot decide this.", "Ask an owner to look at your role under People."],
   A4_NOT_A_MEMBER: ["You are not an approver on this project.", "A project owner adds you on the Members card with the approver role."],
   DEMO_REFUSED: ["The demo workspace cannot hold agent projects.", "Use your own workspace: amc init, amc user init, then amc up."],
   A4_AUTH_REQUIRED: ["Your sign-in has ended.", "Sign in again, then retry."],

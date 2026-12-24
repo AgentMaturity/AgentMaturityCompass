@@ -34,11 +34,11 @@ export const BUSY_MAC = 120_000;
  * One test without a browser, for a file whose other tests need one. Without it the file fails a normal run ("No test
  * suite found"), and a skipped test would stop a release.
  */
-export function pageIsThere(page: string): void {
+export function pageIsThere(page: string, script = page): void {
   test(`the page ${page} is there and loads its own script`, () => {
     const file = readFileSync(`src/console/pages/${page}.html`, "utf8");
     expect(file).toContain(`data-look="new" data-page="${page}"`);
-    expect(file).toContain(`src="./assets/${page}.js`);
+    expect(file).toContain(`src="./assets/${script}.js`);
   });
 }
 

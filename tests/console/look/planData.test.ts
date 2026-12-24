@@ -91,7 +91,11 @@ describe("the press and what it does", () => {
 test("answers are shown as words, never with the brackets of a file", () => {
   expect(answerWords({ questionId: "audience", value: ["My team", "Lena"] })).toBe("My team, Lena");
   expect(answerWords({ questionId: "markets", value: [] })).toBe("none");
-  expect(answerWords({ questionId: "riskTier", value: "high" })).toBe("high");
+  expect(answerWords({ questionId: "riskTier", value: "high" })).toBe("High");
+  // What the file keeps as a sign is said as a person says it.
+  const say = (questionId: string, value: unknown) => answerWords({ questionId, value });
+  expect([say("riskTier", "med"), say("languages", ["en", "pt-BR", "plain English"]), say("markets", ["EU"]), say("providers", "stub"), say("providers", "anthropic:claude-opus-5-6")])
+    .toEqual(["Medium", "English, Brazilian Portuguese, plain English", "The European Union", "Made-up answers. No AI runs.", "Anthropic, claude-opus-5-6"]);
 });
 test("questions of a later part are counted in the words of this page", () => {
   const ctx = base({ stage: "activate" }, { readiness: { items: [{ id: "ask_complete", reasonCodes: ["ANSWER_MISSING:target", "ANSWER_MISSING:onCall"] }] } });

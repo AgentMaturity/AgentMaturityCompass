@@ -20,6 +20,8 @@ const verification = {
 function verdict(t) {
   const text = waitingForPin(t) ? "Recorded, not yet verified" : t.error?.startsWith("NOT EVALUATED:")
     ? "AMC could not read all the evidence." : verification[t.verification] || "Verification unavailable";
+  if (waitingForPin(t)) return html`<div id="nativeTaskVerification"><p><strong>${text}</strong> The record fits together. Nobody has confirmed whose key signed it.</p>
+    <details><summary>How to confirm the key</summary><p>${t.error}</p></details></div>`;
   return html`<p id="nativeTaskVerification"><strong>${text}</strong>
     ${t.verification === "anchored-prefix" && html`Open records · ${t.verificationScope?.unfinalizedSessions?.join(", ")}`}
     ${t.error}</p>`;

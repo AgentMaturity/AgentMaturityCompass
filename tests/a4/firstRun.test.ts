@@ -124,8 +124,8 @@ describe("What to do now: one next step per screen", () => {
     const gates = { completion: { gateId: "g2", status: "PENDING", approvals: 1, required: 2 } };
     const m = move(ctx({ stage: "adapt", project: project({ stage: "adapt", step: "reviewed" }), me: { userId: "u3", username: "alice" },
       gates: [{ gateId: "g2", excludedKeys: [], request: { rolesAllowed: ["OWNER", "AUDITOR"] } }], allowed: { decide: { reasonCodes: ["GATE_ROLE_NOT_ALLOWED"] } } }, { gates }));
-    expect(m.now).toContain("OWNER or AUDITOR");
-    expect(m.now).toContain("Users");
+    expect(m.now).toContain("Only an owner or an auditor can decide this step.");
+    expect(m.now).toContain("People");
     expect(m.now).not.toContain("amc user");
   });
   test("Assemble: close the build session before Review; open the effect gate after the completion quorum", () => {

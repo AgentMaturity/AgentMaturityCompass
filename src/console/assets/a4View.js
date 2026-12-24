@@ -828,19 +828,30 @@ export function canInvite(ctx) {
     && Array.isArray(ctx.me?.roles) && ctx.me.roles.includes("OWNER");
 }
 
-export const AUDIT_RULE = "To finish Fit it to your rules, two other people must approve. Both must be workspace owners or auditors. At least one must be an auditor.";
+export const AUDIT_RULE = "The part Rules needs a yes from two other people. Both must be owners or auditors of this workspace, and at least one must be an auditor.";
+
+/** Accounts of this workspace that may decide here and are not on this project yet. Studio lists them for an owner only. */
+export function knownReviewers(ctx, rolesAllowed) {
+  const members = new Set(ctx.project.members.map((member) => member.principalKey));
+  return (Array.isArray(ctx.members?.candidates) ? ctx.members.candidates : [])
+    .filter((person) => !members.has(person.principalKey) && person.workspaceRoles?.some((role) => rolesAllowed.includes(role)));
+}
 
 /** Each new account can approve. Audit access is a separate choice. An existing account always keeps its roles. */
-export function inviteForm(ctx, card) {
+export function inviteForm(ctx, card, known = []) {
   if (!canInvite(ctx)) return "";
   const quick = card === "people";
+  const rows = list(known.map((person) => `<li data-principal="${esc(person.principalKey)}"><input type="hidden" name="role" value="approver" />
+    <span><strong>${esc(person.username)}</strong> ${esc(person.workspaceRoles.map((role) => role.toLowerCase()).join(", "))}</span>
+    ${actionButton("Add", "add-member", ctx.allowed.addMember, `data-row="member" class="a4-primary" aria-label="Add ${esc(person.username)} to the project"`)}</li>`), "");
   return `<div class="a4-invite${quick ? " a4-people" : ""}" data-card="${quick ? "people" : "members"}">
+    ${known.length ? `${rows}<details class="more-info" data-a4-open="invite:new"><summary>Somebody without an account here</summary>` : ""}
     ${quick ? "" : "<h4>Invite someone new</h4>"}
     <label>Their user name <input name="inviteUsername" autocomplete="off" maxlength="64" /></label>
     <p class="muted">New accounts can approve steps. AMC shows the first password once. Existing accounts keep their roles and password.</p>
     <label><input type="checkbox" name="inviteAuditor" /> Also let this person audit the workspace (new accounts only)</label>
     <p class="muted">${AUDIT_RULE}</p>
-    ${actionButton(quick ? "Add this person" : "Invite", "invite-member", ctx.allowed.addMember)}</div>`;
+    ${actionButton(quick ? "Add this person" : "Invite", "invite-member", ctx.allowed.addMember)}${known.length ? "</details>" : ""}</div>`;
 }
 
 export function renderMembers(ctx) {

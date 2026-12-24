@@ -99,7 +99,8 @@ export function installClaimStrip(page, onClaims) {
   const strip = document.createElement("section");
   strip.id = "claimStrip";
   const tool = document.body?.dataset?.look === "new" && app.parentElement?.matches(".page") && !["home", "agent", "a4", "a4Project"].includes(page);
-  strip.className = tool ? "claim-strip" : "card claim-strip";
+  // A project says in its own words what is made up. The kinds of claim are for people who switched to Pro.
+  strip.className = tool ? "claim-strip" : `card claim-strip${document.body?.dataset?.look === "new" ? " pro" : ""}`;
   app.before(strip);
   // The legend renders once, so a reader who opened it keeps it open while more claims arrive.
   const tag = document.body?.dataset?.look === "new" ? "h2" : "h3";
