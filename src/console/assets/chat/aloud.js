@@ -55,10 +55,12 @@ export function hush() {
 }
 
 /** What is said when an answer is complete, or null for the whole answer as it stands on the page. */
-export function lastWords(turn, text, { name, plain, end = "" }) {
+export function lastWords(turn, text, { name, plain, end = "", failed = false }) {
   const how = choice();
   if (how === "whole" || !text) return null;
+  if (failed && how === "there") return ""; // the card below says what went wrong
   const parts = partsOf(text, { plain });
   if (how === "there") return `${name} has answered. ${parts.length} ${parts.length === 1 ? "paragraph" : "paragraphs"}. ${end}`.trim();
-  return [...parts.slice(heard.turn === turn && goesOn(text) ? heard.said : 0), end].filter(Boolean).join(" ");
+  const rest = parts.slice(heard.turn === turn && goesOn(text) ? heard.said : 0).join(" ");
+  return end ? `${rest && ended(rest)} ${end}`.trim() : rest;
 }

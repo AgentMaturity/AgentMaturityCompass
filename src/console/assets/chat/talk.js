@@ -116,7 +116,7 @@ function answer(turn, index, now, last) {
   const { task, used, ask, fresh, fail, halted } = now, ai = turn.provider ? known(turn) : now.writer;
   const end = !task.trial && !task.queue && last && !fail && cut(task, turn.say, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it. aloud.js knows what the person chose.
-  const told = last && fresh ? lastWords(`${task.taskId}/${task.revision}`, turn.say, { name: nameOf(ai), plain: Boolean(task.helperId), end: end ? end[0] : "" }) : null;
+  const told = last && fresh ? lastWords(`${task.taskId}/${task.revision}`, turn.say, { name: nameOf(ai), plain: Boolean(task.helperId), end: end ? end[0] : "", failed: Boolean(fail) }) : null;
   return html`<div class="c-say"><div${last && fresh && html` data-result`}${told !== null && html` data-say="${told}"`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
     madeUpNote(ai)}</p>${steps(turn.steps, true)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
