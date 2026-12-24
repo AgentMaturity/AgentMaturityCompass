@@ -6,8 +6,9 @@ import { FINE_NAMES, type FineFlags } from "../llm/fineValues.js";
 import { fastTimes } from "../llm/providers/fastWays.js";
 import { FINE_IDS } from "../settings/chat/fine.js";
 import { chatChoices, type ChatAi, type Choices } from "../settings/chatSettings.js";
-import type { SettingId } from "../settings/register.js";
+import { settingAt, type SettingId } from "../settings/register.js";
 import { settingsFrom, settingsOf, type Settings } from "../settings/settingsStore.js";
+import { inWords } from "../settings/settingTypes.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
@@ -86,8 +87,17 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
     ...(note !== undefined && (from === "ai" || stepsAside) ? { note: level === undefined ? note : note.replace("Your usual choice", "The choice for this chat") } : {}) };
 }
 
-/** The typed choices that this other AI can take, for `/model` in a chat, and a sentence for each one that goes. */
-export function leaveUnfit<T extends AnswerFlags>(options: T, provider: string, model: string): { readonly options: T; readonly notes: readonly string[] } {
+/**
+ * The typed choices that this other AI can take, for `/model` in a chat, and a sentence for each one that goes. `place`: where
+ * the chat runs, when the level of the AI before goes along too. `auto` puts the level back to the AI, also over a kept one.
+ */
+export function leaveUnfit<T extends AnswerFlags & Pick<NativeChatOptions, "effort" | "set">>(options: T, provider: string, model: string, place: Pick<ChatAi, "tools" | "workspace" | "agentId"> | null): { readonly options: T; readonly notes: readonly string[] } {
+  if (options.effort === "auto") return leaveUnfit({ ...options, effort: undefined, set: [...options.set ?? [], "chat.effort=auto"] }, provider, model, place);
+  const levels = place === null || options.effort === undefined ? null : chatChoices({ provider, model, ...place }, settingsFrom({})).find(one => one.id === "chat.effort")!;
+  if (levels !== null && !(levels.offered ?? []).includes(options.effort!)) {
+    const left = leaveUnfit({ ...options, effort: undefined }, provider, model, null);
+    return { ...left, notes: [`This AI does not have the level “${inWords(settingAt("chat.effort").control, options.effort!)}”, so AMC leaves that out.`, ...left.notes] };
+  }
   const { flags, lost } = withoutUnfit(provider, model, options), slower = options.fast === true && fastTimes(provider, model) === null;
   return { options: { ...options, ...flags, ...(slower ? { fast: undefined } : {}) },
     notes: [...(slower ? ["This AI has no faster way that AMC can use, so it answers at its usual speed and price."] : []), ...(lost === "" ? [] : [`This AI takes no ${lost}, so AMC leaves that out.`])] };

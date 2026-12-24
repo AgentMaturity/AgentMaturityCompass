@@ -487,7 +487,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const was = here(), id = sessionId ?? forkFrom, provider = next.provider ?? route.provider, other = provider !== route.provider;
       // The limits and the thinking of one company's AI say nothing about another's. With tools, DeepSeek reads earlier steps only with its own thoughts beside them.
       const fresh = { ...withoutChatSettings(typed), tools: typed.tools, maxSteps: typed.maxSteps, ...placeOf(provider), ...(provider === "deepseek" && id !== null && route.tools !== "none" ? { effort: "off" } : {}) };
-      const { options: choices, notes }: { readonly options: NativeChatOptions; readonly notes: readonly string[] } = leaveUnfit({ ...(other ? fresh : typed), ...(next.effort === undefined ? {} : { thinking: undefined, reasoningEffort: undefined, thinkingBudget: undefined }), ...next, provider }, provider, next.model ?? route.model);
+      const { options: choices, notes }: { readonly options: NativeChatOptions; readonly notes: readonly string[] } = leaveUnfit({ ...(other ? fresh : typed), ...(next.effort === undefined ? {} : { thinking: undefined, reasoningEffort: undefined, thinkingBudget: undefined }), ...next, provider }, provider, next.model ?? route.model, other ? null : { tools: route.tools, workspace: cwd, agentId: guide.agentId });
       const found = await guideFor(choices), copy = id === null ? null : forkFrom !== null && typeof forkCopy === "object" ? forkCopy : chatCopyFor(cwd, id, { provider, tools: route.tools });
       if (agree !== undefined && !await agree()) return false;
       choose(choices, found);

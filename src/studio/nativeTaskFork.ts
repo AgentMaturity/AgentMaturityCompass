@@ -255,10 +255,11 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       hooks.assertUniqueSubmission(actor, taskId, clientRequestId);
       hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
       if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
-      const now = Date.now();
+      const now = Date.now(), chosen = settingsForChat(actor.principalId, { ...ai, workspace, agentId: actor.agentId }, undefined);
       const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId, demo: actor.demo,
         sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }) } : {}),
-        ...settingsForChat(actor.principalId, ai, undefined), maxSteps: hooks.maxSteps, maxTokens: chatMaxTokens(provider, ai.model),
+        ...chosen, maxSteps: hooks.maxSteps,
+        maxTokens: chatMaxTokens(provider, ai.model, { effort: chosen.settings?.["chat.effort"], workspace, agentId: actor.agentId }),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); return descriptor;
     });

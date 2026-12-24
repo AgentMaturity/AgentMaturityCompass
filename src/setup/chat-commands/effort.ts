@@ -13,8 +13,8 @@ export const effort: ChatCommand = {
   description: "Say how hard the AI thinks",
   async run(words, { workspace, agentId, provider, model, tools, say, error, pick, own }) {
     // With the highest level that an owner allows here.
-    const { offered = [], note } = chatChoices({ provider, model, tools, workspace, agentId }, settingsFrom({})).find(one => one.id === "chat.effort")!, level = words.toLowerCase();
-    if (offered.length === 0) { error(note ?? "This AI has no levels of thinking that AMC can set. It decides by itself."); return; }
+    const { offered: levels = [], note } = chatChoices({ provider, model, tools, workspace, agentId }, settingsFrom({})).find(one => one.id === "chat.effort")!, level = words.toLowerCase(), offered = ["auto", ...levels];
+    if (levels.length === 0) { error(note ?? "This AI has no levels of thinking that AMC can set. It decides by itself."); return; }
     const named = (value: SettingValue) => `${value} · ${inWords(settingAt("chat.effort").control, value)}`;
     const taken = words === "" ? await pick("How hard should the AI think?", offered.map(value => ({ name: named(value), value }))) : offered.find(value => value === level);
     if (taken === null) { say("Nothing was changed."); return; }

@@ -8,7 +8,7 @@ import { controlOf, row, typedValue, valueWords } from "../preferences/rows.js";
 import { nameOf, same } from "./ais.js";
 import { now } from "./flow.js";
 import { menu } from "./menus.js";
-import { withoutPrivate } from "./private.js";
+import { isPrivate, withoutPrivate } from "./private.js";
 import { canMove } from "./server.js";
 import { withWork } from "./setup.js";
 import { agent } from "./taskAddress.js";
@@ -36,8 +36,8 @@ const fastNow = (one, task) => ({ ...one, value: task.fast === true, from: "ai",
 
 /** What the AI takes, and what a new chat with it starts with. Without an account this browser keeps the usual choices. */
 let last = { of: "", rows: [] };
-async function rowsFor(ai, tools, effort = withoutAccount() ? ownLevel(ai) ?? chosenHere()["chat.effort"] : undefined) {
-  const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools, agentId: agent(), ...(effort && { effort }) })), of = query + JSON.stringify(chosenHere());
+async function rowsFor(ai, tools, secret, effort = withoutAccount() ? ownLevel(ai) ?? chosenHere()["chat.effort"] : undefined) {
+  const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools, agentId: agent(), ...(effort && { effort }), ...(secret && { private: "true" }) })), of = query + JSON.stringify(chosenHere());
   if (last.of !== of) {
     const { settings, fast } = await apiNativeRequest(`/api/v1/settings/chat?${query}`);
     last = { of, rows: [...settings.map(withUsual), ...fastRow(fast)] };
@@ -51,7 +51,7 @@ async function rowsFor(ai, tools, effort = withoutAccount() ? ownLevel(ai) ?? ch
 /** What goes out with a new chat: the choices for this chat, over the usual ones that only this browser keeps. */
 export async function chosenFor({ tune = {}, web, folder }, ai) {
   if (!withoutAccount() || !keptHere()) return tune;
-  const usual = (await rowsFor(ai, toolsOf({ web, folder }), tune["chat.effort"])).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]);
+  const usual = (await rowsFor(ai, toolsOf({ web, folder }), isPrivate({ tune }), tune["chat.effort"])).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]);
   return { ...Object.fromEntries(usual), ...tune };
 }
 
@@ -59,9 +59,9 @@ export async function chosenFor({ tune = {}, web, folder }, ai) {
 export async function fitTo(api, ai) {
   const { tune } = api.state;
   if (!Object.keys(tune ?? {}).length) return;
-  const rows = await rowsFor(ai, toolsOf(now(api.state)), tune["chat.effort"]);
+  const rows = await rowsFor(ai, toolsOf(now(api.state)), isPrivate(now(api.state)), tune["chat.effort"]);
   const lost = rows.filter(({ id, offered, control }) => id in tune && offered && tune[id] !== control.default && !offered.includes(tune[id]));
-  lost.push(...Object.keys(tune).filter((id) => id !== FAST && !rows.some((one) => one.id === id)).map((id) => ({ id })));
+  lost.push(...Object.keys(withoutPrivate(tune)).filter((id) => id !== FAST && !rows.some((one) => one.id === id)).map((id) => ({ id })));
   if (tune[FAST] && isFixed(rows.find(({ id }) => id === FAST) ?? { from: "ai" })) lost.push({ ...fastRow({})[0], value: true });
   if (!lost.length || api.state.tune !== tune) return;
   api.draw({ tune: Object.fromEntries(Object.entries(tune).filter(([id]) => !lost.some((one) => one.id === id))) });
@@ -81,7 +81,7 @@ const isFixed = ({ from }) => from === "organisation" || from === "ai";
 export async function carried(task, ai) {
   const chosen = Object.entries(task.settings ?? {});
   if (same(ai, task) || (!chosen.length && !(chosenHere()[EACH] ?? []).length)) return Object.fromEntries(chosen);
-  const before = await rowsFor(task, task.tools), after = await rowsFor(ai, task.tools), at = (rows, id) => rows.find((one) => one.id === id);
+  const secret = isPrivate({ task }), before = await rowsFor(task, task.tools, secret), after = await rowsFor(ai, task.tools, secret), at = (rows, id) => rows.find((one) => one.id === id);
   const owns = after.filter(({ own }) => own).map(({ id, value }) => [id, value]); // a level that the person keeps for this AI
   return Object.fromEntries([...chosen.filter(([id, value]) => {
     if (id === "chat.private") return true; // the copy of a private chat is private too
@@ -119,7 +119,7 @@ function content(view, rows) {
 /** The rows for the chat that stands there: with what it holds, or with what a new one starts with. */
 async function rowsHere(state) {
   const { ai, task, ...view } = now(state), has = task && await carried(task, ai);
-  const rows = await rowsFor(ai, toolsOf(view), view.tune?.["chat.effort"] ?? (has ? has["chat.effort"] ?? "auto" : undefined));
+  const rows = await rowsFor(ai, toolsOf(view), isPrivate({ task, tune: view.tune }), view.tune?.["chat.effort"] ?? (has ? has["chat.effort"] ?? "auto" : undefined));
   return has ? rows.map((one) => one.id === FAST ? fastNow(one, task) : recorded(one, has)) : rows;
 }
 
@@ -134,7 +134,7 @@ export async function harder(state) {
   const { known = [], usual, control: { values, default: decides } } = one, value = one.value === decides ? usual : one.value;
   const next = value === undefined ? undefined : known[known.indexOf(value) + 1];
   if (next === undefined || !known.includes(value)) return null;
-  const tune = fineFor({ ...await carried(task, state.ai), "chat.effort": next }, await rowsFor(state.ai, task.tools, next));
+  const tune = fineFor({ ...await carried(task, state.ai), "chat.effort": next }, await rowsFor(state.ai, task.tools, isPrivate({ task }), next));
   return { tune, level: values[next], before: values[value] };
 }
 

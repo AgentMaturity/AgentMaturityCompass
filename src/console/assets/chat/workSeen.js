@@ -24,7 +24,8 @@ export function work(list, id, finished, task) {
 const kept = new Map(), reading = new Set();
 export const forgetThoughts = () => kept.clear();
 
-const said = ({ text, cut, gone }) => html`${text ? html`<div class="c-thinking" tabindex="0" role="region" aria-label="What it was thinking">${text}</div>` : ""}${
+/** GPT puts the title of a part between stars. */
+const said = ({ text, cut, gone }) => html`${text ? html`<div class="c-thinking" tabindex="0" role="region" aria-label="What it was thinking">${text.replace(/^\*\*(.+?)\*\*/gm, "$1")}</div>` : ""}${
   cut && html`<p>The rest stands in the record.</p>`}${gone && html`<p>AMC does not keep ${text ? "all of it" : "it"} any more.</p>`}`;
 
 /** These companies keep the thinking itself back and write a few lines about it. */

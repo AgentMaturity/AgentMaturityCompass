@@ -9,7 +9,7 @@ const companyOf = (provider: string): string => provider === "openai-responses" 
 
 /** The level in the last line for this AI (`ai.effort`): company, "/", model, a space, level. */
 function levelFor({ provider, model }: ChatAi, lines: readonly string[]): ValueOf<"chat.effort"> | undefined {
-  const start = `${companyOf(provider)}/${model ?? ""} `, line = lines.filter(one => one.startsWith(start)).at(-1);
+  const start = `${companyOf(provider)}/${model ?? ""} `, line = lines.map(one => one.replace(/^openai-responses\//, "openai/")).filter(one => one.startsWith(start)).at(-1);
   return line?.slice(start.length) as ValueOf<"chat.effort"> | undefined;
 }
 
