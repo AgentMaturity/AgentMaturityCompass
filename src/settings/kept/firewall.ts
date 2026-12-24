@@ -17,8 +17,8 @@ const KINDS = ["promptInjection", "secretExposure", "destructiveAction", "piiLea
 export const firewallKeeper = keeper<RuntimeFirewallPolicy>({
   file: ".amc/firewall/policy.json", make: "amc firewall enable",
   settings: {
-    "filter.warn-from": level("warnAt", "The filter warns from", "Each text that goes to an AI or comes back gets a number for its risk, 0 to 100. From this number on AMC warns.", 30),
-    "filter.refuse-from": level("blockAt", "The filter refuses from", "From this number on AMC refuses the text, when the filter is set to Block. Otherwise it writes down that it would have.", 70),
+    "filter.warn-from": level("warnAt", "Warn from this risk", "Each text that goes to an AI or comes back gets a number for its risk, 0 to 100. From this number on AMC warns.", 30),
+    "filter.refuse-from": level("blockAt", "Refuse from this risk", "From this number on AMC refuses the text, when the filter is set to Block. Otherwise it writes down that it would have.", 70),
     "filter.injection": kind("promptInjection", "Look for hidden orders", "Text that tells an AI to forget its rules.", "filter firewall prompt injection jailbreak ignore instructions"),
     "filter.keys": kind("secretExposure", "Look for keys and passwords", "Text that speaks of keys, passwords or tokens.", "filter firewall secret token credential"),
     "filter.destroy": kind("destructiveAction", "Look for orders to delete", "Text that asks to delete, wipe or move something and names no approval.", "filter firewall destructive drop wipe"),
