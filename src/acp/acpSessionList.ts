@@ -29,14 +29,14 @@ type LeftOut = "ended" | "noQuestion" | "inUse" | "otherSettings" | "heldByAnoth
 const holds = (check: () => unknown): boolean => { try { check(); return true; } catch { return false; } };
 
 /** Why loading this chat would be refused, or null when it opens. */
-function leftOut(history: SessionEventHistory, rows: readonly EvidenceEvent[], chat: NativeSessionSummary, controls: ChatControls): LeftOut | null {
+function leftOut(history: SessionEventHistory, helpers: readonly EvidenceEvent[], rows: readonly EvidenceEvent[], chat: NativeSessionSummary, controls: ChatControls): LeftOut | null {
   if (chat.state === "sealed") return "ended";
   if (chat.turns === 0) return "noQuestion";
   const head = rows.at(-1)!;
   if (!holds(() => assertSessionOwnerAvailable(head))) return "inUse";
   if (rows.filter(row => row.event_type === "turn/seal").length < chat.turns && Date.now() - head.ts <= SETTLED_AFTER_MS) return "inUse";
   if (!holds(() => { assertSessionContinuationConfiguration(rows, controls); })) return "otherSettings";
-  if (!holds(() => { assertSessionContinuationControls(history, chat.sessionId); })) return "heldByAnotherChat";
+  if (!holds(() => { assertSessionContinuationControls({ sessions: history.sessions, events: [...rows, ...helpers] }, chat.sessionId); })) return "heldByAnotherChat";
   return rows.length > ACP_MAX_SESSION_ROWS ? "tooLong" : null;
 }
 
@@ -64,10 +64,12 @@ export function keptChats(options: { readonly workspace: string; readonly agentI
     const history = { ...stored, events: stored.events.map(row => evidenceWithOpenedMetadata(options.workspace, row)) };
     const rows = new Map<string, EvidenceEvent[]>(), controls = options.controls();
     for (const row of history.events) { const group = rows.get(row.session_id); if (group) group.push(row); else rows.set(row.session_id, [row]); }
+    // The rows that name a helper's chat, once for the whole list: only they can say that a chat belongs to another one.
+    const helpers = history.events.filter(row => row.meta_json.includes('"childSessionId"'));
     const counts: Partial<Record<LeftOut | "unreadable", number>> = unreadable.length === 0 ? {} : { unreadable: unreadable.length };
     const open = summarizeNativeSessions(options.workspace, options.agentId, history).filter(chat => {
       if (chat.source !== "native" || chat.agentId !== options.agentId) return false;
-      const why = leftOut(history, rows.get(chat.sessionId)!, chat, controls);
+      const why = leftOut(history, helpers, rows.get(chat.sessionId)!, chat, controls);
       if (why !== null) counts[why] = (counts[why] ?? 0) + 1;
       return why === null;
     });
