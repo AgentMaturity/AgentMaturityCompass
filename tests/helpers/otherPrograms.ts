@@ -63,3 +63,20 @@ export function stateOf(folder: string): Readonly<Record<string, string>> {
     return [path, `${stat.mode.toString(8)} ${stat.mtimeMs} ${what}`];
   }));
 }
+
+/**
+ * A small program named `codex` in a folder of its own, for the front of PATH. It answers `codex mcp list --json` with
+ * `answer`, or never when that is null, and writes how it was started into `asked`.
+ */
+export function standInCodex(folder: string, answer: string | null): { readonly bin: string; readonly asked: string } {
+  const bin = join(folder, "codex-bin"), asked = join(folder, "codex-asked.txt");
+  putFiles(bin, { codex: `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(asked)}, JSON.stringify([process.argv.slice(2), process.cwd(), process.env.CODEX_HOME, Object.keys(process.env).filter(name => /PASSPHRASE/.test(name))]) + "\\n");\n${answer === null ? "setInterval(() => {}, 1000);" : `process.stdout.write(${JSON.stringify(answer)});`}\n` }, 0o755);
+  return { bin, asked };
+}
+/** What Codex 0.180 prints for one program that is on and one address that is off. */
+export const codexAnswer = (): string => JSON.stringify([
+  { name: "tickets", enabled: true, disabled_reason: null, startup_timeout_sec: 20, tool_timeout_sec: null, auth_status: "unsupported",
+    transport: { type: "stdio", command: "npx", args: ["-y", "example-tickets", "${HERE}"], env: { TICKETS_KEY: madeUpKeys.env }, env_vars: ["REGION"], cwd: null } },
+  { name: "board", enabled: false, disabled_reason: null, startup_timeout_sec: null, tool_timeout_sec: null, auth_status: "unsupported",
+    transport: { type: "streamable_http", url: "https://board.example.com/mcp", bearer_token_env_var: "BOARD_TOKEN", http_headers: { "X-Team": madeUpKeys.shaped }, env_http_headers: null, http_headers_helper_env_vars: [], http_headers_helper: null } }
+]);

@@ -20,6 +20,8 @@ A service that wants a sign-in has the buttons Sign in and Sign out on its page.
 
 When a tool program changes after your yes, you see the old and the new words of each changed tool side by side before you decide again, on its page and with `amc mcp review <name>`. `amc mcp uses <name>` and the button **What it did** count the last 30 days from the signed record: how often each tool was used, how often somebody said no, what a rule stopped, and how often the program had changed or did not start.
 
+Bring the tool programs you already use. `amc mcp bring` and the page **Bring your things** copy them from Claude Code, also the ones of the open folder, from Codex after you let AMC ask it, and from the `.mcp.json` of a folder that you trust. Each one is off until you allow its tools, and no value of a key is copied.
+
 freeze-exception: SH-UI - `amc mcp review` Look at the tools of a saved MCP server and allow them in this folder, also after it changed.
 freeze-exception: SH-UI - `amc mcp login` Sign in to the service behind a saved MCP server, in your browser.
 freeze-exception: SH-UI - `amc mcp logout` Forget the sign-in for a saved MCP server on this computer; works without a network.
@@ -27,3 +29,4 @@ freeze-exception: SH-UI - `amc mcp test` Start the MCP servers that this folder 
 freeze-exception: SH-UI - `amc mcp on` Start a saved MCP server with each new chat in this folder; with --must a chat does not start without it.
 freeze-exception: SH-UI - `amc mcp off` Stop starting a saved MCP server with each new chat in this folder; your yes to its tools stays.
 freeze-exception: SH-UI - `amc mcp uses` Count what an MCP server did in this folder in the last 30 days, from the signed record.
+freeze-exception: SH-UI - `amc mcp bring` Copy the MCP servers that you use in Claude Code, Codex or this folder's .mcp.json, each off until you allow its tools.

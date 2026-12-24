@@ -53,8 +53,8 @@ describe("what stands on this computer", () => {
       expect(program(id).stays.map(one => one.what)).toEqual(expect.arrayContaining(["Keys and sign-ins", "Hooks", "What it starts by itself", "Allow rules", "Old chats"]));
       for (const { why } of program(id).stays) expect(why).toMatch(/^[A-Z].*\.$/);
     }
-    expect(whyOf("codex", "Tool programs")).toContain("config.toml");
-    expect(whyOf("claude-code", "1 tool program of a single project")).toBeDefined();
+    expect(whyOf("codex", "Tool programs")).toContain("Ask Codex for its list first.");
+    expect(whyOf("claude-code", "1 tool program of another folder")).toBeDefined();
   });
 
   it("opens no file but the list of tool programs, and tells no value of it", () => {

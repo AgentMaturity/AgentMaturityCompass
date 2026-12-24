@@ -112,7 +112,7 @@ async function apply(_, button, api) {
   for (const part of reviewed.selected) {
     if (!api.me) return;
     const { from, items, digest } = part;
-    results.push(from === "paste" ? "Your other assistant" : from === "codex" ? "Codex" : "Claude Code");
+    results.push(from === "paste" ? "Your other assistant" : api.state.found.find(p => p.id === from)?.name);
     try {
       if (from !== "paste") {
         const copy = await change(api, "bring/apply", { from, items, digest });
@@ -130,8 +130,9 @@ async function apply(_, button, api) {
       if (error.status === 429 || error.status === 401) break;
     }
   }
+  const tools = api.state.tools || reviewed.chosen.some(row => row.kind === "tool" && done.has(row.key));
   // Keep the results and the unselected lines in view.
-  api.draw({ result: "Copy results", results, picked: {}, skills: undefined, done: new Set([...api.state.done ?? [], ...done]) });
+  api.draw({ result: "Copy results", results, tools, picked: {}, skills: undefined, done: new Set([...api.state.done ?? [], ...done]) });
 }
 
 async function undo(_, button, api) {
@@ -162,6 +163,13 @@ async function undo(_, button, api) {
   if (taken) results.push("Took back " + count(taken, "line") + ". Old chats keep the words they were given.");
   if (skipped) results.push("Left " + count(skipped, "line") + " alone because they changed or were gone.");
   api.draw({ result: "What AMC took back", results, about: about ?? api.state.about, skills: undefined, done: new Set(), picked: {} });
+}
+
+async function askCodex(_, button, api) {
+  const { tools } = await change(api, "bring/codex", {});
+  if (!api.me) return;
+  await refresh(api);
+  api.toast(tools ? "Codex named " + count(tools, "tool program") + "." : "Codex has no tool programs.");
 }
 
 function prepare(_, button, api) {
@@ -212,6 +220,6 @@ export const bringActs = {
       const foundOnly = map => Object.fromEntries(Object.entries(map).filter(([k]) => !k.startsWith("paste-")));
       api.draw({ pasted, picked: foundOnly(api.state.picked), edits: foundOnly(api.state.edits), first: 0 });
     },
-    "n-keep": editLine, "n-apply": apply, "n-undo": undo
+    "n-codex": askCodex, "n-keep": editLine, "n-apply": apply, "n-undo": undo
   })
 };

@@ -69,6 +69,28 @@ At a terminal this is the whole job. AMC starts the server once, lists its tools
 - The tool policy is per folder, and so is a yes. A server in the user scope ("only for you") is saved once and works in every folder of yours after one yes in each; the next section says how.
 - The server's resources are not allowed by this step; grant `resources/list` or `resources/read` by hand as described above.
 
+## Bring the ones you have already
+
+You used Claude Code or Codex before? Copy your tool programs from there, and look at each one:
+
+```text
+$ amc mcp bring
+AMC starts your own Codex and asks for its list. Codex then asks each address on it whether it wants a sign-in. AMC itself calls nobody.
+? Ask Codex for its list? Yes
++ tickets (Codex): npx -y example-tickets
+    It needs TICKETS_KEY. AMC copies no value.
+? Which ones? The space bar ticks one, Enter goes on. tickets (Codex)
+Copied tickets. It is off until you allow its tools.
+  Save its key: amc credentials set MCP_TICKETS_TICKETS_KEY_45A5C622
+  Look at its tools: amc mcp review tickets
+```
+
+- It finds the ones that Claude Code uses in every project and in this folder, the ones in Codex, and the file `.mcp.json` of this folder after you trust the folder (`amc trust workspace`). `--from claude-code`, `--from codex` or `--from folder` looks into one place. The page has the same under **Bring your things**.
+- What belongs to this folder is saved for this folder (`.amc/mcp`). Everything else is saved only for you.
+- In a script, `amc mcp bring <name> --yes` copies without the question. `--from codex --yes` also starts Codex. Without `--yes` a script only sees what is there.
+- A copy starts nothing, replaces nothing and changes nothing in the other program. Values of keys stay there. The signed record holds how many were copied and from where, and that Codex was asked.
+- No Codex, or an answer that AMC cannot read within 30 seconds: "Codex did not give a list that AMC can read. Nothing was copied." AMC never starts a program named `codex` that stands in the open folder.
+
 ## On and off in a folder
 
 Your yes to a server also switches it on in this folder. `amc chat` then starts it by itself, together with the other ones that are on.

@@ -3,6 +3,7 @@ import { isActionClass } from "../governor/actionCatalog.js";
 import { loadNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { jsonForTerminal, MCP_ADD_DEFAULT_CLASS, shownServerText } from "./mcpAddReview.js";
 import { reviewAndAllowMcpServer, signInAtTerminal } from "./mcpAddReviewCli.js";
+import { registerMcpBringCommand } from "./mcpBringCli.js";
 import { MCP_NOT_RECORDED, mcpServiceOf, signInMcpByName, switchMcpOffByName, switchMcpOnByName } from "./mcpByName.js";
 import { checkMcpServer, type McpCheck } from "./mcpCheck.js";
 import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs } from "./mcpScopes.js";
@@ -89,6 +90,7 @@ export function registerMcpDailyCommands(mcp: Command): void {
       } catch (error) { fail(error, false); }
     });
   registerMcpUsesCommand(mcp);
+  registerMcpBringCommand(mcp);
   mcp.command("test [name]")
     .description("Start the MCP servers that this folder allows, or one of them, and say which work and why one does not")
     .option("--credentials-home <dir>", "AMC home for the user scope").option("--json", "machine-readable output")

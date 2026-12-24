@@ -102,7 +102,7 @@ describe("looking", () => {
   it("says in every answer on the way what never comes along", async () => {
     madeUpHome(home);
     const { stays } = (await send("GET")).data.found[0], items = [(await found()).find(named("letters"))!.id];
-    expect(stays.map((one: { what: string }) => one.what)).toEqual(["Keys and sign-ins", "Hooks", "What it starts by itself", "Allow rules", "Old chats", "1 tool program of a single project"]);
+    expect(stays.map((one: { what: string }) => one.what)).toEqual(["Keys and sign-ins", "Hooks", "What it starts by itself", "Allow rules", "Old chats", "1 tool program of another folder"]);
     const shown = (await send("POST", "/preview", { from: "claude-code", items })).data;
     expect(shown.stays).toEqual(stays);
     expect((await send("POST", "/apply", { from: "claude-code", items, digest: shown.digest })).data.stays).toEqual(stays);

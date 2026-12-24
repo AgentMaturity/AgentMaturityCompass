@@ -13,9 +13,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     await page.route("**/api/v1/bring**", async route => {
       const req = route.request(), step = new URL(req.url()).pathname.split("/").at(-1);
       const send = (data: unknown) => route.fulfill({ json: { ok: true, data } });
-      if (step === "bring") return send({ found: [{ id: "codex", name: "Codex", items, stays: [{ what: "Sign-ins", why: "Stay here." }] }] });
+      if (step === "bring") return send({ found: [{ id: "codex", name: "Codex", items, stays: [{ what: "Sign-ins", why: "Stay here." }],
+        asks: "Codex asks each address.", asked: requests.includes("codex") }] });
       const body = req.postDataJSON() as { items: string[]; digest: string; undo: string };
       expect(req.headers()["x-amc-native-csrf"]).toBe("stand-in");
+      if (step === "codex") { requests.push("codex"); return send({ tools: 2 }); }
       if (step === "preview") {
         previews.push(body.items);
         return send({ from: "codex", digest: String(previews.length).repeat(64), stays: [],
@@ -59,6 +61,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     await page.locator("dialog [data-act=n-undo]").click();
     await page.getByText("Took back 1 of 1.").waitFor();
     expect(previews.flat()).toEqual(items.map(item => item.id));
+    await page.getByText("Codex asks each address.").waitFor();
+    await page.getByText("Ask Codex for its tool programs").click();
+    await page.getByText("Codex named 2 tool programs.").waitFor();
+    await page.getByText("Ask Codex again").waitFor();
     await page.locator('.n-door[data-val="paste"]').click();
     await page.locator("#n-answer").fill("Keep it short.");
     await page.getByText("Show me the lines").click();
@@ -68,7 +74,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     await page.getByText("Copy 1 line").click();
     await page.getByText("Copy now").click();
     await page.getByText("1 new line in About you.").waitFor();
-    expect(requests).toEqual(["apply", "undo", "lines"]);
+    expect(requests).toEqual(["apply", "undo", "codex", "lines"]);
   });
   test("Studio previews the pasted answer without preselecting anything", { timeout: BUSY_MAC }, () => withStudio(async (page, base) => {
     await page.goto(base + "/console/bring");
