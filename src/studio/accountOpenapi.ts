@@ -20,7 +20,7 @@ const network = full({
 const refused = { "400": { description: "VALUE_REFUSED: the error says which value does not fit. Nothing changed." }, "403": { description: "Not an owner who signed in at this computer, or an AI started AMC." } };
 
 export function accountOperations(): Paths {
-  return protectedEndpoints("This computer", [
+  return { ...protectedEndpoints("This computer", [
     { method: "GET", path: "/account/network", sessionOnly: true, summary: "Read the way out through the network of a company", data: network },
     { method: "POST", path: "/account/network", sessionOnly: true, nativeIntent: true, summary: "Save and sign the way out through the network of a company",
       description: "The certificates count at once. The proxy counts from the next start. A signed row says who changed it.",
@@ -30,5 +30,12 @@ export function accountOperations(): Paths {
       description: "One request without a key and without words. Send only ai to try what counts now. Nothing is saved.",
       body: { ...only({ ai: company, proxy, direct, certificate }), required: ["ai"] },
       data: full({ works: flag, words: text, opened: orNull(text, "Says when somebody opens the traffic on the way.") }), responses: refused }
-  ]);
+  ]), ...protectedEndpoints("Your account", [
+    { method: "POST", path: "/account/password", sessionOnly: true, nativeIntent: true, summary: "Change your own password",
+      description: "Ends every sign-in of the account and gives this window a new one. An owner who linked a phone sends its six numbers too. A signed row says that the password changed, never the password.",
+      body: { ...only({ password: { ...text, description: "The password you have now." }, newPassword: { ...text, minLength: 12 }, oneTimeCode: text }), required: ["password", "newPassword"] },
+      data: full({ signedIn: { ...flag, description: "False: the password is saved. Sign in again with it." } }),
+      responses: { "400": { description: "PASSWORD_SAME or PASSWORD_WEAK. Nothing changed." }, "403": { description: "PASSWORD_WRONG, CODE_WRONG, or PASSWORD_NOT_PRIVATE when the way to AMC is not encrypted. Nothing changed." },
+        "409": { description: "HOST_ACCOUNT: on a shared host the login belongs to the host. Without a code: the accounts changed meanwhile. Nothing changed." }, "429": { description: "TOO_MANY_TRIES. Nothing changed." } } }
+  ]) };
 }

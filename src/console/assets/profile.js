@@ -4,6 +4,7 @@ import { workspaceName } from "./look/places.js";
 import { account, localStudio } from "./self/facts.js";
 import { onReturn, stale } from "./self/reads.js";
 import { configured } from "./profile/facts.js";
+import { passwordNote } from "./profile/password.js";
 import { acts, view } from "./profile/view.js";
 
 const providers = () => apiNativeRequest("/api/v1/native-tasks/options").then(configured, () => null);
@@ -40,4 +41,4 @@ function mount(main, api) {
   };
 }
 
-void start({ page: "profile", title: "Your profile", place: "", load, render: view, acts, mount });
+void start({ page: "profile", title: "Your profile", place: "", load: async api => ({ ...await load(api), message: passwordNote() }), render: view, acts, mount });

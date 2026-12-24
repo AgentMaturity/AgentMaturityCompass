@@ -301,7 +301,7 @@ export function respondUsersMutationError(request: Pick<IncomingMessage, "method
   if (request.method !== "POST") return false;
   let path: string;
   try { path = new URL(request.url ?? "/", "http://local.invalid").pathname; } catch { return false; }
-  if (!["/users/add", "/users/revoke", "/users/roles", "/users/password", "/users/notices/read", "/users/full-name"].includes(path)) return false;
+  if (!["/users/add", "/users/revoke", "/users/roles", "/users/password", "/users/notices/read", "/users/full-name", "/api/v1/account/password"].includes(path)) return false;
   if (error instanceof UsersAuthorizationChangedError || error instanceof UsersAdminTokenRefusedError) {
     send(403, { error: error.message }); return true;
   }

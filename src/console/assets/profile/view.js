@@ -10,6 +10,7 @@ import { table } from "../look/parts/table.js";
 import { account, connectionNote, owner, time } from "../self/facts.js";
 import { lead, command, close, waiting } from "../self/parts.js";
 import { identity, note, chatUse } from "./facts.js";
+import { passwordActs } from "./password.js";
 
 function badge(person, workspace, personal) {
   return html`<div class="y-hang" data-lamp="1.2"><i class="y-strap"></i><i class="y-strap"></i><i class="y-clip"></i>
@@ -20,12 +21,12 @@ function badge(person, workspace, personal) {
 }
 
 function ways(isOwner) {
-  const rows = [["pass", 12, "Your password", "At least 12 characters. Change it in the terminal.", "How to change it"]];
+  const rows = [["pass", 12, "Your password", "At least 12 characters. When you change it, all your other sign-ins end.", "Change it"]];
   if (isOwner) rows.push(["phone", 6, "Six numbers from your phone", "An app on your phone shows them. An owner needs them at sign-in.", "How to use another phone"],
     ["codes", 8, "Eight recovery codes", recoveryCode]);
   return html`<div><h2>How you sign in</h2><ul class="y-ways">${rows.map(([key, n, title, text, how]) => html`
     <li><span class="y-${key}" aria-hidden="true">${Array.from({ length: n }, () => html`<i>${key === "phone" ? "•" : ""}</i>`)}</span>
-    <div><h3>${title}</h3><p>${text}</p>${how && btn(how, { act: "how", val: key })}</div></li>`)}</ul></div>`;
+    <div><h3>${title}</h3><p>${text}</p>${how && btn(how, { act: key === "pass" ? "password-open" : "how" })}</div></li>`)}</ul></div>`;
 }
 
 const plates = (ais) => ais === undefined ? "Looking for your AIs…" : ais === null ? "AMC cannot read your AIs now."
@@ -124,11 +125,8 @@ export const acts = {
   },
   endSession: (id, _, api) => end(api, id),
   endOthers: (_, button, api) => end(api),
-  how(value, _, { ask, me }) {
-    if (value === "pass") return ask("Change your password",
-      "This works only in the terminal, on the computer where AMC runs. AMC then signs you out everywhere.",
-      html`${command(password(me.username), "Enter the passwords in the terminal.")}
-      ${owner(me) && command(`${password(me.username)} --spare-code`, "If you forgot your password, use one unused recovery code.")}${close()}`);
+  ...passwordActs,
+  how(_, __, { ask }) {
     ask("Use another phone", recoveryCode + " Sign out, then sign in again with your password. Press “Use a recovery code” and type one recovery code. The old phone stops working and all sign-ins end immediately. Finish linking your new phone and keep the eight new codes.",
       html`${btn("Sign out now", { act: "amc-out" })}${close()}`);
   }

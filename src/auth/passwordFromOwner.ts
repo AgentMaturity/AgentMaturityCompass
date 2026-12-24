@@ -32,7 +32,7 @@ export async function setPasswordAsOwner(workspace: string, by: { userId: string
   const helper = { userId: by.userId ?? "", username: by.username ?? "" };
   const person = listVerifiedUsers(workspace).users.find(user => user.username.toLowerCase() === normalizeUsername(input.username).toLowerCase());
   if (!person) throw new PasswordRefusedError(404, "There is no account with that name here. Nothing changed.");
-  if (person.userId === helper.userId) throw new PasswordRefusedError(409, `This is your own account. Run amc user password ${person.username} in a terminal: it asks for the password you have now. Nothing changed.`);
+  if (person.userId === helper.userId) throw new PasswordRefusedError(409, "This is your own account. Change your password on Your profile: it asks for the one you have now. Nothing changed.");
   if (person.status !== "ACTIVE") throw new UsersAccountOffError(person.username);
   const problem = passwordPolicyProblem(input.password, person.username);
   if (problem) throw new PasswordRefusedError(400, problem);

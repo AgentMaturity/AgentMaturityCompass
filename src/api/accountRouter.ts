@@ -1,9 +1,11 @@
 /**
- * This computer and its people. So far: the way out through the network of a company (docs/COMPANY_NETWORK.md). Only the
- * owner who signed in at this computer reads and changes it, and "Try it" saves nothing.
+ * This computer and its people. The way out through the network of a company (docs/COMPANY_NETWORK.md): only the owner who
+ * signed in at this computer reads and changes it, and "Try it" saves nothing. The own password: everybody changes theirs.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { respondUsersMutationError } from "../auth/authApi.js";
+import { changeOwnPassword, ownPasswordSchema } from "../auth/ownPassword.js";
 import { AI_COMPANY_IDS, aiCompany, type AiCompanyId } from "../llm/aiCompanies.js";
 import { loadIntegrationsConfig } from "../integrations/integrationStore.js";
 import { trustThisComputer } from "../net/certificates.js";
@@ -14,7 +16,7 @@ import { tryWayOut } from "../net/tryWayOut.js";
 import { aiRoute } from "../residency/allowedAis.js";
 import { SettingsError } from "../settings/settingsStore.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
-import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
+import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
 
 const fields = { proxy: z.string().max(512), direct: z.string().max(20_000), certificate: z.string().max(1_048_576).nullable().optional() };
 const saved = z.strictObject({ ...fields, seen: z.string().regex(/^[a-f0-9]{64}$/).nullable() });
@@ -72,15 +74,23 @@ async function tryIt(req: IncomingMessage, context: OwnerRouteContext) {
   return tryWayOut(workspace, input.ai, withSavedNetwork(process.env, workspace, typed), input.certificate ? typedCertificates(input.certificate) : []);
 }
 
+async function password(req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<void> {
+  const input = await ownerInput(req, context, ownPasswordSchema, NOTHING), { passwords, executionAllowed } = context.nativeTasks!;
+  if (!passwords) throw notUnderstood();
+  apiSuccess(res, await changeOwnPassword(passwords, res, input, executionAllowed));
+}
+
 export async function handleAccountRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
   res.setHeader("cache-control", "no-store");
   try {
     if (pathname === "/api/v1/account/network" && method === "GET") { ownerOf(context); apiSuccess(res, await view(context)); return true; }
     if (pathname === "/api/v1/account/network" && method === "POST") { await save(req, context); apiSuccess(res, await view(context)); return true; }
     if (pathname === "/api/v1/account/network/try" && method === "POST") { apiSuccess(res, await tryIt(req, context)); return true; }
+    if (pathname === "/api/v1/account/password" && method === "POST") { await password(req, res, context); return true; }
     return false;
   } catch (error) {
     if (res.headersSent) return true; // the check of the sign-in has answered
+    if (respondUsersMutationError(req, error, (status, body) => apiError(res, status, body.error, body.code))) return true;
     if (error instanceof SettingsError) apiError(res, error.statusCode, error.message, error.code);
     else answerRefusal(res, error);
     return true;

@@ -20,7 +20,7 @@ function how({ osUser, by, codesLeft }) {
 const closeTheVault = "change its passphrase there: amc vault passphrase. Then start AMC again: amc down, amc up.";
 
 function whatToDo({ kind, username, by, codesLeft }, { mine, owner }) {
-  if (kind === "new-password" && mine && by !== undefined) return `${by} knows this password. To choose your own, run amc user password ${commandName(username)} in a terminal on the computer that keeps this workspace. You did not ask for it? Talk to somebody else in charge.`;
+  if (kind === "new-password" && mine && by !== undefined) return `${by} knows this password. To choose your own, open Your profile and press Change it beside Your password. You did not ask for it? Talk to somebody else in charge.`;
   if (!owner) return `${mine ? "" : "You are not an owner here any more. "}You did not expect this? Talk to an owner in person.`;
   if (kind === "new-password" && mine) return `Was that not you? Then somebody has your spare codes and can open the vault on that computer. First ${closeTheVault} ${codesLeft > 0
     ? 'After that sign in, choose "Use a recovery code" at the second step and link your phone again. You get eight new codes. Then set' : "After that set"} a new password: amc user password ${commandName(username)}.`;
