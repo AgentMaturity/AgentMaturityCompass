@@ -12,6 +12,7 @@ import { steer } from "./chat/steer.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
+import { stopWaiting } from "./chat/later.js";
 import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
@@ -190,6 +191,7 @@ function mount(main, api) {
     visit.abort();
     leave();
     stopSecond();
+    stopWaiting();
     person = null;
   }, { once: true });
   addEventListener("offline", () => {

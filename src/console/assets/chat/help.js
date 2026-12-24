@@ -8,7 +8,7 @@ import { field, keepDraft, write } from "./bar.js";
 import { now, openChat, put } from "./flow.js";
 import { stopWaiting, waitFor, wentOut } from "./later.js";
 import { leavesNow, take } from "./menus.js";
-import { webAccess } from "./setup.js";
+import { setupProblem, webAccess } from "./setup.js";
 import { takesOver } from "./takeOver.js";
 
 /** The question begins a new chat, with the same AI. */
@@ -78,7 +78,7 @@ async function goNext(api, takeOver) {
 /** The time has come. Only for the question that the person chose: when the chat went on, or another one is open, nothing goes out. */
 async function goOn(api, { taskId, revision }) {
   const { state } = api, { chat, open, fail } = state;
-  if (!api.me || open !== taskId || chat?.task.revision !== revision || !fail || state.sent || state.changing || state.stale || state.readOnly) return;
+  if (!api.me || open !== taskId || chat?.task.revision !== revision || !fail || state.sent || state.changing || state.stale || state.readOnly || setupProblem(state)) return;
   wentOut(taskId, now(state).turns.at(-1).n + 1);
   await again(api, known(chat.task));
 }

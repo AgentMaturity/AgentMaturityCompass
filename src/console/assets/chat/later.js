@@ -11,13 +11,14 @@ const SPARE = 2_000; // the clocks of two computers differ a little
 let wait = null; // { taskId, revision, at, timer }: one question of this page
 let tried = null; // { taskId, n }: the question that went out by itself
 
-/** A time comes from the signed failure of this chat only. An account without money and a limit of AMC have none. */
-const free = ({ kind, returnsAt }) => ["plan", "fault"].includes(kind) && returnsAt > Date.now() && returnsAt < Date.now() + LONGEST;
+/** A time comes from the signed failure of this chat only. An account without money and a limit of AMC have none. Work in a
+ *  folder goes on only when the person is there. */
+const free = (task, { kind, returnsAt }) => task.tools !== "workspace" && ["plan", "fault"].includes(kind) && returnsAt > Date.now() && returnsAt < Date.now() + LONGEST;
 const waits = (task) => wait !== null && wait.taskId === task.taskId && wait.revision === task.revision;
 
 /** Starts the wait. `go` runs once, and gets what this page waited for. */
 export function waitFor({ task, fail }, go) {
-  if (!task || !fail || !free(fail)) return null;
+  if (!task || !fail || !free(task, fail)) return null;
   stopWaiting();
   const { taskId, revision } = task, at = fail.returnsAt;
   wait = { taskId, revision, at, timer: setTimeout(() => { wait = null; go({ taskId, revision }); }, at + SPARE - Date.now()) };
@@ -38,6 +39,6 @@ export function later({ task, fail, turns, readOnly }) {
     <div class="actions">${btn("Do not wait", { act: "no-wait", quiet: true })}</div>`;
   const again = tried?.taskId === task.taskId && tried.n === turns.at(-1)?.n && ["plan", "fault"].includes(fail.kind)
     && html`<p>It is still not free. AMC does not try again by itself.</p>`;
-  return html`${again}${free(fail) && html`${fail.next && html`<p>${companyOf(fail.ai)} is free again ${moment(fail.returnsAt)}.</p>`}
+  return html`${again}${free(task, fail) && html`${fail.next && html`<p>${companyOf(fail.ai)} is free again ${moment(fail.returnsAt)}.</p>`}
     <div class="actions">${btn("Go on when it is free again", { act: "wait", quiet: true })}</div>`}`;
 }
