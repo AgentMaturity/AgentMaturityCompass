@@ -10,7 +10,7 @@ import { newNumber } from "./ask.js";
 import { requests } from "./requests.js";
 import { line } from "../look/kit.js";
 import { changedFiles } from "./workFacts.js";
-import { changesLink } from "./workView.js";
+import { changesLink, filesLink } from "./workView.js";
 
 const date = n => Number.isFinite(n) ? new Date(n).toLocaleString("en-GB") : "Unknown";
 const verification = {
@@ -139,7 +139,8 @@ export function controls(view) {
 
 export const recordMenu = view => html`${view.task.tools === "workspace" && view.turns.some(turn => changedFiles(turn.steps)) && html`${
   line("file", "What changed", { to: changesLink(view.task), text: "In the files of this folder" })}${
-  line("retry", "Put my files back", { to: changesLink(view.task, null, true), text: "To the state before this chat" })}`}${controls(view).map(([name, label]) =>
+  line("retry", "Put my files back", { to: changesLink(view.task, null, true), text: "To the state before this chat" })}`}${
+  view.task.tools === "workspace" && line("folder", "Files of this folder", { to: filesLink(view.task), text: "Look, read and ask about one" })}${controls(view).map(([name, label]) =>
   html`<button type="button" data-act="control" data-val="${name}" id="nativeTask${name[0].toUpperCase() + name.slice(1)}">${label}</button>`)}
   <button data-act="history-list" type="button">${view.archived ? "Show current chats" : "Show archived chats"}</button>
   ${view.task.resumeBlockedReason && html`<p>${view.task.resumeBlockedReason}</p>`}`;

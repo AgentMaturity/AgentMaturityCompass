@@ -28,6 +28,8 @@ export function steps(list, finished = false) {
 /** The page Changes for one answer, or for the whole chat. Only a chat in a folder has one. `back`: it asks at once what to put back. */
 export const changesLink = (task, answer, back = false) => `./changes?${new URLSearchParams({ ...(task.agentId && task.agentId !== "default" && { agent: task.agentId }),
   chat: task.taskId, ...(answer && { answer }), ...(back && { back: "1" }) })}`;
+/** The files of the folder, beside this chat. */
+export const filesLink = (task) => `${changesLink(task)}&view=files`;
 export const whatChanged = (turn, task) => task.tools === "workspace" && changedFiles(turn.steps)
   && html`<a class="c-act" href="${changesLink(task, turn.n)}">${ico("file", 18)}What changed</a>`;
 
