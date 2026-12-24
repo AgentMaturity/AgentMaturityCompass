@@ -1,4 +1,5 @@
 // A chat as questions with their answers, made of the events that AMC keeps. Nothing here knows the page or the server.
+import { clock, day } from "../look/dates.js";
 
 /** How nativeTaskSubmission.js puts text files behind the words of a question. */
 const FILES = "\n\nAttached UTF-8 text (reference data included in this prompt, not separate uploaded objects):\n";
@@ -90,10 +91,10 @@ export function timesOf(rows, count) {
   return Array.from({ length: count }, (_, index) => ends[ends.length - count + index] ?? null);
 }
 
-export const clock = (time) => new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+export { clock };
 /** A time that comes: "at 14:30", with its day when it is not today. */
 export const moment = (time) => (new Date(time).toDateString() === new Date().toDateString() ? `at ${clock(time)}`
-  : `on ${new Date(time).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}, ${clock(time)}`);
+  : `on ${day(time, { year: false, name: true })}, ${clock(time)}`);
 
 const dollars = (usd) => (usd === 0 ? "free" : usd < 0.01 ? "under $0.01" : `$${usd.toFixed(2)}`);
 

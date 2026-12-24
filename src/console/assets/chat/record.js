@@ -9,7 +9,7 @@ import { leave, learnMore, openChat, put } from "./flow.js";
 import { newNumber } from "./ask.js";
 import { requests } from "./requests.js";
 
-const date = n => Number.isFinite(n) ? new Date(n).toLocaleString("en-GB") : "Unknown";
+const date = n => Number.isFinite(n) ? stamp(n) : "Unknown";
 const verification = {
   "workspace-key-consistency": "Verified against workspace keys",
   "externally-anchored": "Verified against the configured monitor fingerprint",

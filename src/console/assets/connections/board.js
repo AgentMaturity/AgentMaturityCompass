@@ -1,3 +1,4 @@
+import { day } from "../look/dates.js";
 import { allow } from "../look/parts/aiRules.js";
 import { emptyMonth } from "../look/parts/emptyMonth.js";
 import { chatRole } from "../self/facts.js";
@@ -96,7 +97,7 @@ function nowWatching(p) {
   if (!p.h || p.problem || p.waiting) return p.text;
   if (!p.installed) return "Not watched";
   const end = p.h.installation.expiresAt;
-  return end ? "Watched until " + new Date(end).toLocaleDateString("en-GB",{day:"numeric",month:"long"}) : "Watched";
+  return end ? "Watched until " + day(end, { year: false }) : "Watched";
 }
 
 function programs(list, now, pro, connect) {

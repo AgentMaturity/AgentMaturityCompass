@@ -1,3 +1,4 @@
+import { day } from "../look/dates.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
@@ -29,9 +30,7 @@ export const refusal = code => Object.hasOwn(reasons,code) ? reasons[code] :
 
 export function ends(value) {
   if (!value) return "";
-  const date = new Date(value);
-  const day = date.toLocaleDateString("en-GB",{weekday:"long"});
-  return `Watching ends on ${day}, ${date.toLocaleDateString("en-GB",{day:"numeric",month:"long"})}.`;
+  return `Watching ends on ${day(value, { year: false, name: true })}.`;
 }
 
 export function watchRecord(h,s,now) {
