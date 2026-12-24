@@ -48,6 +48,7 @@ export const PROBLEMS: Readonly<Record<string, string>> = {
   CONTEXT_WINDOW_EXCEEDED: "The question is too long for this AI. Ask with less text, or choose another one with --ai.",
   REFUSAL: "The AI company refused this question.",
   EMPTY_RESPONSE: "The AI sent an empty answer. Try again.",
+  KILL_SWITCH_ACTIVE: "An owner stopped AMC or this agent, so AMC sent nothing. An owner can end the stop in AMC under Agents.",
   AMC_MANAGED_MODEL_REFUSED: "Your organisation does not allow this AI, so AMC sent nothing. See what it allows with: amc managed show",
   AMC_PROMPT_HOOK_REFUSED: "A check of this folder or of your organisation refused this question, so AMC sent nothing.",
   AMC_PROMPT_HOOK_UNTRUSTED: "This folder has checks of its own, and nobody has allowed them on this computer yet. AMC sent nothing. Look at them with: amc native-extension hooks inspect",
