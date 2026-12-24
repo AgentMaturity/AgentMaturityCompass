@@ -51,6 +51,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a file of the folder"
     expect(await words(page)).toBe("Write to anna@example.com @home");
   }, inFolder));
 
+  test("after a press beside the list the next letters go into the message", () => chat(folder(), async ({ page }) => {
+    await field(page).pressSequentially("Look @");
+    await search(page).waitFor();
+    await page.mouse.click(3, 3);
+    await search(page).waitFor({ state: "detached" });
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("c-in");
+    await page.keyboard.type("home");
+    expect(await words(page)).toBe("Look @home");
+  }, inFolder));
+
   test("the plus button leads there too, a name is text, and nothing found says what is left out", () => chat(folder({ moreFiles: true }), async ({ page }) => {
     await field(page).fill("Compare");
     await page.getByRole("button", { name: "Add a file, a picture or a skill" }).click();
