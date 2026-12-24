@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v62";
+const CACHE_NAME = "amc-console-v63";
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -324,6 +324,7 @@ function staticAssets() {
     assetPath("assets/look/light.js"),
     assetPath("assets/look/menus.js"),
     assetPath("assets/look/places.js"),
+    assetPath("assets/look/code.js"),
     assetPath("assets/look/words.js"),
     assetPath("assets/look/parts/liveSlot.js"),
     assetPath("assets/look/parts/ways.js"),
@@ -361,6 +362,7 @@ function staticAssets() {
     assetPath("assets/chat/workView.js"),
     assetPath("assets/look/work.css"),
     assetPath("assets/look/list.css"),
+    assetPath("assets/look/made.css"),
     assetPath("assets/taskRedirect.js"),
     assetPath("assets/chat/ais.js"),
     assetPath("assets/chat/answers.js"),
@@ -392,6 +394,16 @@ function staticAssets() {
     assetPath("assets/chat/tune.js"),
     assetPath("assets/chat/turns.js"),
     assetPath("assets/chat/two.js"),
+    assetPath("assets/chat/kept.js"),
+    assetPath("assets/chat/atFile.js"),
+    assetPath("assets/chat/waiting.js"),
+    assetPath("assets/chat/pictures.js"),
+    assetPath("assets/chat/made.js"),
+    assetPath("assets/chat/workSeen.js"),
+    assetPath("assets/chat/keptQuestions.js"),
+    assetPath("assets/chat/slash.js"),
+    assetPath("assets/chat/reading.js"),
+    assetPath("assets/chat/longResult.js"),
     assetPath("about-you"),
     assetPath("skills"),
     assetPath("bring"),

@@ -324,7 +324,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
   }, { at: "#chat", settings: { more: MORE } }));
 
   test("without an account this browser keeps the settings, and AMC's own parts are not there", () => open(async ({ page, settings, trouble }) => {
-    expect(await page.locator(".s-parts a").allInnerTexts()).toEqual(["Look and reading", "Chat"]);
+    expect(await page.locator(".s-parts a").allInnerTexts()).toEqual(["Look and reading", "Chat", "Keyboard"]);
     expect(await page.locator(".s-where").innerText()).toContain("This browser keeps your settings until you have an account.");
     await page.getByRole("button", { name: "Keep my work" }).waitFor();
     await page.getByRole("switch", { name: "See-through panels" }).click();

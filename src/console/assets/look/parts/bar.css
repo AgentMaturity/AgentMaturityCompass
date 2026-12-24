@@ -143,6 +143,72 @@
   line-height: 1.4;
 }
 
+.c-reading-files {
+  margin: 0 10px 8px;
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+
+/* ---- while an AI works: the two ways to send, and the messages that wait ---- */
+
+.c-while {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-bottom: -6px;
+}
+
+.c-waiting {
+  display: grid;
+  gap: 4px;
+  max-height: min(34vh, 300px);
+  margin: -2px 0 12px;
+  padding: 0 6px 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-y: auto;
+  font-size: 15px;
+  scrollbar-width: thin;
+}
+
+.c-waiting > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--ink-2);
+}
+
+.c-waiting strong {
+  color: var(--ink);
+}
+
+.c-waiting ol {
+  margin: 0;
+  padding: 0;
+}
+
+.c-waiting li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.c-waiting li p:first-child {
+  overflow-wrap: anywhere;
+}
+
+.c-waiting li .tiny {
+  grid-row: 2;
+}
+
+.c-waiting li div {
+  display: flex;
+}
+
+.c-waiting .btn {
+  justify-self: start;
+}
+
 /* ---- files beside the words: in the bar, and in a question ---- */
 
 .c-files {
@@ -171,6 +237,61 @@
   padding-right: 0;
 }
 
+.c-you .c-files {
+  align-items: flex-start;
+}
+
+/* The own picture, small: beside its name in the bar, and as itself in a question. */
+.c-own {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.c-you .c-files li:has(.c-own) {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px 10px 8px;
+}
+
+.c-you .c-own {
+  width: auto;
+  max-width: 220px;
+  height: auto;
+  max-height: 170px;
+  object-fit: contain;
+}
+
+.c-bar .c-files li:has(small) {
+  padding-block: 6px;
+}
+
+.c-files small {
+  display: block;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* A file from outside hangs over the chat. */
+main[data-drop]::after {
+  content: "Let go to add it";
+  position: fixed;
+  z-index: 5;
+  inset: 84px 12px 12px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--focus);
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--ground) 93%, transparent);
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
 .c-x {
   display: grid;
   flex: none;
@@ -187,6 +308,10 @@
 }
 
 @media (max-width: 640px) {
+  main[data-drop]::after {
+    bottom: 84px;
+  }
+
   .c-bar {
     padding: 12px 12px 10px;
     border-radius: 26px;
@@ -194,6 +319,18 @@
 
   .c-pill {
     padding: 0 10px;
+  }
+
+  .c-waiting li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .c-waiting li .tiny {
+    grid-row: auto;
+  }
+
+  .c-waiting li div {
+    margin-left: -12px;
   }
 
   .c-pill:not(.who) span {

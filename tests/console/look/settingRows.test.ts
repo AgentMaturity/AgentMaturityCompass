@@ -122,8 +122,9 @@ describe("where a value comes from", () => {
 
   test("without an account the choices of this browser stand over what AMC says, but never over the organisation", () => {
     const view = settingsView(null), here = { "look.depth": "pro", "look.glass": true, "chat.effort": "max", "look.gone": "x" };
+    const mine = view.settings.filter(({ id }) => ["look.theme", "look.depth", "look.glass", "look.motion", "chat.effort"].includes(id));
     const now = (rows: readonly object[]) => settingsNow({ view: { settings: rows }, here }).map(({ id, value, from }: Shown) => [id, value, from]);
-    expect(now(view.settings.filter(({ id }) => !id.startsWith("chat.command")))).toEqual([["look.theme", "auto", "default"], ["look.depth", "pro", "you"], ["look.glass", true, "default"], ["look.motion", true, "default"], ["chat.effort", "max", "you"]]);
+    expect(now(mine)).toEqual([["look.theme", "auto", "default"], ["look.depth", "pro", "you"], ["look.glass", true, "default"], ["look.motion", true, "default"], ["chat.effort", "max", "you"]]);
     expect(now(view.settings.filter(({ id }) => id === "chat.effort").map((setting) => ({ ...setting, value: "low", from: "organisation" })))).toEqual([["chat.effort", "low", "organisation"]]);
   });
 

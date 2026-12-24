@@ -41,7 +41,7 @@ An action already running may finish. Close programs AMC only watches where they
 
 Press **Command+K** on Mac or **Ctrl+K** elsewhere to find a page. Type its name, move with **↑** or **↓** and press **Enter**. **Escape** closes Find. **Tab** and **Shift+Tab** move between controls.
 
-In Chat, **Enter** sends and **Shift+Enter** starts a line.
+In Chat, **Enter** sends and **Shift+Enter** starts a line. While an answer is being written, **Enter** keeps your message until the answer is complete. **Command+Enter** or **Ctrl+Enter** sends it into the running work of a chat with a folder. **↑** in an empty message brings back your earlier questions. **/** in an empty message opens the list of what the chat can do, and **@** opens the files of the folder.
 
 ## Reference
 
@@ -165,7 +165,16 @@ These names and controls are for a local workspace. What you can change depends 
   - **The web** lets the AI company search up to three times per answer. Check the price shown for your AI. AMC shows the pages the company reports and keeps the list. Small numbers open the cited pages in a new tab. **Show all** reveals other pages. Pro shows the search count and search cost separately from the cost of the answer. Check the sources before relying on them.
   - **A folder** lets the AI work in `workspace` under your action policy. Ordinarily it can read and list files without asking. It asks before making changes. Your own yes can cover a small change. Deleting or moving files and running commands usually need two other people unless House rules allow one. To choose checks, open **A folder** again, select them under **Check the work with** and press **Use these settings**. Read each result below the answer. Open **Check output** for the details.
   - Watch the steps above the answer. Expand the plan above the message box to see what comes next. For a request you can decide here, read the change and expand **The exact call** for details. Choose **Yes, once** or **No**. Check the recorded result to see what ran. If the file changed while you were deciding, ask again. If too few people can decide, an owner can invite someone or review the number under **House rules**. If the request needs more information or another person, open **Approvals** in the new tab. Close it to come back.
-  - **Send now** offers new words while the AI works. If it cannot take them, they stay in the box for your next message. Check the answer before sending again if delivery is uncertain. **Stop** asks the AI to stop.
+  - Write on while the AI works. Your message waits above the field and goes out when the answer is complete. **Change**, **Move up** and **Take out** stand beside each waiting message. In a chat with a folder, **Send it now** puts the words into the running work. If the AI cannot take them, they stay in the box. Check the answer before sending again if delivery is uncertain. **Stop** asks the AI to stop.
+  - **Change** under your own question brings its words back. The chat goes on in a copy, and the old chat stays as it is. A long question shows its beginning, with **Show all of it**.
+  - **Keep** under your own question puts it into the list that **/** opens. Write a word in square brackets, such as `[customer]`, for a part that changes. **Tab** goes to the next blank, and AMC asks once when a blank is still open.
+  - In a chat with a folder, type **@** and pick a file. Its name goes into your message, and the AI reads the file with its own tool. AMC leaves out files that can hold keys or passwords.
+  - Drop a picture or a text file on the chat. AMC makes a picture that is too large smaller and says so beside its name. After a reload, the page shows the size of a picture and not the picture itself.
+  - **Show it** above a page, a drawing or a document opens it beside the chat. When the AI writes a changed one, the versions before it stay one press away. **Copy**, **Save as a file** and **Ask for a change** stand below, and a document also has **Print**. AMC runs no program in such a page and loads nothing from the web for it.
+  - A step above an answer opens with a press. A long result shows its beginning and its end. **Show all of it** opens the rest and **Save as a file** keeps it. For a result over 1 MiB, AMC gives the command that reads it in the terminal.
+  - In a long answer, **To the newest line** goes to the words that are being written. Mark a passage and choose **Ask about these words** to quote it. **Read it aloud** in **More** uses a voice of this computer.
+  - The menu of a chat, the three points beside its name, begins with what the chat cost so far. **At least** means that AMC does not know the price of every request. Pro adds the tokens.
+  - Under **Settings**, **Look and reading**, Pro has choices for code, the line under an answer, how much of the work you see, and the voice. With Pro, **Keyboard** has what **Enter** does while the AI works.
   - **Put it away** takes a chat out of the list until its next message. **Close for good** ends it, and you can still read it ([Your chats](CHATS.md)).
   - **Delete this chat** says what AMC keeps.
 - **Sign in** opens the **Welcome back.** page. Use your workspace account here. For LAN access, see [Pair another device](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#lan-mode).

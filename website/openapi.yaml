@@ -2486,6 +2486,55 @@ components:
                     type: boolean
                     enum:
                       - true
+    NativeTaskOutputResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - text
+            - bytes
+          properties:
+            text:
+              type: string
+            bytes:
+              type: integer
+              minimum: 0
+              maximum: 1048576
+    NativeTaskFilesResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - files
+            - more
+          properties:
+            files:
+              type: array
+              maxItems: 5000
+              items:
+                type: string
+            more:
+              type: boolean
     NativeTaskNextResponse:
       type: object
       additionalProperties: false
@@ -4637,6 +4686,25 @@ components:
                 - not-started
                 - check-effects
                 - none-flagged
+            cost:
+              type: object
+              additionalProperties: false
+              required:
+                - usd
+                - estimate
+                - unpriced
+              properties:
+                usd:
+                  type: number
+                  minimum: 0
+                  nullable: true
+                estimate:
+                  type: boolean
+                unpriced:
+                  type: integer
+                  minimum: 0
+              description: "The cost of all requests of this chat with a known price. estimate: at least one price comes
+                from a price list. unpriced: requests without a known price, which are not in usd."
             events:
               type: array
               maxItems: 256
@@ -4660,6 +4728,39 @@ components:
                   eventHash:
                     type: string
                     pattern: ^[a-f0-9]{64}$
+                  cost:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - usd
+                      - estimate
+                    properties:
+                      usd:
+                        type: number
+                        minimum: 0
+                      estimate:
+                        type: boolean
+                    description: At a turn/end when each request of that answer has a known price.
+                  thinking:
+                    type: boolean
+                    description: At a turn/end when the record holds what the AI was thinking before that answer.
+                    enum:
+                      - true
+            thoughts:
+              type: object
+              additionalProperties: false
+              required:
+                - text
+                - cut
+                - gone
+              properties:
+                text:
+                  type: string
+                cut:
+                  type: boolean
+                gone:
+                  type: boolean
+              description: "Only with answer. Secrets are hidden. cut: longer than 256 KB. gone: a part is not kept any more."
     NativeTaskOptionsResponse:
       type: object
       additionalProperties: false
@@ -16771,6 +16872,181 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NativeTaskError"
+  /v1/native-tasks/{taskId}/output:
+    get:
+      summary: Read all of a step's result of which the chat holds the beginning and the end, at most 1 MiB of text
+        with secrets hidden. OUTPUT_UNKNOWN, OUTPUT_GONE, OUTPUT_LARGE, OUTPUT_BINARY or OUTPUT_UNREADABLE if
+        AMC cannot show it.
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: agentId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
+            and agent.
+        - name: locator
+          in: query
+          required: true
+          schema:
+            type: string
+          description: The locator in the shortened result.
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskOutputResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/native-tasks/files:
+    get:
+      summary: List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out
+        files that can hold keys or passwords. FILES_UNREADABLE if the search failed.
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: agentId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
+            and agent.
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskFilesResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
   /v1/triggers/{workflowId}:
     post:
       summary: Signal one approved Studio workflow
@@ -16852,6 +17128,13 @@ paths:
             pattern: ^[a-z0-9][a-z0-9_-]*$
           description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
             and agent.
+        - name: answer
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+          description: The eventHash of a turn/end with thinking. The answer then has thoughts.
       responses:
         "200":
           description: Current owned task state or operation outcome; no-store.
