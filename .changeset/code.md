@@ -6,4 +6,6 @@ You can see what the AI changed in your files, line by line. Type `/diff` in `am
 
 You can put your files back. An owner presses "Put back" beside a file, or "Put my files back" in the menu of the chat. AMC first shows what happens to each file, then asks for the password. In `amc chat`, type `/rewind` or `/undo`. `amc session rewind` takes `--file` for single files. A file that somebody changed since stays as it is, and the signed record names who put the files back.
 
+The AI can search the text of your files. A new folder offers `grep`, and `amc init --coding` offers `ls`, `glob` and `grep`. The search runs without a question, opens no file that the AI may not read, and says how many files it left out. An existing folder with an unchanged list of tools gets an offer that an owner signs. The search of another program through hooks stays refused, because that program opens every file.
+
 freeze-exception: SH-UI - `amc session changes` Show what a chat changed in your files, line by line.

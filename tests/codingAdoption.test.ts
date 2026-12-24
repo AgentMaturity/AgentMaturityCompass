@@ -70,7 +70,7 @@ import { assertPersonAdopts, codingAdoptionBlockers, CODING_MOVE_PHRASE, hasCodi
 import { codingMoveInterrupted } from "../src/setup/codingMove.js";
 import { startingToolsConfig, withWorkingYes } from "../src/setup/startingRules.js";
 import { refuseForceOverCommittedKeys, runStarterInit } from "../src/setup/starterProfiles.js";
-import { initToolsConfig, toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
+import { initToolsConfig, signToolsConfig, toolsConfigPath } from "../src/toolhub/toolhubValidators.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { localVaultPassphrasePath } from "../src/vault/localPassphrase.js";
@@ -164,6 +164,12 @@ describe("moving a menu workspace to the coding setup (UX-01)", () => {
     writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
     expect(rules()).toBe(true);
     expect(codingAdoptionBlockers(dir)).toEqual([]);
+    const today = readFileSync(join(dir, ".amc", "tools.yaml"));
+    writeFileSync(join(dir, ".amc", "tools.yaml"), readFileSync("tests/fixtures/default-tool-lists/2026-12-23.yaml"));
+    signToolsConfig(dir);
+    expect(codingAdoptionBlockers(dir), "the list that AMC wrote before it searched text").toEqual([]);
+    writeFileSync(join(dir, ".amc", "tools.yaml"), today);
+    signToolsConfig(dir);
     vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
     expect((await runStarterInit(dir, "coding", false, [], typed()))?.readiness.ready).toBe(true);
     expect(hasCodingSetup(dir)).toBe(true);
