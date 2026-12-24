@@ -189,7 +189,7 @@ export function seatbeltNativeShell(): SandboxBackend {
         const outcome = await runProcess({
           argv: [SANDBOX_EXEC, "-f", profilePath, "/bin/sh", "-c", PROBE_WRAPPER, "amc-seatbelt-probe", probe, marker,
             ...(capped === null ? command : withProcessLimit(capped, command))],
-          cwd: workspace, env, stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: 64_000,
+          cwd: workspace, env, stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: policy.outputBytes ?? 64_000,
           scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs, reapOnExit: true,
           ...(policy.onOutput ? { onOutput: policy.onOutput } : {}),
           ...(policy.signal ? { signal: policy.signal } : {})

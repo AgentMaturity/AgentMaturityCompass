@@ -8,6 +8,7 @@ import { runCodeTool } from "../codemode/runCodeTool.js";
 import { ruleTargetLog } from "../rules/ruleTargetLog.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { createNativeSandboxBash } from "../sandbox/nativeSandboxBinding.js";
+import type { CommandLimits } from "./commandLimits.js";
 import type { ExplicitShellOptIn, NativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { bashDescription, bashTool } from "../tools/builtin/bashTool.js";
 import type { ShellProcessCleanup } from "../exec/processTypes.js";
@@ -125,6 +126,7 @@ export interface AgentToolsetOptions {
   readonly leaseToken?: string;
   /** Explicit operator acceptance of an unconfined macOS shell (P0-06); ignored on Linux and refused elsewhere. */
   readonly unconfinedShell?: ExplicitShellOptIn;
+  readonly commandLimits?: CommandLimits | undefined;
   /** Set only for a delegated child: the parent's decision (null when unknown), which the child can never widen. */
   readonly parentShell?: NativeShellReadiness | null;
   /**
@@ -481,7 +483,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const fullCapture = fullCaptures({ workspace, sessionId: () => options.sessionId, skip: execution => background.ownsShell(execution), writer: () => recorder?.retainOversizeInput === undefined ? null : recorder as FullCaptureWriter });
   if (shell.decision === "confined") registry.define(createNativeSandboxBash({
     workspace,
-    scrubValues, fullCapture, hasJobs: background.offered,
+    scrubValues, fullCapture, hasJobs: background.offered, limits: options.commandLimits,
     onRun: onShellRun,
     // The per-call refusal stays: availability at composition is a prerequisite, not proof.
     onOutput: (execution, _stream, text) => background.outputShell(execution, text),
@@ -509,7 +511,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   }));
   if (shell.decision === "unconfined-opt-in") {
     process.stderr.write(`${shell.reason}\n`);
-    const unconfined = bashTool({ scrubValues, recordCleanup, onRun: onShellRun, fullCapture });
+    const unconfined = bashTool({ scrubValues, recordCleanup, onRun: onShellRun, fullCapture, limits: options.commandLimits });
     registry.define({ ...unconfined, body: execution => {
       // HP-22: a floor installed or changed mid-session takes the unconfined shell away at the next call.
       const floor = managedUnconfinedShellRefusal(loadManagedState());

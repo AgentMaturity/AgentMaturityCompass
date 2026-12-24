@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { insideWorkspace } from "../tools/builtin/fsTools.js";
 import type { ToolDefinition as SignedToolDefinition } from "../toolhub/toolsSchema.js";
 import { selectedToolDefinitionFor } from "../tools/toolPipeline.js";
-import { bashTool, type BashToolDeps } from "../tools/builtin/bashTool.js";
+import { bashTool, outputBytes, type BashToolDeps } from "../tools/builtin/bashTool.js";
 import type { ToolDefinition, ToolExecution } from "../tools/toolTypes.js";
 import { withCommandHome } from "./commandHome.js";
 import { sessionEgressNarrowing } from "./egress/sessionEgress.js";
@@ -78,6 +78,7 @@ export function createNativeSandboxBash(options: {
   readonly onRun?: BashToolDeps["onRun"];
   readonly fullCapture?: BashToolDeps["fullCapture"];
   readonly hasJobs?: BashToolDeps["hasJobs"];
+  readonly limits?: BashToolDeps["limits"];
   readonly record: (execution: ToolExecution, outcome: SandboxOutcome) => void;
   /** Records each egress proxy decision; without it a signed egress allowlist refuses the call. */
   readonly recordEgress?: (execution: ToolExecution, row: ShellEgressRow) => void;
@@ -85,7 +86,7 @@ export function createNativeSandboxBash(options: {
   const { workspace, record, recordEgress } = options;
   const scrubValues = Object.freeze([...(options.scrubValues ?? [])]);
   const admissions = new WeakMap<ToolExecution, NativeSandboxValidationPermit>();
-  const tool: ToolDefinition = Object.freeze(bashTool({ scrubValues, onRun: options.onRun, fullCapture: options.fullCapture, hasJobs: options.hasJobs, runConfined: async (execution, command, timeoutMs, cwd, capture) => {
+  const tool: ToolDefinition = Object.freeze(bashTool({ scrubValues, onRun: options.onRun, fullCapture: options.fullCapture, hasJobs: options.hasJobs, limits: options.limits, runConfined: async (execution, command, timeoutMs, cwd, capture) => {
     const permit = admissions.get(execution);
     admissions.delete(execution);
     const admission = permit && permits.get(permit);
@@ -106,7 +107,7 @@ export function createNativeSandboxBash(options: {
       if (executionJson(execution) !== admission.executionJson || execution.signal !== admission.signal) throw new Error("Native shell execution changed after admission.");
       if (execution.signal?.aborted) throw new Error("Native shell was cancelled before dispatch.");
       const policy = { ...nativeShellSandboxPolicy(workspace, timeoutMs, execution.signal, scrubValues, admission.policySha256),
-        egressScope: { workspace, agentId: execution.agentId },
+        egressScope: { workspace, agentId: execution.agentId }, outputBytes: outputBytes(options.limits),
         // A rule may have narrowed this session's list; it can only remove hosts (sessionEgress.ts).
         egressNarrowing: sessionEgressNarrowing(execution.ownerStep?.sessionId),
         egressHowToAllow: (entries: readonly string[]) => `add ${quoteEntries(entries)} under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign`,

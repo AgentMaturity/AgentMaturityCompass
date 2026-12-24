@@ -37,6 +37,8 @@ export interface SandboxPolicy {
   readonly writableRoots: readonly string[];
   /** Wall-clock limit for the confined command. */
   readonly timeoutMs: number;
+  /** How much of each output is kept, head and tail; 64,000 bytes without it. */
+  readonly outputBytes?: number;
   /** Confined commands have no direct network; `allowHosts` is the only, proxied exception. */
   readonly network?: "deny";
   readonly signal?: AbortSignal;

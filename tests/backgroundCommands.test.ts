@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CommandLimits } from "../src/agent/commandLimits.js";
 import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
 import { approvalModeGatedClasses } from "../src/approvals/approvalModes.js";
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
@@ -51,7 +52,7 @@ type Step = readonly [tool: string, args: Record<string, unknown>, wait?: () => 
 const until = (file: string) => () => vi.waitFor(() => { expect(existsSync(join(workspace, file)), file).toBe(true); }, { timeout: 20_000, interval: 50 });
 
 /** One answer of an AI that makes these calls, one after the other. `says` is what two people say to a question. */
-async function answer(steps: readonly Step[], says: "APPROVED" | "DENIED" = "APPROVED") {
+async function answer(steps: readonly Step[], says: "APPROVED" | "DENIED" = "APPROVED", commandLimits?: CommandLimits) {
   const sessionId = `background-${Math.random().toString(16).slice(2)}`, asked: string[] = [];
   let writer: ComposedToolSession | undefined;
   const onRaised = (event: { approvalRequestId: string; toolName?: string | null }) => {
@@ -62,7 +63,7 @@ async function answer(steps: readonly Step[], says: "APPROVED" | "DENIED" = "APP
       if (approval.status !== "PENDING") break;
     } }, 50);
   };
-  const toolset = agentToolset({ workspace, agentId: "default", sessionId, recorder: { recordProjectedEvidence: row => writer!.recordProjectedEvidence(row) } });
+  const toolset = agentToolset({ workspace, agentId: "default", sessionId, commandLimits, recorder: { recordProjectedEvidence: row => writer!.recordProjectedEvidence(row) } });
   const script = steps.map(([tool, args, wait], at) => async function* () { await wait?.(); yield* toolStep(`call-${at}`, tool, JSON.stringify(args)); });
   try {
     const outcome = await runComposedTurn({
@@ -114,5 +115,12 @@ describe.skipIf(!shellFence().available().ok)("a command in the background", () 
     ]);
     expect(readFileSync(join(workspace, file), "utf8")).toBe("one\ntwo\n");
     expect(rows.map(row => row.denialReason).join(" ")).toMatch(/changed/);
+  }, 60_000);
+
+  it("the size of an output that the person chose reaches the fence", async () => {
+    const lost = async (limits?: CommandLimits) => (await answer([["bash", { command: "head -c 40000 /dev/zero | tr '\\0' x" }]], "APPROVED", limits)).rows
+      .filter(row => row.auditType === "NATIVE_SHELL_CONFINEMENT").map(row => row.droppedBytes);
+    expect(await lost()).toEqual([0]);
+    expect((await lost({ minutes: 10, outputKb: 16 }))[0]).toBeGreaterThanOrEqual(24_000);
   }, 60_000);
 });

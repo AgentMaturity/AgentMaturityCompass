@@ -340,6 +340,19 @@ The signed row holds the names, never where they lead.
 
 No other name of your environment reaches a command. An owner cannot add one yet.
 
+## How long a command may run, and how much of its output the AI sees
+
+An ordinary command ends after 2 minutes, or after up to 10 when the AI asks for more. A command in the background has [its own time](AGENT_LOOP_CONTINUITY.md#commands-that-run-on-in-the-background). The AI sees 64 KB of each of the two outputs of a command. AMC leaves out the middle of a longer one, and says so.
+
+You can choose less for your own chats, in Settings under Chat with Pro on, or in a terminal:
+
+```bash
+amc settings set chat.command-time 5       # 1 to 10 minutes
+amc settings set chat.command-output 16    # 16, 32 or 64 KB
+```
+
+Both count in new chats. For one chat, use the sliders in the message bar, or start `amc chat` or `amc agent-loop run` with `--command-minutes 5` and `--command-output-kb 16`. The numbers also count for the helpers of an AI. When a command reaches your time, the AI reads that this was the longest time in this chat. The checks of the workspace keep their own time.
+
 ## A command of your own, and a try of the fence
 
 In the chat of the terminal, a line that begins with `!` is a command of your own:

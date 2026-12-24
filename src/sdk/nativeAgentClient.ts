@@ -91,6 +91,9 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
   readonly thinking?: "enabled" | "disabled";
   readonly reasoningEffort?: string;
   readonly thinkingBudget?: number;
+  /** The longest time of one command of the agent, 1 to 10, and how much of its output the agent sees: 16, 32 or 64 (src/agent/commandLimits.ts). */
+  readonly commandMinutes?: number;
+  readonly commandOutputKb?: number;
   readonly cacheRetention?: "short" | "long";
   readonly maxRetries?: number;
   readonly retryMaxDelayMs?: number;
@@ -265,6 +268,7 @@ export class AMCNativeClient {
       ["--approve-tools", options.approveTools], ["--approve-risk", options.approveRisk],
       ["--credentials-home", options.credentialsHome], ["--credentials-file", options.credentialsFile], ["--credentials-mode", options.credentialsMode],
       ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
+      ["--command-minutes", options.commandMinutes], ["--command-output-kb", options.commandOutputKb],
       ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelayMs], ["--retry-max-provider-delay", options.retryMaxProviderDelayMs ?? options.retryMaxDelayMs ?? 10_000],
       ["--max-tokens", options.maxTokens], ["--max-steps", options.maxSteps]] as const) {
       if (value !== undefined) args.push(flag, String(value));

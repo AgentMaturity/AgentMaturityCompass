@@ -289,7 +289,7 @@ export function bwrapBackend(): SandboxBackend {
         // host-wide count to it. Set inside, a fresh namespace counts from zero and the cap never binds.
         const outcome = await runProcess({ argv: limit === null ? args : withProcessLimit(limit, args), cwd: workspace,
           env: bwrapLaunchEnv(proxy?.token, policy),
-          stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: 64_000,
+          stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: policy.outputBytes ?? 64_000,
           scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs, reapOnExit: true,
           ...(policy.onOutput ? { onOutput: policy.onOutput } : {}),
           ...(policy.signal ? { signal: policy.signal } : {}), extraFds: descriptors }).done;

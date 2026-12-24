@@ -17,7 +17,7 @@ interface Takes {
 }
 
 /** The options of the program that a setting may set. Who may do what is never among them. */
-export type ProgramOptions = Partial<Pick<AMCNativeClientOptions, "thinking" | "reasoningEffort" | "thinkingBudget">>;
+export type ProgramOptions = Partial<Pick<AMCNativeClientOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "commandMinutes" | "commandOutputKb">>;
 
 interface ChatOption<K extends SettingId> {
   /** Without it the setting works the same way with every AI. */

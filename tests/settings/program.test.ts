@@ -23,6 +23,7 @@ test("with the settings that the record holds, and nothing for one that has its 
   expect(launch({ settings: { "chat.effort": "high" } })).toEqual({ ...launch(), reasoningEffort: "high" });
   expect(launch({ provider: "deepseek", model: "deepseek-chat", settings: { "chat.effort": "off" } })).toMatchObject({ thinking: "disabled" });
   expect(launch({ settings: { "chat.effort": "auto" } })).toEqual(launch());
+  expect(launch({ settings: { "chat.command-time": 5, "chat.command-output": "32" } })).toEqual({ ...launch(), commandMinutes: 5, commandOutputKb: 32 });
   expect(launch({ settings: { "chat.gone": 1 } })).toEqual(launch()); // an AMC that knew more settings wrote it
 });
 
