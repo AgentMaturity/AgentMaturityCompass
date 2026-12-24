@@ -39,6 +39,15 @@
   useTheme(kept);
   globalThis.amcUseTheme = useTheme;
   computer.addEventListener("change", () => { if (document.documentElement.dataset.themeAuto !== undefined) useTheme("auto"); });
+  // "A font of your own" (look.own-letters): the name in quotes, never as style text. Other signs than those of a name do nothing.
+  const fontName = (words) => (/^[\p{L}\p{N} .-]{1,60}$/u.test(words ?? "") ? `"${words}"` : "");
+  const useLetters = () => {
+    const { dataset, style } = document.documentElement, name = fontName(dataset.lookOwnLetters);
+    if (name) style.setProperty("--font", `${name}, var(--letters)`); else style.removeProperty("--font");
+  };
+  useLetters();
+  globalThis.amcUseLetters = useLetters;
+  globalThis.amcFontName = fontName;
   // A page on paper has the colours of Light. Afterwards the look from before is back.
   let before = null;
   addEventListener("beforeprint", () => {

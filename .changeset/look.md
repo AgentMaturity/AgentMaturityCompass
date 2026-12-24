@@ -15,3 +15,5 @@ Every page writes dates and times in one form. It takes the order and the clock 
 **Stronger contrast** (Pro) gives AMC darker words, full lines and solid panels without a change to your computer.
 
 A page that you print, or keep as a PDF, has dark words on white. The bars and shadows are gone, boxes that scroll stand there in full, and every warning stays.
+
+In the Pro view you can read AMC in **Letters** with serifs, or in **A font of your own** that is on your computer, for example OpenDyslexic. AMC says whether the browser has that font. It never loads one from the web.

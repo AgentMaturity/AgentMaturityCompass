@@ -19,6 +19,16 @@ export const LOOK_SETTINGS = {
     group: "look", title: "How much you see", help: "Simple shows what you need now. Pro adds tables, files, commands and more settings.", find: "detail expert advanced depth", page: true, takesEffect: "now",
     control: { kind: "choice", values: { simple: "Simple", pro: "Pro" }, default: "simple" }
   },
+  "look.letters": {
+    group: "look", title: "Letters", help: "Letters with serifs have small feet, as in a printed book. Code keeps its own letters.",
+    find: "font typeface serif reading", page: true, pro: true, takesEffect: "now",
+    control: { kind: "choice", values: { auto: "Like your computer", serif: "With serifs" }, default: "auto" }
+  },
+  "look.own-letters": {
+    group: "look", title: "A font of your own", help: "The name of a font on your computer, for example OpenDyslexic. AMC never loads a font from the web.",
+    find: "font typeface dyslexia hyperlegible name", page: true, pro: true, takesEffect: "now",
+    control: { kind: "text", longest: 60, default: "" }
+  },
   "look.contrast": {
     group: "look", title: "Stronger contrast", help: "Darker words on light, lighter words on dark, full lines and solid panels, in AMC alone.",
     find: "contrast eyes reading see accessibility", page: true, pro: true, takesEffect: "now",

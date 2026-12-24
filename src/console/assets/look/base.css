@@ -215,6 +215,7 @@ button {
 
 /* The word AMC: the needle is its A. */
 .word {
+  font-family: var(--sans);
   display: inline-flex;
   align-items: flex-end;
   line-height: 1;

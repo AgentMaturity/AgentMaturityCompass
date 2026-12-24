@@ -39,6 +39,7 @@ function mark(id, value) {
   else if (id.startsWith("look.") && value === null) root.removeAttribute(`data-${id.replaceAll(".", "-")}`);
   else if (id.startsWith("look.")) root.setAttribute(`data-${id.replaceAll(".", "-")}`, String(value));
   if (id === "look.text-size" || id === "look.contrast") globalThis.amcUseSize?.();
+  if (id === "look.own-letters") globalThis.amcUseLetters?.();
 }
 
 export function useChoices(values) {

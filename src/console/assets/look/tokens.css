@@ -8,7 +8,9 @@
 :root {
   color-scheme: dark;
 
-  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; /* also the sign of AMC, whatever letters a person chose */
+  --letters: var(--sans);
+  --font: var(--letters); /* with "A font of your own" its name stands in front (pageTransition.js) */
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --r-paper: 6px;
@@ -344,6 +346,9 @@
 }
 [data-look-accent=tell-apart] .paper { --stop: rgb(116 36 0); }
 [data-look-accent=tell-apart] :is(.u-lock, .c-sheet .actions) { --stop: rgb(255 140 60); }
+
+/* "Letters" (look.letters). Fonts of the computer only, never one from the web. */
+[data-look-letters=serif] { --letters: ui-serif, "New York", Georgia, "Times New Roman", serif; }
 
 /* More contrast, when the person asks the system for it: no quiet words and no quiet edges.
    Written three times, or the block for Auto above would win. */
