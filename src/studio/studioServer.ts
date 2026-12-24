@@ -133,6 +133,7 @@ import { createSigningThrottle } from "./loginThrottle.js";
 import { handleStudioEsignRoutes, withDecisionCode } from "./studioEsignRoutes.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps, resolveClientAddress } from "./clientAddress.js";
 import { allowedHostnamesFrom, hostAllowed } from "./hostAllow.js";
+import { needsSecondStep } from "../auth/userSchema.js";
 import { answerLockRoute, lockedAnswer } from "../auth/lock.js";
 import { bindSessionAuthority, type SessionAuthority } from "../auth/sessionAuthority.js";
 import { routerSecretValid } from "./routerSecret.js";
@@ -198,7 +199,7 @@ import { driftCheckForStudio } from "../drift/studioDriftCheck.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import YAML from "yaml";
 import {
-  activeUserRecord, setOwnFullName, addUserAsync, revokeUserAsync, setUserRolesAsync, createUsersMutationGuard, ownerNoticesFor, publicUsersMutationRecord, readOwnerNoticesAsync, respondUsersMutationError, sessionActor,
+  activeUserRecord, signInRule, setOwnFullName, addUserAsync, revokeUserAsync, setUserRolesAsync, createUsersMutationGuard, ownerNoticesFor, publicUsersMutationRecord, readOwnerNoticesAsync, respondUsersMutationError, sessionActor,
   listUsers as listHumanUsers,
   revokeSessionByToken,
   sessionFromRequest,
@@ -1428,7 +1429,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           json,
           apiLimiter,
           privilegedApiLimiter,
-          nativeTaskService, toolhub, catalogRecoveryOnly: !!recoveryHead, signing: { signingThrottle, trustForwarded },
+          nativeTaskService, toolhub, catalogRecoveryOnly: !!recoveryHead, signing: { signingThrottle, trustForwarded, linkPhone: passwords.link },
           nativeExecutionAllowed: () => !requiresReadOnlyMode(options.workspace),
           nativeAllowedOrigins: isNativeProtectedPath(pathname, method) ? nativeAllowedBrowserOrigins(options.host,
             (server.address() as { port?: number } | null)?.port ?? options.port,
@@ -1804,7 +1805,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         json(res, 200, {
           ...(marked && { thisComputer: true, account: peopleState(options.workspace) === "owner" }),
           userId: session.payload.userId,
-          ...(own && { createdTs: own.createdTs, fullName: own.fullName }),
+          ...(own && { createdTs: own.createdTs, fullName: own.fullName, secondStep: needsSecondStep(own, signInRule(options.workspace)) }),
           ...sessionSettings(marked ? null : `${session.authSource}:${session.payload.userId}`),
           nativeCsrfToken: nativeCsrfTokenForSession(session.payload),
           username: session.payload.username,
@@ -5167,7 +5168,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           userId: user.userId,
           username: user.username, fullName: user.fullName,
           roles: user.roles,
-          status: user.status,
+          status: user.status, secondStep: user.secondStep,
           createdTs: user.createdTs
         }));
         json(res, 200, { users });

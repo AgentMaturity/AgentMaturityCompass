@@ -1,6 +1,6 @@
 /** A step AMC did not take, in words for the person who asked for it. Nothing was changed when it is thrown. */
 export class StepRefusal extends Error {
-  constructor(readonly status: 400 | 403 | 404 | 409 | 429, readonly code: string, message: string, readonly retryAfterSeconds?: number) {
+  constructor(readonly status: 400 | 403 | 404 | 409 | 423 | 429, readonly code: string, message: string, readonly retryAfterSeconds?: number) {
     super(message);
     this.name = "StepRefusal";
   }

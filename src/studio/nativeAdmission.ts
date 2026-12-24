@@ -73,8 +73,9 @@ export function isNativeStudioPath(pathname: string): boolean {
 
 /** Where people change their own account, and an owner the rules for all of them: these routers get the sign-in itself. */
 export function isOwnAccountPath(pathname: string): boolean {
-  return ["/api/v1/account/password", SIGN_IN_RULES_PATH].includes(pathname);
+  return ["/api/v1/account/password", SECOND_STEP_PATH, `${SECOND_STEP_PATH}/off`, SIGN_IN_RULES_PATH].includes(pathname);
 }
+export const SECOND_STEP_PATH = "/api/v1/account/second-step";
 export const SIGN_IN_RULES_PATH = "/api/v1/account/sign-in-rules";
 
 /** The skills of this computer, its way out, and bringing things from another program: Studio hands these routers the owner who signed in. */
