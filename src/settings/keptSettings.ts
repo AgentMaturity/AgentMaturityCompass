@@ -18,7 +18,7 @@ import { inWords, TAKES_EFFECT, type SettingValue } from "./settingTypes.js";
 
 /** Every signed file whose settings AMC shows. */
 export const KEEPERS: readonly Keeper[] = [opsKeeper];
-export const SETTINGS_CHANGED = "SETTINGS_CHANGED", SETTINGS_NOT_CHANGED = "SETTINGS_NOT_CHANGED";
+const SETTINGS_CHANGED = "SETTINGS_CHANGED", SETTINGS_NOT_CHANGED = "SETTINGS_NOT_CHANGED";
 
 export interface KeptSettingView extends Omit<KeptSetting, "takesEffect"> {
   readonly id: string;

@@ -391,8 +391,7 @@ import { verifyMechanicTargetsSignature } from "../mechanic/targetsStore.js";
 import { verifyMechanicProfilesSignature } from "../mechanic/profiles.js";
 import { verifyMechanicTuningSignature } from "../mechanic/tuningStore.js";
 import { emitMechanicSse } from "../mechanic/mechanicSse.js";
-import { pageSettings } from "../settings/settingsView.js";
-import { browserPerson } from "../you/aboutYouPerson.js";
+import { sessionSettings } from "../settings/settingsView.js";
 import {
   buildPromptPackForApiAsync as buildPromptPackForApi,
   promptDiffForApi,
@@ -1786,18 +1785,16 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const own = !marked && session.authSource === "LOCAL_USER" && session.payload.userId !== "local-demo"
           ? activeUserRecord(options.workspace, session.payload.userId) : null;
         const ownerNotices = marked ? [] : ownerNoticesFor(options.workspace, session.payload.userId);
-        const person = marked ? null : browserPerson(`${session.authSource}:${session.payload.userId}`);
         json(res, 200, {
           ...(marked && { thisComputer: true, account: peopleState(options.workspace) === "owner" }),
           userId: session.payload.userId,
           ...(own && { createdTs: own.createdTs, fullName: own.fullName }),
-          ...(person !== null && { settings: pageSettings(person) }),
+          ...sessionSettings(marked ? null : `${session.authSource}:${session.payload.userId}`),
           nativeCsrfToken: nativeCsrfTokenForSession(session.payload),
           username: session.payload.username,
           roles: session.payload.userId === "local-demo" ? ["VIEWER"] : session.payload.roles,
           ...(session.payload.userId === "local-demo" ? { a4Preview: a4PreviewEnabled() } : {}),
-          issuedTs: session.payload.issuedTs,
-          expiresTs: session.payload.expiresTs,
+          issuedTs: session.payload.issuedTs, expiresTs: session.payload.expiresTs,
           ...(ownerNotices.length > 0 && { ownerNotices })
         });
         return;

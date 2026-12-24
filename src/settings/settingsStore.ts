@@ -12,7 +12,7 @@ import { isSettingId, settingAt, SETTINGS, type SettingId, type ValueOf } from "
 import { settingIdShape, storedValue, valueSchema, type Setting, type SettingControl, type SettingValue } from "./settingTypes.js";
 
 const fileSchema = z.strictObject({ type: z.literal("amc.settings"), version: z.literal(1), values: z.record(settingIdShape, storedValue) });
-export type StoredSettings = Readonly<z.infer<typeof fileSchema>>;
+type StoredSettings = Readonly<z.infer<typeof fileSchema>>;
 
 /** A refusal with a sentence for the person. */
 export class SettingsError extends Error {

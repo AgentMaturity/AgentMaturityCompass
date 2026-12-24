@@ -1,4 +1,5 @@
 /** What the settings page, `amc settings` and the API show: every setting with its words, its value and where the value comes from. */
+import { browserPerson } from "../you/aboutYouPerson.js";
 import type { PersonalFileOptions } from "../you/personalFile.js";
 import { chatChoices, type ChatAi, type ChatChoice } from "./chatSettings.js";
 import { settingAt, SETTING_IDS, type SettingId } from "./register.js";
@@ -46,4 +47,10 @@ export function pageSettings(person: string, options: PersonalFileOptions = {}):
   const mine = settingsOf(person, options);
   const values = Object.fromEntries(SETTING_IDS.filter(id => settingAt(id).page === true && mine.source(id) !== "default").map(id => [id, mine.get(id)]));
   return mine.kept || Object.keys(values).length > 0 ? values : null;
+}
+
+/** The settings beside the answer to "who is signed in". Nothing for a session without an account: then the browser keeps every choice itself. */
+export function sessionSettings(principalId: string | null): { readonly settings?: ReturnType<typeof pageSettings> } {
+  const person = principalId === null ? null : browserPerson(principalId);
+  return person === null ? {} : { settings: pageSettings(person) };
 }

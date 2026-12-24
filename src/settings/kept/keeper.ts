@@ -14,7 +14,7 @@ export interface KeptSetting extends Omit<Setting, "page" | "chat"> {
 }
 export type KeptValues = Readonly<Record<string, SettingValue | null>>;
 
-export interface Signing {
+interface Signing {
   /** Throws once the owner is no longer signed in. */
   readonly checkOwner: () => void;
   /** Writes the signed note of the change. It runs once everything is checked and signed, right before the file changes. */

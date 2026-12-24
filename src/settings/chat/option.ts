@@ -6,7 +6,7 @@ import type { SettingValue } from "../settingTypes.js";
 export interface ChatAi { readonly provider: string; readonly model: string | null; readonly tools: string }
 
 /** What one AI takes of a setting. */
-export interface Takes {
+interface Takes {
   readonly values: readonly SettingValue[];
   /** The ones a kept choice may use without asking: AMC knows that this model has them. */
   readonly known: readonly SettingValue[];
@@ -19,7 +19,7 @@ export interface Takes {
 /** The options of the program that a setting may set. Who may do what is never among them. */
 export type ProgramOptions = Partial<Pick<AMCNativeClientOptions, "thinking" | "reasoningEffort" | "thinkingBudget">>;
 
-export interface ChatOption<K extends SettingId> {
+interface ChatOption<K extends SettingId> {
   /** Without it the setting works the same way with every AI. */
   readonly takes?: (ai: ChatAi) => Takes;
   readonly program: (provider: string, value: ValueOf<K>) => ProgramOptions;

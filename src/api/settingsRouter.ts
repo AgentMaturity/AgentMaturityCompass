@@ -27,8 +27,13 @@ export async function handleSettingsRoute(
   // The browser of this computer has no account yet, so its choices stay in that browser.
   const person = context.nativeTasks.admissionActor.thisComputer ? null : browserPerson(context.nativeTasks.principalId);
 
+  // A question that names something twice, or something that nothing here reads, is a mistake of the program that asks.
+  const query = [...new URL(req.url ?? "/", "http://amc.invalid").searchParams], asked = Object.fromEntries(query);
+  const nothingAsked = (): void => { if (query.length > 0) throw notUnderstood(); };
+
   /** Reads the words of a change and applies it, unless the sign-in ended while they were on their way: then the check has answered. */
   const change = async <T>(schema: z.ZodType<T>, apply: (own: string, input: T) => void): Promise<void> => {
+    nothingAsked();
     if (person === null) throw new SettingsError("NO_PERSON", 403, NOBODY);
     const input = await bodyJsonSchema(req, schema);
     if (context.revalidateAuthority?.() === false) return;
@@ -37,13 +42,10 @@ export async function handleSettingsRoute(
   };
 
   try {
-    const query = new URL(req.url ?? "/", "http://amc.invalid").searchParams;
-    // A question that names something twice, or something that nothing here reads, is a mistake of the program that asks.
-    if (query.size !== (pathname === PREFIX ? 0 : new Set(query.keys()).size)) throw notUnderstood();
-    if (pathname === PREFIX && method === "GET") apiSuccess(res, settingsView(person));
+    if (pathname === PREFIX && method === "GET") { nothingAsked(); apiSuccess(res, settingsView(person)); }
     else if (pathname === `${PREFIX}/chat` && method === "GET") {
-      const ai = oneAi.safeParse(Object.fromEntries(query));
-      if (!ai.success) throw notUnderstood();
+      const ai = oneAi.safeParse(asked);
+      if (!ai.success || query.length !== Object.keys(asked).length) throw notUnderstood();
       apiSuccess(res, chatView(person, { ...ai.data, model: ai.data.model ?? null }));
     }
     else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
