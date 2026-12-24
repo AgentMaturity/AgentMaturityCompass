@@ -22,14 +22,14 @@ const box = (api, title, content) => api.show(html`<h2 class="menu-head" tabinde
 async function offers(id, _, api) {
   const name = nameOfServer(id), title = `From ${name}`;
   open = null;
-  box(api, title, html`<p class="c-group" role="status">AMC asks ${name} what it offers.</p>`);
+  box(api, title, html`<p role="status">AMC asks ${name} what it offers.</p>`);
   let asked;
   try {
     const sha256 = (await readServers(api.me))?.find((one) => one.id === id)?.sha256;
     asked = { id, sha256, ...await change(api, `mcp/servers/${encodeURIComponent(id)}/offers`, { sha256 }) };
   } catch (error) {
     if (error?.status === 401) throw error;
-    return document.querySelector("dialog[open] .menu-head")?.textContent === title && box(api, title, html`<p class="c-group" role="alert">${problem(error)}</p>`);
+    return document.querySelector("dialog[open] .menu-head")?.textContent === title && box(api, title, html`<p role="alert">${problem(error)}</p>`);
   }
   // The person closed the box, or went to another one, while the program was answering.
   if (document.querySelector("dialog[open] .menu-head")?.textContent !== title) return undefined;
@@ -38,8 +38,8 @@ async function offers(id, _, api) {
   return box(api, title, html`
     ${requests.length > 0 && html`<h3 class="c-group">Prepared requests</h3>${requests.map((one, i) => line("memory", one.name, { act: "offerTake", val: `requests.${i}`, text: one.words }))}`}
     ${pages.length > 0 && html`<h3 class="c-group">Pages</h3>${pages.map((one, i) => line("file", one.name, { act: "offerTake", val: `pages.${i}`, text: one.uri }))}`}
-    ${requests.length + pages.length === 0 && html`<p class="c-group">${name} offers no prepared requests${closed ? "" : " and no pages"}.</p>`}
-    ${closed && html`<p class="c-group">Its pages stay out, because you did not allow them.</p>${btn("Look at its tools", { to: `./integrations?view=servers&name=${encodeURIComponent(id)}` })}`}`);
+    ${requests.length + pages.length === 0 && html`<p>${name} offers no prepared requests${closed ? "" : " and no pages"}.</p>`}
+    ${closed && html`<p>Its pages stay out, because you did not allow them.</p>${btn("Look at its tools", { to: `./integrations?view=servers&name=${encodeURIComponent(id)}` })}`}`);
 }
 
 async function offerTake(at, _, api) {

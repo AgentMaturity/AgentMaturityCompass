@@ -50,7 +50,7 @@ async function openList(api) {
   // The pages of the tool programs stand below the files, or alone where the chat has no folder.
   const theirs = pageLines(api), pages = theirs.length > 0 && html`<h2 class="menu-head">Pages of your tool programs</h2>${theirs}`;
   if (!now(api.state).folder) {
-    return menu(api, button, pages ? "What do you want to add?" : "A file of the folder", html`${pages}<p class="c-group">${NO_FOLDER}</p>${btn("Choose a folder", { act: "may" })}`);
+    return menu(api, button, pages ? "What do you want to add?" : "A file of the folder", html`${pages}<p>${NO_FOLDER}</p>${btn("Choose a folder", { act: "may" })}`);
   }
   const mine = ++round;
   menu(api, button, "A file of the folder", html`<input type="search" data-seek="file" placeholder="Find a file" aria-label="Find a file"
