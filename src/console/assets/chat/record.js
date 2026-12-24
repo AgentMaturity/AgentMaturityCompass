@@ -110,7 +110,7 @@ export function record(view) {
       ${background(t)}${t.recovery && html`<p id="nativeTaskRecovery" data-native-recovery-state="${t.recovery.state}">${t.recovery.message}</p>`}
       ${t.resumeBlockedReason && html`<p>${t.resumeBlockedReason}</p>`}
       ${!view.turns.length && !t.trial && requests(view)}
-      ${!busy && html`<div class="${quiet ? "pro" : ""}"><p id="nativeTaskOutcome">${t.turnEndReason === "complete" && completionWords(t)}
+      ${!busy && html`<div class="${quiet ? "pro" : ""}"><p id="nativeTaskOutcome">${t.turnEndReason === "complete" && `${completionWords(t)}.`}
         A record does not tell you whether the answer is correct.</p>${verdict(t)}</div>`}${detail(t)}`}
     ${busy && html`<button class="c-act" type="button" data-act="latest">Jump to new activity</button>`}
     <div class="${unread ? "" : "pro"}">
