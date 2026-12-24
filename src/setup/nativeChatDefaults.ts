@@ -4,6 +4,7 @@ import { keepsOwnInstruction } from "../prompt/ownInstruction.js";
 import { chatChoices, type ChatAi } from "../settings/chatSettings.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
+import { CHAT_ABOUT_YOU_ENV } from "../you/aboutYouChat.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { loadChatSettings } from "./nativeChatInput.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
@@ -40,14 +41,22 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
 }
 
-/**
- * How the AI answers: in a chat that goes on as it did there, in a new one as the person usually wants it. Null when the
- * agent keeps its own instruction, as one from a signed preset with a persona does.
- */
-export function usualStyle(workspace: string, agentId: string, goesOn: string | null, presetPersona: boolean): string | null {
-  if (presetPersona || keepsOwnInstruction(workspace, { agentId })) return null;
-  if (goesOn !== null) return loadChatSettings(workspace, goesOn)?.style ?? "normal";
-  return settingsOf(terminalPerson(workspace), { workspace }).get("chat.style");
+/** What the AI of a chat is told besides the person's words. */
+export interface ChatTold {
+  /** How the AI answers. Null: the agent keeps its own instruction, as one from a signed preset with a persona does. */
+  readonly style: string | null;
+  /** Whether the AI gets what AMC knows about the person. */
+  readonly aboutMe: boolean;
+}
+
+/** A chat that goes on is told what it was told before, a new one what the person usually wants. When AMC has no
+ * settings of the chat before, the person's usual word about their own lines counts. */
+export function toldInChat(workspace: string, agentId: string, goesOn: string | null, presetPersona: boolean): ChatTold {
+  const before = goesOn === null ? null : loadChatSettings(workspace, goesOn), usual = settingsOf(terminalPerson(workspace), { workspace });
+  return {
+    style: presetPersona || keepsOwnInstruction(workspace, { agentId }) ? null : goesOn === null ? usual.get("chat.style") : before?.style ?? "normal",
+    aboutMe: process.env[CHAT_ABOUT_YOU_ENV] === undefined && (before === null ? usual.get("chat.about-me") : before.aboutMe !== "off")
+  };
 }
 
 /**

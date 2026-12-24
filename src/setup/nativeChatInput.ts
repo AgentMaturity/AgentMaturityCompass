@@ -61,7 +61,7 @@ function readBounded(path: string, size: number): Buffer {
 }
 
 /**
- * The harmless choices a chat ran a session with (provider, model, tool level, limits, reasoning, way of answering), so `chat --continue`
+ * The harmless choices a chat ran a session with (provider, model, tool level, limits, reasoning, what the AI is told), so `chat --continue`
  * (or `--session`) can resume it without every flag. Kept in the person's AMC home, keyed by the workspace's real path,
  * never inside the workspace, and read only after the workspace is trusted. Where requests go (base URL), which credential
  * and credentials file are used, and every approval setting are never saved or restored: they come from the command line
@@ -69,7 +69,7 @@ function readBounded(path: string, size: number): Buffer {
  * extensions, presets and validation are never restored either.
  */
 const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget",
-  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold", "style"] as const;
+  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold", "style", "aboutMe"] as const;
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
 export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false };
 

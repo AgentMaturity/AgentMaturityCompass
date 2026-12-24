@@ -41,8 +41,9 @@ import { chatVaultPassphrase } from "./nativeChatVault.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
+import { CHAT_ABOUT_YOU_ENV } from "../you/aboutYouChat.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
-import { chatApprovalMode, chatDefaults, usualStyle, usualThinking } from "./nativeChatDefaults.js";
+import { chatApprovalMode, chatDefaults, toldInChat, usualThinking, type ChatTold } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
@@ -233,7 +234,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // Consent is recorded at chat admission. Later turns must never approve a changed workspace themselves.
       // The piped child follows this terminal's colour decision (chalk honours NO_COLOR, --no-color, TERM=dumb).
       const env: NodeJS.ProcessEnv = { ...runtimeChildEnv(process.env, true), ...(vaultPassphrase === null ? {} : { AMC_VAULT_PASSPHRASE: vaultPassphrase }),
-        ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream ? { [LIVE_FRAME_ENV]: "1" } : {}) };
+        ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream ? { [LIVE_FRAME_ENV]: "1" } : {}), ...(told.aboutMe ? {} : { [CHAT_ABOUT_YOU_ENV]: "none" }) };
       if (args[0] === "agent-loop" && args[1] === "run") delete env[TRUST_WORKSPACE_ENV];
       const command = steer ? [...args.slice(0, 2), "--interactive-steer", ...args.slice(2)] : args;
       running = spawn(process.execPath, [...process.execArgv, resolve(entry), ...(selectedAgentId === null ? [] : ["--agent", selectedAgentId]), ...command], {
@@ -306,6 +307,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
 
   let sessionId = options.session ?? null;
   let forkFrom = options.forkFrom ?? null;
+  let told: ChatTold = { style: null, aboutMe: true };
   let previousSummary: NativeChatChildSummary | null = null;
   let unresolvedOutcome = false;
   let selectedHistory: NativeInteractiveSessionSummary | null = null;
@@ -332,8 +334,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let model = guide.model!;
     const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
     options = { ...options, ...usual.flags };
-    const styleOf = (goesOn: string | null): string | null => usualStyle(cwd, guide.agentId, goesOn, profile.presetSnapshot?.persona !== undefined);
-    let style = styleOf(sessionId ?? forkFrom);
+    const toldOf = (goesOn: string | null): ChatTold => toldInChat(cwd, guide.agentId, goesOn, profile.presetSnapshot?.persona !== undefined);
+    told = toldOf(sessionId ?? forkFrom);
     const defaultedMode = chatApprovalMode(options, defaults);
     if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
     const maxSteps = options.maxSteps ?? (provider === "stub" ? "2" : "8");
@@ -413,14 +415,14 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ...(approvalClass === undefined ? [] : ["--approve-tools", approvalClass, "--approve-risk", approvalRisk]),
       ...(approvalMode === undefined || !approvalMode.ok ? [] : ["--approval-mode", approvalMode.mode]), ...mcpArgs, ...validationArgs,
       ...(options.verifyOnStop === false ? ["--no-verify-on-stop"] : [])];
-    const routeArgs = () => [...routeBaseArgs(), ...nativeChatProfileArgv(profile, "run", style)];
+    const routeArgs = () => [...routeBaseArgs(), ...nativeChatProfileArgv(profile, "run", told.style)];
     const chatProfileArgs = [...(options.trustWorkspace === true ? ["--trust-workspace"] : []), ...nativeChatProfileArgv(profile, "chat")];
     // What `--session`/`--continue` restores from the saved settings (nativeChatInput.ts); the rest stays on the resume line.
     // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
     const chatSettings = (): ChatSettings => Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, maxSteps, maxTokens,
       effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
       maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay,
-      contextWindow: options.contextWindow, compactThreshold: options.compactThreshold, style: style ?? undefined,
+      contextWindow: options.contextWindow, compactThreshold: options.compactThreshold, style: told.style ?? undefined, aboutMe: told.aboutMe ? undefined : "off",
       autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined
     }).filter(([, value]) => value !== undefined)) as ChatSettings;
     const resumeCommand = (id: string, full = false) => renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat",
@@ -458,6 +460,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       : "Type /help for commands. Tab completes them. Arrow keys recall your words here. Ctrl-C asks AMC to cancel or leaves an idle chat.");
     say("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it.");
     if (usual.note !== undefined) say(usual.note);
+    if (!told.aboutMe) say("The AI gets nothing that AMC knows about you. The rules of this folder still count.");
     if (saved !== null) say(`Continuing chat ${sessionId} with its original settings.`);
     if (options.session !== undefined) io.log("The first answer includes earlier answers from this chat.");
     say("Ask a question, or type /exit to leave. Try: What is missing from a meeting invite with no time?");
@@ -507,7 +510,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (text === "/clear") {
         if (process.stdout.isTTY && process.env.TERM !== "dumb") process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
         const earlier = sessionId;
-        sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null; style = styleOf(null);
+        sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null; told = toldOf(null);
         options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags };
         say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
         return false;
@@ -531,7 +534,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           const confirm = await question("Type resume to select this session (blank cancels): ");
           if (confirm !== "resume") { io.log("Session selection cancelled; no writer acquired."); return false; }
           selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
-          sessionId = selected.sessionId; forkFrom = null; previousSummary = null; style = styleOf(sessionId);
+          sessionId = selected.sessionId; forkFrom = null; previousSummary = null; told = toldOf(sessionId);
           options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags };
           io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
         } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }
@@ -615,8 +618,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       return false;
     };
-    const commandView = (): ChatCommandView => ({ workspace: cwd, agentId: guide.agentId, provider: provider!, model, tools, style, sessionId, copyWaits: forkFrom !== null, summary: previousSummary,
-      say, log: io.log, error: io.error, question, amc: execute, change: next => { style = next.style ?? style; } });
+    const commandView = (): ChatCommandView => ({ workspace: cwd, agentId: guide.agentId, provider: provider!, model, tools, style: told.style, sessionId, copyWaits: forkFrom !== null, summary: previousSummary,
+      say, log: io.log, error: io.error, question, amc: execute, change: next => { told = { ...told, ...next }; } });
     while (!closed) {
       const typedLine = await question("you> ");
       if (typedLine === null) break;
