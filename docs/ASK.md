@@ -55,6 +55,8 @@ once, because nobody is there to give it.
 
 - `--ai <company>/<model>` names it, for example `--ai anthropic/claude-opus-4-5`. The part before the slash is one of
   the names that `amc agent-loop providers` lists.
+- `--also openai/gpt-5` asks a second AI the same question. Both answers come one below the other, each under the name of its
+  AI and with a record of its own. With `--json` you get one object on a line for each. Each AI costs what one question costs.
 - `--continue` and `--from` keep the AI of the earlier question, unless you name another one.
 - Otherwise AMC takes your own first choice when there is one. At a terminal it asks you. In a script it says that it
   knows no AI, and stops.
