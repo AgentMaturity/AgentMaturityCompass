@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { ais, amount, buckets, hooks, tools, skills, when } from "../../../src/console/assets/connections/facts.js";
+import { ais, amount, buckets, hooks, pick, tools, skills, when } from "../../../src/console/assets/connections/facts.js";
+import { useNames } from "../../../src/console/assets/chat/ais.js";
 
 test("the same key has one line, and an unavailable store is never empty", () => {
   const credential = { configured: true, ref: "shared", source: "file" };
@@ -17,6 +18,23 @@ test("the personal order includes local models without calling them and stops ap
     { fig: "Stopped", text: "Text goes to OpenRouter, then to the AI you pick." },
     { fig: "Only you", text: "Text goes to OpenAI." }
   ]);
+});
+
+test("two AIs of one company have a line each, with one price and the place in the order", () => {
+  const order = [{ provider: "anthropic", model: "small" }, { provider: "ollama", model: "here" }, { provider: "anthropic", model: "large" }];
+  const state = { about: { order }, can: { providers: [{ id: "ollama" }] }, keys: { companies: [{ id: "anthropic", saved: true, name: "Anthropic" }] },
+    usage: { company: [{ key: "anthropic", usd: 2, requests: 3, unknownRequests: 0 }] } };
+  useNames([{ ...order[0], called: "Quick one" }]);
+  try {
+    const list = ais(state);
+    expect(list.map(({ id, ai, rank, fig }: Record<string, unknown>) => [id, ai, rank, fig])).toEqual([
+      ["key:anthropic", "Quick one", 1, "$2.00"], ["local:ollama", "here", 2, ""], ["key:anthropic:large", "large", 3, ""]]);
+    expect(list[0].text).toBe("small. Text goes to Anthropic.");
+    expect(pick(list, "key:anthropic:large")).toBe(list[2]);
+    expect(pick(list, "key:anthropic:gone")).toBe(list[0]);
+    expect(pick(list, "key:openai")).toBeUndefined();
+    expect(pick(list, null)).toBeUndefined();
+  } finally { useNames([]); }
 });
 
 test("show partial prices, never charge zero for unknown requests", () => {

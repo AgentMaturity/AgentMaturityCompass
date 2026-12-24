@@ -327,11 +327,11 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         io.error(error instanceof Error ? error.message : "Native extension admission refused."); io.fail(); return;
       }
       // Resolve `/name` before composition so its skill enters the signed system prompt.
-      const skillTurn = prepareSkillTurn({
+      const skillTurn = await (await import("./skills/ready/change.js")).withItsChange(prepareSkillTurn({
         workspace: process.cwd(),
         prompt: rawPrompt, acceptedBy: "cli",
         ...(opts.credentialsHome === undefined ? {} : { amcHome: opts.credentialsHome })
-      });
+      }), { workspace: process.cwd(), chat: opts.session ?? opts.forkFrom, folder: (opts.tools ?? preset?.tools) === "workspace" });
       if (!skillTurn.ok) {
         io.error(chalk.red(skillTurn.reason));
         io.fail();

@@ -1,17 +1,41 @@
 import { html } from "../look/html.js";
-import { checkWords, planLine, stepLine, stopped, summary } from "./workFacts.js";
+import { ico } from "../look/icons.js";
+import { longResult } from "./longResult.js";
+import { changedFiles, checkWords, fileOf, planLine, stepLine, stopped, summary } from "./workFacts.js";
 
-export function steps(list, finished = false, task = null) {
+/** The changed lines of a result, with the sign that each has anyway. Everything else stays as it is. */
+function coloured(output) {
+  if (!/^@@ -\d/m.test(output)) return output;
+  let inside = false;
+  return output.split("\n").map((line, at) => {
+    inside = line.startsWith("@@ -") || inside && /^[ +\\-]/.test(line) && !line.startsWith("--- a/");
+    const kind = inside && (line[0] === "+" ? "c-came" : line[0] === "-" ? "c-went" : "");
+    return html`${at > 0 && "\n"}${kind ? html`<span class="${kind}">${line}</span>` : line}`;
+  });
+}
+
+/** `id` of this answer: with it an open step stays open in the next drawing of the page. `task`: with a chat that works in the
+ *  folder, a step leads to its file. */
+export function steps(list, finished = false, id = "", task = null) {
   if (!list.length) return "";
   const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
-    <details><summary><bdi>${stepLine(step, task)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}</p>`}
+    <details${id && step.id && html` id="${id}-${step.id}"`}><summary><bdi>${stepLine(step, task)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}</p>`}
       <p class="pro">${step.text} · ${step.status || "No status"}</p>
       ${step.id && html`<code class="pro">${step.id}</code>`}
-      ${step.output && html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${step.output}</pre>`}</details></li>`)}</ol>`;
+      ${task?.tools === "workspace" && fileOf(step) && html`<a class="c-act" href="${filesLink(task)}&file=${encodeURIComponent(fileOf(step))}">${ico("file", 18)}Look at this file</a>`}
+      ${step.output && (longResult(step.output) ?? html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${coloured(step.output)}</pre>`)}</details></li>`)}</ol>`;
   const stale = list.some(step => step.status === "failed" && (step.output || step.text)?.includes("The file changed. Ask again."));
   return html`${stale && html`<p role="status">The file changed. Ask again.</p>`}
-    ${finished ? html`<details class="c-work"><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
+    ${finished ? html`<details class="c-work"${id && html` id="${id}-all"`}><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
 }
+
+/** The page Changes for one answer, or for the whole chat. Only a chat in a folder has one. `back`: it asks at once what to put back. */
+export const changesLink = (task, answer, back = false) => `./changes?${new URLSearchParams({ ...(task.agentId && task.agentId !== "default" && { agent: task.agentId }),
+  chat: task.taskId, ...(answer && { answer }), ...(back && { back: "1" }) })}`;
+/** The files of the folder, beside this chat. */
+export const filesLink = (task) => `${changesLink(task)}&view=files`;
+export const whatChanged = (turn, task) => task.tools === "workspace" && changedFiles(turn.steps)
+  && html`<a class="c-act" href="${changesLink(task, turn.n ?? turn.part)}">${ico("file", 18)}What changed</a>`;
 
 export function plans(task) {
   if (!task?.plans?.length || task.history?.status !== "authenticated") return "";

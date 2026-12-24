@@ -1,7 +1,10 @@
 import { existsSync } from "node:fs";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { changeBox } from "../../../src/console/assets/connections/places.js";
 import { view } from "../../../src/console/assets/connections/view.js";
+import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
+import { useChoices } from "../../../src/console/assets/choices.js";
+import { askAtOpen } from "../../../src/console/assets/connections/aiMore.js";
 import { acts } from "../../../src/console/assets/connections/actions.js";
 
 const first = { me: { roles: ["OWNER"] }, can: { providers: [] }, keys: { store: "open", companies: [] },
@@ -286,4 +289,33 @@ test("local helpers show discovery state and offer only an available chat alongs
     expect(page.includes("Ask Codex")).toBe(enabled);
     expect(page.includes("./chat?ai=codex")).toBe(enabled);
   }
+});
+
+test("what is left: a button where the company tells it, a sentence and its page where it does not, never a guess", () => {
+  const at = (id: string, more: object = {}) => verify({ ...first, view: "one", open: "key:" + id, now: Date.now(), ...more,
+    keys: { store: "open", companies: AI_COMPANIES.filter((company) => company.id === id).map((company) => ({ ...company, saved: true, from: "file" })) } });
+  expect(at("openrouter")).toMatch(/What is left\?[\s\S]*href="https:\/\/openrouter\.ai\/settings\/credits"/);
+  expect(at("anthropic")).toContain("Anthropic does not tell AMC what is left. Its own page shows it.");
+  expect(at("anthropic")).not.toContain("What is left?");
+  const left = { id: "key:openrouter", words: "The limit of this key leaves $7.50 of $10.00.", askedAt: new Date().toISOString() };
+  expect(at("openrouter", { left })).toMatch(/leaves \$7\.50 of \$10\.00\.[\s\S]*Ask again/);
+  // The answer about one AI is never shown beside another one.
+  expect(at("deepseek", { left })).not.toContain("$7.50");
+});
+
+test("the page asks by itself only when the person chose so, and once", async () => {
+  const asked: string[] = [], state = { open: "key:deepseek", keys: { companies: AI_COMPANIES.map((company) => ({ ...company, saved: true })) } };
+  const run = (values: object, open = state.open) => {
+    useChoices(values);
+    const api = { me: {}, state: { ...state, checked: 1, open, leftAsked: false }, set: (patch: object) => { Object.assign(api.state, patch); }, draw: () => undefined };
+    askAtOpen(api, async (id: string) => { asked.push(id); });
+    askAtOpen(api, async (id: string) => { asked.push(id); });
+  };
+  vi.stubGlobal("document", { documentElement: { dataset: {} } });
+  run({ "ai.show-left": false });
+  expect(asked).toEqual([]);
+  run({ "ai.show-left": true });
+  run({ "ai.show-left": true }, "key:anthropic");
+  expect(asked).toEqual(["key:deepseek"]);
+  vi.unstubAllGlobals();
 });

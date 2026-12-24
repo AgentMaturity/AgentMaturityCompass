@@ -1,3 +1,4 @@
+import { chosen } from "../choices.js";
 import { greetingName } from "../home/facts.js";
 import { read, readGreeting } from "../home/read.js";
 import { fill, html } from "../look/html.js";
@@ -6,7 +7,9 @@ import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
 import { refused } from "../look/parts/aiRules.js";
 import { offerOf } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
+import { keepChoices, staying } from "./kept.js";
 import { agent, agentName, chatLocation } from "./taskAddress.js";
+import { fitTo } from "./tune.js";
 import { over } from "./turns.js";
 
 export const withWork = task => Boolean(task && !task.helperId && !task.terminal && (task.tools === "workspace" || task.queue || task.trial
@@ -33,9 +36,16 @@ export function webAccess(can, ai) {
   return { available, text: available ? [message, "Up to 3 searches for each answer.", web.cost].filter(Boolean).join(" ") : message };
 }
 
+/** The web in a chat with this AI. null: wanted, and this AI cannot search. The next AI may be able to. */
+export const webFor = (can, ai, wanted) => wanted && (webAccess(can, ai).available || null);
+/** The same in a new chat, as the person usually wants it. */
+export const usualWeb = (can, ai) => webFor(can, ai, chosen("ai.web") === true);
+
 export function checkWeb(api, ai) {
-  if (!api.state.web || webAccess(api.state.can, ai).available) return;
-  api.set({ web: false });
+  const { can, web, chat } = api.state, { available } = webAccess(can, ai);
+  if (web === null && !chat && available) api.set({ web: true });
+  if (!web || available) return;
+  api.set({ web: chat ? false : usualWeb(can, ai) });
   api.toast("This AI cannot search here. Only this chat is selected.");
 }
 
@@ -43,7 +53,7 @@ export function checkWeb(api, ai) {
 export const RESTS = "This chat rests. When you send, AMC checks its record first.";
 
 export function setupProblem(view) {
-  const { can, ai, folder, web = false, work = false, chat, settings, files, stale, changing, pending, readOnly, resuming = false } = view;
+  const { can, ai, folder, web = view.chat?.task?.tools === "web", work = false, chat, settings, files, stale, changing, pending, readOnly, resuming = false } = view;
   if (!can) return "";
   if (readOnly) return "Only an operator or owner can send messages.";
   if (pending) return "Refresh status before sending.";
@@ -57,9 +67,9 @@ export function setupProblem(view) {
       && (task.state !== "idle" || task.history?.status !== "authenticated"))
     return task.resumeBlockedReason || (task.canResume ? setupProblem({ ...view, resuming: true }) || RESTS : "Use More to check the record.");
   if (can.executionBlocked) return can.boundary || "AMC cannot start work here.";
-  if (web || task?.tools === "web") {
+  if (web) {
     const access = webAccess(can, ai);
-    if (!access.available) return access.text + " Start a new chat with Only this chat.";
+    if (!access.available) return access.text + " Choose Only this chat, or start a new chat.";
   }
   if (folder || task?.tools === "workspace") {
     if (!can.scope.ready || can.demo || (task?.toolsDigest ?? folder) !== can.scope.digest)
@@ -214,11 +224,16 @@ export function bindSetup(api) {
     const provider = select.value, choice = api.state.can.providers.find(p => p.id === provider);
     const ai = choice ? { provider, model: choice.model === "fixed" ? null : choice.models?.[0]?.id || null } : null;
     checkWeb(api, ai);
-    api.draw({ ai, settings: {}, ...(choice?.tools === false && { folder: null }) });
+    const folder = choice?.tools === false ? null : api.state.folder;
+    api.draw({ ai, folder, settings: staying(api.state.settings, folder) });
+    if (ai) void fitTo(api, ai).catch(() => undefined); // when AMC is away, sending it says so
     document.getElementById("nativeTaskSettingsMore").open = true;
     document.getElementById("nativeTaskModel")?.focus();
   };
-  model.oninput = () => api.set({ ai: { ...api.state.ai, model: model.value.trim() } });
+  model.oninput = () => {
+    api.set({ ai: { ...api.state.ai, model: model.value.trim() } });
+    keepChoices(api.state);
+  };
 }
 
 export const setupActs = {

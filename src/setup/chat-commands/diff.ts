@@ -1,0 +1,26 @@
+import { assertOwnerMode } from "../../mode/mode.js";
+import { sessionChanges } from "../../session/sessionRewindChanges.js";
+import { allFiles, changesView } from "../../session/sessionRewindChangesView.js";
+import { openGitChanges } from "../../toolhub/gitChanges.js";
+import type { ChatCommand } from "./command.js";
+
+export const diff: ChatCommand = {
+  name: "diff",
+  group: "files",
+  words: "[chat|git]",
+  description: "Show what the last answer changed",
+  async run(words, chat) {
+    assertOwnerMode(chat.workspace, "session changes"); // as the command: it shows the text of files before a change
+    if (words === "git") {
+      const { files, more } = await openGitChanges(chat.workspace);
+      if (files.length === 0) { chat.say("Nothing is open in this Git folder. Every change is in a commit."); return; }
+      chat.say(`Open changes of this Git folder, also those that you or a command made: ${files.length === 1 ? "1 file" : `${files.length} files`}${more ? " and more" : ""}`);
+      for (const line of ["", ...allFiles(files)]) chat.log(line);
+      return;
+    }
+    if (words !== "" && words !== "chat" && !/^[1-9][0-9]{0,8}$/.test(words)) throw new Error("Type /diff for the last answer, /diff 2 for answer 2, /diff chat for the whole chat, or /diff git for all open changes of a Git folder.");
+    if (chat.sessionId === null) { chat.say("Nothing changed in this chat yet."); return; }
+    const changes = sessionChanges(chat.workspace, chat.sessionId, words === "chat" ? {} : { answer: words === "" ? "last" : Number(words) });
+    for (const line of changesView(changes, "/diff git", "/diff chat")) chat.log(line);
+  }
+};

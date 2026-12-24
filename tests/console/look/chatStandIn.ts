@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AiCode } from "../../../src/llm/aiFailures.js";
 import type { LiveEvent } from "../../../src/studio/nativeTaskLive.js";
@@ -36,16 +36,18 @@ export interface Say {
   readonly heldAt?: number;
   /** The answer stops after so many characters, until the test calls goOn(). */
   readonly waitAt?: number;
+  /** What the provider's list says that it cost, as AMC puts it into the record. */
   readonly costUsd?: number;
 }
 type Words = Exclude<LiveEvent, { event: "idle" }>;
-type ChatEvent = NativeTaskEvent & { at?: number; provider?: string; model?: string; costUsd?: number | null };
+type ChatEvent = NativeTaskEvent & { at?: number; provider?: string; model?: string };
 export type ChatView = NativeTaskView & { title?: string; continuedBy?: string };
 
 export interface Chat {
   view: ChatView;
   events: ChatEvent[];
-  ends: { turn: number; at: number }[];
+  /** thinking: what the AI was thinking before this answer. hash: the row that ends it. */
+  ends: { turn: number; at: number; from?: number; costUsd?: number | null; thinking?: string; hash?: string }[];
   /** The words of the answer that is being written. */
   words: string;
   held: boolean;
@@ -67,7 +69,7 @@ const FIELDS: Record<string, readonly string[]> = {
   start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "toolNames", "mcp", "prompt", "input", "maxSteps", "maxTokens", "settings"],
   turn: ["clientRequestId", "expectedRevision", "prompt", "input"], cancel: ["expectedRevision"], release: ["expectedRevision"],
   resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"],
-  fork: ["clientRequestId", "expectedRevision", "words", "whole", "newTools", "upTo", "provider", "model", "maxTokens", "replaces", "settings"]
+  fork: ["clientRequestId", "expectedRevision", "words", "whole", "newTools", "upTo", "provider", "model", "maxTokens", "replaces", "settings", "tools", "takeOver"]
 };
 const id = () => randomBytes(32).toString("hex");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -91,6 +93,11 @@ export class ChatStandIn {
   small = false;
   /** Tools for a folder are ready. */
   folder = false;
+  /** The files of the folder, as `@` finds them. */
+  files: string[] = [];
+  moreFiles = false;
+  /** What an AI that sees pictures may get. Left out: the numbers of a small message. */
+  input?: Json;
   web: Record<string, { available: boolean; message: string; cost?: string }> = {};
   /** Milliseconds until a chat has started. The real server needs 3 to 15 seconds. */
   startTakes = 20;
@@ -99,10 +106,16 @@ export class ChatStandIn {
   /** What the AI says. The test puts its own function here. */
   say: (question: string, view: ChatView) => Say = () => ({ text: "This is a made-up answer." });
   about: { used: { chat: string; turn: number; lines: { id: string; kind: string; text: string }[] }[]; ask: Json | null } | null = null;
+  /** The AIs that the person put in order, or null: nobody with an account. */
+  order: { provider: string; model: string; called?: string }[] | null = null;
+  /** The AI for each kind of work. */
+  work: Json | null = null;
   skills: Json[] | null = null;
   /** The saved tool programs, as GET /api/v1/mcp/servers lists them, and the ones that do not start. */
   servers: Json[] = [];
   broken: string[] = [];
+  /** The AI that AMC suggests after an answer that failed. */
+  next: Json | null = null;
   /** What the account keeps about the list of chats, or null: this AMC does not keep it, so the browser does. */
   marks: Record<string, { away?: number; pinned?: true; seen?: number; back?: number; project?: string }> | null = {};
   /** What stands in the terminal: rows of the list and their words. */
@@ -130,7 +143,7 @@ export class ChatStandIn {
     const chat: Chat = { view: this.#view({ provider: "anthropic", createdAt: at, updatedAt: at, state: "released", ...patch }), events: [], ends: [], words: "", held: false, readers: new Set() };
     for (const [index, text] of talk.entries()) {
       this.#event(chat, index % 2 === 0 ? "user" : "assistant", text, at + index * 1000);
-      if (index % 2 === 1) chat.ends.push({ turn: (index + 1) / 2, at: at + index * 1000 });
+      if (index % 2 === 1) chat.ends.push({ turn: (index + 1) / 2, at: at + index * 1000, from: at + (index - 1) * 1000 });
     }
     const turns = Math.ceil(talk.length / 2);
     this.#set(chat, { updatedAt: at, revision: Math.max(turns, 1), turnEndReason: patch.turnEndReason ?? "complete", title: patch.title ?? firstWords(talk[0] ?? "") });
@@ -157,9 +170,9 @@ export class ChatStandIn {
     chat.view = { ...chat.view, canResume: state === "released" && chat.events.length > 0, updatedAt: Date.now(), ...patch, nextCursor: chat.events.length };
   }
 
-  #event(chat: Chat, kind: "user" | "assistant", text: string, at = Date.now(), costUsd: number | null = null): void {
+  #event(chat: Chat, kind: "user" | "assistant", text: string, at = Date.now()): void {
     const { provider, model } = chat.view;
-    const more = kind === "user" ? {} : { recordId: id(), ...(this.later && { at, provider, model: model ?? undefined, costUsd }) };
+    const more = kind === "user" ? {} : { recordId: id(), ...(this.later && { at, provider, model: model ?? undefined }) };
     chat.events.push({ cursor: chat.events.length + 1, kind, text, evidence: "committed", ...more } as ChatEvent);
   }
 
@@ -173,8 +186,9 @@ export class ChatStandIn {
 
   async #write(chat: Chat, question: string): Promise<void> {
     const turn = chat.view.revision;
-    const { text, end = "complete", code, returnsAt, pace = 15, piece = 12, heldAt, waitAt, costUsd = null } = this.say(question, chat.view);
+    const { text, end = "complete", code, returnsAt, pace = 15, piece = 12, heldAt, waitAt, costUsd = null } = this.say(question, chat.view), from = Date.now();
     let stopped = false, waited = false;
+    chat.goOn = undefined;
     chat.stop = () => { stopped = true; chat.goOn?.(); };
     chat.words = "";
     this.#tell(chat, { event: "words", data: { turn, from: 0, text: "" } });
@@ -197,8 +211,8 @@ export class ChatStandIn {
     if (stopped) await wait(30);
     chat.held = false;
     const said = stopped ? chat.words : text;
-    if (said) this.#event(chat, "assistant", said, Date.now(), costUsd);
-    chat.ends.push({ turn, at: Date.now() });
+    if (said) this.#event(chat, "assistant", said, Date.now());
+    chat.ends.push({ turn, at: Date.now(), from, costUsd });
     const failed = !stopped && (end === "error" || end === "interrupted");
     this.#set(chat, {
       state: failed ? "failed" : "idle", turnEndReason: stopped ? "cancelled" : end,
@@ -330,6 +344,7 @@ export class ChatStandIn {
       else if (method === "POST" && request.headers["x-amc-native-csrf"] !== "stand-in") refuse(403, "NATIVE_CSRF_REQUIRED");
       else if (path.includes("/connections/")) { const [status, value] = (path.endsWith("/keys") ? answerKeys : answerPlan)(this.keys, body as Json & { action: string }, this.role); give(status, value); }
       else if (path.endsWith("/options")) done(200, this.#options());
+      else if (path.endsWith("/native-tasks/files")) done(200, { files: this.files, more: this.moreFiles });
       else if (!task && method === "GET") done(200, { tasks: this.#list(url.searchParams.get("includeArchived") === "true") });
       else if (method === "POST" && this.role === "VIEWER") give(403, { error: "requires role: OPERATOR|OWNER" });
       else if (!task) await this.#start(body, done, refuse);
@@ -348,7 +363,7 @@ export class ChatStandIn {
   }
 
   #options(): Json {
-    const input = { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
+    const input = this.input ?? { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
       maxTextBytes: 16_384, maxSerializedPartsBytes: 180_000, maxPromptFrameBytes: 262_144, modelSupport: "not-probed" };
     const provider = (name: string) => ({
       id: name, web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input }),
@@ -356,7 +371,7 @@ export class ChatStandIn {
     });
     const tools = [{ name: "fs.read", actionClass: "READ_ONLY", paths: ["./workspace/**"], deniedPaths: [], hosts: [], binaries: [], nativeSandbox: null }];
     return {
-      schemaVersion: "2026-09-08", agentId: this.agent, demo: this.demo, providers: this.demo ? [provider("stub")] : [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in",
+      schemaVersion: "2026-09-08", agentId: this.agent, demo: this.demo, providers: this.demo ? [provider("stub")] : [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in", ...(this.order && { start: { ais: this.order, ...(this.work && { work: this.work }) } }),
       scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
       limits: { maxActive: 4, maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000, idleTimeoutMs: 900_000, lifetimeMs: 3_600_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
       validation: { ready: this.folder, configSha256: "c".repeat(64), message: "Check a file",
@@ -378,7 +393,7 @@ export class ChatStandIn {
     this.#event(chat, "user", text);
     for (const { mimeType, data = "" } of parts.filter(({ type }) => type === "image")) {
       chat.events.push({ cursor: chat.events.length + 1, kind: "user", text: "", evidence: "committed",
-        attachment: { type: "image", mimeType, byteLength: Buffer.from(data, "base64").length, sha256: id() } } as unknown as ChatEvent);
+        attachment: { type: "image", mimeType, byteLength: Buffer.from(data, "base64").length, sha256: createHash("sha256").update(Buffer.from(data, "base64")).digest("hex") } } as unknown as ChatEvent);
     }
     return text;
   }
@@ -433,9 +448,14 @@ export class ChatStandIn {
   #read(chat: Chat, action: string, url: URL, request: IncomingMessage, response: ServerResponse, done: (status: number, data: unknown) => void): void {
     if (action === "live") return this.#listen(chat, request, response);
     if (action === "timeline") {
-      const events = chat.ends.flatMap(({ turn, at }) => [{ index: turn * 6, type: "turn/end", ts: at, eventHash: id() }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
-      return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "not-needed" });
+      const paid = chat.ends.flatMap(({ costUsd }) => (typeof costUsd === "number" ? [costUsd] : []));
+      const cost = { usd: paid.length > 0 ? paid.reduce((sum, usd) => sum + usd, 0) : null, estimate: paid.length > 0, unpriced: chat.ends.length - paid.length };
+      const asked = url.searchParams.get("answer"), end = asked ? chat.ends.find(({ hash }) => hash === asked) : undefined;
+      const events = chat.ends.flatMap(({ turn, at, from = at, costUsd, thinking, hash = id() }) => [{ index: turn * 6 - 1, type: "turn/start", ts: from, eventHash: id() },
+        { index: turn * 6, type: "turn/end", ts: at, eventHash: hash, ...(typeof costUsd === "number" && { cost: { usd: costUsd, estimate: true } }), ...(thinking && { thinking: true }) }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
+      return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "none-flagged", cost, ...(end && { thoughts: { text: end.thinking, cut: false, gone: false } }) });
     }
+    if (action === "next") return done(200, this.next);
     const cursor = Number(url.searchParams.get("cursor") ?? 0);
     return done(200, { task: this.#shown(chat), events: chat.events.slice(cursor), truncated: false });
   }
@@ -492,9 +512,11 @@ export class ChatStandIn {
     if (!body.whole && events.some(({ kind, attachment }) => attachment || !["user", "assistant"].includes(kind))) {
       return refuse(409, "NATIVE_FORK_UNSUPPORTED_FORMAT", "This chat holds more than words. AMC copies only words.");
     }
-    const ai = { provider, model, tools: chat.view.tools }, chosen = this.#chosen(ai, body, refuse, chat.view.settings ?? {});
+    if (body.tools && chat.view.tools === "workspace") return refuse(409, "NATIVE_FORK_FOLDER", "This chat works in a folder. Start a new chat for the web, or for a chat without a folder.");
+    const ai = { provider, model, tools: body.tools as ChatView["tools"] ?? chat.view.tools }, chosen = this.#chosen(ai, body, refuse, chat.view.settings ?? {});
     if (!chosen) return;
-    const view = this.#view({ ...ai, ...chosen, ...(chat.view.tools === "workspace" && { toolsDigest: tools }), state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
+    const tookOver = body.takeOver ? { provider: chat.view.provider, message: Number(body.upTo) + 1 } : chat.view.tookOver;
+    const view = this.#view({ ...ai, ...chosen, ...(tookOver && { tookOver }), ...(chat.view.tools === "workspace" && { toolsDigest: tools }), state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
     const next: Chat = { view, events: events.map((event) => ({ ...event })), ends: [], words: "", held: false, readers: new Set() };
     this.#set(next, {});
     this.chats.set(view.taskId, next);
@@ -505,12 +527,21 @@ export class ChatStandIn {
 
   /* ---- what AMC knows about the person, and the skills: other builders make these routes ---- */
 
+  /** Which of two answers the person took, as the page told AMC. */
+  readonly taken: Body[] = [];
   #person(path: string, method: string, body: Body, url: URL, give: (status: number, value: unknown) => void): void {
     const missing = () => give(404, { ok: false, error: `API route not found: ${method} ${path}` });
     const ok = (data: unknown) => give(200, { ok: true, data });
+    if (path === "/api/v1/about-you/ais" && method === "POST") { this.taken.push(body); return ok({ counted: true }); }
     if (path === "/api/v1/skills") return this.skills ? ok({ skills: this.skills }) : missing();
     const about = this.about;
     if (!about) return missing();
+    if (path === "/api/v1/about-you" && method === "PATCH" && this.order) {
+      const { was, is } = (body as { order: { was: unknown; is: { provider: string; model: string }[] } }).order;
+      if (JSON.stringify(was) !== JSON.stringify(this.order)) return give(409, { ok: false, error: "It changed while you were reading. Open it again.", code: "LIST_CHANGED" });
+      this.order = is;
+      return ok({ order: is });
+    }
     if (path === "/api/v1/about-you/used") {
       return ok({ turns: about.used.filter(({ chat }) => chat === url.searchParams.get("chat")).map(({ turn, lines }) => ({ turn, lines })) });
     }

@@ -3,6 +3,7 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
+import { dropChoices, keptChoices } from "./kept.js";
 import { nameOfChat } from "./list.js";
 import { openChat } from "./flow.js";
 import { canForget } from "./server.js";
@@ -29,9 +30,13 @@ export function stillOpen({ chats, open, names, busy, readOnly }) {
     btn("End it now", { act: "end-private", val: one.taskId, quiet: true })}</div>`;
 }
 
+/** "New chat" is never a private one. A reload keeps the private chat that somebody began. */
+export const notPrivate = () => { if (isPrivate({ tune: keptChoices().tune })) dropChoices(); };
+
 export const privateActs = {
   async "new-private"(_, __, api) {
     api.shut();
+    dropChoices(); // a private chat has no folder, and no choice of the chat before
     await openChat(api, "new");
     if (api.state.open !== "new") return; // the page waits for AMC and has said so
     api.draw({ tune: { [PRIVATE]: true } });

@@ -34,17 +34,19 @@ function step(turn, { toolCallId: id, text, kind, status = "" }) {
 /**
  * The questions of a chat in their order. `say` is the answer as Markdown, empty as long as there is none. `n` is the number
  * of the question in the chat, as AMC counts them for a copy, or null when the page did not get the beginning of the chat.
+ * `during`: the words went into the running work ("Send it now"), so they belong to the turn before them and have no number.
+ * `part`: the number of the question that such words belong to.
  */
 export function turnsOf(events, task) {
   if (task.helperId) return programTurns(events, task);
-  const turns = [];
+  const turns = [], counted = events.some(({ kind, message }) => kind === "user" && message);
   const change = (patch) => { turns[turns.length - 1] = { ...turns.at(-1), ...patch }; };
   for (const event of events) {
     const turn = turns.at(-1);
     if (event.kind === "user") {
       if (event.message || !goesWith(event, turn)) { // `message`: the number, where AMC says it
-        const n = event.message ?? (task.droppedEvents > 0 ? null : turns.length + 1);
-        turns.push({ n, you: "", files: [], pictures: [], say: "", steps: [] });
+        const n = event.message ?? (counted || task.droppedEvents > 0 ? null : turns.length + 1);
+        turns.push({ n, ...(counted && !event.message && turns.length > 0 && { during: true, part: turn.part ?? turn.n }), you: "", files: [], pictures: [], say: "", steps: [] });
       }
       change(event.attachment ? { pictures: [...turns.at(-1).pictures, event.attachment] } : partsOf(event.text));
     } else if (turn && event.kind === "assistant") {
@@ -54,7 +56,7 @@ export function turnsOf(events, task) {
       }
       change({
         say: [turn.say, event.text].filter(Boolean).join("\n\n"), at: event.at ?? null, record: event.recordId ?? null,
-        provider: event.provider ?? task.provider, model: event.model ?? task.model, costUsd: event.costUsd ?? null
+        provider: event.provider ?? task.provider, model: event.model ?? task.model, answered: event.answered, costUsd: event.costUsd ?? null
       });
     } else if (event.kind.startsWith("tool")) {
       if (!turn) turns.push({ n: null, you: "Earlier question unavailable", files: [], pictures: [], say: "", steps: [] });
@@ -84,10 +86,41 @@ function programTurns(events, task) {
   return turns;
 }
 
-/** When each of `count` answers was complete, by the rows of the record. Counted from the end: old rows can be missing. */
-export function timesOf(rows, count) {
-  const ends = rows.filter(({ type }) => type === "turn/end").map(({ ts }) => ts);
-  return Array.from({ length: count }, (_, index) => ends[ends.length - count + index] ?? null);
+/**
+ * What the record says about each of `count` answers: when it was complete, how long it took from the question on in milliseconds,
+ * its cost, and `thought` when the record holds what the AI was thinking. null for a turn that never ended. Counted from the end: old rows can be missing.
+ */
+export function endsOf(rows, count) {
+  const turns = [];
+  let start = null;
+  for (const { type, ts, cost, thinking, eventHash } of rows) {
+    if (type === "turn/start") { turns.push(null); start = ts; }
+    if (type !== "turn/end") continue;
+    if (start !== null) turns.pop();
+    turns.push({ at: ts, took: start === null ? null : Math.max(0, ts - start), cost: cost ?? null, ...(thinking && { thought: eventHash }) });
+    start = null;
+  }
+  return Array.from({ length: count }, (_, index) => turns[turns.length - count + index] ?? null);
+}
+/** The end of each turn, as endsOf gives it, at the last answer of that turn. Answers before "Send it now" have none of their own. */
+export function endsAt(rows, turns) {
+  const ends = endsOf(rows, turns.filter(({ during }) => !during).length);
+  let at = -1;
+  return turns.map(({ during }, index) => {
+    if (!during) at += 1;
+    return turns[index + 1]?.during ? null : ends[at];
+  });
+}
+export const timesOf = (rows, count) => endsOf(rows, count).map((end) => end?.at ?? null);
+
+const many = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
+/** A length of time in words: "under a second", "12 seconds", "2 minutes 5 seconds", "1 hour 3 minutes". */
+export function tookWords(took) {
+  const seconds = Math.round(took / 1000), minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60);
+  if (seconds < 1) return "under a second";
+  const [first, second] = hours ? [many(hours, "hour"), minutes % 60 && many(minutes % 60, "minute")]
+    : [minutes ? many(minutes, "minute") : "", seconds % 60 && many(seconds % 60, "second")];
+  return [first, second].filter(Boolean).join(" ");
 }
 
 export const clock = (time) => new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -97,13 +130,20 @@ export const moment = (time) => (new Date(time).toDateString() === new Date().to
 
 const dollars = (usd) => (usd === 0 ? "free" : usd < 0.01 ? "under $0.01" : `$${usd.toFixed(2)}`);
 
+const priced = ({ usd, estimate }) => (estimate && usd >= 0.01 ? `about ${dollars(usd)}` : dollars(usd));
+
 /** What an answer cost, or null when nobody knows. The sum of a chat is the cost of its answer only when it has one. */
-export function costOf({ costUsd }, task, answers) {
-  if (typeof costUsd === "number") return dollars(costUsd);
+export function costOf({ cost }, task, answers) {
+  if (cost) return priced(cost);
   const { basis, usd } = task?.usage?.apiCost ?? {};
-  if (answers !== 1 || typeof usd !== "number") return null;
-  if (basis === "provider-reported") return dollars(usd);
-  return basis === "catalog-estimate" ? (usd < 0.01 ? dollars(usd) : `about ${dollars(usd)}`) : null;
+  if (answers !== 1 || typeof usd !== "number" || !["provider-reported", "catalog-estimate"].includes(basis)) return null;
+  return priced({ usd, estimate: basis === "catalog-estimate" });
+}
+/** What the whole chat cost, or null. unpriced: requests whose price nobody knows, so the sum is the lower end. */
+export function sumOf(cost) {
+  if (typeof cost?.usd !== "number") return null;
+  if (cost.unpriced > 0) return cost.usd < 0.01 ? null : `at least ${priced(cost)}`;
+  return priced(cost);
 }
 
 /** A chat that failed before its first question was kept holds nothing. It is no chat for a person. */
@@ -111,6 +151,13 @@ export const alive = ({ state, sessionId, trial, queue, pendingLeaseRetirement }
 
 /** AMC copies words from one AI to another, and nothing else: no picture, and no work with tools. */
 export const wordsOnly = (turns) => turns.every(({ pictures, steps }) => pictures.length === 0 && steps.length === 0);
+
+/** Whether a person can change this question and go on from there: AMC can copy what stands before it, and nobody writes. */
+export function canChange({ task, turns, busy, two, readOnly, stale, pending }, index) {
+  const { n, you, steps, pictures } = turns[index];
+  return Boolean(task && you && n && !busy && !two && !readOnly && !stale && !pending && !task.trial && !task.queue && !task.helperId && typeof task.title === "string"
+    && task.tools !== "workspace" && !steps.length && !pictures.length && wordsOnly(turns.slice(0, index)));
+}
 
 /** The heading in the list of chats under which a time stands. */
 export function dayOf(time, now = Date.now()) {

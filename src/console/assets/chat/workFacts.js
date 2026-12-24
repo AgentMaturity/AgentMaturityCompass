@@ -38,6 +38,7 @@ export function callTitle(agent, tool) {
   return agent + " wants to " + action;
 }
 
+const FILE_TOOLS = ["fs.edit", "fs.write", "apply_patch"];
 const simulated = step => /^SIMULATE\b/.test(step.output || "");
 
 /** Why a step did not run, for a person; "" when AMC let it through. The engine writes "[amc] <stage> denied: <reason>". */
@@ -48,6 +49,18 @@ export function stopped(step) {
   const said = reason === "approval denied" ? "Somebody said no to this step." : "This step needed a yes and did not get one.";
   return { approval: said, visibility: "This chat does not offer that tool.", guard: "A safety rule of AMC does not allow it.",
     authorization: "The rules of this workspace do not allow it." }[stage] ?? "";
+}
+
+/** Whether a step of this list changed a file. A set of changes that stopped in the middle did some of them. */
+export const changedFiles = steps => steps.some(step => FILE_TOOLS.includes(step.text.split(" ")[0]) && !simulated(step)
+  && (step.status === "completed" || /^apply_patch stopped at section /.test(step.output || "")));
+
+/** The file that a step changed, from the first line that AMC itself writes into the result. "": none that AMC can open. */
+export function fileOf(step) {
+  if (!/^fs\.(?:write|edit)(?:\s|$)/.test(step.text) || step.status !== "completed") return "";
+  const [, done, rest = ""] = /^(created|wrote|edited) (\S.*)$/.exec((step.output || "").split("\n", 1)[0]) ?? [];
+  const path = done === "edited" ? rest.replace(/ \([^()]*\)$/, "") : rest;
+  return /^[/~\\]|^[A-Za-z]:|(?:^|\/)\.\.(?:\/|$)/.test(path) ? "" : path;
 }
 
 export function stepLine(step, task) {
@@ -91,7 +104,7 @@ export function summary(steps) {
   for (const step of steps) {
     const name = step.text.split(" ")[0];
     const group = simulated(step) ? "preview" : stopped(step) ? "not allowed" : step.status !== "completed" ? "unfinished or failed"
-      : name === "fs.read" ? "read" : ["fs.edit", "fs.write"].includes(name) ? "change" : "";
+      : name === "fs.read" ? "read" : FILE_TOOLS.includes(name) ? "change" : "";
     if (group) counts.set(group, (counts.get(group) ?? 0) + 1);
   }
   const number = (n, word) => `${n} ${word}${n === 1 || word.endsWith("ed") ? "" : "s"}`;

@@ -12,18 +12,20 @@ import { writing } from "./live.js";
 import { pinAlong } from "./marks.js";
 import { askProgram, stopProgram } from "./program.js";
 import { confirmControl } from "./record.js";
-import { archive, deliver } from "./send.js";
+import { dropChoices } from "./kept.js";
+import { archive, deliver, webMoves } from "./send.js";
 import { act, modelsOf } from "./server.js";
 import { goesWithout, takeAlong } from "./servers.js";
 import { carried, chosenFor, fitTo } from "./tune.js";
 import { turnsOf } from "./turns.js";
+import { moveList, wentOut } from "./waiting.js";
 
 /** A number for one question. crypto.randomUUID is missing where a page came over http from another computer. */
 export const newNumber = () => crypto.randomUUID?.() ?? "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (digit) =>
   (Number(digit) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(digit) / 4)))).toString(16));
 
 /** Characters that nobody sees, which come along when a person copies from other programs. AMC does not take them. */
-const clean = (text) => (text.toWellFormed?.() ?? text).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").trim();
+export const clean = (text) => (text.toWellFormed?.() ?? text).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").trim();
 const bytesOf = (text) => new TextEncoder().encode(text).length;
 
 /** The body for the server, or why it cannot go. The words and the files that go out are the ones that stand in the chat. */
@@ -53,15 +55,20 @@ export function refuse(api, why) {
 }
 
 /** Why these words cannot go out now, or "". */
-function hindrance({ can }, text, { busy, writer }) {
-  const most = can.limits.maxPromptBytes, size = bytesOf(text);
+function hindrance(state, text, { busy, writer }) {
   if (!text) return "Write something first.";
-  if (busy) return `${nameOf(writer)} is still writing. Your words wait in the field.`;
+  return busy ? `${nameOf(writer)} is still writing. Your words wait in the field.` : tooLong(state, text);
+}
+
+export function tooLong({ can }, text) {
+  const most = can.limits.maxPromptBytes, size = bytesOf(text);
   return size <= most ? ""
     : `That is too much for one message. Take out about ${Math.ceil((1 - most / size) * 100)} % of it, or send it in parts.`;
 }
 
 let last = null; // the question of this window that went out last: AMC gives its files back by name only
+/** { open, taskId }: the chat that it was asked in, and the one that it went into. */
+export const lastQuestion = () => last;
 
 /**
  * Asks the chosen AI. The question stands in the chat at once: AMC needs a few seconds to start a chat.
@@ -88,6 +95,7 @@ export async function ask(api, words, files = [], upTo, wish = false) {
   const typed = field()?.value ?? "", sending = clean(typed) === text;
   if (sending) write("");
   keepDraft(open, [text, !sending && typed].filter(Boolean).join("\n\n"));
+  wentOut(open, sent.id);
   api.draw({ sent, wishId: wish ? sent.id : null, notice: "", typed: sending ? "" : typed, fail: null, files: sending ? [] : state.files,
     fresh: false, used: [], ask: null, next: "", two: null });
   api.say(`${nameOf(ai)} is writing.`);
@@ -112,7 +120,7 @@ async function go(api, sent) {
     const before = api.state.chat?.task;
     if (!before && !sent.mcp) sent = { ...sent, mcp: await takeAlong(api, { ...sent, ai }) };
     if (!stillHere(api, sent)) return;
-    const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before));
+    const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before) && !webMoves(sent.web, before));
     const chosen = { ...sent, ai, tune: before ? sent.tune : await chosenFor(sent, ai) };
     if (!stillHere(api, sent)) return;
     if (exact) api.set({ sent: { ...api.state.sent, ai } });
@@ -134,6 +142,8 @@ async function arrived(api, sent, task) {
   const all = put(api.state.chats, task, sent.open), written = !writing(task);
   last = { ...sent, taskId: task.taskId };
   if (sent.open !== "new") void pinAlong(api, sent.open, task.taskId);
+  moveList(sent.open, task.taskId);
+  if (sent.open === "new") dropChoices();
   // The chat never began. AMC knows this number now, and would only say again that it failed: the next try gets another one.
   if (written && task.history?.status === "not-started") {
     return failed(api, sent, endedBadly(task) ?? "unknown", { why: task.error }, { ...sent, id: newNumber(), copy: newNumber() });
@@ -144,7 +154,7 @@ async function arrived(api, sent, task) {
   if (!here) return api.draw({ chats: all }); // the person reads another chat. This one stands in the list
   const { chat, names, sent: { stop } } = api.state;
   api.draw({
-    pending: null, checking: false, settings: {}, tune: {}, servers: null, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
+    ...(stop && { halted: task.lastClientRequestId }), pending: null, checking: false, settings: {}, tune: {}, servers: null, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
     sent: { ...sent, open: task.taskId, there: true, stop },
     names: { ...names, [task.taskId]: names[task.taskId] ?? names[sent.open] ?? firstWords(sent.text) }
   });
@@ -181,12 +191,12 @@ export async function halt(api) {
   const { sent, chat } = api.state;
   if (now(api.state).waits && !sent.there) return api.draw({ sent: { ...sent, stop: true } });
   if (api.state.stopping) return;
-  api.draw({ stopping: true });
+  api.draw({ stopping: true, halted: chat.task.lastClientRequestId });
   try {
     const task = await act(chat.task, "cancel");
     if (api.state.open !== chat.task.taskId || api.state.chat.task.revision !== chat.task.revision
       || !writing(api.state.chat.task)) return;
-    api.draw({ chat: { ...api.state.chat, task }, halted: task.lastClientRequestId });
+    api.draw({ chat: { ...api.state.chat, task } });
   } catch (error) {
     if (error?.status !== 409) throw error; // 409: the answer was complete in the same moment
   } finally {
@@ -197,10 +207,12 @@ export async function halt(api) {
 
 /* ---- the same question once more ---- */
 
+/** Whether this window asked the last question of the chat. */
+export const askedHere = (task) => Boolean(last && last.taskId === task?.taskId && last.id === task.lastClientRequestId);
+
 /** The files of a question that is asked again. After a reload AMC knows only their names. Then the person adds them again. */
 function filesOf(turn, task) {
-  const own = last && last.taskId === task?.taskId && last.id === task.lastClientRequestId;
-  const files = own && last.text === turn.you ? last.files : [];
+  const files = askedHere(task) && last.text === turn.you ? last.files : [];
   return files.length === turn.files.length + turn.pictures.length ? files : null;
 }
 
@@ -232,8 +244,8 @@ async function onceMore(api, sent, ai) {
   if (no) return refuse(api, no);
   if (!same(ai, sent.ai)) await fitTo(api, ai).catch(() => undefined); // when AMC is away, sending it says so
   if (!stillHere(api, sent)) return false;
-  const { tune, servers } = api.state, known = same(ai, sent.ai) && tune === sent.tune && servers === sent.servers;
-  const next = { ...sent, stop: false, ai, body, tune, servers, ...(!known && { id: newNumber(), copy: newNumber(), mcp: undefined }) };
+  const { tune, servers, web } = api.state, known = same(ai, sent.ai) && tune === sent.tune && servers === sent.servers && web === sent.web;
+  const next = { ...sent, stop: false, ai, body, tune, servers, web, ...(!known && { id: newNumber(), copy: newNumber(), mcp: undefined }) };
   api.draw({ sent: next, ai, fail: null });
   await go(api, next);
   return true;
@@ -244,7 +256,8 @@ async function afresh(api, ai, { you }, files) {
   const { task } = api.state.chat, has = await carried(task, ai).catch(() => ({})), { state } = api;
   if (state.open !== task.taskId) return false;
   leave();
-  api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, settings: state.settings, tune: { ...has, ...state.tune },
+  moveList(task.taskId, "new"); // before the question goes: the person can open another chat meanwhile
+  api.set({ ...stateFor(state, null), ai, web: state.web, folder: state.folder, work: Boolean(state.folder), settings: state.settings, tune: { ...has, ...state.tune },
     servers: task.mcp?.map(({ id }) => id) ?? [], chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
   const went = await ask(api, you, files);
   // When this fails the chat stands in the list again after a reload. Nothing is lost, so nobody has to hear about it.

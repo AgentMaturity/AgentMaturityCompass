@@ -11,10 +11,10 @@ const programs = ({ state }) => {
   const { names, out } = programsOf(state, state.chat?.task), here = new Set((state.served ?? []).map(({ id }) => id));
   return names.filter((id) => !out.includes(id) && here.has(id));
 };
-export const offerLines = (api) => programs(api).map((id) =>
-  line("connections", nameOfServer(id), { act: "offers", val: id, text: "Its prepared requests and pages" }));
-/** Does an @ in the field mean something here? */
-export const hasPages = (api) => programs(api).some((id) => api.state.served.find((one) => one.id === id).pages);
+const lines = (ids) => ids.map((id) => line("connections", nameOfServer(id), { act: "offers", val: id, text: "Its prepared requests and pages" }));
+export const offerLines = (api) => lines(programs(api));
+/** The same after an @, for the programs whose pages the AI may read (atFile.js). */
+export const pageLines = (api) => lines(programs(api).filter((id) => api.state.served.find((one) => one.id === id).pages));
 
 let open = null; // { id, sha256, requests, pages } of the box
 const box = (api, title, content) => api.show(html`<h2 class="menu-head" tabindex="-1">${title}</h2>${content}`, { label: title, look: "menu c-pop" });

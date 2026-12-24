@@ -482,7 +482,7 @@ export async function apiNativeRequest(path, options = {}) {
   const ownerSetup = options.method === "POST" && (path === "/api/v1/memory/review" || path === "/api/v1/agents/proposals" || path === "/api/v1/policy/approval/init" || path === "/api/v1/policy/approval/edit" || path === "/api/v1/policy/drift/init" || path === "/api/v1/policy/agent-rules" || path === "/api/v1/policy/allowed-ais" || path === "/api/v1/policy/working-rules" || path === "/api/v1/policy/settings");
   const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
     || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
-  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|skills|bring|mcp|program-passes)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
+  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|skills|bring|mcp|program-passes|changes|folders)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
   const method = options.method || "GET";
   if (method === "GET" && navigationPending() && !await waitForPage()) throw new DOMException("Page closed", "AbortError");
   const headers = {};
@@ -519,6 +519,7 @@ export async function keepChoices(values) {
   try {
     const view = await apiNativeRequest("/api/v1/settings", { method: "PATCH", nativeCsrfToken, body: { values: { ...(settings === null && before), ...values } } });
     state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && one.from !== "default").map(one => [one.id, one.value])) };
+    adoptChoices(state.me.settings); // no copy of what only the account keeps, such as the person's own questions
     return view;
   } catch (error) {
     adoptChoices(before);

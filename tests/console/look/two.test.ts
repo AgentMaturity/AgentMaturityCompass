@@ -47,6 +47,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("two answers to one qu
       expect(await page.locator(".c-open[aria-current]").innerText()).toContain("Holiday opening hours");
       expect(await page.locator(".c-open").count()).toBe(5); // the chat with the other answer left the list
       await expect.poll(() => chats.chats.get(id)!.view.archived).toBe(true);
+      expect(chats.taken).toEqual([{ took: copy.view.taskId, left: id }]); // AMC counts the choice, once
       expect(trouble).toEqual([]);
     }, { chats, options: { colorScheme } });
   });
@@ -63,6 +64,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("two answers to one qu
       expect(new URL(page.url()).search).toMatch(new RegExp(`^(?:|\\?chat=${id})$`));
       await expect.poll(() => [...chats.chats.values()].at(-1)!.view.archived).toBe(true);
       expect(chats.chats.get(id)!.view.archived).toBe(false);
+      expect(chats.taken).toEqual([]); // the second answer was not whole, so there was no choice to count
     }, { chats });
   });
 

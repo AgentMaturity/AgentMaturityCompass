@@ -13,8 +13,10 @@ import { CredentialVaultLockedError, keyStoreWords } from "../credentials/creden
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { beginOpenRouterSignIn, KEY_DAYS, KEY_LIMITS_USD, openRouterSignIn } from "../identity/openRouterSignIn.js";
 import { AI_COMPANIES, AI_COMPANY_IDS, aiCompany, companyKeyName, type AiCompanyId } from "../llm/aiCompanies.js";
+import { companyLeft } from "../llm/companyBalance.js";
 import { assertKeyCanBeKept, CompanyKeyRefused, keepCompanyKey, notAllowed, testCompanyKey } from "../llm/companyKeys.js";
 import { companyListFor } from "../llm/companyModels.js";
+import { studioProxyProblem } from "../studio/firmProxy.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
 import { A4StoreError } from "./a4Store.js";
@@ -27,6 +29,7 @@ const keyBody = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
   z.strictObject({ action: z.literal("save"), provider, key: z.string().max(16_384), confirmed: z.literal(true).optional() }),
   z.strictObject({ action: z.literal("test"), provider }),
+  z.strictObject({ action: z.literal("left"), provider }),
   z.strictObject({ action: z.literal("models"), provider: z.enum([...AI_COMPANY_IDS, ...STUDIO_LOCAL_PROVIDERS]) }),
   z.strictObject({ action: z.literal("remove"), provider, confirmed: z.literal(true) }),
   z.strictObject({ action: z.literal("begin"), provider: z.literal("openrouter"), confirmed: z.literal(true).optional(), limitUsd: z.literal(KEY_LIMITS_USD).default(10), days: z.literal(KEY_DAYS).default(90) })
@@ -122,6 +125,7 @@ async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<u
     case "status": return status(route);
     case "save": return save(route, body.provider, body.key, body.confirmed);
     case "test": return testCompanyKey(route.workspace, body.provider, await savedKey(route, body.provider));
+    case "left": return companyLeft(route.workspace, body.provider, await savedKey(route, body.provider));
     case "models": return modelsOf(route, body.provider, isCompany(body.provider) ? await savedKey(route, body.provider, localChatPerson) : null);
     case "remove": return remove(route, body.provider);
     case "begin": return begin(route, body);
@@ -137,6 +141,8 @@ export async function handleKeys(asked: A4Route): Promise<void> {
   const { body } = await readJson(route, keyBody, wipeKey);
   const person = body.action === "models" ? localChatPerson : localPerson;
   person(route);
+  const unusable = "provider" in body && body.action !== "remove" ? studioProxyProblem(route.workspace, process.env, body.provider) : null;
+  if (unusable !== null) throw a4Fail(409, "PROXY_UNUSABLE", unusable);
   const result = await answer(route, body);
   person(route);
   apiSuccess(route.res, result);

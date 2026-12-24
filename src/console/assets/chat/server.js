@@ -2,7 +2,7 @@
 import { apiGet, apiNativeRequest, getCurrentUser, withBase } from "../api.js";
 import { owner } from "../self/facts.js";
 import { askRecord } from "../evidence/ask.js";
-import { PLAN } from "./ais.js";
+import { PLAN, useNames } from "./ais.js";
 import { programProblem } from "./programView.js";
 
 import { agent } from "./taskAddress.js";
@@ -19,6 +19,7 @@ export async function options() {
   checkSession(data);
   if (data.agentId && data.agentId !== agent()) throw new Error("AMC returned setup for another agent.");
   proof = data.nativeCsrfToken;
+  useNames(data.start?.ais);
   const me = getCurrentUser();
   return { ...data, owner: owner(me) && !me.isAdmin };
 }
@@ -122,6 +123,11 @@ export const chatMarks = () => apiNativeRequest(`/api/v1/chats/marks?${AGENT}`, 
 /** Finds words in what was said (finder.js). They go in the body, so that they stand in no address. */
 export const searchSaid = (words, after) => change(`/api/v1/chats/search?${AGENT}`, { words, after });
 export const keepMarks = (changes) => change("/api/v1/chats/marks", { chats: changes });
+/** All of a result of which the chat holds the beginning and the end: { text, bytes }. */
+export const wholeResult = (id, locator) => apiNativeRequest(`${CHATS}/${id}/output?${AGENT}&locator=${encodeURIComponent(locator)}`, { signal: AbortSignal.timeout(30000) });
+
+/** The names of the files that a message can name. The whole list at once: a search at each letter would walk through the folder again. */
+export const fileNames = () => apiNativeRequest(`${CHATS}/files?${AGENT}`, { signal: AbortSignal.timeout(20000) });
 
 export const nextAi = id => apiNativeRequest(`${CHATS}/${id}/next?${AGENT}`, { signal: AbortSignal.timeout(15000) });
 
@@ -161,7 +167,9 @@ export const begin = (body) => change(CHATS, { ...body, agentId: agent() });
 /** turn, cancel, release, resume, verify, archive, fork: all of them name the state that the page has seen. */
 export const act = (task, name, more) => change(`${CHATS}/${task.taskId}/${name}?${AGENT}`, { expectedRevision: task.revision, ...more });
 export const rename = (task, title) => change(`${CHATS}/${task.taskId}/title?${AGENT}`, { title });
-export const rows = async (id) => (await apiNativeRequest(`${CHATS}/${id}/timeline?${AGENT}`)).events;
+/** The rows of the record of a chat, and what the whole chat cost: { events, cost }. answer: the end of one answer. Then
+ *  `thoughts` says what the AI was thinking before it: { text, cut, gone }. */
+export const rows = (id, answer) => apiNativeRequest(`${CHATS}/${id}/timeline?${AGENT}${answer ? `&answer=${answer}` : ""}`);
 export const liveAddress = (id) => withBase(id.startsWith("program:") ? programPath(id) + "/live" : `${CHATS}/${id}/live?${AGENT}`);
 
 /* What AMC learns next. These two are the only places that know whether it is there. */
@@ -217,7 +225,16 @@ export const used = (id, turn) => maybe("about", async () => {
   return turns.find((one) => one.turn === turn)?.lines ?? [];
 }, []);
 /** Tells AMC which button was pressed. It can answer with one question. A press is never worth an error message. */
+/** The questions that this person keeps. They can hold private words, so they never go into the storage of this browser. */
+const QUESTIONS = "start.questions";
+export const keptQuestions = async () => (await apiNativeRequest("/api/v1/settings")).settings.find(({ id }) => id === QUESTIONS)?.value ?? [];
+export const keepQuestions = (list) => change("/api/v1/settings", { values: { [QUESTIONS]: list.length > 0 ? list : null } }, "PATCH");
 export const signal = (name, id) => maybe("about", async () => (await change(`${ABOUT}/signals`, { signal: name, chat: id })).ask, null);
+/** The AIs of the person, first one first. `was`: the order that this page has read. */
+export const saveOrder = (was, is) => change(ABOUT, { order: { was, is } }, "PATCH");
+/** Which of two answers the person took, for "Which AI works best for me?" on Connections. */
+export const tookAnswer = (took, left) => change(`${ABOUT}/ais`, { took, left });
+export const myAis = () => apiNativeRequest(`${ABOUT}/ais`);
 export const answerAsk = (id, body) => change(`${ABOUT}/asked/${id}`, body);
 export const forgetLine = (id) => change(`${ABOUT}/lines/${id}`, {}, "DELETE");
 export const skills = async () => !owner(getCurrentUser()) ? [] : maybe("skills", async () =>

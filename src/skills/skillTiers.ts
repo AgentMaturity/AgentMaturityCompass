@@ -11,6 +11,7 @@ import { inspectSkillTree, skillTreeDigest, TREE_CHANGED, type SkillFolderFile }
 import { verifySkillSignature, type SignatureVerdict } from "./skillSignature.js";
 import { readSkillTrust, realSkillPath, reviewKey, type SkillTrustOptions, type SkillTrustStore } from "./skillTrustStore.js";
 import { scanSkillFiles, type SkillTreeScan } from "./skillTreeScan.js";
+import { isReadyPlace, readyAsWritten, readyTasks } from "./readyTasks.js";
 import { pluginSkillLayers } from "./claudePlugins.js";
 
 /**
@@ -163,6 +164,10 @@ function decide(skill: Skill, scope: SkillScope, { digest: tree, problem }: Retu
 
 const named = (skill: Skill, namespace: string | undefined): Skill => namespace === undefined ? skill : { ...skill, name: `${namespace}:${skill.name}` };
 
+/** Where a skill stands, by its real path: its folder, or its command file. A ready task has no place on the disk. */
+export const placeOfSkill = (skill: { readonly directory?: string; readonly sourcePath: string }): string =>
+  isReadyPlace(skill.sourcePath) ? skill.sourcePath : realSkillPath(skill.directory ?? skill.sourcePath);
+
 interface Entry { readonly winner: GovernedSkill | HeldSkill; readonly shadows: string[]; readonly alsoHeld: readonly HeldSkill[] }
 
 function govern(skill: Skill, layer: SkillScope, ctx: Context, source?: string): GovernedSkill | HeldSkill {
@@ -213,6 +218,13 @@ function place(entries: Map<string, Entry>, next: GovernedSkill | HeldSkill): vo
   entries.set(key, { winner: next, shadows: before === undefined ? [] : [...before.shadows, before.winner.sourcePath], alsoHeld: before?.alsoHeld ?? [] });
 }
 
+/** A task that comes with AMC. Nobody has to accept it, and an organisation that lets only signed skills load lets it load too. */
+function comesWithAmc({ skill, bytes, treeSha256 }: ReturnType<typeof readyTasks>[number], ctx: Context): GovernedSkill {
+  const files = [{ path: "SKILL.md", bytes }];
+  ctx.reading?.inspect(skill, { scan: scanSkillFiles(files), instructions: null, files });
+  return { ...skill, governance: { tier: "builtin", scope: "amc", treeSha256, origin: null, shadows: [] } };
+}
+
 /** Read every layer and decide each skill. The result's `skills` holds only what may load; `held` the rest, without text. */
 export function governedSkillCatalog(roots: readonly string[], opts: GovernOptions = {}): GovernedSkillCatalog {
   return finishCatalog(governedSkillSteps(roots, opts));
@@ -232,6 +244,7 @@ export function* governedSkillSteps(roots: readonly string[], opts: GovernOption
   }
   const base = apart.reduce((lower, upper) => overlaySkillCatalogs(lower, upper));
   const entries = new Map<string, Entry>();
+  for (const task of roots.length === 0 ? [] : readyTasks()) if (reading?.name === undefined || reading.name === task.skill.name) entries.set(task.skill.name, { winner: comesWithAmc(task, ctx), shadows: [], alsoHeld: [] });
   for (const layer of newLayers(roots, store, opts)) {
     const onlyName = layer.namespace && reading?.name ? reading.name.slice(layer.namespace.length + 1) : reading?.name;
     const catalog = yield* skillCatalogSteps([layer.root], undefined, { ...options, ...(onlyName !== undefined && { onlyName }), commands: false });
@@ -263,6 +276,8 @@ export function* governedSkillSteps(roots: readonly string[], opts: GovernOption
  * large to digest has no tree digest and is checked by its SKILL.md digest alone.
  */
 export function stillAsDecided(skill: GovernedSkill): boolean {
+  const ready = readyAsWritten(skill);
+  if (ready !== null) return ready;
   const now = skillTreeDigest(skill);
   if (now === TREE_CHANGED) return false;
   return skill.governance.treeSha256 === null || now === skill.governance.treeSha256;

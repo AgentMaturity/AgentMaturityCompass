@@ -157,3 +157,8 @@ test("a line is words, a command or refused", () => {
   expect(kind("/usr/bin/env fails")).toBe("message");
   expect(kind("/\u001b[2J")).toBe("refused");
 });
+test("a ready task with nothing to look at says so and asks the AI nothing", async () => {
+  const { questions, problems } = await chat("/review", "/init", "Thanks");
+  expect(problems).toEqual(["Nothing changed in this chat yet. For all open changes of a Git folder, write git behind the name of the task."]);
+  expect(questions).toEqual(["/init", "Thanks"]);
+}, 60_000);

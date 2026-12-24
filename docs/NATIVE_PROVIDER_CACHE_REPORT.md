@@ -14,6 +14,8 @@ not a verification verdict, current configuration snapshot or live provider test
 its own header; a `step/end` usage copy is not another request. A pending request
 has no outcome. A historical outcome without adapter identity or dispatch
 provenance remains unavailable, rather than borrowing today's route settings.
+`reportedModel` is the model name that the provider gave with its answer, `null`
+when it gave none, and absent on older rows or when AMC withheld the name.
 
 These are the configured labels that the rows recorded, not authentication of
 the remote model, server operator or advertised capability. Even a completed
