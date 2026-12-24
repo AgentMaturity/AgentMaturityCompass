@@ -113,7 +113,7 @@ test("an open chat hears the folder's instructions from the next answer after th
   expect(JSON.stringify(row)).not.toContain(f.workspace);
 
   const list = (await f.request(LIST)).body.data;
-  expect(list.folders).toEqual([{ id: workspaceScope(f.workspace), path: f.workspace, since: expect.any(String), here: true, there: true }, { id: workspaceScope(other), path: other, since: expect.any(String), here: false, there: true }]);
+  expect(list.folders).toEqual([{ id: workspaceScope(f.workspace), path: f.workspace, since: expect.any(String), here: true, state: "running", address: null, command: null }, { id: workspaceScope(other), path: other, since: expect.any(String), here: false, state: "stopped", address: null, command: `cd '${other}' && amc` }]);
   expect(await end({ id: workspaceScope(other) })).toMatchObject({ status: 200, body: { data: { folders: [{ here: true }] } } });
   expect(folderContentVerdict(other).loaded, "also a folder that AMC was set up in").toBe(false);
   expect(await end({ id: workspaceScope(f.workspace) })).toMatchObject({ status: 200, body: { data: { here: { state: "ask" }, folders: [] } } });

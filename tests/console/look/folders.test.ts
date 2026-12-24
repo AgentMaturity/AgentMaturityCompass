@@ -10,8 +10,8 @@ const faults = (trouble: readonly string[]): string[] => trouble.filter((line) =
 pageIsThere("folders");
 const card = { state: "ask", asks: true, blocks: false, complete: true, digest: "a".repeat(64), words: null as string | null,
   items: [{ kind: "instructions", name: "AGENTS.md" }, { kind: "skill", name: "notes" }, { kind: "skill", name: "<b>" }, { kind: "hooks", name: ".amc/hooks.json", count: 1 }] };
-const mine = { id: "1".repeat(16), path: "/Users/sam/Garden shop", since: "2026-12-20T10:00:00.000Z", here: true, there: true };
-const gone = { ...mine, id: "2".repeat(16), path: "/Users/sam/old", here: false, there: false };
+const mine = { id: "1".repeat(16), path: "/Users/sam/Garden shop", since: "2026-12-20T10:00:00.000Z", here: true, state: "running", address: null as string | null, command: null as string | null };
+const gone = { ...mine, id: "2".repeat(16), path: "/Users/sam/old", here: false, state: "gone" };
 
 test("the note counts what the folder brings in words, and names are text", () => {
   expect(broughtWords(card.items)).toBe("1 instruction file, 2 skills and 1 program that starts by itself");

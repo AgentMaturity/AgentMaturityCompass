@@ -25,7 +25,7 @@ export async function handleFoldersRoute(pathname: string, method: string, req: 
     }
     if (pathname === "/api/v1/folders" && method === "GET") {
       ownerOf(context);
-      apiSuccess(res, folderList(workspace));
+      apiSuccess(res, await folderList(workspace));
       return true;
     }
     if (pathname === "/api/v1/folders/trust" && method === "POST") {

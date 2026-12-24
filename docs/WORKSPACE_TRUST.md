@@ -155,3 +155,10 @@ agent mode) cannot record consent, through `amc trust workspace` or any other en
   machine-local state in the AMC home, like the anti-rollback marks.
 - An existing workspace whose keys were created before anti-rollback marks
   existed on this machine reads as adopted, not committed, and is asked once.
+
+**Going to another folder.** The same page, also in the menu of the person under "Folders", says for each folder whether its
+own AMC runs. If it runs, "Open it" leads there; AMC checks first that this program holds the keys of that folder. If it does
+not run, the page shows the line for a terminal, because the page does not handle the password of another folder. In a
+terminal, `amc folders` lists the same folders with a number, and `amc folders open 2` starts AMC in the second one. Each
+folder keeps its own records, people and rules. A browser keeps one sign-in for all folders of one computer: signing in at
+the second folder ends the sign-in at the first.

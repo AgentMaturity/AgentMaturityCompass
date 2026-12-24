@@ -20,5 +20,9 @@ You see the files of the folder beside the chat. The menu of a chat that works i
 
 AMC asks before a folder brings its own things. When a folder holds instruction files, skills, programs, a file with keys or tool servers that nobody trusted, Home and Chat say so. An owner reads the list and trusts the folder with the password, or anybody chooses "Look only". Under Settings, "Folders" lists the folders that this computer trusts and ends the trust in one of them. Each decision has a signed row without the path.
 
+You go to another folder without looking for its address. "Folders" in your menu says which of your trusted folders run and opens them; for the others it shows the line to type. In a terminal, `amc folders` lists them and `amc folders open 2` starts AMC in the second one.
+
 freeze-exception: SH-UI - `amc session changes` Show what a chat changed in your files, line by line.
 freeze-exception: SH-UI - `amc session commit` Make a Git commit of the files a chat changed; you choose the files and the words.
+freeze-exception: SH-UI - `amc folders` List the folders that AMC trusts on this computer, and which of them run.
+freeze-exception: SH-UI - `amc folders open` Start AMC in one of these folders, in this terminal.

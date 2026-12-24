@@ -3,7 +3,6 @@
  * trusts, and an owner's yes or its end. The same list and the same check as `amc trust workspace`
  * (src/security/workspaceTrust.ts). AMC signs a row before the list changes; the row holds no path.
  */
-import { existsSync } from "node:fs";
 import { workspaceScope } from "../keys/highWater.js";
 import { getMode } from "../mode/mode.js";
 import { folderGatedContent, type FolderItem } from "../security/folderTrustPrompt.js";
@@ -11,6 +10,7 @@ import { folderContentVerdict, noteFolderInitialisedWithoutConsent, revokeWorksp
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { agentMarker } from "../vault/operatorContext.js";
+import { folderState, type FolderState } from "../workspaces/knownFolders.js";
 import { changedMeanwhile, StepRefusal, type LocalOwner } from "./localOwner.js";
 import { writeStudioAuditEventAsync } from "./studioAudit.js";
 
@@ -42,14 +42,20 @@ export function folderCard(workspace: string): FolderCard {
     words: !unreadable ? null : trustedFolders() === null ? DAMAGED : "AMC cannot read the keys of this folder. Type this in a terminal to see why: amc doctor" };
 }
 
-export interface KnownFolder { readonly id: string; readonly path: string; /** Null for a folder that counts as trusted because AMC was set up in it. */ readonly since: string | null; readonly here: boolean; readonly there: boolean }
-export interface FolderList { readonly here: FolderCard & { readonly path: string }; readonly folders: readonly KnownFolder[] }
+export interface KnownFolder { readonly id: string; readonly path: string; /** Null for a folder that counts as trusted because AMC was set up in it. */ readonly since: string | null; readonly here: boolean }
+export interface FolderList { readonly here: FolderCard & { readonly path: string }; readonly folders: readonly (KnownFolder & FolderState)[] }
 
-export function folderList(workspace: string): FolderList {
+/** The list with the AMC that runs in each folder. */
+export async function folderList(workspace: string): Promise<FolderList> {
+  const { here, folders } = knownFolders(workspace);
+  return { here, folders: await Promise.all(folders.map(async (one) => ({ ...one, ...(one.here ? { state: "running" as const, address: null, command: null } : await folderState(one.path)) }))) };
+}
+
+function knownFolders(workspace: string): { readonly here: FolderList["here"]; readonly folders: readonly KnownFolder[] } {
   const here = workspaceScope(workspace), card = folderCard(workspace), listed = trustedFolders() ?? [];
-  const known = listed.map(({ scope, folder, since }) => ({ id: scope, path: folder, since, here: scope === here, there: existsSync(folder) }));
+  const known = listed.map(({ scope, folder, since }) => ({ id: scope, path: folder, since, here: scope === here }));
   return { here: { ...card, path: workspace }, folders: [...known.filter((one) => one.here),
-    ...(card.state === "trusted" && !known.some((one) => one.here) ? [{ id: here, path: workspace, since: null, here: true, there: true }] : []), ...known.filter((one) => !one.here)] };
+    ...(card.state === "trusted" && !known.some((one) => one.here) ? [{ id: here, path: workspace, since: null, here: true }] : []), ...known.filter((one) => !one.here)] };
 }
 
 /** An AI never decides about trust, and no list is written that AMC could not read. */
@@ -89,7 +95,7 @@ export async function endFolderTrust(workspace: string, { id, password }: { read
   let path = "";
   const ready = (): { folder: string } => {
     mayDecide(workspace);
-    const folder = folderList(workspace).folders.find((one) => one.id === id);
+    const folder = knownFolders(workspace).folders.find((one) => one.id === id);
     if (folder === undefined) throw changedMeanwhile("FOLDER_MOVED");
     // Such an AMC would write the yes again at the next chat.
     if (folder.here && suppliedTrustConsent(undefined) !== null) throw new StepRefusal(409, "FOLDER_SET_BY_START", `This AMC was started with AMC_TRUST_WORKSPACE=1, which trusts the folder each time. Start it without that. ${NOTHING}`);

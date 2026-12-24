@@ -11,7 +11,9 @@ const card = {
   items: { ...list({ ...item, required: ["kind", "name"] }), description: "The instruction files, skills, programs, keys and tool servers of the folder. Names only." },
   complete: { ...flag, description: "False when AMC could not list everything." }, digest, words: orNull("What a person can do when AMC cannot tell.")
 };
-const folders = list(full({ id: { ...text, pattern: "^[a-f0-9]{16}$" }, path: text, since: orNull("When a person trusted it. Null when it counts because AMC was set up in it."), here: flag, there: { ...flag, description: "The folder is still there." } }));
+const folders = list(full({ id: { ...text, pattern: "^[a-f0-9]{16}$" }, path: text, since: orNull("When a person trusted it. Null when it counts because AMC was set up in it."), here: flag,
+  state: { ...text, enum: ["running", "stopped", "gone"], description: "Whether its own AMC runs. gone: the folder is not there any more, or belongs to another account of this computer." },
+  address: orNull("Where its own AMC answers, after it showed that it holds the keys of this folder. Null for this folder."), command: orNull("What a person types to start AMC there.") }));
 const refused = { "400": { description: "AMC did not understand the request." }, "403": { description: "Not an owner, not at this computer, a program, or a wrong password. Nothing was changed." } };
 const decided = { ...refused, "409": { description: "It changed since it was read, or AMC cannot read its list. Nothing was changed." }, "429": { description: "Too many wrong passwords." } };
 

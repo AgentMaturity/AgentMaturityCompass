@@ -10,8 +10,11 @@ export const nameOf = (path) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? pa
 const when = (since) => since === null ? "AMC was set up in it." : `Trusted since ${new Date(since).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.`;
 
 const row = (one) => html`<li class="pane fo-row">${ico("folder", 26)}<div><h3><bdi>${nameOf(one.path)}</bdi>${one.here && html` <span class="fo-tag">This folder</span>`}</h3>
-    <p class="fo-path"><bdi>${one.path}</bdi></p><p class="soft">${one.there ? when(one.since) : "This folder is not there any more. Take it off the list."}</p></div>
-  <div class="actions">${btn(one.there ? "Stop trusting it…" : "Take it off the list…", { act: "fo-end", val: one.id })}</div></li>`;
+    <p class="fo-path"><bdi>${one.path}</bdi></p>
+    <p class="soft">${one.state === "gone" ? "This folder is not there any more. Take it off the list." : when(one.since)}
+      ${one.address && "Your sign-in here ends when you sign in there."}</p>
+    ${one.state === "stopped" && (one.command ? html`<p>AMC does not run there. Type this in a terminal:</p>${cmd(one.command, null)}` : html`<p>AMC does not run there. Go to this folder in a terminal and type amc.</p>`)}</div>
+  <div class="actions">${one.address && btn("Open it", { to: one.address })}${btn(one.state === "gone" ? "Take it off the list…" : "Stop trusting it…", { act: "fo-end", val: one.id })}</div></li>`;
 
 export function foldersView({ owner, list }) {
   if (!owner) return html`${back("./settings", "Settings")}${lede("Folders.", "An owner decides which folders AMC trusts.", "Ask an owner of this folder.")}`;
@@ -27,9 +30,9 @@ export function foldersView({ owner, list }) {
 
 /** The box before a yes ends. */
 export function endView(one) {
-  return html`<h2 tabindex="-1">${one.there ? "Stop trusting" : "Take off the list"}: <bdi>${nameOf(one.path)}</bdi></h2>
-    <p>${one.there ? "New chats there leave out its instructions, skills, programs, keys and tool servers. What an open chat has read already stays in that chat." : "AMC forgets that you trusted it."} No file changes.</p>
+  return html`<h2 tabindex="-1">${one.state === "gone" ? "Take off the list" : "Stop trusting"}: <bdi>${nameOf(one.path)}</bdi></h2>
+    <p>${one.state !== "gone" ? "New chats there leave out its instructions, skills, programs, keys and tool servers. What an open chat has read already stays in that chat." : "AMC forgets that you trusted it."} No file changes.</p>
     <form data-act="fo-end-yes"><label for="fo-end-word">Your password</label>
       <input id="fo-end-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">
-      <div class="actions"><button type="submit" class="btn go">${one.there ? "Stop trusting it" : "Take it off the list"}</button>${btn("Not now", { act: "amc-shut" })}</div></form>`;
+      <div class="actions"><button type="submit" class="btn go">${one.state === "gone" ? "Take it off the list" : "Stop trusting it"}</button>${btn("Not now", { act: "amc-shut" })}</div></form>`;
 }
