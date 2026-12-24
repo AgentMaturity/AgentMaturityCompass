@@ -66,6 +66,7 @@ import { handleLifecycleRoute } from './lifecycleRouter.js';
 import { handleExampleRoute } from '../studio/exampleRuns.js';
 import { handleA4Route } from '../a4/a4Router.js';
 import { handleSkillsRoute } from './skillsRouter.js';
+import { handleHooksRoute } from '../extensions/hooksRouter.js';
 import { handleBringRoute } from './bringRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
@@ -180,6 +181,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleSkillsRoute
+  },
+  {
+    id: 'hooks',
+    description: "The hooks of this folder: what runs and when, the programs, the owner's trust in exactly this version, and a try (docs/NATIVE_HOOKS.md)",
+    prefixes: ['/api/v1/hooks'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleHooksRoute
   },
   {
     id: 'bring',

@@ -74,6 +74,7 @@ export const CANONICAL_NAV = [
     ["./profile", "Your profile", "Your account and how you sign in."],
     ["./about-you", "About you", "Choose what AIs may read about you."],
     ["./skills", "Skills", "Write and review instructions for chats."],
+    ["./hooks", "Hooks", "Let your own program check what an AI does."],
     ["./bring", "Bring your things", "Choose what to copy from other assistants."],
     ["./house-rules", "House rules", "Daily limits and tools for agents."],
     ["./toolbox", "All tools", "Find any page by its name or what it does."],
