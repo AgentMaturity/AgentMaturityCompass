@@ -1,7 +1,7 @@
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { placeName } from "./planWords.js";
-import { introduction, locationOf, reasons } from "./switchOn.js";
+import { editPaper, introduction, locationOf, reasons } from "./switchOn.js";
 
 const place = code => placeName(code).replace(/^the /, "The ");
 export const whereOf = ai => `${ai.name} · ${ai.onThisComputer ? "On this computer" : ai.place ? place(ai.place) : "Place not named"}`;
@@ -22,20 +22,23 @@ function row(s, r) {
       ${[...places, "another", "unknown"].map(id => pill(id === "another" ? "Another place" : id === "unknown" ? "I do not know" : place(id),
         r.provider + ":where:" + id, id === r.where))}</div>
       ${r.where === "another" && field(r, "code", "Two-letter country code or a place AMC knows", 128)}
-      ${where === "unknown" ? html`<p>Then AMC cannot allow it.</p>` : where && where !== s.place && html`<p>What allows that?</p>
+      ${where === "unknown" ? html`<p>Then AMC cannot allow it.</p>` : (r.where === "another" || where && where !== s.place) && html`<p>What allows that?</p>
         <div class="pills" role="group" aria-label="What allows that?">${Object.entries(reasons).map(([id, text]) => pill(text, r.provider + ":kind:" + id, id === r.kind))}</div>
         ${field(r, "reference", "Which one?", 200)}${field(r, "reviewedBy", "Who checked it?", 120)}`}`}</section>`;
 }
 
-export function aiPaper({ place: here, ais, practice, deviceModel, byHand }) {
+export function aiPaper({ place: here, ais, practice, deviceModel, byHand, added = [], changed = [], removedNames = [] }) {
   if (byHand) return html`<p>An operator wrote this list. Check the destinations under Plan activation.</p>`;
   return html`<article class="paper switch-paper"><p>The records stay on this computer, in ${placeName(here)}.</p>
     <p>${ais.length || practice || deviceModel ? "These AIs may be asked:" : "No AI may be asked."}</p>
-    <ul>${ais.map(a => html`<li>${whereOf(a)}${a.basisKind && html` · ${reasons[a.basisKind] ?? a.basisKind}${a.reference && html` · ${a.reference} · Checked by ${a.reviewedBy}`}`}</li>`)}
+    <ul>${ais.map(a => html`<li>${added.includes(a.provider) ? html`<strong>New</strong> · ` :
+      changed.includes(a.provider) && html`<strong>Changed</strong> · `}${whereOf(a)}${a.basisKind && html` · ${reasons[a.basisKind] ?? a.basisKind}${a.reference && html` · ${a.reference} · Checked by ${a.reviewedBy}`}`}</li>`)}
       ${practice && html`<li>AMC’s practice AI · On this computer</li>`}${deviceModel && html`<li>Built-in model · Reviewed examples only</li>`}</ul>
+    ${removedNames.length > 0 && html`<p>No longer allowed: ${removedNames.join(", ")}</p>`}
     <p>Every other AI is refused, for every agent here. Tools and pages on the network stay closed.</p></article>`;
 }
-function paper(s) {
+function paper(s, edit) {
+  if (edit) return html`${aiPaper(edit)}${edit.ask && html`<p>Two other people say yes before this counts. Until then the present list stays.</p>`}`;
   if (s.stage) return html`<p>The places and AIs stay as they are.</p>${aiPaper({ ...s.stored, place: s.place })}`;
   return html`${aiPaper({ place: s.place, practice: s.practice, deviceModel: s.device || s.stored?.deviceModel,
     ais: s.rows.filter(r => r.chosen).map(r => ({ ...r, place: locationOf(r, s.place), basisKind: locationOf(r, s.place) !== s.place && r.kind })) })}
@@ -62,10 +65,11 @@ const questions = {
 export function switchView(s) {
   const title = { start: s.strict ? "Switch the rules on" : "Switch these rules on?", place: "Where does this computer stand?",
     ais: "Which AIs may agents ask here?", paper: "Is this right?" }[s.step];
-  const action = s.step === "start" ? "Switch them on" : s.step === "paper" ? s.editing ? "I checked this. Save it" : "I checked this. Save it and ask the others" : "Next";
+  const edit = s.editing && s.step === "paper" ? editPaper(s) : null;
+  const action = edit?.ask ? "I checked this. Ask them" : s.step === "start" ? "Switch them on" : s.step === "paper" ? s.editing ? "I checked this. Save it" : "I checked this. Save it and ask the others" : "Next";
   return html`<div class="switch-on"><h2 tabindex="-1">${title}</h2>
     ${s.step !== "start" && !s.editing && html`<p class="tiny">Switch on for every agent${s.step !== "place" && s.place && " · " + place(s.place)}</p>`}
-    ${questions[s.step](s)}${s.error && html`<p role="alert">${s.error}</p>`}
+    ${questions[s.step](s, edit)}${s.error && html`<p role="alert">${s.error}</p>`}
     <div class="actions">${s.step !== "start" && btn("Back", { act: "switch-back", quiet: true })}
       ${btn(action, { act: "switch-next", go: true })}
       ${s.step === "start" && !s.strict && btn("Not now", { act: "switch-later", quiet: true })}

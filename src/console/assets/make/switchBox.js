@@ -55,7 +55,8 @@ function draw(state, focus) {
 function start(setup, pin, done) {
   key = "amc.switch." + JSON.stringify(pin);
   finish = done;
-  draw(restored(firstAnswers(setup)));
+  const initial = firstAnswers(setup);
+  draw(setup.wanted ? initial : restored(initial));
 }
 
 async function apply(later = false) {
@@ -90,14 +91,17 @@ export const switchActs = {
   }
 };
 
-export function changeList(api, saved) {
+export function changeList(api, saved, again = false) {
   const { allowedAis: stored, me } = api.state;
   if (!stored?.canChange || api.state.readOnly) return;
-  start({ editing: true, stored, choices: stored.choices, places: [stored.place], vocabulary: stored.vocabulary ?? [] },
-    [me.userId, "house", stored.registrySha256], async s => {
-      await apiNativeRequest(listPath, { method: "POST", nativeCsrfToken: me.nativeCsrfToken,
-        body: { expectedRegistrySha256: stored.registrySha256, ais: inspectBody(s).ais, clientRequestId: crypto.randomUUID() } });
-      await saved();
+  const wanted = again ? stored.waiting?.ais : undefined;
+  const choices = [...stored.choices, ...(wanted ?? []).filter(a => !stored.choices.some(c => c.provider === a.provider))];
+  const clientRequestId = crypto.randomUUID();
+  start({ editing: true, stored, choices, wanted, places: [stored.place], vocabulary: stored.vocabulary ?? [] },
+    [me.userId, "house", stored.registrySha256, again && stored.waiting?.approvalRequestId], async s => {
+      const result = await apiNativeRequest(listPath, { method: "POST", nativeCsrfToken: me.nativeCsrfToken,
+        body: { expectedRegistrySha256: stored.registrySha256, ais: inspectBody(s).ais, clientRequestId } });
+      await saved(result?.waiting && result.registrySha256 === stored.registrySha256);
     });
 }
 

@@ -6,8 +6,9 @@ import { owner } from "../self/facts.js";
 import { approvals } from "../self/policy.js";
 import { lead, waiting } from "../self/parts.js";
 import { locked } from "../self/reads.js";
-import { whereOf } from "../make/switchView.js";
-import { aiStatus, common, destinations, integrity, lastSet, limitRows, priceWarning, rules, toolsText, traffic } from "./facts.js";
+import { markedPaper } from "../make/switchOn.js";
+import { aiPaper, whereOf } from "../make/switchView.js";
+import { aiRequestText, aiStatus, common, destinations, integrity, lastSet, limitRows, priceWarning, rules, toolsText, traffic } from "./facts.js";
 
 const edit = s => owner(s.me) && !s.readOnly;
 const number = n => n.toLocaleString("en-GB");
@@ -74,11 +75,24 @@ function files(s) {
     <button type="button" class="icon-btn" data-act="amc-copy" data-val="${path}" aria-label="Copy the path ${path}">${ico("copy")}</button></div>`)}</div>`;
 }
 
+function aiReview(list, editable) {
+  const review = list?.waiting;
+  if (!review) return "";
+  const again = ["DENIED", "EXPIRED"].includes(review.status);
+  const finish = editable && review.status === "QUORUM_MET";
+  return html`<p dir="auto">${aiRequestText(review)}</p>
+    ${!again && html`<a class="link" href="./approvals?agent=default&amp;approval=${encodeURIComponent(review.approvalRequestId)}">Read the request</a>`}
+    ${finish && html`${aiPaper(markedPaper(list, review.ais))}
+      ${btn("Use the new list", { act: "use-ais", val: review.approvalRequestId, go: true })}`}
+    ${editable && again && btn("Ask again", { act: "ask-ais" })}`;
+}
+
 export function view(s) {
   const pending = waiting(s, "House rules");
   if (pending) return pending;
   const rows = limitRows(common(s.house));
   const policy = s.house?.approvals, canEdit = edit(s) && s.me.nativeCsrfToken;
+  const editList = canEdit && s.allowedAis?.canChange;
   return html`${lead("House rules.", "AMC checks actions that pass through it.", "An agent can have its own numbers. AMC cannot stop an agent it only watches.")}
     ${s.readOnly && html`<p role="alert">${s.problem || locked}</p>`}
     <div class="y-text" data-lamp>${numbers(s)}
@@ -92,10 +106,11 @@ export function view(s) {
       ${s.allowedAis?.practice && html`<p>AMC’s practice AI answers on this computer.</p>`}
       ${s.allowedAis?.deviceModel && html`<p>The built-in model may answer reviewed examples on this Mac.</p>`}
       <p>${aiStatus(s.allowedAis)}</p>
-      ${canEdit && s.allowedAis?.canChange && btn("Change", { act: "change-ais" })}</section>
+      ${editList && btn("Change", { act: "change-ais" })}
+      ${aiReview(s.allowedAis, editList)}</section>
     <p>${lastSet(s.house?.ruleSet)} ${pill(s,"sets","See rule sets")}</p>
     ${s.open === "sets" && drawer(s)}</div>
-    <div class="actions">${btn("See who decides what", { to: "./users", go: true })}${btn("See all agents", { to: "./fleet" })}
+    <div class="actions">${btn("See who decides what", { to: "./users", go: !(editList && s.allowedAis.waiting?.status === "QUORUM_MET") })}${btn("See all agents", { to: "./fleet" })}
     ${btn("Policy packs", { to: "./policypacks" })}</div>
     <section class="block"><h2>Who must say yes</h2>${approvals(policy, canEdit)}
       ${canEdit && policy?.state === "missing" && btn("Set up approval rules", { act: "setup" })}</section>

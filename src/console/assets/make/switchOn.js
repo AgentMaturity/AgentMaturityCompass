@@ -6,11 +6,13 @@ export const changed = "It changed while you were reading. Open it again.";
 export function firstAnswers(setup) {
   const { editing, places, choices, stored } = setup;
   const rows = [...choices].sort((a, b) => Number(!!b.project) - Number(!!a.project)).map(choice => {
-    const previous = stored?.ais?.find(ai => ai.provider === choice.provider);
+    const previous = (setup.wanted ?? stored?.ais)?.find(ai => ai.provider === choice.provider);
     const where = previous?.place ?? "";
     const another = where && ![...places, "US"].includes(where);
     return { ...choice, chosen: editing ? !!previous : !!choice.project, where: another ? "another" : where,
-      code: another ? where : "", kind: previous?.basisKind ?? "", reference: "", reviewedBy: "" };
+      code: another ? where : "", kind: previous?.basisKind ?? "", reference: previous?.reference ?? "", reviewedBy: previous?.reviewedBy ?? "",
+      localBasis: where === stored?.place && previous?.basisKind ?
+        { kind: previous.basisKind, reference: previous.reference, reviewedBy: previous.reviewedBy } : null };
   });
   return { ...setup, rows, step: editing ? "ais" : "start", place: stored?.place ?? stored?.jurisdiction ?? "",
     practice: editing ? stored.practice : true, device: false };
@@ -47,8 +49,10 @@ export function problem(s) {
 export function inspectBody(s) {
   const ais = s.rows.filter(row => row.chosen).map(row => {
     const jurisdiction = locationOf(row, s.place);
-    return { provider: row.provider, jurisdiction, ...(jurisdiction === s.place ? {} :
-      { basis: { kind: row.kind, reference: row.reference.trim(), reviewedBy: row.reviewedBy.trim() } }) };
+    const declaration = { provider: row.provider, jurisdiction };
+    const basis = jurisdiction === s.place ? row.localBasis : row;
+    return basis ? { ...declaration, basis: { kind: basis.kind, reference: basis.reference.trim(),
+      reviewedBy: basis.reviewedBy.trim() } } : declaration;
   });
   return { action: "inspect", jurisdiction: s.place, ...(!s.stage && { ais,
     ...(s.practice && { allowOfflineProbe: true }), ...(s.device && { allowDeviceExample: true }) }) };
@@ -67,4 +71,26 @@ export function introduction({ strict, count }) {
   const others = count === 1 ? "one other person says" : count ? `${count === 2 ? "two" : count === 3 ? "three" : count} other people say` : "the reviewers say";
   return strict ? `A strict plan counts for every agent in this workspace. First three short questions, then ${others} yes once more.`
     : `The plan is signed. Switched on, it counts for every agent in this workspace, and only the AIs you allow may be asked. ${others[0].toUpperCase() + others.slice(1)} yes once more.`;
+}
+
+export function markedPaper(stored, ais) {
+  const added = [], changed = [];
+  for (const ai of ais) {
+    const prior = stored.ais.find(a => a.provider === ai.provider);
+    if (!prior) added.push(ai.provider);
+    else if (["place", "basisKind", "reference", "reviewedBy"].some(k => (prior[k] ?? "") !== (ai[k] ?? "")))
+      changed.push(ai.provider);
+  }
+  const removedNames = stored.ais.filter(a => !ais.some(ai => ai.provider === a.provider)).map(a => a.name);
+  return { place: stored.place, practice: stored.practice, deviceModel: stored.deviceModel, ais, added, changed, removedNames,
+    ask: Boolean(stored.needsYes && (added.length || changed.length)) };
+}
+
+export function editPaper(s) {
+  const ais = inspectBody(s).ais.map(({ provider, jurisdiction, basis }) => {
+    const { name, onThisComputer } = s.rows.find(row => row.provider === provider);
+    return { provider, name, onThisComputer, place: jurisdiction, basisKind: basis?.kind,
+      reference: basis?.reference, reviewedBy: basis?.reviewedBy };
+  });
+  return markedPaper(s.stored, ais);
 }

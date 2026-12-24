@@ -96,3 +96,11 @@ export function aiStatus(list) {
   if (list?.state !== "ready") return "AMC could not check this list. Ask the operator to check the signed settings.";
   return [!list.ais.length && "No company or local program is allowed yet.", !list.canChange && "Only an owner can change this."].filter(Boolean).join(" ");
 }
+
+export function aiRequestText(waiting) {
+  const { askedBy, ais, yes, needed, status, note } = waiting;
+  const names = ais.map(ai => ai.name).join(", ");
+  const answer = status === "DENIED" ? note || "Someone said no." : status === "EXPIRED" ? "Nobody answered in time."
+    : `${yes} of ${needed} people said yes.`;
+  return `${askedBy} asked to allow ${names}. ${answer}`;
+}

@@ -78,7 +78,8 @@ const write = action => async (value, control, api) => {
       return api.toast(error.message, { stay: true });
     api.shut();
     const message = error.code === "SAVE_INCOMPLETE" ? error.message :
-      error.code === "RULES_CHANGED" ? changed :
+      error.code === "RULES_CHANGED" || error.code === "AI_LIST_CHANGED" ? changed :
+      ["AI_REVIEW_OPEN", "AI_REVIEW_REQUIRED"].includes(error.code) ? error.message :
       error.status === 400 ? "This number does not work here." :
       action === apply && (!error.status || error.status >= 500) ? "AMC may have changed part of the rules. Check the files before trying again." :
       error.code === "APPROVAL_SETUP_CONFLICT" ? "There are approval rules already." : issue(error);
@@ -126,10 +127,22 @@ async function saveRule(_, api, form) {
   api.draw({ ...await load(api), message: response.applied ? "AMC saved the approval rule." : changed });
 }
 
+async function savedList(api, pending) {
+  api.draw({ ...await load(api), message: pending ? "AMC asked for approval. The present list stays." :
+    "The list of AIs has changed for every agent." });
+}
+
 export const acts = {
   ...switchActs,
-  "change-ais": (_value, _button, api) => changeList(api, async () =>
-    api.draw({ ...await load(api), message: "The list of AIs has changed for every agent." })),
+  "change-ais": (_value, _button, api) => changeList(api, pending => savedList(api, pending)),
+  "ask-ais": (_value, _button, api) => changeList(api, pending => savedList(api, pending), true),
+  "use-ais": write(async (approvalRequestId, api) => {
+    const list = api.state.allowedAis;
+    if (!list?.canChange || list.waiting?.status !== "QUORUM_MET" || list.waiting.approvalRequestId !== approvalRequestId) return;
+    await apiNativeRequest(listPath, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken,
+      body: { approvalRequestId, expectedRegistrySha256: list.registrySha256, clientRequestId: crypto.randomUUID() } });
+    await savedList(api, false);
+  }),
   editRule(key, _, api) {
     if (!owner(api.me) || api.state.readOnly || api.state.busy) return;
     api.set({ review: null });
