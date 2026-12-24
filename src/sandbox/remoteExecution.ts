@@ -135,8 +135,9 @@ const MAX_OUTPUT_BYTES = 64_000;
 const DEFAULT_MEMORY_MB = 1024;
 const DEFAULT_CPUS = 1;
 
+/** The command never ran, so nothing has to be settled afterwards. */
 function refusedOutcome(reason: string, cancelled: boolean, receipt?: RemoteContainmentReceipt): SandboxOutcome {
-  return { confined: false, backend: "none", failure: { kind: "unavailable", reason }, exitCode: null, timedOut: false, cancelled,
+  return { confined: false, backend: "none", notStarted: true, failure: { kind: "unavailable", reason }, exitCode: null, timedOut: false, cancelled,
     stdout: "", stderr: "", writableRoots: [], treeExitProven: false, ...(receipt ? { remote: recorded(receipt) } : {}) };
 }
 
@@ -171,7 +172,7 @@ export async function runRemoteShell(remote: RemoteSettings, input: {
   let result: RemoteExecutionResult;
   try { result = await backend.run(request); }
   catch (error) {
-    return { ...refusedOutcome("", policy.signal?.aborted ?? false), failure: { kind: "runner-failure",
+    return { ...refusedOutcome("", policy.signal?.aborted ?? false), notStarted: undefined, failure: { kind: "runner-failure",
       reason: `the remote execution backend "${backendName}" failed: ${error instanceof Error ? error.message : String(error)}; whether the command ran is unknown.` } };
   }
   if (result.kind === "refused") return refusedOutcome(`${result.reason}; the command was not run.`, policy.signal?.aborted ?? false, result.receipt);
