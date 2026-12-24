@@ -21,8 +21,10 @@ import type { AgentLoopCliIo } from "../../cli-agent-options.js";
 import { readHeadlessPrompt, readProcessStdin, RUN_EXIT_CODES } from "../agentLoopOutputOptions.js";
 import { AskAnswer, askJson, plainLine, recordLines, type AskOutput, type AskResult } from "./askAnswer.js";
 import { earlierRecord, findAi, splitAi, type AskAi } from "./askAi.js";
+import { askForShape } from "./askShape.js";
 import { setupDeps } from "./askSetup.js";
 import { AskRefusal, FAULT, LOCKED, NEW_FOLDER, NO_QUESTION, NO_TOOL_RULES, NOBODY_FOR_A_YES, SET_UP, STAYED_LOCKED, waitsForYes, WRONG_FILE } from "./askWords.js";
+import { readShape } from "./shapeFile.js";
 
 export const ASK_TOOLS = ["none", "read", "ask"] as const;
 
@@ -31,6 +33,7 @@ export interface AskOptions {
   readonly file?: readonly string[]; readonly image?: readonly string[];
   readonly tools?: typeof ASK_TOOLS[number]; readonly stop?: readonly string[];
   readonly continue?: boolean; readonly from?: string;
+  readonly shape?: string;
   readonly json?: boolean; readonly events?: boolean; readonly quiet?: boolean;
 }
 
@@ -47,6 +50,12 @@ export const askHost = (setUp: AskHost["setUp"]): AskHost => ({ setUp, readStdin
   write: text => { process.stdout.write(text); }, error: line => { console.error(line); }, exit: code => { process.exitCode = code; } });
 
 function conflict(opts: AskOptions): string | null {
+  if (opts.shape !== undefined) {
+    if (opts.tools !== undefined && opts.tools !== "none") return "A question with a shape uses no tools. Leave out --tools.";
+    if (opts.continue || opts.from !== undefined) return "A question with a shape starts a record of its own. Leave out --continue and --from.";
+    if (opts.events) return "A question with a shape prints one object at the end. Leave out --events.";
+    if (opts.stop?.length) return "A question with a shape asks the AI at most twice. Leave out --stop.";
+  }
   if (opts.json && opts.events) return "Choose one of --json and --events.";
   if (opts.continue && opts.from !== undefined) return "Choose one of --continue and --from.";
   if (opts.ai !== undefined && (opts.provider !== undefined || opts.model !== undefined)) return "Name the AI once: --ai <company>/<model>, or --provider with --model.";
@@ -135,6 +144,7 @@ export async function runAsk(words: readonly string[], opts: AskOptions, host: A
   try {
     const wrong = conflict(opts);
     if (wrong !== null) throw new AskRefusal(wrong);
+    const shape = opts.shape === undefined ? null : readShape(opts.shape, process.cwd());
     goToFolder(person);
     if (opts.tools === "ask" && !person()) throw new AskRefusal(NOBODY_FOR_A_YES);
     const question = await questionOf(words, opts, host), folder = process.cwd();
@@ -152,6 +162,16 @@ export async function runAsk(words: readonly string[], opts: AskOptions, host: A
     ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...address }, setupDeps(host.error, person()));
     const { tools, maxTokens } = chatDefaults(folder, ai.provider, ai.model);
     const thinking = usualThinking(folder, earlier === null ? {} : { forkFrom: earlier.id }, { ...ai, tools }).flags.effort;
+    if (shape !== null) {
+      const { value, problem, result: end } = await askForShape({ folder, agentId, ai, question, shape, route: address, maxTokens: Number(maxTokens),
+        ...(thinking === undefined ? {} : { effort: thinking }), ...(opts.image === undefined ? {} : { images: opts.image }) });
+      result = end;
+      if (opts.json) host.write(askJson(ai, end, problem ?? undefined)); else if (value !== null) host.write(`${JSON.stringify(value)}\n`);
+      if (problem !== null) host.error(problem);
+      if (!opts.quiet && !opts.json && end.record !== null) host.error(recordLines(ai, end.record));
+      host.exit(end.exitCode);
+      return;
+    }
     const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
       ...(opts.baseUrl === undefined ? [] : ["--base-url", opts.baseUrl]), ...(opts.credential === undefined ? [] : ["--credential", opts.credential]),
       "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...(thinking === undefined ? [] : ["--effort", thinking]),

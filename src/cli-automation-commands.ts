@@ -18,6 +18,7 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
     .option("--ai <company/model>", "the AI to ask, for example ollama/llama3.2")
     .option("--file <name>", "take a file of this folder along; repeat it for more", collect)
     .option("--json", "print one JSON object for a program")
+    .option("--shape <file>", "get an object that a program can read; the file holds its JSON schema")
     .option("--continue", "go on with the newest question of this folder, in a copy")
     .addOption(more("--from <record>", "go on with this record, in a copy"))
     .addOption(more("--provider <id>", "the AI company alone; with --model it is the same as --ai"))

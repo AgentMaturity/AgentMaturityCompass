@@ -85,20 +85,48 @@ it into `AMC_EXPECTED_MONITOR_FINGERPRINT`, the line shows a command without it.
 
 `--quiet` leaves the line out. The record is written all the same.
 
+## An object for a program
+
+`--shape invoice.json` makes the answer an object with exactly the fields that you name. The file holds a
+[JSON schema](https://json-schema.org/) that describes an object:
+
+```json
+{
+  "type": "object",
+  "properties": { "number": { "type": "string" }, "total": { "type": "number" } },
+  "required": ["number", "total"],
+  "additionalProperties": false
+}
+```
+
+```
+amc ask "Take out the number and the total" --shape invoice.json < invoice.txt
+{"number":"A-17","total":12.5}
+```
+
+AMC checks the object on this computer. When it does not fit, AMC asks once more. After two wrong answers it prints
+nothing and ends with 1. The check is about the shape: whether the values are right is for you to look at.
+
+- The question uses no tools and starts a record of its own, so `--tools`, `--continue`, `--from`, `--stop` and `--events` do not go along.
+- The file is one file on this computer, up to 64 KB. AMC fetches nothing from the web, also not for a `$ref` inside it.
+- The AI has to be able to use functions. The stand-in cannot, and some small models on your own computer cannot either.
+- The record holds the fingerprint of the file (`shasum -a 256 invoice.json`), both answers, the second try and the
+  result. It holds the place of the file only when it lies inside the folder.
+
 ## For programs
 
 `--json` prints one object, also when AMC refuses:
 
 | Field | What it holds |
 |---|---|
-| `answer` | The answer, or `null` when AMC refused |
+| `answer` | The answer, with `--shape` the object, or `null` when there is none |
 | `ended` | How the turn ended, for example `complete` |
 | `exitCode` | The end code |
 | `record` | The record, or `null` |
 | `check` | The command that checks the record |
 | `ai` | The AI, as `--ai` takes it |
 | `usage` | What the AI company reported, with an estimate of the cost where AMC knows the price |
-| `refusal` | Only when AMC refused: the reason in one sentence |
+| `refusal` | Only when AMC refused, or when no answer had the shape: the reason in one sentence |
 
 `--events` prints every event as one line of JSON, the same as `amc agent-loop run --output-format stream-json`
 ([Headless runs](NATIVE_HEADLESS.md)).

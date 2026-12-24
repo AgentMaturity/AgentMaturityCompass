@@ -217,7 +217,7 @@ Validation packages leave out a session with an erased input, an erased input th
 ## What this is not
 
 - Not `--input-format stream-json`: a multi-turn stdio protocol already exists, `amc acp` ([ACP](ACP.md)).
-- Not a structured-output contract (`--json-schema`): a post-hoc check on the final message would not be one. Deferred
-  until the loop's validation seam can enforce it.
+- Not a structured-output contract: `agent-loop run` has no `--json-schema`. One question whose answer has to be an
+  object with certain fields is `amc ask --shape <file>` ([Ask one question](ASK.md#an-object-for-a-program)).
 - Not a bill. The result holds the usage that the AI company reported and an estimate of the cost, where AMC knows the
   price of the model. The company's own bill counts.
