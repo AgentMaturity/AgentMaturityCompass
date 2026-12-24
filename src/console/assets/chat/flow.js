@@ -23,7 +23,7 @@ const asked = ({ text, files, ai: { provider, model, helperId } }) => ({
 /** The state of the page as the parts draw it: the turns of the open chat, and whether somebody writes in it. */
 export function now(state) {
   const { open, chat, sent, times, ends = [], fail } = state, task = chat?.task ?? null, mine = sent?.open === open;
-  const all = (chat ? turnsOf(chat.events, task) : []).map((turn, index) => ({ ...turn, at: turn.at ?? times[index] ?? null, ...ends[index] }));
+  const all = (chat ? turnsOf(chat.events, task) : []).map((turn, index) => ({ ...turn, ...ends[index], at: turn.at ?? times[index] ?? null }));
   // Another AI answers the last question once more: until AMC has the copy of the chat, the old try does not count.
   const told = mine && !sent.there ? all.slice(0, sent.before) : all;
   const waits = Boolean(mine && told.length <= sent.before), busy = (waits && !fail && !state.pending) || writing(task);

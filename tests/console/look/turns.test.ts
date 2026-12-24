@@ -95,7 +95,9 @@ describe("what stands under an answer", () => {
   test("how long an answer took and what it cost stand at the right answer, also when old rows are missing or a turn never ended", () => {
     const row = (type: string, ts: number, more = {}) => ({ type, ts, ...more }), cost = { usd: 0.5, estimate: false };
     expect(endsOf([row("turn/end", 5000), row("turn/start", 6000), row("turn/start", 7000), row("turn/end", 9000, { cost }), row("turn/seal", 9001), row("turn/start", 9500)], 3))
-      .toEqual([null, { took: null, cost: null }, { took: 2000, cost }]);
+      .toEqual([null, { at: 9000, took: 2000, cost }, null]); // the last question has no answer, so it does not take the line of the one before
+    expect(endsOf([row("turn/end", 5000), row("turn/start", 6000), row("turn/end", 9000)], 3)).toEqual([null, { at: 5000, took: null, cost: null }, { at: 9000, took: 3000, cost: null }]);
+    expect(timesOf([row("turn/start", 1), row("turn/end", 2), row("turn/start", 3)], 2)).toEqual([2, null]);
     expect(endsOf([], 2)).toEqual([null, null]);
   });
 

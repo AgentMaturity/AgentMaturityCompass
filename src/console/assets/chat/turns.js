@@ -84,24 +84,23 @@ function programTurns(events, task) {
   return turns;
 }
 
-/** When each of `count` answers was complete, by the rows of the record. Counted from the end: old rows can be missing. */
-export function timesOf(rows, count) {
-  const ends = rows.filter(({ type }) => type === "turn/end").map(({ ts }) => ts);
-  return Array.from({ length: count }, (_, index) => ends[ends.length - count + index] ?? null);
-}
-
-/** What stands at each of `count` answers in the record: how long it took from the question on, in milliseconds, and its cost. */
+/**
+ * What the record says about each of `count` answers: when it was complete, how long it took from the question on in milliseconds,
+ * and its cost. null for a turn that never ended. Counted from the end: old rows can be missing.
+ */
 export function endsOf(rows, count) {
-  const ends = [];
+  const turns = [];
   let start = null;
   for (const { type, ts, cost } of rows) {
-    if (type === "turn/start") start = ts;
+    if (type === "turn/start") { turns.push(null); start = ts; }
     if (type !== "turn/end") continue;
-    ends.push({ took: start === null ? null : Math.max(0, ts - start), cost: cost ?? null });
+    if (start !== null) turns.pop();
+    turns.push({ at: ts, took: start === null ? null : Math.max(0, ts - start), cost: cost ?? null });
     start = null;
   }
-  return Array.from({ length: count }, (_, index) => ends[ends.length - count + index] ?? null);
+  return Array.from({ length: count }, (_, index) => turns[turns.length - count + index] ?? null);
 }
+export const timesOf = (rows, count) => endsOf(rows, count).map((end) => end?.at ?? null);
 
 const many = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
 /** A length of time in words: "under a second", "12 seconds", "2 minutes 5 seconds", "1 hour 3 minutes". */
