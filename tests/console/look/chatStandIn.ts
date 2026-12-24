@@ -102,6 +102,9 @@ export class ChatStandIn {
   skills: Json[] | null = null;
   /** What the account keeps about the list of chats, or null: this AMC does not keep it, so the browser does. */
   marks: Record<string, { away?: number; pinned?: true }> | null = {};
+  /** What stands in the terminal: rows of the list and their words. */
+  terminal: { row: Json & { number: string }; events: ChatEvent[] }[] = [];
+  terminalNotes: string[] = [];
   /** After so many chats the time of one search is over. */
   searchedAtOnce = 256;
   /** Answers one request in place of the stand-in. "gone": the line is cut before AMC took it. "lost": after it took it. */
@@ -273,6 +276,23 @@ export class ChatStandIn {
         if (Object.keys(mark).length === 0) delete this.marks[chatId]; else this.marks[chatId] = mark;
       }
       done(200, { marks: this.marks, ...(method === "GET" && { problem: null, closed: [...this.chats.values()].filter(({ view, gone }) => !gone && view.archived).length }) });
+      return true;
+    }
+    const [ofTerminal, session, further] = /^\/api\/v1\/chats\/terminal(?:\/([^/]+)(\/go-on)?)?$/.exec(path) ?? [];
+    if (ofTerminal !== undefined) {
+      const one = this.terminal.find(({ row }) => row.number === session);
+      if (this.marks === null) refuse(403, "CHAT_PRIVATE");
+      else if (session === undefined) done(200, { chats: this.terminal.map(({ row }) => row), notes: this.terminalNotes });
+      else if (!one) refuse(404, "NATIVE_CHAT_NOT_FOUND");
+      else if (further === undefined) done(200, { chat: one.row, events: one.events, droppedEvents: 0 });
+      else if (one.row.state === "busy") refuse(409, "NATIVE_CHAT_IN_TERMINAL", "This chat is open in a terminal. End it there, then go on here.");
+      else {
+        const ai = one.row.ai as Pick<ChatView, "provider" | "model">, next = this.add([], { ...ai, title: String(one.row.name), state: "idle" });
+        next.events.push(...one.events);
+        next.view = { ...next.view, nextCursor: next.events.length };
+        this.terminal = this.terminal.filter((other) => other !== one);
+        done(202, this.#shown(next));
+      }
       return true;
     }
     if (path === "/api/v1/chats/search") {

@@ -10,6 +10,8 @@ A chat that worked with a folder can go on in a copy that has all of its steps. 
 
 The terminal knows your chats by name. `amc sessions list` shows the ones you began in the browser and the ones of the terminal, and words after it find a chat by its name. `amc session open`, `rename`, `away` and `back` go on with a chat, name it and sort it. `amc chat --continue` passes over chats of the browser and names the command that copies the newest one.
 
+The list on the page shows the chats that you began in the terminal. You can read them there, and **Go on here** copies one with all its steps into a new chat of the page. With several accounts they stand only in the terminal, because their record does not say who wrote them. New routes: `GET /api/v1/chats/terminal`, `GET /api/v1/chats/terminal/<number>` and `POST /api/v1/chats/terminal/<number>/go-on`.
+
 You can find a chat by words that were said in it. In the list, press **Look in what was said too** or Enter. In the terminal, type `amc session find <words>`. AMC keeps no list of the words and writes down nowhere what you looked for. New route: `POST /api/v1/chats/search`.
 
 Chats that the usual clean-up moved into the signed archive stay in bookmarks, in monitoring reports, in the check before an update, in the view of traces and in the search for a privacy request, as long as their words are there.

@@ -61,7 +61,21 @@ Type in **Search your chats**. The list shows the chats whose name holds these l
 
 Capital letters and accents make no difference. When you type two words or more, all of them must stand in the same message or answer. AMC hides keys and passwords that it recognizes in the line.
 
-A search looks for about three seconds. When there are more chats, press **Go on searching**. AMC keeps no list of the words in your chats, so it reads them anew each time. It writes down nowhere what you looked for, and no AI gets the words. Words that were deleted are not found. The page finds the chats that you began in the browser with this agent, the terminal finds those of the terminal too.
+A search looks for about three seconds. When there are more chats, press **Go on searching**. AMC keeps no list of the words in your chats, so it reads them anew each time. It writes down nowhere what you looked for, and no AI gets the words. Words that were deleted are not found. The page and the terminal look in the chats that their list shows.
+
+## Chats of the terminal on the page
+
+The list on the page also shows the chats that you began in the terminal, with **Terminal** in the second line. They come a moment after the others, because AMC reads and checks the whole record for them. Press one to read it, with its steps.
+
+**Go on here** copies the chat with all its steps into a new chat of the page, for the same AI. The one in the terminal stays as it is and leaves the list, and the pin goes along. **Copy the command for the terminal** gives you `amc session open` with the number, to go on there.
+
+A chat that used tools goes on as a chat with a folder. It can use the tools that the rules of the folder allow today, and asks before it changes something.
+
+AMC copies nothing, and says why, when the chat is still open in a terminal, when its last answer was cut off, when its AI works only in the terminal, or when it holds something that does not fit into a [copy](#copy-a-whole-chat).
+
+When you delete the words of the copy, the chat of the terminal comes back into the list: it holds the same words. Delete it with `amc session delete`.
+
+In a workspace with several accounts the page shows no chats of the terminal, also not to an owner. Their record does not say who wrote them. Without an account they stand only in the terminal too.
 
 ## Your chats in the terminal
 
@@ -100,6 +114,9 @@ The file holds 2,000 marks at most. Without an account on this computer, or when
 | `GET /api/v1/chats/marks?agentId=` | Your marks, and how many chats with this agent are closed for good |
 | `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back. `"pinned":true` pins, `null` takes the pin off |
 | `POST /api/v1/chats/search?agentId=` | Looks in what was said: `{"words":"tomatoes"}`. `after` in the answer is set when the time was over: send the same words with it to go on |
+| `GET /api/v1/chats/terminal?agentId=` | The chats that were begun in the terminal, and notes about those that are not there |
+| `GET /api/v1/chats/terminal/<number>?agentId=` | One of them, with its words and steps |
+| `POST /api/v1/chats/terminal/<number>/go-on?agentId=` | Copies it into a new chat: `{"clientRequestId":"<uuid>"}`. The same number gives the same copy |
 | `GET /api/v1/chats/<number>/delete-words?agentId=` | Says whether AMC can delete the words of the chat, and what you should know first. Changes nothing |
 | `POST /api/v1/chats/<number>/delete-words?agentId=` | Deletes the words of a chat that is closed for good: `{"confirmed":true}` |
 

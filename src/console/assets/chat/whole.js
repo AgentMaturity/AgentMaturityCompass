@@ -1,11 +1,13 @@
-// A whole chat goes on in a new one, with its steps: a chat with a folder, also after the rules of the folder changed.
+// A whole chat goes on in a new one, with its steps: a chat of the terminal, and a chat with a folder, also after the rules of
+// the folder changed.
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { newNumber } from "./ask.js";
 import { field, keepDraft } from "./bar.js";
 import { now, openChat, put } from "./flow.js";
 import { pinAlong } from "./marks.js";
-import { act, canMove } from "./server.js";
+import { act, canForget, canMove, goOnHere, terminalChats } from "./server.js";
+import { agent } from "./taskAddress.js";
 import { over } from "./turns.js";
 
 const tries = new Map(); // the number of a request whose answer got lost, by the number of the chat: a second press makes no second copy
@@ -56,7 +58,22 @@ export const newRules = (view) => rulesChanged(view) && html`<p class="c-goes" i
   It can go on in a copy with all its steps. The copy takes its place in the list and can use the tools that the rules allow today.</p>
   <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`;
 
+/** The chats of the terminal come after the others. Only an account on this computer gets them. */
+export async function addTerminal(api) {
+  if (api.state.readOnly || !canForget(api.state.sorted)) return;
+  const { tasks, notes } = await terminalChats().catch(() => ({ tasks: [], notes: ["AMC could not read the chats of the terminal. Load the page again."] }));
+  if (api.state.signedOut || tasks.length + notes.length === 0) return;
+  api.draw({ chats: [...api.state.chats.filter((task) => !task.terminal), ...tasks].sort((one, two) => two.updatedAt - one.updatedAt), terminalNotes: notes });
+}
+
+/** Stands in place of the message bar below a chat of the terminal. */
+export const terminalEnd = ({ task, changing }) => html`<div class="pane c-over"><p>This chat was begun in the terminal. To go on here, AMC copies it with all its steps.
+  The one in the terminal stays as it is.</p><div class="actions">${btn("Copy the command for the terminal", { act: "amc-copy", icon: "copy",
+    val: `amc session open ${task.taskId}${agent() === "default" ? "" : ` --agent ${agent()}`}` })}${btn("Go on here", { act: "go-on-here", go: true, icon: "chat", off: changing })}</div></div>`;
+
 export const wholeActs = {
+  "go-on-here": (_, __, api) => copyWhole(api, (clientRequestId) => goOnHere(api.state.chat.task.taskId, clientRequestId),
+    { replaces: true, next: "From here the chat goes on on this page." }),
   "new-rules": (_, __, api) => rulesChanged(now(api.state)) && copyWhole(api, (clientRequestId) =>
     act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, replaces: true }), { replaces: true, next: "From here the new rules count." })
 };

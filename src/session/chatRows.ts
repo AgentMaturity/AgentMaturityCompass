@@ -2,7 +2,8 @@
  * The chats of one person at a terminal: the ones that this person began in the browser, and the ones of the terminal.
  * `amc sessions list`, `amc session open` and the commands beside it use these rows, and so does the chat of the terminal.
  *
- * The record of a terminal chat does not say who wrote it. In a folder with several accounts only an owner sees them.
+ * The record of a terminal chat does not say who wrote it. In a folder with several accounts only an owner sees them, and
+ * on the page nobody does.
  */
 import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
 import { firstPerson } from "../auth/firstPerson.js";
@@ -48,10 +49,12 @@ export interface ChatList {
   readonly history: SessionEventHistory;
   readonly unreadable: ReturnType<typeof loadListableSessionHistory>["unreadable"];
 }
-export interface ChatRowOptions { readonly amcHome?: string }
+/** `signedIn`: the person who is signed in to the page. Without it, the one at this terminal. */
+export interface ChatRowOptions { readonly amcHome?: string; readonly signedIn?: string }
 
 const OTHER_ACCOUNT = "The chats of the browser belong to another account. Your account in AMC needs the same name as your account on this computer.";
 const OWNER_ONLY = "The record of a terminal chat does not say who wrote it. With several accounts only an owner sees them.";
+const SEVERAL = "The record of a terminal chat does not say who wrote it. With several accounts these chats stand only in the terminal.";
 const NO_ACCOUNTS = "AMC cannot check the accounts of this folder, so it does not show whose chats these are. Type: amc doctor";
 const NO_BROWSER = "AMC cannot check the records of the chats from the browser, so it does not show whose they are.";
 
@@ -62,13 +65,14 @@ export function assertChatPerson(workspace: string): void {
   if (agentMarker() !== null || getMode(workspace) === "agent") throw new NativeTaskServiceError("CHAT_PRIVATE", 403, "Only a person can open this list.");
 }
 
-/** Who sits at this terminal: the account named as the computer account, or the only account when it has no name yet. */
-function personHere(workspace: string): { readonly person: string | null; readonly named: boolean; readonly seesTerminal: boolean; readonly alone: boolean; readonly note?: string } {
+/** Who sits at this terminal: the account named as the computer account, or the only account when it has no name yet. On the page it is who signed in. */
+function personHere(workspace: string, signedIn?: string): { readonly person: string | null; readonly named: boolean; readonly seesTerminal: boolean; readonly alone: boolean; readonly note?: string } {
   let users: readonly UserRecord[];
   try { users = pathExists(usersConfigPath(workspace)) ? listVerifiedUsers(workspace).users : []; }
   catch { return { person: null, named: false, seesTerminal: false, alone: false, note: NO_ACCOUNTS }; }
   const here = terminalPerson(workspace) ?? THIS_COMPUTER;
   const alone = users.filter(user => user.status === "ACTIVE").length < 2;
+  if (signedIn !== undefined) return { person: signedIn, named: true, seesTerminal: alone, alone };
   const account = here === THIS_COMPUTER ? firstPerson(users) : users.find(user => user.userId === here);
   return { person: account?.userId ?? THIS_COMPUTER, named: account !== undefined || users.length === 0, alone,
     seesTerminal: alone || account?.roles.includes("OWNER") === true };
@@ -92,12 +96,19 @@ function deletedChats(history: SessionEventHistory): ReadonlySet<unknown> {
   }));
 }
 
+/** The chats of the terminal that go on in a chat of the browser, one that is not closed for good. */
+function goneOn(history: SessionEventHistory, browser: readonly NativeTaskDescriptor[] | null): ReadonlySet<unknown> {
+  const goOn = new Set(browser?.flatMap(chat => chat.wordsDeletedAt === undefined && (!chat.closed || chat.continuedBy !== undefined) ? [chat.sessionId] : []));
+  return new Set(history.events.flatMap(row => row.event_type === "session/open" && goOn.has(row.session_id)
+    ? [(JSON.parse(row.meta_json) as { parentSession?: { sessionId?: unknown } }).parentSession?.sessionId] : []));
+}
+
 const stateOf = (session: NativeSessionSummary): ChatRow["state"] =>
   session.state === "sealed" ? "closed" : session.state === "active" ? "busy" : session.state === "interrupted" ? "stopped" : "open";
 
 export function listChats(workspace: string, agentId: string, options: ChatRowOptions = {}): ChatList {
-  assertChatPerson(workspace);
-  const { history, unreadable } = loadListableSessionHistory(workspace), here = personHere(workspace), notes = here.note ? [here.note] : [];
+  if (options.signedIn === undefined) assertChatPerson(workspace);
+  const { history, unreadable } = loadListableSessionHistory(workspace), here = personHere(workspace, options.signedIn), notes = here.note ? [here.note] : [];
   const sorted = here.person === null ? null : chatMarks(here.person, options), marks: Readonly<Record<string, ChatMark | undefined>> = sorted?.marks ?? {};
   if (sorted?.problem) notes.push(sorted.problem);
   const put = (number: string, messages: number): boolean => messages <= (marks[number]?.away ?? -1);
@@ -105,7 +116,7 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
   const descriptors = new NativeTaskDescriptors(workspace);
   let kept: NativeTaskDescriptor[] | null = null;
   try { kept = [...descriptors.scan()]; } catch { notes.push(NO_BROWSER); }
-  const ofBrowser = new Set(kept?.map(chat => chat.sessionId)), help = helpers(history), deleted = deletedChats(history);
+  const ofBrowser = new Set(kept?.map(chat => chat.sessionId)), help = helpers(history), deleted = deletedChats(history), moved = goneOn(history, kept);
   const sessions = new Map(summarizeNativeSessions(workspace, agentId, history).map(session => [session.sessionId, session]));
 
   const mine = (kept ?? []).filter(chat => here.person !== null && browserPerson(chat.principalId) === here.person && chat.agentId === agentId
@@ -122,9 +133,9 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
 
   // Without the records of the browser chats AMC cannot leave them out here, and one of them can be somebody else's.
   const terminal = [...sessions.values()].filter(session => session.source === "native" && session.agentId === agentId
-    && !ofBrowser.has(session.sessionId) && !help.has(session.sessionId) && !deleted.has(session.sessionId));
+    && !ofBrowser.has(session.sessionId) && !help.has(session.sessionId) && !deleted.has(session.sessionId) && !moved.has(session.sessionId));
   const shown = here.seesTerminal && (kept !== null || here.alone) ? terminal : [];
-  if (terminal.length > 0 && !here.seesTerminal && here.note === undefined) notes.push(OWNER_ONLY);
+  if (terminal.length > 0 && !here.seesTerminal && here.note === undefined) notes.push(options.signedIn === undefined ? OWNER_ONLY : SEVERAL);
   const rows = new Map<string, EvidenceEvent[]>(shown.map(session => [session.sessionId, []]));
   for (const row of history.events) if (row.event_type === "user/message" || row.event_type === "request/header") rows.get(row.session_id)?.push(row);
   const all: ChatRow[] = [...browser, ...shown.map(session => {

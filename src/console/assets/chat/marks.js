@@ -89,7 +89,7 @@ export async function marksAgain(api) {
 }
 
 /** What stands open after a chat left the list: the newest of the others, or a new one. */
-export const nextOpen = (state) => shown(state)[0]?.taskId ?? "new";
+export const nextOpen = (state) => shown(state).find(({ terminal }) => !terminal)?.taskId ?? "new";
 
 const ORDER_ICONS = { days: "list", name: "edit", ai: "cloud", copies: "copy" }, FILTER_ICONS = { all: "chat", waits: "approvals", folder: "folder" };
 const showList = (_, button, api) => menu(api, button, "Order of your chats", html`${Object.entries(ORDERS).map(([order, words]) =>
@@ -136,6 +136,6 @@ export const markActs = {
     if (api.state.readingList !== token || api.state.signedOut) return;
     // The open chat can have gone on while the list was on its way.
     const list = read.map((task) => (task.taskId === mine?.taskId && task.revision < mine.revision ? mine : task));
-    drawList(api, { archived, chats: [...list, ...api.state.chats.filter((task) => task.helperId)].sort((a, b) => b.updatedAt - a.updatedAt) });
+    drawList(api, { archived, chats: [...list, ...api.state.chats.filter((task) => task.helperId || task.terminal)].sort((a, b) => b.updatedAt - a.updatedAt) });
   }
 };

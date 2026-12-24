@@ -14,6 +14,9 @@ import { nativeTaskNames } from "../studio/nativeTaskNames.js";
 import { LONGEST_SEARCH, searchChats } from "../studio/nativeTaskSearch.js";
 import { NativeTaskServiceError, type NativeTaskActor } from "../studio/nativeTaskTypes.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
+import { listChats, type ChatList, type ChatRow } from "../session/chatRows.js";
+import { assertNativeExecutionIdentity } from "../studio/nativeAdmission.js";
+import { readNativeTaskProjection } from "../studio/nativeTaskProjection.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 import { bodyJsonSchema, sendFailure, type NativeTaskApiContext } from "./nativeTasksRouter.js";
 
@@ -23,8 +26,12 @@ const changes = z.strictObject({ chats: z.record(chatNumber, markChange)
   .refine(chats => Object.keys(chats).length > 0 && Object.keys(chats).length <= MOST_AT_ONCE) });
 const search = z.strictObject({ words: z.string().max(LONGEST_SEARCH * 2), after: chatNumber.optional() });
 const yes = z.strictObject({ confirmed: z.literal(true) });
+const TERMINAL = /^\/api\/v1\/chats\/terminal(?:\/([A-Za-z0-9_-]{8,128})(\/go-on)?)?$/;
+const goOn = z.strictObject({ clientRequestId: z.uuid() });
 const DELETE = /^\/api\/v1\/chats\/([a-f0-9]{64})\/delete-words$/;
 const agentQuery = z.strictObject({ agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/).optional() });
+
+const forPage = ({ number, name, ai, at, messages, state }: ChatRow) => ({ number, name, ai, at, messages, state });
 
 export async function handleChatsRoute(
   pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
@@ -44,6 +51,12 @@ export async function handleChatsRoute(
     // The session of this computer sees plain chats only (`visible`).
     return { principalId: native.principalId, thisComputer: native.admissionActor?.thisComputer, demo: false, agentId: resolveAgentId(workspace, agentId) };
   };
+  /** The chats of the terminal. One can have worked with a folder, so the session of this computer gets none (`visible`). */
+  const ofTerminal = (me: NativeTaskActor): Pick<ChatList, "rows" | "notes"> => {
+    if (me.thisComputer) return { rows: [], notes: [] };
+    const { rows, notes } = listChats(workspace, me.agentId, { signedIn: person });
+    return { rows: rows.filter(row => row.begun === "terminal"), notes };
+  };
   try {
     if (pathname === `${PREFIX}/marks` && method === "GET") {
       const me = actor(), closed = new NativeTaskDescriptors(workspace).list(true)
@@ -57,12 +70,32 @@ export async function handleChatsRoute(
     } else if (pathname === `${PREFIX}/search` && method === "POST") {
       const me = actor(), { words, after } = await bodyJsonSchema(req, search);
       if (context.revalidateAuthority?.() === false) return true;
-      const descriptors = new NativeTaskDescriptors(workspace), mine = new Map(descriptors.list(true).filter(chat => chat.continuedBy === undefined && visible(me, chat))
-        .sort((a, b) => b.updatedAt - a.updatedAt).map(descriptor => [descriptor.taskId, { descriptor }]));
-      const found = await searchChats(workspace, [...mine.values()].map(({ descriptor }) => ({ number: descriptor.taskId, sessionId: descriptor.sessionId })), words, { after });
-      const names = nativeTaskNames(workspace, descriptors), chats = found.hits.map(({ number }) => mine.get(number)!);
-      names.look(chats);
-      apiSuccess(res, { ...found, hits: found.hits.map((hit, index) => ({ ...hit, name: names.title(chats[index]!), at: chats[index]!.descriptor.updatedAt })) });
+      const descriptors = new NativeTaskDescriptors(workspace), names = nativeTaskNames(workspace, descriptors);
+      const browser = descriptors.list(true).filter(chat => chat.continuedBy === undefined && visible(me, chat))
+        .map(descriptor => ({ number: descriptor.taskId, sessionId: descriptor.sessionId, at: descriptor.updatedAt, chat: { descriptor } }));
+      const mine = new Map([...browser, ...ofTerminal(me).rows].sort((a, b) => b.at - a.at).map(chat => [chat.number, chat]));
+      const found = await searchChats(workspace, [...mine.values()], words, { after }), chats = found.hits.map(({ number }) => mine.get(number)!);
+      names.look(chats.flatMap(one => "chat" in one ? [one.chat] : []));
+      apiSuccess(res, { ...found, hits: found.hits.map((hit, index) => { const one = chats[index]!; return { ...hit, name: "chat" in one ? names.title(one.chat) : one.name, at: one.at }; }) });
+    } else if (TERMINAL.test(pathname) && method === (pathname.endsWith("/go-on") ? "POST" : "GET")) {
+      const me = actor(), session = TERMINAL.exec(pathname)![1];
+      const mine = (): ChatRow => ofTerminal(me).rows.find(row => row.number === session)
+        ?? (() => { throw new NativeTaskServiceError("CHAT_NOT_FOUND", 404, "This chat of the terminal is not in your list. It may go on in the browser already."); })();
+      if (session === undefined) {
+        const { rows, notes } = ofTerminal(me);
+        apiSuccess(res, { chats: rows.map(forPage), notes });
+      } else if (method === "GET") {
+        const row = mine(), { events, droppedEvents } = readNativeTaskProjection(workspace, session, me.agentId);
+        apiSuccess(res, { chat: forPage(row), events, droppedEvents });
+      } else {
+        const { clientRequestId } = await bodyJsonSchema(req, goOn);
+        if (context.revalidateAuthority?.() === false) return true;
+        if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. AMC copied nothing. Ask the owner to check its signatures.");
+        const task = await native.service.fromTerminal(me, session, clientRequestId, { chat: mine,
+          admit: ({ provider, tools }) => assertNativeExecutionIdentity({ actor: native.admissionActor, provider, tools }) });
+        const { name } = chatMarks(person).marks[session] ?? {};
+        apiSuccess(res, name ? native.service.title(me, task.taskId, { title: name }) : task, 202);
+      }
     } else if (DELETE.test(pathname) && (method === "GET" || method === "POST")) {
       const me = actor(), number = DELETE.exec(pathname)![1]!, descriptors = new NativeTaskDescriptors(workspace), all = descriptors.list(true);
       const mine = all.filter(chat => visible(me, chat)), task = mine.find(chat => chat.taskId === number);

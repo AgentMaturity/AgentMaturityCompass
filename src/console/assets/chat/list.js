@@ -40,8 +40,7 @@ function entry(task, { names, open, chat, decisions, stale }, more = "", below =
   const status = resting ? when(task.updatedAt) : withWork(task)
     ? taskStateLabel(task) + " · " + when(task.updatedAt) : writing(task) ? "is writing" : when(task.updatedAt);
   return html`<li${below > 0 && html` data-below="${Math.min(below, 3)}"`}><button type="button" class="c-open" data-native-task-id="${task.taskId}"${wait && html` data-waiting`} data-act="open" data-val="${task.taskId}"${
-  task.taskId === open && html` aria-current="true"`}><strong>${nameOfChat(task, names)}</strong><small>${task.helperId && "Helper · "}${nameOf(known(task))} · ${
-  wait || status}</small></button>${more}</li>`;
+  task.taskId === open && html` aria-current="true"`}><strong>${nameOfChat(task, names)}</strong><small>${[task.helperId && "Helper", task.terminal && "Terminal", nameOf(known(task)), wait || status].filter(Boolean).join(" · ")}</small></button>${more}</li>`;
 }
 
 const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", folder: ({ tools }) => tools === "workspace" };
@@ -51,7 +50,7 @@ const pin = (task, name, on) => html`<button type="button" class="c-pin" data-ac
 /** The chats under their headings, in the order that the person chose. */
 function groups(chats, state) {
   const name = (task) => nameOfChat(task, state.names), pinned = (task) => isPinned(task, state.sorted);
-  return groupsOf(chats, orderNow(), { pinned, name, ai: (task) => nameOf(known(task)) }).map(({ title, rows }) =>
+  return groupsOf(chats, orderNow(), { pinned, name, ai: (task) => nameOf(known(task)) || "Terminal" }).map(({ title, rows }) =>
     html`<section><h2>${title}</h2><ul>${rows.map(({ task, below }) => {
       const from = below > 0 && chats.find(({ taskId }) => taskId === task.forkedFrom);
       return entry(task, state, html`${from && html`<span class="sr">A copy of ${name(from)}</span>`}${state.sorted && pin(task, name(task), pinned(task))}`, below);
@@ -90,7 +89,7 @@ export function list({ archived, listNotice = "", ...state }, field = "c-find") 
   archived && html`<button type="button" class="c-act" data-act="history-list">${ico("back", 20)}<span>Back to your chats</span></button>`}${
   notice && html`<p class="c-off" role="status">${notice}</p>`}${archived || all.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
       <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>${!archived && showing(state)}
-    <div class="c-days">${archived ? elsewhere(state) : html`${only !== "all" && html`${chats.length === 0 && html`<p class="c-none">No chat fits this choice.</p>`}${showAll}`}${groups(chats, state)}${toElsewhere(state)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p>${saidPart(state)}</div>`
+    <div class="c-days">${archived ? elsewhere(state) : html`${only !== "all" && html`${chats.length === 0 && html`<p class="c-none">No chat fits this choice.</p>`}${showAll}`}${groups(chats, state)}${toElsewhere(state)}${state.terminalNotes?.map((note) => html`<p class="c-none pro">${note}</p>`)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p>${saidPart(state)}</div>`
     : html`<p class="c-none">Your chats stand here. Nobody else sees this list.</p>${toElsewhere(state)}`}`;
 }
 /** The same list in a box, where the window has no room for the column. */
