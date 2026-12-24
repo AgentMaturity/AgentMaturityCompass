@@ -13,7 +13,8 @@ export function openTunnel(host: string, port: number, signal: AbortSignal, env:
   const at = new URL(proxy), target = `${isIP(host) === 6 ? `[${host}]` : host}:${port}`;
   const secret = at.username || at.password ? Buffer.from(`${plain(at.username)}:${plain(at.password)}`).toString("base64") : null;
   return new Promise((resolve, reject) => {
-    const asked = (at.protocol === "https:" ? httpsRequest : httpRequest)({ host: at.hostname.replace(/^\[|\]$/g, ""), port: at.port || (at.protocol === "https:" ? 443 : 80),
+    const send = at.protocol === "https:" ? httpsRequest : httpRequest;
+    const asked = send({ host: at.hostname.replace(/^\[|\]$/g, ""), port: at.port || (at.protocol === "https:" ? 443 : 80),
       method: "CONNECT", path: target, agent: false, signal, headers: { host: target, ...(secret === null ? {} : { "proxy-authorization": `Basic ${secret}` }) } });
     asked.once("error", reject);
     asked.once("connect", (reply, socket: Socket, head) => {
