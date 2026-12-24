@@ -43,7 +43,7 @@ export function settingsFromText(text: string, person: string): Readonly<Record<
   const place = (id: string): string => { const at = rows.findIndex(row => row.includes(JSON.stringify(id))); return at < 0 ? "" : `Line ${at + 1}: `; };
   const values = found as Readonly<Record<string, SettingValue | null>>, now = settingsOf(person);
   for (const [id, value] of Object.entries(values)) {
-    if (!isSettingId(id) || settingAt(id).once) { const near = nearestSettings(id, Object.keys(SETTINGS)); throw new SettingsError("SETTING_UNKNOWN", 404, `${place(id)}AMC has no setting ${id}.${near.length === 0 ? "" : ` Did you mean ${near.join(" or ")}?`}`); }
+    if (!isSettingId(id) || settingAt(id).once) { const near = nearestSettings(id, (Object.keys(SETTINGS) as SettingId[]).filter(one => !settingAt(one).once)); throw new SettingsError("SETTING_UNKNOWN", 404, `${place(id)}AMC has no setting ${id}.${near.length === 0 ? "" : ` Did you mean ${near.join(" or ")}?`}`); }
     try { assertFits(settingAt(id), value); } catch (error) { throw new SettingsError("VALUE_REFUSED", 400, `${place(id)}${(error as Error).message}`, { cause: error }); }
   }
   return Object.fromEntries((Object.keys(SETTINGS) as SettingId[]).filter(id => !settingAt(id).once && now.source(id) !== "organisation").map(id => [id, values[id] ?? null]));
