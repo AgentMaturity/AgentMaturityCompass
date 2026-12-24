@@ -28,6 +28,7 @@ const HUMAN_ANALYZER_PATHS = new Set([
   "/api/v1/enforce/evaluate",
   "/api/v1/policy/simulate",
   "/api/v1/policy/ai-rules/try",
+  "/api/v1/policy/ai-rules/bring",
   "/api/v1/policy/scope-templates/compile",
   "/api/v1/policy/action/evidence-logic/compile",
   "/api/v1/governor/check",
