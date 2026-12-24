@@ -244,6 +244,20 @@ A chat without a new message for so long leaves the list on the page and stands 
 - Without your choice: never (Never)
 - Counts: at once
 
+## What an AI may do
+
+Where AMC asks you first, and what it refuses.
+
+### Private chats
+
+Whether people may open a chat whose words AMC deletes when they end it. AMC has no such chats yet. Your choice counts once it has them.
+
+- Name: `rules.private-chats`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.retention.privateChats`. Only an owner changes it.
+
 ## Tools and connections
 
 What an AI can use.

@@ -53,7 +53,8 @@ const DIRECTION: Readonly<Record<string, { readonly strict: SettingValue; readon
   "records.copy-warning": { strict: 3, loose: 30 },
   "records.copy-locked": { strict: true, loose: false },
   "records.log-days": { strict: 90, loose: 2 },
-  "records.log-size": { strict: 500, loose: 5 }
+  "records.log-size": { strict: 500, loose: 5 },
+  "rules.private-chats": { strict: false, loose: true }
 };
 
 describe("every setting of a signed file", () => {

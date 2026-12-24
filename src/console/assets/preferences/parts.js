@@ -16,8 +16,9 @@ import { here } from "./parts/here.js";
 import { mac } from "./parts/mac.js";
 import { models } from "./parts/models.js";
 import { places } from "./parts/places.js";
+import { rules } from "./parts/rules.js";
 
-export const PARTS = [copies, mac, here, models, code, places];
+export const PARTS = [rules, copies, mac, here, models, code, places];
 export const partsFor = (me) => me.thisComputer ? PARTS.filter(({ everybody }) => everybody) : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

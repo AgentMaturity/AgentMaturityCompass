@@ -4460,6 +4460,10 @@ components:
                     type: array
                     items:
                       type: string
+                  hiddenNames:
+                    type: array
+                    items:
+                      type: string
                   maxProcesses:
                     type: integer
                     minimum: 0

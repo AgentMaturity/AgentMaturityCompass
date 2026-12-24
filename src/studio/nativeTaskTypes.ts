@@ -91,7 +91,7 @@ export interface NativeTaskToolScope {
   readonly tools: readonly { readonly name: string; readonly actionClass: string;
     readonly paths: readonly string[]; readonly deniedPaths: readonly string[]; readonly hosts: readonly string[]; readonly binaries: readonly string[];
     readonly nativeSandbox: { readonly kind: "linux-bwrap" | "os-native"; readonly writableDirectories: readonly string[];
-      readonly egress?: { readonly allowHosts: readonly string[] }; readonly readDeny?: readonly string[]; readonly maxProcesses?: number } | null }[];
+      readonly egress?: { readonly allowHosts: readonly string[] }; readonly readDeny?: readonly string[]; readonly hiddenNames?: readonly string[]; readonly maxProcesses?: number } | null }[];
   readonly message: string;
 }
 export interface NativeTaskConfiguration {

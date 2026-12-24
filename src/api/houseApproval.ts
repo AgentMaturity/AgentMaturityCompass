@@ -71,13 +71,15 @@ export async function editHouseApproval(req: IncomingMessage, res: ServerRespons
       return floor("Keep the auditor role. A project needs an auditor to check its rules.");
     if (policy.a4?.maxTtlMinutes !== undefined && ttlMinutes > policy.a4.maxTtlMinutes && ttlMinutes > before.ttlMinutes)
       return floor("The project rules allow at most " + policy.a4.maxTtlMinutes + " minutes.");
-    const after = { ...before, requiredApprovals, ttlMinutes, rolesAllowed,
+    const { ownYesFor: _names, ...plain } = before, changesNumber = requiredApprovals !== before.requiredApprovals; // the own yes for a command goes with the old number
+    const after = { ...(changesNumber ? plain : before), requiredApprovals, ttlMinutes, rolesAllowed,
       requireDistinctUsers: before.requireDistinctUsers || start.requireDistinctUsers || requiredApprovals > 0 };
     const weaker = warnings(start, before, after);
     const view = { actionClass, name: ACTION_CLASS_TITLES[actionClass], before: shown(before), after: shown(after), weaker };
     // Preserve extensions, comments and project floors. Reject aliases that also change another rule.
     const document = YAML.parseDocument(bytes.toString("utf8"));
     for (const [key, value] of Object.entries(shown(after))) document.setIn(["approvalPolicy", "actionClasses", actionClass, key], value);
+    if (changesNumber) document.deleteIn(["approvalPolicy", "actionClasses", actionClass, "ownYesFor"]);
     const replacement = Buffer.from(document.toString());
     const expected = { approvalPolicy: { ...policy, actionClasses: { ...policy.actionClasses, [actionClass]: after } } };
     if (canonicalize(approvalPolicySchema.parse(YAML.parse(replacement.toString("utf8")) as unknown)) !== canonicalize(expected))
