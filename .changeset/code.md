@@ -18,5 +18,7 @@ A file opens in your own editor. Each file on the page "Changes" has a button "S
 
 You see the files of the folder beside the chat. The menu of a chat that works in a folder has "Files of this folder". Look through the folders, find a file by its name, read it, and press "Ask about this file" to put its name into the message field. The view only reads, follows no links, and shows no text of files that usually hold keys.
 
+AMC asks before a folder brings its own things. When a folder holds instruction files, skills, programs, a file with keys or tool servers that nobody trusted, Home and Chat say so. An owner reads the list and trusts the folder with the password, or anybody chooses "Look only". Under Settings, "Folders" lists the folders that this computer trusts and ends the trust in one of them. Each decision has a signed row without the path.
+
 freeze-exception: SH-UI - `amc session changes` Show what a chat changed in your files, line by line.
 freeze-exception: SH-UI - `amc session commit` Make a Git commit of the files a chat changed; you choose the files and the words.
