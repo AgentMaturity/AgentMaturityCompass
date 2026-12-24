@@ -187,8 +187,8 @@ write a command: `git -C . push` still asks first. The refused step in a chat na
 With **Pro** on, an owner can also name the only commands that may run: "Only what begins with this may run" and "Only
 exactly this may run". The first entry of these two lists makes AMC stricter. When the last one goes, every command may run
 again, except those under Never, and AMC asks the owner to confirm that. A command that stands under Never and in one of the
-two lists does not run. A program with nothing behind it, such as `npm`, and code in the command itself, such as
-`python3 -c "..."`, run only with a rule for exactly this command. These rules do not hold in an open terminal.
+two lists does not run. A program that would then wait for orders or run code, such as `npm` or `python3`
+alone and `python3 -c "..."`, runs only with a rule for exactly this command. These rules do not hold in an open terminal.
 
 In `.amc/tools.yaml` these are `deny.argvRegexDenylist`, `allow.commands` and `allow.exactCommands` of the tool `bash`. A
 pattern that somebody wrote by hand stays as it is, and the page shows it with Pro. AMC refuses text that looks like a key.
