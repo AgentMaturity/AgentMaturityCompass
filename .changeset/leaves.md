@@ -6,5 +6,7 @@ The new page **What leaves this computer** and `amc leaves` show every way out t
 
 **What changed here** in the settings and `amc settings history` list who changed which setting of the workspace, from what to what, from signed notes that AMC checks. The record of such a change now says the same.
 
+**Evidence** starts with the records of today while there is no case file.
+
 freeze-exception: SH-UI - `amc leaves` Show what AMC sends out of this computer, and to whom.
 freeze-exception: SH-UI - `amc settings history` Show who changed the settings of this workspace.

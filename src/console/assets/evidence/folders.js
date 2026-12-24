@@ -20,8 +20,8 @@ const shape = (ink) => html`<svg class="e-shape" viewBox="0 0 260 262" preserveA
   d="${SHAPE}"${ink && html` fill="url(#${ink})"`} vector-effect="non-scaling-stroke"/>${ink && ink !== "e-clear" && html`<path d="M9 27V239C9 247 14 252.5 23 252.5" opacity=".5" vector-effect="non-scaling-stroke"/>`}</svg>`;
 
 const leaf = (side, spot, at, later) => html`<i class="e-leaf ${side}${later ? " later" : ""}" style="${place(spot)};--i:${at}">${shape(!later && "e-clear")}</i>`;
-const leaves = (side, from, many, later) => Array.from({ length: many }, (_, at) => leaf(side,
-  [(side === "l" ? -1 : 1) * (from + at * 44), -at * 4, (side === "l" ? 1 : -1) * Math.min(76, 60 + at * 2)], at, later));
+const leaves = (side, from, many) => Array.from({ length: many }, (_, at) => leaf(side,
+  [(side === "l" ? -1 : 1) * (from + at * 44), -at * 4, (side === "l" ? 1 : -1) * Math.min(76, 60 + at * 2)], at));
 
 export const fileTitle = (file, names = {}) => (file.scopeType === "WORKSPACE" ? "The whole workspace" : names[file.scopeId] ?? file.scopeId);
 export function sealedAt(at, now = Date.now()) {
@@ -43,9 +43,9 @@ const folder = (names) => (file, at) => html`<a class="e-folder${at === 0 ? " on
   <span class="e-sheets" aria-hidden="true"><i></i><i></i><i></i></span><span class="e-front">${shape(at === 0 ? "e-green" : "e-glass")}<strong>${
   fileTitle(file, names)}</strong>${folderFacts(file, at)}</span></a>`;
 
-const noFiles = (owner) => html`<p class="e-tag glass"><strong>No case file yet.</strong><span>${
-  owner ? "The first one lies here when you make it." : "An owner can make the first one."}</span></p>`;
-const failed = html`<p class="e-tag glass" role="alert"><strong>AMC could not load the case files.</strong>${btn("Try again", { act: "files" })}</p>`;
+/** Without a case file one line stands here, and the records begin right below it. */
+const empty = (files, owner) => files === "failed" ? html`<p class="e-tag" role="alert"><strong>AMC could not load the case files.</strong> ${btn("Try again", { act: "files", quiet: true })}</p>`
+  : html`<p class="e-tag">${files === undefined ? "Looking for case files…" : html`<strong>No case file yet.</strong> <span>${owner ? "The first one lies here when you make it." : "An owner can make the first one."}</span>`}</p>`;
 
 /** A sealed file that does not open any more is said, never left out: somebody may still hold a copy of it. */
 export const damagedWords = (many) => `${count(many, "case file")} ${many === 1 ? "does" : "do"} not open. ${many === 1 ? "It was" : "They were"} changed or damaged. Do not rely on ${many === 1 ? "it" : "them"}.`;
@@ -55,12 +55,10 @@ const lost = (damaged) => html`<div class="e-lost" role="note"><p>${ico("close",
 /** The words that this part needs from `state`: files (undefined while it loads), damaged, names, owner. */
 export function drawer({ files, damaged = [], names, owner }) {
   const list = Array.isArray(files) ? files : [];
-  const later = !list.length;
   const front = list.slice(0, SPOTS.length);
-  return html`<div class="e-drawer"${!later && html` role="region" aria-label="Case files"`}>${INKS}<div class="e-stage"><i class="e-lamp" data-lamp></i>
-    ${leaves("l", 474, 9, later)}${leaf("mid", [-152, -10, 44], 0, later)}${SPOTS.slice(front.length).map((spot) => leaf("mid", spot, 0, true))}
-    ${front.map(folder(names))}${leaves("r", 494, 11, later)}</div>
-    ${files === "failed" ? failed : Array.isArray(files) && later && !damaged.length ? noFiles(owner) : null}</div>
+  return html`${front.length > 0 ? html`<div class="e-drawer" role="region" aria-label="Case files">${INKS}<div class="e-stage"><i class="e-lamp" data-lamp></i>
+    ${leaves("l", 474, 9)}${leaf("mid", [-152, -10, 44], 0)}${SPOTS.slice(front.length).map((spot) => leaf("mid", spot, 0, true))}
+    ${front.map(folder(names))}${leaves("r", 494, 11)}</div></div>` : damaged.length === 0 && empty(files, owner)}
     ${damaged.length > 0 && lost(damaged)}
     ${list.length > front.length && html`<details class="group e-all"><summary>All ${count(list.length, "case file")}</summary><ul data-group>${list.map((file, at) =>
     html`<li><a href="${address(fileLink(file))}"><strong>${fileTitle(file, names)}</strong>${folderFacts(file, at)}</a></li>`)}</ul></details>`}`;
