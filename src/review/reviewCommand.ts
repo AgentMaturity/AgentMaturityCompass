@@ -95,7 +95,7 @@ export async function runReview(paths: readonly string[], opts: ReviewOptions, h
     if (change.more || parts.length > words.MAX_PARTS) throw new words.ReviewRefusal(words.TOO_LONG(change.more ? null : parts.length));
     if (parts.length === 0) {
       const exitCode = change.tooLarge.length > 0 ? 1 : 0;
-      if (opts.json) json({ remarks: [], ...about, reviewed: [], parts: [], exitCode }); else { host.write(`${words.NOTHING_CHANGED}\n`); beside.forEach(say); }
+      if (opts.json) json({ remarks: [], reviewed: [], ...about, unsure: [], droppedRemarks: 0, parts: [], usage: null, exitCode }); else { host.write(`${words.NOTHING_CHANGED}\n`); beside.forEach(say); }
       host.exit(exitCode);
       return;
     }

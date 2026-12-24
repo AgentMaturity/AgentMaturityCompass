@@ -12,6 +12,8 @@ A question takes a pipe along now. `cat error.log | amc agent-loop run "Why did 
 
 `amc review` lets an AI look for mistakes in the changes of this folder. Each remark names a file, a line and a quote, and AMC leaves out a remark whose quote does not stand there. `--against main` takes everything since the branch began, and `--diff` a file. AMC cuts a long change into parts and says beforehand how many questions it asks. Files with names of keys are not sent. `amc eval cross-review` says now how much of a long text the reviewer read.
 
+A ready workflow in `amc-action/review` lets an AI review each new pull request on GitHub. The remarks stand on the lines, and the signed records lie in the run as files. One job reads and holds the key; the other one writes comments and never sees it. It approves nothing. Nobody has tried it on GitHub yet.
+
 freeze-exception: SH-UI - `amc ask` Ask one question and get only the answer.
 freeze-exception: SH-UI - `amc editor` Show the text that puts AMC into Zed or JetBrains.
 freeze-exception: SH-UI - `amc review` Let an AI look for mistakes in the changes of this folder.
