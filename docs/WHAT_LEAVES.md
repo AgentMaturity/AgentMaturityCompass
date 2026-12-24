@@ -15,15 +15,23 @@ The page reads each way as it is set up at this moment:
 | Tool servers | What an agent asks a server. A server on this computer can send things on, and AMC does not see that. |
 | Messages | Short messages to the places under **Connections**, for example when a decision waits. |
 | Traces for your own monitoring | Which agent did what, and when. They are off until `AMC_OTEL_ENABLED` switches them on ([Observability](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/OBSERVABILITY.md)). |
+| A database for the records | The records of the workspace, when you keep them in your own Postgres. Without one they lie in the folder of the workspace. |
 | A second signer | The fingerprint of what it signs. AMC signs on this computer until you set up another signer ([Notary](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NOTARY.md)). |
 
 **Not known** means that AMC could not read this way now. It never means that nothing goes out.
 
-## Close every way but the one to the AIs
+## Reach only the AIs
 
 An owner can switch on **Reach only the AIs** in Settings, under **Privacy and history**. In a terminal, type `amc settings set privacy.only-ais on` in the folder of the workspace. AMC then refuses sites, tool servers on other computers, messages and traces, and it writes down each refusal. The switch counts for everybody in the workspace. AMC asks a second time before it goes off again.
 
-Two ways stay open: the one to the AIs, and the one to a second signer. A second signer gets fingerprints and no words, and without it no record gets a signature. An agent that goes to its AI through the proxy of AMC is refused too, because AMC sees only the name of the site there. Programs beside AMC still go out on their own, as the last part of this page says.
+These ways stay open:
+
+- the AIs, and the gateway of AMC that leads to them
+- a second signer, which gets fingerprints and no words. Without it no record gets a signature
+- your own database for the records, when you set one up
+- the address of an agent that you test yourself, and what you start by hand in a terminal, for example a copy in cloud storage or a new version of AMC
+
+An agent that goes to its AI through the proxy of AMC is refused too, because AMC sees only the name of the site there. Programs beside AMC still go out on their own, as the last part of this page says.
 
 The value stands in the signed file `.amc/ops-policy.yaml` (`opsPolicy.onlyAis`). When the signature of this file does not verify, AMC cannot know what an owner wants, and it refuses the same ways.
 

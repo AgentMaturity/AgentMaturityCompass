@@ -17,8 +17,8 @@ export const opsKeeper = keeper<OpsPolicy>({
   settings: {
     "privacy.only-ais": {
       at: "opsPolicy.onlyAis", group: "privacy", title: "Reach only the AIs",
-      help: "AMC refuses every other way out: sites, tool servers on other computers, messages and traces.",
-      careful: "Agents cannot search or open the web then. Programs that run on this computer, such as a tool server or Claude Code, can still go out on their own.",
+      help: "AMC refuses sites, tool servers on other computers, messages and traces.",
+      careful: "Agents cannot search or open the web then. Programs that run on this computer, such as a tool server or Claude Code, can still go out on their own. A second signer and your own database for records also stay open.",
       find: "quiet offline internet web network block close leaves egress private", takesEffect: "now", control: { kind: "switch", default: false }
     },
     "records.copy-warning": {

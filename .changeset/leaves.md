@@ -12,7 +12,7 @@ The page **Keys for signing** says in one sentence who signs the records. Owners
 
 **Save a summary** on the page Evidence and `amc evidence summary` make one readable page about some days: decisions, refusals, changes and what went out, without words of chats. `docs/EVIDENCE_SUMMARY.md` explains it.
 
-An owner can let AMC reach only the AIs, with one switch for the workspace (`privacy.only-ais`).
+**Reach only the AIs** (`privacy.only-ais`) is one switch for the workspace. AMC then refuses sites, tool servers on other computers, messages and traces. `docs/WHAT_LEAVES.md` says what stays open.
 
 `amc settings list --weaker` shows which settings of the workspace make AMC less strict than it came. `amc settings list --at 2026-12-01` shows how they stood at the end of a day, from the signed notes. `--json` now works for `amc settings list`, `get` and `history`.
 

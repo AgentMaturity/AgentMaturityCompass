@@ -1,7 +1,8 @@
 /**
- * `opsPolicy.onlyAis` in the signed file .amc/ops-policy.yaml: AMC itself reaches the AIs and nothing else outside this
- * computer. It only refuses. The way to the AIs (`provider`) and the way to a second signer (`bridge`) stay open, because
- * without them nothing answers and no record gets a signature. A file that does not verify refuses too: AMC cannot know then
+ * `opsPolicy.onlyAis` in the signed file .amc/ops-policy.yaml: AMC refuses sites, tool servers, messages and traces
+ * on other computers. It only refuses. The way to the AIs (`provider`) and between the parts of AMC (`bridge`: its gateway, a
+ * second signer) stay open, because without them nothing answers and no record gets a signature. A database for the records
+ * (Postgres) does not pass this check; the page What leaves this computer names it. A file that does not verify refuses too: AMC cannot know then
  * whether an owner closed the ways.
  */
 import { opsPolicyPath, readVerifiedOpsPolicy } from "../ops/policy.js";

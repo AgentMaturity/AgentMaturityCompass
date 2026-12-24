@@ -10,6 +10,8 @@ import { integrationsConfigPath, integrationsConfigSigPath, loadVerifiedIntegrat
 import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
 import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
 import { resolveOtelEnvConfig } from "../observability/otelEnvConfig.js";
+import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
+import { readPostgresUrl } from "../persistence/postgres/syncPgClient.js";
 import { reachesOnlyAis } from "../residency/onlyAis.js";
 import { STUDIO_KEY_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -104,12 +106,20 @@ function signer({ workspace }: Asked): Answer {
     : open("A second signer gets the fingerprint of what it signs, not the words.", [host]);
 }
 
+function database({ workspace }: Asked): Answer {
+  if (resolveSessionStoreBackend(workspace) !== "postgres") return closed("The records lie in the folder of the workspace.");
+  const host = hostOf(readPostgresUrl());
+  return isHere(host) ? closed("The records go to a database on this computer.")
+    : open("Your own database gets the records of the workspace. This way stays open when AMC reaches only the AIs.", [host]);
+}
+
 const WAYS: readonly (Pick<WayOut, "id" | "title" | "page"> & { readonly read: (asked: Asked) => Answer })[] = [
   { id: "ais", title: "The AIs you use", page: "integrations?view=ais", read: ais },
   { id: "sites", title: "Sites that agents may reach", page: "toolhub", read: sites },
   { id: "servers", title: "Tool servers", page: "integrations", read: servers },
   { id: "messages", title: "Messages", page: "integrations?view=messages", read: messages },
   { id: "traces", title: "Traces for your own monitoring", read: traces },
+  { id: "database", title: "A database for the records", read: database },
   { id: "signer", title: "A second signer", page: "trust", read: signer }
 ];
 
