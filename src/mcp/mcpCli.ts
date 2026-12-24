@@ -47,6 +47,9 @@ const IDE_CONFIGS: Record<string, { file: string; config: unknown; command?: str
   "Windsurf": { file: ".devin/mcp_config.json", config: CURSOR_CONFIG, note: "Windsurf's documents now call it Devin Local." },
   "VS Code Copilot": { file: ".vscode/mcp.json", config: VSCODE_CONFIG },
   "Kiro": { file: ".kiro/mcp.json", config: CURSOR_CONFIG },
+  // Codex keeps its servers in a TOML file of the person, and its own command writes them there.
+  "Codex": { file: "~/.codex/config.toml", config: "[mcp_servers.amc]\ncommand = \"amc\"\nargs = [\"mcp\", \"serve\"]", command: "codex mcp add amc -- amc mcp serve" },
+  "Zed": { file: "~/.config/zed/settings.json", config: { context_servers: CURSOR_CONFIG.mcpServers }, note: "When the file has context_servers already, add only the entry amc." },
   "Generic (OpenAI Agents SDK, etc.)": { file: "mcp.json", config: GENERIC_CONFIG },
 };
 
@@ -98,7 +101,7 @@ export function registerMcpCommands(program: Command): void {
   mcp
     .command("config")
     .description("Print MCP configuration snippets for supported AI coding assistants")
-    .option("--ide <name>", "Specific IDE (claude-code, cursor, windsurf, vscode, kiro)")
+    .option("--ide <name>", "Specific IDE (claude-code, cursor, windsurf, vscode, kiro, codex, zed)")
     .option("--json", "Output as JSON")
     .action((opts: { ide?: string; json?: boolean }) => {
       if (opts.json) {
@@ -119,6 +122,8 @@ export function registerMcpCommands(program: Command): void {
         "windsurf": "Windsurf",
         "vscode": "VS Code Copilot",
         "kiro": "Kiro",
+        "codex": "Codex",
+        "zed": "Zed",
         "generic": "Generic (OpenAI Agents SDK, etc.)",
       };
 
@@ -134,7 +139,7 @@ export function registerMcpCommands(program: Command): void {
       for (const [name, { file, config, command, note }] of filtered) {
         console.log(chalk.bold.green(`── ${name}`));
         console.log(chalk.gray(`   File: ${file}${file.includes("/") ? "" : " (in the project's top folder)"}`));
-        console.log(chalk.white(JSON.stringify(config, null, 2)));
+        console.log(chalk.white(typeof config === "string" ? config : JSON.stringify(config, null, 2)));
         if (note) console.log(chalk.gray(`   ${note}`));
         if (command) console.log(chalk.gray(`   Or let ${name} write that file for you: `) + chalk.cyan(command));
         console.log();

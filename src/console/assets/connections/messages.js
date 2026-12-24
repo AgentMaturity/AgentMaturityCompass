@@ -39,6 +39,7 @@ export const events = {
   PROJECT_WAITING: "A plan or new rules wait for you",
   WORKSPACE_STOPPED: "Somebody stops every agent",
   AGENT_QUIET: "An agent gives no contact",
+  ANSWER_READY: "A question that you asked with --tell has ended",
   APPROVAL_DECISION_RECORDED: "Somebody answered a request", APPROVAL_QUORUM_MET: "Enough people agreed",
   APPROVAL_DENIED: "Somebody refused a request", APPROVAL_CANCELLED: "Somebody took a request back",
   APPROVAL_CONSUMED: "The program used the approval",
