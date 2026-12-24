@@ -35,7 +35,7 @@ export const needsItsFolder = (names: readonly string[], workspace: string, path
 
 /** Whether a text of a program speaks of a file with such a name. */
 export const hidesName = (names: readonly string[], text: string): boolean =>
-  names.some(name => new RegExp(`(^|[\\s/'":(])${namePattern(name)}($|[\\s/'":),])`, "m").test(text));
+  names.some(name => new RegExp(`(^|[\\s/'"‘:(])${namePattern(name)}($|[\\s/'"’:),])`, "m").test(text));
 
 /** For Linux: the files and folders with these names. Links are left out, because the place that they lead to counts. */
 export function pathsWithNames(workspace: string, names: readonly string[], limits = LIMITS): string[] {
