@@ -21,9 +21,11 @@ export function companySignIns(answer) {
 
 /** What to say after a company sent somebody back. The name comes from the list, never from the address. */
 export function refusedBy(hash, companies) {
-  const id = /^#refused=([A-Za-z0-9-]{0,64})$/.exec(hash)?.[1];
-  if (id === undefined) return "";
-  return `${companies.find(one => one.id === id)?.name ?? "Your company"} did not let you in here. Ask whoever looks after your accounts.`;
+  const [, what, id] = /^#(refused|unopened)=([A-Za-z0-9-]{0,64})$/.exec(hash) ?? [];
+  if (!what) return "";
+  const name = companies.find(one => one.id === id)?.name ?? "your company";
+  return what === "refused" ? `${name === "your company" ? "Your company" : name} did not let you in here. Ask whoever looks after your accounts.`
+    : `AMC could not open the sign-in of ${name}. Try again later, or ask whoever looks after this server.`;
 }
 
 /** @returns {string} */

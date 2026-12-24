@@ -86,7 +86,7 @@ export function signInOperations(): Paths {
         localAuth: object({ enabled: flag, passwordLoginEnabled: flag }), identitySignatureValid: flag }) },
     start("oidc"), start("saml"),
     { method: "GET", path: "/host/api/auth/oidc/{providerId}/callback", access: "oidcState", status: 302,
-      description: "Requires the initiating browser’s matching amc_oidc_state cookie. Missing or mismatched state returns HTTP 400. A refused request that accepts text/html goes back to /host/console#refused={providerId} instead.",
+      description: "Requires the initiating browser’s matching amc_oidc_state cookie. Missing or mismatched state returns HTTP 400. A refused request that accepts text/html goes back to /host/console#refused={providerId} instead, and one that cannot start to #unopened={providerId}.",
       summary: "Complete OpenID Connect sign-in and return to the host console", responses: refused,
       query: { code: secret, state: secret }, requiredQuery: ["code", "state"] },
     { method: "GET", path: "/host/api/auth/saml/{providerId}/metadata", access: "public",

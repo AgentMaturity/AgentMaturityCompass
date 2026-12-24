@@ -455,11 +455,11 @@ function verifyWorkspaceSession(
   }
 }
 
-/** A person in a browser comes back to the page for signing in, and it says who refused. A program gets the status and the error. */
-function refuseCompanySignIn(req: IncomingMessage, res: ServerResponse, providerId: string, status: number, error: string): void {
+/** A person in a browser comes back to the page for signing in, and it says who refused, or that the way there did not open. A program gets the status and the error. */
+function refuseCompanySignIn(req: IncomingMessage, res: ServerResponse, providerId: string, status: number, error: string, what: "refused" | "unopened" = "refused"): void {
   if (!/\btext\/html\b/.test(req.headers.accept ?? "")) return writeControlError(res, status, error);
   res.statusCode = 303;
-  res.setHeader("location", `/host/console#refused=${/^[A-Za-z0-9-]{1,64}$/.test(providerId) ? providerId : ""}`);
+  res.setHeader("location", `/host/console#${what}=${/^[A-Za-z0-9-]{1,64}$/.test(providerId) ? providerId : ""}`);
   res.end();
 }
 
@@ -756,7 +756,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
             priorSessionId
           });
         } catch (error) {
-          refuseCompanySignIn(req, res, providerId, 400, String(error));
+          refuseCompanySignIn(req, res, providerId, 400, String(error), "unopened");
           return;
         }
         setOidcCorrelationCookie({
@@ -846,7 +846,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
             address: clientIp
           });
         } catch (error) {
-          refuseCompanySignIn(req, res, providerId, 400, String(error));
+          refuseCompanySignIn(req, res, providerId, 400, String(error), "unopened");
           return;
         }
         res.statusCode = 302;

@@ -44,7 +44,7 @@ Host mode returns 404 for the workspace identity configuration API. In single-wo
 
 ## Login Flow
 
-On `/host/console` people press **Sign in with** and the display name of the provider. A provider gets a button when its id has only letters, digits and dashes. With `identity.localAuth.passwordLoginEnabled: false` the page shows no fields for a name and a password. When the sign-in is refused, a browser comes back to this page and reads whom to ask. A program that does not accept `text/html` gets the status and the error, as below.
+On `/host/console` people press **Sign in with** and the display name of the provider. A provider gets a button when its id has only letters, digits and dashes. With `identity.localAuth.passwordLoginEnabled: false` the page shows no fields for a name and a password. When the sign-in is refused or cannot be opened, a browser comes back to this page and reads whom to ask. A program that does not accept `text/html` gets the status and the error, as below.
 
 1. `GET /host/api/auth/oidc/:providerId/login`
 2. AMC generates `state`, `nonce`, PKCE challenge, and a per-login browser correlation token.

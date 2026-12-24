@@ -46,7 +46,7 @@ const ofCompany = () => host || team ? null : Promise.race([apiGet("/auth/organi
 /** The buttons of the companies on a shared server. Without the list the page is as it was. */
 async function ofTeam() {
   const found = companySignIns(await apiGet("/host/api/auth/providers").catch(() => null)), refused = refusedBy(location.hash, found.companies);
-  if (location.hash.startsWith("#refused=")) history.replaceState(null, "", location.pathname + location.search);
+  if (/^#(refused|unopened)=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
   return { ...found, refused };
 }
 
