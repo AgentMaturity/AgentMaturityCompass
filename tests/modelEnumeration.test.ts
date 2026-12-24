@@ -264,7 +264,7 @@ describe("explicit review of advisory discovery", () => {
   });
 });
 
-// `amc models list`: the advisory result printed as it is; fetch is mocked, no network.
+// `amc models list` with a technical flag: the company's own list as it is. The list for people: tests/myAis.test.ts.
 describe("amc models list", () => {
   async function models(...args: string[]): Promise<string> {
     const { Command } = await import("commander");
@@ -281,10 +281,10 @@ describe("amc models list", () => {
   }
   afterEach(() => { process.exitCode = undefined; });
 
-  it("prints the provider's model ids with the result's advisory labels, and --json prints the result as it is", async () => {
+  it("prints the provider's own list with its labels for a named protocol, and --json prints the result as it is", async () => {
     vi.stubEnv("OPENAI_API_KEY", "secret-value");
     const fetch = reply({ data: [{ id: "model-b" }, { id: "model-a" }] });
-    const shown = await models("--provider", "openai");
+    const shown = await models("--provider", "openai", "--protocol", "openai-chat-completions");
     expect(process.exitCode).toBeUndefined();
     expect(fetch).toHaveBeenCalledWith("https://api.openai.com/v1/models", expect.anything());
     expect(shown).toContain("trust advisory, model support not-probed");
@@ -296,19 +296,9 @@ describe("amc models list", () => {
     expect(parseModelDiscoveryResult(json)).not.toBeNull();
   });
 
-  it("lists the companies the Studio page lists, each under the protocol its chats use", async () => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "secret-value");
-    reply({ data: [{ id: "claude-opus-5-6" }] });
-    expect(await models("--provider", "anthropic")).toContain("1 model(s) from https://api.anthropic.com/v1/models");
-    const { Command } = await import("commander");
-    const { registerModelsCommands } = await import("../src/cli-models-commands.js");
-    const program = new Command(); registerModelsCommands(program);
-    expect(program.commands[0]!.commands[0]!.description()).toContain("anthropic, openai, gemini, deepseek, groq, mistral, xai, openrouter, openai-responses");
-  });
-
   it("refuses a provider without a known model list endpoint, before any request", async () => {
     const fetch = reply();
-    const shown = await models("--provider", "together");
+    const shown = await models("--provider", "together", "--json");
     expect(process.exitCode).toBe(1);
     expect(shown).toContain("unsupported for this provider/protocol");
     expect(fetch).not.toHaveBeenCalled();

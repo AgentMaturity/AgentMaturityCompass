@@ -1,17 +1,18 @@
 /**
- * `amc models list`: the models a provider's own list endpoint reports, over enumerateRemoteModels. The result is
- * advisory (`trust: "advisory"`, `modelSupport: "not-probed"`) and is printed as it is: nothing is pinned, routed or
- * added to the reviewed catalog. Only providers with a known list endpoint are supported; others are refused.
- * The provider names, their addresses and the forms of their lists are the ones the Studio page uses.
+ * `amc models`: the AIs this computer can use (`list`, over myAis), and the one that new chats begin with (`first`). With a
+ * protocol, an address or a key name of your own, `list` prints a provider's own list instead (`trust: "advisory"`,
+ * `modelSupport: "not-probed"`). The names, addresses and forms of the lists are the ones the Studio page uses.
  */
 import chalk from "chalk";
 import type { Command } from "commander";
 import { credentialRef } from "./credentials/credentialRef.js";
 import { AI_COMPANIES } from "./llm/aiCompanies.js";
-import { companyListFor, listedProviders } from "./llm/companyModels.js";
+import { companyListFor } from "./llm/companyModels.js";
+import type { MyAis } from "./llm/myAis.js";
+import type { KnownModel } from "./a4/modelChoices.js";
 import { NATIVE_FIRST_USE_PROVIDERS } from "./setup/nativeFirstUseGuide.js";
 import { withFirst } from "./studio/chatStart.js";
-import { aiName } from "./you/aboutYouCompanies.js";
+import { aiName, mainAi } from "./you/aboutYouCompanies.js";
 import { terminalPerson } from "./you/aboutYouPerson.js";
 import { changeAboutYou, choiceSchema } from "./you/aboutYouStore.js";
 import { THIS_COMPUTER } from "./you/personalFile.js";
@@ -21,12 +22,15 @@ import { escapeTerminalControls } from "./utils/terminalEscape.js";
 const MAX_SHOWN_CHARS = 200;
 const show = (value: string): string => escapeTerminalControls(value.length > MAX_SHOWN_CHARS ? `${value.slice(0, MAX_SHOWN_CHARS)}…` : value);
 
-interface ListOptions { provider: string; protocol?: string; baseUrl?: string; credential?: string; credentialsHome?: string; json?: boolean }
+interface ListOptions { provider?: string; protocol?: string; baseUrl?: string; credential?: string; credentialsHome?: string; json?: boolean }
 
+/** The company's own list as it is, over enumerateRemoteModels: nothing is pinned, routed or added to the reviewed catalog. */
 async function listAction(opts: ListOptions): Promise<void> {
+  const { provider } = opts;
+  if (provider === undefined) throw new Error("Name the company too, for example: --provider anthropic");
   const { enumerateRemoteModels } = await import("./llm/modelEnumeration.js");
   const { openStore } = await import("./cli-credentials-commands.js");
-  const result = await enumerateRemoteModels({ workspace: process.cwd(), providerId: opts.provider, protocol: opts.protocol ?? companyListFor(opts.provider)?.protocols[0] ?? opts.provider,
+  const result = await enumerateRemoteModels({ workspace: process.cwd(), providerId: provider, protocol: opts.protocol ?? companyListFor(provider)?.protocols[0] ?? provider,
     ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credentialRef: credentialRef(opts.credential) }),
     credentials: openStore(opts.credentialsHome === undefined ? {} : { home: opts.credentialsHome }) });
   if (opts.json === true) { console.log(JSON.stringify(result, null, 2)); return; }
@@ -61,29 +65,86 @@ async function firstAction(company: string, model: string): Promise<string[]> {
   ];
 }
 
+const day = (iso: string): string => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const dollars = (value: number): string => `$${value.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 4 })}`;
+const MORE = { long: ", more for very long texts", busy: ", more in busy hours" };
+
+/** What is known about one model, in the order a person asks: price, size, pictures, end. What AMC does not know is left out. */
+function facts({ cost, reads, pictures, ends, leaves }: KnownModel): string {
+  const over = typeof ends === "string" && ends < new Date().toISOString().slice(0, 10);
+  return [
+    ...(cost === "old" ? ["AMC checked this price more than 90 days ago, so it shows none"]
+      : cost ? [`${dollars(cost.reads)} in, ${dollars(cost.writes)} out${cost.more === null ? "" : MORE[cost.more]}`] : []),
+    ...(reads === null ? [] : [`reads ${reads.toLocaleString("en-US")} tokens at once`]),
+    ...(pictures === true ? ["looks at pictures"] : []),
+    ...(leaves === true ? ["runs in the cloud, not here"] : []),
+    ...(ends === null ? [] : [ends === true ? "its end is announced" : `${over ? "ended" : "ends"} on ${day(ends)}`])
+  ].join(" \u00b7 ");
+}
+
+/** The lines of `amc models list`: every AI this computer can use, by company, and which company did not answer. */
+function listLines(ais: readonly MyAis[], words: readonly string[]): string[] {
+  const sought = words.map((word) => word.toLowerCase());
+  const groups = ais.map((one) => ({ ...one, models: one.models.filter(({ id, name }) => sought.every((word) => `${one.name} ${id} ${name}`.toLowerCase().includes(word))) }));
+  const shown = groups.filter(({ models }) => models.length > 0), all = shown.flatMap(({ models }) => models);
+  const priced = all.flatMap(({ cost }) => cost !== null && cost !== "old" ? [cost] : []);
+  const silent = ais.filter((one) => one.silent).map(({ name }) => name);
+  return [
+    ...shown.flatMap(({ name, local, models, complete }) => ["", chalk.bold(local ? `${name}, on this computer` : name),
+      ...models.map((model) => `  ${show(model.id)}${facts(model) === "" ? "" : chalk.gray(`  ${facts(model)}`)}`),
+      ...(complete ? [] : [chalk.gray(`  ${name} has more models than AMC read.`)])]),
+    ...(all.length > 0 ? [""] : [sought.length > 0 && ais.some(({ models }) => models.length > 0) ? `No AI here fits "${show(words.join(" "))}".`
+      : "No AI can answer yet. Add a key, for example: amc credentials set ANTHROPIC_API_KEY. Or start a program such as Ollama."]),
+    ...(priced.length > 0 ? ["Prices are US dollars for a million tokens. In is what the AI reads, out is what it writes.",
+      ...[...new Set(priced.map(({ asOf, source }) => `AMC checked prices on ${day(asOf)}: ${source}`))]] : []),
+    ...(shown.some(({ local, models }) => !local && models.some(({ cost }) => cost === null)) ? ["Where no price stands, AMC does not know it."] : []),
+    ...(all.length > 0 ? ["Begin new chats with one of them: amc models first <company> <model>"] : []),
+    ...ais.filter(({ problem, silent: quiet }) => problem !== null && !quiet).map(({ problem }) => chalk.yellow(escapeTerminalControls(problem!))),
+    ...(silent.length > 0 ? [chalk.gray(`Not running on this computer: ${silent.join(", ")}.`)] : [])
+  ];
+}
+
+/** Without the flags of the technical list, `--provider` only narrows the list down. */
+async function myAisAction(words: readonly string[], opts: ListOptions): Promise<void> {
+  const { myAis } = await import("./llm/myAis.js");
+  const { openStore } = await import("./cli-credentials-commands.js");
+  const only = opts.provider === undefined ? undefined : mainAi(companyId(opts.provider)) as MyAis["provider"];
+  const store = openStore(opts.credentialsHome === undefined ? {} : { home: opts.credentialsHome });
+  try {
+    const ais = await myAis({ workspace: process.cwd(), credentials: store, only });
+    if (opts.json === true) { console.log(JSON.stringify(ais, null, 2)); return; }
+    if (only !== undefined && ais[0]?.problem !== null) throw new Error(ais[0]?.problem ?? `AMC has no list of models for ${aiName(only)}.`);
+    for (const line of listLines(ais, words)) console.log(line);
+  } finally { await store.close(); }
+}
+
 export function registerModelsCommands(program: Command): void {
-  const models = program.command("models").description("Models a provider reports (advisory; nothing is pinned or routed)");
+  const models = program.command("models").description("The AIs you can use, and the one that new chats begin with");
+  models
+    .command("list [words...]")
+    .description("Show the AIs you can use, with price, size and end date. Words narrow the list, for example: amc models list opus")
+    .option("--provider <company>", "only this company or program, for example anthropic or ollama")
+    .option("--protocol <protocol>", "provider protocol (default: the provider's)")
+    .option("--base-url <url>", "provider base URL (credential-free HTTP(S) origin)")
+    .option("--credential <ref>", "credential reference")
+    .option("--credentials-home <dir>", "credentials home directory")
+    .option("--json", "print the list as JSON; with --provider, the company's own list as it is")
+    .action(async (words: string[], opts: ListOptions) => {
+      try {
+        const technical = [opts.protocol, opts.baseUrl, opts.credential].some((flag) => flag !== undefined) || (opts.json === true && opts.provider !== undefined);
+        if (technical && words.length > 0) throw new Error("Leave the words out when you use --protocol, --base-url or --credential, or --provider with --json.");
+        await (technical ? listAction(opts) : myAisAction(words, opts));
+      } catch (error) {
+        console.error(chalk.red(`models list failed: ${escapeTerminalControls(toErrorMessage(error))}`));
+        process.exitCode = 1;
+      }
+    });
   models
     .command("first <company> <model>")
     .description("Choose the AI that new chats begin with, for example: amc models first anthropic claude-opus-5-6")
     .action(async (company: string, model: string) => {
       try { for (const line of await firstAction(company, model)) console.log(escapeTerminalControls(line)); } catch (error) {
         console.error(chalk.red(escapeTerminalControls(toErrorMessage(error))));
-        process.exitCode = 1;
-      }
-    });
-  models
-    .command("list")
-    .description(`List the models a provider's own list endpoint reports (${listedProviders().join(", ")})`)
-    .requiredOption("--provider <id>", "provider id")
-    .option("--protocol <protocol>", "provider protocol (default: the provider's)")
-    .option("--base-url <url>", "provider base URL (credential-free HTTP(S) origin)")
-    .option("--credential <ref>", "credential reference")
-    .option("--credentials-home <dir>", "credentials home directory")
-    .option("--json", "print the advisory result as JSON")
-    .action(async (opts: ListOptions) => {
-      try { await listAction(opts); } catch (error) {
-        console.error(chalk.red(`models list failed: ${show(error instanceof Error ? error.message : String(error))}`));
         process.exitCode = 1;
       }
     });

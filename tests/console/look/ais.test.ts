@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
 import { COMPANIES, PROGRAMS, companyOf, goesTo, keepNext, known, modelOf, nameOf, onThisComputer, recall, remember, stays } from "../../../src/console/assets/chat/ais.js";
 import { aiFor, usable, whyNot } from "../../../src/console/assets/chat/flow.js";
+import { factsLine, pricesNote } from "../../../src/console/assets/chat/aiFacts.js";
 import { MODEL_SERVERS } from "./keyStandIn.js";
 
 const ai = (provider: string, more = {}) => ({ provider, model: "m-1", name: "", leaves: null, pictures: null, ...more });
@@ -108,5 +109,26 @@ describe("the AI that a new chat begins with", () => {
     const damaged = can({ start: { ais: [], damaged: true } });
     expect(aiFor(damaged, undefined)).toMatchObject(gpt);
     expect(whyNot(damaged, gpt)).toBe("AMC cannot read what you saved about yourself, so GPT answers.");
+  });
+});
+
+describe("the small words under the name of an AI in a list", () => {
+  const words = (more: object) => String(factsLine(ai("anthropic", more))).replace(/<br>/g, "");
+  const cost = { reads: 4, writes: 20, longAnswer: 2.8, more: null, asOf: "2026-12-14", source: "https://example.org/prices" };
+
+  test("Simple says the price of a long answer, pictures and the end; the numbers wait for Pro", () => {
+    expect(words({ cost, reads: 1_000_000, pictures: true, ends: "2999-03-01" })).toBe('About 3 cents for a long answer, reads pictures, ends on 1 March 2999<span class="pro">'
+      + "Reads 1,000,000 tokens at once. $4 in, $20 out for a million tokens.</span>");
+    expect(String(pricesNote([{ cost: null }, { cost }]))).toContain("AMC checked the prices on 14 December 2026 at example.org.");
+    expect(pricesNote([{ cost: null }, { cost: "old" }])).toBeFalsy();
+    expect(words({ cost: { ...cost, longAnswer: 0.07 }, ends: "2020-03-01" })).toMatch(/^Less than 1 cent for a long answer, ended on 1 March 2020</);
+    expect(words({ cost: null, ends: true })).toMatch(/^Its company will switch it off</);
+  });
+
+  test("a price that AMC does not know or that is too old is no price, and an AI on this computer needs none", () => {
+    expect(words({ cost: null, ends: null })).toBe('<span class="pro">AMC does not know the price.</span>');
+    expect(words({ cost: "old", ends: null })).toBe('<span class="pro">AMC checked this price more than 90 days ago, so it shows none.</span>');
+    expect(String(factsLine(ai("ollama", { cost: null, ends: null })))).toBe("");
+    expect(String(factsLine(ai("anthropic")))).toBe("");
   });
 });

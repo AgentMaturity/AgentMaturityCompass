@@ -39,6 +39,11 @@ export function notAllowed(error: unknown, name: string): { readonly code: strin
     : `The rules of this workspace for where data may go do not allow ${name}, so nothing was sent. To see them, run: amc residency status` };
 }
 
+/** Throws in such a folder, before anything is asked or written there. */
+export function assertRulesHere(workspace: string, name: string): void {
+  if (holdsOwnFiles(workspace)) throw new Error(noRulesHere(name));
+}
+
 /** What a company means with a 400: Google and xAI answer so to a wrong key, Anthropic to a key that fits no single workspace. */
 function refusedWith400(id: AiCompanyId, says: string): boolean {
   return id === "xai" || (id === "gemini" && says.includes("API_KEY_INVALID"));
