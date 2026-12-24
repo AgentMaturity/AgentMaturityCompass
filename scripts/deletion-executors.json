@@ -2497,6 +2497,16 @@
       "reason": "restoreMove removes a file created after the recorded snapshot when that snapshot had no copy. The signed before-state and identity checks do not by themselves authorize deletion under a hold."
     },
     {
+      "siteId": "src/setup/nativeChatEditor.ts:rmSync:526067f4c584025b:1",
+      "path": "src/setup/nativeChatEditor.ts",
+      "line": 43,
+      "call": "rmSync",
+      "source": "finally { rmSync(folder, { recursive: true, force: true }); }",
+      "status": "blocked-pending",
+      "targetPR": "R3c",
+      "reason": "editWords removes only the private temporary folder that the same call created with mkdtemp. It holds the words of a message that is not sent yet, and no record. Whether that is an exemption needs a deletion policy review."
+    },
+    {
       "siteId": "src/setup/starterProfiles.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/setup/starterProfiles.ts",
       "line": 359,
