@@ -36,10 +36,15 @@ function wordsOf(workspace: string, sessionId: string, rows: readonly string[]):
   return parts.join("").replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
 }
 
-/** The answer to the last question of a chat; null when there is none or AMC cannot read it. A copy also holds the older answers. */
-export function answerText(workspace: string, sessionId: string): string | null {
+/** Where the answer to the last question of a chat stands; undefined when there is none. A copy also holds the older answers. */
+export function lastAnswer(workspace: string, sessionId: string): { readonly rows: readonly string[] } | undefined {
   const asked = loadSessionEventHistory({ workspace, sessionId }).events.filter(event => event.event_type === "turn/start").map(event => extractEnvelope(event.meta_json)?.turn).at(-1);
-  const answer = answersOf(workspace, sessionId).find(one => one.turn === asked);
+  return answersOf(workspace, sessionId).find(one => one.turn === asked);
+}
+
+/** The words of that answer; null when there is none or AMC cannot read it. */
+export function answerText(workspace: string, sessionId: string): string | null {
+  const answer = lastAnswer(workspace, sessionId);
   return answer === undefined ? null : wordsOf(workspace, sessionId, answer.rows);
 }
 
