@@ -41,8 +41,9 @@ export function lineFor(name: string, now: ToolsConfig, earlier: Earlier): Line 
   if (own === undefined) return "AMC does not have this tool.";
   const { version } = now.tools, before = earlier().find((list) => byName(list).has(name));
   const last: Line | null = before === undefined ? null : { tool: byName(before).get(name)!, version: before.tools.version };
-  // A command, a request to the internet or an outside agent needs more than a switch: a fence, a list of sites, a program.
-  if (own.actionClass !== "READ_ONLY" && own.actionClass !== "WRITE_LOW" && (last === null || name === "bash")) return `${toolName(name)} needs more than a switch. ${BY_HAND}`;
+  if (name === "bash") return "Use the button Let agents run commands. It shows what a command can reach first.";
+  // A request to the internet or an outside agent needs more than a switch: a fence, a list of sites, a program.
+  if (own.actionClass !== "READ_ONLY" && own.actionClass !== "WRITE_LOW" && last === null) return `${toolName(name)} needs more than a switch. ${BY_HAND}`;
   const fileTools = ["fs.read", "fs.write", "fs.edit", "apply_patch"];
   // A file tool that never stood here gets the folders and the closed files of the one that does, never more.
   const sibling = fileTools.includes(name) ? fileTools.map((one) => byName(now).get(one)).find((one) => one?.actionClass === own.actionClass) ?? fileToolRows().find((one) => one.actionClass === own.actionClass) : undefined;

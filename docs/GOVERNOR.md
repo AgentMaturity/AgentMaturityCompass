@@ -67,6 +67,35 @@ edited without signing it, and a list that a signed plan fixes. Two signed recor
 
 The same list counts for Claude Code, Gemini CLI, pi and DeepSeek Harness when AMC's hooks control them in this folder.
 
+## Let agents run commands
+
+Choose **Let agents run commands** on the same page. The form says what a command can reach: it changes files in this
+folder, it cannot reach the network, and it can read every file here, also `.env`. AMC writes the fence into the signed
+list, without the internet. A computer without a fence, and an organisation that closed commands, get a refusal with the
+reason. A list that has `bash` without `nativeSandbox` gets **Let commands change files here** instead.
+
+A command is a `WRITE_HIGH` action, so two people have to say yes. An owner who works alone can tick **My own yes is
+enough to run a command**. AMC then writes the name of the tool into the signed approval rule and leaves its number:
+
+```yaml
+approvalPolicy:
+  actionClasses:
+    WRITE_HIGH:
+      requiredApprovals: 2
+      requireDistinctUsers: true
+      ownYesFor: [bash]
+```
+
+One yes is then enough for a command that AMC's own chat asks about, inside the fence, also from the person who asked. The
+question waits 15 minutes. The record says "The same person asked and said yes." Deleting and moving files, tool programs,
+agent builds, ToolHub and hooks still need two people, and so does an AMC of an earlier version, which does not know the
+name. A signed plan or an organisation that asks for two people wins. After a command whose end AMC cannot state, the same
+one yes is enough for `amc action resolve`.
+
+When a second person who may say yes joins, House rules and Home ask an owner: "Should it be two again?" The question stays
+until somebody chooses **Two again** or **Keep it**, and the answer is a signed record. A new number for this kind in House
+rules ends the rule too.
+
 ## Stricter rules for one agent
 
 The rules of the workspace hold for every agent. An owner who is signed in to Studio can make them stricter for one agent, never looser:

@@ -112,7 +112,7 @@ const APPROVAL_RULES: Rules = [
   [/^defaults\.simulateAlwaysAllowed$/, TRUE_WEAKER],
   [/\.requiredApprovals$/, FLOOR],
   [/\.requireDistinctUsers$/, FALSE_WEAKER],
-  [/\.rolesAllowed$/, ADDED_WEAKER],
+  [/\.(rolesAllowed|ownYesFor)$/, ADDED_WEAKER],
   [/\.ttlMinutes$/, CEILING],
   ...ASSURANCE_RULES
 ];

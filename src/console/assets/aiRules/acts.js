@@ -1,12 +1,7 @@
-import { apiNativeRequest } from "../api.js";
 import { readApi } from "../hpKit.js";
-import { issue, stillHere } from "../self/reads.js";
-import { review } from "./view.js";
-
-const PATH = "/api/v1/policy/ai-rules";
-const ask = (api, body) => apiNativeRequest(PATH, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body });
-/** AMC's own refusals say why and what to do. Anything else gets the words that every page has for it. */
-const why = error => ["RULES_NOT_TRUSTED", "PLAN_FIXES_LIST", "NOTHING_TO_CHANGE", "NOT_POSSIBLE", "CONFIRM_WEAKER", "CHANGE_STOPPED", "RULES_CHANGED"].includes(error.code) ? error.message : issue(error);
+import { stillHere } from "../self/reads.js";
+import { ask, PATH, why } from "./ownYes.js";
+import { commandsForm, review } from "./view.js";
 
 export const load = async ({ me }) => ({ me, rules: await readApi(PATH).catch(() => null), message: "", readOnly: false, asked: null, at: Date.now() });
 
@@ -21,12 +16,17 @@ const write = act => async (value, target, api) => {
   } finally { api.set({ busy: false }); }
 };
 
+/** Shows what would change. The owner signs exactly that, or nothing. */
+async function read(change, api) {
+  const seen = await ask(api, { change });
+  api.set({ asked: { change, seen } });
+  api.show(review(seen, change), { label: "Read what changes", look: "ask" });
+}
+
 export const acts = {
-  switch: write(async (value, _button, api) => {
-    const change = JSON.parse(value), seen = await ask(api, { change });
-    api.set({ asked: { change, seen } });
-    api.show(review(seen, change.on), { label: "Read what changes", look: "ask" });
-  }),
+  switch: write((value, _button, api) => read(JSON.parse(value), api)),
+  commands: write((_value, _button, api) => { api.show(commandsForm(api.state.rules.commands), { label: "Let agents run commands", look: "ask" }); }),
+  askCommands: write((_value, form, api) => read({ commands: true, ownYes: new FormData(form).has("ownYes") }, api)),
   sign: write(async (_value, form, api) => {
     const { change, seen } = api.state.asked, ticked = new FormData(form).getAll("weaker");
     if (!seen.weaker.every((_, i) => ticked.includes(String(i)))) return api.toast("Confirm each point first.");

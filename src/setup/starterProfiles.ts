@@ -91,6 +91,11 @@ export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean
   return kind;
 }
 
+/** The line for commands: in the fence of this computer, changing files only in this folder, without the internet. */
+export function fencedCommandTool(): ToolDefinition {
+  return { ...defaultToolsConfig().tools.allowedTools.find(({ name }) => name === "bash")!, nativeSandbox: { kind: "os-native", writableDirectories: ["."] } };
+}
+
 /**
  * fs.read, fs.write and fs.edit over the workspace, and bash confined by the OS (P1-05) with no egress. With
  * `webHosts` (`--coding --web-allow-host`, P2-13), web_fetch and web_search too, granted exactly those origins in the
@@ -99,10 +104,9 @@ export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean
  */
 function starterTools(webHosts: readonly string[] = [], spillRead = false): string {
   const defaults = defaultToolsConfig().tools;
-  const tool = (name: string): ToolDefinition => defaults.allowedTools.find((t) => t.name === name)!;
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
   const config = toolsConfigSchema.parse({ tools: { ...defaults, allowedTools: [...fileToolRows(),
-    { ...tool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } },
+    fencedCommandTool(),
     ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [

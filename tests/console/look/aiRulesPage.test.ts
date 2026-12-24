@@ -1,11 +1,16 @@
 import { expect, test } from "vitest";
 import { acts } from "../../../src/console/assets/aiRules/acts.js";
-import { review, view } from "../../../src/console/assets/aiRules/view.js";
+import { ownYesQuestion } from "../../../src/console/assets/aiRules/ownYes.js";
+import { commandsForm, review, view } from "../../../src/console/assets/aiRules/view.js";
+import { folderOptions } from "../../../src/console/assets/chat/setup.js";
+import { view as home } from "../../../src/console/assets/home/view.js";
+import { view as houseView } from "../../../src/console/assets/houseRules/view.js";
 import { rules as part } from "../../../src/console/assets/preferences/parts/rules.js";
 import { data, screen } from "./selfBrowser.js";
 
 const digest = "a".repeat(64), names = ["Read files", "Change files", "Run commands", "Open web pages", "Ask helpers", "Use tool programs"];
-const rules = { problem: null, digest, privateChats: true,
+const off = { state: "off", refusal: null, about: ["Commands run inside a fence.", "These never run: sudo."], ownYes: { on: false, refusal: null as string | null, ask: false } };
+const rules = { problem: null, digest, privateChats: true, commands: off,
   rows: names.map((title, i) => ({ id: String(i), title, on: i < 2, sentence: i === 5 ? "No. No tool program is connected." : `Sentence ${i}.`,
     action: i === 5 ? { page: "integrations", label: "Connections" } : i === 2 ? null : { names: [`tool-${i}`], on: i > 1 } })),
   tools: [{ name: "fs.read", label: "Read files", kind: "Reading", on: true, now: "Yes, without a question.", action: { names: ["fs.read"], on: false }, why: null, details: ["Closed: **/.env."] },
@@ -24,13 +29,44 @@ test("six rows stand in the simple view, and the table of all tools under Pro", 
 test("words of a server or a file are text, and nobody but an owner sees a switch", () => {
   expect(draw({})).toContain("notes_&lt;b&gt;find&lt;/b&gt;");
   expect(draw({})).not.toMatch(/<b>|<script>/);
-  expect(String(review({ words: ["<i>one</i>"], weaker: ["<i>two</i>"], also: ["<i>three</i>"] }, true))).not.toContain("<i>");
+  expect(String(review({ words: ["<i>one</i>"], weaker: ["<i>two</i>"], also: ["<i>three</i>"] }, { names: ["ls"], on: true }))).not.toContain("<i>");
   const reader = draw({ me: me("VIEWER") });
   expect(reader).not.toContain('data-act="switch"');
   expect(reader).toContain("Only an owner can change them.");
   expect(reader).toContain('href="./integrations"');
   expect(draw({ rules: { ...rules, problem: "Somebody changed the list.", rows: [], tools: [] } })).toContain('role="alert">Somebody changed the list.');
   expect(draw({ rules: null })).toContain("AMC could not read the rules now.");
+});
+
+test("commands have a form of their own: what they reach, and a tick for the own yes that is off at first", () => {
+  const row = { id: "commands", title: "Run commands", on: false, sentence: "No. Commands are off in this folder.", action: { commands: true, label: "Let agents run commands" } };
+  expect(draw({ rules: { ...rules, rows: [row] } })).toMatch(/data-act="commands"[^>]*><span>Let agents run commands<\/span>/);
+  expect(draw({ me: me("VIEWER"), rules: { ...rules, rows: [row] } })).not.toContain('data-act="commands"');
+  const form = String(commandsForm(off));
+  for (const words of ["Commands run inside a fence.", "These never run: sudo.", "My own yes is enough to run a command", 'data-act="askCommands"']) expect(form).toContain(words);
+  expect(form).not.toMatch(/checked/);
+  const two = String(commandsForm({ ...off, ownYes: { on: false, refusal: "Two people work here, so two have to say yes." } }));
+  expect([two.includes('type="checkbox"'), two.includes("Two people work here, so two have to say yes.")]).toEqual([false, true]);
+  const later = (own: object) => draw({ rules: { ...rules, rows: [{ ...row, on: true }], commands: { ...off, state: "on", ownYes: { ...off.ownYes, ...own } } } });
+  expect(later({ on: true })).toContain("Ask two people again");
+  expect(later({})).toContain("Make my own yes enough");
+  expect(later({ refusal: "Two people work here." })).not.toMatch(/own yes enough|two people again/i);
+});
+
+test("House rules and Home ask an owner whether it should be two people again", () => {
+  const house = { approvals: { state: "signed", kinds: {}, askTwoAgain: true } }, words = "Your own yes is enough to run a command here. Should it be two again?";
+  expect(String(ownYesQuestion())).toContain(words);
+  const pages = (role: string, askTwoAgain: boolean) => [houseView, home].map((draws) => String(draws({ me: me(role), id: "default", page: "home", now: 1, house: { approvals: { ...house.approvals, askTwoAgain } }, kill: { active: false, kills: [], unverifiable: 0 } })).includes(words));
+  expect(pages("OWNER", true)).toEqual([true, true]);
+  expect(pages("OWNER", false)).toEqual([false, false]);
+  expect(pages("VIEWER", true)).toEqual([false, false]);
+});
+
+test("a chat without commands shows the way to switch them on", () => {
+  const can = (tools: string[]) => ({ scope: { ready: true, digest, tools: tools.map((name) => ({ name })) }, limits: { maxSteps: 5, turnTimeoutMs: 60_000 } });
+  const options = (tools: string[]) => String(folderOptions({ can: can(tools), ai: null, task: null, files: [] }));
+  expect(options(["fs.read"])).toContain('Commands are off in this folder. <a class="link" href="./ai-rules">Switch them on</a>');
+  expect(options(["fs.read", "bash"])).not.toContain("Commands are off");
 });
 
 test("Settings shows the same six sentences with the way to the page", () => {
@@ -65,4 +101,4 @@ screen("ai-rules", ".i-rows", () => {
   await page.getByText("Yes, now.").waitFor();
 }, async (page) => { await page.locator(".i-row").first().waitFor(); });
 
-test("the acts are the two steps of a change", () => { expect(Object.keys(acts)).toEqual(["switch", "sign"]); });
+test("the acts are the two steps of a change", () => { expect(Object.keys(acts)).toEqual(["switch", "commands", "askCommands", "sign"]); });

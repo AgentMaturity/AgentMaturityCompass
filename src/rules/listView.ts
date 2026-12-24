@@ -1,6 +1,7 @@
 /** What an AI may do in this folder: the signed list of tools and what really happens to a call, in rows for the page. */
 import { kindOutcomes, rulesInForce } from "../governor/yesOutcomes.js";
 import { WHAT } from "../governor/workingRules.js";
+import { commandsView, type CommandsView } from "./commandsOn.js";
 import { privateChatsAllowed } from "../ops/policy.js";
 import { actionPolicyMode } from "../tools/guards/actionPolicyGuard.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
@@ -9,7 +10,7 @@ import { byName, limitWords, secretsClosed, shortOutcome, toolName } from "./rul
 import { closedByCompany, COMPANY_CLOSED, earlierLists, IN_CONNECTIONS, lineFor, OWN_TOOLS, type Earlier } from "./toolSwitch.js";
 
 /** What the button of a row does: switch these tools, or open another page. */
-export type RowAction = { readonly names: readonly string[]; readonly on: boolean } | { readonly page: "integrations" | "house-rules"; readonly label: string } | null;
+export type RowAction = { readonly names: readonly string[]; readonly on: boolean } | { readonly commands: true; readonly label: string } | { readonly page: "integrations" | "house-rules"; readonly label: string } | null;
 export interface RuleRow { readonly id: string; readonly title: string; readonly on: boolean; readonly sentence: string; readonly action: RowAction }
 export interface ToolRow {
   readonly name: string; readonly label: string; readonly kind: string;
@@ -24,6 +25,8 @@ export interface RulesView {
   readonly digest: string | null;
   readonly rows: readonly RuleRow[];
   readonly tools: readonly ToolRow[];
+  /** Commands and the own yes, for the form of an owner. */
+  readonly commands: CommandsView | null;
   readonly privateChats: boolean;
 }
 
@@ -45,25 +48,31 @@ const isServerTool = (tool: ToolDefinition): boolean => tool.context?.kind === "
 
 export function rulesView(workspace: string): RulesView {
   const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const }, { tools: list } = rules, privateChats = privateChatsAllowed(workspace);
-  if (list === null) return { problem: LIST_NOT_TRUSTED, digest: null, rows: [], tools: [], privateChats };
+  if (list === null) return { problem: LIST_NOT_TRUSTED, digest: null, rows: [], tools: [], commands: null, privateChats };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind])), mode = actionPolicyMode(workspace);
+  const earlier = earlierLists(workspace), commands = commandsView({ ...rules, tools: list }, earlier), commandKind = kindOutcomes(rules, ["WRITE_HIGH"], "bash")[0]!;
   /** What happens to a call of this tool. */
   const now = (tool: ToolDefinition): string => {
-    const kind = kinds.get(tool.actionClass)!;
+    const kind = tool.name === "bash" ? commandKind : kinds.get(tool.actionClass)!;
     if (closedByCompany(tool)) return `No. ${COMPANY_CLOSED}`;
+    if (tool.name === "bash" && commands.refusal !== null) return `No. ${commands.refusal}`;
     // A reading tool of a server is no reading tool of AMC: the signed rule decides whether it really asks the server.
     const tried = isServerTool(tool) && tool.actionClass === "READ_ONLY" && kind.afterYes === "runs"
       && mode({ name: tool.name, agentId: rules.agentId, actionClass: tool.actionClass, requestedMode: "EXECUTE", approved: true }) === "SIMULATE";
     return shortOutcome(tried ? { ...kind, afterYes: "simulated" } : kind);
   };
-  const had = byName(list), earlier = earlierLists(workspace), problem = planFixesList(workspace) ? PLAN_FIXES_LIST : null;
+  const had = byName(list), problem = planFixesList(workspace) ? PLAN_FIXES_LIST : null;
   const change = (names: readonly string[], on: boolean): RowAction => problem === null && names.length > 0 ? { names, on } : null;
-  return { problem, digest: rules.toolsDigest, privateChats,
-    rows: [...(Object.keys(GROUPS) as Group[]).map((id) => groupRow(id, list, now, change, earlier)), programRow(list, now)],
+  const letRun = (label: string): RowAction => problem === null && commands.refusal === null ? { commands: true, label } : null;
+  return { problem, digest: rules.toolsDigest, privateChats, commands,
+    rows: [...(Object.keys(GROUPS) as Group[]).map((id) => groupRow(id, list, now, change, earlier)).map((row): RuleRow => row.id !== "commands" || commands.state === "on" ? row
+      : commands.state === "off" ? { ...row, sentence: commands.refusal === null ? row.sentence : `${row.sentence} ${commands.refusal}`, action: letRun("Let agents run commands") }
+        : { ...row, sentence: `${row.sentence} A command can change no file here.`, action: letRun("Let commands change files here") }), programRow(list, now)],
     tools: [...list.tools.allowedTools.map((tool): ToolRow => ({ ...named(tool.name, tool), on: true, now: now(tool), details: limitWords(tool),
       ...(isServerTool(tool) ? { action: { page: "integrations", label: IN_CONNECTIONS } as const, why: null }
         : { action: change([tool.name], false), why: OWN_TOOLS.has(tool.name) ? null : "Only for programs that work through ToolHub." }) })),
     ...[...OWN_TOOLS.values()].filter(({ name }) => !had.has(name)).map((tool): ToolRow => {
+      if (tool.name === "bash") return { ...named(tool.name, tool), on: false, now: "No. This tool is off.", action: letRun("Let agents run commands"), why: commands.refusal, details: [] };
       const line = lineFor(tool.name, list, earlier), why = typeof line === "string" ? line : null;
       return { ...named(tool.name, tool), on: false, now: "No. This tool is off.", action: why === null ? change([tool.name], true) : null, why, details: [] };
     })] };

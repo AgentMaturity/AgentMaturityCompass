@@ -12,11 +12,20 @@ function action(s, { action: does }, name) {
   if (!does) return "";
   if (does.page) return btn(does.label, { to: `./${does.page}` });
   if (!mayChange(s)) return "";
+  if (does.commands) return btn(does.label, { act: "commands" });
   const words = does.on ? "Switch on" : "Switch off";
   return html`<button type="button" class="btn" data-act="switch" data-val="${JSON.stringify(does)}" aria-label="${words}: ${name}">${words}</button>`;
 }
 
-const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p></div>${action(s, one, one.title)}</li>`;
+/** Whether the own yes of an owner who works alone is enough for a command. It stands with the row about commands. */
+function ownYes(s, one) {
+  const { state, ownYes: rule } = s.rules.commands ?? {};
+  if (one.id !== "commands" || state !== "on" || !mayChange(s)) return "";
+  if (rule.on) return btn("Ask two people again", { act: "switch", val: '{"ownYes":"two"}' });
+  return rule.refusal === null ? btn("Make my own yes enough", { act: "switch", val: '{"ownYes":"on"}' }) : "";
+}
+
+const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}</div>${action(s, one, one.title)}</li>`;
 
 function tool(s, one) {
   return [html`<strong>${one.label}</strong><br><code>${one.name}</code>`, one.kind,
@@ -41,8 +50,15 @@ export function view(s) {
       ${cmd("amc tools list", "The same list in a terminal.")}${cmd("amc tools sign", "Sign the list after you changed the file yourself.")}</div>`}`;
 }
 
+/** What a command can reach, before the owner decides. The tick is off at first. */
+export const commandsForm = ({ about, ownYes: { on, refusal } }) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
+  ${about.map(text => html`<p>${text}</p>`)}
+  ${!on && (refusal === null ? html`<label class="y-pick"><input type="checkbox" id="ownYes" name="ownYes" value="1">My own yes is enough to run a command</label>` : html`<p>${refusal}</p>`)}
+  <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
+
+const question = ({ on, commands, ownYes: own }) => commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
 /** What the owner reads before signing. Every point that is less strict has its own tick. */
-export const review = ({ words, weaker, also }, on) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${on ? "Switch this on?" : "Switch this off?"}</h2>
+export const review = ({ words, weaker, also }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
   ${words.map(text => html`<p dir="auto">${text}</p>`)}
   ${also.length > 0 && html`<h3>What else happens</h3><ul>${also.map(text => html`<li>${text}</li>`)}</ul>`}
   ${weaker.map((text, i) => html`<label class="y-warning"><bdi>${text}</bdi>

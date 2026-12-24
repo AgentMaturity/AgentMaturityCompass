@@ -58,6 +58,8 @@ export interface ListChangeInput {
   readonly approve?: string;
   /** The points of `weaker` that the owner confirmed. */
   readonly confirmed?: readonly string[];
+  /** What the words say about a call of a tool that comes on, when a second change follows and alters the answer. */
+  readonly outcomeOf?: () => string;
 }
 
 /** Whether a signed plan names the one list of tools that counts. A plan that AMC cannot read counts as one that does. */
@@ -81,7 +83,7 @@ function edited(bytes: Buffer, now: ToolsConfig, edit: ListEdit): { readonly nex
   }
 }
 
-function plan({ workspace, edit }: ListChangeInput): Planned {
+function plan({ workspace, edit, outcomeOf }: ListChangeInput): Planned {
   const path = toolsConfigPath(workspace), held = captureOrgPairs([path]), before = orgPairBytes(held, path);
   const { config, digestSha256 } = loadVerifiedToolsConfigSnapshot(workspace);
   if (before === null || config === null || digestSha256 === null) throw new ListRefusal("RULES_NOT_TRUSTED", LIST_NOT_TRUSTED);
@@ -92,7 +94,7 @@ function plan({ workspace, edit }: ListChangeInput): Planned {
   // The rules of the workspace. The stricter rules of one agent stay out of the answer.
   const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const, tools: then, toolsDigest: sha256Hex(next) };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind]));
-  const { words } = changeWords(config, then, (tool) => tool.context?.kind === "mcp" ? "" : shortOutcome(kinds.get(tool.actionClass)!));
+  const { words } = changeWords(config, then, outcomeOf ?? ((tool) => tool.context?.kind === "mcp" ? "" : shortOutcome(kinds.get(tool.actionClass)!)));
   const weaker = configWeakenings.tools(config, then).map((point) => weakerWords(point, config, then));
   const seen = { words: words.length > 0 ? words : ["Only a note or an example changes."], weaker };
   return { held, before, next, ...seen, digest: sha256Hex(canonicalize({ ...seen, before: digestSha256, next: sha256Hex(next) })) };

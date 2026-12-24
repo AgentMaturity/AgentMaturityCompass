@@ -1,3 +1,4 @@
+import "./helpers/mockFence.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -168,7 +169,7 @@ describe("the page says what really happens", () => {
     expect(tool("notes_find")).toMatchObject({ now: "Only tried out in this folder, also after a yes.", action: { page: "integrations", label: "Change this in Connections" } });
     expect(tool("git.push")).toMatchObject({ why: "Only for programs that work through ToolHub." });
     expect(tool("todo")).toMatchObject({ on: false, now: "No. This tool is off.", action: { names: ["todo"], on: true } });
-    expect(tool("bash")).toMatchObject({ on: false, action: null, why: "Run a command needs more than a switch. Write it into .amc/tools.yaml, then run amc tools sign." });
+    expect(tool("bash")).toMatchObject({ on: false, action: { commands: true, label: "Let agents run commands" }, why: null });
     expect(refused(await press(dir, off("notes_find")))).toEqual([409, "NOT_POSSIBLE", "notes_find belongs to a tool program. Change this in Connections."]);
   }, 240_000);
 

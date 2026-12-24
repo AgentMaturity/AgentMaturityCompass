@@ -1,14 +1,17 @@
 /** What an AI may do in this folder: everybody with an account reads it, and an owner switches a tool on or off after seeing what changes. */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { changeOwnYes, letCommandsRun, rulesNow } from "../rules/commandsOn.js";
 import { changeList, ListRefusal } from "../rules/listChange.js";
 import { rulesView } from "../rules/listView.js";
+import { keepOwnYes } from "../rules/ownYes.js";
 import { switchTools } from "../rules/toolSwitch.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { apiError, apiRequestError, apiSuccess, bodyWithoutQuery } from "./apiHelpers.js";
 import { signedInOwner } from "./rulesRouter.js";
 
-const change = z.strictObject({ names: z.array(z.string().min(1).max(128)).min(1).max(16), on: z.boolean() });
+const change = z.union([z.strictObject({ names: z.array(z.string().min(1).max(128)).min(1).max(16), on: z.boolean() }),
+  z.strictObject({ commands: z.literal(true), ownYes: z.boolean() }), z.strictObject({ ownYes: z.enum(["on", "two", "keep"]) })]);
 const body = z.strictObject({ change, approve: z.string().regex(/^[a-f0-9]{64}$/).optional(), confirmed: z.array(z.string().max(4096)).max(256).optional() });
 
 export async function handleAiRulesRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, workspace: string,
@@ -23,8 +26,11 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
     const owner = signedInOwner(res, revalidateAuthority, browserOwnerId);
     if (owner === null) return true;
     try {
-      const { change: { names, on }, approve, confirmed } = await bodyWithoutQuery(req, body);
-      const result = await changeList({ workspace, ...owner, approve, confirmed, edit: switchTools(workspace, names, on) });
+      const { change: asked, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer };
+      const result = "names" in asked ? await changeList({ ...input, edit: switchTools(workspace, asked.names, asked.on) })
+        : "commands" in asked ? await letCommandsRun(input, asked.ownYes)
+          : asked.ownYes !== "keep" ? await changeOwnYes(input, asked.ownYes === "on")
+            : { signed: true, words: ["Your own yes stays enough to run a command."], weaker: [], also: [], eventId: keepOwnYes(input, rulesNow(workspace)) };
       apiSuccess(res, result, result.signed ? 201 : 200);
     } catch (error) { refuse(res, error); }
     return true;
