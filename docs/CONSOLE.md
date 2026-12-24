@@ -27,7 +27,7 @@ The menu shows your name, roles and workspace. Open **Your profile**, **About yo
 
 After sign-off, the box on the plan asks **Switch these rules on?** Choose **Answer three questions**, then check the place and each AI on the paper before you ask the others. The list of AIs counts for every chat and agent as soon as you save it.
 
-Open **House rules → AIs that may be asked** to see the list. A local owner can change it there. An AI marked **Not allowed by the rules here** cannot be picked. A refused chat sends nothing. Once an owner allows the AI, open the list of AIs again. A connection still needs its own key or local program.
+Open **House rules → AIs that may be asked** to see the list. Choose **Change** as a local owner. Removing an AI takes effect immediately and ends any request about the old list. With a plan on, adding an AI or changing its place, reason or reviewer needs at least two other people to say yes. Choose **I checked this. Ask them**. They read the list in **Approvals**. An owner then chooses **Use the new list** under **House rules**. Without an active plan, one owner decides. A vote to switch on a plan holds its settings. An AI marked **Not allowed by the rules here** cannot be picked. A refused chat sends nothing. Once the new list takes effect, open the list of AIs again. A connection still needs its own key or local program.
 
 ## Stop work
 
