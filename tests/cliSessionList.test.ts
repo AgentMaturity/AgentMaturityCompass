@@ -1,0 +1,108 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Command } from "commander";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { registerLateStageCliCommands } from "../src/cli-late-stage-commands.js";
+import { registerSessionListCommands } from "../src/cli-session-list-commands.js";
+import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
+import { SessionService } from "../src/session/sessionService.js";
+import { lockVault } from "../src/vault/vault.js";
+import { account, at, browserChat, COMPUTER_ACCOUNT, identity, ownFolder, terminalChat } from "./helpers/keptChats.js";
+
+ownFolder();
+const before = process.cwd();
+beforeEach(() => { process.chdir(at.folder); });
+afterEach(() => { process.chdir(before); process.exitCode = undefined; });
+
+const started: (readonly string[])[] = [];
+/** One command as a person types it: what it says, and what it starts. */
+async function amc(...args: string[]): Promise<{ readonly out: string; readonly failed: boolean; readonly starts: readonly (readonly string[])[] }> {
+  const said: string[] = [], keep = (...line: unknown[]): void => { said.push(line.join(" ")); };
+  vi.spyOn(console, "log").mockImplementation(keep); vi.spyOn(console, "error").mockImplementation(keep);
+  vi.spyOn(process.stdout, "write").mockImplementation(text => { said.push(String(text).trimEnd()); return true; });
+  started.length = 0; process.exitCode = undefined;
+  const program = new Command().exitOverride();
+  registerSessionListCommands(program.command("session"), async command => { started.push(command); return 0; });
+  registerLateStageCliCommands({ program, activeAgent: () => undefined, demo: program.command("demo"), dashboard: program.command("dashboard"),
+    watch: program.command("watch"), monitor: program.command("monitor"), integrations: program.command("integrations"), openExternalUrl: () => false });
+  try { await program.parseAsync(args, { from: "user" }); } catch (error) { said.push((error as Error).message); process.exitCode = 1; }
+  finally { vi.mocked(console.log).mockRestore(); vi.mocked(console.error).mockRestore(); vi.mocked(process.stdout.write).mockRestore(); }
+  return { out: said.join("\n"), failed: process.exitCode === 1, starts: [...started] };
+}
+
+it("lists chats by name, finds them by words, and gives a program the same", async () => {
+  const me = account(COMPUTER_ACCOUNT), invoice = terminalChat(["Write the March invoice"]), { taskId, sessionId } = browserChat(me, ["How do I water tomatoes?", "And in winter?"]);
+  const { out } = await amc("sessions", "list");
+  expect(out).toMatch(new RegExp(`${taskId.slice(0, 4)}  How do I water tomatoes\\? · \\d+ \\w+,? \\d\\d:\\d\\d · 2 messages · anthropic claude-opus-5-6 · begun in the browser\\n +${invoice.slice(0, 4)}  Write the March invoice · .* · 1 message\\n`));
+  expect(out).toContain("Activity from other programs:");
+  const found = await amc("sessions", "list", "INVOICE", "write");
+  expect(found.out).toContain("Write the March invoice");
+  expect(found.out).not.toMatch(/tomatoes|other programs/);
+  expect((await amc("sessions", "list", "holiday")).out).toContain("No chat has these words in its name.");
+  expect((await amc("sessions", "list", "--full")).out).toContain(`${sessionId}  How do I`);
+  expect((await amc("sessions", "list", "--limit", "1")).out).toContain("1 more. To see them, type: amc sessions list --limit 2");
+  expect(JSON.parse((await amc("sessions", "list", "tomatoes", "--json")).out)).toEqual([expect.objectContaining({ number: taskId, name: "How do I water tomatoes?", begun: "browser", messages: 2 })]);
+  expect(JSON.parse((await amc("sessions", "list", "--chats", "--json")).out)).toHaveLength(2);
+});
+
+it("puts a chat away, shows it on request, and brings it back", async () => {
+  const id = terminalChat(["Write the March invoice"]); terminalChat(["Something else"]);
+  expect(await amc("session", "away", "invoice")).toMatchObject({ failed: false, out: `Put away: “Write the March invoice”. Its next message brings it back, or type: amc session back ${id.slice(0, 4)}` });
+  const { out } = await amc("sessions", "list");
+  expect(out).not.toContain("invoice");
+  expect(out).toContain("Put away: 1. To see them, type: amc sessions list --away");
+  expect((await amc("sessions", "list", "--away")).out).toMatch(/Write the March invoice .* put away/);
+  expect(await amc("session", "back", id.slice(0, 4))).toMatchObject({ failed: false, out: "Back in the list: “Write the March invoice”" });
+  expect((await amc("sessions", "list")).out).toContain("invoice");
+});
+
+it("renames a chat of the browser also when the vault was locked, and shows control letters in a name as text", async () => {
+  const me = account(COMPUTER_ACCOUNT); browserChat(me, ["How do I water\u001b[2J tomatoes?"]);
+  expect((await amc("sessions", "list")).out).not.toContain("\u001b[2J");
+  lockVault(at.folder);
+  expect(await amc("session", "rename", "tomatoes", "Garden")).toMatchObject({ failed: false, out: "The chat is now called: “Garden”" });
+  expect((await amc("sessions", "list")).out).toContain("Garden");
+  expect(await amc("session", "rename", "Garden", "a\u001bb")).toMatchObject({ failed: true, out: expect.stringContaining("A name has 1 to 80 characters on one line.") });
+});
+
+it("goes on with a chat of the terminal, and with a copy of one from the browser or of a closed one", async () => {
+  const me = account(COMPUTER_ACCOUNT), closed = terminalChat(["Old work"], { closed: true }), mine = terminalChat(["Write the March invoice"]);
+  const web = browserChat(me, ["How do I water tomatoes?"]);
+  expect((await amc("session", "open", "invoice")).starts).toEqual([["chat", "--agent", "default", "--session", mine]]);
+  const copied = await amc("session", "open", web.sessionId);
+  expect(copied.out).toContain("This chat was begun in the browser. Going on makes a copy of it here. The chat in the browser stays as it is.");
+  expect(copied.starts).toEqual([["chat", "--agent", "default", "--fork-from", web.sessionId, "--provider", "anthropic", "--model", "claude-opus-5-6"]]);
+  expect(await amc("session", "open", "old work")).toMatchObject({ starts: [["chat", "--agent", "default", "--fork-from", closed]], out: expect.stringContaining("This chat is closed for good. Going on makes a copy of it here.") });
+});
+
+it("says why it cannot go on with a chat, and starts nothing", async () => {
+  const me = account(COMPUTER_ACCOUNT), session = new SessionService(at.folder, openSessionEventStore(at.folder));
+  session.open(identity); session.startTurn({ trigger: "user" }); session.recordUserMessage("Read the long file"); session.startStep();
+  session.recordToolCall({ toolCallId: "read-1", toolName: "read", dispatch: "native", parentToken: null, args: "{}" });
+  session.recordToolResult({ toolCallId: "read-1", outcome: "OK", exitCode: 0, timedOut: false, denied: false, content: "x".repeat(40_000) });
+  session.endStep({ stopReason: "end_turn", usage: null }); session.endTurn({ reason: "complete" }); session.sealTurn(); session.releaseWithoutClosing();
+  browserChat(me, ["Another"], { more: { sessionId: session.sessionId! } });
+  const refused = await amc("session", "open", "long file");
+  expect(refused).toMatchObject({ failed: true, starts: [], out: expect.stringMatching(/a very long result.* Go on with it in the browser\.$/) });
+  const live = new SessionService(at.folder, openSessionEventStore(at.folder)); live.open(identity); live.startTurn({ trigger: "user" }); live.recordUserMessage("Being written"); live.endTurn({ reason: "complete" }); live.sealTurn();
+  try { expect(await amc("session", "open", "being written")).toMatchObject({ failed: true, starts: [], out: "This chat is open in another window. Close it there first." }); }
+  finally { live.releaseWithoutClosing(); }
+  expect(await amc("session", "open", "zzzz")).toMatchObject({ failed: true, out: "No chat has this number or this name. To see your chats, type: amc sessions list" });
+});
+
+it("tells an account that does not fit why chats are missing", async () => {
+  browserChat(account("asha"), ["Asha's question"]);
+  const { out } = await amc("sessions", "list");
+  expect(out).toContain("The chats of the browser belong to another account.");
+  expect(out).not.toContain("Asha's question");
+});
+
+it("answers an agent process with a refusal only", async () => {
+  terminalChat(["Private"]);
+  writeFileSync(join(at.folder, ".amc", "mode.json"), JSON.stringify({ mode: "agent" }));
+  for (const args of [["sessions", "list"], ["sessions", "list", "Private", "--json"], ["session", "open", "Private"], ["session", "rename", "Private", "x"], ["session", "away", "Private"]]) {
+    const { out, failed, starts } = await amc(...args);
+    expect({ failed, starts }).toEqual({ failed: true, starts: [] });
+    expect(out).toBe("Only a person can open this list.");
+  }
+});

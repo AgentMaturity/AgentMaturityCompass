@@ -12,9 +12,31 @@ Open the menu of a chat (the three dots) and choose **Put it away**. The chat le
 
 AMC takes 256 chats that are not closed. A chat that you put away counts among them. To make room, close chats for good.
 
+## Your chats in the terminal
+
+`amc sessions list` shows your chats by name, newest first: the ones you began in the browser and the ones of the terminal. A name is the one you gave, or the first words of the chat. The letters in front are the start of the chat's number.
+
+| Type this | What happens |
+| --- | --- |
+| `amc sessions list invoice march` | Shows the chats whose name holds these words, the put-away ones too |
+| `amc sessions list --away` | Shows what you put away |
+| `amc session open 3f2a` | Goes on with the chat |
+| `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words |
+| `amc session away 3f2a`, `amc session back 3f2a` | Puts it away, brings it back |
+
+In place of the letters you can type the name, or words from it. When two chats fit, AMC asks for more letters and changes nothing.
+
+A chat that you began in the browser goes on in the terminal as a copy, because its settings belong to the browser. The chat in the browser stays as it is. A closed chat goes on as a copy too. AMC cannot copy a chat with sound, with a very long result of a tool, or with some answers of Gemini and Ollama. It says so and starts nothing.
+
+`amc chat --continue` takes your newest chat of the terminal. When a chat of the browser is newer, AMC names the command that copies it.
+
+AMC shows you the browser chats of the account that has the same name as your account on this computer. The record of a terminal chat does not say who wrote it. In a folder with several accounts only an owner sees those. An AI that runs commands gets no list.
+
+`--full` shows whole numbers for the other `amc session` commands. `--chats --json` gives the list to a program. `--json` alone gives the activity of other programs, as before.
+
 ## Where AMC keeps your order
 
-One file for each account, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`): `state/chats/<account number>.json`. It holds the number of each chat that you put away and how many messages it had then. No name and no words are in it. The file is not signed, because your order says nothing about the work. A signed record of a chat never changes when you sort your list.
+One file for each account, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`): `state/chats/<account number>.json`. It holds the number of each chat that you put away and how many messages it had then. The name that you give a chat of the terminal stands there too, with secrets hidden. The name of a browser chat is locked in its own signed record, like its messages. No other words are in the file. It is not signed, because your order says nothing about the work. A signed record of a chat never changes when you sort your list.
 
 The file holds 2,000 marks at most. Without an account on this computer, or when you open AMC from another computer, your browser keeps your order.
 

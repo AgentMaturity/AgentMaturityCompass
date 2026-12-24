@@ -1,0 +1,123 @@
+/**
+ * The chats of a person at the terminal: `amc sessions list`, and `amc session open`, `rename`, `away` and `back`. The rows
+ * come from src/session/chatRows.ts; docs/CHATS.md explains the commands. `open` starts `amc chat`, which checks the
+ * chat itself before it writes in it.
+ */
+import type { Command } from "commander";
+import chalk from "chalk";
+import { resolveAgentId } from "./fleet/paths.js";
+import { assertChatPerson, chatBy, chatsNamed, listChats, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
+import { prepareForkConversation } from "./session/forkConversation.js";
+import { loadChatSettings } from "./setup/nativeChatInput.js";
+import { chatVaultPassphrase, defaultChatVaultDeps } from "./setup/nativeChatVault.js";
+import { markChats } from "./studio/nativeTaskLocalData.js";
+import { isPersonOnlyProvider, type NativeTaskProvider } from "./studio/nativeTaskTypes.js";
+import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
+import { unlockVault, vaultExists, vaultStatus } from "./vault/vault.js";
+
+/** Starts another AMC command in this terminal and waits for its end. */
+export type StartAmc = (args: readonly string[]) => Promise<number>;
+const startAmc: StartAmc = async args => (await import("./setup/frontDoor.js")).attached(process.execPath, [...process.execArgv, process.argv[1]!, ...args], process.cwd(), process.env);
+
+const say = (line: string): void => { console.log(escapeTerminalControls(line)); };
+function when(at: number): string {
+  const day = new Date(at), year = day.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" as const };
+  return day.toLocaleString("en-GB", { day: "numeric", month: "short", ...year, hour: "2-digit", minute: "2-digit" });
+}
+const STATES: Readonly<Record<ChatRow["state"], string | null>> = { open: null, busy: "open in another window", stopped: "its last answer did not end", closed: "closed for good" };
+function rowLine(row: ChatRow, number: string): string {
+  const ai = row.ai && [row.ai.provider, row.ai.model].filter(Boolean).join(" ");
+  return oneLineText([`${number}  ${row.name}`, when(row.at), row.messages === 1 ? "1 message" : `${row.messages} messages`, ai,
+    row.begun === "browser" ? "begun in the browser" : null, row.state === "busy" && row.begun === "browser" ? "an answer is being written" : STATES[row.state], row.away ? "put away" : null].filter(Boolean).join(" · "), 1024);
+}
+
+/** The lines of `amc sessions list`. A record that cannot be read stands first, for every agent, and is never left out. */
+export function chatLines(list: ChatList, options: { readonly words?: string; readonly away?: boolean; readonly full?: boolean; readonly limit?: number } = {}): string[] {
+  const { words = "", limit = 20 } = options, short = shortNumbers(list.rows);
+  const chosen = words ? chatsNamed(list.rows, words) : list.rows.filter(row => row.away === (options.away === true));
+  const put = words || options.away ? 0 : list.rows.length - chosen.length, more = chosen.length - limit;
+  return [
+    ...list.unreadable.map(entry => `${oneLineText(entry.sessionId)} · ${entry.disposition === "quarantined" ? "quarantined" : `cannot be read (${entry.code})`} · ${oneLineText(entry.reason, 1024)}`),
+    ...chosen.slice(0, limit).map(row => rowLine(row, options.full ? row.sessionId ?? row.number : short.get(row.number)!)),
+    ...(chosen.length === 0 && words ? ["No chat has these words in its name."] : []),
+    ...(more > 0 ? [`${more} more. To see them, type: amc sessions list${words ? ` ${words}` : ""}${options.away ? " --away" : ""} --limit ${chosen.length}`] : []),
+    ...(put > 0 ? [`Put away: ${put}. To see them, type: amc sessions list --away`] : []),
+    ...list.notes
+  ];
+}
+/** The same chats for a program. */
+export const chatData = (list: ChatList, options: { readonly words?: string; readonly away?: boolean; readonly limit?: number }): readonly ChatRow[] =>
+  (options.words ? chatsNamed(list.rows, options.words) : options.away ? list.rows.filter(row => row.away) : list.rows).slice(0, options.limit ?? 20);
+
+/** The words and names of chats are locked with the keys of the folder. AMC asks for the passphrase only when a person sees the question. */
+export async function openVaultForChats(workspace: string, ask = process.stdout.isTTY === true): Promise<void> {
+  if (!vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
+  const deps = defaultChatVaultDeps(), passphrase = await chatVaultPassphrase(workspace, ask ? deps : { ...deps, ask: async () => null });
+  if (passphrase !== null) unlockVault(workspace, passphrase);
+}
+
+/** Why the terminal cannot copy this chat, or null. The copy itself checks all of it again. */
+function noCopy(workspace: string, list: ChatList, row: ChatRow): string | null {
+  if (row.sessionId === null || row.messages === 0) return "Nothing was said in this chat yet.";
+  try { prepareForkConversation(workspace, list.history.events.filter(event => event.session_id === row.sessionId)); return null; }
+  catch (error) {
+    const code = (error as { code?: unknown }).code;
+    return code === "UNSUPPORTED_FORMAT" ? "AMC cannot copy this chat yet: it holds a picture, sound, a very long result or an answer of an AI whose chats AMC cannot copy."
+      : code === "UNSEALED" ? "AMC cannot copy this chat now: its last answer did not end." : "AMC cannot read all words of this chat, so it does not copy it.";
+  }
+}
+
+/** What `amc chat` needs to go on, or a reason in words. */
+function goOn(workspace: string, list: ChatList, row: ChatRow): { readonly args: readonly string[]; readonly note?: string } | string {
+  const ai = row.ai === null || isPersonOnlyProvider(row.ai.provider as NativeTaskProvider) ? [] : ["--provider", row.ai.provider, ...(row.ai.model === null ? [] : ["--model", row.ai.model])];
+  if (row.begun === "browser" && row.state === "busy") return "An answer is being written in this chat. Wait for its end, then try again.";
+  if (row.begun === "browser" || row.state === "closed") {
+    const why = noCopy(workspace, list, row);
+    if (why !== null) return row.begun === "browser" ? `${why} Go on with it in the browser.` : why;
+    return { args: ["--fork-from", row.sessionId!, ...ai], note: row.begun === "browser"
+      ? "This chat was begun in the browser. Going on makes a copy of it here. The chat in the browser stays as it is."
+      : "This chat is closed for good. Going on makes a copy of it here. The old chat stays as it is." };
+  }
+  if (row.state === "busy") return "This chat is open in another window. Close it there first.";
+  return { args: ["--session", row.sessionId!, ...(loadChatSettings(workspace, row.sessionId!) === null ? ai : [])] };
+}
+
+export function registerSessionListCommands(session: Command, start: StartAmc = startAmc): void {
+  const person = (command: Command, act: (list: ChatList, row: ChatRow, workspace: string, name: string) => Promise<void> | void): Command => command
+    .option("--agent <id>", "Choose which agent's chats to use.")
+    .action(async (chat: string, ...rest: unknown[]) => {
+      const workspace = process.cwd(), { agent } = (rest.at(-1) as Command).opts<{ agent?: string }>();
+      try {
+        assertChatPerson(workspace);
+        await openVaultForChats(workspace);
+        const list = listChats(workspace, resolveAgentId(workspace, agent));
+        await act(list, chatBy(list.rows, chat), workspace, String(rest[0]));
+      } catch (error) {
+        console.error(chalk.red(oneLineText(error instanceof Error ? error.message : String(error), 1024)));
+        process.exitCode = 1;
+      }
+    });
+  const mark = (list: ChatList, row: ChatRow, workspace: string, away: number | null): string => {
+    if (list.person === null) throw new Error(list.notes[0]);
+    markChats(list.person, { [row.number]: { away } }, { workspace });
+    return shortNumbers(list.rows).get(row.number)!;
+  };
+
+  person(session.command("open <chat>").description("Go on with one of your chats. Name it by its number or its name."), async (list, row, workspace) => {
+    const next = goOn(workspace, list, row);
+    if (typeof next === "string") throw new Error(next);
+    say(row.name);
+    if (next.note !== undefined) say(next.note);
+    process.exitCode = await start(["chat", "--agent", list.agentId, ...next.args]);
+  });
+  person(session.command("rename <chat> <name>").description("Give one of your chats another name. An empty name (\"\") brings back its first words."), (list, row, workspace, name) => {
+    say(`The chat is now called: “${renameChat(workspace, list, row, name)}”`);
+  });
+  person(session.command("away <chat>").description("Put a chat away. It leaves the list and does not end."), (list, row, workspace) => {
+    say(`Put away: “${row.name}”. Its next message brings it back, or type: amc session back ${mark(list, row, workspace, row.messages)}`);
+  });
+  person(session.command("back <chat>").description("Bring a chat that you put away back into the list."), (list, row, workspace) => {
+    mark(list, row, workspace, null);
+    say(`Back in the list: “${row.name}”`);
+  });
+}

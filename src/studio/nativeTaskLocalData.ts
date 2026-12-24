@@ -11,12 +11,14 @@ import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 export const chatNumber = z.string().regex(/^(?:program:)?[a-zA-Z0-9_-]{8,128}$/);
 const markShape = z.strictObject({
   /** The number of messages when the person put the chat away. A new message brings it back by itself. */
-  away: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional()
+  away: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  /** The name of a chat of the terminal, with secrets hidden. A chat of the browser keeps its name in its own record. */
+  name: z.string().min(1).max(6_000).optional()
 });
 export type ChatMark = Readonly<z.infer<typeof markShape>>;
-/** Null takes a mark off again. */
+/** What the page may change. Null takes a mark off again. */
 export const markChange = z.strictObject({ away: markShape.shape.away.unwrap().nullable().optional() });
-export type ChatMarkChange = Readonly<z.infer<typeof markChange>>;
+export type ChatMarkChange = Readonly<z.infer<typeof markChange>> & { readonly name?: string | null };
 
 export const MOST_MARKS = 2000;
 const fileSchema = z.strictObject({ type: z.literal("amc.chats"), version: z.literal(1), chats: z.record(chatNumber, markShape) });
