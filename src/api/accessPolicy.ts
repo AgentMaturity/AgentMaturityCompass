@@ -220,8 +220,8 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     return { access: "analyze", roles: [...HUMAN_READ_ROLES] };
   }
 
-  // Everybody who can sign in reads and changes what AMC keeps about themselves and their own settings. The routers open no other person's file.
-  if (matchesPrefix(pathname, "/api/v1/about-you") || matchesPrefix(pathname, "/api/v1/settings")) {
+  // Everybody who can sign in reads and changes what AMC keeps about themselves, their own settings and their own password. The routers open no other person's file.
+  if (matchesPrefix(pathname, "/api/v1/about-you") || matchesPrefix(pathname, "/api/v1/settings") || pathname === "/api/v1/account/password") {
     return { access: "read", roles: [...HUMAN_READ_ROLES] };
   }
 

@@ -234,6 +234,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
           nativeCsrfToken: actor.nativeCsrfToken, admissionActor: actor,
           ...(signing && params.pathname.startsWith("/api/v1/a4/projects/") ? { projectSigner: projectSigner(signing) } : {}),
           ...(owner ? { owner } : {}),
+          ...(signing && params.pathname === "/api/v1/account/password" ? { passwords: signing } : {}),
           executionAllowed: params.nativeExecutionAllowed ?? (() => false) };
       }
     }

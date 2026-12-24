@@ -413,6 +413,7 @@ function staticAssets() {
     assetPath("assets/toolboxPages.js"),
     assetPath("assets/profile.js"),
     assetPath("assets/profile/facts.js"),
+    assetPath("assets/profile/password.js"),
     assetPath("assets/profile/view.js"),
     assetPath("assets/preferences.js"),
     assetPath("assets/preferences/change.js"),

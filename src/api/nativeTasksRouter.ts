@@ -18,6 +18,8 @@ export interface NativeTaskApiContext {
   readonly projectSigner?: ReturnType<typeof import("../studio/studioEsignRoutes.js").projectSigner>;
   /** Only for the addresses of isOwnerPath, and only when an owner signed in at this computer. */
   readonly owner?: LocalOwner;
+  /** Only for the address where somebody changes their own password. */
+  readonly passwords?: import("../studio/studioPassword.js").SigningRequest;
   readonly principalId: string;
   readonly demo: boolean;
   readonly nativeCsrfToken: string | null;

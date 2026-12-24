@@ -193,7 +193,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
   },
   {
     id: 'account',
-    description: 'This computer: the way out through the network of a company (docs/COMPANY_NETWORK.md)',
+    description: 'This computer and its people: the way out through the network of a company (docs/COMPANY_NETWORK.md), and the own password',
     prefixes: ['/api/v1/account'],
     methods: ['GET', 'POST'],
     auth: 'protected',
