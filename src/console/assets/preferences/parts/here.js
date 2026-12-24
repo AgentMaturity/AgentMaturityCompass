@@ -91,9 +91,9 @@ export const here = {
     },
     async "here-leave"(_, __, api) {
       const { steps, folders } = await apiNativeRequest("/api/v1/computer/leaving");
-      api.show(html`<h2 tabindex="-1">Leave AMC</h2><p>AMC removes nothing itself. Type the commands in a terminal, in the folder ${api.state.data.here?.config?.workspace ?? "of this workspace"}.</p>
+      api.show(html`<h2 tabindex="-1">Leave AMC</h2><p>AMC removes nothing itself. Type the commands in a terminal, in the folder of this workspace.</p>
         <ol>${steps.map(({ title, text, run }) => html`<li><strong>${title}.</strong> ${text}${run && cmd(run, null)}</li>`)}</ol>
-        ${folders.length > 0 && html`<h3>Your folders</h3>${table(["What", "Where", "Size"], folders.map((one) => [one.what, one.path, megabytes(one)]))}`}
+        ${folders.length > 0 && html`<h3>Your folders</h3>${table(["What", "Where", "Size"], folders.map((one) => [one.what, one.path, megabytes(one)]))}<p>This command shows the full path of each folder.</p>${cmd("amc uninstall", null)}`}
         <div class="actions">${btn("Close", { act: "amc-shut", go: true })}</div>`, { label: "Leave AMC", look: "news" });
     },
     async "here-gateway"(_, __, api) {
