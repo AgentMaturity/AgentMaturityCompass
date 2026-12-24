@@ -77,6 +77,18 @@ Doctor prints what needs a look first: one plain sentence for each problem, and 
 
 In the browser, open **Settings**, choose **This computer** and press **Check this AMC**. The same sentences stand under the result, each with its command to copy. Choose Pro to see every row.
 
+## Repairs
+
+Some things AMC can put right by itself. An owner who is signed in on the computer sees them under **AMC can put this right** and presses **Repair this AMC**. In a terminal, `amc doctor-fix` does the same, and `amc doctor-fix --dry-run` lists them first.
+
+AMC can:
+
+- add the missing file that keeps its secrets out of Git
+- close files with secrets, and the folder with your keys, to other people on the computer
+- make a new short-lived pass for starting AMC when the old one does not check out
+
+None of these removes a file, signs a rule or opens anything. On the page AMC writes a signed record (`WORKSPACE_REPAIRED`) before it repairs, and repairs nothing when it cannot write it. `amc doctor-fix` also removes broken links and old cache files, as it did before. An AI agent cannot start a repair of these secrets.
+
 ## Diagnostic output boundaries
 
 - Doctor never prints vault passphrases.

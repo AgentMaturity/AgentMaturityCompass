@@ -1,5 +1,5 @@
 // The AMC on this computer: its version, a check of it, and where its things are.
-import { apiGet } from "../../api.js";
+import { apiGet, apiNativeRequest } from "../../api.js";
 import { readApi } from "../../hpKit.js";
 import { html } from "../../look/html.js";
 import { btn, cmd } from "../../look/kit.js";
@@ -8,8 +8,23 @@ import { checks, locations } from "../facts.js";
 import { note } from "./note.js";
 
 /** One thing that needs a look: what is wrong, and the command that helps. */
-const need = ({ serious, says, run, more }) => html`<div class="s-problem"><p>${serious && html`<strong>Put this right first. </strong>`}${says}</p>
-  ${run ? cmd(run, null) : html`<p class="tiny">${more}</p>`}</div>`;
+const need = (repairs) => ({ id, serious, says, run, more }) => html`<div class="s-problem"><p>${serious && html`<strong>Put this right first. </strong>`}${says}</p>
+  ${!repairs?.some(({ check }) => check === id) && (run ? cmd(run, null) : html`<p class="tiny">${more}</p>`)}</div>`;
+
+/** What AMC can do about it by itself. It stands there before the owner presses. */
+const canRepair = (repairs) => repairs?.length > 0 && html`<div class="s-problem"><h3>AMC can put this right</h3>
+  <ul>${repairs.map(({ says }) => html`<li>${says}</li>`)}</ul><p class="tiny">Nothing is removed. AMC keeps a record of the repair.</p>
+  <div class="actions">${btn("Repair this AMC", { act: "here-repair", go: true })}</div></div>`;
+
+const REPAIRS = "/api/v1/computer/repairs";
+/** Only the owner at this computer gets a list. For everybody else the commands are enough. */
+const readRepairs = () => apiNativeRequest(REPAIRS).then(({ repairs }) => repairs, () => []);
+
+async function check(api) {
+  const [answer, repairs] = await Promise.all([readApi("/api/v1/config/doctor").catch(() => null), api.me?.roles?.includes("OWNER") ? readRepairs() : []]);
+  const rows = Array.isArray(answer?.checks) ? answer.checks : null;
+  note(api, "here", { result: rows, needs: answer?.needs ?? [], repairs, checked: checks(rows) });
+}
 
 export const here = {
   id: "here", group: "computer",
@@ -21,7 +36,7 @@ export const here = {
     { title: "Version", text: `${data?.version ? `AMC ${data.version}. ` : ""}AMC does not look for a newer one.`, control: btn("Where to get AMC", { to: "https://agentmaturity.co/" }), find: "update upgrade release number about" },
     { title: "Check this AMC", text: "The check covers the set-up, the keys and the running parts.", result: data?.checked, control: btn("Check this AMC", { act: "here-check", go: true }), find: "doctor diagnose problem health broken repair" }
   ],
-  more: (data, { origin }) => html`${data?.needs?.map(need)}${data?.needs?.some(({ run }) => run) && html`<p class="tiny">Type a command in a terminal, in the folder ${data.config?.workspace ?? "of this workspace"}.</p>`}
+  more: (data, { origin }) => html`${canRepair(data?.repairs)}${data?.needs?.map(need(data.repairs))}${data?.needs?.some(({ id, run }) => run && !data.repairs?.some(({ check }) => check === id)) && html`<p class="tiny">Type a command in a terminal, in the folder ${data.config?.workspace ?? "of this workspace"}.</p>`}
     ${data?.result?.length > 0 && html`<div class="pro block"><h3>What AMC checked</h3>
       ${table(["Result", "Check", "What to do"], data.result.map((row) => [row?.status, row?.message, row?.fixHint]))}</div>`}
     <div class="pro block"><h3>Where things are</h3><div class="card">${table(["What", "Where", "Details"], locations(data?.config, origin, data?.studio))}</div>
@@ -30,9 +45,13 @@ export const here = {
   acts: {
     async "here-check"(_, __, api) {
       api.say("Checking this AMC…");
-      const answer = await readApi("/api/v1/config/doctor").catch(() => null);
-      const rows = Array.isArray(answer?.checks) ? answer.checks : null;
-      note(api, "here", { result: rows, needs: answer?.needs ?? [], checked: checks(rows) });
+      await check(api);
+    },
+    async "here-repair"(_, __, api) {
+      const ids = api.state.data.here.repairs.map(({ id }) => id);
+      const { repairs } = await apiNativeRequest(REPAIRS, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { ids } });
+      await check(api);
+      api.toast(repairs.every(({ done }) => done) ? "Repaired. The check ran again." : "AMC could not repair everything. The check ran again and shows what is left.");
     },
     async "here-gateway"(_, __, api) {
       const studio = await apiGet("/status").then((status) => status?.studio, () => null);

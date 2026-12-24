@@ -17,7 +17,7 @@ import { withDeletionGate, DeletionDenied } from "../residency/deletionGate.js";
 // Types
 // ---------------------------------------------------------------------------
 
-export type FixCategory = "MISSING_DIR" | "INVALID_SIGNATURE" | "STALE_CACHE" | "MISSING_CONFIG" | "BROKEN_SYMLINK";
+export type FixCategory = "MISSING_DIR" | "INVALID_SIGNATURE" | "STALE_CACHE" | "MISSING_CONFIG" | "BROKEN_SYMLINK" | "OPEN_SECRET";
 
 export type FixResult = "FIXED" | "SKIPPED" | "FAILED" | "MANUAL_REQUIRED";
 
@@ -214,6 +214,18 @@ export async function runDoctorFix(workspace: string, options: { dryRun?: boolea
     }
   }
 
+  // The same repairs that the page This computer offers. Each one closes something or adds a missing file.
+  const { possibleRepairs, repair } = await import("./doctorRepairs.js");
+  const { interactiveOperator } = await import("../vault/operatorContext.js");
+  const wanted = possibleRepairs(workspace), person = interactiveOperator({ workspace }).ok;
+  const done = new Map(dryRun || !person ? [] : repair(workspace, wanted.map(({ id }) => id)).map((one) => [one.id, one.done]));
+  for (const { id, check, says } of wanted) {
+    actions.push({ fixId: `fix_${randomUUID().slice(0, 12)}`, checkId: check, category: "OPEN_SECRET", description: says,
+      result: dryRun ? "SKIPPED" : !person ? "MANUAL_REQUIRED" : done.get(id) ? "FIXED" : "FAILED",
+      beforeState: "Needed now", afterState: dryRun ? "Not done in a preview" : !person ? "Run amc doctor-fix yourself, in your own terminal" : done.get(id) ? "Done" : "Not done",
+      error: null, ts: Date.now() });
+  }
+
   const fixed = actions.filter((a) => a.result === "FIXED").length;
   const skipped = actions.filter((a) => a.result === "SKIPPED").length;
   const failed = actions.filter((a) => a.result === "FAILED").length;
@@ -257,8 +269,8 @@ function executeFixRule(rule: FixRule, check: DoctorCheck, workspace: string, dr
       category: rule.category,
       description: rule.describe(check, workspace),
       result: "SKIPPED",
-      beforeState: "dry-run: would fix",
-      afterState: "dry-run: not applied",
+      beforeState: "AMC looks for these only when it repairs",
+      afterState: "Nothing changed in this preview",
       error: null,
       ts: Date.now(),
     };
