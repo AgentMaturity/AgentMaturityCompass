@@ -197,7 +197,7 @@ describe("amc mcp add without review, list, get, remove, sign", () => {
     expect(JSON.parse((await amc("get", "user:remote", "--json")).out)).toMatchObject({ ok: true, id: "remote", scope: "user" });
 
     const removed = await amc("remove", "remote", "--scope", "user");
-    expect(removed.out).toBe(`Removed ${join(dirs.user, "remote.json")}.`);
+    expect(removed.out).toBe(`Removed ${join(dirs.user, "remote.json")}.\nIts saved keys are still there, because something else may use them: AMC_INPROC_AUTH_REF.`);
     expect(existsSync(join(dirs.user, "remote.json"))).toBe(false);
     expect(JSON.parse((await amc("remove", "local", "--scope", "project", "--json")).out)).toMatchObject({ ok: true, id: "local", scope: "project" });
     const empty = await amc("list");

@@ -16,6 +16,7 @@ const parts = async jobs => Object.fromEntries(await Promise.all(Object.entries(
 
 function route(page, search) {
   const q = new URLSearchParams(search), what = q.get("what"), way = q.get("way");
+  if (page === "integrations" && q.get("view") === "servers") return { view: "servers", open: q.get("name") };
   if (page === "integrations") return { view: q.has("open") ? "one" : ["ais","messages"].includes(q.get("view")) ? q.get("view") : null, open: q.get("open") };
   if (what === "ai" && way === "codex") return { view: "agent", app: "codex" };
   return { view: ["agent", "ai", "tool", "bring"].includes(what) ? what : "wall", app: q.get("app") || "claude-code",
@@ -31,6 +32,10 @@ async function light({ me, view, open, remote }) {
   const away = remote || !localStudio(location);
   const here = !local && !away && me.userId !== "local-demo";
   const manage = full && owner && here;
+  if (view === "servers") {
+    const seen = await parts({ can: options(), ...(owner && here && { mcp: get("mcp/servers") }) });
+    return { remote: away, ...seen, direct: Boolean(seen.mcp), now: Date.now(), open };
+  }
   let statusError = "";
   const jobs = {
     ...(view !== "bring" && { can: options() }),
@@ -87,7 +92,7 @@ export const load = page => async ({ me }) => {
   return { ...start, ...await light(start), pro: document.documentElement.dataset.depth === "pro" };
 };
 
-const periodic = s => !["wall", "ai", "bring", "tool"].includes(s.view);
+const periodic = s => !["wall", "ai", "bring", "tool", "servers"].includes(s.view);
 let busy = false;
 async function refresh(api, force = false) {
   const s = api.state, now = Date.now();

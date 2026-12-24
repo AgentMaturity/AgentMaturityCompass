@@ -265,10 +265,10 @@ export function tool(s) {
 
 export const toolDetails = (s,c) => ({
   title: c.name, text: c.text, primary: btn("Read the house rules", { to:"./house-rules", go:true }),
-  lines: c.tools.map(t => plug({ name:t.name, text:c.path || "In the terminal", icon:"tool" })),
+  lines: c.tools.map(t => plug({ name:t.name, text:c.path || "For your chats", icon:"tool" })),
   more: html`<section class="block"><h2>What agents may use</h2>
     ${c.icon === "folder" && placesNote(s)}
-    ${s.connect && btn("Connect a tool", { to:"./connect?what=tool" })}${btn("Tools and open requests", { to:"./toolhub" })}
+    ${s.connect && btn("Connect a tool", { to:"./connect?what=tool" })}${btn("Tools and open requests", { to:"./toolhub" })}${c.icon === "tool" && btn("See your tool programs", { to:"./integrations?view=servers" })}
     ${c.path && html`<p>To remove this place, take the line out of .amc/tools.yaml. ${warning}</p>${command("amc tools sign")}`}
     <div class="pro">${info(c.tools.map(t => [t.name,[t.actionClass,...t.deniedPaths ?? []].join(" · ")]))}
       <p>${s.tools?.integrity.status}</p>${s.can?.scope?.tools?.filter(t => t.nativeSandbox).map(t =>

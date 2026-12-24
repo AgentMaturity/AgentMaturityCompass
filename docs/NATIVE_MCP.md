@@ -91,6 +91,21 @@ amc chat --no-mcp         # one chat without any of them
 - Only a person can switch. The signed record gets a row for each switch, and for each server that a chat left out. With a locked vault `on` is refused; `off` works, and says that the row is missing.
 - `amc mcp add --yes` in a script that an AI started allows the tools but does not switch the server on.
 
+## See, try, switch and remove on the page
+
+The Connections page has a list of all saved servers under **Tool programs**, for the owner at the computer where AMC runs. Nobody else sees it, and it does not work through the network or in the practice AMC.
+
+- The list says for each server whether it is on in this folder, and has a switch for new chats.
+- The page of one server shows its tools with what each may do, where it is saved, what AMC starts or calls, and the names of the keys it gets. An address stands there without what follows a question mark, because that can be a key.
+- **Try it** starts the server once, asks for its tools and says how long that took, or why it did not work. It works after somebody allowed the server in this folder, and one try runs at a time.
+- **Remove it** asks for your password. It takes the server's tools off the signed list of this folder, takes it off the list of what is on, ends the sign-in, and removes its settings. AMC names the saved keys and leaves them, because something else may use them. A server that is saved for you is gone in your other folders too; the entries in their signed lists stay there and start nothing.
+- Every step sends the fingerprint of the settings that you saw. When they changed meanwhile, nothing happens and AMC asks you to open the server again.
+- AMC writes a signed row with your name, the server and the step before it does one. Switching off works without that row when the vault is locked, because it only takes something away.
+
+`amc mcp remove <name>` does the same in the terminal.
+
+The addresses behind the page are `POST /api/v1/mcp/servers/<scope>:<name>/try`, `/switch` and `/remove`.
+
 ## Sign in, sign out and test
 
 Some services want you to sign in. AMC sees that when it adds or reviews the server, shows an address for your browser, waits on this computer, and goes on to the tools. AMC opens no browser itself.

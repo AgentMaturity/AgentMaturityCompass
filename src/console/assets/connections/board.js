@@ -64,7 +64,7 @@ function inventory({mcp,passes,now,pro}, prepared) {
   if (!pro) return html`${attention && html`<section class="block"><h2>Check your tool programs</h2>
     ${mcp.servers.filter(row=>row.state !== "reviewed").map(row=>html`<p>${row.id} · ${reviewOf(row)}</p>`)}
     ${mcp.problems.map(row=>html`<p>AMC could not read ${row.id || "a program"} in ${row.scope}.</p>`)}
-    ${btn("Open tools",{to:"./toolhub"})}</section>`}
+    ${btn("See your tool programs",{to:"./integrations?view=servers"})}</section>`}
     ${passes?.warning && html`<p role="status">${passes.warning}</p>`}`;
   return html`${prepared.length > 0 && html`<section class="block"><h2>Folders AMC prepared</h2>
     ${prepared.map(place=>plug(place))}</section>`}
@@ -145,7 +145,8 @@ export function board(s, { ai, watched, places, channels, missing, known }) {
     <p class="l-under">${s.me.thisComputer ? "For your chats" : s.usage === undefined ? "Checking cost…" : amount(s.usage?.total)}</p></div>
     <div class="l-bank">${[1,2,3].map(i => group(i, groupsNow[i], known[i], s))}</div>${ai.length > 0 && strip(ai)}</div>
     <div class="actions">${chat && btn(ai.length ? "Ask it something" : "Ask a question", { to: "./chat?chat=new" })}${chat && !s.me.thisComputer && btn("Give an agent a job", { to: "./a4?new=1" })}
-    ${!s.me.thisComputer && btn("Messages to people", { to: "./integrations?view=messages" })}</div>
+    ${!s.me.thisComputer && btn("Messages to people", { to: "./integrations?view=messages" })}
+    ${s.me.roles.includes("OWNER") && s.connect && btn("Tool programs", { to: "./integrations?view=servers" })}</div>
     ${keepMyWork(s.me)}
     ${!s.me.thisComputer && html`${s.status?.signature?.reason === "integrations config missing" && html`<p class="pro">To set up messages, run <code>amc integrations init</code> in this workspace.</p>`}
       ${s.me.roles.includes("OWNER") && boxes(s)}${money(s)}${programs(watched, s.now, s.pro, s.connect)}${inventory(s,prepared)}${ways(s)}`}`;

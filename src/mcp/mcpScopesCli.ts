@@ -8,12 +8,13 @@ import { registerMcpAddCommand } from "./mcpAddCli.js";
 import { jsonForTerminal, shownServerText } from "./mcpAddReview.js";
 import { MCP_USE_UNREADABLE, mcpInUse, type McpUseState } from "./mcpUse.js";
 import { registerMcpDailyCommands } from "./mcpDailyCli.js";
+import { removeMcp } from "./mcpRemove.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 import { nativeMcpAllowsUnchangedSubset, nativeMcpPinLabel, nativeMcpPinState } from "./nativeMcpReviewPin.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import {
-  listScopedMcpConfigs, MCP_SCOPES, McpScopeError, removeScopedMcpConfig, resolveScopedMcpSelection, scopedMcpDirs, scopedMcpId, type McpScope, type ScopedMcpConfig
+  listScopedMcpConfigs, MCP_SCOPES, McpScopeError, resolveScopedMcpSelection, scopedMcpDirs, scopedMcpId, type McpScope, type ScopedMcpConfig
 } from "./mcpScopes.js";
 
 /** `amc mcp remove | list | get | sign`; `add` is in mcpAddCli.ts, the short commands for a saved server in mcpDailyCli.ts. */
@@ -38,12 +39,15 @@ export function registerMcpScopeCommands(mcp: Command): void {
   registerMcpDailyCommands(mcp);
   registerMcpAddCommand(mcp);
   mcp.command("remove <id>")
-    .description("Delete a scoped MCP server config and its signature")
+    .description("Remove a saved MCP server with its tools in this folder and its sign-in; its saved keys stay")
     .requiredOption("--scope <scope>", "user or project").option("--credentials-home <dir>", "AMC home for the user scope").option("--json", "machine-readable output")
-    .action((id: string, opts: { scope?: string; credentialsHome?: string; json?: boolean }) => {
+    .action(async (id: string, opts: { scope?: string; credentialsHome?: string; json?: boolean }) => {
       try {
-        const path = removeScopedMcpConfig(dirsFor(opts), scopeOf(opts.scope), id);
-        if (opts.json) console.log(JSON.stringify({ ok: true, id, scope: opts.scope, path }, null, 2)); else console.log(`Removed ${path}.`);
+        const scope = scopeOf(opts.scope), { path, tools, keys, signedOut, recorded } = await removeMcp(process.cwd(), scope, id, opts.credentialsHome);
+        if (opts.json) { console.log(JSON.stringify({ ok: true, id, scope, path, tools, keys, signedOut, recorded }, null, 2)); return; }
+        console.log(`Removed ${path}.${tools > 0 ? ` ${tools} tool${tools === 1 ? "" : "s"} left the signed list of this folder.` : ""}${signedOut ? " You are signed out of it on this computer." : ""}`);
+        if (keys.length > 0) console.log(`Its saved keys are still there, because something else may use them: ${keys.join(", ")}.`);
+        if (!recorded) console.error("AMC could not write that into its record (is the vault unlocked? amc vault unlock).");
       } catch (error) { fail(error, opts.json === true); }
     });
   mcp.command("list")

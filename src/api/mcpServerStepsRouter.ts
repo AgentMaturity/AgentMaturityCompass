@@ -1,0 +1,112 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { checkMcpServer } from "../mcp/mcpCheck.js";
+import { removeMcp } from "../mcp/mcpRemove.js";
+import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "../mcp/mcpScopes.js";
+import { McpUseError, mcpUseName, switchMcp } from "../mcp/mcpUse.js";
+import { changedMeanwhile, StepRefusal, type LocalOwner } from "../studio/localOwner.js";
+import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
+import { isVaultLockedError } from "../vault/vaultLockedError.js";
+import { vaultStatus } from "../vault/vault.js";
+import { apiSuccess, pathParam } from "./apiHelpers.js";
+import { isOwnerHere } from "./mcpServersRouter.js";
+import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
+
+/**
+ * What the owner does with one saved tool program in the browser (docs/NATIVE_MCP.md): try it, switch it, remove it. Only at
+ * the computer where AMC runs. Each step stands in the signed record with the person's name before it happens, and each
+ * names the settings that the person saw, so a program that changed meanwhile is not started or removed by mistake.
+ */
+export interface McpStepContext extends OwnerRouteContext { readonly roles?: ReadonlySet<string> }
+
+const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const tryBody = z.strictObject({ sha256 }), switchBody = z.strictObject({ sha256, to: z.enum(["on", "off", "must"]) });
+const removeBody = z.strictObject({ sha256, password: z.string().min(1).max(1_024) });
+
+export const locked = (nothing: string): StepRefusal => new StepRefusal(409, "VAULT_LOCKED", `The vault is locked, so AMC cannot sign its record. ${nothing} Unlock it, then try again.`);
+
+/** The owner at this computer. Everybody else gets the way there, before anything is read. */
+export function ownerHere(req: IncomingMessage, context: McpStepContext): LocalOwner {
+  if (!isOwnerHere(req, context.nativeTasks, context.roles)) {
+    throw new StepRefusal(403, "OWNER_HERE_ONLY", "Open AMC on the computer where it runs, as its owner. Tool programs start there.");
+  }
+  return ownerOf(context);
+}
+
+/** The words of the page for what the shared functions refuse. Their own messages name terminal commands and places in the disk. */
+export function inPageWords(error: unknown, nothing: string): unknown {
+  if (isVaultLockedError(error)) return locked(nothing);
+  if (error instanceof McpUseError) return error.code === "NO_RECORD" ? locked(nothing) : new StepRefusal(409, error.code, error.message);
+  if (!(error instanceof McpScopeError)) return error;
+  if (error.code === "mcp-scope-missing") return new StepRefusal(404, "MCP_UNKNOWN", `AMC has no tool program with this name any more. ${nothing}`);
+  if (error.code === "mcp-scope-untrusted-folder") return new StepRefusal(409, "FOLDER_NOT_TRUSTED", `This computer does not trust this folder yet, and the program belongs to the folder. ${nothing}`);
+  return new StepRefusal(409, "MCP_NOT_READABLE", `AMC cannot check the settings of this tool program. ${nothing}`);
+}
+
+/** One signed row with the person and the program, never a password, a key or an address. No row, no step. */
+export async function recordMcpStep(context: McpStepContext, owner: LocalOwner, nothing: string, step: string, server: string, more: Record<string, unknown> = {}): Promise<void> {
+  if (!vaultStatus(context.workspace).unlocked) throw locked(nothing);
+  await writeStudioAuditEventAsync({ workspace: context.workspace, auditType: "MCP_SERVER_STEP", severity: "MEDIUM",
+    payload: { by: "page", user: owner.userId, username: owner.username, server, step, ...more } });
+}
+
+const running = new Set<string>();
+
+async function tryIt(context: McpStepContext, owner: LocalOwner, name: string, entry: ScopedMcpConfig): Promise<unknown> {
+  const key = `${context.workspace}\0${name}`;
+  if (running.has(key)) throw new StepRefusal(409, "ALREADY_TRYING", "AMC is trying this one already. Wait for the answer.");
+  running.add(key);
+  try {
+    if (entry.here === "allowed") await recordMcpStep(context, owner, "It was not started.", "try", name);
+    const { state, says, tools, ms } = await checkMcpServer(context.workspace, entry);
+    return { state, ...(tools === undefined ? {} : { tools }), ...(ms === undefined ? {} : { ms }), ...(state === "failed" ? { why: says } : {}) };
+  } finally { running.delete(key); }
+}
+
+const NOTHING = "Nothing was changed.", NOT_REMOVED = "Nothing was removed.";
+const SWITCH = { on: "switch on", off: "switch off", must: "need" } as const;
+
+export async function handleMcpServerStepsRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: McpStepContext): Promise<boolean> {
+  res.setHeader("cache-control", "no-store");
+  const { workspace } = context;
+  /** Who, which program, and the same settings as on the person's screen. */
+  const step = async <T extends { sha256: string }>(part: string, schema: z.ZodType<T>, nothing: string, run: (owner: LocalOwner, name: string, entry: ScopedMcpConfig, input: T) => Promise<unknown>): Promise<true> => {
+    let nameGiven: string;
+    try { nameGiven = decodeURIComponent(part); } catch { throw notUnderstood(); }
+    const name = mcpUseName.safeParse(nameGiven);
+    if (!name.success) throw notUnderstood();
+    const owner = ownerHere(req, context), input = await ownerInput(req, context, schema, nothing);
+    try {
+      const entry = findScopedMcp(workspace, name.data, scopedMcpDirs(workspace));
+      if (entry.sha256 !== input.sha256) throw changedMeanwhile("MCP_CHANGED");
+      const answer = await run(owner, name.data, entry, input);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, answer);
+    } catch (error) { throw inPageWords(error, nothing); }
+    return true;
+  };
+  try {
+    ownerHere(req, context);
+    const trying = pathParam(pathname, "/api/v1/mcp/servers/:name/try");
+    if (trying && method === "POST") return await step(trying.name!, tryBody, "It was not started.", (owner, name, entry) => tryIt(context, owner, name, entry));
+    const switching = pathParam(pathname, "/api/v1/mcp/servers/:name/switch");
+    if (switching && method === "POST") return await step(switching.name!, switchBody, NOTHING, async (owner, name, entry, { to }) => {
+      if (to !== "off" && entry.here !== "allowed") throw new StepRefusal(409, "MCP_NOT_ALLOWED", "Look at its tools and allow them first. Then you can switch it on.");
+      // Off takes something away, so a locked vault does not keep it on. switchMcp says the same.
+      if (to !== "off" || vaultStatus(workspace).unlocked) await recordMcpStep(context, owner, NOTHING, SWITCH[to], name);
+      switchMcp(workspace, name, to);
+      return { use: to };
+    });
+    const removing = pathParam(pathname, "/api/v1/mcp/servers/:name/remove");
+    if (removing && method === "POST") return await step(removing.name!, removeBody, NOT_REMOVED, async (owner, name, _entry, input) => {
+      try { await owner.confirm(input.password, { about: `tool program ${name}`, nothing: NOT_REMOVED }); } finally { input.password = ""; }
+      if (context.revalidateAuthority?.() === false) return null;
+      await recordMcpStep(context, owner, NOT_REMOVED, "remove", name);
+      const [scope, id] = name.split(":") as [McpScope, string], { keys, signedOut, tools } = await removeMcp(workspace, scope, id);
+      return { removed: true, tools, keys, signedOut };
+    });
+    return false;
+  } catch (error) {
+    answerRefusal(res, error);
+    return true;
+  }
+}

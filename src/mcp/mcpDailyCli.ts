@@ -1,16 +1,14 @@
 import type { Command } from "commander";
 import { isActionClass } from "../governor/actionCatalog.js";
-import { loadNativeMcpConfiguration, nativeMcpSignIns } from "../setup/nativeMcpConfig.js";
+import { loadNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { jsonForTerminal, MCP_ADD_DEFAULT_CLASS, shownServerText } from "./mcpAddReview.js";
 import { reviewAndAllowMcpServer, signInAtTerminal } from "./mcpAddReviewCli.js";
 import { checkMcpServer, whyMcpFailed, type McpCheck } from "./mcpCheck.js";
-import { McpReviewStopped, mcpRightsWords, signInForMcpTools } from "./mcpReviewSteps.js";
+import { McpReviewStopped, signInForMcpTools } from "./mcpReviewSteps.js";
 import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs, type ScopedMcpConfig } from "./mcpScopes.js";
 import { fail } from "./mcpScopesCli.js";
-import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
+import { planMcpSignOut } from "./mcpSignOut.js";
 import { mcpInUse, switchMcp } from "./mcpUse.js";
-import { covers } from "./oauth/discovery.js";
-import { nativeMcpHttpEndpoint } from "./nativeMcpHttpTransport.js";
 
 /** Its address, when it is a service that people sign in to. */
 function serviceOf({ id, config: { server } }: ScopedMcpConfig): { readonly url: string; readonly origin: string } {
@@ -104,15 +102,12 @@ export function registerMcpDailyCommands(mcp: Command): void {
     .action(async (name: string, opts: { credentialsHome?: string }) => {
       try {
         const workspace = process.cwd(), dirs = scopedMcpDirs(workspace, opts.credentialsHome), entry = findScopedMcp(workspace, name, dirs), { id } = entry;
-        const service = serviceOf(entry), endpoint = nativeMcpHttpEndpoint(service.url, service.origin), signIns = nativeMcpSignIns({ workspace, ...opts });
-        const resources = await signIns.resourcesFor(endpoint);
-        if (resources.length === 0) { console.log(`You are not signed in to ${id}.`); return; }
-        const others = listScopedMcpConfigs(workspace, dirs).entries.filter(other => other.path !== entry.path && other.config.server.transport === "streamable-http"
-          && other.config.server.auth !== undefined && resources.some(resource => covers(new URL((other.config.server as { url: string }).url), resource)));
-        if (others.length > 0) console.log(`${others.map(other => other.id).join(", ")} use${others.length === 1 ? "s" : ""} the same sign-in, so it ends there too.`);
-        const gone = await signIns.remove(endpoint);
-        try { recordNativeMcpPinAudit(workspace, { serverId: id, status: "signed-out", reason: mcpRightsWords(service.url, [...new Set(gone.flatMap(({ scopes }) => scopes))]) }); }
-        catch { throw new McpScopeError(`You are signed out of ${id}, but AMC could not write that into its record (is the vault unlocked? amc vault unlock).`); }
+        serviceOf(entry);
+        const signIn = await planMcpSignOut(workspace, entry, opts.credentialsHome);
+        if (signIn === null) { console.log(`You are not signed in to ${id}.`); return; }
+        const { others } = signIn;
+        if (others.length > 0) console.log(`${others.join(", ")} use${others.length === 1 ? "s" : ""} the same sign-in, so it ends there too.`);
+        if (!(await signIn.end()).recorded) throw new McpScopeError(`You are signed out of ${id}, but AMC could not write that into its record (is the vault unlocked? amc vault unlock).`);
         console.log(`You are signed out of ${id} on this computer. The service may still list AMC in your account there; you can remove it on its page.`);
       } catch (error) { fail(error, false); }
     });

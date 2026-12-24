@@ -97,7 +97,7 @@ test("a missing stop check closes access, and untrusted tool groups stay out", (
   const group = { groupIdentity:"mcp-server:letters", label:"Letters", kind:"mcp-server", tools:[{ name:"read" }] };
   const read = (status: string) => tools({ can, stop:{ unverifiable:1 }, tools:{ integrity:{ status }, groups:[group] } });
   expect(read("untrusted")).toMatchObject([{ name:"news.example.org", stop:"Stopped" }]);
-  expect(read("trusted")[1]).toMatchObject({ name:"Letters", text:"One tool in the terminal." });
+  expect(read("trusted")[1]).toMatchObject({ name:"Letters", text:"One tool for your chats." });
   expect(skills(null)).toContain("could not read");
 });
 

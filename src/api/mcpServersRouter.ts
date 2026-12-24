@@ -1,11 +1,14 @@
 import { basename } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
+import { shownServerText } from "../mcp/mcpAddReview.js";
+import { mcpKeysOf } from "../mcp/mcpRemove.js";
 import { mcpInUse } from "../mcp/mcpUse.js";
 import { admitFolderContent } from "../security/workspaceTrust.js";
 import { isDirectPerson } from "../studio/directPerson.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 import type { ApiRouteHandler } from "./index.js";
+import type { NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
 
 /** An owner with an account whose request comes from this computer. A tool program uses keys and sign-ins of that person. */
@@ -16,13 +19,21 @@ export function isOwnerHere(req: IncomingMessage, native: NativeTaskApiContext |
     && isDirectPerson(req, { authSource: "LOCAL_USER", roles: Array.from(roles ?? []) }, "OWNER");
 }
 
+/** What AMC starts or calls, on one line. An address without what stands behind a question mark, because that can be a key. */
+export function runsOf(server: NativeMcpConfiguration["server"]): string {
+  if (server.transport !== "streamable-http") return shownServerText([server.command, ...(server.args ?? [])].join(" "), 4_096);
+  const { origin, pathname } = new URL(server.url);
+  return origin + pathname;
+}
+
 function savedServers(workspace: string) {
   const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace)), use = mcpInUse(workspace), trusted = admitFolderContent(workspace).loaded;
   return {
-    servers: entries.map(({id,scope,transport,reviewed,signatureValid,rollbackStatus,here,config}) => {
+    servers: entries.map(({id,scope,transport,reviewed,signatureValid,rollbackStatus,here,config,path,sha256}) => {
       const state = here === "changed" ? "changed" : reviewed && scope === "project" && !trusted ? "not-trusted" : reviewed && here === "not-yet" ? "not-here" : reviewed && rollbackStatus !== "not-checkable" ? "reviewed" : "unreviewed";
       const tools = config.grants?.map(({ name, actionClass }) => ({ name: /^[a-zA-Z0-9_./-]{1,128}$/.test(name) ? name : "Unrecognized tool name", kind: actionClass })) ?? [];
       return { id, scope, transport, reviewed, signatureValid, tools: tools.map(({ name }) => name), kinds: tools.map(({ kind }) => kind), state,
+        sha256, path, runs: runsOf(config.server), keys: mcpKeysOf({ config }),
         use: use === "damaged" ? "unknown" : use[`${scope}:${id}`] ?? "off" };
     }),
     problems: problems.map(({scope,path}) => {
