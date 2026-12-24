@@ -28,14 +28,14 @@ function connecting({ can, plan }) {
     ${leads(can, COMPANIES) && way("key", "Paste a key", "Claude, OpenAI, Gemini, Grok, DeepSeek, Mistral and others.", "key")}
     ${leads(can, PROGRAMS) && here(small)}
     ${leads(can, { openrouter: 1 }) && way("globe", "Connect OpenRouter", "One account, many AIs. You choose a spending limit.", "openrouter")}
-    ${!ruled(can) && PLANS}`;
+    ${!ruled(can) && plans(plan)}`;
 }
 
 const here = (small) => way("computer", "Use an AI on this computer",
   `Ollama, LM Studio${small ? ", or the small AI of this Mac" : " and others"}. Free.`, "local");
 
 /** Read on the companies' own pages. AMC never signs in with a Claude or a Google plan. */
-const PLANS = html`<p class="u-tell">Which plans work? <strong>ChatGPT:</strong> yes, for a chat of words on this computer.
+const plans = (chatgpt) => html`<p class="u-tell">Which plans work? ${chatgpt && html`<strong>ChatGPT:</strong> yes, for a chat of words on this computer.`}
   <strong>Claude:</strong> only in Anthropic's own program, Claude Code, and AMC can watch it there. <strong>Google:</strong> not in AMC.
   <strong>Everybody else:</strong> with a key.</p>`;
 

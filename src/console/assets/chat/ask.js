@@ -237,7 +237,7 @@ async function afresh(api, ai, { you }, files) {
   const { task } = api.state.chat, has = await carried(task, ai).catch(() => ({})), { state } = api;
   if (state.open !== task.taskId) return false;
   leave();
-  api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
+  api.set({ ...stateFor(state, null), ai, web: state.web, folder: state.folder, settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
   const went = await ask(api, you, files);
   // When this fails the chat stands in the list again after a reload. Nothing is lost, so nobody has to hear about it.
   if (went) void archive(task).catch(() => undefined);

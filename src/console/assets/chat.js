@@ -70,7 +70,7 @@ async function load() {
     const folder = id === "new" && params.get("folder") === "1";
     const chosen = folder && can.scope?.ready && !can.demo && can.scope.digest;
     return { ...state, ...stateFor(state, chat), ...(id === "codex" && { ai: helper }),
-      work: folder || Boolean(chat && (withWork(chat.task) || params.has("agent"))), ...(chosen && { folder: chosen, web: false }),
+      work: folder || Boolean(chat && (withWork(chat.task) || params.has("agent"))), ...(folder && { web: false }), ...(chosen && { folder: chosen }),
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
@@ -109,11 +109,11 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
   ${btn(role.label, { to: role.to, go: true })}
   <p class="small">An owner can give you the role Operator. Then you can chat here.</p></div>`;
 
-const usualNote = text => text && html`<p class="small" role="status">${text}</p>`;
+const usualNote = (text, damaged) => text && html`<p class="small" role="status">${text}${damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
 
 const fresh = (view, me) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${bar(view, true)}${usualNote(whyNot(view.can, view.ai))}${kinds(view)}${keepMyWork(me)}
+  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${bar(view, true)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}
@@ -237,7 +237,7 @@ function seek(target, { say }) {
   } else if (target.matches("[data-seek]")) {
     const wanted = target.value.trim().toLowerCase();
     const lines = offeredLines(target);
-    for (const line of lines) line.hidden = !line.textContent.toLowerCase().includes(wanted);
+    for (const line of lines) line.hidden = !(target.dataset.seek === "name" ? line.querySelector("strong") : line).textContent.toLowerCase().includes(wanted);
     // The whole name and a space, as the page of a new skill says it: the person goes on writing the message.
     if (target.dataset.seek === "skill" && target.value.endsWith(" ")) lines.find((line) => line.dataset.val === wanted)?.click();
   }

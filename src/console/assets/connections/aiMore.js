@@ -13,7 +13,7 @@ export function left(s, c) {
   const said = s.left?.id === c.id && s.left;
   const text = said ? said.words : c.tellsLeft ? `AMC can ask ${c.name}. It costs nothing.`
     : `${c.name} does not tell AMC what is left. Its own page shows it.`;
-  return html`<section><h2>How much is left?</h2><p${said && html` data-result`}>${text}${
+  return html`<section><h2>How much is left?</h2><p>${text}${
     said && html` <small class="soft">${when(said.askedAt, s.now)}</small>`}</p><div class="actions">
     ${c.tellsLeft && btn(said ? "Ask again" : "What is left?", { act: "left", val: c.id })}
     <a class="btn quiet" href="${address(c.usagePage)}" target="_blank" rel="noopener noreferrer">Open ${c.name}'s page</a></div></section>`;
@@ -22,6 +22,7 @@ export function left(s, c) {
 const ask = async (id, api) => {
   const answer = await keys("left", { provider: family(id.split(":")[1]) });
   if (api.me && api.state.open === id) api.draw({ left: { id, ...answer } });
+  return answer.words;
 };
 /** The menu of the chat holds the AIs of the order. An own name stands there with the real one below it. */
 export function inMenu(s, c, may, use) {
@@ -56,7 +57,7 @@ export function best(s) {
 }
 
 export const moreActs = {
-  left: (id, _, api) => ask(id, api),
+  left: async (id, _, api) => api.say(await ask(id, api)), // only a press speaks: the setting asks without one
   best: async (_, __, api) => { const found = await myAis(); if (api.me) api.draw({ best: found }); }
 };
 

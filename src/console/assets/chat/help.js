@@ -7,6 +7,7 @@ import { known, onThisComputer } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { now, openChat, put } from "./flow.js";
 import { leavesNow, take } from "./menus.js";
+import { webAccess } from "./setup.js";
 import { takesOver } from "./takeOver.js";
 
 /** The question begins a new chat, with the same AI. */
@@ -52,9 +53,11 @@ export async function suggest(api) {
 }
 
 async function goNext(api, takeOver) {
-  const { fail, chat, stale, changing, readOnly } = api.state;
+  const { fail, chat, stale, changing, readOnly, can, web: wanted } = api.state;
   if (!fail?.next || stale || changing || readOnly || chat.task.revision !== fail.revision) return;
-  const attempt = fail.attempt ?? { id: newNumber(), copy: newNumber(), upTo: fail.upTo, ai: fail.next, words: { prompt: fail.prompt }, takeOver };
+  // The web counts as the person set it since the last answer. An AI that cannot search gets the chat without it.
+  const web = Boolean(wanted) && webAccess(can, fail.next).available;
+  const attempt = fail.attempt?.web === web ? fail.attempt : { id: newNumber(), copy: newNumber(), upTo: fail.upTo, ai: fail.next, words: { prompt: fail.prompt }, web, takeOver };
   api.set({ changing: true, fail: { ...fail, attempt } });
   try {
     const child = await deliver(attempt, chat.task);
@@ -64,6 +67,7 @@ async function goNext(api, takeOver) {
     if (typed) { keepDraft(child.taskId, typed); keepDraft(chat.task.taskId, ""); }
     await openChat(api, child.taskId, "replaceState");
     if (files.length > 0 && api.state.open === child.taskId) api.draw({ files });
+    if (wanted && !web) api.toast("This AI cannot search here. Only this chat is selected.");
   } catch {
     if (api.state.fail?.goes) api.draw({ changing: false, fail: { ...api.state.fail, goes: false, attempt: undefined } }); // then a press can ask
     else api.toast("AMC could not confirm the answer. Try again.", { stay: true });

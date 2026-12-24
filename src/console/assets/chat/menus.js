@@ -14,7 +14,7 @@ import { canMove, modelsOf, skills } from "./server.js";
 import { helperGroup, scope } from "./programView.js";
 import { factsLine, pricesNote } from "./aiFacts.js";
 import { acts as usualActs, usualLine } from "./usual.js";
-import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
+import { audio, checkWeb, folderOptions, usualWeb, webAccess, workingRules } from "./setup.js";
 import { fitTo, fixed } from "./tune.js";
 import { acts as webActs, changeWeb } from "./web.js";
 import { wordsOnly } from "./turns.js";
@@ -185,7 +185,7 @@ async function takeNew(index, _, api) {
   api.shut();
   await openChat(api, "new");
   keepNext(ai);
-  api.draw({ ai, files });
+  api.draw({ ai, files, web: usualWeb(api.state.can, ai) });
   if (text) write(text);
   field()?.focus();
 }
@@ -225,7 +225,7 @@ async function newAccess(_, __, api) {
   await openChat(api, "new");
   if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return;
   keepNext(ai);
-  api.draw({ ai });
+  api.draw({ ai, web: usualWeb(api.state.can, ai) });
   if (value) {
     keepDraft(open, "");
     write(value);
