@@ -27,6 +27,7 @@ import { opendirSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
 import { sha256Hex } from "../utils/hash.js";
+import { costsOf } from "./chatReads.js";
 
 /** Bound the existing signed inbox reader before it loads request files. */
 function assertInboxBound(workspace: string, agentId: string): void {
@@ -145,6 +146,9 @@ export function readNativeTimeline(workspace: string, sessionId: string, agentId
   const history = authenticatedHistory(workspace, sessionId, agentId);
   const events = [];
   const pending = new Set<string>();
+  // From all rows, before the list below is cut. A price is an extra: without it the check of the effects still has to work.
+  let costs: ReturnType<typeof costsOf> | undefined;
+  try { costs = costsOf(history.events, sessionId); } catch { /* no price is shown */ }
   for (const [index, row] of history.events.entries()) {
     if (!timelineTypes.has(row.event_type)) continue;
     const type = row.event_type;
@@ -160,10 +164,12 @@ export function readNativeTimeline(workspace: string, sessionId: string, agentId
         pending.delete(id);
       } else pending.add(id);
     }
-    events.push({ index, type, ts: row.ts, eventHash: row.event_hash });
+    const cost = costs?.answers.get(row.id);
+    events.push({ index, type, ts: row.ts, eventHash: row.event_hash, ...(cost && { cost }) });
   }
   return { eventCount: history.events.length, headEventHash: history.headEventHash,
-    events: events.slice(-256), truncated: events.length > 256, review: pending.size ? "check-effects" : "none-flagged" };
+    events: events.slice(-256), truncated: events.length > 256, review: pending.size ? "check-effects" : "none-flagged",
+    ...(costs && { cost: costs.chat }) };
 }
 
 export function readNativeTaskProjection(workspace: string, sessionId: string, agentId: string): NativeTaskProjection {

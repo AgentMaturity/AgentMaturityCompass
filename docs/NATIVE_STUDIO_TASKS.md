@@ -242,6 +242,11 @@ your message. The AI reads the file with its own tool, and the record shows that
 `{files, more}` with at most 5,000 names, the newest first. It leaves out what the signed rules close for the AI,
 what `.gitignore` names, links, build folders, and files that can hold keys or passwords.
 
+The line under an answer says how long it took and what it cost. `GET /api/v1/native-tasks/{taskId}/timeline?agentId=…` gives
+both: the times of the rows, `cost` with `{usd, estimate}` at each `turn/end`, and `cost` with `{usd, estimate, unpriced}` for the
+whole chat. `estimate` says that a price comes from a price list and not from the provider. An answer with a request whose price
+AMC does not know has no `cost`. `unpriced` counts such requests, and then `usd` is only the part that is known.
+
 After a recorded AI connection, key or allowance failure, read `GET /api/v1/native-tasks/{taskId}/next?agentId=…`.
 It returns one choice from your order in About you, or null. This checks local settings
 and rules. It cannot tell whether a server will answer. No message goes out on this read.
