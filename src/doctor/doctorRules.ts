@@ -34,6 +34,7 @@ import { signDigestWithPolicyAsync } from "../crypto/signing/signer.js";
 import { verifyKeyHistoryChain } from "../crypto/keys.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { nativeModuleCheck } from "./nativeModuleProbe.js";
+import { diskSpaceCheck } from "./diskSpaceCheck.js";
 import { incidentDetectorCheck } from "./incidentDetectorCheck.js";
 import { localMcpChecks } from "./localMcpChecks.js";
 import { agentRulesChecks } from "./agentRulesCheck.js";
@@ -528,6 +529,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   }
 
   pushAdapterChecks(checks, workspace, true);
+  checks.push(diskSpaceCheck(workspace));
 
   const ok = checks.every((row) => row.status !== "FAIL");
   return { ok, checks, mode, workspaceInitialized, strict, liveProbes };
