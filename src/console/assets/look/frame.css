@@ -636,6 +636,34 @@ main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] a {
     break-inside: avoid;
   }
 
+  /* A box that is open is what the person reads, so it stands on the paper in place of the page. A menu does not. */
+  body:has(dialog[open]:not(.menu, .finder)) main > .page,
+  dialog:is(.menu, .finder) {
+    display: none !important;
+  }
+
+  dialog[open] {
+    position: static;
+    width: auto;
+    margin: 0;
+  }
+
+  dialog[open] .pop-in {
+    max-height: none;
+    border: 0;
+    overflow: visible;
+  }
+
+  /* The drawings on the doors of Home are made of light and glass. The words say it all. */
+  .w-art {
+    display: none;
+  }
+
+  .w-stand {
+    grid-template-rows: auto;
+    padding-block: 16px;
+  }
+
   :is(h1, h2, h3) {
     break-after: avoid;
   }
