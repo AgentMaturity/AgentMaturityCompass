@@ -12,7 +12,9 @@ const inTheMiddle = /[^*/]\/?\*\*\/?[^*/]/;
 
 export const fenceFields = {
   /** Files that a command may neither read nor change, wherever they lie here, written as in `deny.paths` of the file tools. */
-  hiddenNames: z.array(z.string().min(1).max(256).refine((name) => !inTheMiddle.test(name), "hiddenNames: write the name of a file or a folder, for example **/.env or **/keys/**")).min(1).max(512).optional()
+  hiddenNames: z.array(z.string().min(1).max(256).refine((name) => !inTheMiddle.test(name), "hiddenNames: write the name of a file or a folder, for example **/.env or **/keys/**")).min(1).max(512).optional(),
+  /** On a Mac: a command may start a server on this computer. `reach`: ports of other programs that it may use too (localPorts.ts). */
+  localServers: z.strictObject({ reach: z.array(z.number().int().min(1).max(65_535)).max(32) }).optional()
 };
 
 /** The same names for the runner of the fence. Throws where it would leave them open. */

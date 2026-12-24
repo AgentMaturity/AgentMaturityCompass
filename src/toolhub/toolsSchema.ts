@@ -287,7 +287,7 @@ export const toolsConfigSchema = z.object({
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "the file has afterEdits.watch, so it must say version: 3" });
     }
     if (tools.version < 4 && tools.allowedTools.some(tool => Object.keys(fenceFields).some(key => key in (tool.nativeSandbox ?? {})))) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "nativeSandbox has hiddenNames, so the file must say version: 4 (older AMC builds then refuse it instead of leaving those files open)" });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "nativeSandbox has hiddenNames or another new limit, so the file must say version: 4 (older AMC builds then refuse it instead of leaving those files open)" });
     }
     if (tools.version < 4 && tools.allowedTools.some(tool => tool.questions !== undefined)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "the file has questions, so it must say version: 4 (older AMC builds then refuse it instead of leaving out what always asks)" });

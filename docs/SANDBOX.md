@@ -449,6 +449,32 @@ message, it is part of the record of that chat, as every message is. A connectio
 allowed site leaves its own row, `NATIVE_SHELL_EGRESS`. `amc doctor` says whether this
 computer has a fence.
 
+## Test servers
+
+A test often starts a server on this computer and asks it something. On a Mac an owner
+can allow that: **What an AI may do**, **Run commands**, **Test servers**, or in a terminal
+`amc sandbox servers on`. It is off at first, and `amc sandbox servers off` ends it.
+
+A command may then listen on this computer, reach its own servers, and reach the servers of
+other commands of the same chat that still run. Every port on which another program listens
+stays closed, and so do the ports of AMC. AMC reads the ports before each command, writes
+them into the rules of the fence, and tries from inside whether the fence keeps them
+closed. When AMC cannot read them, or one of them answers, the command runs without this
+permission and its output says so.
+
+`amc sandbox servers add 5432` opens the port of one program that runs already, such as a
+database. AMC refuses its own ports.
+
+What this does not close: a program that begins to listen while a command runs can be
+reached by that command. A server that listens on every address of the Mac may be reached
+from other devices in your network, unless the firewall of macOS stops it. Open such a server
+as `http://localhost:3000` and not with `127.0.0.1`, because a browser sends what it keeps for
+AMC to every port of the same address. The signed row of a command says that servers were
+allowed and how many ports were closed. AMC does not offer this on Linux.
+
+In the signed list this is `nativeSandbox.localServers: { reach: [5432] }`, which needs
+`version: 4`.
+
 ## What commands reached
 
 `amc sandbox reached` shows which web sites the commands and the web tools of an AI

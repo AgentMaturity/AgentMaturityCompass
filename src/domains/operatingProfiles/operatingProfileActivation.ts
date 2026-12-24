@@ -129,6 +129,7 @@ const TOOLS_RULES: Rules = [
   [/\]\.deny\.\w+$/, REMOVED_WEAKER],
   [/\]\.nativeSandbox\.hiddenNames$/, REMOVED_WEAKER],
   [/\]\.nativeSandbox\.egress(\.allowHosts)?$/, ADDED_WEAKER],
+  [/\]\.nativeSandbox\.localServers(\.reach)?$/, ADDED_WEAKER],
   [/\]\.questions\.skip$/, ADDED_WEAKER],
   [/\]\.questions\.always$/, REMOVED_WEAKER],
   [/\]\.maxBytes$/, CEILING],

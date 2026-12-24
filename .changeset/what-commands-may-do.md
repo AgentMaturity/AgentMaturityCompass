@@ -4,6 +4,13 @@
 
 An owner can let the commands of an AI load packages. The page What an AI may do has **Web sites for commands** now, with ready groups for npm, Python, Rust and GitHub, one site by its name, and the sites that commands wanted to reach. `amc sandbox sites` does the same in a terminal. When a command could not reach a site, the chat says so and shows the way. The form **Let agents run commands** and `amc init --coding` name the groups that the folder uses. Every change is signed, and an agent cannot make one. pip and Git work through AMC's filter on a Mac.
 
+On a Mac an owner can also let commands start servers on this computer, for example for a test, with **Test servers** on the same page or `amc sandbox servers on`. The ports of other programs and of AMC stay closed, and AMC tries that before each command.
+
+freeze-exception: SH-UI - `amc sandbox servers` Show whether commands may start servers on this computer.
+freeze-exception: SH-UI - `amc sandbox servers on` Let commands start servers on this computer.
+freeze-exception: SH-UI - `amc sandbox servers off` Let commands start no servers.
+freeze-exception: SH-UI - `amc sandbox servers add` Let commands use a program that listens on this computer already.
+freeze-exception: SH-UI - `amc sandbox servers remove` Close this port for commands again.
 freeze-exception: SH-UI - `amc sandbox sites` Show which web sites commands may reach.
 freeze-exception: SH-UI - `amc sandbox sites add` Let commands reach a web site, or a ready group.
 freeze-exception: SH-UI - `amc sandbox sites remove` Close a web site or a ready group for commands again.

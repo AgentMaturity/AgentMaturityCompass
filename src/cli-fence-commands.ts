@@ -1,5 +1,6 @@
 import type { Command } from "commander";
 import { signInTerminal } from "./cli-rules-commands.js";
+import { editCommandServers, serversNow } from "./rules/commandServers.js";
 import { aboutSites, editCommandSites, pickedSites, siteLines, sitesNow } from "./rules/commandSites.js";
 import { ListRefusal } from "./rules/listRefusal.js";
 import { assertPersonAtTerminal, runPersonCommand } from "./sandbox/personCommand.js";
@@ -63,6 +64,19 @@ export function registerFenceCommands(sandbox: Command): void {
   const change = (on: boolean) => (names: string[]) => signInTerminal({}, async (workspace) => ({ edit: editCommandSites(workspace, { ...pickedSites(names), on }), tried: aboutSites }));
   sites.command("add <site...>").description("Let commands reach a web site, or a ready group: npm, python, rust, github").action(change(true));
   sites.command("remove <site...>").description("Close a web site or a ready group for commands again").action(change(false));
+
+  const servers = sandbox.command("servers").description("Show whether commands may start servers on this computer").action(() => {
+    try {
+      const { on, reach, refusal } = serversNow(process.cwd());
+      console.log(on ? `Commands may start servers on this computer.${reach.length > 0 ? ` They may also use these ports of other programs: ${reach.join(", ")}.` : ""}\nClose it with: amc sandbox servers off`
+        : `Commands start no servers on this computer. ${refusal ?? "An owner allows it with: amc sandbox servers on"}`);
+    } catch (error) { refused(error); }
+  });
+  const serve = (on: boolean) => (port?: string) => signInTerminal({}, async (workspace) => ({ edit: editCommandServers(workspace, { on, ...(typeof port === "string" ? { port: Number(port) } : {}) }) }));
+  servers.command("on").description("Let commands start servers on this computer, for example for a test").action(() => serve(true)());
+  servers.command("off").description("Let commands start no servers").action(() => serve(false)());
+  servers.command("add <port>").description("Let commands also use a program that listens on this computer already, for example 5432 for a database").action(serve(true));
+  servers.command("remove <port>").description("Close this port for commands again").action(serve(false));
 
   const downloads = sandbox.command("downloads")
     .description("Show how much space the downloads of commands take, such as packages of a build")

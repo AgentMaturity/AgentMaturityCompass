@@ -83,16 +83,27 @@ const shown = (key: string, items: readonly string[]): string => [...new Set(ite
   .filter((item, _at, all) => !(item.endsWith("/") && all.includes(item.slice(0, -1)))).join(", ");
 /** One tool's line without its lists and without the examples and notes, which decide nothing. */
 const rest = ({ allow, deny, nativeSandbox, questions: _questions, ruleExamples: _examples, why: _why, source: _source, removeWhen: _until, reviewBy: _review, ...tool }: ToolDefinition, fenced = true): string => canonicalize({ ...tool,
-  fence: fenced && nativeSandbox ? { ...nativeSandbox, hiddenNames: null, egress: null } : null, other: [allow, deny].map((side) => Object.fromEntries(Object.entries(side ?? {}).filter(([key]) => !LISTS.some(([, name]) => name === key)))) });
+  fence: fenced && nativeSandbox ? { ...nativeSandbox, hiddenNames: null, egress: null, localServers: null } : null, other: [allow, deny].map((side) => Object.fromEntries(Object.entries(side ?? {}).filter(([key]) => !LISTS.some(([, name]) => name === key)))) });
 
 /** AMC's filter sees the name of a site and not what goes there, so the owner reads this with every site. */
 const SENDS_TOO = "A command can also send something to a site that is open, not only load from it.";
+/** What it means that a command may listen on this computer. */
+const serverWords = (reach: readonly number[]): string => `Commands may start servers on this computer, for example for a test, and use them. Other programs here stay closed${reach.length > 0 ? `, except on ${reach.length === 1 ? "port" : "the ports"} ${reach.join(", ")}` : ""}. AMC does not see what a command sends to such a server.`;
+const FROM_NETWORK = "Such a server may also be reached from other devices in your network when it listens on every address of this Mac.";
 /** What a fence lets commands do that ran without files to change before. Whatever is not usual in it has its own words. */
-function fenceWords({ egress, writableDirectories, kind: _kind, hiddenNames: _hidden, homeReading: _home, remote, readDeny, maxProcesses, ...others }: Fence): string {
+function fenceWords({ egress, writableDirectories, kind: _kind, hiddenNames: _hidden, homeReading: _home, remote, readDeny, maxProcesses, localServers, ...others }: Fence): string {
   const wide = writableDirectories.filter((place) => place !== "."), whole = wide.length < writableDirectories.length, more = Object.keys(others);
   const change = whole ? `Commands can change files in this folder.${wide.length > 0 ? ` They can also change files in: ${wide.join(", ")}.` : ""}` : wide.length > 0 ? `Commands can change files in: ${wide.join(", ")}.` : "Commands can change no file here.";
-  return `${change}${remote ? ` ${remoteWords(remote)}` : ""}${readDeny?.length ? ` They may not open: ${readDeny.join(", ")}.` : ""}${maxProcesses === undefined ? "" : ` They can start up to ${maxProcesses} programs at once.`}${egress ? ` They can reach: ${egress.allowHosts.join(", ")}. ${SENDS_TOO}` : ""}${more.length > 0 ? ` The list also sets ${more.join(", ")} for them.` : ""}`;
+  return `${change}${remote ? ` ${remoteWords(remote)}` : ""}${readDeny?.length ? ` They may not open: ${readDeny.join(", ")}.` : ""}${maxProcesses === undefined ? "" : ` They can start up to ${maxProcesses} programs at once.`}${egress ? ` They can reach: ${egress.allowHosts.join(", ")}. ${SENDS_TOO}` : ""}${localServers ? ` ${serverWords(localServers.reach)}` : ""}${more.length > 0 ? ` The list also sets ${more.join(", ")} for them.` : ""}`;
 }
+function serverChange({ nativeSandbox: was }: ToolDefinition, { nativeSandbox: is }: ToolDefinition): string[] {
+  if (was?.localServers === undefined && is?.localServers === undefined) return [];
+  if (is?.localServers === undefined) return ["Commands can no longer start servers on this computer."];
+  if (was?.localServers === undefined) return [serverWords(is.localServers.reach)];
+  const more = is.localServers.reach.filter((port) => !was.localServers!.reach.includes(port)), less = was.localServers.reach.filter((port) => !is.localServers!.reach.includes(port));
+  return [...(more.length > 0 ? [portWords(more)] : []), ...(less.length > 0 ? [`Commands can no longer use the programs on these ports: ${less.join(", ")}.`] : [])];
+}
+const portWords = (ports: readonly number[]): string => `Commands can use the program that listens on this computer on port ${ports.join(", ")}, with everything that it lets anybody do there.`;
 function toolChange(before: ToolDefinition, after: ToolDefinition, files: readonly ToolDefinition[]): string[] {
   const name = toolName(after.name), fence = before.nativeSandbox === undefined && after.nativeSandbox !== undefined;
   const lines = LISTS.flatMap(([side, key, does]) => {
@@ -109,7 +120,7 @@ function toolChange(before: ToolDefinition, after: ToolDefinition, files: readon
     }
     return [...(more.length > 0 ? [`${name}: from now on it ${does} ${shown(key, more)}.`] : []), ...(less.length > 0 ? [key === "argvRegexDenylist" ? `${name}: Never no longer holds for ${shown(key, less)}.` : `${name}: this is taken out of what it ${does}: ${shown(key, less)}.`] : [])];
   });
-  return [...(fence ? [fenceWords(after.nativeSandbox!)] : []), ...lines, ...(rest(before, !fence) === rest(after, !fence) ? [] : [`${name}: its other limits change.`])];
+  return [...(fence ? [fenceWords(after.nativeSandbox!)] : serverChange(before, after)), ...lines, ...(rest(before, !fence) === rest(after, !fence) ? [] : [`${name}: its other limits change.`])];
 }
 
 /** A command in the background is four tools and one thing to a person, who reads one sentence when all four come or go. */
@@ -154,6 +165,7 @@ export function weakerWords(point: string, before: ToolsConfig, after: ToolsConf
   if (old === undefined) return `Agents may use one more tool: ${toolName(now.name)}.${now.nativeSandbox ? ` ${fenceWords(now.nativeSandbox)}` : ""}${siteWords(now.name, "") === null ? "" : ` ${siteWords(now.name, (now.allow?.hostAllowlist ?? []).join(", "))} ${CARRIES}`}${now.questions?.skip ? ` ${skipWords(now, now.questions.skip)}` : ""}`;
   if (side === "nativeSandbox" && key === undefined && old.nativeSandbox === undefined && now.nativeSandbox !== undefined) return fenceWords(now.nativeSandbox);
   if (side === undefined || key === undefined) return point;
+  if (key === "localServers") return old.nativeSandbox?.localServers === undefined ? `${serverWords(now.nativeSandbox?.localServers?.reach ?? [])} ${FROM_NETWORK}` : portWords((now.nativeSandbox?.localServers?.reach ?? []).filter((port) => !old.nativeSandbox!.localServers!.reach.includes(port)));
   const does = LISTS.find(([one, list]) => one === side && list === key)?.[2];
   if (does === undefined) return point;
   if ((key === "commands" || key === "exactCommands") && now.allow?.commands === undefined && now.allow?.exactCommands === undefined) return `${toolName(now.name)}: every command may run again, except those under Never.`;

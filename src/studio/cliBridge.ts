@@ -132,7 +132,7 @@ export const DANGEROUS_COMMANDS = [
   "down",
   "credentials unset", "dataset remove-case", "fleet trust-remove-edge", "native-schedule reset-failures",
   "ops circuit-breaker-reset", "native-extension hooks untrust", "native-extension hooks off", "plugin off", "skills plugin",
-  "workorder expire", "a4 retire", "session rewind", "session delete", "me forget", "settings reset", "sandbox downloads empty", "sandbox sites remove",
+  "workorder expire", "a4 retire", "session rewind", "session delete", "me forget", "settings reset", "sandbox downloads empty", "sandbox sites remove", "sandbox servers off", "sandbox servers remove",
 ];
 
 /** The other spellings of a DANGEROUS_COMMANDS path (Commander aliases); a test fails if one is missing. */

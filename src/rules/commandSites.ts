@@ -10,6 +10,7 @@ import { reachedList, type ReachedSite } from "../sandbox/egress/reachedList.js"
 import { setFits, setOf, SITE_SETS, type SiteSet } from "../sandbox/egress/siteSets.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
+import { editFence, fenceOf } from "./fenceEdit.js";
 import { ListRefusal, type ListChangeInput, type ListEdit } from "./listChange.js";
 import { listNotTrusted } from "./listRefusal.js";
 import { byName } from "./ruleWords.js";
@@ -47,30 +48,16 @@ function assertAllowed(workspace: string, sites: readonly string[]): void {
   for (const site of sites) if (networkToolRefused(workspace, `https://${hostOf(site)}/`)) throw no(`The rules about where data may go do not allow ${site}.`);
 }
 
-/** The signed fence of the line for commands. Without one a list of sites would close nothing. */
-function fenceOf(now: ToolsConfig): { readonly at: number; readonly sites: readonly string[] } {
-  const at = now.tools.allowedTools.findIndex(({ name }) => name === "bash"), fence = now.tools.allowedTools[at]?.nativeSandbox;
-  if (fence === undefined) throw no("Commands are off in this folder. An owner switches them on first, on the page What an AI may do.");
-  if (fence.remote !== undefined) throw no("Commands do not run in the fence of this computer here, so AMC cannot open a site for them.");
-  return { at, sites: fence.egress?.allowHosts ?? [] };
-}
-
-export const editCommandSites = (workspace: string, { sets = [], names = [], on }: CommandSiteEdit): ListEdit => (document, now) => {
-  const { at, sites: before } = fenceOf(now), place = ["tools", "allowedTools", at, "nativeSandbox", "egress"];
+export const editCommandSites = (workspace: string, { sets = [], names = [], on }: CommandSiteEdit): ListEdit => editFence(({ egress }) => {
+  const before = egress?.allowHosts ?? [];
   const asked = [...sets.flatMap((id) => SITE_SETS.find((set) => set.id === id)!.sites), ...names.map((name) => on || !before.includes(name.trim()) ? commandSite(name) : name.trim())];
   const change = asked.filter((site) => before.includes(site) !== on);
-  if (change.length === 0) throw new ListRefusal("NOTHING_TO_CHANGE", on ? "Commands may reach this already." : "This is not on the list for commands.");
   if (on) assertAllowed(workspace, change);
   const next = on ? [...before, ...new Set(change)] : before.filter((site) => !change.includes(site));
   if (next.length > 256) throw no("The list holds 256 sites at most.");
   // The list of the file cannot be empty. Without it a command reaches nothing.
-  if (next.length === 0) document.deleteIn(place); else document.setIn(place, document.createNode({ allowHosts: next }));
-  return { tools: { ...now.tools, allowedTools: now.tools.allowedTools.map((tool, index) => {
-    if (index !== at) return tool;
-    const { egress: _before, ...fence } = tool.nativeSandbox!;
-    return { ...tool, nativeSandbox: next.length === 0 ? fence : { ...fence, egress: { allowHosts: next } } };
-  }) } };
-};
+  return { egress: next.length === 0 ? undefined : { allowHosts: next } };
+}, on ? "Commands may reach this already." : "This is not on the list for commands.");
 
 /** The words of a person in a terminal: `npm` is the group, `example.org` a site. */
 export function pickedSites(words: readonly string[]): Pick<CommandSiteEdit, "sets" | "names"> {

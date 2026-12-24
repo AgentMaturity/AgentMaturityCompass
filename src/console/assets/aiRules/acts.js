@@ -76,6 +76,7 @@ export const acts = {
   },
   closeName: write((_value, form, api) => read({ closed: { name: String(new FormData(form).get("name")), on: true } }, api)),
   addReach: write((_value, form, api) => read({ reach: { name: String(new FormData(form).get("name")), on: true } }, api)),
+  addPort: write((_value, form, api) => read({ servers: { port: Number(new FormData(form).get("port")), on: true } }, api)),
   addSite: write((_value, form, api) => {
     const fields = new FormData(form), use = document.documentElement.dataset.depth === "pro" && fields.get("for") === "search" ? "search" : "pages";
     api.set({ use });
@@ -103,6 +104,6 @@ export const acts = {
     }
     api.shut();
     for (const field of document.querySelectorAll(".i-add input[id]")) field.value = ""; // what was signed does not stay in its field
-    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking || change.sentences ? "commands" : change.closed ? "closed" : change.reach ? "reach" : change.site ? "sites" : "" });
+    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking || change.sentences ? "commands" : change.closed ? "closed" : change.reach ? "reach" : change.servers ? "servers" : change.site ? "sites" : "" });
   })
 };

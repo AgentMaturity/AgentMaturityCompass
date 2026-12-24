@@ -60,7 +60,7 @@ export function nativeShellSandboxPolicy(workspace: string, timeoutMs: number, s
     readDeny: (sandbox?.readDeny ?? []).map(path => readDenyPath(root, path)),
     ...(sandbox?.homeReading === undefined ? {} : { homeReading: sandbox.homeReading }),
     maxProcesses: sandbox?.maxProcesses ?? DEFAULT_MAX_PROCESSES,
-    ...hiddenNamesFor(sandbox),
+    ...hiddenNamesFor(sandbox), ...(sandbox?.localServers === undefined ? {} : { localServers: sandbox.localServers }),
     ...shellAllowHosts(sandbox?.egress?.allowHosts) };
 }
 

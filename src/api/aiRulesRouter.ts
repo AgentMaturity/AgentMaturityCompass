@@ -4,6 +4,7 @@ import { z } from "zod";
 import { AGENT_MODE_ANSWER, getMode } from "../mode/mode.js";
 import { editClosedNames } from "../rules/closedNames.js";
 import { editCommandRule, letLookAround } from "../rules/commandRules.js";
+import { editCommandServers } from "../rules/commandServers.js";
 import { aboutSites, editCommandSites, SET_IDS } from "../rules/commandSites.js";
 import { changeOwnYes, letCommandsRun, rulesNow } from "../rules/commandsOn.js";
 import { earlierRules, putBack } from "../rules/earlierRules.js";
@@ -31,6 +32,7 @@ const change = z.union([z.strictObject({ names: z.array(z.string().min(1).max(12
   z.strictObject({ closed: z.union([z.strictObject({ name: z.string().max(4096), on: z.boolean() }), z.strictObject({ all: z.enum(["usual", "same"]) }), z.strictObject({ commands: z.boolean() })]) }),
   z.strictObject({ site: z.strictObject({ name: z.string().max(4096), on: z.boolean(), for: z.enum(["pages", "search"]) }) }),
   z.strictObject({ reach: z.strictObject({ sets: z.array(z.enum(SET_IDS)).max(16).optional(), name: z.string().max(4096).optional(), on: z.boolean() }) }),
+  z.strictObject({ servers: z.strictObject({ on: z.boolean(), port: z.number().int().min(1).max(65_535).optional() }) }),
   z.strictObject({ sentences: z.array(z.strictObject({ id: z.string().regex(/^r_[a-f0-9]{12}$/), sha256: z.string().regex(/^[a-f0-9]{64}$/) })).min(1).max(12) }),
   z.strictObject({ bring: z.strictObject({ ...chosen, rules: z.array(z.string().min(1).max(300)).min(1).max(200) }) }),
   z.strictObject({ back: z.string().regex(/^[a-f0-9]{64}$/) })]);
@@ -82,6 +84,7 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
         : "closed" in asked ? await changeList({ ...input, ...("name" in asked.closed ? about("file", asked.closed.name.trim()) : {}), edit: editClosedNames(workspace, asked.closed) })
         : "site" in asked ? await changeList({ ...input, ...(asked.site.on && asked.site.for === "pages" ? { tried: (_before: ToolsConfig, after: ToolsConfig) => siteTried(workspace, siteName(asked.site.name), after) } : {}), edit: editSite(workspace, asked.site) })
         : "reach" in asked ? await changeList({ ...input, tried: aboutSites, edit: editCommandSites(workspace, { ...asked.reach, names: asked.reach.name === undefined ? [] : [asked.reach.name] }) })
+        : "servers" in asked ? await changeList({ ...input, edit: editCommandServers(workspace, asked.servers) })
         : "sentences" in asked ? await changeList({ ...input, ...sentenceChange(workspace, asked.sentences) })
         : "bring" in asked ? await changeList({ ...input, ...broughtChange(workspace, [rulesInFile(workspace, asked.bring.file, asked.bring.text)], asked.bring.rules) })
         : "back" in asked ? await changeList({ ...input, edit: putBack(workspace, asked.back) })
