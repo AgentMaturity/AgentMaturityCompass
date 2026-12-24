@@ -4,6 +4,7 @@ import { chatRole } from "../self/facts.js";
 import { html } from "../look/html.js";
 import { btn, cmd, seg } from "../look/kit.js";
 import { needle } from "../look/icons.js";
+import { canManage } from "./review.js";
 import { keepMyWork } from "../look/parts/account.js";
 import { table } from "../look/parts/table.js";
 import { installed } from "../home/routes.js";
@@ -76,7 +77,8 @@ function inventory({mcp,passes,now,pro}, prepared) {
         row.revoked ? "Taken back" : when(row.expiresTs,now),row.leaseId]))}</section>`}`;
 }
 
-function ways({ ports }) {
+function ways(s) {
+  const { ports } = s;
   const { host, apiPort, gatewayPort } = ports?.studio ?? {};
   const at = host?.includes(":") ? `[${host}]` : host;
   return html`<section class="pro block"><h2>Ways in for your own programs</h2>
@@ -84,9 +86,9 @@ function ways({ ports }) {
       [`${at}:${gatewayPort}`, "Ask an AI", "A pass for AI questions"],
       [`${at}:${apiPort}/toolhub`, "Ask for a tool", "A pass for tools"],
       [`${at}:${apiPort}/v1/traces`, "Report what a program did. AMC did not see it itself.", "A pass for traces"],
-      [`${at}:${apiPort}/api/v1`, "Read AMC’s records", "A person’s sign-in"]
+      [`${at}:${apiPort}/api/v1`, "Read AMC’s records", "A pass that can only read, or a person’s sign-in"]
     ]) : html`<p>${ports === null ? "AMC could not read the addresses." : "Checking addresses…"}</p>`}
-    <div class="actions">${btn("Tools and open requests", { to: "./toolhub" })}${btn("Give a program a pass by hand", { to: "./leases" })}
+    <div class="actions">${canManage(s) && btn("Let my program read", { to: "./integrations?view=passes" })}${btn("Tools and open requests", { to: "./toolhub" })}${btn("Give a program a pass by hand", { to: "./leases" })}
     ${btn("Plugins", { to: "./plugins" })}</div>
     ${cmd("amc credentials list", "Names of keys")}
     ${cmd("amc connect --print-env --runtime otel", "What a program needs for traces")}</section>`;
