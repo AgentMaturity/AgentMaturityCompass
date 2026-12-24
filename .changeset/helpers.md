@@ -8,7 +8,7 @@ While helpers work, the chat shows a line such as **3 helpers work** under the r
 
 An owner can make kinds of helper under **Settings**, **Helpers and schedules**: a name, when to use it, and the words that say how it works. Three ready ones only read. Each kind is a text file in `.amc/agents`, and it can only take rights away.
 
-`/goal <what should be true>` in the terminal chat works in rounds until the checks of the folder pass. `/goal` alone shows the last goal, and `/goal again` starts it once more.
+`/goal <what should be true>` in the terminal chat works in rounds until the checks of the folder pass. `/goal` alone shows the last goal, and `/goal again` starts it once more. When a file that must stay is not as it was at the start of that goal, AMC asks first and records the answer. `amc agent-loop run` has `--goal-hands-off-taken <path=fingerprint>` for the same.
 
 **From Claude Code** copies the helpers of `.claude/agents`. You see each one first, with what stays behind, for example a mode that never asks.
 
