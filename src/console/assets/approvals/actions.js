@@ -106,12 +106,12 @@ async function confirm(api, s, out, reason) {
 
 async function failure(api, s, error, sent, reason) {
   if (!stillHere(api)) return;
-  const failed = text => { if (stillHere(api)) api.draw({ error: text, busy: false, reason }); };
+  const failed = (text, again = false) => { if (stillHere(api)) api.draw({ error: text, busy: false, reason, again }); };
   if (error?.status === 429 || ["PASSWORD_REFUSED", "REASON_LOOKS_SECRET", "REASON_TOO_LONG", "CHAT_YES_REFUSED"].includes(error?.code)) {
     api.draw({ busy: false, refusal: message(error), reason });
     return;
   }
-  if (error?.status === 500 && (await data("vault/status").catch(() => null))?.unlocked === false) return failed(message({ status: 423 }));
+  if (error?.status === 500 && (await data("vault/status").catch(() => null))?.unlocked === false) return failed(message({ status: 423 }), true);
   const unknown = !error?.status || error.status >= 500 || error.code === "INVALID_RESPONSE";
   if (s.screen === "gate" && (unknown || error.code === "LEASE_REVOKE_FAILED" || error.data?.detail?.leaseIds)) {
     if (stillHere(api)) api.draw({ error: unknown ? message(error) : message({ code: "LEASE_REVOKE_FAILED" }),
@@ -125,7 +125,8 @@ async function failure(api, s, error, sent, reason) {
         && !s.record.decisions.some(old => old.approvalDecisionId === d.approvalDecisionId));
     if (found) return completed(api, { title: "Your answer is on record.", detail: view.sentence || closed[view.status] || "Open the record to check it." });
   }
-  failed(message(error));
+  // No answer is on record as far as the page can see. AMC takes one answer from a person, so it can be sent again.
+  failed(message(error), unknown);
 }
 
 async function submit(api, sent, password) {

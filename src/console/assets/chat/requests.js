@@ -210,11 +210,12 @@ export async function decide(step, button, api) {
   api.draw({});
   try {
     await decisionActs.save("", form, pane);
-    const { result, refusal, error } = pane.state;
+    const { result, refusal, error, again } = pane.state, note = refusal || (again && error);
     // AMC did not take the words. The question still waits, so the person can write them again.
-    // It did not take the yes for the whole chat either way: a yes for this once is still there.
-    update(api, pending, result ? { result, sending: false } : refusal && (words || lasts) ? { note: refusal, words, ...(lasts && { onceOnly: true, saying: false }), sending: false } :
-      { error: error || refusal || "Check the record in Approvals before trying again.", sending: false });
+    // When it did not take the yes for the whole chat, a yes for this once is still there.
+    // Without a word from AMC the same buttons stay, so the person can press again when it is back.
+    update(api, pending, result ? { result, sending: false } : note ? { note, words, ...(lasts && { onceOnly: Boolean(refusal), saying: false }), sending: false } :
+      { error: error || "Check the record in Approvals before trying again.", sending: false });
     if (result && lasts) loadAllowed(api, true);
   } catch (error) {
     update(api, pending, { error: message(error), sending: false });
