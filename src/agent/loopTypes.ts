@@ -317,7 +317,7 @@ export interface CompactionConfig {
   readonly pruneMinBytes: number;
   /** Whether a model-written summary may follow when pruning is not enough. */
   readonly summarize: boolean;
-  /** Boundaries per turn that may compact. */
+  /** Boundaries per turn that may compact. Two summaries of one turn also lie some steps apart (compaction/runningAnswer.ts). */
   readonly maxPerTurn: number;
 }
 

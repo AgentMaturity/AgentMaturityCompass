@@ -12,7 +12,7 @@ export const DEFAULT_COMPACTION: CompactionConfig = Object.freeze({
   keepRecentSteps: 2,
   pruneMinBytes: 4096,
   summarize: true,
-  maxPerTurn: 3
+  maxPerTurn: 64
 });
 
 /** Shared by runtime settings and signed presets; absent fields inherit independently. */

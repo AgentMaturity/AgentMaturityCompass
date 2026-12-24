@@ -23,7 +23,8 @@ const receiptFields = {
   sources: z.array(z.object({ originEventId: z.string().min(1), sourceEventId: z.string().min(1),
     sourceEventHash: hash, payloadSha256: hash, bytes: count }).strict()).min(1).max(256),
   replacedBytes: count, replacementBytes: z.number().int().nonnegative().max(1_000_000).safe(),
-  savedBytes: z.number().int().positive().safe(), measurement: z.literal("payload-bytes-not-tokens")
+  /** 0 only for a drop: a thought of Claude can have no text, its signature stands beside the payload. */
+  savedBytes: count, measurement: z.literal("payload-bytes-not-tokens")
 };
 /** The provider failure code an `overflow` trigger cites. */
 const CONTEXT_OVERFLOW_CODE = "CONTEXT_WINDOW_EXCEEDED";
@@ -177,7 +178,7 @@ export function applySurfaceCompaction(entries: readonly SurfaceEntry[], event: 
   })) throw new Error("compaction source commitment disagrees with the live surface");
   const total = receipt.sources.reduce((sum, ref) => sum + ref.bytes, 0);
   if (!Number.isSafeInteger(total) || total !== receipt.replacedBytes || receipt.savedBytes !== total - receipt.replacementBytes
-    || receipt.replacementBytes >= total) throw new Error("compaction byte accounting does not show a measured reduction");
+    || (receipt.mode !== "drop" && receipt.replacementBytes >= total)) throw new Error("compaction byte accounting does not show a measured reduction");
   if (receipt.mode === "drop" ? op.replacement !== null || receipt.replacementBytes !== 0 : op.replacement === null) throw new Error("compaction replacement disagrees with its mode");
   if (op.replacement !== null) {
     if (op.replacement.part.sha256 !== event.payload_sha256) throw new Error("compaction part must reference its own signed payload");
