@@ -7,7 +7,7 @@ import { waitsFor } from "../llm/patience.js";
 import { chatAnswers, personTask, personTransport } from "./acpPersonChat.js";
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { checkedResponse } from "../llm/checkedResponse.js";
-import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
+import { isPersonOnlyProvider, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { aiWords } from "../llm/aiFailures.js";
 import { onDeviceChatEncoder } from "../llm/request/onDeviceChatEncoder.js";
 import { onDeviceModel, ON_DEVICE_ORIGIN, onDeviceTransport } from "../llm/providers/onDevice.js";
@@ -217,14 +217,15 @@ export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly err
   if (init.tools === "web" && !personTask(init)) return { error: "Choose The web in a signed Studio chat with an API key." };
   const route = providerRoute(init);
   if ("error" in route || !init.steeringTaskId || init.trialReview) return route;
-  const { patience: minutes = null, effort } = chatAnswers(init) ?? {};
+  const { patience: minutes = null, effort, retries } = chatAnswers(init) ?? {};
   const local = init.providerId === "ondevice" || STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId), waits = waitsFor({ minutes, effort, local });
   if (init.detachedTask) return { ...route, ...waits };
   if (init.tools === "web") {
     const claude = route.providerId === "anthropic";
     return { ...route, adapter: { ...route.adapter, encoderVersion: claude ? 8 : 7, version: claude ? 7 : 6 }, ...(minutes === null ? { connectTimeoutMs: 120_000, firstByteTimeoutMs: 180_000 } : waits) };
   }
-  return { ...route, studioChat: true, ...waits };
+  // The mark asks a silent AI once more. A person who chose "never" gets one question. Where AMC itself decides, the mark stays.
+  return { ...route, ...(retries === 0 && !isPersonOnlyProvider(init.providerId) ? {} : { studioChat: true }), ...waits };
 }
 
 function providerRoute(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {

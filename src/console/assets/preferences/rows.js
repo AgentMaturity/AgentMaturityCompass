@@ -39,7 +39,8 @@ export const valueWords = ({ control, value }) => control.kind === "choice" ? co
   : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? "Automatic" : "";
 
 function field(one, name, does) {
-  const { control, id, value } = one, off = (one.locked || ["organisation", "ai"].includes(one.from)) && html` disabled`;
+  const { control, id, value } = one, fixed = control.kind === "number" && one.offered?.length === 0; // AMC decides it for this AI
+  const off = (one.locked || ["organisation", "ai"].includes(one.from) || fixed) && html` disabled`;
   const what = html`id="${name}" name="words" data-setting="${id}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}`;
   if (control.kind === "switch") return html`<button type="button" class="s-sw" role="switch" id="${name}" data-act="${does}-switch" data-val="${id}"
     aria-checked="${String(value)}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}><i></i>${value ? "On" : "Off"}</button>`;
@@ -50,7 +51,7 @@ function field(one, name, does) {
     return html`<select ${what}>${choices.map(([key, words]) => html`<option value="${key}"${key === value && html` selected`}>${words}</option>`)}</select>`;
   }
   if (control.kind === "number") return html`<span class="s-number"><input type="number" inputmode="decimal" ${what} min="${control.min}" max="${control.max}" step="${control.step ?? 1}"
-    value="${value ?? ""}" placeholder="${control.default === null ? "Automatic" : control.default}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
+    value="${fixed ? "" : value ?? ""}" placeholder="${fixed || control.default === null ? "Automatic" : control.default}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
   const long = control.kind !== "text" || control.lines;
   return html`<form class="s-words" data-act="${does}-words" data-val="${id}">${long
     ? html`<textarea ${what} rows="${control.kind === "text" ? 4 : 3}" spellcheck="${String(control.kind === "text")}">${typedWords(value)}</textarea>`

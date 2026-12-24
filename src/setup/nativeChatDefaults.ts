@@ -44,10 +44,17 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
 }
 
 /** The usual choices of the person beside the level. A typed flag wins, and a chat that goes on keeps what it started with. */
-export function usualAnswers(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "patience">): Pick<NativeChatOptions, "patience"> {
+export function usualAnswers(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "patience" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay">):
+  Pick<NativeChatOptions, "patience" | "maxRetries" | "retryMaxProviderDelay"> {
   if (typed.session !== undefined || typed.forkFrom !== undefined) return {};
   const mine = settingsOf(terminalPerson(workspace), { workspace }), patience = mine.get("chat.patience");
-  return typed.patience !== undefined || patience === "auto" ? {} : { patience };
+  const chosen = (id: "chat.retries" | "chat.longest-pause"): boolean => mine.source(id) !== "default";
+  return {
+    ...(typed.patience !== undefined || patience === "auto" ? {} : { patience }),
+    ...(typed.maxRetries !== undefined || !chosen("chat.retries") ? {} : { maxRetries: String(mine.get("chat.retries")) }),
+    // A typed limit for AMC's own pauses can be higher than the kept one, so it leaves both to the flags.
+    ...(typed.retryMaxDelay !== undefined || typed.retryMaxProviderDelay !== undefined || !chosen("chat.longest-pause") ? {} : { retryMaxProviderDelay: String(mine.get("chat.longest-pause") * 1000) })
+  };
 }
 
 /**

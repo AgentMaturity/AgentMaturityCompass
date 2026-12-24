@@ -17,3 +17,5 @@ You can choose how hard the AI thinks at Groq, Mistral, xAI, OpenRouter, Togethe
 AMC asks Claude and Gemini for a short summary of what they thought, and keeps it in the signed record. GPT writes one when you choose "Always" in "Ask for a summary of the thinking" (Pro, `chat.summary`). When OpenAI refuses because it has not checked your organisation, the chat says so and asks again without a summary at one press.
 
 AMC waits longer for a silent AI: 5 minutes, and 15 for one that thinks hard or runs on your own computer. The terminal gave up after 60 seconds before. You can choose 5, 15 or 60 minutes with "How long AMC waits when an AI is silent" (Pro, `chat.patience`), or up to 60 minutes with `--patience`.
+
+You can choose how often AMC asks again when a service is busy, from never to 10 times, and how long it waits at most before the next try (Pro, `chat.retries` and `chat.longest-pause`). Never means one question, also when the AI stays silent.

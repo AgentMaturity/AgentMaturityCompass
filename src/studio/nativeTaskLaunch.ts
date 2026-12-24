@@ -7,9 +7,6 @@ import { operatorRef } from "./nativeTaskConnections.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { isPersonOnlyProvider } from "./nativeTaskTypes.js";
 
-/** As in the terminal: when a company names a pause, a chat waits that long, up to a minute. An answer has the time for it. */
-const LONGEST_PAUSE_MS = 60_000;
-
 export interface ChatProgram extends Pick<AMCNativeClientOptions, "command" | "leaseToken" | "validationConfig" | "credentialsHome" | "credentialsFile" | "timeoutMs" | "startupSignal"> {
   readonly workspace: string;
   readonly task: NativeTaskDescriptor;
@@ -31,7 +28,7 @@ export function chatProgram({ task: d, environment, systemPrompt, unconfinedShel
     provider: d.provider, ...(d.model === null ? {} : { model: d.model }), agentId: d.agentId, tools: d.tools,
     ...(credential ? { credential } : {}),
     ...taskApprovalOptions(setup.workspace, d),
-    retryMaxProviderDelayMs: LONGEST_PAUSE_MS,
+    // The usual five tries and the pause of a minute come from here too (src/settings/register/think.ts).
     ...programOptions(d.provider, d.settings ?? {}),
     ...(d.tools === "web" || d.trial || d.detached || isPersonOnlyProvider(d.provider) ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
     ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),

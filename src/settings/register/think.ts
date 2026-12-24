@@ -15,5 +15,18 @@ export const THINK_SETTINGS = {
     careful: "The time limit for the whole answer still counts.",
     find: "timeout patience silent slow wait minutes", chat: true, pro: true, takesEffect: "chat",
     control: { kind: "choice", values: { auto: "AMC decides", "5": "5 minutes", "15": "15 minutes", "60": "60 minutes" }, default: "auto" }
+  },
+  "chat.retries": {
+    group: "ai", title: "Try again when the service is busy",
+    help: "How often AMC asks again before it gives up. 0 means never. A silent AI is asked again once at most.",
+    careful: "Each try can cost money.",
+    find: "retry retries busy overloaded again attempts", chat: true, pro: true, takesEffect: "chat",
+    control: { kind: "number", min: 0, max: 10, unit: "times", default: 5 }
+  },
+  "chat.longest-pause": {
+    group: "ai", title: "Longest pause before the next try",
+    help: "A busy service can say how long to wait. AMC waits that long, but never longer than this.",
+    find: "retry delay pause busy wait seconds", chat: true, pro: true, takesEffect: "chat",
+    control: { kind: "number", min: 10, max: 60, unit: "seconds", default: 60 }
   }
 } as const satisfies Record<string, Setting>;
