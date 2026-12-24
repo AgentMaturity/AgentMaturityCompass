@@ -31,6 +31,12 @@ const nightly = full({ damaged: flag, seen: digest, missing: orNull("string", "W
   last: { oneOf: [full({ at: integer, why, result: outcome, words: text }), { type: "null" }] },
   plan: { oneOf: [full({ on: flag, hour: { oneOf: [full({ time, timeZone: text }), { type: "null" }] }, afterChange: flag, tests: which, model: orNull("string", "The AI that the attack tests ask."),
     next: orNull("integer", "When it tests next."), waits: orNull("string", "Why it waits, or null.") }), { type: "null" }] } });
+const fall = { type: ["number", "null"], minimum: 0.1, maximum: 5 };
+const limits = { oneOf: [only({ overall: { ...fall, description: "How far the score may fall. Null when it does not count." }, area: { ...fall, description: "How far one area may fall." },
+  evidence: { type: ["number", "null"], minimum: 1, maximum: 100, description: "How many points of 100 the evidence may fall." } }), { type: "null" }], description: "Null when nobody watches the score." };
+const watched = full({ damaged: flag, seen: { ...digest, description: "The fingerprint of the signed rules, empty when there are none." }, limits, tell: { ...flag, description: "Whether a message place hears of a drop too." },
+  places: { ...list(text), description: "The message places that an owner set up." }, others: { ...integer, description: "Other signed rules for scores." }, usual: limits, scores: { ...integer, description: "How many scores the next one can be compared with." },
+  warning: orNull("string", "The open warning about this agent.") });
 const write = { method: "POST" as const, sessionOnly: true, nativeIntent: true, responses: refused };
 
 export function schedulesOperations(): Paths {
@@ -51,6 +57,9 @@ export function schedulesOperations(): Paths {
     { ...write, path: "/schedules/all", summary: "Pause a plan of Studio, or let it go on", data: everything, body: only({ id: { ...text, enum: ["forecast", "prompt", "assurance", "audit", "value"] }, on: flag }) },
     { method: "GET", path: "/agents/{id}/tests-plan", sessionOnly: true, summary: "Read when AMC tests this agent by itself, and what came out last", data: nightly },
     { ...write, path: "/agents/{id}/tests-plan", summary: "Sign a plan for the tests of this agent, or pause it", description: "Attack tests ask the AI and can cost money, so a plan needs the password. An agent without a score is refused.", data: nightly,
-      body: { oneOf: [only({ what: { const: "save" }, seen: digest, time: { ...time, type: ["string", "null"] }, timeZone: text, afterChange: flag, tests: which, model: orNull("string", "Needed for attack tests."), password: text }), only({ what: { const: "pause" }, seen: digest })] } }
+      body: { oneOf: [only({ what: { const: "save" }, seen: digest, time: { ...time, type: ["string", "null"] }, timeZone: text, afterChange: flag, tests: which, model: orNull("string", "Needed for attack tests."), password: text }), only({ what: { const: "pause" }, seen: digest })] } },
+    { method: "GET", path: "/agents/{id}/score-limits", sessionOnly: true, summary: "Read which drop of a score counts, and the open warning about this agent", data: watched },
+    { ...write, path: "/agents/{id}/score-limits", summary: "Look at limits for a drop of the score, or sign them", description: "Without approve AMC writes nothing and answers with the text and its fingerprint. The limits hold for all agents of the workspace.",
+      data: { oneOf: [full({ saved: flag, fingerprint: text, text }), watched] }, body: { ...object({ limits, tell: flag, seen: digest, approve: { ...text, description: "The fingerprint of the text that the person looked at." } }, ["limits", "tell", "seen"]), additionalProperties: false } }
   ]);
 }

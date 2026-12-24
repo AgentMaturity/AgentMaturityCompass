@@ -178,6 +178,26 @@ Then AMC compares with the run before. When an attack test fails, or the agent d
 
 The plans of all agents stand in one signed file, `.amc/night-tests.yaml`. When its signature does not fit, no tests start, and the page says so. The audit log holds who signed or paused a plan, and when tests began and ended.
 
+## Hear of a worse score
+
+An owner opens the page of an agent, **Watch the score**, and presses **Warn me**. Three numbers say which drop counts:
+
+| Number | What it means | Usual |
+| --- | --- | --- |
+| The score falls by | The whole score, from 0 to 5 | 0.5 |
+| One area falls by | One of the areas behind it, from 0 to 5 | 0.7 |
+| The evidence falls by | How much stands behind the score, in points of 100 | 15 |
+
+Leave a field empty when it does not count. **Look at the limits** shows them as sentences, and Pro shows the text that you sign. **Sign the limits** switches them on, for all agents of the workspace.
+
+AMC then compares after each score: one that you start on the page, one that you start with `amc`, and one by plan. It takes the middle of the last five scores. With fewer than five earlier ones it compares with the last one and calls a drop unconfirmed.
+
+A drop writes one signed record, and Home shows it, for example "The score of Default Agent fell from 3.2 to 2.4." The same score never warns twice. The first later score above the limits closes the warning. A warning pauses nothing.
+
+**Tell me** also offers the message places of `.amc/alerts.yaml`, when an owner has set one up. Such a message holds the name of the agent, both scores and the time, and nothing from a chat. Channels under **Connections** that hear of new reports hear of this one too.
+
+The limits are one rule in the signed file `.amc/alerts.yaml`. Other rules in it stay and come first. AMC writes the file anew, so notes that somebody typed into it by hand do not stay. **Stop watching** signs the file again without your limits.
+
 ## See everything AMC does by itself
 
 For people who work in Pro. The page **Schedules** ends with **Everything AMC does by itself**: the tests by plan, the online tests, and five plans that AMC looks at once a minute. These make forecasts, the instructions of the agents, attack tests of the workspace, papers for an audit, and the numbers about value. Each one shows when it ran, how that ended, and when it runs next. **Pause** stops it, and **Go on** starts it again. A plan that AMC cannot read, or whose signature does not fit, stands there as **Damaged**.

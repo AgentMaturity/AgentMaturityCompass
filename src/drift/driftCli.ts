@@ -3,11 +3,13 @@ import { join } from "node:path";
 import { resolveAgentId } from "../fleet/paths.js";
 import { activeFreezeStatus, assertPersonLifts, liftFreeze } from "./freezeEngine.js";
 import { dispatchAlert } from "./alerts.js";
+import { noteDrop } from "./driftLimits.js";
 import { runDriftCheck, runDriftCheckAsync, runDriftCheckForAuthority, writeDriftCheckReport, driftPostPublicationError,
   driftNotEvaluatedAlert, type DriftCheckResult } from "./driftDetector.js";
 
 /** Drift that could not be evaluated alerts the owner; an alert that cannot be delivered is said in the result, never swallowed. */
 async function alertWhenNotEvaluated<T extends DriftCheckResult>(workspace: string, result: T): Promise<T> {
+  noteDrop(workspace, result);
   // An empty history is expected on first use. Unverified rules cannot authorize an outbound alert.
   if (result.comparison !== "EVIDENCE_UNAVAILABLE") return result;
   try {

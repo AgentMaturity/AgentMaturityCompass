@@ -82,8 +82,8 @@ export function checkResults(verified: VerifyAllReport | VerifyResult): CheckRes
 }
 
 /** Every check that failed and has not passed since. A store that cannot be read throws. */
-export function openChecks(workspace: string): OpenCheck[] {
-  return active(workspace, RECORD_CHECKS).map(({ state: _state, ...entry }) => entry);
+export function openChecks(workspace: string, about: CauseSet = RECORD_CHECKS): OpenCheck[] {
+  return active(workspace, about).map(({ state: _state, ...entry }) => entry);
 }
 
 function active(workspace: string, { agent, prefix }: CauseSet): (OpenCheck & { state: IncidentState })[] {

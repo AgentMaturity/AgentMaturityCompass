@@ -515,8 +515,8 @@ export function autoDetectAndAssemble(
       continue;
     }
 
-    // Check for drift regression
-    if (auditType === "DRIFT_REGRESSION_DETECTED") {
+    // Check for drift regression. A drop below a person's own limits has its own report, which also closes (src/drift/driftLimits.ts).
+    if (auditType === "DRIFT_REGRESSION_DETECTED" && meta.ruleId !== "my-limits") {
       const triggerId = meta.driftAdvisoryId as string | undefined || event.id;
 
       // Deduplicate: don't create if open incident exists

@@ -3,7 +3,8 @@ import type { AssurancePackResult } from "../types.js";
 import type { AlertsConfig } from "./alerts.js";
 import { bootstrapDifferenceCI, deterministicSeed } from "../experiments/stats.js";
 
-function overall(report: DiagnosticReport): number {
+/** The score of a run: the middle of its areas, from 0 to 5. */
+export function overall(report: DiagnosticReport): number {
   return report.layerScores.reduce((sum, row) => sum + row.avgFinalLevel, 0) / report.layerScores.length;
 }
 

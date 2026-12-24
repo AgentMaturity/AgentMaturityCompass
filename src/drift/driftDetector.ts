@@ -9,9 +9,10 @@ import type { DiagnosticReport } from "../types.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { activeFreezeStatus, createFreezeIncident, createFreezeIncidentForSnapshot, createFreezeIncidentForAuthority, listIncidents, type FreezeIncident } from "./freezeEngine.js";
-import { dispatchAlert, captureVerifiedAlertsConfig, type AlertPayload } from "./alerts.js";
-import { evaluateDriftRules } from "./driftRules.js";
+import { activeFreezeStatus, createFreezeIncident, createFreezeIncidentForSnapshot, createFreezeIncidentForAuthority, listIncidents, verifyIncidentSignature, type FreezeIncident } from "./freezeEngine.js";
+import { dispatchAlert, captureVerifiedAlertsConfig, MY_LIMITS, type AlertPayload } from "./alerts.js";
+import { scoresOf } from "./driftLimits.js";
+import { evaluateDriftRules, overall } from "./driftRules.js";
 
 /** runId -> ledger-anchored report hash of each trusted run. */
 const trustedHashes = (runs: readonly DiagnosticReport[]) => new Map(runs.map(run => [run.runId, run.reportJsonSha256]));
@@ -141,9 +142,10 @@ function incidentInput(params: DriftCheckParams, ready: ReadyDrift): Parameters<
     reason: ready.evaluated.reasons.join("; ") };
 }
 
-function regressionAlert(ready: ReadyDrift): AlertPayload {
+function regressionAlert(workspace: string, ready: ReadyDrift): AlertPayload {
   const { agentId, current, rule, evaluated } = ready;
   return { type: "AMC_ALERT", ruleId: rule.id, agentId, runId: current.runId, summary: `Drift/regression detected: ${evaluated.reasons.join(" | ")}`,
+    ...(rule.id === MY_LIMITS ? { score: { ...scoresOf(workspace, agentId, overall(current) + evaluated.deltas.overallDrop, overall(current)), at: new Date(current.ts).toISOString() } } : {}),
     links: { dashboard: "http://127.0.0.1:4173", report: `.amc/agents/${agentId}/reports/${current.runId}.md` },
     hashes: { reportSha256: current.reportJsonSha256, bundleSha256: sha256Hex(`${agentId}:${current.runId}`) } };
 }
@@ -155,16 +157,25 @@ function regressionAlert(ready: ReadyDrift): AlertPayload {
 async function refuseUnsignedRegression(params: DriftCheckParams, ready: ReadyDrift): Promise<void> {
   if (process.env.AMC_NO_SIGN !== "1") return;
   let undelivered = "";
-  try { await dispatchAlert(params.workspace, regressionAlert(ready)); }
+  try { await dispatchAlert(params.workspace, regressionAlert(params.workspace, ready)); }
   catch (error) { undelivered = `; the owner alert was not delivered: ${error instanceof Error ? error.message : String(error)}`; }
   throw new Error(`drift regression detected (${ready.evaluated.reasons.join("; ")}), but no-sign mode does not authorize the signed freeze incident; `
     + `rerun the drift check from a signing session${undelivered}`);
+}
+
+/** A drop below a person's own limits has one signed record. The same score compared once more finds it again. */
+function recordedDrop({ workspace }: DriftCheckParams, { agentId, current, previous, evaluated }: ReadyDrift): DriftCheckResult | null {
+  if (evaluated.ruleId !== MY_LIMITS) return null;
+  const record = listIncidents(workspace, agentId).find(row => row.ruleId === MY_LIMITS && row.currentRunId === current.runId && verifyIncidentSignature(workspace, row));
+  return record ? { agentId, comparison: "TRIGGERED", confirmation: evaluated.confirmation, triggered: true, ruleId: MY_LIMITS, reasons: evaluated.reasons,
+    previousRunId: previous.runId, currentRunId: current.runId, incidentId: record.incidentId } : null;
 }
 
 /** Retained incident-signing branch for callback-absent registry consumers. */
 export async function runDriftCheck(input: DriftCheckParams): Promise<DriftCheckResult> {
   const params = { ...input }, ready = prepareDriftDecision(params); if ("result" in ready) return ready.result;
   await refuseUnsignedRegression(params, ready);
+  const recorded = recordedDrop(params, ready); if (recorded) return recorded;
   const incident = createFreezeIncidentForSnapshot(incidentInput(params, ready), ready.assertInputsCurrent);
   return finishDriftCheck(params, ready, incident, false);
 }
@@ -175,6 +186,7 @@ export async function runDriftCheckAsync(input: DriftCheckParams): Promise<Drift
 export async function runDriftCheckForAuthority(input: DriftCheckParams, beforePublish: () => void): Promise<DriftCheckResult> {
   const params = { ...input }, ready = prepareDriftDecision(params); if ("result" in ready) return ready.result;
   await refuseUnsignedRegression(params, ready);
+  const recorded = recordedDrop(params, ready); if (recorded) return recorded;
   const incident = await createFreezeIncidentForAuthority(incidentInput(params, ready), () => { beforePublish(); ready.assertInputsCurrent(); });
   return finishDriftCheck(params, ready, incident, true);
 }
@@ -271,7 +283,10 @@ async function finishDriftCheck(params: DriftCheckParams, ready: ReadyDrift, inc
 
     if (rule.actions.includes("ALERT_OWNER")) {
       phase = "alert";
-      await dispatchAlert(params.workspace, regressionAlert(ready));
+      const sent = dispatchAlert(params.workspace, regressionAlert(params.workspace, ready));
+      // The warning of a person's own limits stands on Home too, so a message place that does not answer ends nothing.
+      if (rule.id !== MY_LIMITS) await sent;
+      else await sent.catch((error: unknown) => { evaluated.reasons.push(`ALERT_NOT_DELIVERED: ${error instanceof Error ? error.message : String(error)}`); });
       completed.push("alert");
     }
 
