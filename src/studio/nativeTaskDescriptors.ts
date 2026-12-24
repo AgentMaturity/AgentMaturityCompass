@@ -3,6 +3,7 @@ import { lstatSync, readFileSync, opendirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { recordedToolNamesSchema } from "../agent/nativeToolSelection.js";
+import { appendOpsAuditEvent } from "../ops/audit.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -100,10 +101,14 @@ export function pendingExampleStart(task: NativeTaskDescriptor): boolean {
 export function withName({ name: _before, ...rest }: NativeTaskDescriptor, name: string | undefined): NativeTaskDescriptor {
   return name === undefined ? rest : { ...rest, name };
 }
-/** The record before this message goes out: whether the message waited and goes out by itself. */
-export function withByItself({ wentByItself = [], ...rest }: NativeTaskDescriptor, message: number, byItself: boolean): NativeTaskDescriptor {
-  const all = [...wentByItself.filter(number => number < message), ...(byItself ? [message] : [])];
+/** The chat with the numbers of the messages that went out by themselves. `message`: the number of the next one, null when AMC cannot tell it. */
+export function withByItself({ wentByItself = [], ...rest }: NativeTaskDescriptor, message: number | null, byItself: boolean): NativeTaskDescriptor {
+  const all = message === null ? wentByItself : [...wentByItself.filter(number => number < message), ...(byItself ? [message] : [])];
   return all.length === 0 ? rest : { ...rest, wentByItself: all };
+}
+/** The signed row beside the question in the record, which itself says only who asked and when. Without it the question does not go out. */
+export function recordWentByItself(workspace: string, { taskId, sessionId, agentId }: NativeTaskDescriptor, message: number | null, clientRequestId: string): void {
+  appendOpsAuditEvent({ workspace, auditType: "CHAT_MESSAGE_WENT_BY_ITSELF", agentId, ...(sessionId === null ? {} : { subjectId: sessionId }), payload: { chat: taskId, message, clientRequestId, byItself: true } });
 }
 /** A person sees only their own tasks. The session of this computer sees plain chats, and the demo its made-up ones. */
 export function visible(actor: NativeTaskActor, d: NativeTaskDescriptor): boolean {

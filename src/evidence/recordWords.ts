@@ -229,6 +229,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "BUDGET_EXCEEDED": "A spending limit was exceeded.",
   "BUDGET_RESET": "A spending limit was reset.",
   "CANON_APPLIED": "AMC applied a reference standard.",
+  "CHAT_MESSAGE_WENT_BY_ITSELF": "A message that waited until the AI was free went out by itself.",
   "CHAT_WORDS_DELETED": "A person deleted the words of a chat.",
   "CGX_POLICY_APPLIED": "AMC applied rules for context.",
   "CHANGE_ENVELOPE_APPLIED": "An agent changed within its agreed limits.",
