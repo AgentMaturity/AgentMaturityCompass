@@ -285,7 +285,7 @@ async function add(_, button, api) {
     return undefined;
   }
   menu(api, button, "Add to your message", html`
-    ${line("file", "A file", { act: "pick", val: "file", text: "Text, Word, Excel, PowerPoint or code" })}
+    ${line("file", "A file", { act: "pick", val: "file", text: `Text, Word, Excel, PowerPoint or code, up to ${inKB(api.state.can.limits.maxPromptBytes)} of words` })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
     ${line("file", "A PDF", { act: "pick", val: "pdf", off: !reads, text: reads ? `Up to ${inKB(offerOf(api.state.can, ai).input.maxImagesBytes)}` : ai ? noPdf(api.state.can, ai) : "Choose an AI first" })}
     ${line("folder", "A file of the folder", { act: "at-list", text: "Its name goes into your message" })}

@@ -219,7 +219,7 @@ export async function signedRecord(session) {
 
 export const keys = (action, more) => change("/api/v1/a4/connections/keys", { action, ...more });
 /** One picture from OpenAI: { data, sha256, width, height, usd, record }. */
-export const makePicture = (wish) => change("/api/v1/a4/connections/picture", wish);
+export const makePicture = (wish) => change("/api/v1/a4/connections/picture", { ...wish, agentId: agent() });
 export const plan = (action, more) => change("/api/v1/a4/connections/chatgpt", { action, ...more });
 
 /** The AIs of a company, of a program on this computer, or of the plan: { models: [{ id, name, … }], suggested }. */

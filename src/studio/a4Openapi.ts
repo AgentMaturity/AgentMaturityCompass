@@ -407,7 +407,7 @@ export function a4Schemas(): Record<string, unknown> {
       practiceAction("command",{provider:{enum:["claude-code","codex"]},agentId:string,mode:{enum:["observe","control"]}}),
       practiceAction("preview",{change:object({op:{enum:["install","renew","mode","remove"]},provider:{enum:["claude-code","codex"]},
         agentId:string,mode:{enum:["observe","control"]},programDir:string})})] },
-    A4Picture: object({ words: { type: "string", minLength: 1, maxLength: 4000 }, shape: { type: "string", enum: ["square", "wide", "tall"] },
+    A4Picture: object({ agentId: { type: "string", maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]*$", description: "The agent of the open chat. Its limits count." }, words: { type: "string", minLength: 1, maxLength: 4000 }, shape: { type: "string", enum: ["square", "wide", "tall"] },
       quality: { type: "string", enum: ["quick", "fine"] } }),
     A4CompanyKeys: { oneOf: [
       object({ action: { const: "status" } }),
