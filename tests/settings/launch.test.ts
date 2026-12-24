@@ -94,6 +94,12 @@ describe("a new chat of the page", () => {
     expect(await start(CLAUDE)).toMatchObject({ settings: { "chat.effort": "low" }, program: { reasoningEffort: "low" } });
   }, 60_000);
 
+  test("hands the person's numbers for commands to its program", async () => {
+    changeSettings(PERSON, { "chat.command-time": 5, "chat.command-output": "16" });
+    expect((await start(CLAUDE)).settings).toEqual({ "chat.command-time": 5, "chat.command-output": "16" });
+    expect(vi.mocked(AMCNativeClient.start).mock.lastCall![0]).toMatchObject({ commandMinutes: 5, commandOutputKb: 16 });
+  }, 60_000);
+
   test("or with what the person chose for this chat", async () => {
     changeSettings(PERSON, { "chat.effort": "high" });
     expect(await start({ ...CLAUDE, settings: { "chat.effort": "max" } })).toMatchObject({ settings: { "chat.effort": "max" }, program: { reasoningEffort: "max" } });
