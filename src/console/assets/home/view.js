@@ -120,7 +120,7 @@ export function lanes(s, list, link = agentUrl) {
       <span class="h-lane"><span class="h-bar" style="--h:${at(s.now)}">${(a.spans ?? []).map(span =>
         html`<i style="--a:${at(span.from)};--b:${at(span.to)}"><span class="sr">${clock(span.from)} to ${clock(span.to)}</span></i>`)}</span></span>
       ${Number.isInteger(a.changes) && (a.changes + a.asked + a.refused > 0) && html`<span class="tiny">${a.changes} changes · ${a.asked} requests · ${a.refused} refused</span>`}</a></li>`)}</ul>
-    <p class="h-hours num" aria-hidden="true">${["00", "04", "08", "12", "16", "20", "24"].map(h => html`<span>${h}:00</span>`)}</p></div>`;
+    <p class="h-hours num" aria-hidden="true">${["00", "04", "08", "12", "16", "20", "24"].map(h => html`<span>${clock(`2026-01-01T${h}:00`)}</span>`)}</p></div>`;
 }
 
 function today(s) {
