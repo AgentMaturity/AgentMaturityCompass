@@ -17,6 +17,8 @@ import { changedMeanwhile, StepRefusal, type LocalOwner } from "../studio/localO
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { sha256Hex } from "../utils/hash.js";
+import { getMode } from "../mode/mode.js";
+import { agentMarker } from "../vault/operatorContext.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { vaultStatus } from "../vault/vault.js";
 import { apiSuccess, pathParam } from "./apiHelpers.js";
@@ -48,6 +50,12 @@ export function ownerHere(req: IncomingMessage, context: McpStepContext, where =
     throw new StepRefusal(403, "OWNER_HERE_ONLY", where);
   }
   return ownerOf(context);
+}
+
+/** An AI that started AMC, or a folder in agent mode, has no person to say yes. Only taking away is left to it. */
+export function refuseAgents(workspace: string, nothing: string): void {
+  if (agentMarker() !== null) throw new StepRefusal(403, "AGENT_PROCESS", `An AI started this AMC, so AMC does not do this for it. ${nothing} Start AMC yourself, in your own terminal, and try again.`);
+  if (getMode(workspace) === "agent") throw new StepRefusal(403, "AGENT_PROCESS", `This folder is in agent mode, so nobody can do this here. ${nothing}`);
 }
 
 /** The words of the page for what the shared functions refuse. Their own messages name terminal commands and places in the disk. */
@@ -135,6 +143,7 @@ async function placeRoute(pathname: string, req: IncomingMessage, context: McpSt
   const shown = ({ state, digest, diff, tools, gone, still, tried }: PlacePlan) => ({ state, digest, diff, tools, gone, still, tried });
   if (!pathname.endsWith("/sign")) return shown(planPlace(workspace, (await ownerInput(req, context, placeBody, NOTHING)).step));
   const { step, digest, ...secret } = await ownerInput(req, context, signBody, NOTHING);
+  refuseAgents(workspace, NOTHING);
   try { await owner.confirm(secret.password, { about: "the places of agents", nothing: NOTHING }); } finally { secret.password = ""; }
   if (!vaultStatus(workspace).unlocked) throw locked(NOTHING);
   // The check answers the request itself when the sign-in ended meanwhile, so nothing may answer after it.
@@ -161,6 +170,7 @@ export async function handleMcpServerStepsRoute(pathname: string, method: string
   /** Who, which program, and the same settings as on the person's screen. */
   const step = async <T extends { sha256: string }>(part: string, schema: z.ZodType<T>, nothing: string, run: (owner: LocalOwner, name: string, entry: ScopedMcpConfig, input: T) => Promise<unknown>): Promise<true> => {
     const name = nameIn(part), owner = ownerHere(req, context), input = await ownerInput(req, context, schema, nothing);
+    if (!Object.is(schema, signOutBody) && !("to" in input && input.to === "off")) refuseAgents(workspace, nothing);
     try {
       const entry = findScopedMcp(workspace, name, scopedMcpDirs(workspace));
       if (entry.sha256 !== input.sha256) throw changedMeanwhile("MCP_CHANGED");

@@ -22,7 +22,7 @@ import type { ActionClass } from "../types.js";
 import { vaultStatus } from "../vault/vault.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { apiSuccess } from "./apiHelpers.js";
-import { inPageWords, locked, ownerHere, recordMcpStep, type McpStepContext } from "./mcpServerStepsRouter.js";
+import { inPageWords, locked, ownerHere, recordMcpStep, refuseAgents, type McpStepContext } from "./mcpServerStepsRouter.js";
 import { answerRefusal, ownerInput } from "./ownerRoute.js";
 
 /**
@@ -163,6 +163,7 @@ export async function handleMcpServerAddRoute(pathname: string, method: string, 
     try {
       const owner = ownerHere(req, context, where), input = await ownerInput(req, context, schema, nothing);
       try {
+        refuseAgents(context.workspace, nothing);
         const answer = await run(owner, input);
         if (context.revalidateAuthority?.() !== false) apiSuccess(res, answer);
       } catch (error) { throw inPageWords(error, nothing); }
