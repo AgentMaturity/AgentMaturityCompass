@@ -10,6 +10,7 @@ import { btn } from "../look/kit.js";
 import { words } from "../look/words.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
 import { failCard } from "./fails.js";
+import { folderNote } from "./folderNote.js";
 import { clock, costOf, over } from "./turns.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
@@ -126,7 +127,7 @@ function answer(turn, index, now, last) {
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
-    ${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && foot(turn, index, now, last)}${last && everyTime(ask)}</div>`;
+    ${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}</div>`;
 }
 
 const paper = (ai, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${nameOf(ai)}">

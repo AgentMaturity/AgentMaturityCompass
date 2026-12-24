@@ -7,6 +7,7 @@ import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
 import { acts as answerActs } from "./chat/answers.js";
+import { readFolderNote } from "./chat/folderNote.js";
 import { retryBox } from "./chat/admission.js";
 import { steer } from "./chat/steer.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
@@ -171,6 +172,7 @@ function mount(main, api) {
   readRequests(api);
   void suggest(api);
   followOpen(api);
+  void readFolderNote(api);
   twoAgain(state);
   if (!first) return;
   first = false;

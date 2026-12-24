@@ -84,6 +84,7 @@ void bootPage(async (app) => {
       parts.length ? note("Green: set. Grey: empty. Red: cannot be read, or not trusted. The table says the same in words.") : null,
       table(parts.map(([name, value]) => [label(name), summary(value)]), { caption: "Harness parts" }),
       note(`Fingerprint of the workspace settings ${short(shown.workspaceDigest)}. The model, prompt, tools offered and run settings are fixed when a session starts, so they are in that session's record.`),
+      el("p", {}, el("a", { href: "./folder-instructions", text: "See what this folder tells the AI" })),
       commandLine("In a terminal: ", `amc harness show --agent ${agentId}`)),
     await diffCard(agentId, sessions));
 });
