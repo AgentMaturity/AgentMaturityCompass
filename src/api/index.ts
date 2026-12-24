@@ -67,6 +67,7 @@ import { handleExampleRoute } from '../studio/exampleRuns.js';
 import { handleA4Route } from '../a4/a4Router.js';
 import { handleSkillsRoute } from './skillsRouter.js';
 import { handleChangesRoute } from './changesRouter.js';
+import { handleFoldersRoute } from './foldersRouter.js';
 import { handleBringRoute } from './bringRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
@@ -186,6 +187,11 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'changes', description: "What a chat changed in the files of this folder, for the person of the chat, and putting them back for an owner (docs/AGENT_LOOP_CONTINUITY.md)",
     prefixes: ['/api/v1/changes'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleChangesRoute
+  },
+  {
+    id: 'folders', description: 'The folders that this computer trusts: what the open one brings along, and the decision of an owner (docs/WORKSPACE_TRUST.md)',
+    prefixes: ['/api/v1/folders'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleFoldersRoute
   },
   {
     id: 'bring',
