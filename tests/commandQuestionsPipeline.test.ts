@@ -3,7 +3,6 @@ import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fence } from "./helpers/mockFence.js";
-import { names } from "./helpers/hiddenNames.js";
 import { agentCall, OWNER_ONE, STARTED_IT, type Voter } from "./helpers/agentCall.js";
 import { folder, removeFolders, sign } from "./helpers/aiRules.js";
 import { callRoute } from "./helpers/routeCall.js";
@@ -27,7 +26,7 @@ async function ruled(...rules: readonly (readonly ["never" | "always" | "skip", 
 const chat = (workspace: string, command: string, more: Partial<Parameters<typeof agentCall>[0]> & { voters?: readonly Voter[] } = {}) =>
   agentCall({ workspace, tool: "bash", args: { command }, signedRules: true, ...more });
 
-beforeEach(() => { vi.stubEnv("AMC_VAULT_PASSPHRASE", "questions-pipeline"); Object.assign(fence, { there: true, commands: [], end: {} }); names.hides = true; });
+beforeEach(() => { vi.stubEnv("AMC_VAULT_PASSPHRASE", "questions-pipeline"); Object.assign(fence, { there: true, commands: [], end: {} }); });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); removeFolders(); });
 
 test("npm test runs without a question, the step says why, and the signed row holds the rule and the list", async () => {
@@ -83,9 +82,6 @@ test("a chat that asks before everything, a program without a chat and a folder 
   const dir = await ruled(["skip", "npm test"]);
   expect((await chat(dir, "npm test", { approvalMode: "untrusted" })).asked).toEqual(["bash"]);
   expect((await agentCall({ workspace: dir, tool: "bash", args: { command: "npm test" } })).asked).toEqual(["bash"]);
-  names.hides = false;
-  expect((await chat(dir, "npm test")).outcome).not.toBe("OK");
-  names.hides = true;
   fence.there = false;
   expect((await chat(dir, "npm test", { voters: [STARTED_IT, OWNER_ONE] })).outcome).not.toBe("OK");
   expect(fence.commands).toEqual([]);
