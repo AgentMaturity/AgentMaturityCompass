@@ -5,8 +5,8 @@ import { NATIVE_INTERACTIVE_NAMES, nativeInteractiveCompleter } from "../src/set
 describe("native interactive command discovery", () => {
   it("shares canonical built-ins and descriptions for help and reservation", () => {
     const names = CHAT_COMMANDS.map(command => command.name);
-    expect(names).toEqual(["help", "status", "model", "plan", "steer", "queue", "clear", "inspect", "verify", "compact", "fork", "sessions", "resume", "mcp", "extensions", "load", "unload", "cost", "withdraw", "bookmark", "bookmarks", "exit"]);
-    expect(NATIVE_INTERACTIVE_NAMES).toEqual(expect.arrayContaining([...names, "new", "quit", "usage", "branch"]));
+    expect(names).toEqual(["help", "status", "model", "effort", "mode", "plan", "steer", "queue", "clear", "show", "inspect", "verify", "context", "compact", "fork", "resume", "mcp", "extensions", "load", "unload", "cost", "withdraw", "bookmark", "bookmarks", "exit"]);
+    expect(NATIVE_INTERACTIVE_NAMES).toEqual(expect.arrayContaining([...names, "new", "quit", "usage", "branch", "sessions"]));
     expect(new Set(NATIVE_INTERACTIVE_NAMES).size).toBe(NATIVE_INTERACTIVE_NAMES.length);
     expect(CHAT_COMMANDS.every(command => command.description.length > 0)).toBe(true);
   });
