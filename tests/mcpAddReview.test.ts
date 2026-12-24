@@ -69,6 +69,19 @@ describe("mcp add review", () => {
     expect(names.filter((name: string) => name.startsWith("tool_search:"))).toEqual(["tool_search:READ_ONLY"]);
   });
 
+  it("shows what a program says about a tool, and takes a kind for one tool alone", () => {
+    const own: NativeMcpCatalog = { ...catalog, tools: [tool("read", "Reads.", { readOnlyHint: true }), tool("drop", "Drops.", { readOnlyHint: true, destructiveHint: true }), tool("add", "Adds.", { readOnlyHint: false }), tool("odd:READ_ONLY", "Odd.")] };
+    const selection = selectMcpTools(own, ["read:READ_ONLY", "drop", "odd:READ_ONLY"]);
+    expect(selection.granted.map(({ name, actionClass }) => [name, actionClass])).toEqual([["read", "READ_ONLY"], ["drop", undefined], ["odd:READ_ONLY", undefined]]);
+    expect(() => selectMcpTools(own, ["read:EVERYTHING"])).toThrow(/no tool named "read:EVERYTHING"/);
+    const text = mcpAddReviewLines(own, selection, "WRITE_HIGH").join("\n");
+    for (const words of ["The program says: only reads.\n      Treated as READ_ONLY.", "The program says: can delete things.", "The program says: changes things.", "Each other allowed tool is treated as WRITE_HIGH"]) expect(text).toContain(words);
+    const config = reviewedMcpConfig({ schemaVersion: 1, server: { id: "hostile", command: "node" } }, own, selection, "WRITE_HIGH");
+    expect(config.grants?.map(({ actionClass }) => actionClass)).toEqual(["READ_ONLY", "WRITE_HIGH", "WRITE_HIGH"]);
+    const rows = YAML.parse(allowlistWithMcpGrants(defaultToolsConfig(), config, selection, "WRITE_HIGH")).tools.allowedTools as { name: string; actionClass: string }[];
+    expect(rows.filter(({ name }) => name.startsWith("mcp_")).map(({ actionClass }) => actionClass)).toEqual(["READ_ONLY", "WRITE_HIGH", "WRITE_HIGH"]);
+  });
+
   it("writes JSON for a terminal that parses back unchanged", () => {
     const value = { description: `a${ESC}[2Jb\u202ec\u009b\u2028d \u{e0101}` };
     const shown = jsonForTerminal(value);

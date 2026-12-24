@@ -131,7 +131,7 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   if (selection.granted.length === 0) return stop(`No tool can be allowed. ${unreviewed(input)}`);
   say("Chats that are open in this folder cannot go on after this. A new chat starts with the new tools.");
   say(`After your yes, each new chat in this folder starts ${id}. To stop that: amc mcp off ${id}`);
-  const allowed = input.yes || await askYes(`Allow ${tools} as ${actionClass}? Type yes to sign, anything else to stop: `);
+  const allowed = input.yes || await askYes(`Allow ${tools} ${selection.granted.some(tool => tool.actionClass) ? "with the kinds above" : `as ${actionClass}`}? Type yes to sign, anything else to stop: `);
   if (!allowed) return stop(unreviewed(input));
   let saved: Awaited<ReturnType<typeof saveMcpYes>>;
   const yes = standing ?? prepareMcpYes(input, discovery, selection, actionClass, input.allowUnchangedSubset === true);

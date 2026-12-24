@@ -88,7 +88,8 @@ test("a person without an account sees empty places, never folders or programs t
 
 test("connect offers setup instructions without starting a program or granting access", () => {
   for (const view of ["wall","bring","ai"]) verify({ ...full, view });
-  for (const kind of ["folder","web","mcp"]) expect(verify({ ...full, view: "tool", kind })).toContain("Show the line for Terminal");
+  for (const kind of ["folder","web"]) expect(verify({ ...full, view: "tool", kind })).toContain("Show the line for Terminal");
+  expect(verify({ ...full, view: "tool", kind: "mcp" })).toContain('href="./integrations?view=add-server"');
   for (const app of ["codex","own"]) {
     const page = verify({ ...full, view: "agent", app, mode: "control" });
     expect(page).not.toMatch(/Start watching|--mode control/);

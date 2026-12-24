@@ -10,7 +10,9 @@ A tool program that you allowed is on in that folder, and `amc chat` starts it b
 
 The chat of the page has them too. The box that sets how the AI works in a chat shows one switch for each tool program that this folder allows, and the ones that are on come along by themselves. A request says "Use delete_note of notes", on the page and in the terminal.
 
-Connections has a list of your tool programs. You see what each one may do, try it, switch it on or off for new chats, or remove it. `amc mcp remove` now takes away the tools of the program in this folder and your sign-in too, and names the saved keys that stay.
+Connections has a list of your tool programs. You see what each one may do, try it, look at its tools again, switch it on or off for new chats, or remove it. `amc mcp remove` now takes away the tools of the program in this folder and your sign-in too, and names the saved keys that stay.
+
+You can add one there too, without the terminal: an address, a program on this computer, or the text from the web page of a service. The page shows the whole start before your password, and then each tool in the program's own words, with a warning when AMC's scan found something. You tick the ones to allow, and see for each kind whether AMC asks you, asks two people, or does not call the program. In the terminal, `--tool list_notes:READ_ONLY` gives one tool its own kind.
 
 freeze-exception: SH-UI - `amc mcp review` Look at the tools of a saved MCP server and allow them in this folder, also after it changed.
 freeze-exception: SH-UI - `amc mcp login` Sign in to the service behind a saved MCP server, in your browser.

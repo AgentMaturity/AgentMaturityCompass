@@ -11,10 +11,11 @@
  */
 import { describeUntrustedFindings, scanUntrustedText } from "../shield/injection/untrustedTextScan.js";
 import YAML from "yaml";
+import { isActionClass } from "../governor/actionCatalog.js";
 import type { ActionClass } from "../types.js";
 import type { NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
-import { mcpSchemaText, nativeMcpToolName, type NativeMcpCatalog } from "./nativeMcpClient.js";
+import { mcpSchemaText, nativeMcpToolName, type NativeMcpCatalog, type NativeMcpCatalogTool } from "./nativeMcpClient.js";
 
 export const MCP_ADD_DEFAULT_CLASS: ActionClass = "WRITE_HIGH";
 
@@ -37,23 +38,48 @@ export function jsonForTerminal(value: unknown): string {
 }
 
 /** A tool name with a hidden character cannot be read reliably by a person, so it is never granted. */
-const hasHiddenCharacters = (value: string): boolean => new RegExp(HIDDEN.source, "u").test(value.replace(/ /g, ""));
+export const hasHiddenCharacters = (value: string): boolean => new RegExp(HIDDEN.source, "u").test(value.replace(/ /g, ""));
 
 export interface McpAddSelection {
-  readonly granted: readonly { readonly name: string; readonly amcName: string }[];
+  /** `actionClass` only where a person gave this tool a kind of its own. */
+  readonly granted: readonly { readonly name: string; readonly amcName: string; readonly actionClass?: ActionClass }[];
   readonly skipped: readonly { readonly name: string; readonly reason: string }[];
+}
+
+export type McpToolSays = "reads" | "changes" | "deletes" | null;
+/** What a program says about one of its tools. It is shown to the person, and it never chooses a kind. */
+export function mcpToolSays({ annotations }: Pick<NativeMcpCatalogTool, "annotations">): McpToolSays {
+  if (annotations?.destructiveHint === true) return "deletes";
+  return annotations?.readOnlyHint === true ? "reads" : annotations?.readOnlyHint === false ? "changes" : null;
+}
+const SAYS = { reads: "only reads", changes: "changes things", deletes: "can delete things" } as const;
+/** Is this kind lighter than what the program says itself? */
+export const lighterThanSaid = (says: McpToolSays, kind: ActionClass): boolean =>
+  kind === "READ_ONLY" ? says === "deletes" || says === "changes" : kind === "WRITE_LOW" && says === "deletes";
+
+/** `list_notes` or `list_notes:READ_ONLY`, as --tool takes it. A tool whose own name ends like that is meant as it stands. */
+function namedTool(typed: string, catalog: NativeMcpCatalog): { readonly name: string; readonly actionClass?: ActionClass } {
+  const at = typed.lastIndexOf(":"), kind = typed.slice(at + 1);
+  return at <= 0 || !isActionClass(kind) || catalog.tools.some((tool) => tool.name === typed) ? { name: typed } : { name: typed.slice(0, at), actionClass: kind };
+}
+
+/** What AMC's scan found in the words of a tool and in the descriptions of its arguments. */
+export function mcpToolWarnings(tool: Pick<NativeMcpCatalogTool, "name" | "description" | "inputSchema">): { readonly words: string | null; readonly args: string | null } {
+  const found = (text: string) => { const list = text === "" ? [] : scanUntrustedText(text, "mcp-description"); return list.length === 0 ? null : describeUntrustedFindings(list); };
+  return { words: found(`${tool.name}\n${tool.description}`), args: found(mcpSchemaText(tool.inputSchema)) };
 }
 
 /** Which tools get a grant: all, or the ones the person named with --tool; hidden-character names never. */
 export function selectMcpTools(catalog: NativeMcpCatalog, only: readonly string[] | undefined, leftOut = "not chosen with --tool"): McpAddSelection {
-  const granted: { name: string; amcName: string }[] = [], skipped: { name: string; reason: string }[] = [];
-  const unknown = (only ?? []).filter((name) => !catalog.tools.some((tool) => tool.name === name));
+  const granted: { name: string; amcName: string; actionClass?: ActionClass }[] = [], skipped: { name: string; reason: string }[] = [];
+  const wanted = only && new Map(only.map((typed) => { const one = namedTool(typed, catalog); return [one.name, one] as const; }));
+  const unknown = [...wanted?.keys() ?? []].filter((name) => !catalog.tools.some((tool) => tool.name === name));
   if (unknown.length > 0) throw new Error(`The server has no tool named ${unknown.map((name) => JSON.stringify(shownServerText(name, 64))).join(", ")}.`);
   for (const tool of catalog.tools) {
     if (tool.resourceOperation !== undefined) continue;
-    if (only !== undefined && !only.includes(tool.name)) { skipped.push({ name: tool.name, reason: leftOut }); continue; }
+    if (wanted !== undefined && !wanted.has(tool.name)) { skipped.push({ name: tool.name, reason: leftOut }); continue; }
     if (hasHiddenCharacters(tool.name)) { skipped.push({ name: tool.name, reason: "its name has hidden or control characters" }); continue; }
-    granted.push({ name: tool.name, amcName: nativeMcpToolName(catalog.serverId, tool.name) });
+    granted.push({ amcName: nativeMcpToolName(catalog.serverId, tool.name), ...(wanted?.get(tool.name) ?? { name: tool.name }) });
   }
   return { granted, skipped };
 }
@@ -68,11 +94,11 @@ export function mcpAddReviewLines(catalog: NativeMcpCatalog, selection: McpAddSe
     const skip = selection.skipped.find((row) => row.name === tool.name);
     lines.push(`  ${grant ? "+" : "-"} ${shownServerText(tool.name, 80)}${grant ? `  (the agent sees it as ${grant.amcName})` : `  not allowed: ${skip?.reason ?? "skipped"}`}`);
     if (tool.description) lines.push(`      "${shownServerText(tool.description)}"`);
-    const found = scanUntrustedText(`${tool.name}\n${tool.description}`, "mcp-description");
-    const schemaText = mcpSchemaText(tool.inputSchema);
-    const schemaFound = schemaText === "" ? [] : scanUntrustedText(schemaText, "mcp-description");
-    if (schemaFound.length) lines.push(`      Warning: AMC's scan found ${describeUntrustedFindings(schemaFound)} in its argument descriptions. Saying yes allows it anyway.`);
-    if (found.length) lines.push(`      Warning: AMC's scan found ${describeUntrustedFindings(found)}. Saying yes allows it anyway.`);
+    const says = mcpToolSays(tool), { words, args } = mcpToolWarnings(tool);
+    if (says) lines.push(`      The program says: ${SAYS[says]}.`);
+    if (grant?.actionClass) lines.push(`      Treated as ${grant.actionClass}.`);
+    if (args) lines.push(`      Warning: AMC's scan found ${args} in its argument descriptions. Saying yes allows it anyway.`);
+    if (words) lines.push(`      Warning: AMC's scan found ${words}. Saying yes allows it anyway.`);
   }
   if (catalog.instructions?.text) {
     lines.push(`The server also sends instructions for the model: "${shownServerText(catalog.instructions.text)}"`,
@@ -82,14 +108,14 @@ export function mcpAddReviewLines(catalog: NativeMcpCatalog, selection: McpAddSe
   }
   if (catalog.resources.length > 0 || catalog.resourceTemplates.length > 0) lines.push(selection.granted.some(tool => tool.name.startsWith("resources/"))
     ? "The server also offers resources, and your earlier yes lets the agent read them." : "The server also offers resources; this step does not allow them.");
-  lines.push(`Each allowed tool is treated as ${actionClass}${actionClass === MCP_ADD_DEFAULT_CLASS ? " (change with --action-class)" : ""}: `
+  lines.push(`Each ${selection.granted.some(tool => tool.actionClass) ? "other " : ""}allowed tool is treated as ${actionClass}${actionClass === MCP_ADD_DEFAULT_CLASS ? " (change with --action-class)" : ""}: `
     + "every call goes through your Action Policy and asks for approval like the agent's other actions of that kind.");
   return lines;
 }
 
 /** The scoped config with the reviewed digest and one grant per allowed tool. */
 export function reviewedMcpConfig(config: NativeMcpConfiguration, catalog: NativeMcpCatalog, selection: McpAddSelection, actionClass: ActionClass): NativeMcpConfiguration {
-  return { ...config, expectedCatalogDigest: catalog.digest, grants: selection.granted.map((tool) => ({ name: tool.name, actionClass })) };
+  return { ...config, expectedCatalogDigest: catalog.digest, grants: selection.granted.map((tool) => ({ name: tool.name, actionClass: tool.actionClass ?? actionClass })) };
 }
 
 /**

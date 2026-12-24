@@ -27,7 +27,8 @@ function keyApart(id: string, web: boolean, name?: string): string {
     + (web ? `Then add --header-ref ${name ?? "Authorization"}=${ref}. What you save is the whole header, so for most services it begins with the word Bearer.`
       : `Then add --env-ref ${name ?? "NAME"}=${ref}${name === undefined ? ", where NAME is what the program calls its key" : ""}.`);
 }
-const planned = (id: string, entry: Readonly<Record<string, unknown>>): Planned =>
+/** What AMC would make of settings in the form of other assistants. A key that stands in them never comes out. */
+export const planned = (id: string, entry: Readonly<Record<string, unknown>>): Planned =>
   planTool({ item: { id: "", kind: "tool", name: id, size: null }, root: "", rel: "", entry }, id, new Set());
 const serverIn = ({ copy }: Planned): NativeMcpConfiguration["server"] | undefined => copy?.kind === "tool" ? copy.config.server : undefined;
 const olderWay = (address: unknown): boolean => { try { return /\/sse\/?$/.test(new URL(String(address)).pathname); } catch { return false; } };
@@ -71,6 +72,17 @@ export function mcpFromLine(id: string, command: readonly string[], typed: McpTy
 type Fields = Readonly<Record<string, unknown>>;
 const fieldsOf = (value: unknown): Fields | undefined => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Fields : undefined;
 
+/** Each tool program in a text like `{"mcpServers": {…}}`, by its name there. */
+export function mcpEntriesIn(text: string): [string, Fields][] {
+  let all: Fields | undefined;
+  // The parser's own message can hold a part of the text, and so a key.
+  try { all = fieldsOf(JSON.parse(text)); } catch { return refuse("AMC cannot read this text. Copy it whole, from the first { to the last }."); }
+  const list = fieldsOf(all?.mcpServers) ?? fieldsOf(all?.servers) ?? all ?? {};
+  const entries = Object.entries(list).flatMap(([name, entry]): [string, Fields][] => { const fields = fieldsOf(entry); return fields?.command !== undefined || fields?.url !== undefined ? [[name, fields]] : []; });
+  if (entries.length === 0) return refuse("There is no tool program in this text. AMC looks for \"mcpServers\" with a command or a url in it.");
+  return entries;
+}
+
 /** `--from`: the text itself, or the name of a file that holds it. `id` renames the only one in it. */
 export function mcpFromText(given: string, id: string | undefined, taken: ReadonlySet<string>): McpPasted {
   let text = given;
@@ -80,20 +92,15 @@ export function mcpFromText(given: string, id: string | undefined, taken: Readon
       text = readFileSync(given, "utf8");
     } catch (error) { if (error instanceof McpScopeError) throw error; return refuse("AMC found no text that begins with { and no file with this name."); }
   }
-  let all: Fields | undefined;
-  // The parser's own message can hold a part of the text, and so a key.
-  try { all = fieldsOf(JSON.parse(text)); } catch { return refuse("AMC cannot read this text. Copy it whole, from the first { to the last }."); }
-  const list = fieldsOf(all?.mcpServers) ?? fieldsOf(all?.servers) ?? all ?? {};
-  const entries = Object.entries(list).filter(([, entry]) => fieldsOf(entry)?.command !== undefined || fieldsOf(entry)?.url !== undefined);
-  if (entries.length === 0) return refuse("There is no tool program in this text. AMC looks for \"mcpServers\" with a command or a url in it.");
+  const entries = mcpEntriesIn(text);
   if (id !== undefined && entries.length > 1) return refuse(`There are ${entries.length} tool programs in this text, so AMC takes their own names. Leave the name out.`);
   const wanted: McpWanted[] = [], left: { name: string; why: string }[] = [], names = new Set(taken);
   for (const [name, entry] of entries) {
-    const own = id ?? toolId(name), plan = own === null || !names.has(own) ? planned(own ?? "", fieldsOf(entry)!) : null;
+    const own = id ?? toolId(name), plan = own === null || !names.has(own) ? planned(own ?? "", entry) : null;
     const server = plan === null ? undefined : serverIn(plan);
     if (own === null || server === undefined) {
       const why = own === null ? "AMC cannot make a name from this one." : plan === null ? "AMC already has a tool program with this name. Nothing is replaced."
-        : plan.shown.why === KEY_HERE ? `There may be a key in its start command or address. ${keyApart(own, fieldsOf(entry)?.url !== undefined)}` : plan.shown.why ?? "AMC cannot read it.";
+        : plan.shown.why === KEY_HERE ? `There may be a key in its start command or address. ${keyApart(own, entry.url !== undefined)}` : plan.shown.why ?? "AMC cannot read it.";
       left.push({ name, why });
       continue;
     }

@@ -235,8 +235,6 @@ export function instructions(kind, value, write) {
     if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(value)) return null;
     return `http.fetch → allow.hostAllowlist\n- "${value.toLowerCase()}"`;
   }
-  if (kind === "mcp") return /^[a-z][a-z0-9_-]{0,31}$/.test(value) ?
-    `amc mcp add ${value} --scope project -- node ${value}.js` : null;
   if (value.split("/").some(part => !/^[\p{L}\p{N}_-][\p{L}\p{N}_. -]*$/u.test(part) || part !== part.trim())) return null;
   return (write ? ["fs.read","fs.write"] : ["fs.read"]).map(name => `${name} → allow.paths\n- "./${value}/**"`).join("\n");
 }
@@ -245,21 +243,22 @@ const warning = "Until an owner signs the changed file, AMC refuses every tool. 
 const placesNote = s => s.status?.placesOpen === false && html`<small class="soft">${s.status.placesReason}</small>`;
 export function tool(s) {
   const folder = s.kind === "folder", mcp = s.kind === "mcp";
-  const label = folder ? "Folder inside this workspace" : mcp ? "Name of your Node program without .js" : "Host name without https://";
+  const label = folder ? "Folder inside this workspace" : "Host name without https://";
   return html`${back}<div class="u-ai u-give"><div class="u-top">${lede("Give agents a tool.","What may they use?")}
     ${seg("kind",s.kind,[["folder","A folder"],["web","A web address"],["mcp","Another program"]],"What kind of tool?")}</div>
     ${yard(s.kind,folder ? "Folder" : mcp ? "Program" : "Web")}
-    <div class="u-more"><form data-act="instructions"><label class="field-in" for="place-${s.kind}">${label}</label>
+    <div class="u-more">${mcp ? html`<p>Such a program brings its own tools, for example your notes or your calendar. You see each tool before you allow it.</p>
+    <div class="actions">${btn("Add a tool program", { to: "./integrations?view=add-server", go: true, icon: "plus" })}${btn("See your tool programs", { to: "./integrations?view=servers" })}</div>` : html`<form data-act="instructions"><label class="field-in" for="place-${s.kind}">${label}</label>
     <input class="l-input" id="place-${s.kind}" name="place" type="text" maxlength="200" required autocomplete="off">
     ${folder && seg("write",s.write || "read",[["read","Only read"],["save","Read and save"]],"File tools")}
     ${folder && placesNote(s)}
     <button type="submit" class="btn go">Show the line for Terminal</button></form>
-    <p>${mcp ? "Only start a program you trust. The terminal shows its tools and asks you to review them." : folder ?
+    <p>${folder ?
       "The file tools skip closed files. A command you allow may still read them." : "A request can carry text to this address. Each request in Chat asks first."}</p>
-    <p>An owner sets this up in Terminal. AMC cannot refuse actions when it only watches a program.</p></div></div>
-    ${s.preview && html`<section class="block" data-result>${mcp ? command(s.preview) : html`<h2>What changes in .amc/tools.yaml</h2>
+    <p>An owner sets this up in Terminal. AMC cannot refuse actions when it only watches a program.</p>`}</div></div>
+    ${s.preview && html`<section class="block" data-result><h2>What changes in .amc/tools.yaml</h2>
       <p>Add each line under the named list in the first matching tool. Keep the other entries.</p>
-      <pre>${s.preview}</pre><p>${warning}</p>${command("amc tools sign")}`}</section>`}
+      <pre>${s.preview}</pre><p>${warning}</p>${command("amc tools sign")}</section>`}
     ${cmd("amc mcp list","Tool programs")}`;
 }
 

@@ -56,7 +56,7 @@ export function registerMcpAddCommand(mcp: Command): void {
     .option("--timeout-ms <n>", "per-request timeout")
     .option("--credentials-home <dir>", "AMC home for the user scope").option("--force", "replace an existing file or create a cross-scope collision")
     .option("--action-class <class>", `how AMC treats every allowed tool (default ${MCP_ADD_DEFAULT_CLASS}: each call asks for approval); READ_ONLY only for a server you know only reads`)
-    .option("--tool <name>", "allow only this tool of the server; repeatable (default: all of its tools)", collect)
+    .option("--tool <name>", "allow only this tool of the server; repeatable (default: all of its tools). With a kind of its own: list_notes:READ_ONLY", collect)
     .option("--allow-unpinned", "acknowledge that a runner can fetch or select executable code AMC cannot pin")
     .option("--allow-unchanged-subset", "after catalog drift, offer only the unchanged granted tools (recorded in the signed review)")
     .option("--yes", "allow the tools without the question (the review is still printed); without a terminal and without --yes the file is written unreviewed")

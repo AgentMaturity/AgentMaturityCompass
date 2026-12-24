@@ -5,7 +5,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { mcpInUse } from "../src/mcp/mcpUse.js";
 import { loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import { lockVault, unlockVault } from "../src/vault/vault.js";
 import { mcpFolders } from "./helpers/mcpFolder.js";
+import { mcpPage, PAGE_PASSWORD } from "./helpers/mcpPage.js";
 import { publicTaskHttpFixture } from "./helpers/publicTaskHttpFixture.js";
 
 let f: ReturnType<typeof mcpFolders>;
@@ -38,6 +40,29 @@ test("two programs with one name: the one that stays keeps its tools", async () 
   expect(toolsOf(folder)).toContain("mcp:notes");
   await f.amc(folder, "remove", "notes", "--scope", "project");
   expect(toolsOf(folder)).not.toContain("mcp:notes");
+}, 60_000);
+
+test("the vault is locked, the folder has not said yes, or the owner sits somewhere else", async () => {
+  f = mcpFolders(); const folder = f.folder("first"), second = f.folder("second");
+  await f.add(folder, "notes"); writeFileSync(join(folder, "program.log"), "");
+  const page = mcpPage(folder), [{ sha256 }] = await page.list(), there = mcpPage(second);
+  expect((await there.post("user%3Anotes/try", { sha256 })).data).toEqual({ state: "not-allowed" });
+  expect((await there.post("user%3Anotes/switch", { sha256, to: "on" })).error).toBe("Look at its tools and allow them first. Then you can switch it on.");
+  for (const other of [mcpPage(folder, { from: "10.0.0.9" }), mcpPage(folder, { demo: true })]) {
+    for (const [step, body] of [["user%3Anotes/try", { sha256 }], ["plan", { saved: "user:notes", sha256 }]] as const) {
+      expect(await other.post(step, body)).toMatchObject({ status: 403, code: "OWNER_HERE_ONLY", error: "Open AMC on the computer where it runs, as its owner. Tool programs start there." });
+    }
+  }
+  lockVault(folder); vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
+  expect((await page.post("user%3Anotes/remove", { sha256, password: PAGE_PASSWORD })).error).toBe("The vault is locked, so AMC cannot sign its record. Nothing was removed. Unlock it, then try again.");
+  expect((await page.post("user%3Anotes/try", { sha256 })).code).toBe("VAULT_LOCKED");
+  expect((await page.post("user%3Anotes/switch", { sha256, to: "must" })).code).toBe("VAULT_LOCKED");
+  // Off takes something away, so it never waits for the vault.
+  expect((await page.post("user%3Anotes/switch", { sha256, to: "off" })).data).toEqual({ use: "off" });
+  expect([mcpInUse(folder, f.home), f.log(folder)]).toEqual([{}, [""]]);
+  unlockVault(folder, "mcp-folders-fixture");
+  expect((await page.post("user%3Anotes/switch", { sha256, to: "on" })).data).toEqual({ use: "on" });
+  expect((await page.post("user%3Anotes/remove", { sha256, password: PAGE_PASSWORD })).data).toMatchObject({ removed: true, tools: 1 });
 }, 60_000);
 
 test("the owner tries, switches and removes a program on the page, and nobody else can", async () => {

@@ -42,7 +42,7 @@ test.each([
 ])("one tool program %#", (server, more, words) => {
   const text = check(one(server, more));
   expect(text).toContain(words);
-  expect(text).toContain("Make a small change");
+  expect(text).toContain("Small changes");
   expect(text.includes('data-act="serverTry"')).toBe(!("state" in server));
 });
 

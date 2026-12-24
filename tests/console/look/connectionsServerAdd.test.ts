@@ -1,0 +1,121 @@
+/** Adding a tool program on the page: the form, the start in full, each tool in words that come from outside, and the yes. */
+import { describe, expect, test } from "vitest";
+import { acts } from "../../../src/console/assets/connections/actions.js";
+import { lineOf, wordsOf } from "../../../src/console/assets/connections/serverAdd.js";
+import { view } from "../../../src/console/assets/connections/view.js";
+import { answer } from "./connectionsStandIn.js";
+import { BUSY_MAC, startBrowser, withLook } from "./standIn.js";
+
+const base = { view: "add-server", direct: true, me: { userId: "a", roles: ["OWNER"] }, can: { providers: [], demo: false }, stop: { kills: [] }, mcp: { servers: [], problems: [] } };
+const check = (add?: object) => {
+  const text = String(view({ ...base, add }));
+  expect(text.match(/<h1\b/g)).toHaveLength(1);
+  expect(text.match(/class="btn go\b/g)).toHaveLength(1);
+  expect(text).not.toMatch(/undefined|null|NaN|\[object|<script|<img|amc mcp/);
+  for (const [, name] of text.matchAll(/data-act="([^"]+)"/g)) if (!name!.startsWith("amc-")) expect(Object.hasOwn(acts, name!), name).toBe(true);
+  return text;
+};
+const kinds = [{ kind: "READ_ONLY", then: "tried-out", people: 1 }, { kind: "WRITE_LOW", then: "asks", people: 1 }, { kind: "WRITE_HIGH", then: "asks", people: 2 }];
+const tool = { name: "list_notes", says: "reads", words: "Lists notes", warning: null, argsWarning: null, canAllow: true, allowed: false, isNew: false, kind: "WRITE_HIGH" };
+const seen = { seen: "d".repeat(64), tools: [tool, { ...tool, name: "delete_note", says: "deletes" }], kinds, fixed: false, already: false, more: false };
+const tools = (more: object = {}, add: object = {}) => ({ step: "tools", id: "notes", full: "user:notes", saved: false, word: "w", marks: {}, seen: { ...seen, ...more }, ...add });
+const start = { step: "start", id: "notes", full: "user:notes", saved: false, marks: {}, notes: [], asks: [], runs: { program: "/usr/bin/node", args: ["/home/notes.js", ""] } };
+
+test.each([
+  ["npx -y @scope/notes", ["npx", "-y", "@scope/notes"]], [`node "/My Notes/a.js" 'it'\\''s' ""`, ["node", "/My Notes/a.js", "it's", ""]],
+  [String.raw`C:\tools\notes.exe /My\ Notes`, [String.raw`C:\tools\notes.exe`, "/My Notes"]], ["node a.js; rm $HOME | x", ["node", "a.js;", "rm", "$HOME", "|", "x"]], [" ", []], ['node "a', null]
+])("a line becomes one program and its arguments: %s", (line, words) => {
+  expect(wordsOf(line)).toEqual(words);
+  if (words) expect(wordsOf(lineOf(words))).toEqual(words);
+});
+
+test("the form has three ways, names of keys and no field for a key", () => {
+  const form = check();
+  for (const words of ["An address", "A program on this computer", "Paste the text from the service", "Only for me", "For this folder", "Add a key"]) expect(form).toContain(words);
+  expect(form).not.toContain('type="password"');
+  const program = { step: "form", way: "program", name: "notes", address: "", line: "node a.js", keys: ["NOTES_KEY"], scope: "project", marks: {} };
+  expect(check(program)).not.toContain("There is no key in it.");
+  expect(check({ ...program, askKey: true })).toContain("There is no key in it.");
+  expect(check({ ...program, way: "text", programs: [{ name: "<img src=x>", keys: [], why: "It uses SSE." }] })).toContain("&lt;img src=x&gt;");
+  for (const more of [{ me: { userId: "b", roles: ["OPERATOR"] } }, { remote: true }, { mcp: null, direct: false }, { can: { providers: [], demo: true } }]) expect(String(view({ ...base, ...more }))).not.toMatch(/data-act="add/);
+});
+
+test("the whole start stands above the password, and a key that is missing comes first", () => {
+  const program = check(start);
+  for (const words of ["/usr/bin/node", "/home/notes.js", "(empty)", "outside the fence", "Your password"]) expect(program).toContain(words);
+  const keyed = check({ ...start, runs: { address: "https://notes.example/mcp" }, asks: [{ name: "Authorization", saved: false }] });
+  expect(keyed).toMatch(/data-mark="bearer0" checked/);
+  expect(keyed).toContain("Save its keys first.");
+  expect(check({ ...start, asks: [{ name: "NOTES_KEY", saved: true }] })).toContain("Write it again");
+  expect(check({ ...start, unpinned: true })).toContain("AMC cannot tell you when it changes. Use it all the same.");
+  expect(check({ ...start, why: "That did not work. <img src=x>" })).toContain("&lt;img src=x&gt;");
+});
+
+test("each tool stands there in its own words, as words, with a warning and with what follows", () => {
+  const text = check(tools({ tools: [{ ...tool, name: "a<script>", words: "<img src=x onerror=alert(1)>\\u202e", warning: "hidden characters" }, { ...tool, name: "b\\u200b", canAllow: false }], instructions: { words: "<img src=x>", warning: null } }));
+  expect(text).toContain("&lt;img src=x onerror=alert(1)&gt;\\u202e");
+  expect(text).toContain("AMC found: hidden characters");
+  expect(text).toMatch(/id="add-tick1" data-mark="tick1" disabled/);
+  for (const words of ["The program says: only reads.", "Reading only: tried out, not called", "Small changes: asks you first", "Bigger changes: asks two people", "house rules"]) expect(text).toContain(words);
+  expect(text).not.toContain(" checked");
+  const lighter = check(tools({}, { marks: { tick1: true, kind1: "READ_ONLY" } }));
+  expect(lighter).toContain("This tool says that it can delete things. I treat it as reading all the same.");
+  expect(check(tools({}, { marks: { kind1: "READ_ONLY" } }))).not.toContain("all the same");
+  expect(check(tools({ tools: [] }))).toContain("It has no tools");
+  expect(check(tools({ fixed: true, already: true }, { saved: true }))).toContain("Nothing changed since your yes.");
+  const here = check(tools({ fixed: true, tools: [{ ...tool, allowed: true }, { ...tool, name: "new", isNew: true }] }, { saved: true }));
+  expect(here).toContain("Allow them here too");
+  expect(here).toContain("New since your last yes");
+});
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Adding", { timeout: BUSY_MAC }, () => {
+  for (const [colorScheme, width] of [["dark", 1440], ["light", 390]] as const) test(`with the keyboard, from the form to the yes · ${colorScheme} ${width}`, async () => {
+    const browser = await startBrowser(), sent: [string, Record<string, unknown>][] = [];
+    const saved = { id: "notes", scope: "user", transport: "stdio", state: "reviewed", use: "on", tools: ["delete_note"], kinds: ["WRITE_LOW"], sha256: "b".repeat(64), path: "/home/mcp/notes.json", runs: "/usr/bin/node", keys: ["NOTES_KEY"] };
+    let looks = 0;
+    const plan = { word: "p".repeat(32), notes: [], name: "user:notes", id: "notes", saved: false, runs: { program: "/usr/bin/node", args: ["/My Notes/a.js"] }, keys: [{ name: "NOTES_KEY", saved: false }] };
+    try {
+      await withLook(browser, async ({ page: tab, console: home, trouble }) => {
+        await tab.setViewportSize({ width, height: 844 });
+        await tab.route("**/api/v1/mcp/servers/*", (route) => {
+          const request = route.request(), what = request.url().split("/").at(-1)!;
+          sent.push([what, request.postDataJSON()]);
+          return route.fulfill({ json: { ok: true, data: what === "plan" ? { ...plan, keys: looks > 0 ? [{ name: "NOTES_KEY", saved: true }] : plan.keys } : what === "key" ? { saved: true }
+            : what === "look" ? looks++ === 0 ? { state: "failed", why: "It ended." } : { state: "tools", word: "t".repeat(32), ...seen } : { name: "user:notes", tools: 1, on: true } } });
+        });
+        const press = (name: string) => tab.getByRole("button", { name, exact: true }).press("Enter");
+        const fits = async () => { expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); };
+        await tab.goto(`${home}/integrations?view=add-server`);
+        await press("A program on this computer");
+        await tab.getByLabel("Name", { exact: true }).fill("Notes");
+        await tab.getByLabel("What starts it").fill(`node "/My Notes/a.js"`);
+        await press("Add a key");
+        // What was written is still there after the page drew itself again.
+        expect(await tab.getByLabel("What starts it").inputValue()).toBe(`node "/My Notes/a.js"`);
+        await tab.getByLabel("Name of the key").fill("NOTES_KEY");
+        await fits();
+        await press("Go on");
+        await tab.getByLabel("The key for NOTES_KEY").fill("made-up-key");
+        expect(await tab.getByLabel("Your password").isDisabled()).toBe(true);
+        await press("Save the key");
+        await tab.getByLabel("Your password").fill("made-up");
+        await tab.getByLabel("Your password").press("Enter");
+        await tab.getByText("That did not work. It ended.").first().waitFor();
+        expect(await tab.getByLabel("Your password").inputValue()).toBe("");
+        await tab.getByLabel("Your password").fill("made-up");
+        await press("Look at its tools");
+        await tab.getByRole("checkbox", { name: "delete_note" }).press("Space");
+        await tab.locator("#add-kind1").selectOption("WRITE_LOW");
+        await tab.getByRole("checkbox", { name: /I treat it as a small change all the same/ }).press("Space");
+        await fits();
+        await press("Allow these tools");
+        await tab.getByText("Saved. notes may use one tool here.").first().waitFor();
+        expect(new URL(tab.url()).search).toBe("?view=servers&name=user%3Anotes");
+        const filled = { name: "Notes", scope: "user", keys: ["NOTES_KEY"], command: "node", args: ["/My Notes/a.js"] }, look = { word: plan.word, password: "made-up" };
+        expect(sent).toEqual([["plan", filled], ["key", { word: plan.word, name: "NOTES_KEY", value: "made-up-key" }], ["look", look], ["plan", filled], ["look", look],
+          ["allow", { word: "t".repeat(32), seen: seen.seen, tools: [{ name: "delete_note", kind: "WRITE_LOW", sure: true }] }]]);
+        expect(trouble).toEqual([]);
+      }, { colorScheme }, { instead: (path, method, ...rest) => path === "/api/v1/mcp/servers" ? { status: 200, body: { ok: true, data: { servers: [saved], problems: [] } } } : answer(path, method, ...rest) });
+    } finally { await browser.close(); }
+  });
+});

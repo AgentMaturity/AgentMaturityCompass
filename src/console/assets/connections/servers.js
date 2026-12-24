@@ -4,12 +4,13 @@ import { change, writes } from "../mine/common.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { ico } from "../look/icons.js";
-import { actions } from "../self/policy.js";
+import { plainCode } from "../plainError.js";
 import { count } from "./facts.js";
-import { command, info, lede } from "./parts.js";
+import { info, lede } from "./parts.js";
 import { canManage } from "./review.js";
+import { lookAgain } from "./serverAdd.js";
 
-const LIST = "./integrations?view=servers", ADD = "./connect?what=tool&kind=mcp";
+const LIST = "./integrations?view=servers", ADD = "./integrations?view=add-server";
 const nameOf = ({ scope, id }) => `${scope}:${id}`;
 const placeOf = (one) => `${LIST}&name=${encodeURIComponent(nameOf(one))}`;
 const same = (one, name) => nameOf(one) === name;
@@ -26,8 +27,8 @@ const stateOf = (one, tried) => tried ? TRIED[tried.state]({ ...one, ...tried })
 
 /** On or off for new chats in this folder. */
 function onOff(one, setting = "on") {
-  const id = `server-${setting}-${one.scope}-${one.id}`, on = setting === "must" ? one.use === "must" : isOn(one), other = setting === "must" ? "on" : "off";
-  return html`<button type="button" class="s-sw" role="switch" id="${id}" data-act="serverSwitch" data-val="${nameOf(one)} ${on ? other : setting}" aria-checked="${String(on)}"
+  const id = `server-${setting}-${one.scope}-${one.id}`, on = setting === "must" ? one.use === "must" : isOn(one);
+  return html`<button type="button" class="s-sw" role="switch" id="${id}" data-act="serverSwitch" data-val="${nameOf(one)} ${setting}" aria-checked="${String(on)}"
     aria-label="${setting === "must" ? `Do not start a chat without ${one.id}` : `${one.id} in new chats`}"${(one.state !== "reviewed" || one.use === "unknown") && !on && html` disabled`}><i></i>${on ? "On" : "Off"}</button>`;
 }
 
@@ -45,16 +46,14 @@ function list({ mcp, tried = {} }) {
     ${cmd("amc mcp list", "Tool programs")}`;
 }
 
-const kinds = (one) => one.tools.map((tool, i) => [tool, actions[one.kinds[i]] ?? "Not known"]);
+const kinds = (one) => one.tools.map((tool, i) => [tool, plainCode(one.kinds[i])]);
 function one(s, server) {
-  const { tried = {}, trying } = s, name = nameOf(server), last = tried[name], allowed = server.state === "reviewed", twice = s.mcp.servers.filter(({ id }) => id === server.id).length > 1;
+  const { tried = {}, trying } = s, name = nameOf(server), last = tried[name], allowed = server.state === "reviewed";
   return html`${away}${lede(`${server.id}.`, "", stateOf(server, last))}
     ${last?.why && html`<p class="l-result" data-result>${last.why}</p>`}
     ${trying === name && html`<p role="status">AMC starts it once and asks for its tools.</p>`}
     <div class="actions">${allowed && btn("Try it", { act: "serverTry", val: name, go: true, off: Boolean(trying) })}
-      ${btn("Look at its tools", { act: "serverLook", go: !allowed })}${btn("Remove it", { act: "serverRemove", val: name })}</div>
-    ${s.look && html`<section class="block" data-result><h2>Look at its tools</h2><p>The terminal shows each tool with a warning, and asks for your yes. Type this in this folder.</p>
-      ${command(`amc mcp review ${twice ? name : server.id}`)}</section>`}
+      ${btn("Look at its tools", { act: "serverLook", val: name, go: !allowed })}${btn("Remove it", { act: "serverRemove", val: name })}</div>
     <ul class="s-rows l-servers"><li class="s-row"><div><h2>In new chats</h2><p>Each new chat in this folder starts it. One chat can still leave it out.</p></div>${onOff(server)}</li>
       ${allowed && html`<li class="s-row pro"><div><h2>Needed</h2><p>A chat does not start when this program does not start.</p></div>${onOff(server, "must")}</li>`}</ul>
     <section class="block"><h2>What it may do</h2>${server.tools.length > 0 ? info(kinds(server)) : html`<p>No tool is allowed yet.</p>`}</section>
@@ -88,11 +87,11 @@ const step = (api, one, what, body = {}) => change(api, `mcp/servers/${encodeURI
 const keep = (mcp, name, more) => ({ ...mcp, servers: mcp.servers.map((one) => same(one, name) ? { ...one, ...more } : one) });
 
 export const serverActs = {
-  serverLook: (_, __, api) => api.draw({ look: true }),
   serverRemove: (name, _, api) => api.show(removeBox(find(api, name)), { label: "Remove a tool program", look: "ask" }),
   ...writes({
+    serverLook: (name, _, api) => lookAgain(api, find(api, name), name),
     serverSwitch: async (value, _, api) => {
-      const [name, to] = value.split(" "), one = find(api, name), { use } = await step(api, one, "switch", { to });
+      const [name, setting] = value.split(" "), one = find(api, name), to = setting === "must" ? one.use === "must" ? "on" : "must" : isOn(one) ? "off" : "on", { use } = await step(api, one, "switch", { to });
       api.draw({ mcp: keep(api.state.mcp, name, { use }) });
       api.say(`${one.id}. ${USED[use]}`);
     },

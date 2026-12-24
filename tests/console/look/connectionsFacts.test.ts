@@ -77,7 +77,6 @@ test("setup uses supported modes and refuses unsafe text in commands or tool rul
   expect(instructions("folder","My letters",true)).toContain("fs.write");
   expect(instructions("web","clinic.example.org",false)).toContain("hostAllowlist");
   expect(instructions("web","http://host",false)).toBeNull();
-  expect(instructions("mcp","tool;id",false)).toBeNull();
 });
 
 test("expired control and unverified evidence cannot report a healthy watch", () => {
