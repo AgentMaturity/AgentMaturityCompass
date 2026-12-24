@@ -85,7 +85,7 @@ export const folderActs = ({ after } = {}) => ({
   "fo-look": (_, __, api) => {
     store(SEEN, card.digest);
     away();
-    api.toast(`AMC leaves these things out.${owner(api.me) ? " You can change that in Settings under Folders." : ""}`);
+    api.toast(`AMC leaves these things out. An AI in a folder chat can still read the files here.${owner(api.me) ? " You can change that in Settings under Folders." : ""}`);
     document.querySelector("main").focus({ preventScroll: true });
   },
   "fo-yes": async (_, form, api) => {
