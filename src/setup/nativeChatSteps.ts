@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { mcpToolWords } from "../mcp/mcpToolWords.js";
 import { readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
@@ -113,7 +114,7 @@ export function createStepReader(workspace: string) {
       if (event.event_type === "audit") { const call = simulatedCall(row); if (call !== null) tried.add(call); }
       if (typeof id !== "string") return null;
       if (event.event_type === "tool/call") {
-        const tool = typeof row.toolName === "string" ? row.toolName : "tool";
+        const name = typeof row.toolName === "string" ? row.toolName : "tool", tool = mcpToolWords(workspace, name) ?? name;
         calls.set(id, { tool, at: count += 1, event });
         return { kind: "begun", id, tool, target: callTarget(workspace, event) };
       }
