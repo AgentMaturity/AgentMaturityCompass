@@ -45,13 +45,13 @@ export interface McpAddSelection {
 }
 
 /** Which tools get a grant: all, or the ones the person named with --tool; hidden-character names never. */
-export function selectMcpTools(catalog: NativeMcpCatalog, only: readonly string[] | undefined): McpAddSelection {
+export function selectMcpTools(catalog: NativeMcpCatalog, only: readonly string[] | undefined, leftOut = "not chosen with --tool"): McpAddSelection {
   const granted: { name: string; amcName: string }[] = [], skipped: { name: string; reason: string }[] = [];
   const unknown = (only ?? []).filter((name) => !catalog.tools.some((tool) => tool.name === name));
   if (unknown.length > 0) throw new Error(`The server has no tool named ${unknown.map((name) => JSON.stringify(shownServerText(name, 64))).join(", ")}.`);
   for (const tool of catalog.tools) {
     if (tool.resourceOperation !== undefined) continue;
-    if (only !== undefined && !only.includes(tool.name)) { skipped.push({ name: tool.name, reason: "not chosen with --tool" }); continue; }
+    if (only !== undefined && !only.includes(tool.name)) { skipped.push({ name: tool.name, reason: leftOut }); continue; }
     if (hasHiddenCharacters(tool.name)) { skipped.push({ name: tool.name, reason: "its name has hidden or control characters" }); continue; }
     granted.push({ name: tool.name, amcName: nativeMcpToolName(catalog.serverId, tool.name) });
   }
@@ -80,7 +80,8 @@ export function mcpAddReviewLines(catalog: NativeMcpCatalog, selection: McpAddSe
     const found = scanUntrustedText(catalog.instructions.text, "mcp-description");
     if (found.length) lines.push(`  Warning: AMC's scan found ${describeUntrustedFindings(found)} in them.`);
   }
-  if (catalog.resources.length > 0 || catalog.resourceTemplates.length > 0) lines.push("The server also offers resources; this step does not allow them.");
+  if (catalog.resources.length > 0 || catalog.resourceTemplates.length > 0) lines.push(selection.granted.some(tool => tool.name.startsWith("resources/"))
+    ? "The server also offers resources, and your earlier yes lets the agent read them." : "The server also offers resources; this step does not allow them.");
   lines.push(`Each allowed tool is treated as ${actionClass}${actionClass === MCP_ADD_DEFAULT_CLASS ? " (change with --action-class)" : ""}: `
     + "every call goes through your Action Policy and asks for approval like the agent's other actions of that kind.");
   return lines;
@@ -103,7 +104,8 @@ export function allowlistWithMcpGrants(tools: ToolsConfig, config: NativeMcpConf
     ...(configSha256 === undefined ? {} : { configSha256 }) } };
   const kept = tools.tools.allowedTools.filter((tool) => !names.has(tool.name)
     && !(tool.context?.kind === "mcp" && tool.context.server.id === id));
-  const added: ToolDefinition[] = selection.granted.map((tool) => ({ name: tool.amcName, actionClass, context }));
+  // A review that was written by hand can hold tools of several kinds; each keeps its own.
+  const added: ToolDefinition[] = selection.granted.map((tool) => ({ name: tool.amcName, actionClass: config.grants?.find((grant) => grant.name === tool.name)?.actionClass ?? actionClass, context }));
   const search: ToolDefinition[] = kept.some((tool) => tool.name === "tool_search") ? [] : [{ name: "tool_search", actionClass: "READ_ONLY" }];
   return YAML.stringify(toolsConfigSchema.parse({ tools: { ...tools.tools, allowedTools: [...kept, ...search, ...added] } }));
 }

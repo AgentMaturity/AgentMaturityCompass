@@ -6,6 +6,7 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import { workspaceScope } from "../src/keys/highWater.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
@@ -325,7 +326,7 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
     const { dirs, log, script } = workspaceFixture(true);
     const result = await amc("add", "mine", "--scope", "user", "--yes", "--json", "--", process.execPath, script, log);
     expect(result.code, result.err).toBe(0);
-    expect(JSON.parse(result.out)).toMatchObject({ ok: true, id: "mine", scope: "user", reviewed: true, pinState: "entry-file-pinned", allowUnchangedSubset: false, signaturePath: join(dirs.user, "mine.json.sig"),
+    expect(JSON.parse(result.out)).toMatchObject({ ok: true, id: "mine", scope: "user", reviewed: true, pinState: "entry-file-pinned", allowUnchangedSubset: false, signaturePath: join(dirs.user, `mine.json.${workspaceScope(process.cwd())}.sig`),
       actionClass: "WRITE_HIGH", allowed: [{ name: "lookup" }], path: join(dirs.user, "mine.json") });
     expect(errStream.join("")).toContain("Starting the server once to read its tools");
   }, 60_000);
@@ -346,7 +347,7 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
 
     writeFileSync(toolsConfigPath(workspace), legacyTools.config);
     writeFileSync(toolsConfigSigPath(workspace), legacyTools.signature);
-    rmSync(join(dirs.user, "mine.json.sig"));
+    rmSync(join(dirs.user, `mine.json.${workspaceScope(workspace)}.sig`));
     writeFileSync(join(dirs.user, "mine.json"), JSON.stringify({ ...legacy, server: { ...legacy.server, args: [script, join(workspace, "swapped.log")] } }));
     expect(JSON.parse((await amc("list", "--json")).out).servers).toMatchObject([{ id: "mine", pinState: "unreviewed", rollbackStatus: "refused", mountable: false }]);
     expect((await amc("list")).out).toContain("rollback refused (this machine recorded a newer review of this server; review it again)");

@@ -7,9 +7,8 @@ import type { ApiRouteHandler } from "./index.js";
 function savedServers(workspace: string) {
   const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace));
   return {
-    servers: entries.map(({id,scope,transport,reviewed,signatureValid,reviewBindingValid,rollbackStatus,config}) => {
-      const changed = signatureValid === false || reviewBindingValid === false || rollbackStatus === "refused";
-      const state = changed ? "changed" : reviewed && rollbackStatus !== "not-checkable" ? "reviewed" : "unreviewed";
+    servers: entries.map(({id,scope,transport,reviewed,signatureValid,rollbackStatus,here,config}) => {
+      const state = here === "changed" ? "changed" : reviewed && here === "not-yet" ? "not-here" : reviewed && rollbackStatus !== "not-checkable" ? "reviewed" : "unreviewed";
       return { id, scope, transport, reviewed, signatureValid, tools: config.grants?.map(grant => /^[a-zA-Z0-9_.-]{1,128}$/.test(grant.name) ? grant.name : "Unrecognized tool name") ?? [], state };
     }),
     problems: problems.map(({scope,path}) => {

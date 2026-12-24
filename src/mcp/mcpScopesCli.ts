@@ -2,16 +2,18 @@ import { existsSync } from "node:fs";
 import type { Command } from "commander";
 import { isActionClass } from "../governor/actionCatalog.js";
 import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
-import { loadNativeMcpConfiguration, NativeMcpConfigError, nativeMcpConfigurationBytes, recordAcceptedMcpBinding, recordProjectMcpReview, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
+import { loadNativeMcpConfiguration, mcpSignaturePath, NativeMcpConfigError, nativeMcpConfigurationBytes, recordAcceptedMcpBinding, recordProjectMcpReview, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import type { ActionClass } from "../types.js";
 import { jsonForTerminal, MCP_ADD_DEFAULT_CLASS, shownServerText } from "./mcpAddReview.js";
+import { registerMcpDailyCommands } from "./mcpDailyCli.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 import { nativeMcpAllowsUnchangedSubset, nativeMcpPinLabel, nativeMcpPinState } from "./nativeMcpReviewPin.js";
 import { reviewAndAllowMcpServer } from "./mcpAddReviewCli.js";
+import { mcpConfigForEveryFolder } from "./mcpReviewSteps.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import {
-  listScopedMcpConfigs, MCP_SCOPES, McpScopeError, removeScopedMcpConfig, resolveScopedMcpSelection, scopedMcpDirs, scopedMcpId, writeScopedMcpConfig, type McpScope
+  listScopedMcpConfigs, MCP_SCOPES, McpScopeError, removeScopedMcpConfig, resolveScopedMcpSelection, scopedMcpDirs, scopedMcpId, writeScopedMcpConfig, type McpScope, type ScopedMcpConfig
 } from "./mcpScopes.js";
 
 /**
@@ -24,7 +26,7 @@ import {
  */
 
 const collect = (value: string, previous: string[] = []) => [...previous, value];
-function fail(error: unknown, json: boolean): void {
+export function fail(error: unknown, json: boolean): void {
   const code = error instanceof McpScopeError ? error.code : error instanceof NativeMcpConfigError ? error.code : "mcp-scope-failed";
   const message = error instanceof Error ? error.message : "The MCP scope operation failed.";
   if (json) console.log(JSON.stringify({ ok: false, code, message }, null, 2)); else console.error(message);
@@ -34,9 +36,14 @@ function scopeOf(value: string | undefined): McpScope {
   if (value === undefined || !MCP_SCOPES.includes(value as McpScope)) throw new McpScopeError("--scope must be user or project.");
   return value as McpScope;
 }
+/** The yes of this folder in words, with the next step. */
+function hereWords({ here, id }: { readonly here: ScopedMcpConfig["here"]; readonly id: string }): string {
+  return here === "allowed" ? "allowed in this folder" : `${here === "not-yet" ? "not allowed in this folder yet" : "changed since your yes"}: amc mcp review ${id}`;
+}
 const dirsFor = (opts: { credentialsHome?: string }) => scopedMcpDirs(process.cwd(), opts.credentialsHome);
 
 export function registerMcpScopeCommands(mcp: Command): void {
+  registerMcpDailyCommands(mcp);
   mcp.command("add <id> [command...]")
     .description("Add an MCP server to the user or project scope: at a terminal it shows the server's tools and allows them after you type yes; otherwise it writes an unreviewed file")
     .requiredOption("--scope <scope>", "user (<AMC home>/mcp) or project (.amc/mcp)")
@@ -74,7 +81,8 @@ export function registerMcpScopeCommands(mcp: Command): void {
         }
         const actionClass = opts.actionClass ?? MCP_ADD_DEFAULT_CLASS;
         if (!isActionClass(actionClass)) throw new McpScopeError(`--action-class ${JSON.stringify(actionClass)} is not an action class (READ_ONLY, WRITE_LOW, WRITE_HIGH, ...).`);
-        const scope = scopeOf(opts.scope), config: NativeMcpConfiguration = { schemaVersion: 1, server };
+        const scope = scopeOf(opts.scope), typed: NativeMcpConfiguration = { schemaVersion: 1, server };
+        const config = scope === "user" ? mcpConfigForEveryFolder(typed, process.cwd()) : typed;
         const review = opts.yes === true || (process.stdin.isTTY === true && opts.json !== true);
         if (opts.allowUnchangedSubset && !review) throw new McpScopeError("--allow-unchanged-subset requires a terminal review or --yes.");
         if (server.transport !== "streamable-http") {
@@ -104,7 +112,7 @@ export function registerMcpScopeCommands(mcp: Command): void {
       } catch (error) { fail(error, opts.json === true); }
     });
   mcp.command("list")
-    .description("List scoped MCP server configs: scope, path, digest, transport, review and signature state; never secrets")
+    .description("List your MCP servers and whether this folder allows them, with scope, path, digest and signature; never secrets")
     .option("--credentials-home <dir>", "AMC home for the user scope").option("--json", "machine-readable output")
     .action((opts: { credentialsHome?: string; json?: boolean }) => {
       try {
@@ -113,12 +121,12 @@ export function registerMcpScopeCommands(mcp: Command): void {
         const servers = listed.entries.map(entry => {
           const validReview = entry.signatureValid !== false && entry.reviewBindingValid !== false && entry.rollbackStatus !== "refused";
           const pinState = validReview ? nativeMcpPinState(entry.config) : "unreviewed";
-          return { id: entry.id, scope: entry.scope, path: entry.path, sha256: entry.sha256, transport: entry.transport, reviewed: entry.reviewed,
+          return { id: entry.id, scope: entry.scope, here: entry.here, path: entry.path, sha256: entry.sha256, transport: entry.transport, reviewed: entry.reviewed,
             signatureValid: entry.signatureValid, reviewBindingValid: entry.reviewBindingValid, rollbackStatus: entry.rollbackStatus, reviewGeneration: entry.config.reviewGeneration ?? null,
             pinState, pinLabel: nativeMcpPinLabel(pinState), allowUnchangedSubset: validReview && nativeMcpAllowsUnchangedSubset(entry.config.pin),
             auth: entry.transport === "streamable-http" && "auth" in entry.config.server && entry.config.server.auth !== undefined
               ? { kind: entry.config.server.auth.kind, scopes: entry.config.server.auth.scopes ?? [] } : null,
-            mountable: entry.reviewed && validReview };
+            mountable: entry.here === "allowed" };
         });
         const ambiguous = [...new Set(servers.map(server => server.id))].filter(id => servers.filter(server => server.id === id).length > 1);
         if (opts.json) { console.log(jsonForTerminal({ ok: listed.problems.length === 0, dirs, servers, ambiguous, problems: listed.problems })); }
@@ -128,7 +136,8 @@ export function registerMcpScopeCommands(mcp: Command): void {
             const signature = server.signatureValid === null ? "" : server.signatureValid ? " signed" : server.reviewed ? " signature refused" : " unsigned";
             const rollback = server.rollbackStatus === "not-checkable" ? " · rollback not checkable here"
               : server.rollbackStatus === "refused" ? " · rollback refused (this machine recorded a newer review of this server; review it again)" : "";
-            console.log(`${server.scope}:${server.id} ${server.transport} ${server.pinLabel}${signature}${rollback}`
+            console.log(`${server.id} · ${server.scope === "user" ? "only for you" : "for this folder"} · ${hereWords(server)}`);
+            console.log(`  ${server.scope}:${server.id} ${server.transport} ${server.pinLabel}${signature}${rollback}`
               + `${server.reviewBindingValid === false ? " · signed grant does not match config" : ""}`
               + `${server.allowUnchangedSubset ? " · unchanged subset allowed after catalog drift" : ""} ${shownServerText(server.path, 4096)} sha256=${server.sha256}`);
           }
@@ -150,7 +159,7 @@ export function registerMcpScopeCommands(mcp: Command): void {
       } catch (error) { fail(error, opts.json === true); }
     });
   mcp.command("sign <id>")
-    .description("Sign a project config or a pinned user config over its exact bytes with the workspace BUNDLE signing policy (writes <file>.sig); the bytes must have the digest you reviewed")
+    .description("Sign a project config or a pinned user config over its exact bytes with the workspace BUNDLE signing policy (writes the signature beside it); the bytes must have the digest you reviewed")
     .requiredOption("--scope <scope>", "project or user (a user review needs a pin to be signed)")
     .requiredOption("--expect-digest <sha256>", "the file digest shown by amc mcp list, reviewed by you; nothing is signed when the file differs")
     .option("--json", "machine-readable output")
@@ -164,16 +173,17 @@ export function registerMcpScopeCommands(mcp: Command): void {
         if (sha256Hex(bytes) !== opts.expectDigest) throw new McpScopeError(`${path} has sha256 ${loaded.sha256}, not the --expect-digest you reviewed; nothing was signed.`, "mcp-scope-digest-mismatch");
         const prepared = await prepareFileSignatureWithAuditor(process.cwd(), path, bytes, "BUNDLE");
         prepared.assertCurrent();
-        writeFileAtomic(`${path}.sig`, prepared.signatureBytes, 0o600);
+        const signaturePath = mcpSignaturePath(process.cwd(), path);
+        writeFileAtomic(signaturePath, prepared.signatureBytes, 0o600);
         const [entry] = resolveScopedMcpSelection(process.cwd(), [`${scope}:${id}`], dirsFor({})).entries;
         if (scope === "project" && loaded.config.reviewGeneration !== undefined) recordProjectMcpReview(process.cwd(), loaded);
         recordAcceptedMcpBinding(process.cwd(), loaded);
         const evidenceSession = loaded.config.pin ? recordNativeMcpPinAudit(process.cwd(), {
           serverId: id, configDigest: prepared.digestSha256, status: "created", pinLabel: nativeMcpPinLabel(nativeMcpPinState(loaded.config)),
         }) : null;
-        if (opts.json) console.log(jsonForTerminal({ ok: true, id, path, sha256: prepared.digestSha256, signaturePath: `${path}.sig`, reviewed: entry!.reviewed,
+        if (opts.json) console.log(jsonForTerminal({ ok: true, id, path, sha256: prepared.digestSha256, signaturePath, reviewed: entry!.reviewed,
           ...(evidenceSession ? { evidenceSession } : {}) }));
-        else console.log(`Signed ${path} (sha256 ${prepared.digestSha256}) into ${path}.sig${entry!.reviewed ? "" : "; the file is still unreviewed (no expectedCatalogDigest or grants)"}.${evidenceSession ? ` Evidence session ${evidenceSession}.` : ""}`);
+        else console.log(`Signed ${path} (sha256 ${prepared.digestSha256}) into ${signaturePath}${entry!.reviewed ? "" : "; the file is still unreviewed (no expectedCatalogDigest or grants)"}.${evidenceSession ? ` Evidence session ${evidenceSession}.` : ""}`);
       } catch (error) { fail(error, opts.json === true); }
     });
 }

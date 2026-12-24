@@ -1489,7 +1489,7 @@ function studioSchemas(): Record<string, unknown> {
         servers:{type:"array",items:{type:"object",required:["id","scope","transport","reviewed","signatureValid","tools","state"],properties:{
           id:{type:"string"}, scope:{type:"string",enum:["user","project"]},transport:{type:"string",enum:["stdio","streamable-http"]},
           reviewed:{type:"boolean"},signatureValid:{type:["boolean","null"]},tools:{type:"array",items:{type:"string"}},
-          state:{type:"string",enum:["unreviewed","changed","reviewed"]} }}},
+          state:{type:"string",enum:["unreviewed","not-here","changed","reviewed"]} }}},
         problems:{type:"array",items:{type:"object",required:["id","scope","reasonCode"],properties:{
           id:{type:["string","null"]},scope:{type:"string"},reasonCode:{type:"string"}}}}
       }}} },

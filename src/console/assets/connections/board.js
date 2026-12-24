@@ -56,10 +56,12 @@ function money({ usage, by = "company", now }) {
     ${first && cmd(`amc usage --since ${first} --by ${by === "company" ? "provider" : by}`, "This month")}</div></section>`;
 }
 
+const REVIEW = { changed: "Changed since review", reviewed: "Reviewed", "not-here": "Not allowed in this folder yet" };
+const reviewOf = row => REVIEW[row.state] ?? "Waiting for review";
 function inventory({mcp,passes,now,pro}, prepared) {
   const attention = mcp && (mcp.problems.length > 0 || mcp.servers.some(row=>row.state !== "reviewed"));
   if (!pro) return html`${attention && html`<section class="block"><h2>Check your tool programs</h2>
-    ${mcp.servers.filter(row=>row.state !== "reviewed").map(row=>html`<p>${row.id} · ${row.state === "changed" ? "Changed since review" : "Waiting for review"}</p>`)}
+    ${mcp.servers.filter(row=>row.state !== "reviewed").map(row=>html`<p>${row.id} · ${reviewOf(row)}</p>`)}
     ${mcp.problems.map(row=>html`<p>AMC could not read ${row.id || "a program"} in ${row.scope}.</p>`)}
     ${btn("Open tools",{to:"./toolhub"})}</section>`}
     ${passes?.warning && html`<p role="status">${passes.warning}</p>`}`;
@@ -67,7 +69,7 @@ function inventory({mcp,passes,now,pro}, prepared) {
     ${prepared.map(place=>plug(place))}</section>`}
     ${mcp && html`<section class="block"><h2>Saved tool programs</h2>
     ${mcp.servers.length ? table(["Program","Where","Review","Tools"],mcp.servers.map(row=>
-      [row.id,row.scope,row.state === "changed" ? "Changed since review" : row.state === "reviewed" ? "Reviewed" : "Waiting for review",row.tools.join(", ") || "None"]))
+      [row.id,row.scope,reviewOf(row),row.tools.join(", ") || "None"]))
       : html`<p>No saved program found.</p>`}
     ${mcp.problems.map(row=>html`<p>AMC could not read ${row.id || "a program"} in ${row.scope}.</p>`)}</section>`}
     ${passes === null ? html`<p>AMC could not check the passes.</p>` : passes && html`<section class="block"><h2>Passes for programs</h2>

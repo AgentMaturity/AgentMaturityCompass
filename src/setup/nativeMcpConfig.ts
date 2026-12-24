@@ -258,7 +258,7 @@ export function nativeMcpSamplingAllowed(loaded: LoadedNativeMcpConfiguration, w
     const bytes = configurationBytes.get(loaded);
     if (!bytes || createHash("sha256").update(bytes).digest("hex") !== loaded.sha256) return false;
     if (!readNativeMcpConfigurationBytes(loaded.path, true).equals(bytes)) return false;
-    const signature = readNativeMcpConfigurationBytes(`${path}.sig`, true);
+    const signature = readMcpSignature(workspace, path);
     return verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, signature).valid;
   } catch { return false; }
 }
@@ -285,10 +285,27 @@ function validateOAuthConfiguration(auth: unknown, headerRefs: unknown): void {
     || oauth.redirectPort < 1024 || oauth.redirectPort > 65_535)) refuse("MCP OAuth redirectPort must be an integer from 1024 through 65535.");
 }
 
+/**
+ * Where the signed yes of one folder stands. A file of a project has one yes, beside it. Every other file, above all a
+ * server that is saved only for one person, has one for each folder, named after the folder's own scope.
+ */
+export function mcpSignaturePath(workspace: string, path: string): string {
+  return projectRootForMcpConfig(path) === null ? `${path}.${workspaceScope(workspace)}.sig` : `${path}.sig`;
+}
+/** The one signature that AMC wrote before counts as long as this folder has none of its own. */
+function readMcpSignature(workspace: string, path: string): Buffer {
+  const own = mcpSignaturePath(workspace, path), only = `${path}.sig`;
+  try { return readNativeMcpConfigurationBytes(own, true); }
+  catch (error) {
+    if (own === only || (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return readNativeMcpConfigurationBytes(only, true);
+  }
+}
+
 /** The sidecar is checked against the bounded bytes already parsed into this exact configuration. */
 export function nativeMcpConfigSignatureStatus(workspace: string, loaded: LoadedNativeMcpConfiguration): boolean | null {
   let signature: Buffer;
-  try { signature = readNativeMcpConfigurationBytes(`${loaded.path}.sig`, true); }
+  try { signature = readMcpSignature(workspace, loaded.path); }
   catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : false; }
   const bytes = configurationBytes.get(loaded);
   return bytes !== undefined && sha256Hex(bytes) === loaded.sha256 && verifyAuditorSignatureBytes(workspace, "BUNDLE", bytes, signature).valid;
@@ -357,6 +374,21 @@ export function recordAcceptedMcpBinding(workspace: string, loaded: LoadedNative
     && nativeMcpConfigSignatureStatus(workspace, loaded) === true) recordMcpBindingSeen(loaded);
 }
 
+/**
+ * Has nobody in this folder said yes to this server yet? Only the words of a refusal depend on it, never the refusal: without
+ * a valid signature of this folder nothing starts. Any entry for the server, with or without a digest, is an earlier yes. So
+ * is a file without a pin that this machine knows with one: that is an older copy, and it stays one.
+ */
+export function mcpNotYetAllowedHere(loaded: LoadedNativeMcpConfiguration, snapshot: VerifiedToolsConfigSnapshot, signature: boolean | null): boolean {
+  if (signature === true || nativeMcpGrantBindingStatus(loaded, snapshot) !== null) return false;
+  const { server, grants, pin } = loaded.config, names = new Set(grants?.map(grant => nativeMcpToolName(server.id, grant.name)));
+  if (snapshot.config?.tools.allowedTools.some(tool => names.has(tool.name) || (tool.context?.kind === "mcp" && tool.context.server.id === server.id))) return false;
+  return pin !== undefined || mcpBindingRollbackStatus(loaded, null) !== "refused";
+}
+/** Is it a file in one of the two places that `amc mcp review <name>` knows? Any other file keeps the general sentences. */
+const savedByName = (path: string): boolean => basename(dirname(path)) === "mcp";
+export const mcpNotYetWords = (id: string): string => `${id} is not allowed in this folder yet. Look at its tools first: amc mcp review ${id}`;
+
 /** "refused" when this machine saw a bound review and this one is unbound; null when no mark exists here. */
 export function mcpBindingRollbackStatus(loaded: LoadedNativeMcpConfiguration, binding: boolean | null): "checked" | "refused" | null {
   let seen: boolean;
@@ -384,6 +416,9 @@ function assertMcpConfigReview(loaded: LoadedNativeMcpConfiguration, workspace: 
   const signature = nativeMcpConfigSignatureStatus(workspace, loaded);
   const aliases = loaded.config.grants?.some(grant => grant.alias !== undefined) === true;
   if (signature !== true && (aliases || binding === true || loaded.config.pin !== undefined || signature === false)) {
+    if (savedByName(loaded.path) && mcpNotYetAllowedHere(loaded, snapshot, signature)) {
+      return refuse(mcpNotYetWords(loaded.config.server.id), "mcp-config-unreviewed");
+    }
     const refusal = aliases ? "MCP aliases require a valid BUNDLE signature over the exact config bytes in <config>.sig."
       : "The MCP config needs a valid BUNDLE signature over the exact config bytes. Review the server again.";
     return refuse(signature === false && !aliases ? message("config-signature-invalid", refusal) : refusal, "mcp-config-unreviewed");
@@ -404,6 +439,8 @@ export function requireReviewedNativeMcpGrants(loaded: LoadedNativeMcpConfigurat
   readonly capabilities: readonly NativeToolCapability[];
 } {
   const { expectedCatalogDigest, grants } = loaded.config;
+  // A copy that nobody has looked at yet, for example.
+  if ((!expectedCatalogDigest || !grants?.length) && savedByName(loaded.path)) return refuse(mcpNotYetWords(loaded.config.server.id), "mcp-config-unreviewed");
   if (!expectedCatalogDigest || !grants?.length) return refuse("Discover and review the MCP catalog, then add its expectedCatalogDigest and explicit grants before running tools.", "mcp-config-unreviewed");
   const snapshot = loadVerifiedToolsConfigSnapshot(workspace, undefined, { contained: true });
   assertMcpConfigReview(loaded, workspace, snapshot);
