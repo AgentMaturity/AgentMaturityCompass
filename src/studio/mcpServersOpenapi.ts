@@ -41,6 +41,8 @@ export function mcpServersOperations(): Paths {
     { method: "POST", path: "/mcp/servers/{name}/sign-out", ...write, summary: "Forget the sign-in to the service behind a saved tool program", description: "Calls nobody. When another program uses the same sign-in, it asks first.",
       body: { ...object({ sha256, sure: flag }, ["sha256"]), additionalProperties: false }, responses: refused,
       data: object({ state: { ...text, enum: ["signed-out", "asks", "not-signed-in"] }, others: stringList, recorded: flag }, ["state", "others"]) },
+    { method: "GET", path: "/mcp/servers/{name}/uses", sessionOnly: true, summary: "Count what a tool program did in this folder in the last 30 days", description: "Counted from the signed record after it was checked. Reading signs nothing.", responses: refused,
+      data: object({ days: integer, tools: { type: "array", items: object({ name: text, says: text }, ["name", "says"]) }, notes: { ...stringList, description: "Changes, chats that went on without it, and what could not be read." } }, ["days", "tools", "notes"]) },
     { method: "POST", path: "/mcp/servers/{name}/try", ...write, summary: "Start a saved tool program once and see whether it works",
       description: "The name is `user:notes` or `project:notes`. Only a program that this folder allows is started.", body: only({ sha256 }), responses: refused,
       data: object({ state: { ...text, enum: ["works", "changed", "sign-in", "failed", "not-allowed"] }, tools: integer, ms: integer,

@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, unlinkSync } from "node:fs";
 import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../security/workspaceTrust.js";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
@@ -222,10 +222,13 @@ function removeSignatures(path: string): void {
   for (const name of readdirSync(dirname(path))) if (own.test(name)) unlinkSync(join(dirname(path), name));
 }
 
+/** Where the words of the last yes stand, beside the settings (mcpWords.ts). */
+export const mcpWordsPath = (settings: string): string => settings.replace(/\.json$/, ".words");
 export function removeScopedMcpConfig(dirs: McpScopeDirs, scope: McpScope, id: string): string {
   const path = join(dirs[scope], `${scopedMcpId(id)}.json`);
   if (!existsSync(path)) return refuse(`${path} does not exist.`, "mcp-scope-missing");
   unlinkSync(path);
+  rmSync(mcpWordsPath(path), { force: true });
   removeSignatures(path);
   return path;
 }

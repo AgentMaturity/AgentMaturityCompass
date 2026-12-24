@@ -7,6 +7,7 @@ import { removeMcp } from "../mcp/mcpRemove.js";
 import { planMcpSignOut } from "../mcp/mcpSignOut.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "../mcp/mcpScopes.js";
 import { McpUseError, mcpUseName, switchMcp } from "../mcp/mcpUse.js";
+import { mcpUses, mcpUseWords } from "../mcp/mcpUses.js";
 import { changedMeanwhile, StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
@@ -44,6 +45,7 @@ export function inPageWords(error: unknown, nothing: string): unknown {
   if (error instanceof CredentialsError || error instanceof CredentialVaultLockedError) return new StepRefusal(409, "MCP_KEY_STORE", keyStoreWords(error));
   if (!(error instanceof McpScopeError)) return error;
   if (error.code === "mcp-scope-missing") return new StepRefusal(404, "MCP_UNKNOWN", `AMC has no tool program with this name any more. ${nothing}`);
+  if (error.code === "mcp-record-unchecked") return new StepRefusal(409, "MCP_RECORD", error.message);
   if (error.code === "mcp-scope-untrusted-folder") return new StepRefusal(409, "FOLDER_NOT_TRUSTED", `This computer does not trust this folder yet, and the program belongs to the folder. ${nothing}`);
   return new StepRefusal(409, "MCP_NOT_READABLE", `AMC cannot check the settings of this tool program. ${nothing}`);
 }
@@ -74,23 +76,35 @@ const SWITCH = { on: "switch on", off: "switch off", must: "need" } as const;
 export async function handleMcpServerStepsRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: McpStepContext): Promise<boolean> {
   res.setHeader("cache-control", "no-store");
   const { workspace } = context;
+  const nameIn = (part: string): string => {
+    let given = "";
+    try { given = decodeURIComponent(part); } catch { /* no name fits an empty one */ }
+    const name = mcpUseName.safeParse(given);
+    if (!name.success) throw notUnderstood();
+    return name.data;
+  };
   /** Who, which program, and the same settings as on the person's screen. */
   const step = async <T extends { sha256: string }>(part: string, schema: z.ZodType<T>, nothing: string, run: (owner: LocalOwner, name: string, entry: ScopedMcpConfig, input: T) => Promise<unknown>): Promise<true> => {
-    let nameGiven: string;
-    try { nameGiven = decodeURIComponent(part); } catch { throw notUnderstood(); }
-    const name = mcpUseName.safeParse(nameGiven);
-    if (!name.success) throw notUnderstood();
-    const owner = ownerHere(req, context), input = await ownerInput(req, context, schema, nothing);
+    const name = nameIn(part), owner = ownerHere(req, context), input = await ownerInput(req, context, schema, nothing);
     try {
-      const entry = findScopedMcp(workspace, name.data, scopedMcpDirs(workspace));
+      const entry = findScopedMcp(workspace, name, scopedMcpDirs(workspace));
       if (entry.sha256 !== input.sha256) throw changedMeanwhile("MCP_CHANGED");
-      const answer = await run(owner, name.data, entry, input);
+      const answer = await run(owner, name, entry, input);
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, answer);
     } catch (error) { throw inPageWords(error, nothing); }
     return true;
   };
   try {
     ownerHere(req, context);
+    const counting = pathParam(pathname, "/api/v1/mcp/servers/:name/uses");
+    if (counting && method === "GET") {
+      const name = nameIn(counting.name!);
+      try {
+        const uses = mcpUses(workspace, name);
+        apiSuccess(res, { days: uses.days, ...mcpUseWords(uses) });
+      } catch (error) { throw inPageWords(error, "There is nothing to count."); }
+      return true;
+    }
     const trying = pathParam(pathname, "/api/v1/mcp/servers/:name/try");
     if (trying && method === "POST") return await step(trying.name!, tryBody, "It was not started.", (owner, name, entry) => tryIt(context, owner, name, entry));
     const switching = pathParam(pathname, "/api/v1/mcp/servers/:name/switch");

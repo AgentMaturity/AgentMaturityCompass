@@ -8,6 +8,7 @@ import { checkMcpServer, type McpCheck } from "./mcpCheck.js";
 import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs } from "./mcpScopes.js";
 import { fail } from "./mcpScopesCli.js";
 import { planMcpSignOut } from "./mcpSignOut.js";
+import { registerMcpUsesCommand } from "./mcpUses.js";
 
 /** The short commands for a server that is saved already. Each takes the server's name, or `project:name` and `user:name` when both places have one. */
 export function registerMcpDailyCommands(mcp: Command): void {
@@ -38,7 +39,7 @@ export function registerMcpDailyCommands(mcp: Command): void {
           actionClass: opts.actionClass ?? before ?? MCP_ADD_DEFAULT_CLASS, yes: opts.yes === true, json: opts.json === true,
           // Who said yes to a package runner once has read what that means. The warning stands there each time.
           allowUnpinned: opts.allowUnpinned === true || pin?.launch?.kind === "acknowledged-unpinned", allowUnchangedSubset: pin?.allowUnchangedSubset === true,
-          ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }), again: { file, allowed: here === "allowed", asSaved } });
+          ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }), again: { file, allowed: here === "allowed", asSaved, here, signatureValid: entry.signatureValid } });
       } catch (error) { fail(error, opts.json === true); }
     });
   mcp.command("on <name>")
@@ -87,6 +88,7 @@ export function registerMcpDailyCommands(mcp: Command): void {
         console.log(`You are signed out of ${id} on this computer. The service may still list AMC in your account there; you can remove it on its page.`);
       } catch (error) { fail(error, false); }
     });
+  registerMcpUsesCommand(mcp);
   mcp.command("test [name]")
     .description("Start the MCP servers that this folder allows, or one of them, and say which work and why one does not")
     .option("--credentials-home <dir>", "AMC home for the user scope").option("--json", "machine-readable output")

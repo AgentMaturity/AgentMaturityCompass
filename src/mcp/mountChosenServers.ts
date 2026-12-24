@@ -6,7 +6,7 @@
  * What a program said last goes to the person alone. The record gets a fixed word, and the AI gets nothing.
  */
 import type { LoadedNativeMcpConfiguration, ReviewedNativeMcpServer } from "../setup/nativeMcpConfig.js";
-import { whyMcpFailed } from "./mcpCheck.js";
+import { mcpFileChanged, whyMcpFailed } from "./mcpCheck.js";
 import { MCP_NEEDED_WORDS, type McpNeeds } from "./mcpNeeds.js";
 import { wantsSignIn } from "./mcpReviewSteps.js";
 import { nativeMcpFailureDiagnostics, type MountedNativeMcpServer } from "./nativeMcpClient.js";
@@ -25,8 +25,8 @@ export interface ChosenMcpServers {
 
 function leftOut({ config }: ReviewedNativeMcpServer, error: unknown, needed: boolean): LeftOutMcpServer {
   const { id } = config.config.server, need = needed ? `, and ${MCP_NEEDED_WORDS}` : ".", without = needed ? `. Go on without it: amc mcp on ${id}` : "";
-  if (error instanceof McpCatalogPinRefused) {
-    const what = `${id} changed its tools since your yes`, words = mcpChangeWords(error.difference);
+  if (error instanceof McpCatalogPinRefused || mcpFileChanged(error)) {
+    const what = `${id} changed${error instanceof McpCatalogPinRefused ? " its tools" : ""} since your yes`, words = error instanceof McpCatalogPinRefused ? mcpChangeWords(error.difference) : "its program file is another one";
     return { config, why: "changed", says: needed ? `${what} (${words})${need} Look again: amc mcp review ${id}. Go on without it: amc mcp off ${id}`
       : `${what}: ${words}. It is off until you look again: amc mcp review ${id}` };
   }

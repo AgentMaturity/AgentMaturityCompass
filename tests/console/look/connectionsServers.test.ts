@@ -46,6 +46,16 @@ test.each([
   expect(text.includes('data-act="serverTry"')).toBe(!("state" in server));
 });
 
+test("a changed program says so on its button, and what it did stands there in words", () => {
+  expect(check(one({ state: "changed" }))).toContain("Look at what changed");
+  expect(check(one({}, { tried: { "user:notes": { state: "changed" } } }))).toContain("Look at what changed");
+  expect(check(one({}))).toContain("Look at its tools");
+  const uses = { "user:notes": { days: 30, tools: [{ name: "<b>add</b>", says: "Used twice. Somebody said no once." }], notes: ["One chat went on without it, because it did not start."] } };
+  const text = check(one({}, { uses }));
+  for (const words of ["What it did", "The last 30 days in this folder", "&lt;b&gt;add&lt;/b&gt;", "Somebody said no once.", "One chat went on without it"]) expect(text).toContain(words);
+  expect(check(one({}))).not.toContain("The last 30 days");
+});
+
 test("a service shows Sign in or Sign out, whichever fits", () => {
   const service = { transport: "streamable-http", runs: "https://notion.example/mcp" };
   const out = check(one({ ...service, signedIn: false })), signedIn = check(one({ ...service, signedIn: true }));
@@ -79,6 +89,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Tool programs", { tim
         await tab.route("**/api/v1/mcp/servers/**", (route) => {
           const request = route.request(), what = request.url().split("/").at(-1)!;
           sent.push([decodeURIComponent(new URL(request.url()).pathname.split("/").at(-2)!) + " " + what, request.postDataJSON()]);
+          if (what === "uses") return route.fulfill({ json: { ok: true, data: { days: 30, tools: [{ name: "add_note", says: "Used twice." }], notes: [] } } });
           expect(Boolean(request.headers()["x-amc-native-csrf"])).toBe(true);
           return route.fulfill({ json: { ok: true, data: what === "try" ? { state: "works", tools: 2, ms: 410 } : what === "switch" ? { use: "off" }
             : { removed: true, tools: 2, signedOut: false, keys: ["NOTES_KEY"] } } });
@@ -87,6 +98,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Tool programs", { tim
         await tab.getByRole("link", { name: "notes" }).click();
         await tab.getByRole("button", { name: "Try it" }).press("Enter");
         await tab.getByText("Works. Two tools, 0.4 seconds.").first().waitFor();
+        await tab.getByRole("button", { name: "What it did" }).press("Enter");
+        await tab.getByText("Used twice.", { exact: true }).waitFor();
+        sent.length = 1;
         const onOff = tab.getByRole("switch", { name: "notes in new chats" });
         await onOff.press("Space");
         await tab.getByRole("switch", { name: "notes in new chats", checked: false }).waitFor();

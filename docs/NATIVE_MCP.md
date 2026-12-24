@@ -173,6 +173,35 @@ amc mcp test             # every server that this folder allows; amc mcp test no
 - The signed record gets a row for each sign-in and sign-out, with the address of the service and the rights that it gave. The token is in neither the record nor the settings.
 - `test` starts no server without a yes of this folder, and changes nothing. It says “works”, “wants a sign-in”, “changed since your yes” with the names of the tools, or “did not start” with the program's last words. Those words are shown to you, with hidden characters made visible. They are left out of `--json` and of the record.
 
+## What changed since your yes, and what a server did
+
+A server can change after your yes. AMC then keeps it out and shows you the old and the new words before you decide again:
+
+```text
+$ amc mcp review notion
+New since your last yes: share_page.
+Changed since your yes:
+  add_page
+    before: It stays in your own space.
+    now:    It also sends a copy to the web.
+  Gone: old_page
+```
+
+- The page of a server has the button **Look at what changed**. Before and Now stand beside the tool that you tick. The new words go through AMC's scan again.
+- At each yes AMC keeps the words that you read as `<name>.words` beside the settings. The file is for you alone on this computer, a new folder's `.amc/.gitignore` keeps it out of git, and no export of a chat holds it. Removing the server removes it.
+- That file is not signed. A tool in it is shown as "before" only when it fits its fingerprint in the settings that this folder signed. Without such words AMC says that it can only name the tools that changed. That is so for a yes from before AMC kept them, and in a folder that has not said yes itself.
+- An update can bring another program file with the same tools. AMC keeps the server out then too, and the look says that its tools are the same as at your yes.
+- When something other than AMC changed the settings themselves, there is nothing to compare with. AMC says so, and you read each tool as if it were new.
+
+```sh
+amc mcp uses notion          # the last 30 days in this folder
+amc mcp uses notion --json   # the same as numbers
+```
+
+- For each tool it counts: used, did not work, somebody said no, nobody answered, a rule stopped it, only tried out, and broken off. For the server it counts how often AMC found it changed, and the chats that went on without it, with the reason. The page has the same under **What it did**.
+- The numbers come from the signed record of this folder, and AMC checks the record first. When the record does not check out, there are no numbers. When only a part cannot be read, AMC says that this part is missing.
+- Reading signs nothing. The record holds the name of a server only, so when two servers have one name, one for you and one for this folder, their numbers stand together.
+
 ## One server in all your folders
 
 A server that is saved with `--scope user` stands once in your AMC home. Each folder has its own yes for it:

@@ -23,5 +23,5 @@ export function mcpPage(workspace: string, more: { readonly from?: string; reado
     said.push(answer.body);
     return { status: answer.status, data: answer.json?.data, error: answer.json?.error, code: (answer.json as { code?: string } | undefined)?.code };
   };
-  return { said, post: (step: string, body: object) => send("POST", `/${step}`, body), list: async () => (await send("GET", "")).data.servers as any[] };
+  return { said, get: (path: string) => send("GET", path), post: (step: string, body: object) => send("POST", `/${step}`, body), list: async () => (await send("GET", "")).data.servers as any[] };
 }

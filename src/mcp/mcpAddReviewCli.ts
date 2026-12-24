@@ -13,7 +13,8 @@ import { jsonForTerminal, mcpAddReviewLines, selectMcpTools, shownServerText, ty
 import { whyMcpFailed } from "./mcpCheck.js";
 import { McpReviewStopped, mcpConfigForEveryFolder, prepareMcpYes, readMcpTools, sameMcpReview, saveMcpYes, signInForMcpTools, standingMcpYes, wantsSignIn, type McpReviewTarget, type McpSignInPerson, type McpToolsRead } from "./mcpReviewSteps.js";
 import { mcpInUse, switchMcp } from "./mcpUse.js";
-import { writeScopedMcpConfig } from "./mcpScopes.js";
+import { writeScopedMcpConfig, type ScopedMcpConfig } from "./mcpScopes.js";
+import { mcpChangeLines, mcpChanges } from "./mcpWords.js";
 import { nativeMcpFailureDiagnostics, type NativeMcpCatalog } from "./nativeMcpClient.js";
 import { nativeMcpAllowsUnchangedSubset } from "./nativeMcpReviewPin.js";
 
@@ -21,7 +22,7 @@ export interface McpAddReviewInput extends McpReviewTarget {
   readonly path: string; readonly actionClass: ActionClass; readonly only: readonly string[] | undefined;
   readonly yes: boolean; readonly json: boolean; readonly allowUnchangedSubset?: boolean;
   /** A look at a file that stands there already (`amc mcp review`), and whether this folder has said yes to it. */
-  readonly again?: { readonly file: LoadedNativeMcpConfiguration; readonly allowed: boolean; readonly asSaved: boolean };
+  readonly again?: { readonly file: LoadedNativeMcpConfiguration; readonly allowed: boolean; readonly asSaved: boolean } & Pick<ScopedMcpConfig, "here" | "signatureValid">;
 }
 
 // Called only before the reviewed file is written, so the path still holds whatever was there before this command.
@@ -124,6 +125,9 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   if (standing && again!.allowed) { say(`${id} is allowed in this folder already, and nothing changed since your yes.`); return; }
   let selection;
   try { selection = standing?.selection ?? chosenTools(input, catalog, say); } catch (error) { return stop(`${(error as Error).message} ${unreviewed(input)}`); }
+  const changes = again && mcpChanges(again.file, again, catalog);
+  if (again?.file.config.pin && !changes) say("Its tools are the same as at your yes.");
+  for (const line of changes ? mcpChangeLines(changes) : []) say(line);
   const actionClass = standing?.actionClass ?? input.actionClass, tools = `${selection.granted.length} tool${selection.granted.length === 1 ? "" : "s"}`;
   if (catalog.protocol.serverInfo) say(`Reported server identity: ${shownServerText(catalog.protocol.serverInfo.name)} ${shownServerText(catalog.protocol.serverInfo.version)}.`);
   for (const line of mcpAddReviewLines(catalog, selection, actionClass)) say(line);
@@ -135,7 +139,7 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   if (!allowed) return stop(unreviewed(input));
   let saved: Awaited<ReturnType<typeof saveMcpYes>>;
   const yes = standing ?? prepareMcpYes(input, discovery, selection, actionClass, input.allowUnchangedSubset === true);
-  try { saved = await saveMcpYes(input, policy, yes); }
+  try { saved = await saveMcpYes(input, policy, yes, catalog); }
   catch (error) {
     if (!(error instanceof McpReviewStopped)) throw error;
     return stop(`The pinned review or tool policy could not be signed (is the vault unlocked? amc vault unlock). ${unreviewed(input)}`, "mcp-add-signing-refused");

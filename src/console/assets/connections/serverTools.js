@@ -19,10 +19,12 @@ const ticked = ({ marks }, tool, i) => tool.canAllow && (marks[`tick${i}`] ?? to
 const kindOf = ({ marks }, tool, i) => marks[`kind${i}`] ?? tool.kind;
 const box = (key, on, words, off) => html`<label class="l-tick"><input type="checkbox" id="add-${key}" data-mark="${key}"${on && html` checked`}${off && html` disabled`}> <span>${words}</span></label>`;
 
+const beforeNow = ({ before, now }) => html`${before.map((text) => html`<p><b>Before</b> <del>${text}</del></p>`)}${now.map((text) => html`<p><b>Now</b> <ins>${text}</ins></p>`)}`;
+
 function row(add, tool, i) {
   const { kinds, fixed } = add.seen, kind = kindOf(add, tool, i), on = ticked(add, tool, i);
-  return html`<li class="s-row wide l-tool"><div>${box(`tick${i}`, on, html`<b>${tool.name}</b>${tool.isNew && html` <i>New since your last yes</i>`}`, fixed || !tool.canAllow)}
-    ${tool.words && html`<p>${tool.words}</p>`}
+  return html`<li class="s-row wide l-tool"><div>${box(`tick${i}`, on, html`<b>${tool.name}</b>${tool.isNew && html` <i>New since your last yes</i>`}${tool.changed && html` <i>Changed since your last yes</i>`}`, fixed || !tool.canAllow)}
+    ${tool.changed && tool.changed !== true ? beforeNow(tool.changed) : tool.words && html`<p>${tool.words}</p>`}
     ${tool.says && html`<p>The program says: ${SAYS[tool.says]}.</p>`}
     ${!tool.canAllow && html`<p><b>Its name has hidden signs, so it cannot be allowed.</b></p>`}
     ${tool.warning && html`<p><b>Careful with these words.</b> AMC found: ${tool.warning}</p>`}
@@ -33,13 +35,14 @@ function row(add, tool, i) {
 }
 
 export function toolsScreen(add) {
-  const { tools, kinds, fixed, already, more, instructions } = add.seen, chosen = tools.filter((tool, i) => ticked(add, tool, i)).length;
+  const { tools, kinds, fixed, already, more, instructions, changes, sameTools } = add.seen, chosen = tools.filter((tool, i) => ticked(add, tool, i)).length;
   const open = tools.filter(({ canAllow }) => canAllow).length, used = new Set(tools.map((tool, i) => kindOf(add, tool, i)));
   const home = `./integrations?view=servers${add.saved ? `&name=${encodeURIComponent(add.full)}` : ""}`;
   return html`<a class="l-back" href="${home}">${ico("back")} ${add.saved ? add.id : "Tool programs"}</a>
-    ${lede(`What may ${add.id} do?`, "", already ? "Nothing changed since your yes." : fixed ? "You allowed these tools before. Say yes once more for this folder."
-      : tools.length === 0 ? "It has no tools, so there is nothing to allow." : "Tick the tools that your AIs may use. The words below come from the program, not from AMC.")}
-    ${instructions && html`<section class="block"><h2>What it tells your AI</h2><p>${instructions.words}</p>${instructions.warning && html`<p><b>Careful with these words.</b> AMC found: ${instructions.warning}</p>`}</section>`}
+    ${lede(`What may ${add.id} do?`, "", changes ? "It is not the same as at your yes. Read what changed, then decide again." : already ? "Nothing changed since your yes." : fixed ? "You allowed these tools before. Say yes once more for this folder."
+      : tools.length === 0 ? "It has no tools, so there is nothing to allow." : sameTools ? "Its tools are the same as at your yes. Allow them again, or change your choice." : "Tick the tools that your AIs may use. The words below come from the program, not from AMC.")}
+    ${changes?.gone.length > 0 && html`<p>Gone since your last yes: ${changes.gone.join(", ")}.</p>`}${changes?.notes.map((note) => html`<p>${note}</p>`)}
+    ${instructions && html`<section class="block"><h2>What it tells your AI</h2>${instructions.changed ? beforeNow(instructions.changed) : html`<p>${instructions.words}</p>`}${instructions.warning && html`<p><b>Careful with these words.</b> AMC found: ${instructions.warning}</p>`}</section>`}
     <form class="block" data-act="addAllow">
       ${!fixed && open > 1 && btn(chosen === open ? "Untick all" : "Tick all", { act: "addAll" })}
       <ul class="s-rows l-tools">${tools.map((tool, i) => row(add, tool, i))}</ul>

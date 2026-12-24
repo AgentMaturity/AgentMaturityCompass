@@ -142,7 +142,7 @@ async function allow(context: McpStepContext, owner: LocalOwner, input: z.infer<
   assertSameAsBefore(kept);
   try {
     await recordMcpStep(context, owner, NOT_SAVED, "allow", name, { tools: tools.map(({ name: tool, actionClass }) => `${tool}: ${actionClass}`) });
-    await saveMcpYes(kept.target, policy, yes);
+    await saveMcpYes(kept.target, policy, yes, kept.read!.catalog);
   } catch (error) {
     if (isVaultLockedError(error) || (error instanceof McpReviewStopped && isVaultLockedError(error.cause))) throw locked(NOT_SAVED);
     if (error instanceof McpReviewStopped) throw new StepRefusal(409, "MCP_NOT_SIGNED", `AMC could not sign the new list of tools. ${NOT_SAVED} Start again.`);

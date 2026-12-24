@@ -32,6 +32,8 @@ export function whyMcpFailed(error: unknown): string {
     || (error instanceof Error && error.name === "NativeMcpProtocolRefused") ? error.message : "it could not be started, or it did not answer with its tools.";
 }
 
+/** The start file or the program itself is not the one of the yes. That is a change to look at, no failure. */
+export const mcpFileChanged = (error: unknown): boolean => error instanceof McpExecutableRefused && error.code === "mcp-executable-mismatch";
 const names = (list: readonly string[]): string => list.map(name => shownServerText(name, 80)).join(", ");
 
 export async function checkMcpServer(workspace: string, entry: ScopedMcpConfig, credentialsHome?: string): Promise<McpCheck> {
@@ -53,6 +55,7 @@ export async function checkMcpServer(workspace: string, entry: ScopedMcpConfig, 
     return { ...about, state: "works", tools, ms, says: `works · ${tools} tool${tools === 1 ? "" : "s"} · ${(ms / 1000).toFixed(1)} s` };
   } catch (error) {
     if (wantsSignIn(error, entry.config)) return { ...about, state: "sign-in", says: `wants a sign-in: amc mcp login ${id}` };
+    if (mcpFileChanged(error)) return { ...about, state: "changed", says: `changed since your yes: its program file. Look again: ${look}` };
     return { ...about, state: "failed", says: `${entry.transport === "stdio" ? "did not start" : "did not answer"}: ${whyMcpFailed(error)}` };
   }
 }

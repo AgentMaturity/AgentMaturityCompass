@@ -14,6 +14,7 @@ import { writeFileAtomic } from "../utils/fs.js";
 import { allowlistWithMcpGrants, reviewedMcpConfig, type McpAddSelection } from "./mcpAddReview.js";
 import { McpExecutableRefused, mcpFullPlaces, reviewMcpExecutable, type McpExecutablePin } from "./mcpExecutablePin.js";
 import { scopedMcpText, writeScopedMcpConfig, type McpScope, type McpScopeDirs } from "./mcpScopes.js";
+import { keepMcpWords } from "./mcpWords.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 import { discoverNativeMcpCatalog, nativeMcpToolName, type NativeMcpCatalog } from "./nativeMcpClient.js";
 import { NativeMcpHttpRefused } from "./nativeMcpHttpTransport.js";
@@ -134,8 +135,8 @@ export interface SavedMcpYes {
   readonly pinLabel: string; readonly evidenceSession: string | null;
 }
 
-/** Signs the tool policy and the file for this folder, and leaves a signed row. Throws `McpReviewStopped` at "sign" while nothing is saved yet. */
-export async function saveMcpYes(target: McpReviewTarget, policy: ToolsConfig, yes: McpYes): Promise<SavedMcpYes> {
+/** Signs the tool policy and the file for this folder, keeps the words of `catalog` that the person read, and leaves a signed row. Throws `McpReviewStopped` at "sign" while nothing is saved yet. */
+export async function saveMcpYes(target: McpReviewTarget, policy: ToolsConfig, yes: McpYes, catalog: NativeMcpCatalog): Promise<SavedMcpYes> {
   const { workspace, dirs, scope } = target, { config, standing } = yes, serverId = config.server.id;
   let signature: Awaited<ReturnType<typeof prepareFileSignatureWithAuditor>>;
   try {
@@ -149,6 +150,7 @@ export async function saveMcpYes(target: McpReviewTarget, policy: ToolsConfig, y
   const { path, sha256 } = standing ?? writeScopedMcpConfig(dirs, scope, config, true);
   const signaturePath = mcpSignaturePath(workspace, path);
   writeFileAtomic(signaturePath, signature.signatureBytes, 0o600);
+  keepMcpWords(path, catalog);
   const loaded = loadNativeMcpConfiguration(path, sha256, { noFollow: true });
   recordMcpBindingSeen(loaded);
   if (scope === "project") recordProjectMcpReview(workspace, loaded);

@@ -15,10 +15,11 @@ import { StepRefusal } from "../studio/localOwner.js";
 import { actionPolicyMode } from "../tools/guards/actionPolicyGuard.js";
 import type { ActionClass } from "../types.js";
 import { mcpEntriesIn, planned } from "./mcpAddLine.js";
+import { mcpChanges } from "./mcpWords.js";
 import { hasHiddenCharacters, lighterThanSaid, MCP_ADD_DEFAULT_CLASS, mcpToolSays, mcpToolWarnings, shownServerText, type McpAddSelection, type McpToolSays } from "./mcpAddReview.js";
 import { mcpFullPlaces } from "./mcpExecutablePin.js";
 import { mcpConfigForEveryFolder, prepareMcpYes, sameMcpReview, standingMcpYes, type McpReviewTarget, type McpToolsRead, type McpYes } from "./mcpReviewSteps.js";
-import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope } from "./mcpScopes.js";
+import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "./mcpScopes.js";
 import { nativeMcpToolName } from "./nativeMcpClient.js";
 
 const MINUTES = 10, MOST = 20;
@@ -27,7 +28,7 @@ export interface McpLook {
   /** The names of its keys, with where each is kept. */
   readonly keys: readonly { readonly name: string; readonly ref: string }[];
   /** A program that is saved already, with the file as it was. */
-  readonly again?: { readonly name: string; readonly file: LoadedNativeMcpConfiguration; readonly allowed: boolean };
+  readonly again?: { readonly name: string; readonly file: LoadedNativeMcpConfiguration; readonly allowed: boolean } & Pick<ScopedMcpConfig, "here" | "signatureValid">;
   readonly read?: McpToolsRead;
   /** The owner gave the password for this look, and the service wants a sign-in first. */
   readonly confirmed?: boolean;
@@ -97,7 +98,7 @@ export function planSavedMcp(workspace: string, name: string): McpLook & { reado
   const { schemaVersion, server, pin } = file.config, saved: NativeMcpConfiguration = { schemaVersion, server };
   const config = entry.scope === "user" ? mcpConfigForEveryFolder(saved, workspace, pin?.launch) : saved;
   return { sha256: entry.sha256, target: { workspace, dirs, scope: entry.scope, config, allowUnpinned: pin?.launch?.kind === "acknowledged-unpinned" },
-    keys: refsOf(config), again: { name, file, allowed: entry.here === "allowed" } };
+    keys: refsOf(config), again: { name, file, allowed: entry.here === "allowed", here: entry.here, signatureValid: entry.signatureValid } };
 }
 
 /** The programs in a pasted text, as the form takes them. A value that stands there for a key is left behind here. */
@@ -143,16 +144,18 @@ const standingOf = ({ target, again, read }: McpLook) => target.scope === "user"
 
 export function toolsShown(look: McpLook) {
   const { catalog } = look.read!, { pin, grants = [] } = look.again?.file.config ?? {}, before = new Set(pin?.catalog.tools.map(tool => tool.name));
+  const changes = look.again ? mcpChanges(look.again.file, look.again, catalog) : null, changed = new Map(changes?.changed.map(({ name, words }) => [name, words ?? true]));
   // The names of the patterns help somebody who writes such checks, and nobody else.
   const plain = (found: string | null) => found?.replace(/ \[[^\]]*\]/g, "") ?? null;
   const tools = catalog.tools.filter(tool => tool.resourceOperation === undefined).map(tool => {
     const { words, args } = mcpToolWarnings(tool), grant = grants.find(one => one.name === tool.name);
     return { name: shownServerText(tool.name, 128), says: mcpToolSays(tool), words: shownServerText(tool.description, 600), warning: plain(words), argsWarning: plain(args),
-      canAllow: !hasHiddenCharacters(tool.name), allowed: pin !== undefined && grant !== undefined, isNew: pin !== undefined && !before.has(tool.name), kind: grant?.actionClass ?? MCP_ADD_DEFAULT_CLASS };
+      canAllow: !hasHiddenCharacters(tool.name), allowed: pin !== undefined && grant !== undefined, isNew: pin !== undefined && !before.has(tool.name), kind: grant?.actionClass ?? MCP_ADD_DEFAULT_CLASS, ...(changed.has(tool.name) ? { changed: changed.get(tool.name) } : {}) };
   });
   const kinds = [...new Set<ActionClass>([...PAGE_KINDS, ...tools.map(({ kind }) => kind)])], says = catalog.instructions?.text;
   return { seen: catalog.digest, tools, kinds: mcpKindsHere(look.target.workspace, kinds), fixed: standingOf(look) !== undefined, already: look.again?.allowed === true && standingOf(look) !== undefined,
-    more: catalog.resources.length + catalog.resourceTemplates.length > 0, ...(says ? { instructions: { words: shownServerText(says, 600), warning: plain(mcpToolWarnings({ name: "", description: says, inputSchema: {} }).words) } } : {}) };
+    ...(pin !== undefined && !changes ? { sameTools: true } : {}), ...(changes ? { changes: { gone: changes.removed.map(name => shownServerText(name, 128)), notes: changes.notes } } : {}),
+    more: catalog.resources.length + catalog.resourceTemplates.length > 0, ...(says ? { instructions: { words: shownServerText(says, 600), warning: plain(mcpToolWarnings({ name: "", description: says, inputSchema: {} }).words), ...(changes?.instructions ? { changed: changes.instructions } : {}) } } : {}) };
 }
 
 export interface McpTick { readonly name: string; readonly kind: ActionClass; readonly sure?: boolean | undefined }
