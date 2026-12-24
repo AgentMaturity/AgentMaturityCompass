@@ -3,18 +3,23 @@ import { apiNativeRequest } from "../api.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { when } from "./facts.js";
-import { back, command, lede } from "./parts.js";
+import { again, back, command, lede } from "./parts.js";
 import { canManage } from "./review.js";
 
 const PATH = "/api/v1/program-passes";
-export const readPasses = async () => (await apiNativeRequest(PATH)).passes;
+/** The list, or the words why there is none: the server says what helps, and without an answer nothing is known about the passes. */
+export const readPasses = async () => {
+  try { return { programs:(await apiNativeRequest(PATH)).passes, programsWhy:"" }; }
+  catch (error) { return { programs:null, programsWhy:error.status ? error.message : "" }; }
+};
 const day = ts => new Date(ts).toLocaleDateString("en-GB", { day:"numeric", month:"long", year:"numeric" });
 
 const shown = ({ name, pass, lastTs, page }) => html`<section class="block" data-result><h2>Your new pass “${name}”</h2>
   <p>AMC shows it only now. Keep it in a private place. It ends on ${day(lastTs)}.</p>
   ${command(pass, "Copy the pass")}
   <p>${page ? "The web page" : "Your program"} sends it in the header <code>x-amc-program-pass</code>.</p>
-  ${!page && cmd(`curl -H "x-amc-program-pass: $(cat ${name}.pass)" ${location.origin}/api/v1/score/latest`, `With the pass in the file ${name}.pass`)}</section>`;
+  ${!page && html`<p>For curl, write the line <code>x-amc-program-pass: </code> with the pass behind it into a file that only you can read.</p>
+  ${cmd(`curl -H @"$HOME/${name}.header" ${location.origin}/api/v1/score/latest`, `With that line in the file ${name}.header in your home folder`)}`}</section>`;
 
 const form = html`<form class="block pane l-teams" data-act="makePass" autocomplete="off"><h2>Let my program read</h2>
   <p>It can read scores, records and what runs now. It cannot change anything, and it cannot read your chats or your settings.</p>
@@ -25,6 +30,8 @@ const form = html`<form class="block pane l-teams" data-act="makePass" autocompl
   <label for="pass-from">Address of a web page that uses it</label>
   <input class="l-input" id="pass-from" name="from" type="url" maxlength="300" placeholder="http://localhost:5173" aria-describedby="pass-from-why">
   <p id="pass-from-why">Leave this empty when your program is not a web page.</p>
+  <label for="pass-word">Your password in AMC</label>
+  <input class="l-input" id="pass-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">
   <button type="submit" class="btn go">Make the pass</button></form>`;
 
 export function passes(s) {
@@ -32,7 +39,7 @@ export function passes(s) {
   const list = s.programs;
   return html`${back}${lede("Passes for your programs.")}
     ${s.made && shown(s.made)}
-    ${!list ? html`<p>AMC could not check the passes. It refuses all of them until it can.</p>` : list.length > 0 && html`<section class="block"><h2>Your passes</h2>
+    ${!list ? html`<p role="status">${s.programsWhy || "AMC could not read the list of passes."}</p><div class="actions">${again()}</div>` : list.length > 0 && html`<section class="block"><h2>Your passes</h2>
       ${list.map(p => html`<div class="block"><h3>${p.name}</h3>
         <p>${p.ended ? "Ended" : `Until ${day(p.lastTs)}`} · ${p.usedTs === null ? "Never used" : `Last used ${when(p.usedTs, s.now)}`}${p.from.length > 0 && ` · For ${p.from.join(", ")}`}</p>
         ${!p.ended && html`<div class="actions">${btn(`End the pass ${p.name}`, { act:"endPass", val:p.name })}</div>`}</div>`)}</section>`}
@@ -43,10 +50,12 @@ const send = (api, path, body) => apiNativeRequest(path, { method:"POST", native
 
 async function makePass(_, form, api) {
   const value = key => form.elements.namedItem(key).value.trim(), name = value("name"), page = value("from").replace(/\/$/, "");
-  const made = await send(api, PATH, { name, days:Number(value("days")), from:page ? [page] : [] });
-  const programs = await readPasses().catch(() => null);
+  const field = form.elements.namedItem("password"), password = field.value;
+  field.value = "";
+  const made = await send(api, PATH, { name, days:Number(value("days")), from:page ? [page] : [], password });
+  const list = await readPasses();
   form.reset();
-  if (api.me) api.draw({ made:{ ...made, name, page }, programs, now:Date.now(), result:"" });
+  if (api.me) api.draw({ made:{ ...made, name, page }, ...list, now:Date.now(), result:"" });
 }
 
 function endPass(name, _, api) {

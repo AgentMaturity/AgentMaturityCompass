@@ -38,7 +38,7 @@ async function call(headers: Record<string, string> = {}, path = "", body?: unkn
   const json = await answer.json() as { data?: { pass?: string; passes?: { name: string; ended: boolean }[] }; code?: string; error?: string };
   return { status: answer.status, cache: answer.headers.get("cache-control"), ...json };
 }
-const wish = (name: string): object => ({ name, days: 5, from: [] });
+const wish = (name: string): object => ({ name, days: 5, from: [], password: "password-of-OWNER-1" });
 
 it("an owner makes a pass, sees it once, and ends it", async () => {
   const made = await call(signedIn.OWNER, "", wish("report"));
@@ -46,6 +46,7 @@ it("an owner makes a pass, sees it once, and ends it", async () => {
   const listed = await call(signedIn.OWNER);
   expect(listed.data?.passes).toMatchObject([{ name: "report", ended: false, madeBy: "owner" }]);
   expect(JSON.stringify(listed)).not.toContain(made.data!.pass);
+  expect(await call(signedIn.OWNER, "", { ...wish("other"), password: "not-this-one" })).toMatchObject({ status: 403, code: "PASSWORD_WRONG" });
   expect((await call(signedIn.OWNER, "", wish("report"))).error).toContain("There is a pass with the name report already.");
   expect((await call(signedIn.OWNER, "/end", { name: "report" })).data?.passes).toMatchObject([{ name: "report", ended: true }]);
   expect((await call(signedIn.OWNER, "/end", { name: "report" })).status).toBe(404);
@@ -61,7 +62,7 @@ it("refuses everybody else, and an owner without the proof of the open page", as
     expect([401, 403], who).toContain(refused.status);
   }
   for (const headers of [{}, signedIn.OPERATOR!, signedIn.VIEWER!]) expect([401, 403]).toContain((await call(headers)).status);
-  for (const wrong of [{}, { ...wish("x"), role: "OWNER" }, { ...wish("x"), from: "*" }]) expect((await call(signedIn.OWNER, "", wrong)).status).toBe(400);
+  for (const wrong of [{}, { name: "x", days: 5, from: [] }, { ...wish("x"), role: "OWNER" }, { ...wish("x"), from: "*" }]) expect((await call(signedIn.OWNER, "", wrong)).status).toBe(400);
   expect(listPasses(folder)).toHaveLength(before);
 }, 60_000);
 
@@ -80,7 +81,8 @@ it("the page shows the list, a new pass once, and a form whose fields have names
     expect(page).toContain("http://localhost:5173");
     for (const [, id] of page.matchAll(/<input[^>]* id="([^"]+)"/g)) expect(page).toContain(`<label for="${id}">`);
     for (const [, act] of page.matchAll(/data-act="([^"]+)"/g)) if (!act!.startsWith("amc-")) expect(Object.hasOwn(acts, act!), act).toBe(true);
-    expect(String(view({ ...state, programs: null }))).toContain("AMC could not check the passes.");
+    expect(String(view({ ...state, programs: null }))).toContain("AMC could not read the list of passes.");
+    expect(String(view({ ...state, programs: null, programsWhy: "The list does not match." }))).toContain("The list does not match.");
     const other = String(view({ ...state, me: { roles: ["VIEWER"], userId: "u-2" } }));
     expect(other).toContain("Only the owner on the computer running AMC");
     expect(other).not.toContain("<form");

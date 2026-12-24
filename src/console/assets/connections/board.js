@@ -88,7 +88,7 @@ function ways(s) {
       [`${at}:${apiPort}/v1/traces`, "Report what a program did. AMC did not see it itself.", "A pass for traces"],
       [`${at}:${apiPort}/api/v1`, "Read AMC’s records", "A pass that can only read, or a person’s sign-in"]
     ]) : html`<p>${ports === null ? "AMC could not read the addresses." : "Checking addresses…"}</p>`}
-    <div class="actions">${canManage(s) && btn("Let my program read", { to: "./integrations?view=passes" })}${btn("Tools and open requests", { to: "./toolhub" })}${btn("Give a program a pass by hand", { to: "./leases" })}
+    <div class="actions">${canManage(s) && btn("Let my program read", { to: "./integrations?view=passes" })}${btn("Tools and open requests", { to: "./toolhub" })}${btn("Give an agent a pass for its work", { to: "./leases" })}
     ${btn("Plugins", { to: "./plugins" })}</div>
     ${cmd("amc credentials list", "Names of keys")}
     ${cmd("amc connect --print-env --runtime otel", "What a program needs for traces")}</section>`;

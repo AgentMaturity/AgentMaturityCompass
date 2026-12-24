@@ -39,7 +39,7 @@ async function light({ me, view, open, remote }) {
     ...(!local && (full || view === "tool") && { status: statusOf().catch(error => { statusError = error.code; return null; }) }),
     ...(here && ["ais","ai"].includes(view) && (owner || me.roles.includes("OPERATOR")) && { helpers:apiNativeRequest("/api/v1/program-chats/helpers") }),
     ...(manage && { mcp:get("mcp/servers") }),
-    ...(manage && view === "passes" && { programs:readPasses() }),
+    ...(manage && view === "passes" && { list:readPasses() }),
     ...(manage && view === "agent" && { fleet:get("fleet/agents") }),
     ...(full && !view && me.roles.some(r=>["OWNER","OPERATOR","VIEWER","AUDITOR"].includes(r)) && { passes:apiGet("/leases") }),
     ...(board && { tools: apiGet("/toolhub/tools") }),
@@ -55,7 +55,8 @@ async function light({ me, view, open, remote }) {
     }
     if (!seen.remote) Object.assign(seen, await parts({ plan: plan("status") }));
   }
-  return { remote: away, ...seen, statusError, direct:Boolean(seen.mcp), remembered: recall(), now: Date.now(), open };
+  const { list, ...rest } = seen;
+  return { remote: away, ...rest, ...list, statusError, direct:Boolean(seen.mcp), remembered: recall(), now: Date.now(), open };
 }
 
 async function heavy(s) {

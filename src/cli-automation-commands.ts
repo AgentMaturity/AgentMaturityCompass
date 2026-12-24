@@ -91,7 +91,7 @@ function registerPass(program: Command): void {
     .option("--days <number>", "how long it holds, up to 90 days", "30")
     .option("--from <address>", "a web page that may use it, for example http://localhost:5173; repeat it for more", collect)
     .option("--json", "print one JSON object for a program")
-    .addHelpText("after", "\nExample:\n  amc pass make --name report --days 30 > report.pass\n\nThe pass goes to the output, everything else to the error output.")
+    .addHelpText("after", "\nExample, with a file that only you can read:\n  (umask 077; amc pass make --name report --days 30 > ~/report.pass)\n\nThe pass goes to the output, everything else to the error output.")
     .action(async (opts: MakeOptions) => { await (await import("./cli/passCommand.js")).runPassMake(opts); });
   pass.command("list")
     .description("Show the passes, how long they hold and when they were used.")

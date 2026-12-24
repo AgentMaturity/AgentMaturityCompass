@@ -8,7 +8,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import type { IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
 import { z } from "zod";
-import { verifyUsersConfigSignature } from "../auth/authApi.js";
+import { activeUserRecord, verifyUsersConfigSignature } from "../auth/authApi.js";
 import { replaceSignedList } from "../auth/signedListFiles.js";
 import { verifyWithKey } from "../keys/algorithmPolicy.js";
 import { assertKeysetComplete } from "../keys/keyset.js";
@@ -26,12 +26,15 @@ import { writeStudioAuditEventAsync } from "./studioAudit.js";
 
 export const PASS_HEADER = "x-amc-program-pass";
 export const MOST_DAYS = 90;
+const MOST = 1_000;
 const DAY = 86_400_000, PURPOSE = "config-signature";
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/, SECRET = /^amc_pass_[A-Za-z0-9_-]{43}$/;
 
 const passSchema = z.strictObject({ name: z.string().regex(NAME), sha256: z.string().regex(/^[a-f0-9]{64}$/), from: z.array(z.string().max(300)).max(10),
-  madeBy: z.string().max(200), madeTs: z.number().int(), lastTs: z.number().int(), endedTs: z.number().int().nullable() });
-const listSchema = z.strictObject({ kind: z.literal("amc-program-passes"), v: z.literal(1), passes: z.array(passSchema).max(1_000) });
+  madeBy: z.string().max(200),
+  /** The account of the owner who made it on the page. A pass from a terminal, and one of an earlier AMC, has none. */
+  madeById: z.string().max(200).optional(), madeTs: z.number().int(), lastTs: z.number().int(), endedTs: z.number().int().nullable() });
+const listSchema = z.strictObject({ kind: z.literal("amc-program-passes"), v: z.literal(1), passes: z.array(passSchema).max(MOST) });
 type ProgramPass = z.infer<typeof passSchema>;
 /** A pass as a person sees it. The fingerprint stays in the file. */
 export interface ShownPass { readonly name: string; readonly from: readonly string[]; readonly madeBy: string; readonly madeTs: number; readonly lastTs: number; readonly ended: boolean; readonly usedTs: number | null }
@@ -63,6 +66,12 @@ function readPasses(workspace: string): { readonly passes: readonly ProgramPass[
 
 const isOver = (pass: ProgramPass, now: number): boolean => pass.endedTs !== null || pass.lastTs <= now;
 
+/** A pass ends with the account of its maker, and when that person is no owner any more. Accounts that do not check out speak for nobody. */
+function makerLeft(workspace: string, { madeById }: ProgramPass): boolean {
+  if (madeById === undefined) return false;
+  try { return activeUserRecord(workspace, madeById)?.roles.includes("OWNER") !== true; } catch { return true; }
+}
+
 function readUsed(workspace: string): Record<string, number> {
   try { return z.record(z.string(), z.number()).parse(JSON.parse(readFileSync(usedFile(workspace), "utf8"))); } catch { return {}; }
 }
@@ -79,7 +88,7 @@ export function listPasses(workspace: string, now = Date.now()): ShownPass[] {
   if (read === null) throw refuse(409, "PASSES_UNCHECKED", UNCHECKED);
   const used = readUsed(workspace);
   return read.passes.map(pass => ({ name: pass.name, from: pass.from, madeBy: pass.madeBy, madeTs: pass.madeTs, lastTs: pass.lastTs,
-    ended: isOver(pass, now), usedTs: used[pass.sha256] ?? null })).sort((a, b) => Number(a.ended) - Number(b.ended) || b.madeTs - a.madeTs);
+    ended: isOver(pass, now) || makerLeft(workspace, pass), usedTs: used[pass.sha256] ?? null })).sort((a, b) => Number(a.ended) - Number(b.ended) || b.madeTs - a.madeTs);
 }
 
 /** An agent never gives itself a way in: not in a folder in agent mode, and not when an assistant started this program. */
@@ -93,7 +102,9 @@ function refuseAgents(workspace: string, env: NodeJS.ProcessEnv = process.env): 
 async function change<T>(workspace: string, step: (passes: readonly ProgramPass[]) => { readonly passes: ProgramPass[]; readonly result: T }, assertOwner: () => void): Promise<T> {
   const read = readPasses(workspace);
   if (read === null) throw refuse(409, "PASSES_UNCHECKED", UNCHECKED);
-  const { passes, result } = step(read.passes), list = Buffer.from(`${JSON.stringify({ kind: "amc-program-passes", v: 1, passes }, null, 2)}\n`, "utf8");
+  // Without accounts that check out nobody can say who left, so nothing is written down about it.
+  const known = verifyUsersConfigSignature(workspace).valid;
+  const { passes, result } = step(read.passes.map(pass => known && pass.endedTs === null && makerLeft(workspace, pass) ? { ...pass, endedTs: Date.now() } : pass)), list = Buffer.from(`${JSON.stringify({ kind: "amc-program-passes", v: 1, passes }, null, 2)}\n`, "utf8");
   const authority = capturePurposePublication(workspace, PURPOSE), digest = sha256Hex(list);
   const signed = await signWithPurposeKey(workspace, PURPOSE, Buffer.from(digest, "hex"), { beforeSign: assertOwner });
   const signature = Buffer.from(JSON.stringify({ digestSha256: digest, signature: signed.signature.toString("base64"), signedTs: Date.now(), signer: "auditor" }, null, 2), "utf8");
@@ -131,8 +142,11 @@ export async function makePass(workspace: string, wish: PassWish, actor: PassAct
   await change(workspace, passes => {
     if (passes.some(one => one.name === wish.name && !isOver(one, now))) throw refuse(409, "PASS_NAME_TAKEN", `There is a pass with the name ${wish.name} already. End it first, or choose another name.`);
     // Passes that ended long ago leave the list. The signed record keeps who made and ended them.
-    const kept = passes.filter(one => (one.endedTs ?? one.lastTs) > now - MOST_DAYS * DAY);
-    return { passes: [...kept, { name: wish.name, sha256: sha256Hex(pass), from, madeBy: actor.username, madeTs: now, lastTs, endedTs: null }], result: null };
+    const recent = passes.filter(one => (one.endedTs ?? one.lastTs) > now - MOST_DAYS * DAY), works = recent.filter(one => !isOver(one, now)).length;
+    if (works >= MOST) throw refuse(409, "PASSES_FULL", `This folder has ${MOST} passes that still work. End one first: amc pass end`);
+    // A full list lets go of the passes that ended first.
+    const kept = [...recent].sort((a, b) => Number(isOver(b, now)) - Number(isOver(a, now)) || (a.endedTs ?? a.lastTs) - (b.endedTs ?? b.lastTs)).slice(Math.max(0, recent.length - MOST + 1));
+    return { passes: [...kept, { name: wish.name, sha256: sha256Hex(pass), from, madeBy: actor.username, ...(actor.user === undefined ? {} : { madeById: actor.user }), madeTs: now, lastTs, endedTs: null }], result: null };
   }, assertOwner);
   try { await record(workspace, "PROGRAM_PASS_MADE", { ...actor, name: wish.name, from, lastTs }); }
   catch (error) { await endPass(workspace, wish.name, actor, assertOwner).catch(() => undefined); throw error; } // No pass without its record.
@@ -145,7 +159,8 @@ export async function endPass(workspace: string, name: string, actor: PassActor,
     if (!passes.some(one => one.name === name && !isOver(one, now))) throw refuse(404, "PASS_UNKNOWN", "AMC has no pass with this name that still works. See them with: amc pass list");
     return { passes: passes.map(one => one.name === name && !isOver(one, now) ? { ...one, endedTs: now } : one), result: null };
   }, assertOwner);
-  await record(workspace, "PROGRAM_PASS_ENDED", { ...actor, name });
+  try { await record(workspace, "PROGRAM_PASS_ENDED", { ...actor, name }); }
+  catch { throw refuse(409, "PASS_ENDED_UNRECORDED", `The pass ${name} has ended, and no program can use it any more. AMC could not write that into the record.`); }
 }
 
 async function record(workspace: string, auditType: string, payload: Record<string, unknown>): Promise<void> {
@@ -161,7 +176,7 @@ export const passMayRead = (method: string, pathname: string): boolean => (metho
 
 /** True when a pass that still works names this web page. */
 export function passNamesPage(workspace: string, origin: string, now = Date.now()): boolean {
-  return readPasses(workspace)?.passes.some(pass => !isOver(pass, now) && pass.from.includes(origin)) ?? false;
+  return readPasses(workspace)?.passes.some(pass => !isOver(pass, now) && pass.from.includes(origin) && !makerLeft(workspace, pass)) ?? false;
 }
 
 /** What could speak for somebody else. A pass comes alone. */
@@ -178,7 +193,7 @@ export function passAtDoor(request: { readonly workspace: string; readonly metho
   const sent = headers[PASS_HEADER], sha256 = typeof sent === "string" && SECRET.test(sent) ? sha256Hex(sent) : null;
   const pass = sha256 === null ? undefined : read.passes.find(one => one.sha256 === sha256);
   if (pass === undefined) return no(401, "PASS_UNKNOWN", "AMC does not know this pass.");
-  if (isOver(pass, now)) return no(401, "PASS_ENDED", "This pass has ended. The owner can make a new one in AMC under Connections.");
+  if (isOver(pass, now) || makerLeft(workspace, pass)) return no(401, "PASS_ENDED", "This pass has ended. The owner can make a new one in AMC under Connections.");
   // A browser says where a page comes from. Without `Origin` it is a page of AMC itself or an address that was opened, and neither uses a pass.
   const page = headers.origin, site = headers["sec-fetch-site"];
   if (page === undefined ? site !== undefined : !pass.from.includes(page)) return no(403, "PASS_PAGE", "This pass does not name the web page that uses it. The owner can make one that does.");
