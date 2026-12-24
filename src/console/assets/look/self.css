@@ -1,6 +1,6 @@
 :root {
   --lit: var(--lume);
-  --track: var(--line-2);
+  --track: color-mix(in srgb, var(--ink) 18%, transparent);
   --tick-off: var(--edge);
   --y-white: var(--compass-light-bg);
   --y-black: var(--compass-dark-bg);
