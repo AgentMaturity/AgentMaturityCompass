@@ -9,7 +9,7 @@ import { openChat } from "./flow.js";
 import { isPrivate } from "./private.js";
 import { setups } from "./server.js";
 
-const LEVELS = ["off", "low", "medium", "high", "max"];
+const LEVELS = ["off", "low", "medium", "high", "xhigh", "max"];
 /** Whether one chat asks for more than its set-up gives. AMC checks the same (src/studio/chatSetup.ts). */
 export function looser(id, signed, asked) {
   if (asked === signed) return false;

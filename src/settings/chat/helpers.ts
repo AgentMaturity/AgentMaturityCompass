@@ -6,7 +6,8 @@ const refusal = ({ tools, noHelpers }: ChatAi): string | null =>
   tools !== "workspace" ? "Helpers read the files of a folder. Start a chat with a folder first." : noHelpers ?? null;
 
 const only = <V extends boolean | number | string>(value: V, why: string) => ({ values: [value], known: [value], needs: value, why });
-const WITHOUT = "Helpers cannot work in this chat.";
+/** Without helpers the switch says why, and the other three would only stand in the way. */
+const absent = <V extends number | string>(value: V) => ({ ...only(value, "Helpers cannot work in this chat."), never: true as const });
 /** A helper ends before the answer does, so that the AI can still use what the others found. */
 function minutes({ answerMinutes = 60 }: ChatAi) {
   const most = Math.max(1, answerMinutes - 1), values = Array.from({ length: most }, (_, index) => index + 1);
@@ -18,9 +19,9 @@ function minutes({ answerMinutes = 60 }: ChatAi) {
 const nothing = (): Record<string, never> => ({});
 export const HELPERS: ChatOptions = {
   "chat.helpers": { takes: ai => { const why = refusal(ai); return why === null ? undefined : only(false, why); }, program: nothing },
-  "chat.helpers.may": { takes: ai => refusal(ai) === null ? undefined : only("read", WITHOUT), program: nothing },
-  "chat.helpers.at-once": { takes: ai => refusal(ai) === null ? undefined : only(3, WITHOUT), program: nothing },
-  "chat.helpers.minutes": { takes: ai => refusal(ai) === null ? minutes(ai) : only(5, WITHOUT), program: nothing }
+  "chat.helpers.may": { takes: ai => refusal(ai) === null ? undefined : absent("read"), program: nothing },
+  "chat.helpers.at-once": { takes: ai => refusal(ai) === null ? undefined : absent(3), program: nothing },
+  "chat.helpers.minutes": { takes: ai => refusal(ai) === null ? minutes(ai) : absent(5), program: nothing }
 };
 
 export interface HelperLimits {
