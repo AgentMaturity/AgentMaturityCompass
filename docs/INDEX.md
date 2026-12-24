@@ -86,6 +86,7 @@ Start with a question, give an agent a job or check a signed record. Historical 
 - [SDK](SDK.md)
 - [Agent Loop Continuity](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/AGENT_LOOP_CONTINUITY.md): `--continue`, plan mode, steering over IPC, `--stop` run limits, AMC.md and `@path` imports, per-turn context accounting
 - [Ask one question](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ASK.md): `amc ask` at a terminal, behind a pipe and in a script
+- [Have a change reviewed](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/REVIEW.md): `amc review` for the changes of a folder, a branch or a file
 - [Headless native runs](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_HEADLESS.md): stdin prompt, `--output-format text|json|stream-json`, exit codes
 - [Agent Client Protocol](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ACP.md): `amc acp` for Zed and JetBrains, permission requests, tool kinds, negotiation with the SDKs
 - [ACP delegates and cross-vendor review](ACP_DELEGATES.md): AMC as an ACP client that hands one task to a reviewed external agent, what it controls and what it does not, and `amc eval cross-review`
