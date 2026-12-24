@@ -3,6 +3,7 @@ import { withStudio } from "../withStudio.js";
 import { BUSY_MAC, startBrowser, withLook } from "./standIn.js";
 import { answer, review } from "./connectionsStandIn.js";
 import { clinic } from "./clinic.js";
+import { keyStore } from "./keyStandIn.js";
 
 test("the messages fixture keeps the channel choice and the closed places flag", () => {
   expect(answer("/integrations/status","GET")).toMatchObject({body:{placesOpen:false,status:{channels:[{id:"ops"}]}}});
@@ -87,6 +88,25 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Connections", { timeo
         expect(actions).toEqual(["preview","apply"]);
         expect(await clean()).toBe(true);
       }, {}, {instead:answer});
+    } finally { await browser.close(); }
+  });
+
+  test("what is left at the company of a key stands there after one press", async () => {
+    const browser = await startBrowser();
+    try {
+      await withLook(browser, async ({ page, console: base, trouble }) => {
+        const asked: unknown[] = [];
+        page.on("request", r => { if (r.url().endsWith("/connections/keys") && r.postDataJSON().action === "left") asked.push(r.postDataJSON()); });
+        await page.goto(base + "/integrations?open=key:openrouter");
+        const button = page.getByRole("button", { name: "What is left?" });
+        await button.waitFor();
+        expect(asked).toEqual([]);
+        await button.click();
+        await page.getByText("leaves $7.50 of $10.00").waitFor();
+        expect(asked).toEqual([{ action: "left", provider: "openrouter" }]);
+        expect(await page.getByRole("link", { name: "Open OpenRouter's page" }).getAttribute("href")).toBe("https://openrouter.ai/settings/credits");
+        expect(trouble).toEqual([]);
+      }, {}, { instead: answer, chat: clinic({ keys: keyStore({ saved: ["openrouter"] }) }) });
     } finally { await browser.close(); }
   });
 

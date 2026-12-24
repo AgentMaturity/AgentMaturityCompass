@@ -4,6 +4,7 @@ import { recall } from "../chat/ais.js";
 import { keys, options, plan } from "../chat/server.js";
 import { installed } from "../home/routes.js";
 import { timeLeft, watchRecord, waiting } from "./review.js";
+import { askAtOpen } from "./aiMore.js";
 import { wires } from "./art.js";
 import { ais, buckets, family, hooks } from "./facts.js";
 
@@ -148,6 +149,7 @@ export function mount(main, api) {
   const clean = wires(main), s = api.state;
   if (s.review && main.querySelector(".l-review")) return mountReview(main,api,clean);
   if (s.changing || (s.completed && !s.waitUntil)) return clean;
+  askAtOpen(api);
   const check = () => { if (!editing()) void refresh(api); };
   const clearAddress = () => {
     const field = main.querySelector("#teams-address");
