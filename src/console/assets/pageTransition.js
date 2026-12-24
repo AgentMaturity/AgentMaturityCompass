@@ -39,6 +39,14 @@
   useTheme(kept);
   globalThis.amcUseTheme = useTheme;
   computer.addEventListener("change", () => { if (document.documentElement.dataset.themeAuto !== undefined) useTheme("auto"); });
+  // A page on paper has the colours of Light. Afterwards the look from before is back.
+  let before = null;
+  addEventListener("beforeprint", () => {
+    const { dataset } = document.documentElement;
+    before ??= dataset.themeAuto === undefined ? dataset.theme : "auto";
+    dataset.theme = "light";
+  });
+  addEventListener("afterprint", () => { if (before) useTheme(before); before = null; });
   // "Text size" (look.text-size). base.css makes the whole page larger by --z, and a media rule asks the window, not the
   // room that is left. So the px of the rules about width and height grow with the page. At the usual size nothing changes.
   // "Stronger contrast" (look.contrast): Always lets the rules for more contrast count without the wish of the computer.

@@ -541,3 +541,69 @@ main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] a {
     opacity: 1;
   }
 }
+
+/* ---- on paper ---- */
+
+/* The words of the page and every warning stay. The land, the bars and the shadows go. What scrolls stands there in full.
+   !important, because the sheet of a page comes after this one. The colours are the ones of Light (pageTransition.js). */
+@media print {
+  .sky,
+  .field,
+  .top,
+  .tabs,
+  .skip {
+    display: none !important;
+  }
+
+  *,
+  ::before,
+  ::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  main * {
+    max-height: none !important;
+  }
+
+  .world {
+    min-height: 0;
+  }
+
+  .page {
+    padding-block: 0 !important;
+  }
+
+  .seal {
+    filter: none !important;
+  }
+
+  /* White words on a dark ground are gone when the ground is not printed. So what is chosen keeps its ground. */
+  :is([aria-pressed="true"], [aria-current], [aria-selected="true"]) {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  main :is(pre, .table-wrap, .scroll) {
+    overflow: visible !important;
+    white-space: pre-wrap;
+  }
+
+  main .table-wrap {
+    white-space: normal;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  :is(tr, li, h1, h2, h3, .btn) {
+    break-inside: avoid;
+  }
+
+  :is(h1, h2, h3) {
+    break-after: avoid;
+  }
+}

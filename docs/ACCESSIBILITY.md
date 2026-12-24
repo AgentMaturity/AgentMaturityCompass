@@ -26,6 +26,8 @@ External standards used for this review:
 
 Open your picture menu, choose **Settings**, then **Look and reading**. Your choices count at once. They stay with your account, or in this browser when you have no account. Nothing of the look goes into a record.
 
+A page that you print or keep as a PDF has dark words on white, also when AMC is dark. Boxes that scroll are open, and the bars are gone. Warnings stay. A printed page is not the record. The file for an auditor comes from the case file on the page **Evidence**.
+
 - **Text size** makes every page of the console larger or smaller, in five steps from 90 to 150 per cent. AMC also follows the standard text size of your browser. In a narrow window the text grows less, so that nothing is cut. The zoom keys of the browser still work, and both count together.
 - **Colour of AMC** gives the console another colour: teal, blue, violet, pink or grey. Amber still means that something waits, and red still means stop. The sign and the seal of AMC stay green.
 - **Stronger contrast** (Pro) makes words and lines stand out more in AMC alone. **Like your computer** follows the wish that you set for the whole computer.

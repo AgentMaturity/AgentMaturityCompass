@@ -13,3 +13,5 @@ The pages about traces look like the rest of AMC: **Records you were asked to ju
 Every page writes dates and times in one form. It takes the order and the clock from your computer. In the Pro view of **Look and reading** you can choose another **Order of a date** and a **Clock** with 12 or 24 hours. The month is a word or the year stands first. The review packet now takes its dates in your own time and shows the world time that goes into it.
 
 **Stronger contrast** (Pro) gives AMC darker words, full lines and solid panels without a change to your computer.
+
+A page that you print, or keep as a PDF, has dark words on white. The bars and shadows are gone, boxes that scroll stand there in full, and every warning stays.

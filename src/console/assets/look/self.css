@@ -461,11 +461,12 @@ form.y-find { grid-template-columns: auto minmax(0,1fr) auto; }
 .y-foot .note h2 { margin-bottom: 14px; font-size: 22px; }
 
 @media (max-width: 1100px) { .y-alone .y-set { --k: 1; } }
-@media (max-width: 860px) {
+@media screen and (max-width: 860px) {
   .y-users :is(tbody,tr,td) { display: block; }
   .y-users thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
   .y-users { display: block; }
 }
+@media print { .y-users :is(th, td):nth-child(4) { overflow-wrap: normal; } }
 .y-text .y-about { font-size: 18px; letter-spacing: normal; }
 .y-files .row { display: grid; align-items: center; padding: 10px 16px; gap: 10px; }
 .y-sets dd { margin: 0; }
