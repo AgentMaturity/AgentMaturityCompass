@@ -38,7 +38,7 @@ function mark(id, value) {
   else if (id === "look.motion") root.toggleAttribute("data-calm", value === false);
   else if (id.startsWith("look.") && value === null) root.removeAttribute(`data-${id.replaceAll(".", "-")}`);
   else if (id.startsWith("look.")) root.setAttribute(`data-${id.replaceAll(".", "-")}`, String(value));
-  if (id === "look.text-size") globalThis.amcUseSize?.();
+  if (id === "look.text-size" || id === "look.contrast") globalThis.amcUseSize?.();
 }
 
 export function useChoices(values) {

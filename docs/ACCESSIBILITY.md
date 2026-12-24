@@ -28,6 +28,7 @@ Open your picture menu, choose **Settings**, then **Look and reading**. Your cho
 
 - **Text size** makes every page of the console larger or smaller, in five steps from 90 to 150 per cent. AMC also follows the standard text size of your browser. In a narrow window the text grows less, so that nothing is cut. The zoom keys of the browser still work, and both count together.
 - **Colour of AMC** gives the console another colour: teal, blue, violet, pink or grey. Amber still means that something waits, and red still means stop. The sign and the seal of AMC stay green.
+- **Stronger contrast** (Pro) makes words and lines stand out more in AMC alone. **Like your computer** follows the wish that you set for the whole computer.
 - **Order of a date** and **Clock** (Pro) decide how the pages write a day and a time. At the start they follow your computer. The month is always a word, or the year stands first, so nobody can mix up day and month. Times use the time zone of your computer. Signed records keep their exact world time.
 - **Easy to tell apart**, in the same list, is for people who mix up red and green. Good is blue, waiting is yellow, and stop is orange in the dark look and brown in the light one.
 

@@ -11,3 +11,5 @@ The main pages look calmer. The picture of the dark and the light look in the se
 The pages about traces look like the rest of AMC: **Records you were asked to judge**, **Search the traces of this agent**, project metrics, the prompt playground and prompt stages. They have the same six places on top and follow your colour, your text size and dark or light. **From** and **Until** take a date and a time instead of a long number.
 
 Every page writes dates and times in one form. It takes the order and the clock from your computer. In the Pro view of **Look and reading** you can choose another **Order of a date** and a **Clock** with 12 or 24 hours. The month is a word or the year stands first. The review packet now takes its dates in your own time and shows the world time that goes into it.
+
+**Stronger contrast** (Pro) gives AMC darker words, full lines and solid panels without a change to your computer.

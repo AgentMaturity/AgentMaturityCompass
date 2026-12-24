@@ -41,15 +41,20 @@
   computer.addEventListener("change", () => { if (document.documentElement.dataset.themeAuto !== undefined) useTheme("auto"); });
   // "Text size" (look.text-size). base.css makes the whole page larger by --z, and a media rule asks the window, not the
   // room that is left. So the px of the rules about width and height grow with the page. At the usual size nothing changes.
+  // "Stronger contrast" (look.contrast): Always lets the rules for more contrast count without the wish of the computer.
   const SIZES = { 90: .9, 110: 1.1, 125: 1.25, 150: 1.5 }, LEAST_ROOM = 320, firstWords = new WeakMap();
-  let scale = 1;
+  let scale = 1, contrast = false;
+  const fitted = (first) => {
+    const sized = scale === 1 ? first : first.replace(/((?:min|max)-(?:width|height):\s*)([\d.]+)px/g, (_, name, px) => `${name}${px * scale}px`);
+    return contrast ? sized.replace(/\(prefers-contrast:\s*more\)/g, "all") : sized;
+  };
   const fitRules = (rules) => {
     for (const rule of rules) {
       // The six rules for large windows set --auto. They ask for the real window.
       if (rule instanceof CSSMediaRule && !rule.cssRules[0]?.style?.getPropertyValue("--auto")) {
         const first = firstWords.get(rule) ?? rule.media.mediaText;
         firstWords.set(rule, first);
-        const now = scale === 1 ? first : first.replace(/((?:min|max)-(?:width|height):\s*)([\d.]+)px/g, (_, name, px) => `${name}${px * scale}px`);
+        const now = fitted(first);
         if (now !== rule.media.mediaText) rule.media.mediaText = now;
       }
       if (rule.cssRules) fitRules(rule.cssRules);
@@ -62,8 +67,10 @@
     const want = (SIZES[root.dataset.lookTextSize] ?? 1) * parseFloat(style.fontSize) / 16;
     const text = Math.min(want, Math.max(1, innerWidth / step / LEAST_ROOM)), next = text === 1 ? 1 : step * text;
     if (root.style.getPropertyValue("--text") !== String(text)) root.style.setProperty("--text", String(text));
-    if (next === scale && !newSheet) return;
+    const always = root.dataset.lookContrast === "always";
+    if (next === scale && always === contrast && !newSheet) return;
     scale = next;
+    contrast = always;
     for (const sheet of document.styleSheets) {
       try { fitRules(sheet.cssRules); } catch { /* a sheet that this page may not read keeps its rules */ }
     }

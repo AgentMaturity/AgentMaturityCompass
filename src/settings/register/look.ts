@@ -19,6 +19,11 @@ export const LOOK_SETTINGS = {
     group: "look", title: "How much you see", help: "Simple shows what you need now. Pro adds tables, files, commands and more settings.", find: "detail expert advanced depth", page: true, takesEffect: "now",
     control: { kind: "choice", values: { simple: "Simple", pro: "Pro" }, default: "simple" }
   },
+  "look.contrast": {
+    group: "look", title: "Stronger contrast", help: "Darker words on light, lighter words on dark, full lines and solid panels, in AMC alone.",
+    find: "contrast eyes reading see accessibility", page: true, pro: true, takesEffect: "now",
+    control: { kind: "choice", values: { auto: "Like your computer", always: "Always" }, default: "auto" }
+  },
   "look.date-order": {
     group: "look", title: "Order of a date", help: "How the pages write a day. The month is always a word, or the year stands first. Signed records keep their exact world time.",
     find: "date day month year format american iso", page: true, pro: true, takesEffect: "now",
@@ -34,7 +39,7 @@ export const LOOK_SETTINGS = {
     control: { kind: "switch", default: true }
   },
   "look.motion": {
-    group: "look", title: "Pictures may move", help: "Off stops movement in AMC. Your computer can also turn movement off.", find: "motion animation reduce movement", page: true, takesEffect: "now",
+    group: "look", title: "Pictures may move", help: "On follows your computer. Off stops all movement in AMC.", find: "motion animation reduce movement", page: true, takesEffect: "now",
     control: { kind: "switch", default: true }
   }
 } as const satisfies Record<string, Setting>;
