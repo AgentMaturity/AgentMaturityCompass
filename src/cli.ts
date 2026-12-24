@@ -2414,7 +2414,7 @@ program
       process.exit(result.ok ? 0 : 1);
       return;
     }
-    process.stdout.write(fold(result.text, "") + "\n\n");
+    process.stdout.write(result.text.split("\n").map(line => line.startsWith("    ") ? line : fold(line, "")).join("\n") + "\n\n"); // a command stays in one piece
     const fmt = await import("./cliFormat.js");
     // Every failing or warning check names its own fix; print those verbatim,
     // blocking ones first, so the operator copies rather than hunts. A warning

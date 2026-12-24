@@ -3,6 +3,7 @@
 //
 //   id      its name, and the start of the names of its acts, for example "copies-measure"
 //   group   where it stands (SETTING_GROUPS in src/settings/settingTypes.ts)
+//   first   true when it stands above the settings of its group
 //   lines   (data, s) => [{ title, text, control, find, result }]. `find` holds more words for the search. `result` is what
 //           the button found out: it stands in place of the text and is read aloud
 //   more    (data, s) => what stands below the lines, for example a table or a command
