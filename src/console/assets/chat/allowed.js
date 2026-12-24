@@ -6,13 +6,12 @@ import { html } from "../look/html.js";
 
 const PATH = "/api/v1/approvals/standing";
 
-/** Never an error for the page: a list that AMC cannot give only leaves its line out. */
-export async function readAllowed(sessionId) {
-  try {
-    const { steps, others } = await apiNativeRequest(PATH + (sessionId ? "?sessionId=" + encodeURIComponent(sessionId) : ""));
-    return [steps, others].flatMap(rows => Array.isArray(rows) ? rows : []);
-  } catch { return []; }
+async function read(sessionId) {
+  const { steps, others } = await apiNativeRequest(PATH + (sessionId ? "?sessionId=" + encodeURIComponent(sessionId) : ""));
+  return [steps, others].flatMap(rows => Array.isArray(rows) ? rows : []);
 }
+/** Never an error for Approvals: a list that AMC cannot give only leaves its part out. */
+export const readAllowed = () => read().catch(() => []);
 
 /** `here`: the chat itself shows them. Approvals has no chat, so each one names its agent. */
 export function allowedSteps(steps, here = false) {
@@ -30,17 +29,22 @@ export function allowedSteps(steps, here = false) {
       ${id && html`<button type="button" class="btn" data-act="allowed-end" data-val="${id}">End the exception</button>`}</div>`)}`;
 }
 
-/** Above the message bar. Read again when another chat is open or the work of this one began or stopped. */
+/**
+ * Above the message bar. Read again when another chat is open, when the work of this one began or stopped, and when it asks
+ * something new: a question can mean that somebody ended a yes elsewhere. After a failed read the last list stays, and the
+ * next drawing reads again.
+ */
 export function loadAllowed(api, again = false) {
   const task = api.state.chat?.task, sessionId = task?.sessionId;
   if (!sessionId || task.helperId || task.tools !== "workspace" || api.state.stale || document.hidden) return;
-  const key = sessionId + " " + task.state;
+  const key = [sessionId, task.state, ...(task.approvals ?? []).map(({ approvalRequestId }) => approvalRequestId)].join(" ");
   if (!again && api.state.allowed?.key === key) return;
   api.set({ allowed: { key, sessionId, steps: api.state.allowed?.sessionId === sessionId ? api.state.allowed.steps : [] } });
-  void readAllowed(sessionId).then(steps => {
+  void read(sessionId).catch(() => null).then(steps => {
     const { allowed } = api.state;
-    if (api.state.signedOut || allowed?.key !== key || JSON.stringify(allowed.steps) === JSON.stringify(steps)) return;
-    api.draw({ allowed: { ...allowed, steps } });
+    if (api.state.signedOut || allowed?.key !== key) return;
+    if (steps === null) api.set({ allowed: { ...allowed, key: "" } });
+    else if (JSON.stringify(allowed.steps) !== JSON.stringify(steps)) api.draw({ allowed: { ...allowed, steps } });
   });
 }
 
@@ -50,15 +54,18 @@ export const smallRuns = ({ task, allowed }) => Boolean(task?.sessionId && allow
 
 export const allowedHere = ({ task, allowed }) => task?.sessionId && allowed?.sessionId === task.sessionId ? allowedSteps(allowed.steps, true) : "";
 
-async function end(id, button, api, read) {
+/** The rest of the list, when AMC ended one line and could not give the list again. */
+const without = (id, steps) => steps?.filter(step => step.id !== id) ?? [];
+
+async function end(id, button, api, reread) {
   button.disabled = true;
   try {
     const { signed } = await apiNativeRequest(`${PATH}/${encodeURIComponent(id)}/end`, { method: "POST", body: {}, nativeCsrfToken: getCurrentUser()?.nativeCsrfToken });
-    await read();
+    await reread();
     api.toast((id.startsWith("sex_") ? "The exception is over, and the rule counts again." : "AMC asks again.") + (signed ? "" : " It could not sign the end, so the record holds it without a signature."));
   } catch (error) {
     button.disabled = false;
-    if (error.status === 404) await read();
+    if (error.status === 404) await reread();
     api.toast(error.status === 404 ? "This step asks already." : "AMC did not confirm this. Try again.");
   }
 }
@@ -66,6 +73,6 @@ async function end(id, button, api, read) {
 /** The press in the chat, and the one on Approvals. */
 export const endHere = (id, button, api) => end(id, button, api, async () => {
   const { allowed } = api.state;
-  if (allowed) api.draw({ allowed: { ...allowed, steps: await readAllowed(allowed.sessionId) } });
+  if (allowed) api.draw({ allowed: { ...allowed, steps: await read(allowed.sessionId).catch(() => without(id, allowed.steps)) } });
 });
-export const endAnywhere = (id, button, api) => end(id, button, api, async () => api.draw({ allowed: await readAllowed() }));
+export const endAnywhere = (id, button, api) => end(id, button, api, async () => api.draw({ allowed: await read().catch(() => without(id, api.state.allowed)) }));
