@@ -1,5 +1,5 @@
 /**
- * A person's own list of chats: what is put away, the words that were said in them, and deleting them. The person comes from the
+ * A person's own list of chats: what is put away, the words that were said in them, a file with them, and deleting them. The person comes from the
  * sign-in at this computer and never from the request, and nothing here writes a record of work:
  * a deletion leaves a note (src/studio/nativeTaskLocalData.ts, nativeTaskSearch.ts, nativeTaskDelete.ts).
  */
@@ -11,6 +11,7 @@ import { assertDeletable, copiesOf, deleteChatWords, deleteQuestion, earlierPart
 import { NativeTaskDescriptors, visible } from "../studio/nativeTaskDescriptors.js";
 import { chatMarks, chatNumber, markChange, markChats } from "../studio/nativeTaskLocalData.js";
 import { nativeTaskNames } from "../studio/nativeTaskNames.js";
+import { chatFile } from "../studio/nativeTaskExport.js";
 import { LONGEST_SEARCH, searchChats } from "../studio/nativeTaskSearch.js";
 import { NativeTaskServiceError, type NativeTaskActor } from "../studio/nativeTaskTypes.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
@@ -29,6 +30,8 @@ const yes = z.strictObject({ confirmed: z.literal(true) });
 const TERMINAL = /^\/api\/v1\/chats\/terminal\/([a-zA-Z0-9_-]{8,128})$/, GO_ON = /^\/api\/v1\/chats\/terminal\/([a-zA-Z0-9_-]{8,128})\/go-on$/;
 const goOn = z.strictObject({ clientRequestId: z.uuid() });
 const DELETE = /^\/api\/v1\/chats\/([a-f0-9]{64})\/delete-words$/;
+const PAGE = /^\/api\/v1\/chats\/([a-zA-Z0-9_-]{8,128})\/page$/;
+const fileQuery = z.strictObject({ agentId: z.string(), as: z.enum(["html", "json"]) });
 const agentQuery = z.strictObject({ agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/).optional() });
 
 const forPage = ({ number, name, ai, at, messages, state }: ChatRow) => ({ number, name, ai, at, messages, state });
@@ -46,8 +49,8 @@ export async function handleChatsRoute(
 
   const query = [...new URL(req.url ?? "/", "http://amc.invalid").searchParams];
   /** The person with the agent whose chats the page shows. */
-  const actor = (): NativeTaskActor => {
-    const { agentId } = agentQuery.parse(Object.fromEntries(query));
+  const actor = (asked = Object.fromEntries(query)): NativeTaskActor => {
+    const { agentId } = agentQuery.parse(asked);
     // The session of this computer sees plain chats only (`visible`).
     return { principalId: native.principalId, thisComputer: native.admissionActor?.thisComputer, demo: false, agentId: resolveAgentId(workspace, agentId) };
   };
@@ -97,6 +100,12 @@ export async function handleChatsRoute(
         admit: ({ provider, tools }) => assertNativeExecutionIdentity({ actor: native.admissionActor, provider, tools }) });
       const { name } = chatMarks(person).marks[session] ?? {};
       apiSuccess(res, name ? native.service.title(me, task.taskId, { title: name }) : task, 202);
+    } else if (PAGE.test(pathname) && method === "GET") {
+      const { agentId, as } = fileQuery.parse(Object.fromEntries(query)), me = actor({ agentId }), number = PAGE.exec(pathname)![1]!;
+      const own = new NativeTaskDescriptors(workspace).list(true).find(chat => chat.taskId === number && visible(me, chat));
+      const session = own ? own.sessionId : oneOfTerminal(me, number).sessionId;
+      if (session === null) throw new NativeTaskServiceError("NO_SESSION", 409, "Nothing was said in this chat yet, so there is nothing to save.");
+      apiSuccess(res, chatFile(workspace, session, as));
     } else if (DELETE.test(pathname) && (method === "GET" || method === "POST")) {
       const me = actor(), number = DELETE.exec(pathname)![1]!, descriptors = new NativeTaskDescriptors(workspace), all = descriptors.list(true);
       const mine = all.filter(chat => visible(me, chat)), task = mine.find(chat => chat.taskId === number);

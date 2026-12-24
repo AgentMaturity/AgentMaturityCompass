@@ -106,3 +106,34 @@
   display: block;
   margin-top: 8px;
 }
+
+/* A whole chat as a page, to print. */
+.c-whole h1 {
+  margin: 0 0 20px;
+  font-size: 26px;
+}
+
+.c-whole section {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.c-whole section + section {
+  margin-top: 26px;
+}
+
+.c-whole h2 {
+  margin: 18px 0 6px;
+  color: var(--ink-3);
+  font-size: 15px;
+  break-after: avoid;
+}
+
+.c-whole section > h2:first-child {
+  margin-top: 0;
+}
+
+/* The line for the person who checks a saved file. */
+.c-hand {
+  margin: 14px 0;
+}

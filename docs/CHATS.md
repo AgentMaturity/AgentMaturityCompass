@@ -1,6 +1,6 @@
 # Your chats
 
-This page says how you sort your chats and find them again, what ends a chat, how you delete one, and where AMC keeps your order.
+This page says how you sort your chats and find them again, what ends a chat, how you save or delete one, and where AMC keeps your order.
 
 ## Put a chat away and bring it back
 
@@ -48,6 +48,22 @@ A chat that worked with a folder can go on in a copy that has everything: your w
 When a step had a very long result, the AI saw its beginning and its end. The copy holds the same. The whole text stays in the old chat. When the AI of the copy asks for it, AMC says so. When you delete the words of the old chat, the whole text goes too.
 
 AMC cannot copy a chat with sound, a chat with pictures that you sent on the page, a chat in which Gemini or Ollama used tools, and a chat whose last answer did not end. A chat that holds only words goes on as words with every AI.
+
+## Save a chat
+
+Open the menu of a chat and choose **Save it as a file**:
+
+- **Text (Markdown)** has every question and answer, with the AI and the time.
+- **Print or save as PDF** shows the whole chat as a page. **Print** opens the print window of your browser, which can also save a PDF.
+
+With **Pro** there are two more, for somebody who has to check that nothing was changed:
+
+- **Every word, for somebody who checks it** saves the signed record together with your messages, the answers and the results of tools. In a browser it is a page that opens without AMC, in the Mac app a `.json` file. All words stand in it in clear, so whoever gets the file can read them. AMC hides keys and passwords that it recognizes. When the rules of the folder keep its record encrypted, AMC saves no such file.
+- **The signed record without the words** lists each step with its time and its signature. It can still hold what a step wanted to do, an error text of an AI company, and parts of an answer of Gemini. Only an owner or an auditor can save it.
+
+After that AMC shows the command that checks the file, `amc session verify-export`, with a fingerprint. Send that line another way than the file, for example by phone: somebody who changes the file could change the line too. The check says whether the file still is what this AMC signed. It does not say whether an answer is right.
+
+You can save a chat that is still open. Later messages are not in the file. In the terminal `amc session export <number> --out chat.html --include-content --decrypt-content` does the same.
 
 ## Delete a chat
 
@@ -132,6 +148,7 @@ The file holds 2,000 marks at most. Without an account on this computer, or when
 | `GET /api/v1/chats/terminal?agentId=` | The chats that were begun in the terminal, and notes about those that are not there |
 | `GET /api/v1/chats/terminal/<number>?agentId=` | One of them, with its words and steps |
 | `POST /api/v1/chats/terminal/<number>/go-on?agentId=` | Copies it into a new chat: `{"clientRequestId":"<uuid>"}`. The same number gives the same copy |
+| `GET /api/v1/chats/<number>/page?agentId=&as=html` | The whole chat with every word, as a page or with `as=json` as JSON, and the fingerprint for the check |
 | `GET /api/v1/chats/<number>/delete-words?agentId=` | Says whether AMC can delete the words of the chat, and what you should know first. Changes nothing |
 | `POST /api/v1/chats/<number>/delete-words?agentId=` | Deletes the words of a chat that is closed for good: `{"confirmed":true}` |
 

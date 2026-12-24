@@ -79,6 +79,9 @@ export interface SessionExportVerifyOptions {
   readonly acceptUnverifiableContent?: boolean;
 }
 
+/** The folder keeps its payloads encrypted, so no words go into a file. */
+export class SessionKeptEncrypted extends Error {}
+
 function ledgerRowKeyPem(workspace: string): string {
   return boundProviderKey(workspace, "ledger-row")?.publicKeyPem ?? getPublicKeyPem(workspace, "monitor");
 }
@@ -170,7 +173,7 @@ export function buildSessionExport(options: { workspace: string; sessionId: stri
   if (errors.length > 0) throw new Error(`session ${options.sessionId} cannot be exported under the current ledger-row key: ${errors.slice(0, 3).join("; ")}`);
   const encrypted = options.includeContent ? underLedgerEncryption(options.workspace, rows) : null;
   if (encrypted !== null) {
-    throw new Error(`${encrypted}; an export with content would carry decrypted payloads. Export digests only (omit --include-content).`);
+    throw new SessionKeptEncrypted(`${encrypted}; an export with content would carry decrypted payloads. Export digests only (omit --include-content).`);
   }
   const atRest = options.includeContent && options.decryptContent !== true ? encryptedAtRest(options.workspace, rows) : null;
   if (atRest !== null) {
@@ -181,6 +184,12 @@ export function buildSessionExport(options: { workspace: string; sessionId: stri
   return { schema: SESSION_EXPORT_SCHEMA, exportedAt, sessionId: options.sessionId, monitorPublicKeyPem: pem,
     monitorKeyFingerprint: sha256Hex(pem), record, rows, content: options.includeContent ? exportContent(options.workspace, rows) : null,
     usage: projectNativeRunUsage(rows, options.sessionId, exportedAt) };
+}
+
+/** What of the content is really in the document: a part that could not be read stands there without its words. */
+export function exportedContent({ content }: Pick<SessionExportDocument, "content">): { readonly read: number; readonly missing: number; readonly cut: number } {
+  const parts = Object.values(content ?? {}), read = parts.filter(part => "text" in part);
+  return { read: read.length, missing: parts.length - read.length, cut: read.filter(part => part.source === "spill" || part.truncated || part.redactions > 0).length };
 }
 
 const DOCUMENT_KEYS = new Set<keyof SessionExportDocument>(["schema", "exportedAt", "sessionId", "monitorPublicKeyPem", "monitorKeyFingerprint", "record", "rows", "content", "usage", "workspaceNotice"]);
