@@ -98,6 +98,8 @@ export interface NativeTaskToolScope {
   readonly message: string;
   /** The ways that a message here may have (src/studio/chatWay.ts), and whether the AI may ask the person questions in a new chat. */
   readonly ways?: readonly NativeTaskWay[]; readonly questions?: true;
+  /** Every tool that a new chat of the page has here. A chat with fewer tools names the ones that it keeps (`toolNames`). */
+  readonly chatTools?: readonly string[];
 }
 export interface NativeTaskConfiguration {
   readonly detachedAvailable?: boolean;

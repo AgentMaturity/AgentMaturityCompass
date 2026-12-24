@@ -258,7 +258,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       const unmet = workspaceToolBlockers(workspace, readiness.blockers);
       toolBlockers = !supportedTools.length && !unmet.blockers.length ? ["None of the signed tools can run in this Studio session."] : unmet.blockers;
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
-      if (ready && !actor.demo) folder = { ways: waysHere(workspace, actor.agentId), ...(asksHere(workspace, actor, selectSupportedNativeTools(tools)) ? { questions: true } : {}) };
+      if (ready && !actor.demo) folder = { ways: waysHere(workspace, actor.agentId), chatTools: namesForNewChat(workspace, { ...actor, pageChat: true }, supportedTools.map(t => t.name), selectSupportedNativeTools(tools), false), ...(asksHere(workspace, actor, selectSupportedNativeTools(tools)) ? { questions: true } : {}) };
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
     const providers = webOptions(workspace, actor, await describeProviders(actor.demo, actor.plan));
     return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: LIMITS,
@@ -509,14 +509,15 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           const tools = loadVerifiedToolsConfigSnapshot(workspace);
           const available = offeredTools(tools).map(tool => tool.name);
           const pinned = tools.signatureValid && !!input.toolsDigest && tools.digestSha256 === input.toolsDigest;
-          if (input.toolNames && (!pinned || input.toolNames.some(name => !available.includes(name))))
+          const forChat = namesForNewChat(workspace, actor, available, selectSupportedNativeTools(tools), !!input.detached);
+          if (input.toolNames && (!pinned || input.toolNames.some(name => !available.includes(name) && !forChat.includes(name))))
             throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Choose them again.");
           if (input.validation && (actor.demo || input.tools !== "workspace" || !pinned
             || !needed?.every(name => (!input.toolNames || input.toolNames.includes(name)) && available.includes(name))))
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
           if (!pinned) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them again before you start this chat.");
           if (!available.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
-          admittedNames = input.toolNames ? [...input.toolNames] : namesForNewChat(workspace, actor, available, selectSupportedNativeTools(tools), !!input.detached);
+          admittedNames = input.toolNames ? [...input.toolNames] : forChat;
         }
         assertNativeStorageAdmission(workspace); capacity(1, true);
         const tasks = descriptors.list();

@@ -7,6 +7,7 @@ import { refused } from "../look/parts/aiRules.js";
 import { offerOf } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { agent, agentName, chatLocation } from "./taskAddress.js";
+import { pickedTools, toolGroups, toolPicker } from "./toolPick.js";
 import { over } from "./turns.js";
 import { noWays, talkFirst } from "./ways.js";
 
@@ -78,19 +79,14 @@ export function setupProblem(view) {
 export const folderRule = "Normally the AI can read and list files without asking, but it asks before changes. "
   + "A small change needs one yes (your yes counts), and deletions, moves and commands need two other people unless House rules allow one.";
 
-function permissions({ scope, limits, shell }, folder, task, settings) {
+function permissions({ scope, limits, shell }, folder, task, settings, picker = "") {
   if (!folder) return html`<p>Only this chat. The AI cannot open files in the folder.</p>`;
   if (!scope.ready || task && task.toolsDigest !== scope.digest)
     return html`<p>Folder permissions changed. Start a new chat to review them.</p>`;
-  const names = new Set(scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name)).map(t => t.name));
-  const actions = [
-    ["Read files", ["fs.read"]], ["List or find files", ["ls", "glob", "grep"]],
-    ["Write files", ["fs.write"]], ["Change files", ["fs.edit", "apply_patch"]], ["Run commands", ["bash"]],
-    ["Use the web", ["web_fetch", "web_search"]]
-  ].filter(([, tools]) => tools.some(t => names.has(t)));
+  const actions = toolGroups(scope.tools, task ? task.toolNames : settings?.toolNames);
   const steps = task?.maxSteps ?? settings?.maxSteps ?? limits.maxSteps;
   return html`<p>${folderRule}</p>
-    ${actions.length > 0 && html`<ul>${actions.map(([label]) => html`<li>${label}</li>`)}</ul>`}
+    ${actions.length > 0 && html`<ul class="${picker && "simple-only"}">${actions.map(({ label }) => html`<li>${label}</li>`)}</ul>`}
     ${shell?.unconfined && html`<p>Commands can also reach files outside this folder.</p>`}
     <p>${steps && `Up to ${steps} ${steps === 1 ? "step" : "steps"} per answer.`}
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
@@ -98,12 +94,14 @@ function permissions({ scope, limits, shell }, folder, task, settings) {
 
 export function folderOptions({ can, task, settings = {}, ai, files, web = false, folder = !web }) {
   const { scope, validation: checks, limits } = can, pin = task?.validationSelection ?? settings.validation;
-  const tools = scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name));
+  const chosen = task ? task.toolNames : settings.toolNames, tools = scope.tools.filter(t => !chosen || chosen.includes(t.name));
   const number = (key, label) => html`<label>${label}<input type="number" id="c-${key}" name="${key}"
     min="1" max="${limits[key]}" step="1" placeholder="AMC chooses" value="${settings[key] ?? ""}"></label>`;
+  const picker = folder && (!task || task.toolsDigest === scope.digest) && toolPicker(can, task, settings);
   return html`<form data-act="settings" data-config="${checks?.configSha256}" class="c-work c-settings">
-    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task, settings)}
-    <div class="pro">${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
+    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task, settings, picker)}
+    <div class="pro">${picker}
+    ${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
     ${checks?.checks.map(c => html`<label><input id="check-${c.id}" name="check" type="checkbox" value="${c.id}"
       ${(task || !allowed(can, task, c)) && html` disabled`}${pin?.checkIds.includes(c.id) && html` checked`}>
       ${c.title} · Needs ${c.requiredTool === "fs.read" ? "file access" : "permission to run commands"}</label>`)}
@@ -115,7 +113,7 @@ export function folderOptions({ can, task, settings = {}, ai, files, web = false
       After a break it may ask the AI for a summary. Each request can cost money.</p>`}</div>
     ${!task && html`${number("maxSteps", "Maximum steps")}<div class="pro">
       ${ai?.provider !== "chatgpt" && number("maxTokens", "Maximum output tokens")}</div>
-      <button class="btn" type="submit">Use these settings</button>`}
+      <p class="c-wrong" role="alert"></p><button class="btn" type="submit">Use these settings</button>`}
     <div class="pro">${folder && html`<p>${scope.message} ${can.shell?.reason}</p>`}
     <details><summary>Permissions and limits</summary><p>${can.boundary}</p>
       ${web ? "The web." : !folder ? "Only this chat." : task && task.toolsDigest !== scope.digest ? "Permissions changed. Start a new chat to use the new permissions."
@@ -229,6 +227,9 @@ export const setupActs = {
     const settings = Object.fromEntries(["maxSteps", "maxTokens"].filter(k => data.get(k)).map(k => [k, Number(data.get(k))]));
     if (checkIds.length) settings.validation = { configSha256: form.dataset.config, checkIds };
     if (data.has("detached")) settings.detached = true;
+    const { why: wrong, ...picked } = pickedTools(form, api.state.can, { checkIds, detached: settings.detached });
+    if (wrong) return void (form.querySelector(".c-wrong").textContent = wrong);
+    Object.assign(settings, picked);
     api.shut();
     const why = api.state.way ? noWays({ settings }) : "";
     api.draw({ settings, ...(why && { way: undefined }) });
