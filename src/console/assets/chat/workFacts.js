@@ -1,3 +1,5 @@
+import { patternWords } from "../aiRules/patternWords.js";
+
 // Native calls carry a name. A result is output, never a replacement name or an argument list.
 export const toolWords = {
   "fs.read": ["read", "Read", "a file"], "fs.write": ["change", "Changed", "a file"],
@@ -41,12 +43,21 @@ const simulated = step => /^SIMULATE\b/.test(step.output || "");
 /** The earlier step that keeps this one from running, because AMC does not know how it ended; "" when there is none. */
 export const waitsFor = (step) => /^\[amc\] authorization denied: (?:blocked_by_unreconciled|possible_duplicate_of):([\w-]+)/.exec(step.output || "")?.[1] ?? "";
 
+/** The pattern of the rule that kept a command from running, or "". The words of the agent behind it are left out. */
+export const neverRule = (step) => /^\[amc\] guard denied: [^\n]*?blocked by deny pattern: ([^\n]+?)(?:; the agent's command, cleaned: |$)/m.exec(step.output || "")?.[1] ?? "";
+
+/** Whether a command stopped because it is none of the only commands that may run here. */
+export const outsideList = (step) => /^\[amc\] guard denied: [^\n]*?a command in this line is not one of the allowed commands/.test(step.output || "");
+
 /** Why a step did not run, for a person; "" when AMC let it through. The engine writes "[amc] <stage> denied: <reason>". */
 export function stopped(step) {
   const [, stage, reason] = /^\[amc\] (visibility|approval|guard|authorization) denied: ([\s\S]+)$/.exec(step.output || "") ?? [];
   if (waitsFor(step)) return "AMC does not know how an earlier step ended, so this agent waits. Look at your files. Then an owner says in a terminal how it ended:";
   const unread = /requires reading "([^"\n]+)" first/.exec(reason ?? "")?.[1];
   if (unread) return `The AI had not read ${unread.split(/[\\/]/).at(-1)} in this chat. AMC lets it change a file only after it has read it.`;
+  const rule = neverRule(step);
+  if (rule) return `A rule of this workspace does not allow it. Never: ${patternWords(rule)}.`;
+  if (outsideList(step)) return "Only some commands may run in this folder, and this one is not on the list.";
   const said = reason === "approval denied" ? "Somebody said no to this step." : "This step needed a yes and did not get one.";
   return { approval: said, visibility: "This chat does not offer that tool.", guard: "A safety rule of AMC does not allow it.",
     authorization: "The rules of this workspace do not allow it." }[stage] ?? "";
