@@ -224,7 +224,7 @@ export async function handleNativeTasksRoute(
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. AMC copied nothing. Ask the owner to check its signatures.");
       const current = await native.service.poll(actor, taskId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider ?? current.task.provider, tools: current.task.tools });
-      if (input.words && (input.replaces || (input.provider && input.provider !== current.task.provider))) {
+      if (input.replaces || input.newTools || (input.words && input.provider && input.provider !== current.task.provider)) {
         const { directChatSession } = await import("../studio/chatDraft.js");
         if (context.revalidateAuthority?.() === false) return true;
         if (!directChatSession(req, native)) { apiError(res, 403, "Sign in on this computer to copy this chat.", "CHAT_PRIVATE"); return true; }

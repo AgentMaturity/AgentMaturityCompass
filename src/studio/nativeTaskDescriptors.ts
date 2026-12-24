@@ -45,8 +45,9 @@ export const taskDescriptorSchema = z.object({
   // IDs to retire on recovery. Before handoff this records the proposed runtime. Once a new writer
   // owns the session this records its predecessors. The per-task claim protects both transitions.
   retiringLeaseIds: z.array(runtimeLeaseId).min(1).max(2).optional(),
-  // P2-13: the parent task and session a forked task's lineage names; omitted likewise.
-  forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200) }).strict().optional(),
+  // P2-13: the parent task and session a forked task's lineage names; omitted likewise. `toolsDigest`: the parent's list
+  // of tools, when the person let the copy begin with the list of today (this record's own `toolsDigest`).
+  forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict().optional(),
   // The chat that goes on in place of this one (src/studio/nativeTaskFork.ts); omitted likewise.
   continuedBy: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   // Why the turn of a revision was refused (fixed codes, so its words survive a Studio restart); omitted likewise.

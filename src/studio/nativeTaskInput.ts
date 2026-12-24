@@ -65,11 +65,13 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
 }).transform(({ acceptanceChecks, ...value }) => ({ ...value, ...(acceptanceChecks ? { validation: acceptanceChecks } : {}) }) as NativeTaskStartRequest);
 /** Messages are counted from 1, so this is also the number of the last one a caller has seen (`expectedRevision`). */
 export const messageNumber = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
-/** Without `words` the new chat only names the old one. The other fields say what to copy, and who goes on. */
+/** `whole` copies all of the chat with its steps, `newTools` lets the copy begin with today's signed list of tools.
+ * Without `words` or `whole` the new chat only names the old one. The other fields say what to copy, and who goes on. */
 export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(), expectedRevision: messageNumber, words: z.literal(true).optional(),
   upTo: forkWordsSchema.shape.upTo, provider: providerName.optional(), model: modelName.optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(),
-  replaces: z.literal(true).optional() })
-  .strict().refine(value => value.words || Object.keys(value).length === 2, "The other fields need words: true.");
+  replaces: z.literal(true).optional(), whole: z.literal(true).optional(), newTools: z.literal(true).optional() })
+  .strict().refine(({ clientRequestId: _id, expectedRevision: _revision, words, whole, newTools, replaces: _replaces, ...rest }) => words ? !whole && !newTools
+    : Object.keys(rest).length === 0 && (whole || (!newTools && !_replaces)), "The other fields need words: true or whole: true.");
 export const nativeTaskTurnSchema = z.object({ clientRequestId: z.string().uuid(),
   expectedRevision: messageNumber, ...payload
 }).strict().superRefine(exactlyOne).transform(value => value as NativeTaskTurn);
