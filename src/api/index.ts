@@ -211,9 +211,9 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
   },
   {
     id: 'fence',
-    description: 'A try of the fence around commands, with three fixed commands (docs/SANDBOX.md)',
+    description: 'A try of the fence around commands, with three fixed commands, and the downloads of commands (docs/SANDBOX.md)',
     prefixes: ['/api/v1/fence'],
-    methods: ['POST'],
+    methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleFenceRoute
