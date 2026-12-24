@@ -1,5 +1,5 @@
 // The small boxes around the message bar: who answers, what the AI may use, and what goes along with the words.
-import { readNativeMediaAttachment, readNativeTextAttachment } from "../nativeTaskSubmission.js";
+import { readNativeTextAttachment } from "../nativeTaskSubmission.js";
 import { bookmark } from "../look/boxes.js";
 import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
@@ -12,6 +12,7 @@ import { again, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { staying } from "./kept.js";
+import { fitPictures, readMedia } from "./pictures.js";
 import { helperGroup, scope } from "./programView.js";
 import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
 import { fitTo } from "./tune.js";
@@ -275,20 +276,30 @@ function pick(kind, _, api) {
   input.click();
 }
 
-/** Reads the chosen files once. What stands beside the words is what goes out. */
-export async function takeFiles(api, files) {
+let reading = null;
+/** The files that AMC still reads or makes smaller. A message waits for them, so that none is left behind. */
+export const filesRead = () => reading;
+/** Reads the chosen files once, one choice after the other. What stands beside the words is what goes out. */
+export function takeFiles(api, files) {
+  const run = Promise.resolve(reading).then(() => readFiles(api, files)).finally(() => { if (reading === run) reading = null; });
+  reading = run;
+  return run;
+}
+async function readFiles(api, files) {
   if (api.state.settings?.detached) return api.toast("Background work takes text only.");
   if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
   const { can, ai, open } = api.state, input = pictures(api.state).length > 0 || audio(api.state) ? offerOf(can, ai).input : null;
+  const fitted = await fitPictures(files, input, { words: field()?.value ?? "", there: api.state.files });
   const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/") || file.type.startsWith("audio/") || /\.wav$/i.test(file.name)
-    ? readNativeMediaAttachment(file, input) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
+    ? readMedia(file, input, fitted.get(file)) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
   if (open !== api.state.open || api.state.ai?.helperId) return;
   const good = read.flatMap(({ value }) => value ?? []), bad = files.filter((__, index) => read[index].status === "rejected");
   if (good.length > 0) api.draw({ files: [...api.state.files, ...good] });
   if (bad.length > 0) {
     const [{ name, type }] = bad, picture = type.startsWith("image/");
-    const blind = picture && pictures(api.state).length === 0;
-    api.toast(blind ? `${ai ? `${nameOf(ai)} cannot see pictures.` : "Choose an AI first."} “${name}” does not go along.`
+    const blind = picture && pictures(api.state).length === 0, { plain } = read[files.indexOf(bad[0])].reason;
+    if (!blind && plain) api.toast(`“${name}” does not go along. ${plain}`, { stay: true });
+    else api.toast(blind ? `${ai ? `${nameOf(ai)} cannot see pictures.` : "Choose an AI first."} “${name}” does not go along.`
       : `AMC could not take “${name}”. ${picture ? "A picture may have about 700 KB." : "Take a text file of up to 16 KB."}`,
     { stay: true });
   }

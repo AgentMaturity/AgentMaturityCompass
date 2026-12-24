@@ -231,6 +231,57 @@
   padding-right: 0;
 }
 
+/* The own picture, small: beside its name in the bar, and as itself in a question. */
+.c-own {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.c-you .c-files li:has(.c-own) {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px 10px 8px;
+}
+
+.c-you .c-own {
+  width: auto;
+  max-width: min(220px, 100%);
+  height: auto;
+  max-height: 170px;
+  object-fit: contain;
+}
+
+.c-bar .c-files li:has(small) {
+  padding-block: 6px;
+}
+
+.c-files small {
+  display: block;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* A file from outside hangs over the chat. */
+main[data-drop]::after {
+  content: "Let go to add it";
+  position: fixed;
+  z-index: 5;
+  inset: 84px 12px 12px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--focus);
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--ground) 93%, transparent);
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
 .c-x {
   display: grid;
   flex: none;
@@ -247,6 +298,10 @@
 }
 
 @media (max-width: 640px) {
+  main[data-drop]::after {
+    bottom: 84px;
+  }
+
   .c-bar {
     padding: 12px 12px 10px;
     border-radius: 26px;

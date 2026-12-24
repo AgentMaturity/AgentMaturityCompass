@@ -10,6 +10,7 @@ import { btn } from "../look/kit.js";
 import { words } from "../look/words.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
 import { failCard } from "./fails.js";
+import { ownPicture } from "./pictures.js";
 import { canChange, clock, costOf, over } from "./turns.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
@@ -47,8 +48,8 @@ const folded = (you, id) => html`<span class="sr">You wrote: </span><details cla
 const question = ({ you, files, pictures, helperId }, index, now) => html`<div class="c-you native-task-event-user">${
   !helperId && isLong(you) ? folded(you, `c-you-${now.task?.taskId ?? "new"}-${index}`) : html`<p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>`}${
   files.length + pictures.length > 0 && html`<ul class="c-files">${files.map((name) => html`<li>${ico("file", 18)}${name}</li>`)}${
-    pictures.map(({ byteLength, type, mimeType, sha256 }) => html`<li>${ico("picture", 18)}${type === "audio" ? "Audio" : "A picture"}, ${size(byteLength)}
-      ${sha256 && html`<details><summary>Recorded original</summary>${mimeType} · ${byteLength} bytes
+    pictures.map(({ byteLength, type, mimeType, sha256, own = sha256 }) => html`<li>${ownPicture(own)}${type === "audio" ? "Audio" : "A picture"}, ${size(byteLength)}
+      ${sha256 && html`<details class="pro"><summary>Recorded original</summary>${mimeType} · ${byteLength} bytes
         <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>${
   canChange(now, index) && html`<button type="button" class="c-act c-change" data-act="change-question" data-val="${index}" aria-label="Change question ${index + 1}">${ico("edit", 18)}<span>Change</span></button>`}`;
 

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AiCode } from "../../../src/llm/aiFailures.js";
 import type { LiveEvent } from "../../../src/studio/nativeTaskLive.js";
@@ -91,6 +91,8 @@ export class ChatStandIn {
   /** The files of the folder, as `@` finds them. */
   files: string[] = [];
   moreFiles = false;
+  /** What an AI that sees pictures may get. Left out: the numbers of a small message. */
+  input?: Json;
   web: Record<string, { available: boolean; message: string; cost?: string }> = {};
   /** Milliseconds until a chat has started. The real server needs 3 to 15 seconds. */
   startTakes = 20;
@@ -287,7 +289,7 @@ export class ChatStandIn {
   }
 
   #options(): Json {
-    const input = { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
+    const input = this.input ?? { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
       maxTextBytes: 16_384, maxSerializedPartsBytes: 180_000, maxPromptFrameBytes: 262_144, modelSupport: "not-probed" };
     const provider = (name: string) => ({
       id: name, web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input }),
@@ -317,7 +319,7 @@ export class ChatStandIn {
     this.#event(chat, "user", text);
     for (const { mimeType, data = "" } of parts.filter(({ type }) => type === "image")) {
       chat.events.push({ cursor: chat.events.length + 1, kind: "user", text: "", evidence: "committed",
-        attachment: { type: "image", mimeType, byteLength: Buffer.from(data, "base64").length, sha256: id() } } as unknown as ChatEvent);
+        attachment: { type: "image", mimeType, byteLength: Buffer.from(data, "base64").length, sha256: createHash("sha256").update(Buffer.from(data, "base64")).digest("hex") } } as unknown as ChatEvent);
     }
     return text;
   }

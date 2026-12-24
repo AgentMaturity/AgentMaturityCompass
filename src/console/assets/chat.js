@@ -15,7 +15,7 @@ import { connect, firstSend } from "./chat/connect.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
-import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
+import { acts as menuActs, filesRead, hold, takeFiles } from "./chat/menus.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
@@ -23,6 +23,7 @@ import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
 import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { decide, readRequests } from "./chat/requests.js";
+import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
 import { plans } from "./chat/workView.js";
 import { keepChoices } from "./chat/kept.js";
 import { talk } from "./chat/talk.js";
@@ -160,6 +161,7 @@ function mount(main, api) {
   if (scroller) putInPlace(scroller, `${state.open} ${now(state).turns.length}`);
   find(main.querySelector(".c-list"));
   hold();
+  paintPictures(main);
   grow(box);
   box?.addEventListener("keydown", sendOnEnter);
   box?.addEventListener("keydown", (event) => earlier(event, api));
@@ -190,11 +192,14 @@ function mount(main, api) {
   const visit = new AbortController();
   const { signal } = visit;
   observe(api, signal);
+  dropFiles(main, { ready: () => Boolean(field()) && !api.state.readOnly && !document.getElementById("pop").open,
+    take: (files) => { void takeFiles(api, files); }, refuse: (why) => api.toast(why, { stay: true }) }, signal);
   addEventListener("amc-session-ended", () => {
     visit.abort();
     leave();
     stopSecond();
     emptyLists();
+    forgetPictures();
     person = null;
   }, { once: true });
   addEventListener("offline", () => {
@@ -283,9 +288,10 @@ const acts = {
   ...waitingActs,
   ...atActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
-  send(_, form, api) {
+  async send(_, form, api) {
     const other = form?.dataset?.other === "";
     delete form?.dataset?.other;
+    if (filesRead()) await filesRead().catch(() => undefined);
     if (api.state.pending || api.state.stale) return;
     if (api.state.readOnly) return api.draw({ notice: "Only an operator or owner can send messages." });
     if (now(api.state).busy && !api.state.ai?.helperId) return whileBusy(api, other);

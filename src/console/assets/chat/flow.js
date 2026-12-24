@@ -17,7 +17,7 @@ import { alive, timesOf, turnsOf } from "./turns.js";
 
 const asked = ({ text, files, ai: { provider, model, helperId } }) => ({
   you: text, files: files.filter(({ type }) => !type).map(({ name }) => name),
-  pictures: files.filter(({ type }) => type).map(({ bytes }) => ({ byteLength: bytes })), say: "", steps: [], provider, model, helperId
+  pictures: files.filter(({ type }) => type).map(({ bytes, type, own }) => ({ byteLength: bytes, type, own })), say: "", steps: [], provider, model, helperId
 });
 
 /** The state of the page as the parts draw it: the turns of the open chat, and whether somebody writes in it. */

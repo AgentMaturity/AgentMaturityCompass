@@ -7,6 +7,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { goesTo, madeUp, modelOf, nameOf } from "./ais.js";
 import { codex, scope } from "./programView.js";
+import { ownPicture } from "./pictures.js";
 import { busyButtons, busyLine, waitingList } from "./waiting.js";
 
 const TALLEST = 200; // pixels, as in chat.css
@@ -51,7 +52,7 @@ export function write(text) {
 
 /* ---- drawing ---- */
 
-const chip = ({ name, type }, index) => html`<li>${ico(type === "image" ? "picture" : "file", 18)}<span>${name}</span>
+const chip = ({ name, type, own, made }, index) => html`<li>${type === "image" ? ownPicture(own) : ico("file", 18)}<span>${name}${made && html`<small>made smaller: ${made}</small>`}</span>
   <button type="button" class="c-x"  data-act="drop" data-val="${index}" aria-label="Take ${name} out">${ico("close", 16)}</button></li>`;
 
 const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="button" class="c-pill ${cls}" data-act="${act}"

@@ -15,3 +15,5 @@ Change under one of your own questions brings its words back, so that you can as
 A reload of a new chat keeps the AI, the web, the folder and the limits that were chosen, and another AI keeps the limits. When the last answer is more than eight hours old, What happened here? asks for a recap of the chat.
 
 After a box or a list closes, the field that opened it takes letters again. Before, the words could get lost after a press beside the box.
+
+Drop a picture or a text file anywhere on the chat, and it goes along with your next message. AMC makes a picture that is too large smaller by itself and says so beside its name. A picture that fits goes out as it is. You see your own pictures in the message bar and in your question for as long as this window is open. After a reload AMC shows the size of a picture and not the picture itself.
