@@ -134,7 +134,7 @@ test("Windows qualification refuses an unsupported host before any packaging or 
   expect(run.stderr).toContain("requires native Windows");
 });
 
-function compileMacFixture(home: string, name: "CaseFile" | "Choices" | "FilePicker" | "Links" | "MainMenu" | "Notices" | "PageDialogs" | "QuickAsk" | "PreviewJourney" | "Windows") {
+function compileMacFixture(home: string, name: "CaseFile" | "Choices" | "FilePicker" | "Links" | "MainMenu" | "Notices" | "PageDialogs" | "QuickAsk" | "PreviewJourney" | "Report" | "Windows") {
   const program = join(home, name);
   execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=13.3", ...MAC_FRAMEWORKS, "-o", program, "tests/fixtures/desktop/" + name + ".m"]);
   return program;
@@ -201,6 +201,12 @@ test.skipIf(process.platform !== "darwin")("a link opens one of five places of t
 
 test.skipIf(process.platform !== "darwin")("the Mac app has up to eight more windows, and they close before AMC stops or changes the workspace", () => {
   expect(execFileSync(compileMacFixture(testHome(), "Windows"), { encoding: "utf8" })).toBe("The windows are right\n");
+}, 60_000);
+
+test.skipIf(process.platform !== "darwin")("the Mac app saves a report without keys after a problem, and shows the lines for amc in the Terminal", () => {
+  const home = testHome();
+  const output = execFileSync(compileMacFixture(home, "Report"), { encoding: "utf8", env: { ...process.env, TEST_ROOT: home } });
+  expect(output).toBe("The report is right\n");
 }, 60_000);
 
 test.skipIf(process.platform !== "darwin")("a case file from the Finder goes into the checker once, and the person only types the code", () => {

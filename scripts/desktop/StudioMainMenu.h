@@ -78,7 +78,7 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
   if (action == @selector(keepMyWork:)) return [self pageReady];
   if (action == @selector(clearRecent:)) return self.recentMenu.numberOfItems > 1;
   if (action == @selector(openWorkspace:)) item.state = self.folder ? NSControlStateValueOff : NSControlStateValueOn;
-  if (action == @selector(chooseFolder:) || action == @selector(openRecent:) || action == @selector(openWorkspace:) || action == @selector(reload:) || action == @selector(switchWorkspace:) || action == @selector(stopStudio:))
+  if (action == @selector(chooseFolder:) || action == @selector(openRecent:) || action == @selector(openWorkspace:) || action == @selector(reload:) || action == @selector(showTerminalLines:) || action == @selector(switchWorkspace:) || action == @selector(stopStudio:))
     return !self.busy && !self.terminating && !self.window.attachedSheet;
   return YES;
 }
@@ -183,6 +183,9 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
 
   NSMenu *helpMenu = add(@"Help");
   [self addItem:[AMCAppName stringByAppendingString:@" Help"] action:@selector(openHelp:) key:@"?" to:helpMenu];
+#ifndef AMC_PREVIEW // it has settings of its own, so its amc works only inside the app
+  [self addItem:@"Use amc in the Terminal…" action:@selector(showTerminalLines:) key:@"" to:helpMenu];
+#endif
   [self addItem:@"Show Logs" action:@selector(showLogs:) key:@"" to:helpMenu];
   [NSApp setHelpMenu:helpMenu];
   return mainMenu;

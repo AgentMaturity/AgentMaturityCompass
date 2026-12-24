@@ -40,7 +40,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 @property (strong) NSTextField *heading;
 @property (strong) NSTextField *statusLabel;
 @property (strong) NSButton *retryButton;
-@property (strong) NSButton *logsButton;
+@property (strong) NSView *logsButton; // Show Logs and Save a Report
 @property (strong) NSTask *launcherTask; // the launcher run that starts or switches Studio, while it runs
 @property (strong) NSMenuItem *switchItem;
 @property (strong) NSMenu *recentMenu;
@@ -103,6 +103,10 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)openWindow:(NSURL *)url;
 - (void)closeMoreWindows;
 - (void)tellPageProblem:(WKWebView *)page url:(NSURL *)url;
+@end
+@interface AMCStudioDelegate (Report)
+- (void)saveReport:(id)sender;
+- (void)showTerminalLines:(id)sender;
 @end
 @interface AMCStudioDelegate (Files) <WKDownloadDelegate>
 - (BOOL)isEvidenceURL:(NSURL *)url;
@@ -650,7 +654,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   self.statusLabel.selectable = YES;
   self.statusLabel.font = [NSFont systemFontOfSize:18];
   self.retryButton = [NSButton buttonWithTitle:@"Retry" target:self action:@selector(recover:)];
-  self.logsButton = [NSButton buttonWithTitle:@"Show Logs" target:self action:@selector(showLogs:)];
+  self.logsButton = [NSStackView stackViewWithViews:@[[NSButton buttonWithTitle:@"Show Logs" target:self action:@selector(showLogs:)],
+    [NSButton buttonWithTitle:@"Save a Report…" target:self action:@selector(saveReport:)]]];
   NSButton *quit = [NSButton buttonWithTitle:@"Quit" target:NSApp action:@selector(terminate:)];
   NSStackView *buttons = [NSStackView stackViewWithViews:@[self.retryButton, self.logsButton, quit]];
   for (NSView *view in @[self.heading, self.statusLabel, buttons]) {
@@ -735,6 +740,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 #import "StudioQuickAsk.h"
 #import "StudioLinks.h"
 #import "StudioChoices.h"
+#import "StudioReport.h"
 
 int main(int argc, const char * argv[]) {
   @autoreleasepool {

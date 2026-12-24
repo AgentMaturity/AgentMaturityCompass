@@ -25,3 +25,5 @@ Links open the Mac app at one place: `amc://chat/new`, `amc://chat/<number>`, `a
 Double-click a case file (`.amcaudit`) and the Mac app opens its checker with the file in it. You type the check code and read whether the file was changed. **File**, **Check a File** does the same.
 
 On Windows and Linux the launcher opens a chat in your browser without a password, as the Mac app does. `-Account` and `--account` make your account when you want one. `-StartWithComputer` and `--start-with-computer` start AMC with the computer. It is off until you choose it.
+
+When the Mac app cannot start, **Save a Report** writes one text file for somebody who helps, without links that sign in, passwords or keys. It works without Node.js and sends nothing. **Help**, **Use amc in the Terminal** shows the two lines that make the `amc` of the app work in the Terminal.
