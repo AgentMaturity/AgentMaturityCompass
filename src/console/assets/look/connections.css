@@ -793,3 +793,5 @@
 @media (max-width:980px) {
   .l-page .l-tool { grid-template-columns:minmax(0,1fr); }
 }
+.l-page .l-rights { margin:10px 0 0; padding-left:22px; }
+.l-rights code { overflow-wrap:anywhere; }
