@@ -9,11 +9,15 @@ import type { ChatOptions } from "./option.js";
 
 export interface Answers {
   readonly summary: SummaryWish;
+  /** Minutes, or null: AMC decides. */
+  readonly patience: number | null;
+  readonly effort: string;
 }
 
 export function answersOf(recorded: Readonly<Record<string, SettingValue>>): Answers {
   const chosen = settingsFrom(recorded, {});
-  return { summary: chosen.get("chat.summary") };
+  const patience = chosen.get("chat.patience");
+  return { summary: chosen.get("chat.summary"), patience: patience === "auto" ? null : Number(patience), effort: chosen.get("chat.effort") };
 }
 
 /** The program reads the value itself, so nothing goes along in its options. */
@@ -26,5 +30,6 @@ export const ANSWERS: ChatOptions = {
       return { values, known: values, why: "AMC cannot ask this AI for a summary." };
     },
     program: readByProgram
-  }
+  },
+  "chat.patience": { program: readByProgram }
 };

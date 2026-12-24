@@ -43,6 +43,13 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
 }
 
+/** The usual choices of the person beside the level. A typed flag wins, and a chat that goes on keeps what it started with. */
+export function usualAnswers(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "patience">): Pick<NativeChatOptions, "patience"> {
+  if (typed.session !== undefined || typed.forkFrom !== undefined) return {};
+  const mine = settingsOf(terminalPerson(workspace), { workspace }), patience = mine.get("chat.patience");
+  return typed.patience !== undefined || patience === "auto" ? {} : { patience };
+}
+
 /**
  * Tools on by default always come with an approval gate (`default`), and so does `--tools workspace` where the signed
  * policy runs edits on a person's approval. A person's own --approval-mode or --approve-tools (or a preset's) is kept.

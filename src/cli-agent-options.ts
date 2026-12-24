@@ -21,6 +21,9 @@ import { ollamaAdapter } from "./llm/providers/ollamaAdapter.js";
 import { createOllamaRoute } from "./llm/providers/ollamaRoute.js";
 import { ollamaParams } from "./llm/providers/ollamaContract.js";
 import { credentialOptionalOrigin, OPENAI_COMPATIBLE_ROUTES, openaiCompatibleRouteFor } from "./llm/providers/openaiCompatibleRoutes.js";
+import { LONGEST_PATIENCE_MINUTES, waitsFor } from "./llm/patience.js";
+import type { LlmStreamTimeouts } from "./llm/adapter/streamTimeouts.js";
+import { STUDIO_LOCAL_PROVIDERS } from "./llm/studioProviders.js";
 import { reasoningParamsFor } from "./llm/reasoningParams.js";
 import { assertNamedLevel } from "./llm/providers/compatibleLevels.js";
 import { assertOpenaiRequest, isOpenai } from "./llm/providers/openaiLevels.js";
@@ -128,6 +131,8 @@ export interface RunOptions {
   retryMaxDelay?: string;
   /** Ceiling on a provider-requested wait (Retry-After, reset headers); a surface with a turn deadline sets it to fit. */
   retryMaxProviderDelay?: string;
+  /** Minutes AMC waits for a silent AI (src/llm/patience.ts), or "auto". */
+  patience?: string;
   maxSteps?: string;
   contextWindow?: string;
   compactThreshold?: string;
@@ -454,7 +459,7 @@ function nativeAdapterFor(providerId: string): LlmAdapter {
 }
 
 /** Route-level options every native route accepts from the command line: retry policy and cache retention. */
-export type RouteOptions = Pick<RunOptions, "baseUrl" | "credential" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay">;
+export type RouteOptions = Pick<RunOptions, "baseUrl" | "credential" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay" | "patience" | "effort" | "reasoningEffort">;
 
 /** The reasoning and route flags `agent-loop run` and `chat` share; chat forwards them verbatim to each turn's run. */
 export function withReasoningAndRouteOptions(command: Command, thinkingHelp: string): Command {
@@ -466,7 +471,8 @@ export function withReasoningAndRouteOptions(command: Command, thinkingHelp: str
     .option("--cache-retention <mode>", "short or long prompt-cache retention on anthropic, openai and openai-responses routes (refused elsewhere)")
     .option("--max-retries <n>", "model-request retries after the first attempt (default 5; 0 gives up on the first failure)")
     .option("--retry-max-delay <ms>", "local backoff ceiling in milliseconds (500 to 2147483647, default 10000)")
-    .option("--retry-max-provider-delay <ms>", "ceiling on a provider-requested wait (Retry-After, reset headers), default 60000; never below --retry-max-delay");
+    .option("--retry-max-provider-delay <ms>", "ceiling on a provider-requested wait (Retry-After, reset headers), default 60000; never below --retry-max-delay")
+    .option("--patience <minutes>", "how long to wait for a silent AI: 1 to 60 minutes (default 5, and 15 for a local AI or from --effort high on)");
 }
 
 /** A flag's integer, or a refusal naming the flag; the bounds are the ones resolveRetryPolicy enforces, checked here so the operator reads the flag's name, not a config path. */
@@ -493,13 +499,17 @@ function retryFromFlags(options: RouteOptions): RetryPolicyConfig | undefined {
 /** Providers whose adapter has a reviewed retention wire (the registry enforces the same set by adapter id). */
 const RETENTION_PROVIDERS: readonly string[] = ["anthropic", "openai", "openai-responses"];
 
-function routeExtras(providerId: string, options: RouteOptions): Pick<LlmRouteConfig, "retry" | "cacheRetention"> {
+function routeExtras(providerId: string, options: RouteOptions): Pick<LlmRouteConfig, "retry" | "cacheRetention"> & Partial<LlmStreamTimeouts> {
   const retry = retryFromFlags(options);
+  const waits = options.patience === undefined ? {} : waitsFor({
+    minutes: options.patience === "auto" ? null : flagInteger("--patience", options.patience, 1, LONGEST_PATIENCE_MINUTES, `of minutes from 1 through ${LONGEST_PATIENCE_MINUTES}`) ?? null,
+    effort: options.effort ?? options.reasoningEffort,
+    local: STUDIO_LOCAL_PROVIDERS.some(id => id === providerId) || (options.baseUrl !== undefined && credentialOptionalOrigin(options.baseUrl)) });
   if (options.cacheRetention !== undefined && !isCacheRetention(options.cacheRetention)) throw new Error("--cache-retention must be short or long.");
   if (options.cacheRetention !== undefined && !RETENTION_PROVIDERS.includes(providerId)) {
     throw new Error(`--cache-retention is not admitted for provider ${providerId}: only ${RETENTION_PROVIDERS.join(", ")} have a reviewed retention wire.`);
   }
-  return { ...(retry === undefined ? {} : { retry }), ...(options.cacheRetention === undefined ? {} : { cacheRetention: options.cacheRetention }) };
+  return { ...waits, ...(retry === undefined ? {} : { retry }), ...(options.cacheRetention === undefined ? {} : { cacheRetention: options.cacheRetention }) };
 }
 
 /** Pure operator selection shared with ACP. It never resolves a credential,
@@ -685,7 +695,7 @@ export function routeFor(
   options: RunOptions,
   model: string | undefined
 ): LlmRouteConfig | null {
-  try { return nativeRouteFor(providerId, options, model); }
+  try { return nativeRouteFor(providerId, { ...options, patience: options.patience ?? "auto" }, model); }
   catch (error) {
     io.error(chalk.red(error instanceof Error ? error.message : "Native provider selection failed."));
     io.fail();

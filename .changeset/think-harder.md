@@ -15,3 +15,5 @@ While you wait, the chat says for how long no word has come. When the service is
 You can choose how hard the AI thinks at Groq, Mistral, xAI, OpenRouter, Together and Fireworks, and in Ollama, vLLM and llama.cpp on your own computer. AMC offers what the model has. The first line of the choice names the level that the AI takes by itself, where its company says which, and the button beside the message shows the level that you chose.
 
 AMC asks Claude and Gemini for a short summary of what they thought, and keeps it in the signed record. GPT writes one when you choose "Always" in "Ask for a summary of the thinking" (Pro, `chat.summary`). When OpenAI refuses because it has not checked your organisation, the chat says so and asks again without a summary at one press.
+
+AMC waits longer for a silent AI: 5 minutes, and 15 for one that thinks hard or runs on your own computer. The terminal gave up after 60 seconds before. You can choose 5, 15 or 60 minutes with "How long AMC waits when an AI is silent" (Pro, `chat.patience`), or up to 60 minutes with `--patience`.

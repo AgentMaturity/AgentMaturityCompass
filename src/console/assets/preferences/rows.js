@@ -44,7 +44,8 @@ function field(one, name, does) {
   if (control.kind === "switch") return html`<button type="button" class="s-sw" role="switch" id="${name}" data-act="${does}-switch" data-val="${id}"
     aria-checked="${String(value)}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}><i></i>${value ? "On" : "Off"}</button>`;
   if (control.kind === "choice") {
-    const choices = Object.entries(control.values).filter(([key]) => !one.offered || key === control.default || key === value || one.offered.includes(key));
+    // A browser puts numbers before words, and "AMC decides" stands first.
+    const choices = Object.entries(control.values).sort(([a], [b]) => (b === "auto") - (a === "auto")).filter(([key]) => !one.offered || key === control.default || key === value || one.offered.includes(key));
     if (choices.length <= 3 && !off) return seg(`${does}-choice`, id + NAMED + value, choices.map(([key, words]) => [id + NAMED + key, words]), one.title);
     return html`<select ${what}>${choices.map(([key, words]) => html`<option value="${key}"${key === value && html` selected`}>${words}</option>`)}</select>`;
   }

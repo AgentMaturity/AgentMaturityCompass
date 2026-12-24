@@ -177,6 +177,18 @@ Each route freezes a retry policy at registration (`normal`: 5 retries of `EMPTY
 
 Without a fallback list, a step retries on the exact route it pinned, and an exhausted budget ends the turn with the typed error and a provider-outage incident when the session journaled actions.
 
+### A silent AI
+
+AMC waits this long for an AI that sends nothing, before its first word and between two words:
+
+| Where | When AMC decides |
+| --- | --- |
+| A chat, `amc chat` and `amc agent-loop run` | 5 minutes |
+| The same from "Hard" (`--effort high`) on, or with an AI on this computer | 15 minutes |
+| A chat that searches the web | 2 minutes for the connection, 3 for the first word, 5 between two words |
+
+`chat.patience` changes this for chats: 5, 15 or 60 minutes. In the terminal `--patience <minutes>` takes any number from 1 to 60. A chat of the console asks a silent AI once more, so the longest wait is twice the time. A chat that searches the web asks once. The time limit for the whole answer still counts. The signed record of a failed request says how long AMC waited. Other editors that use `amc acp` keep the shorter times of 30 and 60 seconds, because AMC cannot see how long they wait.
+
 ## History sent back with a request
 
 Every model request is rebuilt from signed rows, and `agent-loop verify` rebuilds it again later and compares the bytes with the digest the signed `request/header` row commits to. Which rows become history is therefore versioned as a history rule, recorded in each `request/header` row as `historyRule` (absent means rule 1). A session keeps the rule of its first request for its whole life: a new session starts on rule 2, a session recorded before rule 2 existed stays on rule 1 when a newer build resumes it, and verification reports a session whose requests record different rules. Each request is rebuilt under the rule it recorded, so a session recorded under rule 1 still rebuilds byte for byte.

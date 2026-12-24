@@ -3,6 +3,7 @@ import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
 import { closedToolsRow } from "../skills/skillEvidence.js";
 import { withSummary } from "../llm/thinkingSummary.js";
+import { waitsFor } from "../llm/patience.js";
 import { chatAnswers, personTask, personTransport } from "./acpPersonChat.js";
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { checkedResponse } from "../llm/checkedResponse.js";
@@ -215,13 +216,15 @@ export interface AcpStdioHandle {
 export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {
   if (init.tools === "web" && !personTask(init)) return { error: "Choose The web in a signed Studio chat with an API key." };
   const route = providerRoute(init);
-  if ("error" in route || !init.steeringTaskId || init.trialReview || init.detachedTask) return route;
+  if ("error" in route || !init.steeringTaskId || init.trialReview) return route;
+  const { patience: minutes = null, effort } = chatAnswers(init) ?? {};
+  const local = init.providerId === "ondevice" || STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId), waits = waitsFor({ minutes, effort, local });
+  if (init.detachedTask) return { ...route, ...waits };
   if (init.tools === "web") {
     const claude = route.providerId === "anthropic";
-    return { ...route, adapter: { ...route.adapter, encoderVersion: claude ? 8 : 7, version: claude ? 7 : 6 }, connectTimeoutMs: 120_000, firstByteTimeoutMs: 180_000 };
+    return { ...route, adapter: { ...route.adapter, encoderVersion: claude ? 8 : 7, version: claude ? 7 : 6 }, ...(minutes === null ? { connectTimeoutMs: 120_000, firstByteTimeoutMs: 180_000 } : waits) };
   }
-  const local = init.providerId === "ondevice" || STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId);
-  return { ...route, studioChat: true, connectTimeoutMs: local ? 300_000 : 120_000, firstByteTimeoutMs: local ? 300_000 : 180_000 };
+  return { ...route, studioChat: true, ...waits };
 }
 
 function providerRoute(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {

@@ -43,7 +43,7 @@ import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
 import { learnLocalModel } from "../llm/companyRequest.js";
-import { chatApprovalMode, chatDefaults, chatRoom, usualThinking } from "./nativeChatDefaults.js";
+import { chatApprovalMode, chatDefaults, chatRoom, usualAnswers, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
@@ -81,6 +81,7 @@ export interface NativeChatOptions extends NativeChatProfileOptions {
   readonly maxRetries?: string;
   readonly retryMaxDelay?: string;
   readonly retryMaxProviderDelay?: string;
+  readonly patience?: string;
   readonly maxSteps?: string;
   readonly contextWindow?: string;
   readonly compactThreshold?: string;
@@ -332,7 +333,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let model = guide.model!;
     await learnLocalModel(cwd, provider!, guide.model);
     const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
-    options = { ...options, ...usual.flags };
+    options = { ...options, ...usualAnswers(cwd, typed), ...usual.flags };
     const roomNow = (): string => chatRoom(cwd, selectedAgentId, { provider: provider!, model }, options);
     let maxTokens = roomNow();
     const defaultedMode = chatApprovalMode(options, defaults);
@@ -403,7 +404,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]),
       ...([["--effort", options.effort], ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
         ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelay],
-        ["--retry-max-provider-delay", options.retryMaxProviderDelay]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]),
+        ["--retry-max-provider-delay", options.retryMaxProviderDelay], ["--patience", options.patience]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]),
       // Each turn's child run validates these; they are forwarded verbatim, never defaulted here.
       ...(options.contextWindow === undefined ? [] : ["--context-window", options.contextWindow]),
       ...(options.compactThreshold === undefined ? [] : ["--compact-threshold", options.compactThreshold]),
@@ -417,7 +418,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
     const chatSettings = (): ChatSettings => Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, maxSteps, maxTokens,
       effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
-      maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay,
+      maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay, patience: options.patience,
       contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
       autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined
     }).filter(([, value]) => value !== undefined)) as ChatSettings;

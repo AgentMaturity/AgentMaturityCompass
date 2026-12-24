@@ -87,7 +87,7 @@ export function lastAiFailure(workspace: string, entry: Entry, previousEnding: s
       const { providerId, failure, residency, httpStatus } = JSON.parse(row.meta_json);
       if (providerId !== d.provider || !failure || residency) return null;
       if (failure.code === "TIMEOUT") {
-        const duration = /^model stream (?:connect|first-byte|idle) timeout after (120000|180000|300000)ms$/.exec(failure.message);
+        const duration = /^model stream (?:connect|first-byte|idle) timeout after (\d+)ms$/.exec(failure.message);
         if (duration) {
           let attempts = 0;
           for (let j = i - 1; j >= 0; j--) {
