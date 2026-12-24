@@ -315,3 +315,7 @@ folder. Use the normal session, origin, intent and CSRF headers for changes.
 5. Before closing Studio, send `DELETE /api/v1/a4/examples/{id}` with the current
    `expectedRevision`. Studio checks the signed file list first. A changed folder
    stays in place. Restarting Studio ends the session that can manage the example.
+
+A step that fails answers 503. GET then shows `state` as `failed`, and step 5 removes
+the files that the failed step left. After a failed start, send the same start request
+again to read its `id`.

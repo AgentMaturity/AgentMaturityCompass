@@ -3219,6 +3219,10 @@ components:
         title:
           type: string
           description: The name that the person gave, or the first words of the first message.
+        named:
+          description: The person gave the title. Without this field the title holds words of the chat.
+          enum:
+            - true
         forkedFrom:
           type: string
           pattern: ^[a-f0-9]{64}$
@@ -11190,6 +11194,7 @@ paths:
       responses:
         '200':
           description: Fleet health overview
+        '409': { description: AMC cannot read the file with the fleet rules. The answer names the file. }
 
   /v1/fleet/agents:
     get:
@@ -11383,6 +11388,7 @@ paths:
       responses:
         '200':
           description: Fleet initialized
+        '409': { description: The fleet file is there already with settings of its own. AMC left it as it is. The answer names the file. }
 
   /v1/fleet/config:
     get:
@@ -11996,16 +12002,19 @@ paths:
                   type: string
                 expires:
                   type: string
+                  description: How long the waiver lasts (7d, 12h, 30m), or a date in the future (YYYY-MM-DD in UTC, or a full ISO 8601 time with a zone)
                 createdBy:
                   type: string
       responses:
         '201':
           description: Policy debt registered
+        '400':
+          description: A required field is missing, or expires is not a time from now or a date in the future
 
   /v1/policy/debt/list:
     get:
       tags: [compliance]
-      summary: List active policy debt
+      summary: List this workspace's active policy debt, and with all=true also what ended
       parameters:
         - name: agentId
           in: query
@@ -16465,7 +16474,7 @@ paths:
             type: integer
       responses:
         '200':
-          description: Timeline data
+          description: Timeline data. A run that accepted no evidence, or whose report holds no question levels, was not measured, so its score, scorePercent and deltaPercent are null.
 
   # ── Observe ────────────────────────────────────────────────────
   /v1/observe/status:
@@ -16481,6 +16490,7 @@ paths:
       tags: [observe]
       summary: CLI-parity observe timeline
       description: Returns the same score series, evidence series, timeline events, and anomaly summary used by `amc observe timeline --json`.
+        A run that accepted no evidence, or whose report holds no question levels, was not measured, so its score, scorePercent and deltaPercent are null.
       parameters:
         - name: agentId
           in: query

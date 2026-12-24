@@ -51,10 +51,15 @@ function checkedOwner(owner: string): string {
   return name;
 }
 
+/** The name of an agent's owner as AMC may save it. Only the owner of the folder gives one. */
+export function allowedOwner(workspace: string, owner: string): string {
+  assertOwnerMode(workspace, "agent add");
+  return checkedOwner(owner);
+}
+
 /** Sets the named owner of a registered agent. The agent's config is signed again. */
 export function setAgentOwner(workspace: string, agentId: string, owner: string): { agentId: string; owner: string; configPath: string; sigPath: string } {
-  assertOwnerMode(workspace, "agent add");
-  const name = checkedOwner(owner);
+  const name = allowedOwner(workspace, owner);
   const existing = loadAgentConfig(workspace, agentId);
   const next = agentConfigSchema.parse({ ...existing, owner: name, updatedTs: Date.now() });
   return { agentId: existing.id, owner: name, ...saveAgentConfig(workspace, next) };

@@ -128,6 +128,8 @@ export function deriveRecordedRequest(input: DeriveRequestInput): RequestDerivat
     workspace: input.workspace,
     events: input.events,
     model: meta.model,
+    providerId: meta.providerId,
+    encoderId: meta.encoderId,
     params: meta.params,
     systemPromptEventId: meta.systemPromptEventId,
     toolSchemaEventId: meta.toolSchemaEventId,

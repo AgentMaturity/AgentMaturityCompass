@@ -6,7 +6,7 @@ import { resolveAgentId } from "../fleet/paths.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskService } from "../studio/nativeTaskTypes.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError, type NativeAdmissionActor } from "../studio/nativeAdmission.js";
 import type { LocalOwner } from "../studio/localOwner.js";
-import { apiError, apiSuccess, isRequestBodyError } from "./apiHelpers.js";
+import { apiError, apiInternalError, apiSuccess, isRequestBodyError } from "./apiHelpers.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { streamLiveWords } from "./nativeTaskLiveStream.js";
 
@@ -84,7 +84,7 @@ function sendFailure(res: ServerResponse, error: unknown): void {
     res.end(JSON.stringify({ ok: false, error: error.message, code: error.code, ...(error instanceof NativeTaskServiceError && error.detail ? { detail: error.detail } : {}) }));
     return;
   }
-  apiError(res, 500, "AMC could not finish this request. Check the chat before you try again.");
+  apiInternalError(res, error, "AMC could not finish this request. Check the chat before you try again.");
 }
 
 export async function handleNativeTasksRoute(

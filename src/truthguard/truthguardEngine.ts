@@ -1,5 +1,6 @@
 import { truthguardOutputSchema, truthguardResultSchema, type TruthguardOutput, type TruthguardResult } from "./truthguardSchema.js";
-import { SECRET_PATTERNS, CLAIM_ACTION_RE, allowedByPatterns, extractTaggedValues, normalizeEvidenceRef, redactSnippet } from "./truthguardRules.js";
+import { SECRET_PATTERNS, CLAIM_ACTION_RE, allowedByPatterns, extractTaggedValues, normalizeEvidenceRef } from "./truthguardRules.js";
+import { redactSnippet } from "../utils/piiScan.js";
 import { hasSufficientDomainProofRef, requiresDomainCorrectnessProof } from "../domainProof/domainProofSchema.js";
 
 export interface TruthguardValidationInput {

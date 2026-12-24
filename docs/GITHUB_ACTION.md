@@ -34,7 +34,7 @@ An unset or empty variable selects the history comparison. If a fixed reference 
 |---|---|---|
 | `fail-below` | `regression` | Compare signed question levels. Choose a letter grade from A+ to F to require that minimum in a full assessment. |
 | `baseline-sha256` | Empty | Use one reviewed report from the same agent’s trusted history. Works only with `regression`. |
-| `fix` | `false` | With `true`, request the full assessment and a signed plan under `.amc/fix-plan/`. Check that the plan was written before relying on it. |
+| `fix` | `false` | With `true`, request the full assessment and a plan with next steps under `.amc/fix-plan/`. The plan is not signed. Check that it was written before relying on it. |
 
 ## Read the result
 
