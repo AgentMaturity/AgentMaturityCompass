@@ -223,6 +223,8 @@
       "init",
       "instructions",
       "instructions add",
+      "instructions off",
+      "instructions on",
       "keys",
       "keys export-public",
       "keys list",
