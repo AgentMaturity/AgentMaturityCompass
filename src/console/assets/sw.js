@@ -328,6 +328,7 @@ function staticAssets() {
     assetPath("assets/look/notices.js"),
     assetPath("assets/look/noted.js"),
     assetPath("assets/look/quiet.js"),
+    assetPath("assets/look/startPage.js"),
     assetPath("assets/look/noticeWorker.js"),
     assetPath("assets/look/places.js"),
     assetPath("assets/look/words.js"),

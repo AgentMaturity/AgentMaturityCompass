@@ -77,6 +77,12 @@ A page of AMC must stay open in that browser. With no page open, no notice comes
 
 A notice never holds what you wrote or what the AI answered. With **Show the name of the chat** it has the name that you gave the chat. A chat without such a name is called "A chat".
 
+## The page AMC opens with
+
+AMC opens Home. Under **Settings**, **This computer** you can choose another page: the last chat, a new chat, Approvals, or the page you left. It counts when you open the address without a page name, when you sign in, and when you open the link that the terminal prints. Until you choose, that link opens Chat. For "The page I left" the browser keeps only the name of the page.
+
+A press on Home is always Home, and a link that names a page opens that page. Approvals needs an account. Without one, AMC opens Home instead. In a terminal: `amc settings set start.page last-chat`.
+
 ## Reference
 
 In a workspace, `amc up` starts AMC and prints the address. Use `amc status` to check it and `amc down` to stop it. To open Home, use `amc dashboard open`. The [offline report](DASHBOARD.md) is separate.

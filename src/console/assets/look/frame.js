@@ -40,6 +40,7 @@ import { markFind, openKeys, pressed, run } from "./keys.js";
 import { lightUp } from "./light.js";
 import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
 import { noticeActs, startNotices, tabWaits } from "./notices.js";
+import { openedByItself, rememberPage } from "./startPage.js";
 import { PLACES, workspaceName } from "./places.js";
 
 /** When a session ends, the frame empties every page. Decision pages handle their own cleanup. */
@@ -103,10 +104,13 @@ export async function start({ page, title, place = page, load = async () => ({})
         startNotices(me);
         telling = true;
       }
-      if (me?.thisComputer && !WITHOUT_ACCOUNT.includes(page)) {
-        return accountPage();
+      const byItself = openedByItself(), demo = me?.userId === "local-demo";
+      if (me?.thisComputer ? !WITHOUT_ACCOUNT.includes(page) : demo && NOT_IN_PRACTICE.includes(page)) {
+        return byItself ? location.replace("./home") : accountPage(demo ? practiceView : undefined);
       }
-      if (me?.userId === "local-demo" && NOT_IN_PRACTICE.includes(page)) return accountPage(practiceView);
+      // A link of the terminal or the Mac app opens a chat. It goes on to the page that the person chose, if they chose one.
+      if (me && startReady && chosen("start.page") && page === "chat" && globalThis.amcGoToStart("chat")) return;
+      if (me) rememberPage();
       if (me && keep) {
         await load(api);
         return;
