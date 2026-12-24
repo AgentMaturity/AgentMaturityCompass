@@ -50,13 +50,15 @@ export function cost(bucket) {
   return (bucket.usd > 0 && bucket.usd < 0.01 ? "Under $0.01" : "$" + bucket.usd.toFixed(2)) + partial;
 }
 
+export const aiRequest = q => q?.toolName === "residency.allowed-ais";
+
 export function request(q) {
   const name = q.projectName || q.agentName || q.agentId;
   const agent = encodeURIComponent(q.agentId);
   const details = {
     memory: [`${name} wants to remember something`, `./memory?agent=${agent}`, "memory"],
     evidence: [`A request for evidence from ${name}`, "./auditRequests", "evidence"],
-    call: [callTitle(name, q.toolName), `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "toolbox"]
+    call: [aiRequest(q) ? q.summary || "Change the AIs allowed here" : callTitle(name, q.toolName), `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "toolbox"]
   };
   const [title, to, icon] = q.projectId ? [`${name} needs a review`, planUrl(q), "file"]
     : details[q.kind] ?? [`A request from ${name}`, `./approvals?agent=${agent}&approval=${encodeURIComponent(q.id)}`, "approvals"];

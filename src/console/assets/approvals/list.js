@@ -1,3 +1,4 @@
+import { aiRequest } from "../home/facts.js";
 import { html } from "../look/html.js";
 import { btn, cmd, seg } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
@@ -52,7 +53,7 @@ function paper(q, i, preview) {
     ${front && html`<span class="soft">${q.times}</span>
       ${q.needsSignature && html`<span>Needs your password again.</span>`}
       ${q.note && html`<span>${q.note}</span>`}
-      ${q.summary && html`<span class="d-preview">${q.summary}</span>`}
+      ${q.summary && !aiRequest(q) && html`<span class="d-preview">${q.summary}</span>`}
       <span class="d-preview" data-preview="${q.id}">${preview?.id === q.id && preview.text}</span>
       <span class="btn go big">${q.button}</span>`}
     ${!front && html`<span class="small">${q.button}</span>`}</a></li>`;
@@ -85,7 +86,7 @@ function forYou(q, s) {
     ${q.mine.length > 0 && html`${!q.group && html`<ol class="d-line">${q.mine.slice(0, 3).map((item, i) => paper(item, i, s.preview))}</ol>`}
       ${rows(q.group ? q.mine : q.mine.slice(3), s)}
       <div class="pro">${table(["Request", "Who can answer", "Ends"], q.mine.map(item =>
-        [html`<a href="${item.to}">${item.title}</a> ${item.toolName || ""}`, item.people, item.left]))}</div>`}
+        [html`<a href="${item.to}">${item.title}</a> ${aiRequest(item) ? "" : item.toolName || ""}`, item.people, item.left]))}</div>`}
     ${q.rest.length > 0 && html`<h2>Other requests</h2>${rows(q.rest, s)}`}`;
 }
 

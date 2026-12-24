@@ -1,3 +1,4 @@
+import { aiRequest } from "../home/facts.js";
 import { apiPost, apiNativeRequest, getCurrentUser } from "../api.js";
 import { bindSignButtons } from "../approvalSign.js";
 import { changed, closed, outcome, remaining } from "./facts.js";
@@ -90,7 +91,9 @@ async function confirm(api, s, out, reason) {
     const a = out?.approval;
     if (a?.approvalRequestId !== s.id || !a.status) throw new Error();
     result.happened = out.happened;
-    result.detail = out.sentence || (s.step === "no" ? "The request ended." : s.step === "dry" ? "It does not count as a yes."
+    result.detail = aiRequest(s.record.request) && s.step === "yes" ? (a.status === "QUORUM_MET"
+      ? "An owner can now use the new list under House rules." : "The present list stays until the other people agree and an owner uses the new list.") :
+      out.sentence || (s.step === "no" ? "The request ended." : s.step === "dry" ? "It does not count as a yes."
       : a.status === "PENDING" && a.quorum ? [remaining(a.quorum), outcome(out)].join(" ")
         : "AMC cannot confirm what happened. Check the record.");
   }

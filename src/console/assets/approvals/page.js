@@ -1,3 +1,5 @@
+import { checkedAiPaper } from "./call.js";
+import { aiRequest } from "../home/facts.js";
 import { readMemory } from "./memory.js";
 import { readGate } from "./gate.js";
 import { getCurrentUser } from "../api.js";
@@ -17,10 +19,10 @@ export async function loadScreen(me, route) {
   if (record?.request?.approvalRequestId !== id || !Array.isArray(record.decisions))
     throw Object.assign(new Error(), { code: "APPROVAL_UNAVAILABLE" });
   const q = base.waiting?.items.find(item => item.id === id && item.agentId === record.request.agentId);
-  const rules = q?.kind === "call" ? await data("governor/outcomes?agentId=" + encodeURIComponent(q.agentId)).catch(() => null) : null;
+  const rules = q?.kind === "call" && !aiRequest(record.request) ? await data("governor/outcomes?agentId=" + encodeURIComponent(q.agentId)).catch(() => null) : null;
   const copy = record.request.toolName === "audit.binder.export" && record.call?.approveHere === true ?
     await get("/audit/binder/reviews/" + encodeURIComponent(id)).catch(() => null) : null;
-  return { ...base, ...route, q, record, copy, rules };
+  return { ...base, ...route, q, record, copy, rules, aiPaper: await checkedAiPaper(record) };
 }
 
 async function openPage(me, route) {
@@ -64,7 +66,7 @@ async function refresh(main, api, route) {
       if (!idle() || s.record !== api.state.record) return;
       const q = next.waiting.items.find(item => item.id === s.id && item.agentId === record.request.agentId);
       // The read-only view omits the call and outcome. Fetch them again only when the decision or forecast changes.
-      if (record.status !== s.record.status || record.decisions.length !== s.record.decisions.length ||
+      if (aiRequest(record.request) || record.status !== s.record.status || record.decisions.length !== s.record.decisions.length ||
         q?.afterYes !== s.q?.afterYes || record.contextIntegrity?.valid !== s.record.contextIntegrity?.valid) {
         const updated = await loadScreen(s.me, route);
         if (!idle() || s.record !== api.state.record) return;

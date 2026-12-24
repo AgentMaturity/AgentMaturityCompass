@@ -1,5 +1,5 @@
 import { html } from "../look/html.js";
-import { clock, deadline, demo, number, planUrl, request, stamp, workspaceStop } from "../home/facts.js";
+import { aiRequest, clock, deadline, demo, number, planUrl, request, stamp, workspaceStop } from "../home/facts.js";
 
 export const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 export const safeId = value => typeof value === "string" && /^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/.test(value);
@@ -64,7 +64,9 @@ export function rowFacts(q, now, plans = {}, reader) {
   const id = encodeURIComponent(q.id);
   const name = q.projectName || q.agentName || q.agentId;
   let { title, to, button } = r;
-  if (q.kind === "memory") {
+  if (aiRequest(q)) {
+    button = "Read the request";
+  } else if (q.kind === "memory") {
     title = "A note from a run of " + name;
     to += q.status ? "" : "&item=" + id;
   } else if (q.kind === "gate") {

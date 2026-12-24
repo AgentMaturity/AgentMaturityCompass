@@ -2,7 +2,8 @@ import { callTitle } from "../chat/workFacts.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { plainCode } from "../plainError.js";
-import { demo, planUrl, workspaceStop } from "../home/facts.js";
+import { aiPaper } from "../make/switchView.js";
+import { aiRequest, demo, planUrl, workspaceStop } from "../home/facts.js";
 import { reasonText } from "./refusals.js";
 import { offersApprove } from "../approvalCallView.js";
 import { activation, admin, changed, closed, digest, outcome, reviewers, rowFacts, safeId, starterListed } from "./facts.js";
@@ -18,6 +19,22 @@ const readable = value => {
 };
 export { readable };
 
+// Hash the server's canonical text, then draw only the paper parsed from those same bytes.
+export async function checkedAiPaper({ request, call }) {
+  if (!aiRequest(request) || !digest(call?.digest) || call.digest !== request.boundHashes?.intentHash ||
+      typeof call.aiReview !== "string") return null;
+  try {
+    const bytes = new TextEncoder().encode(call.aiReview);
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    if (Array.from(hash, n => n.toString(16).padStart(2, "0")).join("") !== call.digest) return null;
+    const { paper, askedBy, initiator } = JSON.parse(call.aiReview);
+    if (initiator !== request.initiator || !hasText(askedBy) || !hasText(paper.title) || !hasText(paper.place) ||
+        ![paper.ais, paper.added, paper.changed, paper.removedNames].every(Array.isArray) ||
+        !paper.ais.length || !paper.ais.every(ai => hasText(ai.name) && hasText(ai.place)) || !readable(paper)) return null;
+    return { ...paper, askedBy, digest: call.digest };
+  } catch { return null; }
+}
+
 function destination(s, r) {
   const q = s.q;
   if (activation(r) && (q?.kind === "step" || r.planReview === "project")) {
@@ -29,7 +46,13 @@ function destination(s, r) {
   if (r.toolName === "audit.request.fulfill") return { button: "Open requests for evidence", to: "./auditRequests" };
 }
 
-function incomplete(call, copy, r, binding) {
+function incomplete(call, copy, r, binding, status, checked) {
+  if (aiRequest(r)) {
+    if (!checked) return call?.unavailable || (call?.withheld ? "AMC withheld this list because it may contain a secret." :
+      "AMC could not check this list. Open the request again.");
+    if (status !== "PENDING") return "";
+  }
+  if (status !== "PENDING" && call?.unavailable) return "";
   if (!call) return "Your role sees the request, not what is in it.";
   if (call.withheld) return "This looks like it contains a secret. AMC has withheld the call.";
   if (call.unavailable) return call.unavailable;
@@ -71,22 +94,26 @@ export function callFacts(s) {
     record.quorum?.required === 1 && record.quorum.received === 0;
   const canWithdraw = me.roles.includes("OWNER") || r.initiator === me.userId ||
     r.initiator?.endsWith(":" + me.userId) || (q?.askedBy?.you && r.initiator?.startsWith("sha256-16:"));
-  const missing = record.status !== "PENDING" && call?.unavailable ? "" : incomplete(call, s.copy, r, binding);
+  const ai = aiRequest(r);
+  const checked = ai && s.aiPaper?.digest && s.aiPaper.digest === r.boundHashes?.intentHash && call?.digest === s.aiPaper.digest;
+  const missing = incomplete(call, s.copy, r, binding, record.status, checked);
   const note = reasonText(q?.why) || (admin(me) ? "Sign in as a person to say yes." : mine && !starter ? "You started this work. Someone else must say yes."
     : q?.you === "decided" ? "You already answered. Another reviewer needs to decide."
     : q?.you !== "decide" ? "Someone else must say yes." : missing);
-  const no = !hold && !link;
+  const no = !hold && !link && (!ai || !missing);
   const yes = no && !note && q?.you === "decide" && ["call", "other"].includes(q.kind);
   const sign = no && !admin(me);
   const signed = q?.needsSignature || r.esignRequirement?.decisions?.includes("APPROVE_EXECUTE");
-  const after = outcome(record.sentence || record.happened || record.afterYes !== undefined ? record : q);
+  const after = ai ? "Once enough people say yes, an owner can use the new list under House rules." : outcome(record.sentence || record.happened || record.afterYes !== undefined ? record : q);
   const people = reviewers(q, { ...record.quorum, after }, me.username);
   const agent = q?.agentName || r.agentId;
-  return { title: r.toolName ? callTitle(agent, r.toolName) : call?.title || "One request", subject: "",
+  const title = ai ? (checked ? s.aiPaper.title : q?.summary || "Change the AIs allowed here")
+    : r.toolName ? callTitle(agent, r.toolName) : call?.title || "One request";
+  return { title, subject: "",
     requirement: html`${people} ${call?.paper?.kind === "message" || (Array.isArray(call?.paper) && call.paper[0]?.kind === "message")
       ? "A sent message cannot be taken back." : ""}`,
-    question: "Allow this action?", warning: hold || note, missing, yes, no, sign, signed, link,
-    cancel: !link && record.status === "PENDING" && q?.status === "PENDING" && q.id === s.id && !demo(me) && !me.thisComputer &&
+    question: ai ? "Allow this list?" : "Allow this action?", warning: hold || (ai && note === missing ? "" : note), missing, yes, no, sign, signed, link,
+    cancel: (!ai || !missing) && !link && record.status === "PENDING" && q?.status === "PENDING" && q.id === s.id && !demo(me) && !me.thisComputer &&
       (admin(me) || canWithdraw) && (admin(me) || me.nativeCsrfToken && s.waiting?.person?.username === me.username),
     after, decisions: record.decisions, status: record.status,
     required: record.quorum?.required, received: record.quorum?.received, created: r.createdTs, end: r.expiresTs };
@@ -109,6 +136,10 @@ function paper(p, i, all) {
 
 export function callPaper(s, facts, fold = false) {
   const { request: r, call } = s.record;
+  if (aiRequest(r)) return html`<div class="approval-call d-letters">
+    ${facts.missing ? html`<p>${facts.missing}</p>` : html`<p><bdi>${s.aiPaper.askedBy}</bdi> asked to change the list.</p>
+      ${aiPaper(s.aiPaper)}<p class="pro">Request fingerprint ${s.record.requestBindingDigestSha256}</p>`}
+    <a class="link" href="./house-rules#allowed-ais">Open House rules</a></div>`;
   const rules = s.rules?.agentId === r.agentId ? s.rules : null;
   const kind = Array.isArray(rules?.outcomes) && rules.outcomes.find(item => item?.actionClass === r.actionClass);
   const shown = call && !call.withheld && !call.unavailable && Array.isArray(call.lines);

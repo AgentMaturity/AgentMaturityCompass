@@ -3,7 +3,7 @@ import { gateFacts, gatePaper } from "./gate.js";
 import { html } from "../look/html.js";
 import { btn, face } from "../look/kit.js";
 import { ico } from "../look/icons.js";
-import { deadline } from "../home/facts.js";
+import { aiRequest, deadline } from "../home/facts.js";
 import { closed, queue, remaining, reviewers, vote, when } from "./facts.js";
 import { signatureRequirementText } from "../approvalSign.js";
 import { callFacts, callPaper } from "./call.js";
@@ -53,7 +53,8 @@ function form(s, f) {
 function receipt(s) {
   const next = s.waiting && queue({ ...s, tab: "you" }).mine.find(q => q.id !== s.id);
   const mark = ["no", "reject", "cancel"].includes(s.result.step) || s.result.happened === "ended" ? "close"
-    : s.screen === "call" && ["unclear", undefined].includes(s.result.happened) ? "unknown" : "check";
+    : s.screen !== "call" || s.result.happened === "ran" ? "check"
+      : ["unclear", undefined].includes(s.result.happened) && !aiRequest(s.record?.request) ? "unknown" : "approvals";
   return html`<div class="d-stack" data-result><p class="d-mark">${ico(mark, 28)}</p>
     <h2>${s.result.title}</h2><p>${s.result.detail}</p>
     ${s.result.reason && html`<blockquote>${s.result.reason}</blockquote>`}
