@@ -128,6 +128,9 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain("Public task validation: not-requested.");
     expect(result.output).toContain("WP30 measured recording task");
+    // The step stands on the screen before the words that came after it.
+    expect(result.output).toMatch(/✓ Used echo[^\n]*\r?\n(?:.*\r?\n)*?.*stub provider/);
+    expect(result.output.match(/Used echo/g)).toHaveLength(1);
     const sessionId = /Chat ([A-Za-z0-9._-]+) · 1 turn · last turn complete/.exec(result.output)?.[1];
     expect(sessionId, result.output).toBeDefined();
     const events = readNativeSessionEvents(root, sessionId!);
@@ -151,7 +154,7 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     expect(result.output).not.toContain("requires an AMC parent with a dedicated IPC channel");
     expect(result.output).toContain("The agent wants to: Call the tool \"echo\"");
     expect(result.output).toContain("turn 1 ended: cancelled");
-    expect(result.output).toMatch(/✗ echo · denied/);
+    expect(result.output).toMatch(/✗ Did not use echo/);
     measured("gated-approval-mode-chat", result, 3);
   }, 110_000);
 
@@ -374,7 +377,7 @@ test.skipIf(process.platform === "win32")("Esc at a question for a yes allows no
     { waitFor: "you> ", send: "/exit\r" }
   ], { term: "xterm-256color", person: true });
   expect(result.code, result.output).toBe(0);
-  expect(result.output).toMatch(/✗ echo · denied/);
+  expect(result.output).toMatch(/✗ Did not use echo/);
   const rows = loadSessionEventHistory({ workspace: root }).events;
   expect(rows.some(row => row.event_type === "turn/end" && row.meta_json.includes('"cancelled"'))).toBe(true);
   expect(rows.some(row => row.meta_json.includes('"APPROVED"'))).toBe(false);

@@ -503,6 +503,14 @@ describe("P01 connected native chat behavior", () => {
     expect(logs.join("\n")).toContain("Task completion is not established: the session's side effects did not all settle");
   });
 
+  it("says it in one line when every step of the answer stood on the screen", async () => {
+    seam.answers = ["task", "/exit"]; seam.preview = `\u001estep {"kind":"chat","sessionId":"session-1"}\n`;
+    seam.results = [{ code: 6, body: summary() }];
+    await run();
+    expect(logs.join("\n")).toContain("Not every step ran, or AMC does not know how it ended. /show all lists the steps");
+    expect(logs.join("\n")).not.toMatch(/Task completion is not established|Public task validation/);
+  });
+
   it("stops approval input before the cancellation signal, drains the reply and does not retry", async () => {
     seam.cancelWhileApproving = true; seam.answers = ["task", "/exit"];
     // A cancelled turn exits 3 (SH-UI-01), which chat reports as "not established", not as a failure.

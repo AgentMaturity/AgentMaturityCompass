@@ -9,6 +9,7 @@ import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngi
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { readNativeApprovalActor } from "./nativeApprovalIdentity.js";
 import { callMatchesRequest, describeReportedCall, parseReportedCall, type ReportedCall } from "./nativeApprovalPreview.js";
+import { CHANGES, colourChange } from "./nativeChatSteps.js";
 import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 
@@ -66,7 +67,7 @@ function describeAsk(workspace: string, item: ApprovalInboxItem, call: ReportedC
       : what === null ? `The agent wants to use the tool "${request.toolName}".` : `The agent wants to: ${what.title}`,
     ...(what === null
       ? [call === null ? "  AMC cannot show this call here: the run did not send its arguments." : "  AMC cannot show this call here: the arguments sent do not match the signed request."]
-      : [...what.lines.map(line => `  ${line}`), ...(what.complete ? [] : ["  Part of this call is not shown here, so it cannot be allowed from this terminal alone."])]),
+      : [...what.lines.map(line => `  ${CHANGES.has(request.toolName) ? colourChange(line) : line}`), ...(what.complete ? [] : ["  Part of this call is not shown here, so it cannot be allowed from this terminal alone."])]),
     `Needs ${needs} from ${request.rolesAllowed.map(role => ROLE_WORDS[role] ?? role.toLowerCase()).join(" or ")}${request.requireDistinctUsers ? ", each a different person who did not start this chat" : ""}. ` +
       `Kind: ${request.actionClass}, risk ${request.riskTier}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${new Date(request.expiresTs).toLocaleTimeString()}. Request ${request.approvalRequestId}.`
   ];

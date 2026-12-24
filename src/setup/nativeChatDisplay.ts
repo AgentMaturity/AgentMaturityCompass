@@ -3,6 +3,7 @@ import chalk from "chalk";
 import { escapeExceptColour, escapeTerminalControls } from "../utils/terminalEscape.js";
 import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
 import { renderMarkdownLine, type MarkdownState } from "../utils/terminalMarkdown.js";
+import { readStepLine, stepLines, stepNow, type StepFrame } from "./nativeChatSteps.js";
 
 /**
  * What chat shows of a turn child's stderr. The child (`agent-loop run --json --stream`) prints its progress lines and
@@ -22,8 +23,8 @@ export interface ChatDisplay {
   busy(label: string): void;
   /** Remove the spinner line, if shown, and end a half line, so that something else can stand here. */
   clear(): void;
-  /** Keep new text back while the person types, or let it out again. */
-  hold(on: boolean): void;
+  /** Keep new text back while the person types, or answers a question of AMC, or let it out again. */
+  hold(on: boolean, why?: "question"): void;
   /** Whether text is kept back. */
   held(): boolean;
   /** Show what is kept back so far, and go on keeping new text back. */
@@ -34,6 +35,10 @@ export interface ChatDisplay {
   liveText(): string;
   /** The last context reading the child reported in this turn. */
   context(): ChatContextReading | null;
+  /** The steps whose end the person saw in this turn, by the number of their call. */
+  steps(): ReadonlySet<string>;
+  /** The record of the chat that is being answered, once the program named it. Null when the steps of it could not be shown. */
+  record(): string | null;
 }
 
 const LIVE_HEADER = new RegExp(`^${LIVE_FRAME}Live reply · session \\S+ · provisional`);
@@ -120,11 +125,17 @@ export function createChatDisplay(options: {
   let timer: NodeJS.Timeout | null = null;
   let label = "";
   let started = 0;
-  let frame = 0;
+  let turn = 0;
   let mid = false; // the last line has words and no end yet
   let kept: string | null = null;
   let keptLabel: string | null = null;
-  const draw = () => { options.write(`\r\x1b[K${chalk.cyan(SPINNER[frame++ % SPINNER.length])} ${label} ${chalk.dim(`· ${Math.floor((Date.now() - started) / 1000)}s · Esc stops`)}`); };
+  const holding = new Set<"typing" | "question">();
+  // Steps that began and did not end yet, each with its words, and the ones that ended.
+  const open = new Map<string, string>();
+  let ended = new Set<string>(), record: string | null = null;
+  // It has to stay one line, or the next drawing would leave the first half behind.
+  const short = () => { const room = Math.max(12, (options.columns() ?? 200) - 24); return label.length <= room ? label : `${label.slice(0, room - 1)}…`; };
+  const draw = () => { options.write(`\r\x1b[K${chalk.cyan(SPINNER[turn++ % SPINNER.length])} ${short()} ${chalk.dim(`· ${Math.floor((Date.now() - started) / 1000)}s · Esc stops`)}`); };
   const clear = () => {
     if (timer === null) return;
     clearInterval(timer); timer = null;
@@ -140,9 +151,24 @@ export function createChatDisplay(options: {
     draw();
   };
 
+  const onStep = (step: StepFrame) => {
+    if (step.kind === "chat") { record = step.sessionId; return; }
+    if (step.kind === "lost") record = null;
+    if (step.kind === "begun") { open.set(step.id, stepNow(step)); busy(stepNow(step)); return; }
+    const lines = stepLines(step, options.columns());
+    let before = timer === null ? null : label;
+    if (step.kind === "ended") { if (before === open.get(step.id)) before = "Working"; ended.add(step.id); open.delete(step.id); }
+    if (lines.length > 0) { endLine(); out(`${lines.join("\n")}\n`); }
+    const next = [...open.values()].at(-1) ?? before;
+    if (next !== null) busy(next);
+  };
+
   const onLine = (raw: string) => {
+    const frame = readStepLine(raw);
+    if (frame !== null) { onStep(frame); return; }
     const text = stripVTControlCharacters(raw).trimEnd();
-    if (LIVE_HEADER.test(text)) { clear(); region = { markdown: new LiveMarkdown(out, options.columns), tail: "" }; return; }
+    // The record keeps the words before a step and after it apart, and so does the live text that is held against it.
+    if (LIVE_HEADER.test(text)) { clear(); if (live !== "") live += "\n"; region = { markdown: new LiveMarkdown(out, options.columns), tail: "" }; return; }
     if (text.trim() === "" || LIVE_CLOSED.test(text)) {
       if (text.includes("truncated")) out(`${chalk.dim("(The live text was cut short; the recorded reply follows.)")}\n`);
       return;
@@ -187,7 +213,11 @@ export function createChatDisplay(options: {
   };
 
   const child = (text: string) => { if (kept !== null) kept += text; else if (region === null) outside(text); else inside(text); };
-  const hold = (on: boolean) => {
+  const hold = (on: boolean, why: "typing" | "question" = "typing") => {
+    if (on) holding.add(why); else holding.delete(why);
+    keep(holding.size > 0);
+  };
+  const keep = (on: boolean) => {
     if (on) {
       if (kept !== null) return;
       if (timer !== null) keptLabel = label;
@@ -202,10 +232,10 @@ export function createChatDisplay(options: {
   return {
     child, hold,
     held: () => kept !== null && kept !== "",
-    flush: () => { if (kept !== null) { hold(false); hold(true); } },
+    flush: () => { if (kept !== null) { keep(false); keep(true); } },
     end: () => {
       const typing = kept !== null;
-      hold(false);
+      keep(false);
       if (region !== null) { const current = region; region = null; live += current.tail; current.markdown.feed(current.tail); current.markdown.flush(); }
       if (line !== "") { const rest = line; line = ""; onLine(rest); }
       endLine();
@@ -213,8 +243,10 @@ export function createChatDisplay(options: {
       if (typing) kept = "";
     },
     busy, clear: endLine,
-    beginTurn: () => { live = ""; reading = null; },
+    beginTurn: () => { live = ""; reading = null; record = null; ended = new Set(); open.clear(); },
     liveText: () => live,
-    context: () => reading
+    context: () => reading,
+    steps: () => ended,
+    record: () => record
   };
 }

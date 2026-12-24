@@ -1,0 +1,90 @@
+/** How the terminal chat draws the steps of the AI while it works. */
+import chalk from "chalk";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { createChatDisplay } from "../src/setup/nativeChatDisplay.js";
+import { colourChange, LIVE_STEP, stepLines, type EndedStep, type StepFrame } from "../src/setup/nativeChatSteps.js";
+
+let level: typeof chalk.level;
+beforeEach(() => { level = chalk.level; chalk.level = 0; });
+afterEach(() => { chalk.level = level; });
+
+const line = (frame: StepFrame | object) => `${LIVE_STEP}${JSON.stringify(frame)}\n`;
+const ended = (more: Partial<EndedStep> = {}): EndedStep => ({ kind: "ended", id: "a", tool: "bash", target: "npm test", at: 3, ending: "done", said: "12 passed", lines: [], all: 1, ...more });
+const show = (more: Partial<EndedStep>, columns = 80) => stepLines(ended(more), columns);
+const HEADER = "\n\x1eLive reply · session s-1 · provisional until recorded settlement\n";
+const END = "\n\x1e[Live preview ended; read the recorded result for the outcome.]\n";
+
+test("one line for each step says what happened, in words, and where the rest is", () => {
+  expect(show({})).toEqual(["  ✓ Ran npm test · 12 passed"]);
+  expect(show({ all: 35 })).toEqual(["  ✓ Ran npm test · 12 passed · 34 more lines: /show 3"]);
+  expect(show({ tool: "fs.read", target: "src/app.ts", said: "", all: 48 })).toEqual(["  ✓ Read src/app.ts · 48 lines: /show 3"]);
+  expect(show({ ending: "failed", said: "exit 1: 2 failed" })).toEqual(["  ✗ Ran npm test · failed: exit 1: 2 failed"]);
+  expect(show({ ending: "refused-by-person", said: "exit 1: denied", all: 4 })).toEqual(["  ✗ Did not run npm test · you said no"]);
+  expect(show({ ending: "refused", said: "a rule says no" })).toEqual(["  ✗ Did not run npm test · refused: a rule says no"]);
+  expect(show({ ending: "simulated", said: "the rules only try" })).toEqual(["  ○ Did not run npm test · only simulated: the rules only try"]);
+  expect(show({ ending: "unknown", said: "", all: 0 })).toEqual(["  ? Ran npm test · AMC does not know how it ended"]);
+  expect(show({ tool: "github_search", target: "" })[0]).toBe("  ✓ Used github_search · 12 passed");
+  expect(show({}, 24)).toEqual(["  ✓ Ran npm test · 12", "    passed"]);
+  expect(show({ target: "a\u001b[2Jb\u202e" })[0]).toBe("  ✓ Ran a\\u001b[2Jb\\u202e · 12 passed");
+});
+
+test("a change shows its lines, cut at the width of the window, with colours or without", () => {
+  const change = { tool: "fs.edit", target: "a.ts", said: "", lines: ["@@ -1 +1 @@", "-old", `+${"n".repeat(90)}`, " \u001b[2J"], all: 38 };
+  const lines = show(change, 40);
+  expect(lines).toEqual(["  ✓ Changed a.ts", "    @@ -1 +1 @@", "    -old", `    +${"n".repeat(33)}…`, "     \\u001b[2J", "    34 more lines: /show 3"]);
+  chalk.level = 1;
+  expect([colourChange("+new"), colourChange("-old"), colourChange(" same")]).toEqual(["\u001b[32m+new\u001b[39m", "\u001b[31m-old\u001b[39m", " same"]);
+});
+
+test("the to-do list shows what is open", () => {
+  const list = (statuses: string[]): StepFrame => ({ kind: "list", name: "todo", items: statuses.map((status, at) => ({ text: `Point ${at}`, status })) });
+  expect(stepLines(list(["completed", "in_progress", "pending"]), 80)).toEqual(["  To do · 1 done", "    ▸ Point 1", "    ○ Point 2"]);
+  expect(stepLines(list(["completed", "completed"]), 80)).toEqual(["  To do · all 2 done"]);
+  expect(show({ tool: "todo", target: "", said: "x" })).toEqual([]);
+});
+
+test("steps stand between the words of the AI, in any chunking, and are no part of its answer", () => {
+  const stream = [line({ kind: "chat", sessionId: "s-1" }), HEADER, "First words.", END, line({ kind: "begun", id: "a", tool: "bash", target: "npm test" }), line(ended()), HEADER, "Last words.", END].join("");
+  for (const size of [1, 5, stream.length]) {
+    const out: string[] = [], err: string[] = [];
+    const view = createChatDisplay({ write: text => out.push(text), writeError: text => err.push(text), columns: () => 80, spinner: false });
+    for (let at = 0; at < stream.length; at += size) view.child(stream.slice(at, at + size));
+    view.end();
+    expect(out.join("")).toBe("First words.\n  ✓ Ran npm test · 12 passed\nLast words.\n");
+    expect(err).toEqual([]);
+    expect(view.liveText()).toBe("First words.\nLast words.");
+    expect([...view.steps()]).toEqual(["a"]);
+    expect(view.record()).toBe("s-1");
+    view.beginTurn();
+    expect([view.steps().size, view.record()]).toEqual([0, null]);
+  }
+});
+
+test("the turning line says what happens, waits for a question, and never fills more than one line", () => {
+  const out: string[] = [];
+  const view = createChatDisplay({ write: text => out.push(text), writeError: () => {}, columns: () => 40, spinner: true });
+  view.busy("Working");
+  view.hold(true, "question"); out.length = 0;
+  view.child(line({ kind: "begun", id: "a", tool: "bash", target: "npm run a-very-long-name-of-a-script" }) + line({ kind: "begun", id: "b", tool: "fs.read", target: "b" }));
+  expect(out).toEqual([]);
+  // The person types while the question goes away: the text waits on.
+  view.hold(true); view.hold(false, "question");
+  expect(out).toEqual([]);
+  view.hold(false);
+  expect(out.at(-1)).toContain("Reads b · ");
+  view.child(line(ended({ id: "b", tool: "fs.read", target: "b" })));
+  expect(out.at(-1)).toContain("Runs npm run a-…");
+  expect(out.at(-1)).toContain("Esc stops");
+  view.child(line(ended()));
+  expect(out.at(-1)).not.toContain("Runs");
+  view.clear();
+});
+
+test("a line that is no step stays what it is, and a broken view names no record", () => {
+  const out: string[] = [], err: string[] = [];
+  const view = createChatDisplay({ write: text => out.push(text), writeError: text => err.push(text), columns: () => 80, spinner: false });
+  view.child(`${line({ kind: "chat", sessionId: "s-1" })}${LIVE_STEP}not json\n${line({ kind: "lost" })}`);
+  expect(err.join("")).toBe("\\u001estep not json\n");
+  expect(out.join("")).toContain("so it shows no steps");
+  expect(view.record()).toBeNull();
+});

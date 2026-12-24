@@ -11,7 +11,7 @@ import type { EvidenceEvent } from "../types.js";
 const OUTCOMES = new Set(["OK", "ERROR", "DENIED", "CANCELLED", "TOOL_OUTCOME_UNKNOWN"]);
 const MAX_RESULTS = 12;
 const TARGET_KEYS = ["path", "file_path", "command", "cmd", "url", "pattern", "query", "name"];
-const SIMULATED = "\nsimulated, not executed: ";
+export const SIMULATED = "\nsimulated, not executed: ";
 
 function short(text: string, max: number): string {
   const flat = escapeTerminalControls(text.replace(/\s+/g, " ").trim());
@@ -19,7 +19,7 @@ function short(text: string, max: number): string {
 }
 
 /** A payload's text, or why it is not shown (missing, pruned, or bytes that do not match the signed digest). */
-function readText(workspace: string, event: EvidenceEvent): { text: string } | { problem: string } {
+export function readText(workspace: string, event: EvidenceEvent): { text: string } | { problem: string } {
   const payload = readEventPayload(workspace, event);
   if (payload.status !== "ok") return { problem: `recorded output ${payload.status}` };
   if (sha256Hex(payload.bytes) !== event.payload_sha256) return { problem: "recorded output failed its digest check, so it is not shown" };
@@ -30,17 +30,22 @@ function payloadText(workspace: string, event: EvidenceEvent): string | null {
   return "text" in read ? read.text : null;
 }
 
-/** The one argument a person recognises a call by (its path, command or URL), from the recorded call. */
-function callTarget(workspace: string, event: EvidenceEvent | undefined): string {
-  if (event === undefined) return "";
-  const text = payloadText(workspace, event);
-  if (text === null) return "";
+/** The arguments of a recorded call; empty when they cannot be read. */
+export function callArguments(workspace: string, event: EvidenceEvent | undefined): Record<string, unknown> {
+  const text = event === undefined ? null : payloadText(workspace, event);
+  if (text === null) return {};
   try {
-    const parsed = JSON.parse(text) as Record<string, unknown>;
-    const args = parsed !== null && typeof parsed.arguments === "object" && parsed.arguments !== null ? parsed.arguments as Record<string, unknown> : parsed;
-    const key = TARGET_KEYS.find(name => typeof args[name] === "string");
-    return key === undefined ? "" : short(String(args[key]), 60);
-  } catch { return ""; }
+    const parsed = JSON.parse(text) as Record<string, unknown> | null;
+    if (parsed === null || typeof parsed !== "object") return {};
+    return typeof parsed.arguments === "object" && parsed.arguments !== null ? parsed.arguments as Record<string, unknown> : parsed;
+  } catch { return {}; }
+}
+
+/** The one argument a person recognises a call by (its path, command or URL), from the recorded call. Of a search, the words. */
+export function callTarget(workspace: string, event: EvidenceEvent | undefined): string {
+  const args = callArguments(workspace, event);
+  const key = typeof args.pattern === "string" ? "pattern" : TARGET_KEYS.find(name => typeof args[name] === "string");
+  return key === undefined ? "" : short(redactSecrets(String(args[key]), type => `[REDACTED:${type}]`).redacted, 60);
 }
 
 /** First non-empty line of a result, and how many more lines it had. */
@@ -54,9 +59,9 @@ function firstLine(text: string): string {
 
 /**
  * One line per tool call of the session's latest turn: what was called, on what, and its recorded result or failure.
- * Read-only: the reader takes no writer. A tool outcome never establishes task completion.
+ * `shown` names the calls that the person saw already, while the AI worked. Read-only: the reader takes no writer. A tool outcome never establishes task completion.
  */
-export function renderNativeInteractiveToolResults(workspace: string, sessionId: string): string[] {
+export function renderNativeInteractiveToolResults(workspace: string, sessionId: string, shown: ReadonlySet<string> = new Set()): string[] {
   try {
     // Authenticate metadata before trusting tool identity, outcome or payload paths.
     const events = loadSessionEventHistory({ workspace, sessionId }).events;
@@ -70,7 +75,7 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
       const meta = JSON.parse(event.meta_json) as { toolCallId?: unknown; toolName?: unknown };
       if (typeof meta.toolCallId === "string" && typeof meta.toolName === "string") calls.set(meta.toolCallId, { name: meta.toolName, event });
     }
-    const results = current.filter(event => event.event_type === "tool/result");
+    const results = current.filter(event => event.event_type === "tool/result" && !shown.has(String((JSON.parse(event.meta_json) as { toolCallId?: unknown }).toolCallId)));
     const lines = results.slice(-MAX_RESULTS).map(event => {
       const meta = JSON.parse(event.meta_json) as { toolCallId?: unknown; outcome?: unknown; exitCode?: unknown; timedOut?: unknown };
       const call = typeof meta.toolCallId === "string" ? calls.get(meta.toolCallId) : undefined;

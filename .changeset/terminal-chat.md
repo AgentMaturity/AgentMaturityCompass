@@ -9,3 +9,5 @@ The message box of the terminal chat takes several lines (Ctrl+J, Alt+Enter, `\`
 You can type while the AI works. Enter gives your words to the AI before its next step, Tab lets them wait until the answer is there, `/queue` shows what waits, and Esc stops the AI. After a stop your waiting words come back into the box, and one line replaces the long report.
 
 The first word of an answer comes sooner, because the chat loads the program for the next question while it waits for you.
+
+The terminal chat shows each step of the AI while it happens: the file it reads, the command it runs, the change with red and green lines, and its to-do list. `/show 3` opens the whole output of step 3. After a refused step the answer ends with one line instead of the long report.

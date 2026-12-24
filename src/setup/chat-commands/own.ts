@@ -14,5 +14,7 @@ export interface ChatOwn {
   readonly servers: () => readonly string[];
   /** The first words of the messages that wait until the answer is there. */
   readonly waiting: () => readonly string[];
+  /** The record of the answer that is being written, or of the last one. */
+  readonly record: () => string | null;
   readonly leave: () => void;
 }

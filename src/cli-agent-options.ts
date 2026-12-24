@@ -32,6 +32,7 @@ import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "./agent/
 import { isActionClass } from "./governor/actionCatalog.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import type { ActionClass } from "./types.js";
+import { liveWords, startLiveSteps } from "./cli-agent-live-steps.js";
 import { LIVE_FRAME, LIVE_FRAME_ENV, type LiveTextPreviewEvent } from "./llm/adapter/liveTextPreview.js";
 import { LIVE_TEXT_MISMATCH_WORDS } from "./session/liveTextCommitRule.js";
 import type { ComposedTurnHandle } from "./kernel/agentLoopRunner.js";
@@ -722,6 +723,7 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
   return event => {
     if (event.kind === "text") {
       if (previewRequest !== event.headerEventId) {
+        liveWords(true);
         process.stderr.write(`\n${frame}Live reply · session ${event.sessionId} · provisional until recorded settlement\n`);
         previewRequest = event.headerEventId;
       }
@@ -731,6 +733,7 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
         : `\n${frame}[Live preview ended; read the recorded result for the outcome.]\n`);
       if (event.mismatch) process.stderr.write(`${LIVE_TEXT_MISMATCH_WORDS} See: amc session show ${event.sessionId}\n`);
       previewRequest = null;
+      liveWords(false);
     }
   };
 }
@@ -738,11 +741,14 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
 /**
  * Ctrl-C is the operator's stop button and SIGTERM a parent stop: each produces the same signed cancellation
  * `--cancel-after` does, not a killed process whose turn a later recovery has to close as `interrupted`.
- * @returns the disposer that removes both listeners.
+ * A chat in the terminal also sees the steps of the answer from here on.
+ * @returns the disposer that removes both listeners and shows the last steps.
  */
 export function armTurnSignals(handle: ComposedTurnHandle, io: AgentLoopCliIo): () => void {
   // The chat says this itself. Here it would stand in the middle of the answer that it shows.
-  const say = process.env[LIVE_FRAME_ENV] === "1" ? () => {} : (line: string) => { io.error(chalk.yellow(line)); };
+  const chat = process.env[LIVE_FRAME_ENV] === "1";
+  const say = chat ? () => {} : (line: string) => { io.error(chalk.yellow(line)); };
+  const stopSteps = chat ? startLiveSteps(handle) : () => {};
   const onSigint = (): void => {
     say("\ncancelling the turn (cause: user)…");
     handle.cancel({ kind: "user" });
@@ -754,5 +760,5 @@ export function armTurnSignals(handle: ComposedTurnHandle, io: AgentLoopCliIo): 
   };
   process.on("SIGINT", onSigint);
   process.on("SIGTERM", onSigterm);
-  return () => { process.removeListener("SIGINT", onSigint); process.removeListener("SIGTERM", onSigterm); };
+  return () => { process.removeListener("SIGINT", onSigint); process.removeListener("SIGTERM", onSigterm); stopSteps(); };
 }

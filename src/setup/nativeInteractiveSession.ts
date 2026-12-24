@@ -202,6 +202,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (closed || signal?.aborted || pendingAnswer !== null) return Promise.resolve(null);
     // Words that the person had begun are no answer to this question.
     const restore = asksMessage ? () => {} : box.stash();
+    if (!asksMessage) chatDisplay.hold(true, "question");
     return new Promise(resolveAnswer => {
       const controller = new AbortController();
       let settled = false;
@@ -211,6 +212,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         signal?.removeEventListener("abort", aborted);
         if (pendingAnswer === finish) pendingAnswer = null;
         controller.abort();
+        chatDisplay.hold(false, "question");
         if (!closed) restore();
         resolveAnswer(answer);
       };
@@ -226,8 +228,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const answer = (prompt: string, signal: AbortSignal): Promise<string | null> => {
     if (closed || signal.aborted || pendingAnswer !== null) return Promise.resolve(null);
     const restore = box.stash();
+    chatDisplay.hold(true, "question");
     return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal)
-      .finally(() => { box.listen(); if (!closed) restore(); }); // the answer switched the codes for pasting off
+      .finally(() => { box.listen(); chatDisplay.hold(false, "question"); if (!closed) restore(); }); // the answer switched the codes for pasting off
   };
   const cancel = () => {
     if (cancelActiveCommand !== null) cancelActiveCommand();
@@ -552,7 +555,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       },
       later: words => { waiting.add(plainMessage(words)); },
       own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal }; },
-        scope: scopeLines, status: statusLines, servers: () => mcpView.render(), waiting: waiting.show, leave: () => { leaving = true; } } };
+        scope: scopeLines, status: statusLines, servers: () => mcpView.render(), waiting: waiting.show, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, leave: () => { leaving = true; } } };
     const runDisplay: Display = { interactiveApprovals: approvalClass !== undefined || modeGated, askUser: tools === "workspace", stream: true };
     const runArgs = (extra: readonly string[] = []): string[] => ["agent-loop", "run", ...routeArgs(), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions),
       ...(approvalClass === undefined && !modeGated ? [] : ["--interactive-approvals"]), ...(tools === "workspace" ? ["--interactive-ask-user"] : []),
@@ -629,7 +632,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       selectedHistory = null;
       forkFrom = null;
       saveChatSettings(cwd, sessionId, chatSettings());
-      for (const line of renderNativeInteractiveToolResults(cwd, sessionId)) io.log(line);
+      for (const line of renderNativeInteractiveToolResults(cwd, sessionId, chatDisplay.steps())) io.log(line);
       // The live text already shown is the reply when it matches the recorded one; otherwise the recorded reply is shown.
       const fresh = summary.assistantText.slice(previous?.assistantText.length ?? 0);
       const flat = (value: string) => value.replace(/\s+/g, " ").trim();
@@ -650,8 +653,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       say(`${provider === "stub" ? "Made-up answers" : model} · ` + renderTurnFooter({ recorded: shownLive || fresh.length > 0, turn: ending?.turn, ending: ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
       const stopped = outcome.cancelRequested && ending?.reason === "cancelled" && !outcome.truncated && summary.driverStatus !== "failed";
-      if (!stopped && !(outcome.code === 0 && ending?.reason === "complete" && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
-      if (tools === "workspace") for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
+      // Exit code 6 with every step on the screen: the person saw what did not run, so one line is enough.
+      const seen = outcome.code === 6 && ending?.reason === "complete" && !outcome.cancelRequested && !outcome.truncated && summary.driverStatus !== "failed" && chatDisplay.record() !== null;
+      if (!stopped && !seen && !(outcome.code === 0 && ending?.reason === "complete" && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
+      if (tools === "workspace" && chatDisplay.record() === null) for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
       // Exit codes 3-6 (cancelled, bounded, blocked, side effects unsettled; src/cli/agentLoopOutputOptions.ts) are
       // recorded outcomes, not failed turns. 3-5 show in the recorded ending below; 6 is a `complete` ending whose
       // session side effects did not settle, so it is named here from the code itself.
@@ -661,6 +666,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         io.fail();
       } else if (stopped && !sideEffectsUnsettled) {
         say("Stopped. What was done until here is recorded. /inspect shows it.");
+      } else if (seen) {
+        io.log(chalk.yellow("Not every step ran, or AMC does not know how it ended. /show all lists the steps, /inspect shows the record."));
       } else if (outcome.cancelRequested || ending?.reason !== "complete" || sideEffectsUnsettled) {
         const why = sideEffectsUnsettled && ending?.reason === "complete" ? "the session's side effects did not all settle (a refused, unknown or still-open receipt; exit code 6)" : ending?.reason ?? "no recorded turn ending";
         io.log(`Task completion is not established: ${why}${outcome.cancelRequested ? "; cancellation was requested" : ""}. Driver idle only means it can accept another explicit task; no retry was sent.`);
