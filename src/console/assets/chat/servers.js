@@ -10,8 +10,8 @@ import { actions } from "../self/policy.js";
 import { nameOf, offerOf } from "./ais.js";
 import { isPrivate } from "./private.js";
 import { options } from "./server.js";
+import { nameOfServer } from "./serverNames.js";
 
-export const nameOfServer = (id) => id.slice(id.indexOf(":") + 1);
 const inWords = (names) => new Intl.ListFormat("en-GB").format(names);
 const PLACE = "./integrations?view=servers";
 /** Why a saved program cannot come along. The first word of a sentence is its name. */
@@ -35,7 +35,8 @@ export async function readServers(me) {
 const chosen = ({ served, servers }) => (served ?? []).filter(({ id, on }) => (servers ? servers.includes(id) : on));
 
 /** Why the chosen programs stay out of a chat, or "". */
-const hindered = ({ can, ai, web, settings, tune, setup }) => (setup && (setup.tools !== "workspace" || setup.toolNames) ? `The set-up “${setup.name}” has its own tools, so tool programs stay out.`
+const hindered = ({ can, ai, web, settings, tune, setup }) => (setup?.tools === "none" ? "This set-up works without a folder, so tool programs stay out."
+  : setup?.toolNames ? "This set-up has its own list of tools, so tool programs stay out."
   : isPrivate({ tune }) ? "Tool programs stay out of a private chat, because AMC keeps the record of their work."
   : web ? "Tool programs stay out of a chat that searches the web."
   : settings?.detached ? "Tool programs stay out of work that goes on after you leave."
@@ -70,15 +71,6 @@ export const goesWithout = (error, { servers, mcp, folder }) => !servers && mcp?
     || !folder && ["NATIVE_SCOPE_CHANGED", "NATIVE_TOOLS_NOT_READY"].includes(error?.code));
 
 /* ---- words ---- */
-
-/** The words for one tool of a program, or undefined. Only the exact name that AMC gave counts. */
-export function toolOfProgram(task, tool) {
-  for (const { id, tools } of task?.mcp ?? []) {
-    const found = tools.find(({ as }) => as === tool);
-    if (found) return `${found.name} of ${nameOfServer(id)}`;
-  }
-  return undefined;
-}
 
 export const theirNames = ({ names, out = [] }) => {
   const here = names.filter((id) => !out.includes(id)).map(nameOfServer);

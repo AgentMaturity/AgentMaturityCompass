@@ -4,7 +4,8 @@ import { change, problem } from "../mine/common.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { field, keepDraft, write } from "./bar.js";
-import { nameOfServer, programsOf, readServers } from "./servers.js";
+import { nameOfServer } from "./serverNames.js";
+import { programsOf, readServers } from "./servers.js";
 
 /** The programs of this chat, as lines for "Add to your message". They stay at this computer, as their owner. */
 const programs = ({ state }) => {

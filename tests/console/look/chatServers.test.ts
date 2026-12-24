@@ -1,7 +1,8 @@
 /** The tool programs of a person in the chat of the page: the switches, what goes out, and the words for one tool. */
 import type { Browser } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { goesWithout, onlyPrograms, programs, programsOf, switched, toolOfProgram } from "../../../src/console/assets/chat/servers.js";
+import { goesWithout, onlyPrograms, programs, programsOf, switched } from "../../../src/console/assets/chat/servers.js";
+import { toolOfProgram } from "../../../src/console/assets/chat/serverNames.js";
 import { startOptions } from "../../../src/console/assets/chat/send.js";
 import { requestTitle, stepLine } from "../../../src/console/assets/chat/workFacts.js";
 import { endedBadly, failCard, kindOf } from "../../../src/console/assets/chat/fails.js";

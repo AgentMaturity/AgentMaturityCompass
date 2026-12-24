@@ -1,5 +1,5 @@
 import { patternWords } from "../aiRules/patternWords.js";
-import { toolOfProgram } from "./servers.js";
+import { toolOfProgram } from "./serverNames.js";
 
 // Native calls carry a name. A result is output, never a replacement name or an argument list.
 export const toolWords = {
