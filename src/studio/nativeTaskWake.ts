@@ -5,11 +5,14 @@
  */
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
+import { endYesesOfChat } from "../approvals/standing/grant.js";
+import { activeUserRecord } from "../auth/authApi.js";
 import { DEFAULT_STALE_AFTER_MS, recoverSession } from "../session/sessionRecovery.js";
 import { authenticateJsonlContinuation, JsonlContinuationRefused } from "../session/jsonlContinuation.js";
 import { AMCNativeRefusedError } from "../sdk/nativeAgentErrors.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import type { NativeTaskDescriptor, NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
 import type { ChatWay } from "./chatWay.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { TOO_LONG } from "./nativeTaskProjection.js";
@@ -214,6 +217,8 @@ export function nativeTaskWake(hooks: WakeHooks): {
   async function wake(actor: NativeTaskActor, entry: Entry, way?: ChatWay): Promise<AbortSignal> {
     if (entry.preparation || entry.finishing) throw new NativeTaskServiceError("TURN_BUSY", 409, BUSY.starting!);
     entry.wayWanted = way ?? "usual";
+    const { sessionId } = entry.descriptor;
+    if (way === "ask-all" && sessionId) await endYesesOfChat(hooks.workspace, sessionId, activeUserRecord(hooks.workspace, browserPerson(actor.principalId) ?? "")?.username ?? actor.principalId);
     if (entry.client && entry.state === "idle" && entry.wayRunning === entry.wayWanted && lasts(entry)) return entry.startupAbort.signal;
     if (entry.client) await hooks.stop(entry);
     const signal = await startAgain(actor, entry);

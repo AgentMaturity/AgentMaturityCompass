@@ -110,6 +110,11 @@ export async function endYesForChat(workspace: string, record: StandingYes, ende
   return signed;
 }
 
+/** Whoever chooses to be asked before everything takes back what ran without a question in this chat. It does not come back with the usual way. */
+export async function endYesesOfChat(workspace: string, sessionId: string, endedBy: string): Promise<void> {
+  for (const record of listStandingYes(workspace)) if (record.sessionId === sessionId) await endYesForChat(workspace, record, endedBy);
+}
+
 /** The row names the record and the fingerprint of the step, never its words. */
 async function audit(workspace: string, auditType: string, record: StandingYes, username: string): Promise<void> {
   const { writeStudioAuditEvent } = await import("../../studio/studioAudit.js");
