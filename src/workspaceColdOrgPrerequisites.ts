@@ -9,6 +9,7 @@ import { defaultDiagnosticBankV1 } from "./diagnostic/bank/bankV1.js";
 import { captureOrgPairs, assertOrgPairsCurrent, captureOrgPairsAuthority, OrgPairsPublicationError } from "./org/preparedOrgPairs.js";
 import { pathExists } from "./utils/fs.js";
 import YAML from "yaml";
+import { startingBudgets } from "./budgets/startingBudgets.js";
 import { budgetsPath, defaultBudgets, captureBudgetsPublication, BudgetsPublicationError } from "./budgets/budgets.js";
 
 export class WorkspaceInitializationPartialError extends Error {
@@ -18,7 +19,8 @@ export class WorkspaceInitializationPartialError extends Error {
     this.name = "WorkspaceInitializationPartialError";
   }
 }
-export function captureWorkspaceColdOrgPrerequisites(workspace: string, agentId?: string) {
+/** `starting`: a new workspace whose first rules let a yes work (workspace.ts) also gets the numbers of a new folder. */
+export function captureWorkspaceColdOrgPrerequisites(workspace: string, agentId?: string, starting = false) {
   const canon = canonPath(workspace), bank = diagnosticBankPath(workspace);
   const initialCanon = pathExists(canon) ? null : captureOrgPairs([canon]), initialBank = pathExists(bank) ? null : captureOrgPairs([bank]);
   const canonValue = initialCanon === null ? null : structuredClone(builtInCanon()), bankValue = initialBank === null ? null : structuredClone(defaultDiagnosticBankV1());
@@ -28,7 +30,7 @@ export function captureWorkspaceColdOrgPrerequisites(workspace: string, agentId?
   let bankCurrent = () => { if (initialBank !== null) assertOrgPairsCurrent(initialBank); else if (!pathExists(bank)) throw new Error("existing diagnostic bank disappeared during workspace initialization"); };
   const budgetPath = budgetsPath(workspace), budget = pathExists(budgetPath) ? null : captureBudgetsPublication(workspace, original);
   const budgetAgent = budget === null ? null : getWorkspacePaths(workspace, agentId).agentId;
-  const budgetBytes = budgetAgent === null ? null : Buffer.from(YAML.stringify(defaultBudgets(budgetAgent))); let budgetReturned = false;
+  const budgetBytes = budgetAgent === null ? null : Buffer.from(YAML.stringify((starting ? startingBudgets : defaultBudgets)(budgetAgent))); let budgetReturned = false;
   const budgetCurrent = () => {
     if (budget !== null) { if (getWorkspacePaths(workspace, agentId).agentId !== budgetAgent) throw new Error("workspace budget selected agent changed"); budget.assertCurrent(); }
     else if (!pathExists(budgetPath)) throw new Error("existing budgets disappeared during workspace initialization");

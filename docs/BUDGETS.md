@@ -4,9 +4,27 @@ AMC budgets control model requests and tool execution per agent using signed pol
 
 ## Change a limit in AMC
 
-As an owner, open your picture and choose **House rules**. Press a daily number for questions to an AI, small changes or bigger changes. Check the limits first. Choosing a preset saves and signs the whole file immediately. To enter your own number, use **Another number**, then **Save limit**. **Put it back** restores the previous value when offered. Agents with their own limits keep them.
+As an owner, open your picture and choose **House rules**. Press a daily number for questions to an AI, tokens, small changes, or commands and bigger changes. Check the limits first. Choosing a preset saves and signs the whole file immediately. To enter your own number, use **Another number**, then **Save limit**. **Put it back** restores the previous value when offered. Agents with their own limits keep them.
 
 For one agent, open **Budgets** with **Find**. Check the agent name. Edit the fields or open **Edit as JSON**. Review the full file before you choose **Apply budgets**. The page shows limits only. Run `amc budgets status --agent <id>` for usage. After a manual file edit, review it and run `amc budgets sign`.
+
+## The first numbers
+
+A new folder starts with numbers that let a long task through. For one agent they are:
+
+| Limit | A day | A minute |
+| --- | --- | --- |
+| Questions to an AI | 5,000 | 120 |
+| Tokens | 100,000,000 | 10,000,000 |
+| Small changes (`WRITE_LOW`) | 1,000 | |
+| Commands and bigger changes (`WRITE_HIGH`) | 300 | |
+| Calls to the network (`NETWORK_EXTERNAL`) | 200 | |
+| Going live (`DEPLOY`), files sent out (`DATA_EXPORT`), identity (`IDENTITY`) | 3, 2, 2 | |
+| Security, money | 0 | |
+
+These numbers do not replace a yes. A command that has to wait for a person still waits. When you pay an AI by use, a higher number can cost more. You can lower each number in **House rules**.
+
+A folder from an earlier version has smaller numbers: 500 questions, 5,000,000 tokens, 50 small changes and 5 commands a day, 60 questions and 200,000 tokens a minute. While nobody changed one of them, **House rules** offers an owner **Use the larger numbers**, and `amc budgets init` writes them. When somebody chose a number, or a rule set or a signed plan came with the numbers, AMC offers nothing and leaves the file alone. `amc init --regulated`, rule packs, operating profiles and signed plans keep the smaller numbers.
 
 ## Config
 
@@ -48,7 +66,7 @@ amc budgets reset --agent <id> --day 2026-02-11
 
 `BUDGET_EXCEEDED` lowers the integrity index of a diagnostic run. Neither audit can change a level.
 
-`budgets sign` validates and signs the existing file without rewriting its limits or comments. Missing or invalid policy is refused without replacing an existing signature. Use `--json` for signature metadata. `budgets init` creates default limits; use it only when those defaults are intended.
+`budgets sign` validates and signs the existing file without rewriting its limits or comments. Missing or invalid policy is refused without replacing an existing signature. Use `--json` for signature metadata. `budgets init` writes the first numbers of a new folder. It writes over numbers that AMC itself wrote, and never over numbers that somebody chose or a file whose signature is not right. Then it says what to do and exits with 1.
 
 `budgets reset` writes an audit record. It does **not** erase recorded usage, restore allowance, settle a pending request, or clear unknown usage. To change an allowance, review the existing YAML, edit it intentionally, then sign it.
 

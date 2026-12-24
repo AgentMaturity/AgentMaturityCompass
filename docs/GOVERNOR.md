@@ -31,7 +31,7 @@ A new workspace starts with signed rules under which a person's yes makes a call
 - The tool list offers `fs.read`, `fs.write`, `fs.edit`, `ls` and `glob`, for the whole folder. It has no shell and no tool that uses the network. It has no `grep` either, because `grep` reads the content of every file it finds. No tool of the kind `WRITE_HIGH` is switched on; the rule waits for one that an owner adds.
 - Files that usually hold secrets stay closed for reading and writing, also after a yes: `.env` files, private keys and certificates, `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc` and folders named `secrets`. So does `.amc`.
 - The Runtime Firewall policy is signed in the mode `warn`. It writes down what it finds and blocks nothing.
-- The daily limits in `.amc/budgets.yaml` count calls that run for real, such as 50 small changes a day for each agent. Reading counts only for an agent whose score lets it read as `EXECUTE`, up to 500 a day.
+- The daily limits in `.amc/budgets.yaml` count calls that run for real, such as 1,000 small changes a day for each agent in a new workspace. Reading counts only for an agent whose score lets it read as `EXECUTE`, up to 500 a day.
 - AMC signs the approval rules (`.amc/approval-policy.yaml`) with the first question.
 - ToolHub and the hooks of other programs do not use a yes this way. ToolHub only simulates such a call. Through hooks the other program gets a refusal.
 - Through hooks another program may not search the content of files (`Grep` in Claude Code, `grep` in Pi, `search_file_content` in Gemini CLI). Such a search opens every file it finds, also those that stay closed, and AMC sees only the folder. An owner allows it by offering `grep` in the tool list.

@@ -341,11 +341,12 @@ export function requestTokenCeiling(requestBody: Buffer): number | null {
   return requestBody.length + PROVIDER_WRAPPING_ALLOWANCE + Math.max(...limits) + (Number.isSafeInteger(thinking) && (thinking as number) > 0 ? thinking as number : 0);
 }
 
-export function initBudgets(workspace: string, agentId = "default"): { configPath: string; sigPath: string } {
-  return captureBudgetsPublication(workspace).prepareLocal(Buffer.from(YAML.stringify(defaultBudgets(agentId)))).publish();
+/** `starting`: the numbers of a new folder (startingBudgets.ts). Without them the careful ones are written. */
+export function initBudgets(workspace: string, agentId = "default", starting?: BudgetsConfig): { configPath: string; sigPath: string } {
+  return captureBudgetsPublication(workspace).prepareLocal(Buffer.from(YAML.stringify(starting ?? defaultBudgets(agentId)))).publish();
 }
-export async function initBudgetsAsync(workspace: string, agentId = "default"): Promise<{ configPath: string; sigPath: string }> {
-  return (await captureBudgetsPublication(workspace).prepareAsync(Buffer.from(YAML.stringify(defaultBudgets(agentId))))).publish();
+export async function initBudgetsAsync(workspace: string, agentId = "default", starting?: BudgetsConfig): Promise<{ configPath: string; sigPath: string }> {
+  return (await captureBudgetsPublication(workspace).prepareAsync(Buffer.from(YAML.stringify(starting ?? defaultBudgets(agentId))))).publish();
 }
 
 export function budgetForAgent(config: BudgetsConfig, agentId: string): BudgetsConfig["budgets"]["perAgent"][string] | null {
