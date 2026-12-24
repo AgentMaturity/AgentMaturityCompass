@@ -1,7 +1,7 @@
 import { readUpstreamBody, extractUsage, extractModel } from "./upstreamResponse.js";
 import { beginOperationDispatch, DISPATCH_HEADER } from "../gateway/bridgeOperationDispatch.js";
 import { canonicalize, parseProviderFrame } from "../utils/json.js";
-import { writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
+import { requestUrl, writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
 import { bindAnswerWorkspace } from "../utils/answerJson.js";
 import { residencyFetch } from "../residency/checkEgress.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -1327,7 +1327,8 @@ export async function startBridgeServer(params: {
 }> {
   const server = createServer(async (req, res) => {
     try {
-      const url = new URL(req.url ?? "/", `http://${params.host}:${params.port}`);
+      const url = requestUrl(req, res);
+      if (!url) return;
       const handled = await handleBridgeRequest({
         workspace: params.workspace,
         req,

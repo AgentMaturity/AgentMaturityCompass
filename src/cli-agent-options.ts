@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import type { LlmRouteConfig, ProviderDescription } from "./llm/adapter/adapterRegistry.js";
 import type { LlmAdapter } from "./llm/adapter/adapterTypes.js";
 import { snapshotCapabilities } from "./llm/adapter/providerCapabilities.js";
+import { keyOfAnotherCompany } from "./llm/aiCompanies.js";
 import { defaultCredentialRefFor, nativeRouteDefaults } from "./llm/nativeRouteDefaults.js";
 import { listModelMetadata, type ModelMetadataSnapshot } from "./llm/modelCatalog.js";
 import { anthropicAdapter } from "./llm/providers/anthropicAdapter.js";
@@ -32,6 +33,7 @@ import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "./agent/
 import { isActionClass } from "./governor/actionCatalog.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import type { ActionClass } from "./types.js";
+import { liveWords, startLiveSteps } from "./cli-agent-live-steps.js";
 import { LIVE_FRAME, LIVE_FRAME_ENV, type LiveTextPreviewEvent } from "./llm/adapter/liveTextPreview.js";
 import { LIVE_TEXT_MISMATCH_WORDS } from "./session/liveTextCommitRule.js";
 import type { ComposedTurnHandle } from "./kernel/agentLoopRunner.js";
@@ -55,8 +57,9 @@ export interface AgentLoopCliIo {
   readonly fail: () => void;
   /** Reports a non-failure exit code from the run table (3–6, src/cli/agentLoopOutputOptions.ts). Absent: the code is not observable. */
   readonly exit?: (code: number) => void;
-  /** The prompt on stdin (SH-UI-01): null when stdin is a terminal and `-` was not given. Absent: this invocation has no stdin. */
-  readonly readStdin?: (options: { readonly explicit: boolean }) => Promise<string | null>;
+  /** The prompt on stdin (SH-UI-01): null when stdin is a terminal and `-` was not given. Absent: this invocation has no stdin.
+   * `besideQuestion`: a question was typed as well, so an input that says nothing is not waited for. */
+  readonly readStdin?: (options: { readonly explicit: boolean; readonly besideQuestion?: boolean }) => Promise<string | null>;
 }
 
 export const defaultAgentLoopIo: AgentLoopCliIo = {
@@ -140,6 +143,7 @@ export interface RunOptions {
   steer?: string;
   session?: string;
   forkFrom?: string;
+  forkWords?: boolean;
   keepOpen?: boolean;
   /** P2-12: claim a lapsed remote or unresponsive writer of `--session`; the reason is recorded in the claim row. */
   takeoverExpiredWriter?: string;
@@ -523,6 +527,8 @@ export function nativeRouteFor(
     if (compat !== null && credentialOptionalOrigin(baseUrl)) return { providerId, adapter, baseUrl, credentialRef: null, models: [model], ...extras };
     throw new Error(`--credential is required for provider ${providerId}`);
   }
+  const foreign = keyOfAnotherCompany(providerId, options.baseUrl, credential);
+  if (foreign !== null) throw new Error(foreign);
   return { providerId, adapter, baseUrl,
     credentialRef: credentialRef(credential),
     models: [model], ...extras };
@@ -723,6 +729,7 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
   return event => {
     if (event.kind === "text") {
       if (previewRequest !== event.headerEventId) {
+        liveWords(true);
         process.stderr.write(`\n${frame}Live reply · session ${event.sessionId} · provisional until recorded settlement\n`);
         previewRequest = event.headerEventId;
       }
@@ -732,6 +739,7 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
         : `\n${frame}[Live preview ended; read the recorded result for the outcome.]\n`);
       if (event.mismatch) process.stderr.write(`${LIVE_TEXT_MISMATCH_WORDS} See: amc session show ${event.sessionId}\n`);
       previewRequest = null;
+      liveWords(false);
     }
   };
 }
@@ -739,19 +747,24 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
 /**
  * Ctrl-C is the operator's stop button and SIGTERM a parent stop: each produces the same signed cancellation
  * `--cancel-after` does, not a killed process whose turn a later recovery has to close as `interrupted`.
- * @returns the disposer that removes both listeners.
+ * A chat in the terminal also sees the steps of the answer from here on.
+ * @returns the disposer that removes both listeners and shows the last steps.
  */
 export function armTurnSignals(handle: ComposedTurnHandle, io: AgentLoopCliIo): () => void {
+  // The chat says this itself. Here it would stand in the middle of the answer that it shows.
+  const chat = process.env[LIVE_FRAME_ENV] === "1";
+  const say = chat ? () => {} : (line: string) => { io.error(chalk.yellow(line)); };
+  const stopSteps = chat ? startLiveSteps(handle) : () => {};
   const onSigint = (): void => {
-    io.error(chalk.yellow("\ncancelling the turn (cause: user)…"));
+    say("\ncancelling the turn (cause: user)…");
     handle.cancel({ kind: "user" });
   };
   const onSigterm = (): void => {
-    io.error(chalk.yellow("\ncancelling the turn (signal: SIGTERM)…"));
+    say("\ncancelling the turn (signal: SIGTERM)…");
     handle.cancel({ kind: "parent" }, { by: "signal:SIGTERM" });
     void handle.shutdown();
   };
   process.on("SIGINT", onSigint);
   process.on("SIGTERM", onSigterm);
-  return () => { process.removeListener("SIGINT", onSigint); process.removeListener("SIGTERM", onSigterm); };
+  return () => { process.removeListener("SIGINT", onSigint); process.removeListener("SIGTERM", onSigterm); stopSteps(); };
 }

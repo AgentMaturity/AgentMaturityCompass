@@ -420,7 +420,7 @@ If AMC cannot show a recorded call in full, Studio refuses both kinds of approva
 
 To tell reviewers in Teams, sign in as the owner on the computer running AMC. Open **Connections**, then **Messages to people**. Under **Add a Teams channel**, enter the private workflow address and a name. Choose events and press **Show me what changes**. Check the destination and choose **Save this channel**. Use **Send a test message** on an enabled channel and check Teams. People decide in AMC. For terminal setup, use the steps below.
 
-Run `amc integrations init`, store channel credentials in Vault, configure routing in `.amc/integrations.yaml`, sign the edited file with `amc integrations sign` (owner mode; `init` rewrites the template), then verify with:
+Run `amc integrations init`, store channel credentials in Vault, configure routing in `.amc/integrations.yaml`, sign the edited file with `amc integrations sign` (owner mode; `init` leaves an edited file as it is), then verify with:
 
 ```bash
 amc integrations verify

@@ -1,5 +1,5 @@
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { writeFileAtomic } from "../../utils/fs.js";
+import { pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import type { Domain } from "../domainRegistry.js";
 import { buildOperatingProfile } from "./operatingProfileBuilder.js";
 import type { OperatingProfile, OperatingProfileConsistency } from "./operatingProfileTypes.js";
@@ -20,6 +20,8 @@ export interface EmitOperatingProfileResult {
   riskTier: OperatingProfile["riskTier"];
   path: string;
   written: boolean;
+  /** Set when the file at `path` stays, because it is signed or differs from the profile AMC would write. The other fields describe that one. */
+  kept?: true;
   consistency: OperatingProfileConsistency;
   profile: OperatingProfile;
 }
@@ -53,20 +55,29 @@ export function resolveOperatingProfilePath(input: Pick<EmitOperatingProfileInpu
   return path;
 }
 
+/** The text without the day it was written, which is the one thing that differs between two profiles AMC writes. */
+function undated(text: string): string {
+  return text.replace(/"updatedAt": "[^"]*"/g, "");
+}
+
 export function emitOperatingProfile(input: EmitOperatingProfileInput): EmitOperatingProfileResult {
   const agentId = input.agentId.trim() || "default";
   const path = resolveOperatingProfilePath(input);
 
   const profile = buildOperatingProfile({ station: input.station, agentId, generatedAt: input.generatedAt });
-  const written = input.dryRun !== true;
+  const text = `${JSON.stringify(profile, null, 2)}\n`;
+  // A person reviews and signs this file, so a review or a signature beside it is worth more than a fresh copy.
+  const kept = pathExists(path) && (pathExists(`${path}.sig`) || undated(readUtf8(path)) !== undated(text));
+  const written = input.dryRun !== true && !kept;
   if (written) {
-    writeFileAtomic(path, `${JSON.stringify(profile, null, 2)}\n`, 0o644);
+    writeFileAtomic(path, text, 0o644);
   }
   return {
     station: input.station,
     riskTier: profile.riskTier,
     path,
     written,
+    ...(kept ? { kept } : {}),
     consistency: profile.consistency,
     profile
   };

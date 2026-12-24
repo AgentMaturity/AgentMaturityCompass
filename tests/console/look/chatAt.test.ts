@@ -1,0 +1,104 @@
+import type { Browser, Page } from "@playwright/test";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import type { ChatStandIn } from "./chatStandIn.js";
+import { clinic, withChat, type Chatting } from "./clinic.js";
+import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
+
+/** `@` in a message: the files of the folder, to pick one. */
+pageIsThere("chat");
+const field = (page: Page) => page.getByRole("textbox", { name: "Your message" });
+const search = (page: Page) => page.getByRole("searchbox", { name: "Find a file" });
+const words = (page: Page) => field(page).inputValue();
+const FILES = ["src/app.ts", "docs/app/readme.md", "my notes.md", "R&D <b>plan</b>.txt", ...Array.from({ length: 70 }, (_, at) => `data/table-${at}.csv`)];
+const folder = (patch: Partial<ChatStandIn> = {}) => clinic({ folder: true, files: FILES, ...patch });
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a file of the folder", { timeout: BUSY_MAC }, () => {
+  let browser: Browser;
+  beforeAll(async () => { browser = await startBrowser(); });
+  afterAll(() => browser.close());
+  const chat = (chats: ChatStandIn, run: (look: Chatting) => Promise<void>, more: Parameters<typeof withChat>[2] = {}) => withChat(browser, run, { chats, ...more });
+  const inFolder = { at: "?chat=new&folder=1" };
+
+  for (const [width, colorScheme] of [[1440, "dark"], [390, "light"]] as const) test(`an @ behind a space opens the list, and Enter takes the first file: ${width}`, () => chat(folder(), async ({ page, trouble }) => {
+    await field(page).pressSequentially("Read @");
+    await page.getByText("74 files. The first 50 stand here. Type more of the name.").first().waitFor();
+    await picture(page, `files-${width}-${colorScheme}`);
+    expect(await page.locator('#pop [data-act="at-take"]').count()).toBe(50);
+    await expect.poll(() => page.locator("#live").innerText()).toContain("74 files.");
+    await page.keyboard.type("app");
+    expect(await page.locator('#pop [data-act="at-take"] strong').allInnerTexts()).toEqual(["app.ts", "readme.md"]);
+    await page.keyboard.press("Enter");
+    expect(await words(page)).toBe("Read @src/app.ts ");
+    await page.keyboard.type("and @");
+    await search(page).waitFor();
+    await page.getByText("74 files.").first().waitFor();
+    await page.keyboard.type("notes");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    expect(await words(page)).toBe('Read @src/app.ts and @"my notes.md" ');
+    expect(trouble.filter((one) => !one.includes("404"))).toEqual([]); // the stand-in has no other agents
+  }, { ...inFolder, options: { viewport: { width, height: 844 }, colorScheme } }));
+
+  test("an e-mail address opens nothing, and Escape leaves the words as they were", () => chat(folder(), async ({ page }) => {
+    await field(page).pressSequentially("Write to anna@example.com ");
+    expect(await search(page).count()).toBe(0);
+    await field(page).pressSequentially("@");
+    await search(page).waitFor();
+    await page.keyboard.press("Escape");
+    expect(await words(page)).toBe("Write to anna@example.com @");
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("c-in"); // the caret is back in the message
+    await page.keyboard.type("home");
+    expect(await words(page)).toBe("Write to anna@example.com @home");
+  }, inFolder));
+
+  test("after a press beside the list the next letters go into the message", () => chat(folder(), async ({ page }) => {
+    await field(page).pressSequentially("Look @");
+    await search(page).waitFor();
+    await page.mouse.click(3, 3);
+    await search(page).waitFor({ state: "detached" });
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("c-in");
+    await page.keyboard.type("home");
+    expect(await words(page)).toBe("Look @home");
+  }, inFolder));
+
+  test("the plus button leads there too, a name is text, and nothing found says what is left out", () => chat(folder({ moreFiles: true }), async ({ page }) => {
+    await field(page).fill("Compare");
+    await page.getByRole("button", { name: "Add a file, a picture or a skill" }).click();
+    await page.getByRole("button", { name: /^A file of the folder/ }).click();
+    await page.getByText("AMC did not list every file of this folder.").first().waitFor();
+    await search(page).fill("nothing like it");
+    await page.locator("#pop").getByText("No file with this name. AMC leaves out files with keys or passwords").first().waitFor();
+    await search(page).fill("plan");
+    const one = page.locator('#pop [data-act="at-take"]');
+    expect(await one.locator("strong").innerText()).toBe("b>.txt");
+    await one.click();
+    expect(await words(page)).toBe('Compare @"R&D <b>plan</b>.txt" ');
+  }, inFolder));
+
+  test("a failed search says so, and a second try works", () => {
+    const chats = folder();
+    let fail = true;
+    chats.instead = (action) => action.endsWith("/files") && fail ? { status: 503, body: { ok: false, error: "words of the server", code: "FILES_UNREADABLE" } } : undefined;
+    return chat(chats, async ({ page }) => {
+      await field(page).pressSequentially("@");
+      await page.locator("#pop").getByText("AMC could not read the names of the files.").first().waitFor();
+      fail = false;
+      await page.getByRole("button", { name: "Try again" }).click();
+      await page.getByText("74 files.").first().waitFor();
+    }, inFolder);
+  });
+
+  test("a chat without a folder says so in one short note, and the plus button leads to the choice", () => chat(folder(), async ({ page }) => {
+    await field(page).pressSequentially("Ask @");
+    await page.locator("#toast").getByText("This chat has no folder, so the AI cannot read files.").waitFor();
+    expect(await words(page)).toBe("Ask @");
+    await page.getByRole("button", { name: "Add a file, a picture or a skill" }).click();
+    await page.getByRole("button", { name: /^A file of the folder/ }).click();
+    await picture(page, "files-no-folder-1440-dark");
+    await page.getByRole("button", { name: "Choose a folder" }).click();
+    await page.getByRole("button", { name: /^A folder/ }).click();
+    await field(page).press("End");
+    await field(page).pressSequentially(" @");
+    await page.getByText("74 files.").first().waitFor();
+  }, { at: "?chat=new" }));
+});

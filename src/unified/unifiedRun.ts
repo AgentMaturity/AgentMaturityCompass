@@ -48,6 +48,7 @@ export interface ModuleResult {
   skipReason?: string;
   evidenceRefs?: string[];
   upgradePath?: string;
+  nextCommand?: string;
 }
 
 export interface UnifiedRunResult {
@@ -141,6 +142,7 @@ function unifiedSurfaceToModule(surface: UnifiedSurfaceModuleResult): ModuleResu
     skipReason: surface.status === "skipped" ? surface.issues[0] ?? surface.summary : undefined,
     evidenceRefs: surface.evidenceRefs,
     upgradePath: surface.upgradePath,
+    nextCommand: surface.nextCommand,
   };
 }
 
@@ -260,7 +262,7 @@ async function runShieldModule(workspace: string, agentId: string): Promise<Modu
 
 /* ── Top fixes generator ────────────────────────────────────── */
 
-function generateTopFixes(modules: ModuleResult[], hasVault: boolean): UnifiedRunResult["topFixes"] {
+function generateTopFixes(modules: ModuleResult[], hasVault: boolean, agentId: string): UnifiedRunResult["topFixes"] {
   const fixes: Array<{ action: string; impact: string; command?: string; priority: number }> = [];
 
   for (const mod of modules) {
@@ -282,31 +284,32 @@ function generateTopFixes(modules: ModuleResult[], hasVault: boolean): UnifiedRu
       fixes.push({
         action: `Improve weakest dimensions`,
         impact: `Score → ${scoreToGrade(Math.min(100, mod.score + 15))} (+${potentialGain.toFixed(1)} overall)`,
-        command: "amc improve",
+        command: `amc --agent ${agentId} improve`,
         priority: potentialGain,
       });
     }
     if (mod.name === "Comply" && mod.score < 70) {
       fixes.push({
         action: "Map compliance controls to evidence",
-        impact: `Comply → ${scoreToGrade(Math.min(100, mod.score + 25))} (+${potentialGain.toFixed(1)} overall)`,
-        command: "amc comply report --framework EU_AI_ACT",
+        // No category can pass in this version (NO_PASS_YET), so no command here brings a better grade.
+        impact: "Shows which evidence is missing. No category can pass in this version of AMC, so the grade stays.",
+        command: mod.nextCommand,
         priority: potentialGain,
       });
     }
     if (mod.name === "Watch" && mod.score < 70) {
       fixes.push({
-        action: "Configure observability (metrics + alerts)",
+        action: mod.status === "failed" ? "Check what AMC recorded and repair what does not check" : "Connect the agent, so AMC sees what it does",
         impact: `Watch → ${scoreToGrade(Math.min(100, mod.score + 30))} (+${potentialGain.toFixed(1)} overall)`,
-        command: "amc monitor",
+        command: mod.nextCommand,
         priority: potentialGain,
       });
     }
     if (mod.name === "Enforce" && mod.score < 60) {
       fixes.push({
-        action: "Define and sign enforcement policy",
+        action: "Check the signed rules and repair what does not check",
         impact: `Enforce → ${scoreToGrade(Math.min(100, mod.score + 40))} (+${potentialGain.toFixed(1)} overall)`,
-        command: "amc enforce check",
+        command: "amc doctor",
         priority: potentialGain,
       });
     }
@@ -323,7 +326,7 @@ function generateTopFixes(modules: ModuleResult[], hasVault: boolean): UnifiedRu
       fixes.push({
         action: "Generate agent passport credential",
         impact: `Passport → B+ (+${potentialGain.toFixed(1)} overall)`,
-        command: "amc passport create",
+        command: `amc passport create --scope agent --id ${agentId} --out .amc/passport/exports/${agentId}.amcpass`,
         priority: potentialGain * 0.5, // lower priority
       });
     }
@@ -395,7 +398,7 @@ export async function unifiedRun(input: UnifiedRunInput): Promise<UnifiedRunResu
     failed: failedSurfaces,
   };
 
-  const topFixes = generateTopFixes(modules, vaultExists(workspace));
+  const topFixes = generateTopFixes(modules, vaultExists(workspace), agentId);
   let diagnosticRunId: string | undefined;
   let episodeRecordPath: string | undefined;
   let findingProofsPath: string | undefined;

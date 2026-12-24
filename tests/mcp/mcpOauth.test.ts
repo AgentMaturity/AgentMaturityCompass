@@ -433,6 +433,30 @@ async function interactiveAttempt(f: Fixture, config: NativeMcpOAuthConfig, stor
 }
 
 describe("P1-39 OAuth registration and redirect qualification", () => {
+  test("answers 400 to a return address that it cannot read, and still takes the real one", async () => {
+    await owned("unreadable-return-address", async f => {
+      installInteractive(f);
+      const controller = new AbortController(), drivers: Promise<void>[] = [], errors: unknown[] = [], statuses: number[] = [];
+      const follow = authorizationDriver(f, controller, drivers, errors);
+      const ask = (port: string, path: string) => new Promise<void>((resolve, reject) => {
+        const req = request({ host: "127.0.0.1", port, path, agent: false, timeout: TIMEOUT }, res => {
+          statuses.push(res.statusCode ?? 0); res.resume(); res.once("end", resolve);
+        });
+        req.once("timeout", () => req.destroy(new Error("The return page did not answer"))).once("error", reject).end();
+      });
+      const receipt = await authorizeNativeMcpOAuth({ endpoint: f.endpoint, config: { kind: "oauth2", clientId: "synthetic-client" },
+        store: storeAt(f, "unreadable-return").store, timeoutMs: TIMEOUT, signal: controller.signal, onAuthorizationUrl: value => {
+          const { port } = new URL(new URL(value).searchParams.get("redirect_uri")!);
+          drivers.push((async () => { for (const path of ["//", "//[", "http://["]) await ask(port, path); follow(value); })()
+            .catch(error => { errors.push(error); controller.abort(); }));
+        } });
+      await Promise.all(drivers);
+      expect(errors).toEqual([]);
+      expect(statuses).toEqual([400, 400, 400]);
+      expect(receipt.scopes).toEqual(["read"]);
+    });
+  });
+
   test("honors client priority and explicit dynamic registration opt-in", async () => {
     await owned("registration-priority-opt-in", async f => {
       const state = installInteractive(f), rows: Record<string, unknown>[] = [];

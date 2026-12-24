@@ -65,11 +65,13 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
 }).transform(({ acceptanceChecks, ...value }) => ({ ...value, ...(acceptanceChecks ? { validation: acceptanceChecks } : {}) }) as NativeTaskStartRequest);
 /** Messages are counted from 1, so this is also the number of the last one a caller has seen (`expectedRevision`). */
 export const messageNumber = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
-/** Without `words` the new chat only names the old one. The other fields say what to copy, and who goes on. */
+/** `whole` copies all of the chat with its steps, `newTools` lets the copy begin under today's signed list of tools, with those of its own that are still in it.
+ * Without `words` or `whole` the new chat only names the old one. The other fields say what to copy, and who goes on. */
 export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(), expectedRevision: messageNumber, words: z.literal(true).optional(),
   upTo: forkWordsSchema.shape.upTo, provider: providerName.optional(), model: modelName.optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(),
-  replaces: z.literal(true).optional() })
-  .strict().refine(value => value.words || Object.keys(value).length === 2, "The other fields need words: true.");
+  replaces: z.literal(true).optional(), whole: z.literal(true).optional(), newTools: z.literal(true).optional() })
+  .strict().refine(({ clientRequestId: _id, expectedRevision: _revision, words, whole, newTools, replaces: _replaces, ...rest }) => words ? !whole && !newTools
+    : Object.keys(rest).length === 0 && (whole || (!newTools && !_replaces)), "The other fields need words: true or whole: true.");
 export const nativeTaskTurnSchema = z.object({ clientRequestId: z.string().uuid(),
   expectedRevision: messageNumber, ...payload
 }).strict().superRefine(exactlyOne).transform(value => value as NativeTaskTurn);
@@ -113,9 +115,10 @@ export type PreparedNativeTaskInput =
   | { readonly kind: "image"; readonly parts: readonly QueuedNativeInputPart[] }
   | { readonly kind: "audio"; readonly parts: readonly QueuedNativeAudioPart[] };
 
+export const inputBytes = (input: PreparedNativeTaskInput): number =>
+  Buffer.byteLength(input.kind === "text" ? input.text : input.kind === "image" ? encodeNativeOrderedInput(input.parts) : encodeNativeAudioInput(input.parts), "utf8");
 export function assertQueuedInputWithinCap(input: PreparedNativeTaskInput, cap: number): void {
-  const encoded = input.kind === "text" ? input.text : input.kind === "image" ? encodeNativeOrderedInput(input.parts) : encodeNativeAudioInput(input.parts);
-  const bytes = Buffer.byteLength(encoded, "utf8");
+  const bytes = inputBytes(input);
   if (bytes > cap) throw new NativeTaskServiceError("INPUT_TOO_LARGE", 413, `The task input is ${bytes} bytes once queued, above the ${cap}-byte limit for one queued input (the smaller of the ${NATIVE_TASK_MAX_PARTS_BYTES}-byte prompt frame bound and retention.maxBlobBytes in .amc/ops-policy.yaml). Nothing was admitted. Attach smaller media or split the input across turns; an operator can raise the policy limit by editing retention.maxBlobBytes in .amc/ops-policy.yaml and re-signing it with amc ops sign.`);
 }
 

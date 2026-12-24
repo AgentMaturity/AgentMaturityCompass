@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { access, lstat, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import * as vscode from "vscode";
+import { answerPages, ask, markedLines } from "./ask";
 
 interface Cli {
   readonly cwd: string;
@@ -25,6 +26,9 @@ function plainText(value: string): string {
   return value.replace(CONTROLS, (character) => character.split("").map((unit) =>
     `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
 }
+
+/** Some languages and joined signs need the two joiners inside a word. The marks that turn the direction of a text stay visible. */
+const answerText = (value: string): string => value.split(/([\u200c\u200d])/).map((part, at) => at % 2 === 1 ? part : plainText(part)).join("");
 
 function jsonText(value: unknown): string {
   return JSON.stringify(value, null, 2).split("\n").map(plainText).join("\n");
@@ -72,12 +76,13 @@ async function resolveCli(folder: vscode.WorkspaceFolder): Promise<Cli> {
   }
 }
 
-function runJson(cli: Cli, args: string[], options: { allow?: number[]; timeout?: number; format?: string[] } = {}): Promise<JsonReply> {
+function runJson(cli: Cli, args: string[], options: { allow?: number[]; timeout?: number; format?: string[]; input?: string;
+  env?: Record<string, string>; signal?: AbortSignal } = {}): Promise<JsonReply> {
   requireTrust();
   return new Promise((resolve, reject) => {
-    execFile(cli.executable, [...args, ...(options.format ?? ["--json"])], {
+    const child = execFile(cli.executable, [...args, ...(options.format ?? ["--json"])], {
       cwd: cli.cwd, shell: false, windowsHide: true, timeout: options.timeout ?? TIMEOUT_MS,
-      encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES, env: { ...process.env, FORCE_COLOR: "0" },
+      encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES, env: { ...process.env, FORCE_COLOR: "0", ...options.env }, signal: options.signal,
     }, (error, stdout) => {
       const code = error ? error.code : 0;
       if (typeof code !== "number" || (code !== 0 && !options.allow?.includes(code))) {
@@ -90,6 +95,9 @@ function runJson(cli: Cli, args: string[], options: { allow?: number[]; timeout?
         reject(new Error("AMC returned invalid JSON. Check that the configured CLI supports this command."));
       }
     });
+    // An input that stays open would make AMC wait for more. A program that is gone already takes nothing.
+    child.stdin?.on("error", () => undefined);
+    child.stdin?.end(options.input);
   });
 }
 
@@ -269,19 +277,32 @@ export function activate(context: vscode.ExtensionContext): void {
   status.tooltip = "Verify a native AMC session";
   status.command = "amc.verifySession";
   status.show();
-  context.subscriptions.push(output, status);
+  const answers = answerPages(answerText);
+  context.subscriptions.push(output, status, answers.provider);
 
   function command(id: string, action: (cli: Cli, folder: vscode.WorkspaceFolder) => unknown): void {
+    register(id, async () => {
+      const folder = await workspaceFolder();
+      if (folder) await action(await resolveCli(folder), folder);
+    });
+  }
+
+  function register(id: string, action: () => Promise<void>): void {
     context.subscriptions.push(vscode.commands.registerCommand(id, async () => {
       try {
-        const folder = await workspaceFolder();
-        if (folder) await action(await resolveCli(folder), folder);
+        await action();
       } catch (error) {
         void vscode.window.showErrorMessage(error instanceof Error ? plainText(error.message) : "The AMC command failed.");
       }
     }));
   }
 
+  command("amc.ask", (cli) => ask(cli, null, runJson, answers.show));
+  register("amc.askAboutThis", async () => {
+    requireTrust();
+    const { folder, marked } = markedLines();
+    await ask(await resolveCli(folder), marked, runJson, answers.show);
+  });
   command("amc.showHarness", async (cli) => showOutput(output, jsonText((await runJson(cli, ["harness", "show"])).data)));
   command("amc.openSession", openSession);
   command("amc.verifySession", (cli) => verifySession(cli, output, status));

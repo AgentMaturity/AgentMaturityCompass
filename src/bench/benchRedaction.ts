@@ -1,4 +1,4 @@
-import { visitStrings } from "../utils/piiScan.js";
+import { redactSnippet, visitStrings } from "../utils/piiScan.js";
 import { benchPiiScanSchema, type BenchArtifact, type BenchPiiScanReport } from "./benchSchema.js";
 
 interface Rule {
@@ -18,13 +18,6 @@ const PIIRules: Rule[] = [
   { severity: "HIGH", type: "JWT_TOKEN", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
   { severity: "MEDIUM", type: "LONG_BASE64", pattern: /\b[A-Za-z0-9+/_-]{80,}={0,2}\b/g }
 ];
-
-function redactSnippet(input: string): string {
-  if (input.length <= 10) {
-    return "<REDACTED>";
-  }
-  return `${input.slice(0, 4)}***${input.slice(-4)}`;
-}
 
 function isEnumLike(path: string, value: string): boolean {
   const enumPaths: Array<{ path: RegExp; values: Set<string> }> = [
@@ -60,7 +53,7 @@ function scanValue(path: string, value: string, findings: BenchPiiScanReport["fi
         type: rule.type,
         path,
         pattern: rule.pattern.source,
-        snippetRedacted: redactSnippet(match[0] ?? value)
+        snippetRedacted: redactSnippet(match[0] ?? value, 4)
       });
     }
   }
@@ -72,7 +65,7 @@ function scanValue(path: string, value: string, findings: BenchPiiScanReport["fi
       type: "FREE_TEXT",
       path,
       pattern: "free-text-guard",
-      snippetRedacted: redactSnippet(value)
+      snippetRedacted: redactSnippet(value, 4)
     });
   }
 }

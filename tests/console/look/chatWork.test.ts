@@ -265,7 +265,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
     }
     await page.route("**/steer?*", route => route.fulfill({ json: { ok: true, data: { status: "consumed", turn: 1 } } }));
     await page.locator("#c-in").fill("Use December");
-    await page.locator("#c-in").press("Enter");
+    await page.getByRole("button", { name: "Send it now" }).click();
     await page.getByText("The AI took your words into this answer.").waitFor();
     if (step === "two") {
       expect(await page.locator('[data-act="decide"]').count()).toBe(0);

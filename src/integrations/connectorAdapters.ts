@@ -6,7 +6,7 @@ export const connectorEventNames = [
   "APPROVAL_REQUEST_CREATED", "APPROVAL_DECISION_RECORDED", "APPROVAL_QUORUM_MET", "APPROVAL_DENIED",
   "APPROVAL_CANCELLED", "APPROVAL_EXPIRED", "APPROVAL_CONSUMED",
   "INCIDENT_CREATED", "INCIDENT_CLOSED", "GUARD_DENIED", "PASSPORT_VERIFICATION_FAILED", "VERIFICATION_FAILED",
-  "UPDATE_POLICY_REFUSED", "PROJECT_WAITING", "WORKSPACE_STOPPED", "AGENT_QUIET", "INTEGRATION_TEST"
+  "UPDATE_POLICY_REFUSED", "PROJECT_WAITING", "WORKSPACE_STOPPED", "AGENT_QUIET", "ANSWER_READY", "INTEGRATION_TEST"
 ] as const;
 
 export const CONNECTOR_RESOURCE_REQUIRED = "DELIVERY_CONNECTOR_RESOURCE_REQUIRED";
@@ -22,7 +22,7 @@ const actionClass = z.enum([
 ]);
 const status = z.enum([
   "PENDING", "QUORUM_MET", "DENIED", "EXPIRED", "CANCELLED", "CONSUMED", "OPEN", "INVESTIGATING",
-  "MITIGATED", "RESOLVED", "POSTMORTEM", "CLOSED", "FAILED", "REFUSED"
+  "MITIGATED", "RESOLVED", "POSTMORTEM", "CLOSED", "FAILED", "REFUSED", "ANSWERED", "STOPPED"
 ]);
 const severity = z.enum(["low", "medium", "high", "critical", "INFO", "WARN", "CRITICAL"]);
 const privacyRules = getBuiltInRedactionRules();
@@ -119,12 +119,14 @@ const titles: Record<ConnectorMetadata["eventName"], string> = {
   PROJECT_WAITING: "A project needs a decision",
   WORKSPACE_STOPPED: "Work through AMC was stopped",
   AGENT_QUIET: "An agent missed its expected record",
+  ANSWER_READY: "A question to an AI has ended",
   INTEGRATION_TEST: "AMC integration test"
 };
 
 const noticePages: Partial<Record<ConnectorMetadata["eventName"], { path: string; label: string }>> = {
   WORKSPACE_STOPPED: { path: "home", label: "Home" },
   AGENT_QUIET: { path: "fleet", label: "Agents" },
+  ANSWER_READY: { path: "evidence", label: "Evidence" },
   PROJECT_WAITING: { path: "approvals", label: "Approvals" }
 };
 

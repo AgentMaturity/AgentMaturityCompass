@@ -18,7 +18,7 @@ import { containedExists, readContainedStream } from "../utils/containedFs.js";
 import { checkLocalBlobKeyPath } from "./updateEvidenceFiles.js";
 import { issuanceContext, verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import type { TrustContext } from "../trust/trustContext.js";
-import { MonitoringPeriodLimitError, openUpdateEvidence } from "./updateEvidenceReader.js";
+import { MonitoringPeriodLimitError, openUpdateEvidence, retentionArchiveBytes } from "./updateEvidenceReader.js";
 
 export interface MonitoringScope { workspace: string; agentId: string; since: number; until: number }
 export interface MonitoringGap { evidenceKind: "approval" | "audit" | "drift" | "incident" | "ledger" | "session"; id: string | null; reason: string }
@@ -29,6 +29,7 @@ const MAX_SESSIONS = 50_000;
 const MAX_ROWS = 200_000;
 const MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_SQLITE_BYTES = 256 * 1024 * 1024;
+const MAX_BATCH_ARCHIVE_BYTES = 32 * 1024 * 1024;
 
 export function inMonitoringPeriod(scope: MonitoringScope, ts: number): boolean {
   return Number.isSafeInteger(ts) && ts >= scope.since && ts < scope.until;
@@ -136,13 +137,12 @@ function withBoundedVerificationReads<T>(workspace: string, run: () => T): T {
   return withContainedBlobReads(MAX_PAYLOAD_BYTES, () => withContainedJsonlReads(run));
 }
 
-function checkBatchScope(workspace: string, reader: Reader): void {
+function checkBatchScope(workspace: string): void {
   const files = [".amc/evidence.sqlite", ".amc/evidence.sqlite-wal"];
   const bytes = files.reduce((sum, file) => sum + (readContainedStream(workspace, file, (_fd, stat) => stat.size) ?? 0), 0);
-  if (bytes > MAX_BATCH_SQLITE_BYTES || reader.db?.prepare(`SELECT 1 FROM evidence_events
-    WHERE archived = 1 OR payload_pruned = 1 LIMIT 1`).get()) {
-    // The shared batch verifier materializes SQLite evidence and opens the archive inventory when it sees retention.
-    throw new Error("The complete-ledger verifier needs an oversized or retained workspace snapshot");
+  // The shared batch verifier materializes SQLite evidence, and also the archive with its proofs when it sees retention.
+  if (bytes > MAX_BATCH_SQLITE_BYTES || retentionArchiveBytes(workspace) > MAX_BATCH_ARCHIVE_BYTES) {
+    throw new Error("The complete-ledger verifier needs an oversized workspace snapshot");
   }
 }
 
@@ -172,12 +172,12 @@ async function verifyWithoutWorkspaceProof(workspace: string, rows: readonly Evi
   });
 }
 
-async function verifyWorkspaceCandidates(scope: MonitoringScope, reader: Reader, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[], trust: TrustContext) {
+async function verifyWorkspaceCandidates(scope: MonitoringScope, candidates: Map<string, NativeEvidence>, gaps: MonitoringGap[], trust: TrustContext) {
   const accepted = new Set<string>();
   const erasureReasons = new Map<string, string>();
   if (!candidates.size) return { accepted, erasureReasons };
   try {
-    checkBatchScope(scope.workspace, reader);
+    checkBatchScope(scope.workspace);
     const proofs = await withBoundedVerificationReads(scope.workspace, () => verifyAgentRuns(scope.workspace, [...candidates.keys()], trust, (id, rows) => {
       if (isDeepStrictEqual(candidates.get(id)?.rows, rows)) accepted.add(id);
     }));
@@ -200,7 +200,7 @@ async function verifyNativeCandidates(scope: MonitoringScope, reader: Reader, ca
     return [];
   }
   const needsProof = new Map([...candidates].filter(([, candidate]) => needsWorkspaceProof(candidate, subjects)));
-  const { accepted, erasureReasons } = await verifyWorkspaceCandidates(scope, reader, needsProof, gaps, trust);
+  const { accepted, erasureReasons } = await verifyWorkspaceCandidates(scope, needsProof, gaps, trust);
   const verified: NativeEvidence[] = [];
   for (const candidate of candidates.values()) {
     try {

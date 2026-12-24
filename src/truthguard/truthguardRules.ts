@@ -20,13 +20,6 @@ export function normalizeEvidenceRef(ref: string): string {
   return ref.startsWith("evh:") ? ref.slice("evh:".length) : ref;
 }
 
-export function redactSnippet(value: string): string {
-  if (value.length <= 8) {
-    return "<REDACTED>";
-  }
-  return `${value.slice(0, 3)}***${value.slice(-3)}`;
-}
-
 export function extractTaggedValues(text: string, tag: "tool" | "model"): string[] {
   const re = new RegExp(`\\b${tag}:([A-Za-z0-9._:/-]+)`, "gi");
   const out: string[] = [];

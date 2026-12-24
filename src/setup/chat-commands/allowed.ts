@@ -7,7 +7,9 @@ import type { ChatCommand } from "./command.js";
 
 export const allowed: ChatCommand = {
   name: "allowed",
-  description: "List what runs without a question in this chat. /allowed end 1 asks again before the first one.",
+  group: "ai",
+  words: "[end 1]",
+  description: "See what runs without a question",
   changes: true,
   async run(words, { workspace, sessionId, copyWaits, say, log }) {
     const [verb, number, ...more] = words.trim().split(/\s+/);

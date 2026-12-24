@@ -8,7 +8,7 @@ import { approvalPolicyPath, canCreateFirstApprovalPolicy, createFirstApprovalPo
   loadVerifiedApprovalPolicy, verifyApprovalPolicySignature } from "../src/approvals/approvalPolicyEngine.js";
 import { appendTransparencyEntry } from "../src/transparency/logChain.js";
 import { merkleCurrentRootPath, merkleCurrentRootSigPath } from "../src/transparency/merklePaths.js";
-import { assertOwnerMode, setMode } from "../src/mode/mode.js";
+import { assertCommandAllowed, setMode } from "../src/mode/mode.js";
 import { sha256Hex } from "../src/utils/hash.js";
 
 let workspace: string;
@@ -42,7 +42,7 @@ it("a published pair without the first signing event remains on hold after reope
 
 it("refuses policy approval init in agent mode with usable signing credentials", async () => {
   setMode(workspace, "agent");
-  expect(() => assertOwnerMode(workspace, "policy approval init")).toThrow(/agent mode/);
+  expect(() => assertCommandAllowed(workspace, "policy approval init")).toThrow(/agent mode/);
   await expect(createFirstApprovalPolicy(workspace)).rejects.toThrow(/agent mode/);
   expect(existsSync(approvalPolicyPath(workspace))).toBe(false);
 });

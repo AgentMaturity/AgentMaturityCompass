@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ensureSigningKeys } from "../src/crypto/keys.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
-import { renderNativeSessionList } from "../src/setup/nativeInteractiveNavigation.js";
+import { listChats } from "../src/session/chatRows.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { appendDsarWorkflowStep, readDsarWorkflowSteps } from "../src/vault/dsarWorkflowRecords.js";
 
@@ -44,7 +44,7 @@ test("seals every signed request step and leaves those sessions out of the defau
   const first = readDsarWorkflowSteps(workspace, id);
   appendDsarWorkflowStep(workspace, id, first, searchBody());
   expect(listSessions().map(row => row.session_id)).toEqual([`dsar-${id}-1`, `dsar-${id}-2`]);
-  expect(renderNativeSessionList(workspace, "default", 20)).toEqual([]);
+  expect(listChats(workspace, "default").rows).toEqual([]);
   const prior = readDsarWorkflowSteps(workspace, id);
   appendDsarWorkflowStep(workspace, id, prior, closeBody());
   const all = readDsarWorkflowSteps(workspace, id);

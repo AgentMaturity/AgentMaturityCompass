@@ -101,7 +101,7 @@ A new starter profile in an empty folder has a different setup path. These steps
 
 ### The console or the app shows `Starting AMC…` for a long time
 
-The page is waiting for its first answer from AMC. In a browser, press ⌘R (Ctrl+R on Windows and Linux) to reload. In the macOS app, press ⌘R too (Studio > Reload). If it still stays on `Starting AMC…` or blank, run `amc doctor` in the workspace folder and check `.amc/studio/logs/studio.log`. In the macOS app, Studio > Show Logs opens the launcher log (`~/Library/Logs/Agent Maturity Compass/studio-launcher.log`). The app's own workspace folder is `~/Library/Application Support/Agent Maturity Compass/workspace` (the demo is in `studio-workspace` next to it), and the app's own `amc` is `../runtime/node_modules/.bin/amc` from there ([Desktop Packages](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DESKTOP_PACKAGES.md)).
+The page is waiting for its first answer from AMC. In a browser, press ⌘R (Ctrl+R on Windows and Linux) to reload. In the macOS app, press ⌘R too (View > Reload). If it still stays on `Starting AMC…` or blank, run `amc doctor` in the workspace folder and check `.amc/studio/logs/studio.log`. In the macOS app, Studio > Show Logs opens the launcher log (`~/Library/Logs/Agent Maturity Compass/studio-launcher.log`). The app's own workspace folder is `~/Library/Application Support/Agent Maturity Compass/workspace` (the demo is in `studio-workspace` next to it), and the app's own `amc` is `../runtime/node_modules/.bin/amc` from there ([Desktop Packages](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DESKTOP_PACKAGES.md)).
 
 ### `Authentication required. Sign in` in the console
 

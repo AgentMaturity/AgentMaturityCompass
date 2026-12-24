@@ -33,6 +33,7 @@
   unicode-bidi: plaintext;
 }
 .c-work pre {
+  font: 14px/1.6 var(--mono);
   max-height: 30vh;
   overflow: auto;
   padding: 12px 0;
@@ -101,3 +102,5 @@ ol.c-work { padding-inline-start: 0; }
 .c-paper .y-warning { padding: 14px; border: 1px solid var(--wait); border-radius: var(--r-ctl); }
 .c-paper .y-warning span { display: flex; gap: 10px; align-items: center; min-height: 44px; }
 .c-paper .y-warning input { width: 20px; height: 20px; }
+.c-long-result .actions { margin: 4px 0 10px; }
+.c-long-result pre { max-height: 60vh; overflow: auto; }

@@ -1,0 +1,55 @@
+// How much of the work a person sees above an answer (Settings, "How much of the work you see"), and what the AI was thinking.
+import { chosen } from "../choices.js";
+import { fill, html } from "../look/html.js";
+import { rows } from "./server.js";
+import { stepLine } from "./workFacts.js";
+import { steps } from "./workView.js";
+
+/** A step that needs the eye of a person stands there with every choice: it did not run, it failed, nobody knows how it ended,
+ *  it was only a preview, or it asked the person something. */
+const matters = (finished) => (step) => !(finished ? ["completed"] : ["completed", "pending", "in_progress"]).includes(step.status) || /^ask_user\b/.test(step.text)
+  || stepLine(step).startsWith("Preview only");
+
+/** @param {string} id of this answer. It keeps an open line open in the next drawing
+ *  @param {boolean} again the person can ask for a refused step once more */
+export function work(list, id, finished, again) {
+  const amount = chosen("look.steps");
+  if (amount !== "answer") return steps(list, finished && amount !== "every", id, again);
+  const seen = list.filter(matters(finished)), hidden = list.filter((step) => !seen.includes(step));
+  return html`${steps(seen, false, id, again)}${hidden.length > 0 && html`<details class="c-work c-unseen" id="${id}"><summary>${
+    hidden.length === 1 ? "1 step is not shown." : `${hidden.length} steps are not shown.`} <b>Show them</b></summary>${steps(hidden, false, id, again)}</details>`}`;
+}
+
+/* ---- what the AI was thinking: it comes from the record when somebody opens the line ---- */
+
+const kept = new Map(), reading = new Set();
+export const forgetThoughts = () => kept.clear();
+
+const said = ({ text, cut, gone }) => html`${text ? html`<div class="c-thinking" tabindex="0" role="region" aria-label="What it was thinking">${text}</div>` : ""}${
+  cut && html`<p>The rest stands in the record.</p>`}${gone && html`<p>AMC does not keep ${text ? "all of it" : "it"} any more.</p>`}`;
+
+/** The folded line above a finished answer. thought: the row that ends this answer, when the record holds some thinking. */
+export const thinking = ({ thought }) => thought && html`<details class="c-work${chosen("look.steps") !== "every" && html` pro`}" id="c-thought-${thought.slice(0, 16)}"
+  data-thought="${thought}"><summary>What it was thinking</summary><div>${kept.has(thought) ? said(kept.get(thought)) : html`<p>AMC reads the record…</p>`}</div></details>`;
+
+/** After such a line was opened, also by a new drawing. */
+export async function readThoughts({ target }, api) {
+  const { thought } = target.dataset ?? {};
+  if (!thought || !target.open || kept.has(thought) || reading.has(thought)) return;
+  reading.add(thought);
+  let shown;
+  try {
+    const { thoughts } = await rows(api.state.open, thought);
+    if (api.state.signedOut) return;
+    kept.set(thought, thoughts);
+    shown = said(thoughts);
+  } catch {
+    shown = html`<p>AMC could not read it. Close this line and open it again.</p>`;
+  } finally {
+    reading.delete(thought);
+  }
+  const place = document.getElementById(target.id)?.lastElementChild; // the page can have been drawn anew
+  if (!place) return;
+  fill(place, shown);
+  api.say(kept.has(thought) ? "What it was thinking stands here now." : place.textContent);
+}

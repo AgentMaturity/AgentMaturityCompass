@@ -33,7 +33,7 @@ export function readApprovalAnswer<Letter extends string = "y" | "n">(options: A
     if (info?.name === "return" || info?.name === "enter") { if (sameRead) spoiled = true; return; }
     keys += 1;
     if (info?.name === "paste-start" || info?.name === "paste-end" || Date.now() < armedAt) spoiled = true;
-    if (info?.name === "escape") { spoiled = true; terminal.write("\r"); return; }
+    if (info?.name === "escape") { spoiled = true; if (!signal.aborted) terminal.write("\r"); return; }
     // Keys from one read are emitted before the event loop turns; an Enter in the same read as a key is a paste.
     sameRead = true;
     setImmediate(() => { sameRead = false; });

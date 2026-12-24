@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import inquirer from "inquirer";
 import { getAgentPaths } from "../fleet/paths.js";
+import { menuWanted } from "./terminalChoices.js";
 import { runningStudioBridgeBase } from "../studio/studioBridge.js";
 import { defaultPortOrFree } from "../studio/studioLifecycle.js";
 import { writeFileAtomic } from "../utils/fs.js";
@@ -21,10 +22,12 @@ import { codingAdoptionBlockers, hasCodingSetup } from "./codingAdoption.js";
 import { codingMoveInterrupted } from "./codingMove.js";
 import { vaultExists, vaultOpensWith } from "../vault/vault.js";
 import { NATIVE_FIRST_USE_PROVIDERS } from "./nativeFirstUseGuide.js";
+import { lastChatName } from "./nativeInteractiveNavigation.js";
 import { detectProviderKeys, type DetectedProviderKey } from "./quickSetup.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { stripAmcSecrets } from "../utils/providerKeys.js";
 
-const FRONT_DOOR_CHOICES = ["browser-chat", "watch-claude", "watch-codex", "sign-in-claude", "sign-in-codex", "coding-chat", "coding-setup", "chat", "demo-chat", "build",
+const FRONT_DOOR_CHOICES = ["browser-chat", "watch-claude", "watch-codex", "sign-in-claude", "sign-in-codex", "coding-chat", "coding-setup", "last-chat", "chat", "demo-chat", "build",
   "console", "score"] as const;
 export type FrontDoorChoice = (typeof FRONT_DOOR_CHOICES)[number];
 
@@ -36,6 +39,8 @@ export interface FrontDoorState {
   readonly lastChoice: FrontDoorChoice | null;
   /** UX-01: this folder has `init --coding`'s setup ("ready"), or is a menu workspace that can move to it ("can-set-up"). */
   readonly coding?: "ready" | "can-set-up" | "interrupted";
+  /** The first words of the newest terminal chat that can go on; empty when AMC cannot show them. */
+  readonly lastChat?: string | null;
 }
 
 export interface MenuOption {
@@ -43,9 +48,9 @@ export interface MenuOption {
   readonly name: string;
 }
 
-/** Bare `amc` with no argument at all, AMC_NO_MENU unset, a terminal on both ends, and a person (interactiveOperator). */
+/** Bare `amc` with no argument at all, AMC_NO_MENU unset, the menu not switched off (terminal.menu), a terminal on both ends, and a person (interactiveOperator). */
 export function shouldShowFrontDoor(input: { args: readonly string[]; env: NodeJS.ProcessEnv; stdinTTY: boolean; stdoutTTY: boolean; operatorOk: boolean }): boolean {
-  return input.args.length === 0 && !input.env.CI && !input.env.GITHUB_ACTIONS && input.env.AMC_NO_MENU !== "1" && input.stdinTTY && input.stdoutTTY && input.operatorOk;
+  return input.args.length === 0 && !input.env.CI && !input.env.GITHUB_ACTIONS && input.env.AMC_NO_MENU !== "1" && input.stdinTTY && input.stdoutTTY && input.operatorOk && menuWanted();
 }
 
 const AGENTS = {
@@ -65,6 +70,7 @@ export function menuOptions(state: FrontDoorState): MenuOption[] {
   const key = state.providerKeys[0];
   return [
     { value: "browser-chat", name: "Chat with an AI in my browser" },
+    ...(state.lastChat === undefined || state.lastChat === null ? [] : [{ value: "last-chat" as const, name: `Go on with your last chat${state.lastChat === "" ? "" : `: ${escapeTerminalControls(state.lastChat)}`}` }]),
     ...state.signIn.map(agentOption).filter((option): option is MenuOption => option !== null),
     ...(state.coding === "ready" ? [{ value: "coding-chat" as const, name: "Work here with an agent (asks before edits and commands)" }]
       : state.coding === "can-set-up" ? [{ value: "coding-setup" as const, name: "Set up file edits and commands (asks you first)" }]
@@ -251,6 +257,7 @@ async function act(io: FrontDoorIo, choice: FrontDoorChoice, state: FrontDoorSta
     case "coding-setup": io.runAmc(["init", "--coding"], true); return "menu";
     // The operator's own environment: after the setup the vault opens only with the passphrase the person chose.
     case "coding-chat": io.runAmc([...chatArgs(state.providerKeys[0] ?? null), "--tools", "workspace", "--approval-mode", "default"]); return "done";
+    case "last-chat": io.runAmc(["agent-loop", "chat", "--continue"], true); return "done";
     case "chat": io.runAmc(chatArgs(state.providerKeys[0] ?? null), true); return "done";
     case "demo-chat": io.runAmc(chatArgs(null), true); return "done";
     case "build": await buildAgent(io, state.studioRunning); return "done";
@@ -272,7 +279,7 @@ export async function runFrontDoor(io: FrontDoorIo, announced = false): Promise<
 }
 
 /** Ctrl-C belongs to the child (chat cancels a turn, claude handles its own); this process waits for it to exit. */
-function attached(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): number {
+export function attached(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): number {
   const ignore = (): void => undefined;
   process.on("SIGINT", ignore);
   try {
@@ -323,7 +330,7 @@ export function terminalFrontDoorIo(params: { workspace: string; agentId: string
   return {
     log: (line) => console.log(line),
     detect: () => ({ signIn: inspectSignIn(), providerKeys: detectProviderKeys(operatorEnv), studioRunning: studioOrigin(workspace) !== null,
-      hasRun: hasRun(workspace, agentId), lastChoice: readLastChoice(workspace), ...codingState(workspace) }),
+      hasRun: hasRun(workspace, agentId), lastChoice: readLastChoice(workspace), lastChat: lastChatName(workspace, agentId), ...codingState(workspace) }),
     select: async (message, options, selected) => (await inquirer.prompt<{ choice: FrontDoorChoice }>([{ type: "select", name: "choice", message,
       choices: options.map((option) => ({ name: option.name, value: option.value })), default: selected }])).choice,
     confirm: async (message) => (await inquirer.prompt<{ yes: boolean }>([{ type: "confirm", name: "yes", message, default: true }])).yes,

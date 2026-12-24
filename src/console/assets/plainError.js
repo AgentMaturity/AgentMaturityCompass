@@ -8,7 +8,7 @@ const roleList = (text) => text.split(/[|,]/).map((role) => ROLE_WORDS[role.trim
 const RULES = [
   [/^This folder has \d+ agents:/, () => "Choose an agent first."],
   [/^missing or invalid token$/i, () => "You are signed out. Sign in again to go on."],
-  [/^internal server error$/i, () => "AMC Studio hit a problem it did not expect, and nothing was changed. Try again; if it happens again, run amc doctor in the workspace folder."],
+  [/^internal server error$/i, () => "AMC Studio hit a problem it did not expect. Refresh the page to see what is saved, then try again. If it happens again, run amc doctor in the workspace folder."],
   [/^(?:Not permitted: )?requires role: (.+)$/i, (m) => `This needs the ${roleList(m[1])} role. A workspace owner can give it to you on the Users page.`],
   [/^Failed to fetch$|^NetworkError|^Load failed$/i, () => "AMC did not answer. Check that it is running (amc up in the workspace folder), then try again."],
   [/^HTTP 404$|^not found$/i, () => "Not found. It may not have been made yet."],

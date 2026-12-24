@@ -262,7 +262,7 @@ describe("version", () => {
 });
 
 // ── mode/mode ─────────────────────────────────────────────────────────────────
-import { assertOwnerMode, getMode, setMode } from "../src/mode/mode.js";
+import { assertCommandAllowed, assertOwnerMode, getMode, setMode } from "../src/mode/mode.js";
 
 describe("mode/mode", () => {
   let dir: string;
@@ -288,13 +288,13 @@ describe("mode/mode", () => {
   test("assertOwnerMode does not throw in owner mode", () => {
     expect(() => assertOwnerMode(dir, "vault init")).not.toThrow();
   });
-  test("assertOwnerMode throws when in agent mode and command is blocked", () => {
+  test("assertCommandAllowed throws when in agent mode and command is blocked", () => {
     setMode(dir, "agent");
-    expect(() => assertOwnerMode(dir, "vault init")).toThrow();
+    expect(() => assertCommandAllowed(dir, "vault init")).toThrow();
   });
-  test("assertOwnerMode allows safe commands in agent mode", () => {
+  test("assertCommandAllowed allows safe commands in agent mode", () => {
     setMode(dir, "agent");
-    expect(() => assertOwnerMode(dir, "score run")).not.toThrow();
+    expect(() => assertCommandAllowed(dir, "score run")).not.toThrow();
   });
 });
 

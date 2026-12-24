@@ -1308,28 +1308,38 @@ export function registerLateStageCliCommands({
   const sessionsViewCmd = program.command("sessions").description("Find chats and see how to continue one.");
 
   sessionsViewCmd
-    .command("list")
-    .description("List chats and activity reported by other programs.")
+    .command("list [words...]")
+    .description("List your chats by name, and activity reported by other programs. Add words to find a chat by its name.")
     .option("--agent <agentId>", "Agent ID")
     .option("--limit <n>", "Number of sessions", "20")
+    .option("--away", "Show only the chats that you put away")
+    .option("--full", "Show whole session numbers, as the other amc session commands need them")
+    .option("--chats", "Only chats, without activity from other programs")
     .option("--sort <by>", "Sort: recent | quality | cost", "recent")
     .option("--json", "Output as JSON")
-    .action(async (opts: { agent?: string; limit: string; sort: string; json?: boolean }) => {
+    .action(async (typed: string[], opts: { agent?: string; limit: string; sort: string; json?: boolean; away?: boolean; full?: boolean; chats?: boolean }) => {
+      const agentId = chosenAgentId(process.cwd(), opts.agent), words = typed.join(" ").trim(), limit = parseInt(opts.limit, 10);
+      if (!(limit > 0)) throw new Error("--limit needs a number above 0, for example --limit 50.");
+      const chatsOnly = opts.chats === true || opts.away === true || words !== "", chosen = { ...opts, words, limit };
       const { createSessionCorrelator } = await import("./observability/sessionCorrelator.js");
-      const agentId = chosenAgentId(process.cwd(), opts.agent);
-      const sessions = createSessionCorrelator({ workspace: process.cwd(), agentId }).listSessions(parseInt(opts.limit, 10), opts.sort as "recent" | "quality" | "cost");
-      if (opts.json) {
-        console.log(escapeTerminalControls(JSON.stringify(sessions, null, 2)));
-      } else {
-        process.stdout.write(`Chats for ${agentId}\n`);
-        const native = (await import("./setup/nativeInteractiveNavigation.js")).renderNativeSessionList(process.cwd(), agentId, parseInt(opts.limit, 10));
-        console.log([chalk.bold(`Chats in AMC (${native.length === 0 ? "none" : "newest first"}):`), ...native.map(line => `  ${line}`), chalk.bold("\nActivity from other programs:")].join("\n"));
+      const sessions = chatsOnly ? [] : createSessionCorrelator({ workspace: process.cwd(), agentId }).listSessions(limit, opts.sort as "recent" | "quality" | "cost");
+      if (opts.json && !chatsOnly) { console.log(escapeTerminalControls(JSON.stringify(sessions, null, 2))); return; }
+      const { chatData, chatLines, openVaultForChats } = await import("./cli-session-list-commands.js"), { assertChatPerson, listChats } = await import("./session/chatRows.js");
+      assertChatPerson(process.cwd());
+      await openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true);
+      const list = listChats(process.cwd(), agentId);
+      if (opts.json) { console.log(escapeTerminalControls(JSON.stringify(chatData(list, chosen), null, 2))); return; }
+      process.stdout.write(`Chats for ${agentId}\n`);
+      const lines = chatLines(list, chosen);
+      console.log([chalk.bold(`Chats in AMC (${lines.length === 0 ? "none" : "newest first"}):`), ...lines.map(line => `  ${escapeTerminalControls(line)}`)].join("\n"));
+      if (!chatsOnly) {
+        console.log(chalk.bold("\nActivity from other programs:"));
         if (sessions.length === 0) console.log(chalk.gray("No activity reported yet."));
         for (const s of sessions) {
           process.stdout.write(`${s.sessionId.slice(0, 12)}  Reports: ${s.traceCount}  Quality: ${s.qualityScore}%  $${s.totalCostUsd.toFixed(4)}\n`);
         }
-        process.stdout.write("Start a chat: amc chat\n");
       }
+      process.stdout.write(`${list.rows.length > 0 ? "Go on with a chat: amc session open <number or name>\n" : ""}Start a chat: amc chat\n`);
     });
 
   integrations

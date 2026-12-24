@@ -1,7 +1,6 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server } from "node:http";
 import { readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
-import { URL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { isIP, type Socket } from "node:net";
 import { loadNotaryConfig, resolveNotaryDir } from "./notaryConfigStore.js";
@@ -9,6 +8,7 @@ import { loadNotarySignerAsync, notarySignResponse, type AsyncNotarySigner } fro
 import type { NotaryAttestationBasis } from "./notaryApiTypes.js";
 import { createNotaryReplayGuard, verifyNotaryRequestAuth } from "./notaryAuth.js";
 import { notarySignRequestSchema } from "./notaryApiTypes.js";
+import { requestUrl, writeControlJson as json } from "../utils/controlHttpResponses.js";
 import { sha256Hex } from "../utils/hash.js";
 import { appendNotaryLogEntryAsync, initNotaryLogAsync, tailNotaryLog } from "./notaryLog.js";
 import { signNotaryAttestationAsync } from "./notaryAttestation.js";
@@ -40,12 +40,6 @@ interface NotaryRuntimeState {
   fingerprint: string | null;
   attestationLevel: "SOFTWARE" | "HARDWARE" | null;
   attestationBasis: NotaryAttestationBasis | null;
-}
-
-function json(res: ServerResponse, status: number, payload: unknown): void {
-  res.statusCode = status;
-  res.setHeader("content-type", "application/json");
-  res.end(JSON.stringify(payload));
 }
 
 async function readBody(req: IncomingMessage, limit = 1_048_576): Promise<Buffer> {
@@ -155,7 +149,8 @@ export async function startNotaryServer(options: NotaryStartOptions = {}): Promi
     const server = createServer(async (req, res) => {
     try {
       const requestId = randomUUID();
-      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const url = requestUrl(req, res);
+      if (!url) return;
       const pathname = url.pathname;
       const method = (req.method ?? "GET").toUpperCase();
 

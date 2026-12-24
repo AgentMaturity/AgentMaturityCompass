@@ -10,6 +10,7 @@ import { captureOrgPairsAuthority } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { signDigestWithPolicy } from "../crypto/signing/signer.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { adapterConfigSchema, defaultAdapterConfig, type AdapterAgentProfile, type AdapterConfig } from "./adapterConfigSchema.js";
 
 export function adaptersConfigPath(workspace: string): string { return join(workspace, ".amc", "adapters.yaml"); }
@@ -106,6 +107,7 @@ export function verifyAdaptersConfigSignature(workspace: string): SignedFileVeri
 export function initAdaptersConfig(workspace: string): Result {
   assertOwnerMode(workspace, "adapters init");
   const previous = pair(workspace), bytes = Buffer.from(YAML.stringify(defaultAdapterConfig()));
+  assertStartingFile(workspace, adaptersConfigPath(workspace), bytes);
   return signSync(plan(workspace, "adapters init", previous, bytes, true));
 }
 export async function initAdaptersConfigAsync(workspace: string, beforeSign?: () => void): Promise<Result> {
@@ -114,6 +116,7 @@ export async function initAdaptersConfigAsync(workspace: string, beforeSign?: ()
 function initializationPlan(workspace: string, beforeSign?: () => void) {
   assertSigningEnabled(); beforeSign?.(); assertSigningEnabled(); assertOwnerMode(workspace, "adapters init");
   const previous = pair(workspace), bytes = Buffer.from(YAML.stringify(defaultAdapterConfig()));
+  assertStartingFile(workspace, adaptersConfigPath(workspace), bytes);
   return plan(workspace, "adapters init", previous, bytes, true);
 }
 /** Internal fixed reset publisher; a trusted negative continuation cannot select a key or kind. */

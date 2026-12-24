@@ -17,7 +17,7 @@ describe("the settings of a person", () => {
   test("every setting is there with its words, its value and where the value comes from, beside every group", () => {
     const view = settingsView(PERSON);
     expect(view).toMatchObject({ keeps: true, problem: null });
-    expect(view.settings.map(({ id }) => id)).toEqual(SETTING_IDS);
+    expect(view.settings.map(({ id }) => id)).toEqual(SETTING_IDS.filter(id => id !== "chat.private")); // a person takes that one anew for each chat
     expect(view.groups.slice(0, 2)).toEqual([{ id: "look", title: "Look and reading", about: "How AMC looks to you." }, { id: "chat", title: "Chat", about: "How your chats work." }]);
     expect(view.groups.map(({ id }) => id)).toEqual(Object.keys(SETTING_GROUPS));
     expect(row("look.glass")).toMatchObject({ group: "look", title: "See-through panels", value: true, from: "default", takesEffect: "At once", page: true, control: { kind: "switch", default: true } });
