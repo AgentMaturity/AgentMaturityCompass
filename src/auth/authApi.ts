@@ -1,6 +1,6 @@
 import { assertAccountMade, newOwner, recordNaming } from "./firstPerson.js";
 import { checkNames, InvalidName, NameConflict } from "./printedName.js";
-import { factorGeneration, matchesSignedEnrollment } from "./ownerFactor.js";
+import { matchesSignedEnrollment, withNewRoles } from "./ownerFactor.js";
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -245,18 +245,12 @@ export function revokeUser(params: {
   return changeUserSync(params.workspace, params.username, (user) => ({ ...user, status: "REVOKED" as const }));
 }
 
-/** An owner who becomes something else keeps the second step. A file that cannot be read stops the sign-in, as it does for everybody (secondStep.ts). */
-function keptPhone(workspace: string, { userId, username, roles }: UserRecord, next: readonly UserRole[]): { secondStep?: true } {
-  if (!roles.includes("OWNER") || next.includes("OWNER")) return {};
-  try { return factorGeneration({ kind: "workspace", root: workspace, userId, username }) ? { secondStep: true } : {}; } catch { return { secondStep: true }; }
-}
-
 export function setUserRoles(params: {
   workspace: string;
   username: string;
   roles: UserRole[];
 }): UserRecord {
-  return changeUserSync(params.workspace, params.username, (user) => ({ ...user, roles: params.roles, ...keptPhone(params.workspace, user, params.roles) }));
+  return changeUserSync(params.workspace, params.username, (user) => withNewRoles(params.workspace, user, params.roles));
 }
 
 interface UsersPublicationSnapshot { bytes: Buffer | null; signature: Buffer | null }
@@ -277,9 +271,9 @@ const sameUsersBytes = (left: Buffer | null, right: Buffer | null) => left === n
  * runs once, when nothing but the renames is left: what it does and the change belong together, and a throw stops both.
  */
 export interface UsersMutationOptions { onAudit?: (id: string | null) => void; assertAuthorized?: () => void; actor?: UserChangeActor; beforeWrite?: () => void }
-async function recorded<T extends UserRecord>(workspace: string, action: UserChange["action"], opts: UsersMutationOptions, record: T): Promise<T> {
+async function recorded<T extends UserRecord & { lentEnded?: true }>(workspace: string, action: UserChange["action"], opts: UsersMutationOptions, record: T): Promise<T> {
   if (opts.actor) {
-    const id = await recordUserChange(workspace, { action, username: record.username, userId: record.userId, roles: record.roles,
+    const id = await recordUserChange(workspace, { action, username: record.username, userId: record.userId, roles: record.roles, ...(record.lentEnded && { lentEnded: true as const }),
       ...(action === "full-name" && { fullName: record.fullName }), ...(action === "add" && record.endsTs !== undefined && { endsTs: record.endsTs }), actor: opts.actor });
     opts.onAudit?.(id);
   }
@@ -441,10 +435,14 @@ export async function revokeUserAsync(input: Parameters<typeof revokeUser>[0], o
     current => withChangedUser(current!, params.username, (user) => ({ ...user, status: "REVOKED" as const })), opts));
 }
 
-export async function setUserRolesAsync(input: Parameters<typeof setUserRoles>[0], opts: UsersMutationOptions = {}): Promise<UserRecord> {
+export async function setUserRolesAsync(input: Parameters<typeof setUserRoles>[0], opts: UsersMutationOptions = {}): Promise<UserRecord & { lentEnded?: true }> {
   const params = { ...input, roles: [...input.roles] };
-  return recorded(params.workspace, "roles", opts, await mutateUsersConfigAsync(params.workspace,
-    current => withChangedUser(current!, params.username, (user) => ({ ...user, roles: params.roles, ...keptPhone(params.workspace, user, params.roles) })), opts));
+  const { user, lent } = await mutateUsersConfigAsync(params.workspace, current => {
+    let lent = false;
+    const changed = withChangedUser(current!, params.username, (user) => { lent = asItCounts(user).lent !== undefined; return withNewRoles(params.workspace, user, params.roles); });
+    return { config: changed.config, result: { user: changed.result, lent } };
+  }, opts);
+  return recorded(params.workspace, "roles", opts, { ...user, ...(lent && { lentEnded: true as const }) });
 }
 
 /**

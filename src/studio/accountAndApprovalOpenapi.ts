@@ -63,6 +63,8 @@ export function accountAndApprovalOperations(): Paths {
     { method: "POST", path: "/users/revoke", summary: "Revoke a console account", ...owner,
       body: object({ username: text }, ["username"]) },
     { method: "POST", path: "/users/roles", summary: "Replace the roles on an account", ...owner,
+      description: "Rights that were lent to this person end with it.",
+      data: object({ user: account, lentEnded: { type: "boolean", description: "True when lent rights ended." }, auditEventId: { type: ["string","null"] } }, ["user", "auditEventId"]),
       body: object({ username: text, roles }, ["username", "roles"]) },
     { method: "POST", path: "/users/password", summary: "Set a new password for somebody else", ...owner,
       description: "The owner who is signed in types a fresh code from their own authenticator. Every sign-in of the account ends. The person and the other owners read about it in /auth/me.",

@@ -129,9 +129,9 @@ async function saveRoles(name, form, api) {
   }
   const body = name ? { username, roles } : { username, fullName, roles, endsTs, password: fields.get("password") };
   if (!name) form.querySelector("#addPass").value = "";
-  await apiPost(name ? "/users/roles" : "/users/add", body);
+  const { lentEnded } = await apiPost(name ? "/users/roles" : "/users/add", body);
   api.shut();
-  api.set({ message: `${username} now has these roles. ${rolesOf(roles)}.`, selected: username });
+  api.set({ message: `${username} now has these roles. ${rolesOf(roles)}.${lentEnded ? ` The lent rights of ${username} ended with it.` : ""}`, selected: username });
   await refresh(api);
 }
 
@@ -195,7 +195,7 @@ export const acts = {
     code.value = "";
     await apiNativeRequest("/api/v1/account/second-step/off", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { username, oneTimeCode } });
     api.shut();
-    api.set({ message: `${username} has no second step any more.` });
+    api.set({ message: `${username} has no second step any more. Every sign-in of ${username} has ended.` });
     await refresh(api);
   }),
   rename: (name, _, api) => show(api, "Name for signatures", rename(person(api, name))),

@@ -88,6 +88,7 @@ export async function takeSecondStepOff(ctx: SigningRequest, input: z.infer<type
   await setSecondStep(workspace, person, false, actor, () => {
     if (!mayWrite() || ownerHere(ctx).userId !== owner.userId) throw no(403, "ACCOUNT_NEEDED", "Your sign-in ended or changed meanwhile. Sign in again.");
   });
+  revokeUserSessions(workspace, userId); // the phone may be in strange hands
   forgetFactor(factorAccount(workspace, person));
   return { username };
 }

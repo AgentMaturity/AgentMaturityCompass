@@ -112,8 +112,9 @@ export async function userRevokeCliAsync(params: Parameters<typeof userRevokeCli
   const notice = await removePlanSignIn(params.workspace, user.userId);
   return { username: user.username, status: user.status, ...(notice ? { notice } : {}) };
 }
-export async function userRoleSetCliAsync(params: Parameters<typeof userRoleSetCli>[0]): Promise<ReturnType<typeof userRoleSetCli>> {
-  const user = await setUserRolesAsync({ ...params, roles: [...params.roles] }, { actor: cliActor() }); return { username: user.username, roles: user.roles };
+export async function userRoleSetCliAsync(params: Parameters<typeof userRoleSetCli>[0]): Promise<ReturnType<typeof userRoleSetCli> & { lentEnded?: true }> {
+  const user = await setUserRolesAsync({ ...params, roles: [...params.roles] }, { actor: cliActor() });
+  return { username: user.username, roles: user.roles, ...(user.lentEnded && { lentEnded: user.lentEnded }) };
 }
 export async function userPasswordCliAsync(params: { workspace: string; username: string; password: string }, proof?: PasswordProof): Promise<{ username: string }> {
   const input = { ...params };

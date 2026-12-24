@@ -26,6 +26,8 @@ export interface UserChange {
   /** When the account ends, and which rights it has beside its own until when. */
   endsTs?: number;
   lent?: UserRecord["lent"];
+  /** New roles ended the rights that were lent. */
+  lentEnded?: true;
   actor: UserChangeActor;
 }
 

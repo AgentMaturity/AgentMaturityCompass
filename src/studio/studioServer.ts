@@ -5251,7 +5251,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           username: parsed.username,
           roles: parseUserRoles(parsed.roles)
         }, { assertAuthorized: assertUsersMutationAuthorized, actor: sessionActor(auth), onAudit });
-        json(res, 200, { user: publicUsersMutationRecord(user), auditEventId });
+        json(res, 200, { user: publicUsersMutationRecord(user), ...(user.lentEnded && { lentEnded: true }), auditEventId });
         return;
       }
 

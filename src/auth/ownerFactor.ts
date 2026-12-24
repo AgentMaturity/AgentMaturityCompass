@@ -10,7 +10,9 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { secretEquals } from "../utils/secretEquals.js";
 import { workspaceFactorKey } from "../vault/vault.js";
+import type { UserRole } from "./roles.js";
 import { acceptedStep } from "./totp.js";
+import type { UserRecord } from "./userSchema.js";
 
 export type FactorAccount = { root: string; kind: "workspace" | "host"; userId: string; username: string };
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
@@ -80,6 +82,16 @@ export function factorGeneration(account: FactorAccount): string | null {
 
 export function factorConfigured(account: FactorAccount): boolean {
   return load(account) !== null;
+}
+
+/**
+ * New roles are all that counts from now on, so whatever was lent ends. An owner who becomes something else keeps the second
+ * step, also while a new phone is being linked. A file that cannot be read stops the sign-in, as it does for everybody (secondStep.ts).
+ */
+export function withNewRoles(workspace: string, { lent: _lent, ...user }: UserRecord, roles: UserRole[]): UserRecord {
+  let phone = false;
+  try { phone = user.roles.includes("OWNER") && !roles.includes("OWNER") && factorConfigured({ kind: "workspace", root: workspace, userId: user.userId, username: user.username }); } catch { phone = true; }
+  return { ...user, roles, ...(phone && { secondStep: true as const }) };
 }
 
 /** The phone and the spare codes of this account do not count any more. Another phone can be linked then. */

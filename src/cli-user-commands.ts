@@ -215,6 +215,7 @@ export function registerUserCommands(program: Command): void {
       });
       console.log(chalk.green(`User roles updated: ${out.username}`));
       console.log(`Roles: ${out.roles.join(",")}`);
+      if (out.lentEnded) console.log(`The lent rights of ${out.username} ended with it.`);
     });
 
   user

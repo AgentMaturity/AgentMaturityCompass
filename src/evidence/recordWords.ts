@@ -427,6 +427,7 @@ function accountTimes(meta: Fields, who: string): string | null {
   if (meta.action === "ends-never") return `${who} took the end day off ${account}.`;
   if (meta.action === "lent") return `${who} lets ${account} ${away ? `answer for ${away}` : "have more rights"} until ${dayOf(lent.untilTs)}.`;
   if (meta.action === "name-corrected") return `${who} corrected the name for signatures of ${account} from “${name(meta.formerName) ?? "?"}” to “${name(meta.fullName) ?? "?"}”.`;
+  if (meta.action === "roles" && meta.lentEnded === true) return `${who} changed the account for ${account}. The lent rights of ${account} ended with it.`;
   return meta.action === "lent-end" ? `${who} ended the lent rights of ${account}.` : null;
 }
 
