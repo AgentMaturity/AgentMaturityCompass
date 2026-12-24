@@ -1,7 +1,7 @@
 // Find: things to do, chats, settings and every page of AMC in one box. Without words it shows all pages by section, which is
 // also "All tools". findMore.js knows everything that is not a page.
 import { say, show, shut } from "./boxes.js";
-import { actions, readMore } from "./findMore.js";
+import { actions, lookInside, readMore } from "./findMore.js";
 import { fill, html } from "./html.js";
 import { ico } from "./icons.js";
 import { address } from "./kit.js";
@@ -18,9 +18,9 @@ export function search(typed, pages, limit = MOST) {
   return [...hits.filter((page) => has(page.name)), ...hits.filter((page) => !has(page.name))].slice(0, limit);
 }
 
-function row({ to, act, val, name, text, icon, keys }) {
+function row({ to, act, val, id, name, text, icon, keys }) {
   const inside = html`${ico(icon)}<span><strong>${name}</strong>${text && html`<small>${text}</small>`}</span>${keys}`;
-  const option = html`role="option" aria-selected="false" tabindex="-1" id="hit-${to ? to.slice(2) : `${act}-${val}`}"`;
+  const option = html`role="option" aria-selected="false" tabindex="-1" id="hit-${id ?? (to ? to.slice(2) : `${act}-${val}`)}"`;
   return to ? html`<a ${option} href="${address(to)}">${inside}</a>`
     : html`<button type="button" ${option} data-act="${act}" data-val="${val}">${inside}</button>`;
 }
@@ -37,7 +37,7 @@ export function openFind({ me, typing = true } = {}) {
     <div id="found" class="found" role="listbox" aria-label="Results"${!typing && html` tabindex="-1" autofocus`}></div>
     <p class="found-none" hidden></p>`, { label: typing ? "Find" : "All tools", look: "finder" });
   const field = document.getElementById("find-in");
-  const refresh = () => list(field, all, kinds);
+  const refresh = () => list(field, all, kinds, me);
   field.addEventListener("input", () => {
     delete field.dataset.steered;
     refresh();
@@ -61,9 +61,9 @@ function hitsOf(typed, { doing, pages, ...lists }) {
 
 let tell = 0;
 /** Draws what fits the typed words, marks the first hit, and says how many there are when the person stops typing. */
-function list(field, all, kinds) {
+function list(field, all, kinds, me) {
   const typed = field.value.trim();
-  const hits = typed ? hitsOf(typed, kinds) : kinds.pages;
+  const named = typed ? hitsOf(typed, kinds) : kinds.pages, hits = typed ? [...named, ...lookInside(me, typed)] : named;
   const [found, none] = [document.getElementById("found"), document.querySelector(".found-none")];
   const marked = "steered" in field.dataset ? field.getAttribute("aria-activedescendant") : null; // more rows came meanwhile
   fill(found, html`${typed ? hits.map(row) : all.map(group)}`);

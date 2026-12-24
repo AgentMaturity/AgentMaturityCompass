@@ -1,7 +1,8 @@
 // What Find knows besides pages: things to do on this page, your chats, your agents and your settings. find.js draws the rows.
 //
 // No row says yes, signs, deletes or changes a rule. What a person types stays in the box: AMC reads the lists once when the
-// box opens, and the search runs in the page. A list that cannot be read is left out, and the pages still work.
+// box opens, and the search runs in the page. Only a press on "Look for … in all your chats" hands the words to AMC, which
+// looks on this computer (chat/finder.js). A list that cannot be read is left out, and the pages still work.
 import { apiGet, apiNativeRequest } from "../api.js";
 import { KEYS, keyCaps, works } from "./keys.js";
 import { choicesNow } from "./menus.js";
@@ -26,6 +27,10 @@ export function actions(me) {
   ];
 }
 
+/** The last row: the words that somebody remembers from a chat. Only an account has a list of chats that AMC can look through. */
+export const lookInside = (me, typed) => me && !me.thisComputer && me.userId !== "local-demo" && (typed.match(/[\p{L}\p{N}]/gu)?.length ?? 0) > 1
+  ? [{ act: "amc-look-said", val: typed, id: "said", name: `Look for “${typed}” in all your chats`, text: "In what you asked and what the AI answered", icon: "search" }] : [];
+
 async function chats() {
   const [{ tasks }, { nameOfChat }, { alive }] = await Promise.all([apiNativeRequest("/api/v1/native-tasks"), import("../chat/list.js"), import("../chat/turns.js")]);
   return tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt)
@@ -40,6 +45,8 @@ async function settings() {
   return view.settings.map(({ id, title, help, find = "", group, control }) => ({ to: `./settings#${id}`, name: title, icon: "sliders",
     text: `Settings, ${groups.get(group)}`, words: `${find} ${help} ${Object.values(control.values ?? {}).join(" ")}` }));
 }
+
+export const findActs = { "amc-look-said": async (words) => (await import("../chat/finder.js")).lookInChats(words) };
 
 /** Reads the other rows. add(kind, rows) runs for each list that AMC could read. */
 export function readMore(me, add) {

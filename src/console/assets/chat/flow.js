@@ -1,7 +1,7 @@
 // What the page knows about its chat, and how an answer comes back. The frame holds the state of the page (api.state), and
 // `now` makes of it what the parts draw. ask.js sends the questions.
 import { btn } from "../look/kit.js";
-import { note, unnote } from "../look/noted.js";
+import { givenName, note, unnote } from "../look/noted.js";
 import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { COMPANIES, PLAN, known, madeUp, offerOf, recall } from "./ais.js";
@@ -279,6 +279,6 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
   await learnMore(api);
 }
 
-/** For look/notices.js. The name goes along only when a person gave it: any other one holds words of the chat. */
+/** For look/notices.js. */
 const tell = (task, ok) => dispatchEvent(new CustomEvent("amc-answer-ready", { detail: { id: task.taskId, revision: task.revision, ok,
-  needs: Boolean(task.handed), path: `./chat${chatLocation(rawId(task.taskId))}`, name: task.named === true ? task.title : "" } }));
+  needs: Boolean(task.handed), path: `./chat${chatLocation(rawId(task.taskId))}`, name: givenName(task) } }));

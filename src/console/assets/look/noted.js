@@ -29,6 +29,9 @@ export function unnote(id) {
   if (others.length < all.length) keep(others);
 }
 
+/** The name for a notice: only one that a person gave. Any other one holds words of the chat, and a private chat has none outside AMC. */
+export const givenName = (task) => task.named === true && task.settings?.["chat.private"] !== true ? task.title : "";
+
 /** One reading for each agent. A chat of a helper program is read by itself: AMC ends its answer when no page follows it.
  *  One that cannot be read now counts as still running, so that it does not stand in the way of the others. */
 async function tasksOf(agent, ids) {
@@ -59,7 +62,7 @@ export async function readNoted() {
     if (!tasks) return []; // AMC does not answer now
     return ids.flatMap((id) => {
       const task = tasks.find(({ taskId }) => taskId === id);
-      const known = task && { id, revision: task.revision, path: pathOf(agent, id), name: task.named === true ? task.title : "" };
+      const known = task && { id, revision: task.revision, path: pathOf(agent, id), name: givenName(task) };
       if (known && task.revision === undefined) return []; // it could not be read now
       if (known && writing(task)) {
         note(agent, id, task.revision); // a message that waited went out, and its answer is another one

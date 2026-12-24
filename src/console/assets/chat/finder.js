@@ -75,6 +75,31 @@ async function look(api, host, after) {
   api.say(next.problem ?? say(next));
 }
 
+const WANTED = "amc-chat-look-for", ASKED = "amc-look-for";
+/** From Find on any page (look/findMore.js): the list of chats looks for these words. They wait in this window only and stand in no address. */
+export function lookInChats(words) {
+  sessionStorage.setItem(WANTED, words);
+  if (document.body.dataset.page === "chat") dispatchEvent(new Event(ASKED));
+  else location.assign("./chat");
+}
+/** The chat page calls this once. */
+export function hearFind(api, showChats, signal) {
+  const start = () => {
+    const words = sessionStorage.getItem(WANTED);
+    sessionStorage.removeItem(WANTED);
+    if (!words || api.state.example) return;
+    if (!document.querySelector(".c-list")?.getClientRects().length) showChats();
+    const host = document.querySelector("dialog[open] .c-listpop") ?? document.querySelector(".c-list"), box = host?.querySelector("[data-find]");
+    if (!box) return;
+    box.value = words;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    box.focus();
+    void look(api, host);
+  };
+  addEventListener(ASKED, start, { signal });
+  start();
+}
+
 export const finderActs = {
   "look-said": (after, button, api) => look(api, button.closest(HOSTS), after)
 };
