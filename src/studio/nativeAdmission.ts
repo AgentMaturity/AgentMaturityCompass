@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { sessionFromRequest } from "../auth/authApi.js";
 import type { SessionPayload } from "../auth/sessionTokens.js";
+import { ownNetworks } from "../pairing/ownNetworks.js";
 
 export const NATIVE_INTENT_HEADER = "x-amc-native-intent";
 export const NATIVE_INTENT_VALUE = "task-workspace-v1";
@@ -49,11 +50,11 @@ export function canonicalOrigin(value: string): string | null {
   } catch { return null; }
 }
 
-/** Trusted bind/configuration values only. Forwarded headers never add an allowed origin. */
+/** Trusted bind/configuration values only. Forwarded headers never add an allowed origin. Listening on every address means this computer and its own addresses in its networks. */
 export function nativeAllowedBrowserOrigins(host: string, port: number, extra: readonly string[] = []): readonly string[] {
   const bareHost = host.replace(/^\[|\]$/g, "").toLowerCase();
-  const hosts = ["127.0.0.1", "localhost", "::1"].includes(bareHost)
-    ? ["127.0.0.1", "localhost", "::1"] : [bareHost];
+  const here = ["127.0.0.1", "localhost", "::1"];
+  const hosts = here.includes(bareHost) ? here : bareHost === "0.0.0.0" ? [bareHost, ...here, ...ownNetworks().map(({ address }) => address)] : [bareHost];
   const candidates = [...hosts.map(value => `http://${value.includes(":") ? `[${value}]` : value}:${port}`), ...extra];
   const origins = candidates.map(canonicalOrigin);
   if (origins.some(value => value === null)) throw new Error("Native browser origins must be explicit HTTP(S) origins without credentials or URL paths.");
@@ -74,7 +75,7 @@ export function isNativeStudioPath(pathname: string): boolean {
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
     || pathname === "/api/v1/bring" || pathname.startsWith("/api/v1/bring/")
-    || pathname === "/api/v1/account/network" || pathname === "/api/v1/account/network/try";
+    || pathname === "/api/v1/account/network" || pathname === "/api/v1/account/network/try" || pathname === "/api/v1/account/network/devices";
 }
 
 /** Where an `a4_comment` session credential is admitted: every A4 read, and posting a comment. Nothing else. */

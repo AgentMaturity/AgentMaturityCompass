@@ -437,7 +437,7 @@ import { passportPublicationFailure } from "../passport/passportPublication.js";
 import { emitPassportSse } from "../passport/passportSse.js";
 import { handleStudioPassportBadge } from "./passportBadgeRead.js";
 import { listenerProof } from "../setup/openPrivately.js";
-import { startLink, linkDone, mayStartHere } from "./startLink.js";
+import { directSameOrigin, fromThisComputer, startLink, linkDone, mayStartHere } from "./startLink.js";
 import { regulatedWorkspace } from "./regulatedWorkspace.js";
 import { peopleState } from "../auth/firstPerson.js";
 import { endThisComputerSessions } from "../auth/sessionRecords.js";
@@ -1390,7 +1390,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const nonce = req.headers["x-amc-challenge"];
         const active = typeof nonce === "string" && /^[a-f0-9]{48}$/.test(nonce) ? bootstrapAuthority() : null;
         if (active && typeof nonce === "string" && req.socket.localPort && !options.routerSecret && !options.trustedProxyHops &&
-            !options.trustedProxyCidrs?.length && options.host === "127.0.0.1") {
+            !options.trustedProxyCidrs?.length && (options.host === "127.0.0.1" || (options.host === "0.0.0.0" && fromThisComputer(req, req.socket.localPort)))) {
           res.setHeader("x-amc-listener", listenerProof(active.token, nonce, process.pid, req.socket.localPort));
           if (takesLinks()) res.setHeader("x-amc-links", "1");
         }
@@ -1712,7 +1712,10 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           return;
         }
         if (lanMode.enabled && lanMode.requirePairing && lanSig.valid) {
-          const paired = pairingCookieValid(options.workspace, req.headers.cookie);
+          // Whoever sits at this computer needs no code for it. Behind a proxy AMC cannot tell who that is.
+          const here = !options.trustedProxyHops && !options.trustedProxyCidrs?.length && req.socket.localPort !== undefined &&
+            (method === "GET" ? fromThisComputer(req, req.socket.localPort) : directSameOrigin(req, req.socket.localPort));
+          const paired = here || pairingCookieValid(options.workspace, req.headers.cookie);
           if (!paired) {
             json(res, 403, { error: "pairing required before login" });
             return;

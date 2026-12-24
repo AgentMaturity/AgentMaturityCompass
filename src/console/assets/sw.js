@@ -421,6 +421,7 @@ function staticAssets() {
     assetPath("assets/preferences/never.js"),
     assetPath("assets/preferences/parts.js"),
     assetPath("assets/preferences/parts/copies.js"),
+    assetPath("assets/preferences/parts/devices.js"),
     assetPath("assets/preferences/parts/here.js"),
     assetPath("assets/preferences/parts/network.js"),
     assetPath("assets/preferences/parts/note.js"),
