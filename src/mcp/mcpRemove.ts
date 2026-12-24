@@ -47,13 +47,13 @@ export async function removeMcp(workspace: string, scope: McpScope, name: string
   if (snapshot.config === null && snapshot.signatureExists) throw new McpScopeError("The signature of this folder's list of tools does not fit, so AMC does not change that list. Nothing was removed. Check it: amc tools verify", "mcp-scope-tools-unsigned");
   const shorter = shorterList(snapshot.config, id, here(scope === "user" ? "project" : "user"));
   const list = shorter && await prepareToolsConfigPair(workspace, shorter.bytes);
+  const signIn = entry && await planMcpSignOut(workspace, entry, credentialsHome), signedOut = signIn != null && signIn.others.length === 0;
   const use = mcpInUse(workspace, credentialsHome);
   if (use !== "damaged" && `${scope}:${id}` in use) switchMcp(workspace, `${scope}:${id}`, "off", credentialsHome);
   let recorded = true;
   try { recordNativeMcpPinAudit(workspace, { serverId: id, status: "taken-away", ...(entry ? { configDigest: entry.sha256 } : {}) }); }
   catch (error) { if (list) throw error; recorded = false; }
   list?.publish();
-  const signIn = entry && await planMcpSignOut(workspace, entry, credentialsHome), signedOut = signIn != null && signIn.others.length === 0;
   if (signedOut) await signIn.end();
   return { path: removeScopedMcpConfig(dirs, scope, id), tools: shorter?.gone ?? 0, keys: entry ? mcpKeysOf(entry) : [], signedOut, recorded };
 }

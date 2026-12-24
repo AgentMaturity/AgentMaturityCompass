@@ -6,7 +6,7 @@ import { ApprovalSeam } from "../approvals/seam/approvalSeam.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { RecoveryClaimant } from "../session/sessionRecovery.js";
 import { mountNativeMcpServerForSession, type MountedNativeMcpServer } from "../mcp/nativeMcpClient.js";
-import { mcpNeedsFrom } from "../mcp/mcpNeeds.js";
+import { MCP_NEEDED_WORDS, mcpNeedsFrom } from "../mcp/mcpNeeds.js";
 import { McpServerNeeded, mountChosenServers } from "../mcp/mountChosenServers.js";
 import { recordNativeMcpPinAudit } from "../mcp/nativeMcpAudit.js";
 import { NativeMcpConfigError, reviewNativeMcpConfigurations, reviewedNativeMcpApprovalOptions, resolveNativeMcpServer, type LoadedNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
@@ -107,7 +107,7 @@ export async function prepareAcpNativeSession(options: {
     try { if (options.claimant) await session.release?.(); else await session.close(); } catch { /* evidence remains authoritative */ }
     // A reviewed config refused while mounting (credential, OAuth) keeps its stable code: the client
     // gets the same coded refusal as at startup review, not a generic internal fault.
-    if (error instanceof McpServerNeeded) throw new AcpFailure(ACP_ERROR.startupRefused, error.message, { reason: "mcp-server-needed" });
+    if (error instanceof McpServerNeeded) throw new AcpFailure(ACP_ERROR.startupRefused, `${error.id} did not start, and ${MCP_NEEDED_WORDS}`, { reason: "mcp-server-needed" });
     if (error instanceof NativeMcpConfigError) throw new AcpFailure(ACP_ERROR.startupRefused, error.message, { reason: error.code });
     throw error;
   } finally { options.signal.removeEventListener("abort", abortPreparation); }

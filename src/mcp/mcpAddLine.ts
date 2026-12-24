@@ -21,11 +21,12 @@ const refuse = (message: string): never => { throw new McpScopeError(message); }
 const TEXT_BYTES = 256 * 1024;
 const OLD_WAY = "AMC does not speak this older way (legacy SSE is not supported). Many services have a second address that ends in /mcp.";
 
-/** The way a key takes instead. It names no part of what was typed. */
-function keyApart(id: string, web: boolean, name?: string): string {
+/** The way a key takes instead. It names no part of what was typed. `whole`: the line after a text, which takes no more options. */
+function keyApart(id: string, web: boolean, name?: string, whole = false): string {
   const typed = `${id.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_TOKEN`, ref = isCredentialRefName(typed) ? typed : `MCP_${typed}`;
-  return `AMC keeps keys apart from the settings. Save it first: amc credentials set ${ref}. `
-    + (web ? `Then add --header-ref ${name ?? "Authorization"}=${ref}. What you save is the whole header, so for most services it begins with the word Bearer.`
+  const save = `AMC keeps keys apart from the settings. Save it first: amc credentials set ${ref}. `;
+  if (whole) return `${save}Then add it without --from: amc mcp add ${id} ${web ? `<its address without the key> --header-ref Authorization=${ref}` : `--env-ref NAME=${ref} -- <its start line without the key>`}`;
+  return save + (web ? `Then add --header-ref ${name ?? "Authorization"}=${ref}. What you save is the whole header, so for most services it begins with the word Bearer.`
       : `Then add --env-ref ${name ?? "NAME"}=${ref}${name === undefined ? ", where NAME is what the program calls its key" : ""}.`);
 }
 /** What AMC would make of settings in the form of other assistants. A key that stands in them never comes out. */
@@ -37,7 +38,7 @@ const olderWay = (address: unknown): boolean => { try { return /\/sse\/?$/.test(
 function refs(pairs: readonly string[] | undefined): Record<string, string> | undefined {
   return pairs && Object.fromEntries(pairs.map(pair => {
     const at = pair.indexOf("=");
-    if (at <= 0) return refuse(`${pair}: expected NAME=credentialRef.`);
+    if (at <= 0) return refuse("--env-ref and --header-ref take NAME=credentialRef: the name that the program or the service wants, and the name of a saved key. Never write the key itself here. Save it first: amc credentials set <credentialRef>");
     return [pair.slice(0, at), pair.slice(at + 1)];
   }));
 }
@@ -113,7 +114,7 @@ export function mcpFromText(given: string, id: string | undefined, taken: Readon
     const server = plan === null ? undefined : serverIn(plan);
     if (own === null || server === undefined) {
       const why = own === null ? "AMC cannot make a name from this one." : plan === null ? "AMC already has a tool program with this name. Nothing is replaced."
-        : plan.shown.why === KEY_HERE ? `There may be a key in its start command or address. ${keyApart(own, entry.url !== undefined)}` : plan.shown.why ?? "AMC cannot read it.";
+        : plan.shown.why === KEY_HERE ? `There may be a key in its start command or address. ${keyApart(own, entry.url !== undefined, undefined, true)}` : plan.shown.why ?? "AMC cannot read it.";
       left.push({ name, why });
       continue;
     }

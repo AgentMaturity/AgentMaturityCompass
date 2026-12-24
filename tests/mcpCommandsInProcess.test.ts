@@ -139,7 +139,7 @@ describe("amc mcp add refusals (nothing written)", () => {
     ["legacy SSE", ["add", "x", "--scope", "project", "--transport", "sse", "--", "node"], /legacy SSE is not supported/],
     ["stdio without a command", ["add", "x", "--scope", "project"], /stdio needs the server command after --/],
     ["stdio with --url", ["add", "x", "--scope", "project", "--url", "https://a.example", "--", "node"], /stdio takes no --url, --origin or --header-ref/],
-    ["an env ref without =", ["add", "x", "--scope", "project", "--env-ref", "TOKEN", "--", "node"], /TOKEN: expected NAME=credentialRef/],
+    ["an env ref without =", ["add", "x", "--scope", "project", "--env-ref", "TOKEN", "--", "node"], /^--env-ref and --header-ref take NAME=credentialRef/],
     ["an unknown action class", ["add", "x", "--scope", "project", "--action-class", "ROOT", "--", "node"], /"ROOT" is not an action class/],
   ];
   for (const [name, args, message] of cases) {

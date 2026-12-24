@@ -49,7 +49,7 @@ it("names what changed since the yes, with every hidden sign made visible", asyn
 it("ends the start and closes every other one when a needed one fails", async () => {
   const w = world({ ...may, notes: "must" }, { notes: gone }), error = await w.run().catch((e: unknown) => e);
   expect(error).toBeInstanceOf(McpServerNeeded);
-  expect((error as Error).message).toBe("notes did not start, and you said that the chat needs it. It could not be started, or it did not answer with its tools. Look closer: amc mcp test notes. Go on without it: amc mcp on notes");
+  expect((error as Error).message).toBe("notes did not start, and you said that the chat needs it. It could not be started, or it did not answer with its tools. Look closer: amc mcp test notes. Go on without it: amc mcp off notes");
   expect(w.closed.sort()).toEqual(["db", "web"]);
 });
 

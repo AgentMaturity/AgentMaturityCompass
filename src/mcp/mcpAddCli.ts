@@ -71,6 +71,9 @@ export function registerMcpAddCommand(mcp: Command): void {
         if (id !== undefined && !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id)) throw new McpScopeError(`${JSON.stringify(id)} cannot be a server id: use a lowercase id (1 to 32 lowercase letters, digits, _ or -, starting with a letter or digit).`);
         if (id === undefined && opts.from === undefined) throw new McpScopeError(`Give it a name and its address or its start command: amc mcp add wiki https://… or amc mcp add notes -- node server.mjs. These need only their name: ${READY_SERVERS.map(one => one.id).join(", ")}.`);
         if (opts.from !== undefined && (command.length > 0 || opts.url !== undefined)) throw new McpScopeError("--from holds the address or the start command already. Leave the other one out.");
+        const beside = opts.from === undefined ? [] : ([["--transport", opts.transport], ["--origin", opts.origin], ["--client-id", opts.clientId], ["--env-ref", opts.envRef], ["--header-ref", opts.headerRef],
+          ["--header", opts.header], ["--env", opts.env], ["--timeout-ms", opts.timeoutMs], ["--not-a-key", opts.notAKey]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag]);
+        if (beside.length > 0) throw new McpScopeError(`${beside.join(" and ")} ${beside.length === 1 ? "does" : "do"} not go with --from, which takes everything from the text. Write the whole line instead: amc mcp add <name> https://… or amc mcp add <name> -- <its start line>, with the options before the --.`);
         const dirs = scopedMcpDirs(process.cwd(), opts.credentialsHome);
         const { wanted, left } = opts.from === undefined ? { wanted: [mcpFromLine(id!, command, opts)], left: [] } : mcpFromText(opts.from, id, opts.force === true ? new Set() : toolNamesTaken(dirs));
         const actionClass = opts.actionClass ?? MCP_ADD_DEFAULT_CLASS;

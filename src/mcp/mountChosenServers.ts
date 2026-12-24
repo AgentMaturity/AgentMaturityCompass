@@ -14,7 +14,7 @@ import { McpCatalogPinRefused, mcpChangeWords } from "./nativeMcpReviewPin.js";
 
 /** A server that the person marked as needed did not start. The message is for the person. */
 export class McpServerNeeded extends Error {
-  constructor(message: string, cause: unknown) { super(message, { cause }); this.name = "McpServerNeeded"; }
+  constructor(message: string, readonly id: string, cause: unknown) { super(message, { cause }); this.name = "McpServerNeeded"; }
 }
 
 export interface LeftOutMcpServer { readonly config: LoadedNativeMcpConfiguration; readonly why: "changed" | "wants a sign-in" | "did not start"; readonly says: string }
@@ -24,7 +24,7 @@ export interface ChosenMcpServers {
 }
 
 function leftOut({ config }: ReviewedNativeMcpServer, error: unknown, needed: boolean): LeftOutMcpServer {
-  const { id } = config.config.server, need = needed ? `, and ${MCP_NEEDED_WORDS}` : ".", without = needed ? `. Go on without it: amc mcp on ${id}` : "";
+  const { id } = config.config.server, need = needed ? `, and ${MCP_NEEDED_WORDS}` : ".", without = needed ? `. Go on without it: amc mcp off ${id}` : "";
   if (error instanceof McpCatalogPinRefused || mcpFileChanged(error)) {
     const what = `${id} changed${error instanceof McpCatalogPinRefused ? " its tools" : ""} since your yes`, words = error instanceof McpCatalogPinRefused ? mcpChangeWords(error.difference) : "its program file is another one";
     return { config, why: "changed", says: needed ? `${what} (${words})${need} Look again: amc mcp review ${id}. Go on without it: amc mcp off ${id}`
@@ -65,7 +65,7 @@ export async function mountChosenServers(input: {
     stop.abort();
     await Promise.allSettled(mounted.map(({ mount }) => mount.close()));
     if (ended === undefined) throw new Error("The start of the tool programs was cancelled.");
-    throw need(ended.server) === "must" && !signal.aborted ? new McpServerNeeded(leftOut(ended.server, ended.error, true).says, ended.error) : ended.error;
+    throw need(ended.server) === "must" && !signal.aborted ? new McpServerNeeded(leftOut(ended.server, ended.error, true).says, ended.server.config.config.server.id, ended.error) : ended.error;
   }
   return { mounted, leftOut: results.flatMap(result => "mount" in result ? [] : [leftOut(result.server, result.error, false)]) };
 }

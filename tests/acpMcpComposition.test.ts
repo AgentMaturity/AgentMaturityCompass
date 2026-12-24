@@ -192,5 +192,5 @@ test("a server that AMC's page lets fail is left out with a signed row, and one 
 
   vi.stubEnv(MCP_NEEDS_ENV, JSON.stringify({ first: "may-fail", second: "must" }));
   const refused = await client(f).open();
-  expect(refused.error).toMatchObject({ message: expect.stringMatching(/^second did not start, and you said that the chat needs it\. Last words of the program: Error: no notes here/), data: { reason: "mcp-server-needed" } });
+  expect(refused.error).toMatchObject({ message: "second did not start, and you said that the chat needs it.", data: { reason: "mcp-server-needed" } });
 }, 60_000);
