@@ -56,6 +56,9 @@ ol.c-work { padding-inline-start: 0; }
 .c-handed { margin-block: 12px; padding: 16px 20px; }
 .c-talk .c-handed .small { justify-content: start; margin: 0; text-align: start; }
 .c-handed .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 14px 6px; }
+.c-handed :is(textarea, input) { width: 100%; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--ground); line-height: 1.5; }
+.c-handed label { display: block; margin-block-end: 8px; }
+.c-remark summary { padding-block: 8px; overflow-wrap: anywhere; cursor: pointer; }
 .c-asks fieldset { min-width: 0; margin: 0 0 18px; padding: 0; border: 0; }
 .c-asks legend { padding: 0; font-size: 18px; font-weight: 650; overflow-wrap: anywhere; }
 .c-asks label { display: block; margin-block: 8px 4px; }

@@ -4,6 +4,7 @@ import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { ask } from "./ask.js";
 import { field, plansOpen } from "./bar.js";
+import { planEditor } from "./planEdit.js";
 import { asWords } from "./talk.js";
 
 /** The words of a list (src/tools/builtin/nativeToolBreadth/sessionListTool.ts): the sign it gets, and how it is read out. */
@@ -58,8 +59,10 @@ export function planCard(view) {
   if (plan.unconfirmed) return html`<p class="c-note" role="alert">${ico("alert", 18)}<span>AMC could not confirm that this answer only read. Look at what it did.</span></p>`;
   if (plan.text === undefined && task.turnEndReason === "blocked") return html`<p class="c-note" role="alert">${ico("alert", 18)}<span>AMC could not read the plan from its record. Ask the AI to say it again.</span></p>`;
   if (declined === plan.turn) return html`<p class="c-note">${ico("close", 18)}<span>You said no to this plan. Nothing was sent.</span></p>`;
+  const editor = !readOnly && plansOpen(view) && planEditor(view);
+  if (editor) return html`<section class="pane c-handed" aria-label="The plan of the AI">${editor}</section>`;
   return html`<section class="pane c-handed" aria-label="The plan of the AI">${plan.text !== undefined && html`<div class="words c-text">${asWords(plan.text)}</div>`}
-    ${!readOnly && plansOpen(view) && html`<div class="actions">${btn("Do it", { act: "plan-do", go: true })}${btn("Change it", { act: "plan-change" })}${btn("No", { act: "plan-no", quiet: true })}</div>
+    ${!readOnly && plansOpen(view) && html`<div class="actions">${btn("Do it", { act: "plan-do", go: true })}${btn("Edit", { act: "plan-edit" })}${btn("Change it", { act: "plan-change" })}${btn("More", { act: "plan-more", quiet: true })}${btn("No", { act: "plan-no", quiet: true })}</div>
     <p class="small">It still asks you before each change.</p>`}
     ${plan.sha256 && html`<p class="pro mono">${plan.sha256}</p>`}</section>`;
 }

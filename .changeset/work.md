@@ -6,7 +6,7 @@ An AI that works in a folder keeps a list of its steps, and you see it above the
 
 In a chat with a folder you choose the **Way of working** at the message box, for each message: **Ask as usual**, **Plan first, change nothing**, **Only read**, and with Pro **Ask before everything**, where the AI also asks before it reads a file. No way gives the AI more than the rules of the folder.
 
-With **Plan first** the AI only reads, shows you a plan and stops. You press **Do it**, **Change it** or **No**. Nothing starts without your press, and each change still asks.
+With **Plan first** the AI only reads, shows you a plan and stops. You press **Do it**, **Change it** or **No**. Nothing starts without your press, and each change still asks. You can also **Edit** the plan and say yes to your own words. Under **More** you write remarks on single lines, copy the plan, save it as a file, or take it to a new chat, where another AI may do it.
 
 When an AI in a folder needs a decision, it asks you in the chat, with choices to press, a field for your own words and **You decide**. Your reply is the next message, today or tomorrow, and it is never a permission. **Settings, Chat, The AI may ask me questions** turns it off for new chats.
 
