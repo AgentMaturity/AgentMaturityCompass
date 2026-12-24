@@ -29,7 +29,8 @@ export type SettingControl =
   | { readonly kind: "choice"; readonly values: Readonly<Record<string, string>>; readonly default: string }
   /** `null` as the default means that AMC or the AI chooses. */
   | { readonly kind: "number"; readonly min: number; readonly max: number; readonly step?: number; readonly unit?: string; readonly default: number | null }
-  | { readonly kind: "text"; readonly longest: number; readonly lines?: true; readonly default: string }
+  /** `form`: a pattern for the whole text, and what a person whose words do not fit it can do. */
+  | { readonly kind: "text"; readonly longest: number; readonly lines?: true; readonly form?: { readonly pattern: string; readonly words: string }; readonly default: string }
   | { readonly kind: "list"; readonly most: number; readonly longest: number; readonly default: readonly string[] }
   /** One word for each name, for example the keys of an action. */
   | { readonly kind: "map"; readonly most: number; readonly longest: number; readonly default: Readonly<Record<string, string>> };
@@ -99,7 +100,8 @@ export function valueSchema(control: SettingControl): z.ZodType<SettingValue> {
       // Steps of 0.1 are not exact in binary, so the distance to the next step counts, not the remainder.
       return z.number().min(min).max(max).refine(value => Math.abs((value - min) / step - Math.round((value - min) / step)) < 1e-6);
     }
-    case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : NO_CONTROLS);
+    case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : NO_CONTROLS)
+      .regex(new RegExp(control.form?.pattern ?? "", "u"));
     case "list": return z.array(z.string().min(1).max(control.longest).regex(NO_CONTROLS)).max(control.most)
       .refine(items => new Set(items).size === items.length);
     case "map": return z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/), z.string().max(control.longest).regex(NO_CONTROLS))
