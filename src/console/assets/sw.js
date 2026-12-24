@@ -437,6 +437,7 @@ function staticAssets() {
     assetPath("assets/preferences/parts/mac.js"),
     assetPath("assets/preferences/parts/note.js"),
     assetPath("assets/preferences/parts/places.js"),
+    assetPath("assets/preferences/parts/times.js"),
     assetPath("assets/preferences/rows.js"),
     assetPath("assets/preferences/view.js"),
     assetPath("assets/toolbox.js"),

@@ -9,7 +9,7 @@ const PLACES = [
   ["budgets", "Budgets", "How much an agent may use.", "money cost tokens limit spending"],
   ["leases", "Leases", "Passes for agents, and when they end.", "token session expiry access"],
   ["trust", "Trust", "Whose signatures count.", "public key signer certificate"],
-  ["ops", "Maintenance", "How long records stay, and tidying up.", "retention archive delete old clean"]
+  ["ops", "Maintenance", "If AMC is ready, and clearing its cache.", "retention archive delete old clean"]
 ];
 
 export const places = {

@@ -4,7 +4,7 @@
 //   id      its name, and the start of the names of its acts, for example "copies-measure"
 //   group   where it stands (SETTING_GROUPS in src/settings/settingTypes.ts)
 //   lines   (data, s) => [{ title, text, control, find, result }]. `find` holds more words for the search. `result` is what
-//           the button found out: it stands in place of the text and is read aloud
+//           the button found out: it stands in place of the text and is read aloud. `pro`: Simple leaves the line out
 //   more    (data, s) => what stands below the lines, for example a table or a command
 //   load    async (me) => data. AMC runs it when the part comes on the screen, and again when the person comes back.
 //           Until it has answered `data` is undefined. An error becomes null: AMC cannot read it now
@@ -13,8 +13,9 @@ import { copies } from "./parts/copies.js";
 import { here } from "./parts/here.js";
 import { mac } from "./parts/mac.js";
 import { places } from "./parts/places.js";
+import { times } from "./parts/times.js";
 
-export const PARTS = [copies, mac, here, places];
+export const PARTS = [copies, times, mac, here, places];
 export const partsFor = (me) => me.thisComputer ? [] : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);
