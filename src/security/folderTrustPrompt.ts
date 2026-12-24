@@ -16,6 +16,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadInstructionFiles } from "../prompt/context/instructionFiles.js";
+import { ruleFiles } from "../prompt/context/ruleFiles.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
@@ -39,6 +40,7 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
   let complete = true;
   const list = (read: () => void): void => { try { read(); } catch { complete = false; } };
   list(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included) { found.push({ kind: "instructions", name: file.candidate.displayPath }); texts.push(file.sha256); } });
+  list(() => { for (const { name, paths } of ruleFiles(workspace).files) if (paths !== null) { found.push({ kind: "instructions", name: `${name}, once the agent opens a file like ${paths.join(", ")}` }); texts.push(sha256Hex(readContainedOrNull(workspace, name, MAX_FILE_BYTES) ?? "")); } });
   list(() => { for (const skill of governedSkillCatalog(workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true })).skills.filter(one => (one.governance.scope === "amc" && one.governance.tier !== "builtin") || one.governance.scope === "claude-project")) { found.push({ kind: skill.kind, name: skill.name }); texts.push(skill.digest); } });
   list(() => {
     const load = loadNativeCommandHooks(workspace), hooks = load.status === "absent" ? load.paused : load; // hooks that are switched off are still in the folder

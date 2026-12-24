@@ -14,7 +14,7 @@ import { PersonalFile, type PersonalFileOptions, type PersonalFileRefusal } from
 
 export const ABOUT_YOU_KINDS = ["name", "answers", "language", "work", "tools"] as const;
 export const WORK_KINDS = ["write", "research", "code", "data", "plan"] as const;
-export const ABOUT_YOU_LIMITS = Object.freeze({ lines: 24, lineCharacters: 160, onCharacters: 1500 });
+export const ABOUT_YOU_LIMITS = Object.freeze({ lines: 24, lineCharacters: 160, onCharacters: 1500, textCharacters: 4000, wayNameCharacters: 40, wayCharacters: 1000 });
 const DIR = "state/about-you";
 const randomNumber = z.string().regex(/^[0-9a-f]{32}$/);
 /** Kept open in the file: a company, an assistant or a button a later version drops must not make the file unreadable. */
@@ -31,12 +31,28 @@ const lineSchema = z.strictObject({
   number: z.number().int().min(1), kind: z.enum(ABOUT_YOU_KINDS), text: z.string().min(1).max(ABOUT_YOU_LIMITS.lineCharacters).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u),
   on: z.boolean(), from: z.enum(["you", "asked", "brought"]),
   /** The presses behind a line that AMC asked for, and the assistant a line was brought from. */
-  because: z.strictObject({ signal: signalId, chats: z.number().int().min(1) }).nullable(), assistant: providerId.optional(), at: z.iso.datetime()
+  because: z.strictObject({ signal: signalId, chats: z.number().int().min(1) }).nullable(), assistant: providerId.optional(), at: z.iso.datetime(),
+  /** The last day on which the person said that the line is still true. */
+  checked: z.iso.datetime().optional()
+});
+const alwaysSchema = z.strictObject({
+  /** A random number, a new one for new words. */
+  id: randomNumber, on: z.boolean(), at: z.iso.datetime(),
+  text: z.string().min(1).max(ABOUT_YOU_LIMITS.textCharacters).regex(/^(?:[^\p{Cc}\p{Zl}\p{Zp}]|\n)+$/u)
+});
+const waySchema = z.strictObject({
+  /** A random number, a new one for new words. The name goes to no AI and into no record. */
+  id: randomNumber, name: z.string().min(1).max(ABOUT_YOU_LIMITS.wayNameCharacters).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u), at: z.iso.datetime(),
+  text: z.string().min(1).max(ABOUT_YOU_LIMITS.wayCharacters).regex(/^(?:[^\p{Cc}\p{Zl}\p{Zp}]|\n)+$/u)
 });
 const fileSchema = z.strictObject({
   type: z.literal("amc.about-you"), version: z.literal(1), on: z.boolean(),
   lines: z.array(lineSchema).max(ABOUT_YOU_LIMITS.lines)
     .refine(lines => charactersForAi(lines) <= ABOUT_YOU_LIMITS.onCharacters && [lines.map(line => line.id), lines.map(line => line.number)].every(all => new Set<unknown>(all).size === all.length)),
+  /** The person's own text for every AI (./alwaysText.ts). A file from an older AMC has none. */
+  always: alwaysSchema.optional(),
+  /** The person's own way of answering (./ownWay.ts). It goes along only in a chat that chose it. */
+  way: waySchema.optional(),
   /** The highest number a line ever had here. */
   lastNumber: z.number().int().min(0),
   /** The person's AIs, first one first, and the AI they want first for a kind of work. */
@@ -49,7 +65,9 @@ const fileSchema = z.strictObject({
   noticed: z.record(signalId, z.strictObject({ count: z.number().int().min(1), chats: z.array(chatId).min(1).max(50) })),
   /** The questions AMC asked, one for a chat at most, with the AI that a question is about, and what the person answered. */
   asked: z.array(z.strictObject({ id: randomNumber, signal: signalId, chat: chatId, ai: choiceSchema.optional() })).max(50),
-  answered: z.record(signalId, z.enum(["yes", "no"]))
+  answered: z.record(signalId, z.enum(["yes", "no"])),
+  /** Only there when the person switched the counting off. What was counted before stays. */
+  notice: z.literal(false).optional()
 }).refine(({ lines, lastNumber }) => lines.every(line => line.number <= lastNumber));
 
 export type AboutYou = Readonly<z.infer<typeof fileSchema>>;

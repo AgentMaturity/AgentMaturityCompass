@@ -518,7 +518,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     // An unknown route fails composition here, before any prompt row or request (DXA-13).
     for (const route of [options.route, ...options.fallbackRoutes ?? []]) serviceOn<LlmSeamService>(ctx, LLM_SEAM.name).pin({ providerId: route.providerId, model: route.model });
 
-    const promptFiber = ctx.plugin(promptServices, { profile, sessionId, session,
+    const promptFiber = ctx.plugin(promptServices, { profile, sessionId, session, route: options.route,
       ...(options.resourceStatus === undefined ? {} : { resourceStatus: options.resourceStatus }) });
     await promptFiber.await();
     fibers.push(promptFiber);

@@ -3,6 +3,7 @@ import { isPersonOnlyProvider } from "../llm/studioProviders.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { mainAi } from "../you/aboutYouCompanies.js";
 import { readAboutYou } from "../you/aboutYouStore.js";
+import { OWN_WAY, ownWay, ownWayStaysOut } from "../you/ownWay.js";
 import type { PersonalFileOptions } from "../you/personalFile.js";
 import { chatChoices, type ChatAi, type ChatChoice } from "./chatSettings.js";
 import { settingAt, SETTING_IDS, type SettingId } from "./register.js";
@@ -14,10 +15,17 @@ export interface SettingView extends Omit<Setting, "takesEffect"> {
   readonly value: SettingValue | null;
   readonly from: SettingSource;
   readonly takesEffect: string;
+  readonly own?: OwnChoice;
   /** The values that make sense for this person now. */
   readonly offered?: readonly SettingValue[];
   /** Why there is nothing to choose yet. */
   readonly note?: string;
+}
+/** What stands beside a choice whose words the person writes. */
+interface OwnChoice {
+  readonly written: boolean;
+  /** Why the words stay out of the chats when the person chooses it. */
+  readonly note: string | null;
 }
 export interface SettingsView {
   /** All of them. The page leaves out a group that has nothing in it for this person. */
@@ -31,6 +39,17 @@ export interface SettingsView {
 
 export const NOBODY = "Without an account AMC keeps no settings here. This browser can keep them.";
 
+/**
+ * "My own" among the ways of answering: under the name and with the words that the person gave it, and only while there is
+ * something to choose. Neither the name nor the words are ever part of the setting.
+ */
+function withOwnWay<T extends { readonly id: string; readonly control: Setting["control"]; readonly value: SettingValue | null }>(row: T, person: string | null, options: PersonalFileOptions, note: string | null): T & { readonly own?: OwnChoice } {
+  if (row.id !== "chat.style" || row.control.kind !== "choice") return row;
+  const way = ownWay(person, options), { [OWN_WAY]: title, ...ready } = row.control.values, { reads } = settingAt("chat.style");
+  const values = way === null && row.value !== OWN_WAY ? ready : { ...ready, [OWN_WAY]: way === null ? title! : `${title}: ${way.name}` };
+  return { ...row, control: { ...row.control, values }, ...(way === null ? {} : { reads: { ...reads, [OWN_WAY]: way.text } }), own: { written: way !== null, note } };
+}
+
 /** Only an AI in the person's order can take over, so the page offers no other company. */
 function mayTakeOver(person: string | null, options: PersonalFileOptions): Pick<SettingView, "offered" | "note"> {
   if (person === null) return { offered: [], note: "This needs an account, because AMC keeps your order of AIs there." };
@@ -43,19 +62,19 @@ export function settingsView(person: string | null, options: PersonalFileOptions
   const mine = settingsOf(person, options);
   const settings = SETTING_IDS.filter(id => !settingAt(id).once).map(id => {
     const setting = settingAt(id);
-    return { id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect], ...(id === "ai.fallback" ? mayTakeOver(person, options) : {}) };
+    return withOwnWay({ id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect], ...(id === "ai.fallback" ? mayTakeOver(person, options) : {}) }, person, options, ownWayStaysOut(person, options));
   });
   const groups = (Object.keys(SETTING_GROUPS) as SettingGroup[]).map(id => ({ id, ...SETTING_GROUPS[id] }));
   return { groups, settings, keeps: person !== null && mine.problem === null, problem: mine.problem };
 }
 
 /** What a new chat with this AI can choose, and what it starts with when nobody chooses. */
-export function chatView(person: string | null, ai: ChatAi): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string })[] } {
+export function chatView(person: string | null, ai: ChatAi, workspace: string): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string; readonly own?: OwnChoice })[] } {
   // Where no chat ever has a folder, a switch for helpers would only stand in the way.
   const never = person === null || ai.tools === "web" || isPersonOnlyProvider(ai.provider);
   return { settings: chatChoices(ai, settingsOf(person)).filter(({ id }) => !settingAt(id).once && (!never || settingAt(id).group !== "helpers")).map(choice => {
     const setting = settingAt(choice.id);
-    return { ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] };
+    return withOwnWay({ ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] }, person, {}, ownWayStaysOut(person, { workspace, ai: ai.provider }));
   }) };
 }
 

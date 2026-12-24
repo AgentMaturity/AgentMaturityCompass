@@ -73,6 +73,7 @@ export const CANONICAL_NAV = [
   ["Workspace", "person", [["./settings", "Workspace settings", "People, trust, connections and upkeep."],
     ["./profile", "Your profile", "Your account and how you sign in."],
     ["./about-you", "About you", "Choose what AIs may read about you."],
+    ["./folder-instructions", "What this folder tells the AI", "Read and change the files that every AI here reads first."],
     ["./skills", "Skills", "Write and review instructions for chats."],
     ["./hooks", "Hooks", "Let your own program check what an AI does."],
     ["./bring", "Bring your things", "Choose what to copy from other assistants."],

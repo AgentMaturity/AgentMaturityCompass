@@ -59,10 +59,14 @@ export interface ContextPreStepInit {
   readonly newMessageId?: () => string;
   /** Read committed tool paths at this boundary, including earlier turns. */
   readonly touchedPaths?: (input: PreStepInput) => readonly TouchedInstructionPath[];
+  /** Asked after `touchedPaths`, at the same step. */
+  readonly touchedFiles?: (input: PreStepInput) => readonly string[];
   /** Recover the last committed context when composing a resumed session. */
   readonly previousSnapshot?: (input: PreStepInput) => string | undefined;
   /** Commit attribution before returning the snapshot for delivery. A refusal stops the step. */
   readonly onSnapshot?: (input: PreStepInput, contexts: readonly AssembledContext[], snapshot: string) => void;
+  /** The parts as they go out, with a short line for one that stands in the chat already. `onSnapshot` still gets the whole parts. */
+  readonly withoutRepeats?: (input: PreStepInput, contexts: readonly AssembledContext[]) => readonly AssembledContext[];
 }
 
 /** A registered seam: the hook the loop runs, and the registration it owns. */
@@ -117,7 +121,8 @@ export function createContextPreStep(init: ContextPreStepInit): ContextPreStepSe
       turn: input.turn,
       step: input.step,
       signal: input.signal,
-      ...(init.touchedPaths === undefined ? {} : { touchedPaths: init.touchedPaths(input) })
+      ...(init.touchedPaths === undefined ? {} : { touchedPaths: init.touchedPaths(input) }),
+      ...(init.touchedFiles === undefined ? {} : { touchedFiles: init.touchedFiles(input) })
     });
     const assembly = init.registry.assemble({
       ...(sessionId === undefined ? {} : { sessionId }),
@@ -126,7 +131,7 @@ export function createContextPreStep(init: ContextPreStepInit): ContextPreStepSe
     const contexts = renderContextSections({ ...assembly, contexts: assembly.contexts.map(context =>
       observed.has(context.name) ? { ...context, text: observed.get(context.name)! } : context) });
     const hasContext = contexts.length > 0;
-    const snapshot = hasContext ? joinContextSections(contexts) : activeSessions.has(sessionId) ? clearedSnapshot : "";
+    const snapshot = hasContext ? joinContextSections(init.withoutRepeats?.(input, contexts) ?? contexts) : activeSessions.has(sessionId) ? clearedSnapshot : "";
     input.signal.throwIfAborted();
     if (snapshot.length === 0) return decision;
     init.onSnapshot?.(input, contexts, snapshot);

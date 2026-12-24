@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 import { loadManagedState } from "../managed/managedPolicy.js";
+import { NO_OWN_WAY, OWN_WAY, ownWay } from "../you/ownWay.js";
 import { PersonalFile, type PersonalFileOptions, type PersonalFileRefusal } from "../you/personalFile.js";
 import { isSettingId, settingAt, SETTINGS, type SettingId, type ValueOf } from "./register.js";
 import { settingIdShape, storedValue, valueSchema, type Setting, type SettingControl, type SettingValue } from "./settingTypes.js";
@@ -108,6 +109,11 @@ export function assertValue(id: SettingId, value: SettingValue | null): void {
   if (settingsFrom({}).source(id) === "organisation") throw new SettingsError("SET_BY_ORGANISATION", 403, `Your organisation set "${setting.title}" for this computer.`);
 }
 
+/** Refuses the way of answering that the person would write, while there is none. */
+export function assertOwnWay(person: string | null, changes: SettingChanges, options: PersonalFileOptions = {}): void {
+  if (changes["chat.style"] === OWN_WAY && ownWay(person, options) === null) throw new SettingsError("NO_OWN_WAY", 409, NO_OWN_WAY);
+}
+
 /** Keep the person's changes. `null` puts a setting back to its default, as the default itself does. */
 export function changeSettings(person: string, changes: SettingChanges, options: PersonalFileOptions = {}): void {
   const checked = Object.entries(changes).map(([name, value]) => {
@@ -115,6 +121,7 @@ export function changeSettings(person: string, changes: SettingChanges, options:
     assertValue(id, value);
     return [id, value !== null && JSON.stringify(value) === JSON.stringify(settingAt(id).control.default) ? null : value] as const;
   });
+  assertOwnWay(person, changes, options);
   file.change(person, kept => {
     const taken = new Set<string>(checked.map(([id]) => id));
     const values = Object.fromEntries([...Object.entries(kept.values).filter(([id]) => !taken.has(id)), ...checked.flatMap(([id, value]) => value === null ? [] : [[id, value]])]);

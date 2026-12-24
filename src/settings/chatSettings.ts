@@ -10,6 +10,7 @@ import { COMMANDS } from "./chat/commands.js";
 import { HELPERS } from "./chat/helpers.js";
 import type { ChatAi, ChatOptions, Choices, ProgramOptions } from "./chat/option.js";
 import { LONG_CHATS } from "./chat/limits.js";
+import { STYLE } from "./chat/style.js";
 import { THINKING } from "./chat/thinking.js";
 import { isSettingId, settingAt, SETTING_IDS, type SettingId } from "./register.js";
 import { assertValue, knownSetting, settingsFrom, SettingsError, type Settings, type SettingSource } from "./settingsStore.js";
@@ -18,7 +19,7 @@ import { inWords, type SettingValue } from "./settingTypes.js";
 export type { ChatAi, Choices } from "./chat/option.js";
 
 /** What each setting of a chat does. Every subject has its file in src/settings/chat. */
-const OPTIONS: ChatOptions = { ...THINKING, ...COMMANDS, ...HELPERS, ...LONG_CHATS };
+const OPTIONS: ChatOptions = { ...THINKING, ...COMMANDS, ...HELPERS, ...LONG_CHATS, ...STYLE };
 
 /** One setting of one chat. */
 export interface ChatChoice {
@@ -67,7 +68,7 @@ export function chatChoices(ai: ChatAi, kept: Pick<Settings, "get" | "source">, 
   return CHAT_IDS.map(id => choiceFor(id, ai, kept, asked[id], tried));
 }
 
-/** What goes into the signed record: each choice that somebody or the AI made, and nothing for a plain default. */
+/** What goes into the signed record: each choice that somebody made or the AI needs, and nothing for a plain default. */
 export function recordedChoices(choices: readonly ChatChoice[]): Choices {
   return Object.fromEntries(choices.flatMap(({ id, value, from }) => value === null || from === "default" || (from === "ai" && value === settingAt(id).control.default) ? [] : [[id, value]]));
 }
