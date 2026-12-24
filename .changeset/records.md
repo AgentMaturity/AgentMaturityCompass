@@ -6,6 +6,11 @@ The settings page makes a copy of the workspace with one button. An owner types 
 
 The same page sets how long the words of chats and calls stay, when records move into the archive, and how long the notes of checks stay. It names the law or the organisation that asks for more days, counts what would go, and tidies up only after a second press. The settings are `records.words-days`, `records.archive-days` and `records.checks-days`.
 
+The page lists the copies on this computer. "Try it" opens one and compares every file, and `amc backup open` takes the files out of a copy into a new folder to read them, on this or another computer.
+
 "Do not delete" keeps everything here, or one chat, while a case is open. The page shows what is held, why, by whom and since when. Whoever placed it cannot end it as long as there is another owner. A hold on one chat no longer blocks every deletion in a folder without a tenant, and a hold no longer stops new copies.
 
 New routes under `/api/v1/keeping` for the owner who is signed in at this computer. `docs/BACKUPS.md` explains them.
+
+freeze-exception: SH-UI - `amc backup list` List the copies of this workspace on this computer.
+freeze-exception: SH-UI - `amc backup open` Take the files out of a copy into a new folder, to read them.

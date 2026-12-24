@@ -1,0 +1,89 @@
+/** `amc backup list` and `amc backup open`: the copies that lie on this computer, and the files out of one (docs/BACKUPS.md). */
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import type { Command } from "commander";
+import inquirer from "inquirer";
+import { openKey } from "./cli/ask/askRun.js";
+import { AskRefusal } from "./cli/ask/askWords.js";
+import { inspectable, promptCopyPassword } from "./cli/copyPassword.js";
+import { copyFolder, listCopies } from "./ops/backup/copyDesk.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { interactiveOperator } from "./vault/operatorContext.js";
+
+const out = (line: string): void => { console.log(escapeTerminalControls(line)); };
+const wrong = (line: string): void => { console.error(escapeTerminalControls(line)); process.exitCode = 1; };
+
+function list(opts: { json?: boolean }): void {
+  const folder = copyFolder(), copies = listCopies(process.cwd());
+  if (opts.json) { out(JSON.stringify({ folder, copies }, null, 2)); return; }
+  if (copies.length === 0) { out(`There is no copy of this workspace in ${folder}. To make one: amc backup create`); return; }
+  out(`Copies of this workspace in ${folder}`);
+  for (const { file, madeTs, bytes } of copies) out(`  ${new Date(madeTs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}  ${(bytes / 1_000_000).toFixed(1)} MB  ${file}`);
+  out("To see whether one opens: amc backup verify <name>. To read its files: amc backup open <name>");
+}
+
+/** A name from the list, or a path to a copy anywhere. */
+export const placeOf = (file: string): string => {
+  const named = join(copyFolder(), file);
+  return !existsSync(resolve(file)) && basename(file) === file && existsSync(named) ? named : resolve(file);
+};
+
+const LOCKED = "This folder is locked and nobody is at a terminal. Type the command in a terminal, or name a private file with the passphrase in AMC_VAULT_PASSPHRASE_FILE.";
+/** AMC writes into its records what it does with a copy, and signs that with the key of this folder. */
+async function opensKey(workspace: string): Promise<boolean> {
+  try {
+    await openKey(workspace, interactiveOperator({ workspace }).ok, () => { throw new AskRefusal(LOCKED); });
+    return true;
+  } catch (error) {
+    if (!(error instanceof AskRefusal)) throw error;
+    wrong(error.message);
+    return false;
+  }
+}
+
+/** What a whole copy shows as well: words that need the other key, and a chat that was still open while AMC made the copy. */
+const EXPECTED = /^(?:Event \S+ payload authentication failed|Session \S+ missing seal)$/;
+
+async function open(file: string, opts: { to?: string; pubkey?: string }): Promise<void> {
+  const backupFile = placeOf(file), workspace = process.cwd();
+  if (!existsSync(backupFile)) return wrong(`There is no file ${backupFile}. To see the copies on this computer: amc backup list`);
+  const { printBackup, restoreBackup, backupReplacementTrust } = await import("./ops/backup/backupEngine.js");
+  const { loadTrustContext } = await import("./trust/trustContext.js");
+  let signedHere: boolean, key: string;
+  try {
+    const manifest = printBackup(backupFile);
+    signedHere = manifest.workspace.pathHint === realpathSync(workspace); key = manifest.signing.auditorFingerprint;
+  } catch { return wrong("This file is not a copy that AMC made, or it is damaged."); }
+  let trust = signedHere ? backupReplacementTrust(workspace)
+    : loadTrustContext(opts.pubkey ? { pubkey: { path: resolve(opts.pubkey), purposes: ["artifact-seal"] } } : {});
+  if (!signedHere && !opts.pubkey) {
+    if (!process.stdin.isTTY) return wrong("Another workspace signed this copy. Name its public key with --pubkey <file>.");
+    out(`Another workspace signed this copy, with the key ${key}. AMC cannot tell whose it is.`);
+    const { go } = await inquirer.prompt<{ go: boolean }>([{ type: "confirm", name: "go", default: false, message: "Is it yours, and do you want to read it?" }]);
+    if (!go) { out("AMC took nothing out of the copy."); return; }
+    trust = loadTrustContext({ allowUnpinned: true });
+  }
+  if (!await opensKey(workspace)) return;
+  const passphrase = await promptCopyPassword();
+  if (passphrase === null) return;
+  const toDir = resolve(opts.to ?? join(dirname(backupFile), `${basename(backupFile).replace(/\.amcbackup$/i, "")}-files`));
+  if (existsSync(toDir)) return wrong(`${toDir} is there already. AMC writes over nothing. Name a new folder with --to <folder>.`);
+  try {
+    const { restoredTo, ledger, report } = await restoreBackup({ workspace, backupFile, toDir, passphrase, trust, readingOnly: true });
+    out(`The files of the copy are in ${restoredTo}. They are for reading: do not start AMC there.`);
+    if (!report.trusted) out("AMC could not check whose key signed the copy.");
+    const rest = ledger.errors.filter(line => !EXPECTED.test(line));
+    if (!ledger.ok && rest.length < ledger.errors.length) out("The words of the chats in it stay locked. They open only with the passphrase of the workspace that was copied.");
+    if (!ledger.ok && (rest.length > 0 || ledger.errors.length === 0)) wrong("Some records in the copy do not fit together. What AMC found is in .amc/RESTORE_WARNING.txt in that folder.");
+    else out("The records in it fit together.");
+  } catch (error) { wrong(inspectable(error)); }
+}
+
+export function registerCopyCommands(backup: Command): void {
+  backup.command("list").description("List the copies of this workspace on this computer").option("--json", "print JSON", false).action(list);
+  backup.command("open").description("Take the files out of a copy into a new folder, to read them")
+    .argument("<file>", "a name from amc backup list, or a path to a copy")
+    .option("--to <folder>", "a new folder for the files; without it, one beside the copy")
+    .option("--pubkey <file>", "the public key of the workspace that signed the copy")
+    .action(open);
+}

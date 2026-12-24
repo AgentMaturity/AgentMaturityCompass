@@ -91,3 +91,20 @@ export function makeCopy(workspace: string, password: string): Promise<CopyCard 
     return { file, madeTs: back.madeTs, bytes: statSync(place).size, files: back.files };
   });
 }
+
+/** The name comes from the list, so a page never says where AMC looks. */
+const copyAt = (workspace: string, file: string): string | null => listCopies(workspace).some(copy => copy.file === file) ? join(copyFolder(), file) : null;
+
+/** Whether a copy opens with this password and is whole. It changes nothing and takes nothing out of the copy. */
+export function tryCopy(workspace: string, file: string, password: string): Promise<{ file: string; files: number; madeTs: number; current: boolean }> {
+  const place = copyAt(workspace, file);
+  if (place === null) throw new StepRefusal(404, "COPY_GONE", "This copy is not in the folder any more. Open the page again.");
+  return alone(() => {
+    let back: ReadBack;
+    // An archive that somebody cut off throws before anything can be compared.
+    try { back = readBack(workspace, place, password.trim()); } catch { back = { whole: false, wrongPassword: false }; }
+    if (back.whole) return { file, files: back.files, madeTs: back.madeTs, current: back.current };
+    if (back.wrongPassword) throw new StepRefusal(403, "COPY_PASSWORD_WRONG", "This is not the password of this copy.");
+    throw new StepRefusal(409, "COPY_BROKEN", "This copy is damaged, or another workspace signed it. Do not count on it, and make a new one.");
+  });
+}

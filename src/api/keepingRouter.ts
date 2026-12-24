@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { copyFolder, listCopies, makeCopy } from "../ops/backup/copyDesk.js";
+import { copyFolder, listCopies, makeCopy, tryCopy } from "../ops/backup/copyDesk.js";
 import { assertMayEnd, endHold, holdsFor, placeHold } from "../ops/holds/holdDesk.js";
 import { RegimeRetentionRefused, retentionFloorOf } from "../ops/retention/regimeRetention.js";
 import { StepRefusal } from "../studio/localOwner.js";
@@ -8,7 +8,7 @@ import { apiSuccess } from "./apiHelpers.js";
 import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
 
 /** Settings, "Records and copies": what an owner does there beyond changing a value. Only for the owner who signed in here. */
-const password = z.string().min(1).max(1_024), newCopy = z.strictObject({ password });
+const password = z.string().min(1).max(1_024), newCopy = z.strictObject({ password }), oldCopy = z.strictObject({ file: z.string().max(200), password });
 const oneLine = z.string().trim().min(3).max(500).regex(/^[^\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]*$/u);
 const newHold = z.strictObject({ reason: oneLine, chat: z.string().regex(/^[a-f0-9]{64}$/).optional() });
 const oldHold = z.strictObject({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/), password });
@@ -38,6 +38,11 @@ export async function handleKeepingRoute(pathname: string, method: string, req: 
       still(NO_COPY);
       const made = await makeCopy(workspace, body.password);
       apiSuccess(res, { made, ...copies() });
+      return true;
+    }
+    if (at === "POST /api/v1/keeping/copies/try") {
+      const { file, password: word } = await ownerInput(req, context, oldCopy, NOTHING);
+      apiSuccess(res, await tryCopy(workspace, file, word));
       return true;
     }
     if (at === "GET /api/v1/keeping/times") { apiSuccess(res, floors(workspace)); return true; }

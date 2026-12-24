@@ -25,9 +25,9 @@ export function withBackupDeletion<T>(sources: readonly string[] | null, executo
 }
 
 /**
- * For the working files that making a copy writes and clears away itself. A legal hold keeps records from being deleted, and
- * a copy deletes none, so a hold that AMC can read does not stop it. A list of holds that AMC cannot read does. Restoring,
- * and replacing an older copy, go through withBackupDeletion.
+ * For the working files that AMC writes and clears away itself while it makes a copy, or takes files out of one to read them.
+ * A legal hold keeps records from being deleted, and neither of the two deletes any, so a hold that AMC can read does not stop
+ * them. A list of holds that AMC cannot read does. Restoring, and replacing an older copy, go through withBackupDeletion.
  */
 export const withOwnScratch: typeof withBackupDeletion = (sources, executor, effect) => {
   if (sources?.length && sources.every(workspace => holdVerdict({ workspace }).verdict === "held")) {

@@ -652,6 +652,8 @@ export type RestoreDisposition = "recovered" | "offline-copy" | "inspection" | "
 export async function restoreBackup(params: {
   workspace: string;
   inspectionSource?: string;
+  /** Takes the files out into a new folder to read them, also when the copy is older than the rules and holds that count now. */
+  readingOnly?: boolean;
   backupFile: string;
   toDir: string;
   force?: boolean;
@@ -676,19 +678,21 @@ export async function restoreBackup(params: {
   const operator = operatorWorkspace(params.workspace);
   assertOwnerMode(operator, "backup restore");
   const target = physicalPathWithMissingSuffix(params.toDir);
-  const inspection = params.inspectionSource !== undefined;
-  if (inspection && (!params.inspectionSource?.trim() || params.force || pathExists(target)
-    || physicalPathWithMissingSuffix(params.inspectionSource) === target)) {
+  // Its old folder in the signed list only names the copy: in the new folder none of its controls pass their checks.
+  const source = params.readingOnly ? printBackup(params.backupFile).workspace.pathHint : params.inspectionSource;
+  const inspection = source !== undefined;
+  if (inspection && (!source.trim() || params.force || pathExists(target)
+    || physicalPathWithMissingSuffix(source) === target)) {
     throw new Error("Offline inspection requires a separate new directory and the original workspace path. Do not use --force.");
   }
-  const checkpointWorkspace = inspection ? physicalPathWithMissingSuffix(params.inspectionSource!) : target;
+  const checkpointWorkspace = inspection ? physicalPathWithMissingSuffix(source) : target;
   const { verification: verify, files } = inspectBackup({
     backupFile: params.backupFile,
     checkpointWorkspace,
     passphrase: params.passphrase,
     pubkeyPath: params.pubkeyPath,
     trust: params.trust
-  });
+  }, params.readingOnly ? "replacement" : "recovery");
   if (verdictExitCode(verify.report) === 1 || !verify.manifest || !files) {
     throw new Error(`backup verify failed: ${untrustedReasons(verify.report).join("; ")}`);
   }
@@ -698,7 +702,8 @@ export async function restoreBackup(params: {
     throw new Error(`restore target already exists: ${target} (use --force)`);
   }
   assertStorageAdmission(target);
-  const scratch = makeScratch(operator, "backup.restore-scratch-admit");
+  const admit = params.readingOnly ? withOwnScratch : withBackupDeletion; // Files to read only go into a new folder and replace nothing.
+  const scratch = makeScratch(operator, "backup.restore-scratch-admit", admit);
   const stage = restoreStage(scratch, checkpointWorkspace);
   let published = false;
   let failure: { cause: unknown } | undefined;
@@ -712,7 +717,7 @@ export async function restoreBackup(params: {
       if (!hasProtectedLedgerMarker(stage)) throw new Error("protected restore refuses an unprotected backup");
       assertProtectedBackupCopy(stage, params.trust, { now: verify.manifest.createdTs });
     }
-    const { warnings, ledger, publishHead, copy, stagedEventHash } = sealRestore(stage, target, verify.report, verify.manifest, params.backupFile, params.trust, inspection);
+    const { warnings, ledger, publishHead, copy, stagedEventHash } = sealRestore(stage, target, verify.report, verify.manifest, params.backupFile, params.trust, inspection, params.readingOnly);
     if (protectedLedger && (!ledger.ok || warnings.some(warning => !isInfo(warning)))) {
       throw new Error(`protected restore verification failed: ${warnings.join("; ")}`);
     }
@@ -742,7 +747,7 @@ export async function restoreBackup(params: {
       }
       return result;
     };
-    const replacedTo = withBackupDeletion([operator], "backup.restore-scratch", () => {
+    const replacedTo = admit([operator], "backup.restore-scratch", () => {
       const result = existed ? withRestoreLock(target, stage, publish) : withWriterAdmission(dirname(target), publish);
       try {
         if (existed || stage !== scratch) rmSync(scratch, { recursive: true, force: true });
@@ -768,7 +773,7 @@ export async function restoreBackup(params: {
     failure = { cause };
     throw cause;
   } finally {
-    if (!published) cleanupScratch(operator, scratch, "backup.restore-scratch", failure);
+    if (!published) cleanupScratch(operator, scratch, "backup.restore-scratch", failure, admit);
   }
 }
 
