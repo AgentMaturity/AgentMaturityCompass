@@ -55,9 +55,13 @@ export const holds = {
   lines: (data, { me }) => !isOwner(me) ? [] : [
     { title: "Do not delete", text: state(data), pro: true, find: "legal hold case court freeze keep evidence litigation stop deletion", control: btn("Keep something", { act: "holds-ask", off: !data?.holds }) }
   ],
-  more: (data) => data?.holds?.length > 0 && html`<div class="pro">${table(["What", "Why", "Who", "Since", "Until", "End"], data.holds.map((one) => [
-    whatOf(one), one.reason, one.by, time(one.sinceTs), one.untilTs === null ? "Somebody ends it" : time(one.untilTs),
-    btn("End it", { act: "holds-ending", val: one.id })]))}</div>`,
+  more: (data) => {
+    if (!data?.holds?.length) return false;
+    const dated = data.holds.some((one) => one.untilTs !== null); // Only a command gives one an end.
+    return html`<div class="pro">${table(["What", "Why", "Who", "Since", ...(dated ? ["Until"] : []), "End"], data.holds.map((one) => [
+      whatOf(one), one.reason, one.by, time(one.sinceTs), ...(dated ? [one.untilTs === null ? "Somebody ends it" : time(one.untilTs)] : []),
+      btn("End it", { act: "holds-ending", val: one.id })]))}</div>`;
+  },
   acts: {
     "holds-ask": (_, __, api) => api.ask("What must not be deleted?", "AMC then refuses every way to delete it, for everybody and also in a terminal. New copies still work.", form(api.state.data.holds)),
     "holds-place": place,
