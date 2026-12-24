@@ -32,13 +32,20 @@ export async function loadMarks() {
   } catch { return { marks: inBrowser(), closed: 0, problem: null, here: true }; }
 }
 
-/** A question to the person must not get lost, so a chat that waits stays in the list. */
-export const isAway = (task, sorted) => {
-  const away = sorted?.marks[task.taskId]?.away;
-  return away !== undefined && task.revision <= away && !waitingLine(task);
+const DAY = 86_400_000;
+/** The setting list.put-away-after: nobody wrote in this chat for so many days. */
+const isOld = ({ updatedAt }) => { const days = chosen("list.put-away-after"); return ["30", "90", "365"].includes(days) && Date.now() - updatedAt > Number(days) * DAY; };
+/**
+ * Put away by the person, or old. A question to the person must not get lost, so a chat that waits stays in the list. An old
+ * chat stays too while it is open or pinned, and after "Bring it back" (`back`) until its next message.
+ */
+export const isAway = (task, { sorted, open }) => {
+  const { away = -1, back = -1, pinned } = sorted?.marks[task.taskId] ?? {};
+  if (!sorted || waitingLine(task)) return false;
+  return task.revision <= away || isOld(task) && !pinned && task.taskId !== open && task.revision > back;
 };
 export const isPinned = (task, sorted) => sorted?.marks[task.taskId]?.pinned === true;
-export const shown = ({ chats: all, sorted }) => all.filter((task) => !task.archived && !task.continuedBy && alive(task) && !isAway(task, sorted));
+export const shown = ({ chats: all, sorted, open }) => all.filter((task) => !task.archived && !task.continuedBy && alive(task) && !isAway(task, { sorted, open }));
 
 /** The box with the chats on a small window shows what the page behind it shows. */
 export function drawList(api, patch) {
@@ -132,7 +139,8 @@ export const markActs = {
   },
   async "bring-back"(id, _, api) {
     if (!document.querySelector(".c-listpop")) api.shut();
-    if (await keep(api, { [id]: { away: null } })) api.toast("The chat is back in the list.");
+    const task = api.state.chats.find((one) => one.taskId === id);
+    if (await keep(api, { [id]: { away: null, ...(task && isOld(task) && { back: task.revision }) } })) api.toast("The chat is back in the list.");
   },
   async pin(id, _, api) {
     const pinned = isPinned({ taskId: id }, api.state.sorted);

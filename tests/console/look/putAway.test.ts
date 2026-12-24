@@ -1,5 +1,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { ChatStandIn } from "./chatStandIn.js";
+import { SettingsStandIn } from "./settingsStandIn.js";
 import { clinic, withChat } from "./clinic.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
@@ -112,4 +114,30 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("putting a chat away",
     await box(page).getByRole("button", { name: /^Bring back/ }).click();
     await box(page).getByText("Nothing is put away.").waitFor();
   }, { options: { viewport: { width: 390, height: 844 } } }));
+
+  test("old chats go by themselves after the days that the person chose, and nothing is closed", () => {
+    const DAY = 86_400_000, MINUTE = 60_000, NOW = Date.now(), chats = new ChatStandIn({ settings: new SettingsStandIn({ values: { "list.put-away-after": "30" } }) });
+    const old = (title: string, days: number) => chats.add(["A question", "An answer"], { title, at: NOW - days * DAY }).view.taskId;
+    old("One day more", 31); const pinned = old("Pinned and old", 40), waits = old("Waits and old", 40);
+    old("Nearly thirty days", 30 - MINUTE / DAY * 10);
+    old("Of today", 0);
+    chats.marks = { [pinned]: { pinned: true } };
+    const waiting = chats.chats.get(waits)!;
+    waiting.view = { ...waiting.view, approvals: [{ approvalRequestId: "one" }] as unknown as typeof waiting.view.approvals };
+    return withChat(browser, async ({ page }) => {
+      expect((await names(page)).sort()).toEqual(["Nearly thirty days", "Of today", "Pinned and old", "Waits and old"]);
+      await list(page, /^Put away · 1$/).click();
+      await expect.poll(() => names(page)).toEqual(["One day more"]);
+      await picture(page, "putaway-old-1440-dark");
+      await list(page, /^One day more/).click(); // to read it, it stands in the list as long as it is open
+      await page.getByRole("heading", { level: 1, name: "One day more" }).waitFor();
+      await page.goto(page.url().replace(/\?.*$/, ""));
+      await list(page, /^Put away · 1$/).click();
+      await list(page, /^Bring back One day more$/).click();
+      await toast(page).toContain("The chat is back in the list.");
+      await page.reload();
+      await expect.poll(() => names(page)).toContain("One day more");
+      expect([...chats.chats.values()].some(({ view }) => view.archived)).toBe(false);
+    }, { chats });
+  });
 });

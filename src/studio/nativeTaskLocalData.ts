@@ -16,13 +16,15 @@ const markShape = z.strictObject({
   pinned: z.literal(true).optional(),
   /** The number of messages whose answer the person had on the screen. It stands here from a question on until its answer was seen. */
   seen: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  /** The number of messages when the person brought an old chat back (list.put-away-after). It stays in the list until the next one. */
+  back: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   /** The name of a chat of the terminal, with secrets hidden. A chat of the browser keeps its name in its own record. */
   name: z.string().min(1).max(6_000).optional()
 });
 export type ChatMark = Readonly<z.infer<typeof markShape>>;
 /** What the page may change. Null takes a mark off again. */
 export const markChange = z.strictObject({ away: markShape.shape.away.unwrap().nullable().optional(), pinned: markShape.shape.pinned.unwrap().nullable().optional(),
-  seen: markShape.shape.seen.unwrap().nullable().optional() });
+  seen: markShape.shape.seen.unwrap().nullable().optional(), back: markShape.shape.back.unwrap().nullable().optional() });
 export type ChatMarkChange = Readonly<z.infer<typeof markChange>> & { readonly name?: string | null };
 
 export const MOST_MARKS = 2000;

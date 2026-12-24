@@ -72,7 +72,7 @@ const showAll = html`<button type="button" class="c-act" data-act="show-only" da
 
 /** The chats that are not in the list: put away by the person, and closed for good. Those can only be read. */
 function elsewhere({ chats, sorted, work, ...state }) {
-  const away = chats.filter((task) => !task.archived && isAway(task, sorted));
+  const away = chats.filter((task) => !task.archived && isAway(task, { sorted, open: state.open }));
   // With folder work everything that has a record can be found again: chats that go on in another one, and starts that were stopped.
   const closed = chats.filter((task) => work ? task.archived || task.continuedBy || !alive(task) || task.trial && !task.sessionId && !writing(task)
     : task.archived && !task.continuedBy);
@@ -84,8 +84,8 @@ function elsewhere({ chats, sorted, work, ...state }) {
 }
 
 /** The way to them, at the end of the list. */
-function toElsewhere({ chats, sorted, work }) {
-  const away = chats.filter((task) => !task.archived && isAway(task, sorted)).length;
+function toElsewhere({ chats, sorted, work, open }) {
+  const away = chats.filter((task) => !task.archived && isAway(task, { sorted, open })).length;
   return (away > 0 || sorted?.closed > 0 || work) && html`<button type="button" class="c-act" data-act="history-list">${ico("folder", 20)}<span>${
     away > 0 ? `Put away · ${away}` : "Closed chats"}</span></button>`;
 }

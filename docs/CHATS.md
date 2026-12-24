@@ -12,6 +12,8 @@ Open the menu of a chat (the three dots) and choose **Put it away**. The chat le
 
 AMC takes 256 chats that are not closed. A chat that you put away counts among them. To make room, close chats for good.
 
+AMC can do it by itself. In **Settings**, under **Privacy and history**, **Put old chats away** moves a chat out of the list on the page when it had no new message for 30 days, 90 days or a year. At first it never does. A pinned chat, a chat that waits for you and the open one stay. Nothing is deleted or closed. **Bring it back** keeps such a chat in the list until its next message, and then the days count anew. In the terminal: `amc settings set list.put-away-after 90`.
+
 ## Pin a chat, sort the list and show less
 
 A pinned chat stands at the top of the list, in every order. Point at a chat and press the pin, or open the menu of the chat and choose **Pin it to the top**. When another AI goes on in its place, or you ask the first question again, the pin goes along. A pinned chat that you put away stands under **Put away**, and keeps its pin.
@@ -142,7 +144,7 @@ AMC shows you the browser chats of the account that has the same name as your ac
 
 ## Where AMC keeps your order
 
-One file for each account, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`): `state/chats/<account number>.json`. It holds the number of each chat that you put away and how many messages it had then, and which chats are pinned. While an answer waits to be read, the number of messages before it stands there too. The name that you give a chat of the terminal stands there too, with secrets hidden. The name of a browser chat is locked in its own signed record, like its messages. No other words are in the file. It is not signed, because your order says nothing about the work. A signed record of a chat never changes when you sort your list.
+One file for each account, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`): `state/chats/<account number>.json`. It holds the number of each chat that you put away and how many messages it had then, and which chats are pinned. While an answer waits to be read, the number of messages before it stands there too, and so does the number of messages of an old chat that you brought back. The name that you give a chat of the terminal stands there too, with secrets hidden. The name of a browser chat is locked in its own signed record, like its messages. No other words are in the file. It is not signed, because your order says nothing about the work. A signed record of a chat never changes when you sort your list.
 
 The file holds 2,000 marks at most. Without an account on this computer, or when you open AMC from another computer, your browser keeps your order.
 
@@ -151,7 +153,7 @@ The file holds 2,000 marks at most. Without an account on this computer, or when
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/chats/marks?agentId=` | Your marks, and how many chats with this agent are closed for good |
-| `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back. `"pinned":true` pins, `null` takes the pin off. `seen` is the number of messages whose answer you have read, `null` says that there is nothing new |
+| `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back. `"pinned":true` pins, `null` takes the pin off. `seen` is the number of messages whose answer you have read, `null` says that there is nothing new. `back` is the number of messages when you brought back an old chat |
 | `POST /api/v1/chats/search?agentId=` | Looks in what was said: `{"words":"tomatoes"}`. `after` in the answer is set when the time was over: send the same words with it to go on |
 | `GET /api/v1/chats/terminal?agentId=` | The chats that were begun in the terminal, and notes about those that are not there |
 | `GET /api/v1/chats/terminal/<number>?agentId=` | One of them, with its words and steps |

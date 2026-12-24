@@ -27,6 +27,10 @@ describe("the marks of a person's chats", () => {
     expect(markChats(PERSON, { [A]: { seen: null }, [B]: { seen: null } })).toEqual({ [A]: { pinned: true } });
   });
 
+  test("an old chat that was brought back keeps the number of its messages", () => {
+    expect(markChats(PERSON, { [A]: { away: null, back: 4 } })).toEqual({ [A]: { back: 4 } });
+  });
+
   test("two windows that sort at the same time both count", () => {
     markChats(PERSON, { [A]: { away: 1 } });
     markChats(PERSON, { [B]: { away: 1 } });

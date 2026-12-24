@@ -101,7 +101,7 @@ export class ChatStandIn {
   about: { used: { chat: string; turn: number; lines: { id: string; kind: string; text: string }[] }[]; ask: Json | null } | null = null;
   skills: Json[] | null = null;
   /** What the account keeps about the list of chats, or null: this AMC does not keep it, so the browser does. */
-  marks: Record<string, { away?: number; pinned?: true; seen?: number }> | null = {};
+  marks: Record<string, { away?: number; pinned?: true; seen?: number; back?: number }> | null = {};
   /** What stands in the terminal: rows of the list and their words. */
   terminal: { row: Json & { number: string }; events: ChatEvent[] }[] = [];
   terminalNotes: string[] = [];
@@ -273,7 +273,7 @@ export class ChatStandIn {
     const refuse = (status: number, code: string, error = `${code} in the words of the server.`) => give(status, { ok: false, error, code });
     if (path === "/api/v1/chats/marks") {
       if (this.marks === null) { refuse(403, "CHAT_PRIVATE", "Sign in on this computer to use this chat."); return true; }
-      for (const [chatId, change] of Object.entries((body.chats ?? {}) as Record<string, { away?: number | null; pinned?: true | null; seen?: number | null }>)) {
+      for (const [chatId, change] of Object.entries((body.chats ?? {}) as Record<string, { away?: number | null; pinned?: true | null; seen?: number | null; back?: number | null }>)) {
         const mark = Object.fromEntries(Object.entries({ ...this.marks[chatId], ...change }).filter(([, value]) => value !== null));
         if (Object.keys(mark).length === 0) delete this.marks[chatId]; else this.marks[chatId] = mark;
       }

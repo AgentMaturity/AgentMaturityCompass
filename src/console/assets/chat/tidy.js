@@ -15,7 +15,7 @@ const ROOM = 20; // chats that are ticked for a person who has no room for anoth
 export const count = (number) => (number === 1 ? "1 chat" : `${number} chats`);
 
 /** The chats that can get a tick: those of the list, or the ones under "Put away". */
-export const tidyable = (state) => (state.archived ? state.chats.filter((task) => !task.continuedBy && (task.archived || isAway(task, state.sorted))) : shown(state));
+export const tidyable = (state) => (state.archived ? state.chats.filter((task) => !task.continuedBy && (task.archived || isAway(task, state))) : shown(state));
 const ticked = (state) => tidyable(state).filter(({ taskId }) => state.tidy?.picked.includes(taskId));
 
 const does = (state) => html`<div class="actions">${!state.archived && btn("Put away", { act: "tidy-do", val: "away", icon: "folder" })}${
@@ -104,7 +104,7 @@ async function yes(way, _, api) {
   }
   if (api.state.signedOut) return;
   const ended = [...gone, ...kept.filter(({ closed }) => closed).map(({ task }) => task)].map(({ taskId }) => taskId), { marks } = api.state.sorted;
-  await keepAll(api, ended.filter((id) => marks[id]).map((id) => [id, { away: null, pinned: null, seen: null }]));
+  await keepAll(api, ended.filter((id) => marks[id]).map((id) => [id, { away: null, pinned: null, seen: null, back: null }]));
   const more = kept.filter(({ closed }) => closed).length + (way === "archive" ? gone.length : -gone.filter(({ archived }) => archived).length);
   await listAgain(api, { tidy: null, sorted: { ...api.state.sorted, closed: api.state.sorted.closed + more } });
   if (ended.includes(api.state.open)) await openChat(api, nextOpen(api.state), "replaceState");
@@ -122,7 +122,7 @@ export const tidyActs = {
   "tidy-stop"(_, button, api) { api.state.tidying.on = false; button.disabled = true; },
   /** No room for another chat: the oldest that were put away have a tick, else the oldest of the list. */
   async "make-room"(_, __, api) {
-    const open = api.state.chats.filter((task) => !task.archived && !leftOut("archive", task)), away = open.filter((task) => isAway(task, api.state.sorted));
+    const open = api.state.chats.filter((task) => !task.archived && !leftOut("archive", task)), away = open.filter((task) => isAway(task, api.state));
     const from = away.length > 0 ? away : open.filter((task) => shown(api.state).includes(task));
     const picked = [...from].sort((one, two) => one.updatedAt - two.updatedAt).slice(0, ROOM).map(({ taskId }) => taskId);
     await listAgain(api, { archived: away.length > 0 });
