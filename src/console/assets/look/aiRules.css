@@ -33,6 +33,6 @@
 .i-tried { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; }
 .i-tried dd { margin: 0; }
 @media (max-width: 600px) { .i-tried { grid-template-columns: 1fr; } .i-tried dd { margin-bottom: 8px; } }
-.i-said li + li { margin-top: 12px; }
+.i-said details li + li { margin-top: 12px; }
 .i-said code { overflow-wrap: anywhere; }
 .i-bring { margin-top: 16px; }
