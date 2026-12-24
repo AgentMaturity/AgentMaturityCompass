@@ -2383,8 +2383,10 @@ program
   .option("--json", "emit structured JSON output", false)
   .option("--strict", "require an initialized, healthy AMC workspace", false)
   .option("--live-probes", "explicitly allow notary signing and gateway model requests; provider charges may apply", false)
-  .action(async (opts: { json: boolean; strict: boolean; liveProbes: boolean }) => {
+  .option("--report", "print a text for somebody who helps, without keys and passwords", false)
+  .action(async (opts: { json: boolean; strict: boolean; liveProbes: boolean; report: boolean }) => {
     loadStudioRuntimeConfig(process.env, { workspaceDir: process.cwd() });
+    if (opts.report) { process.stdout.write(await (await import("./doctor/helpReport.js")).helpReport(process.cwd())); return; }
     try { const passphrase = vaultPassphraseFromEnv(); if (passphrase) process.env.AMC_VAULT_PASSPHRASE = passphrase; } // the doctor reports the locked vault
     catch (error) { process.stderr.write(`AMC: ${error instanceof Error ? error.message : String(error)}\n`); }
     if (opts.liveProbes && !opts.json) console.log("Live probes explicitly requested: configured notary signing and gateway model requests may run and incur provider charges.");
