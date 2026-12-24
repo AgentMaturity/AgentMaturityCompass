@@ -62,7 +62,7 @@ function mount(main, api) {
   // The address does not change when a person comes back from a search to the group where they were.
   const again = ({ target }) => { if (target.closest(".s-parts a")?.hash === location.hash) moved(); };
   // On a phone the groups stand in one line that slides, and a new drawing starts at its left end.
-  const parts = main.querySelector(".s-parts"), now = parts.querySelector("[aria-current]");
+  const parts = main.querySelector(".s-parts"), now = parts?.querySelector("[aria-current]");
   if (now) parts.scrollLeft += now.getBoundingClientRect().left - parts.getBoundingClientRect().left - 16;
   main.addEventListener("click", again);
   main.addEventListener("input", typed);

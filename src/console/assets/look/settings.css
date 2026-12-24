@@ -67,3 +67,7 @@
 .s-over summary { min-height: 44px; padding: 10px 0; color: var(--ink); font-weight: 600; cursor: pointer; }
 .s-over .y-lines { max-width: 62rem; margin-top: 6px; }
 .s-over .y-lines h3 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+.s-steps { display: grid; gap: 54px; max-width: 62rem; margin: 40px 0 48px; padding: 0; list-style: none; counter-reset: step; }
+.s-steps > li { counter-increment: step; }
+.s-steps > li > h2::before { content: counter(step) ". "; color: var(--ink-3); }
+.s-ready { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }

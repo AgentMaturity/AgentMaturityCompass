@@ -16,6 +16,7 @@ async function own(api, method, name, words) {
 export const sets = {
   id: "sets", group: "sets", everybody: true,
   lines: (_, s) => [
+    { title: "Set AMC up in four steps", text: "How it looks, how you work, your first AI, and your things from elsewhere.", find: "first start begin wizard onboarding setup", control: btn("Open the steps", { to: "./settings#start" }) },
     ...s.view.sets.map(({ id, title, about, mine }) => ({ title, text: about, find: "set profile preset mode bundle ready",
       control: html`<div class="s-two">${btn(html`See the changes<span class="sr"> of ${title}</span>`, { act: "sets-see", val: id })}${mine && btn(html`Remove<span class="sr"> ${title}</span>`, { act: "sets-remove", val: id, quiet: true })}</div>` })),
     ...s.view.keeps ? [{ title: "Keep my settings as a set", text: "Then you can come back to them with one press.", find: "save profile preset own", control: btn("Give it a name", { act: "sets-name" }) }] : []

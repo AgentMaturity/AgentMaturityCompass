@@ -64,7 +64,7 @@ export function followLook(api) {
 /** Only the right side: the words in the field stay as the person types them. */
 export function drawPart(api) {
   const part = document.getElementById("set-part");
-  if (part) fill(part, partView(api.state));
+  if (part && !api.state.at.first) fill(part, partView(api.state));
   for (const link of document.querySelectorAll(".s-parts a")) {
     if (link.hash === `#${api.state.at.part}` && !api.state.mine && !api.state.typed) link.setAttribute("aria-current", "true");
     else link.removeAttribute("aria-current");
@@ -73,7 +73,8 @@ export function drawPart(api) {
 
 /** A group, or what the person changed, takes the place of what was looked for. */
 export function open(api, patch) {
-  document.getElementById("set-find").value = "";
+  const find = document.getElementById("set-find");
+  if (find) find.value = "";
   api.draw({ typed: "", ...patch });
 }
 

@@ -8,6 +8,10 @@ Look for a word, or choose a part at the left. A change counts at once, unless t
 
 Every setting has an address. `/console/settings#chat` opens a part, and `/console/settings#chat.effort` opens one setting.
 
+## The first four steps
+
+**Home** shows "Set AMC up in four steps" until you have started something. The page asks for no more than how AMC looks, how you work, your first AI, and what you bring from other programs. You can leave out each step, and nothing on the page waits for the others. Later it is under **Settings**, **Sets and moving**, or at `./settings#start`.
+
 ## What AMC would look at
 
 A line at the top of the page says how many things in your set-up are worth a look. Open it to see at most five, the most important first, each with one button. AMC looks if:

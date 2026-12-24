@@ -10,6 +10,8 @@ You can take your settings along. **Save my settings as a file** and **Bring set
 
 `amc settings edit` opens all your settings as text in your own editor, names a line that does not fit, and shows the changes before they count. `amc settings path` says where the file is. A mistyped name gets the nearest one.
 
+"Set AMC up in four steps" on Home puts the first decisions on one page: how AMC looks, how you work, the first AI, and what comes along from other programs. Each step can be left out.
+
 The page **Settings** says at the top what in the set-up is worth a look, for example that there is no copy of the records or that nobody else can say yes. Each line has one button.
 
 The new page "Old chats" takes chats from Claude Code, Codex, pi, ChatGPT and Claude. You can read them, find words in them, go on with one in a new chat, and delete them. AMC did not record them, so they are no evidence and stand apart from your own chats. The same in the terminal: `amc sessions bring <path>` and `amc sessions brought`.

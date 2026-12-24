@@ -5,6 +5,7 @@ import { btn, initials } from "../look/kit.js";
 import { keepMyWork } from "../look/parts/account.js";
 import { lead, waiting } from "../self/parts.js";
 import { NEVER } from "./never.js";
+import { firstView } from "./first.js";
 import { over, overView } from "./over.js";
 import { dataOf, linesOf, partsFor } from "./parts.js";
 import { backButton, row, rowsOf } from "./rows.js";
@@ -36,7 +37,7 @@ const groupsOf = (s) => {
 export function placeAt(s, hash) {
   const asked = hash.slice(1), groups = groupsOf(s);
   const one = rowsOf(s).find(({ id }) => id === asked);
-  return { part: one?.group ?? groups.find(({ id }) => id === asked)?.id ?? groups[0].id, one: one?.id ?? "" };
+  return { part: one?.group ?? groups.find(({ id }) => id === asked)?.id ?? groups[0].id, one: one?.id ?? "", first: asked === "start" };
 }
 
 const list = (rows) => rows.length > 0 && html`<ul class="s-rows">${rows.map((one) => row(one))}</ul>`;
@@ -104,6 +105,7 @@ export function partView(s) {
 export function view(s) {
   const pending = waiting(s, "Settings");
   if (pending) return pending;
+  if (s.at.first) return firstView(s, preview(s));
   const changed = rowsOf(s).filter(({ from }) => from === "you").length;
   return html`${lead("Settings.", "Make AMC yours.")}
     ${s.view.problem && html`<p class="s-problem" role="alert">${s.view.problem} ${btn("Put everything back", { act: "set-all-back" })}</p>`}
