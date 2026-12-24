@@ -94,7 +94,7 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
   } else {
     if (!isHtmlExport(ext)) throw new Error("Choose an .html, .htm or .json --out path.");
     if (opts.jsonOut !== undefined && exportExtension(opts.jsonOut) !== ".json") throw new Error("--json-out requires a .json path.");
-    const { buildSessionExport } = await import("./observability/sessionExport.js");
+    const { buildSessionExport, exportedContent } = await import("./observability/sessionExport.js");
     const { renderSessionExportHtml } = await import("./observability/sessionExportHtml.js");
     const doc = buildSessionExport({ workspace, sessionId: id, includeContent: opts.includeContent === true,
       decryptContent: opts.decryptContent === true, onOrphans: count => { orphanCount = count; } });
@@ -103,7 +103,9 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
     monitorKeyFingerprint = doc.monitorKeyFingerprint;
     eventCount = doc.rows.length;
     metadataNote = doc.content === null;
-    description = ` (${eventCount} rows, ${metadataNote ? "payload digests only" : "content included"}, tail ${doc.record?.ended_ts != null ? "sealed" : "unproven"})`;
+    const { read, missing } = exportedContent(doc);
+    const content = metadataNote ? "payload digests only" : missing === 0 ? "content included" : read === 0 ? "content not readable" : `content included, ${missing} of ${read + missing} parts not readable`;
+    description = ` (${eventCount} rows, ${content}, tail ${doc.record?.ended_ts != null ? "sealed" : "unproven"})`;
   }
   if (orphanCount) {
     const { sessionOrphanWarning } = await import("./session/sessionOrphanDisposition.js");

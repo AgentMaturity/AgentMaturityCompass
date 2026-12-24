@@ -3,7 +3,7 @@ import { COMMAND_MINUTES, COMMAND_OUTPUT_KB, commandLimitsOf } from "../agent/co
 import { startAcpStdio } from "./acpStdioMain.js";
 import { serveAcpStartupRefusal } from "./acpStartupRefusal.js";
 import { openKeyForEditor } from "./editorKey.js";
-import { NATIVE_DETACHED_TASK_ENV, NATIVE_TRIAL_REVIEW_ENV, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "./acpRuntimeContracts.js";
+import { NATIVE_DETACHED_TASK_ENV, NATIVE_PRIVATE_CHAT_ENV, NATIVE_TRIAL_REVIEW_ENV, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "./acpRuntimeContracts.js";
 import { takeNativeTaskLease } from "./nativeTaskLease.js";
 import { takeNativeTaskSteeringId } from "./acpSteering.js";
 import { registerAcpHostCommands } from "./client/acpHostsCli.js";
@@ -114,6 +114,8 @@ export function registerAcpCommands(program: Command): void {
       delete process.env[NATIVE_TRIAL_REVIEW_ENV];
       const detachedTask = process.env[NATIVE_DETACHED_TASK_ENV];
       delete process.env[NATIVE_DETACHED_TASK_ENV];
+      const privateChat = process.env[NATIVE_PRIVATE_CHAT_ENV] === "1";
+      delete process.env[NATIVE_PRIVATE_CHAT_ENV];
       const sdk = process.env[NATIVE_SDK_LAUNCH_ENV];
       delete process.env[NATIVE_SDK_LAUNCH_ENV];
       try {
@@ -133,7 +135,7 @@ export function registerAcpCommands(program: Command): void {
           agentId: opts.agentId,
           providerId: opts.provider,
           ...(trialReview === undefined ? {} : { trialReview }),
-          ...(detachedTask === undefined ? {} : { detachedTask }),
+          ...(detachedTask === undefined ? {} : { detachedTask }), ...(privateChat ? { privateChat } : {}),
           systemPrompt: composedPrompt ? composedPrompt : opts.systemPrompt,
           tools: opts.tools as "none" | "workspace" | "web",
           ...(opts.unsafeUnconfinedShell === true ? { unconfinedShell: true } : {}), ...commandLimitsOf(opts),

@@ -9,6 +9,8 @@ import { readContained, readContainedOrNull, writeContained } from "../utils/con
 import { openLedger, type Ledger } from "../ledger/ledger.js";
 import { inlinePlaintextOrNull, evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { verifyEvidenceEventIntegrity } from "../ledger/ledgerVerification.js";
+import { verifyEventRetentionState } from "../ledger/retentionVerification.js";
+import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { verifyRowIntegrity } from "../persistence/sessionStoreVerification.js";
 import { verifyLiveSessionSeal } from "../session/liveSessionSealVerification.js";
@@ -167,10 +169,18 @@ export function projectionEventId(body: ProjectionBody): string {
 type Row = EvidenceEvent & { row_id: number };
 const checkedHeads = new WeakMap<Ledger, { hash: string; ok: boolean } | null>();
 
+/** The signed archive, read once in one read snapshot, as the checked head above. */
+const retained = new WeakMap<Ledger, RetentionProofIndex>();
+function retentionProofs(ledger: Ledger): RetentionProofIndex {
+  const index = retained.get(ledger) ?? buildRetentionProofIndex(ledger.workspace);
+  if (checkedHeads.has(ledger)) retained.set(ledger, index);
+  return index;
+}
+
 export function withProjectionRead<T>(ledger: Ledger, operation: () => T): T {
   return ledger.db.transaction(() => {
     checkedHeads.set(ledger, null);
-    try { return operation(); } finally { checkedHeads.delete(ledger); }
+    try { return operation(); } finally { checkedHeads.delete(ledger); retained.delete(ledger); }
   })();
 }
 
@@ -182,7 +192,7 @@ export async function withAsyncProjectionRead<T>(workspace: string, operation: (
     checkedHeads.set(ledger, null);
     return await operation(ledger);
   } finally {
-    checkedHeads.delete(ledger);
+    checkedHeads.delete(ledger); retained.delete(ledger);
     ledger.close();
   }
 }
@@ -221,13 +231,18 @@ function verifiedProjectionFields(ledger: Ledger, scope: ProjectionScope, row: R
 }
 
 export function readProjectedSpanRow(ledger: Ledger, scope: ProjectionScope, row: Row, select?: (body: Readonly<ProjectionBody>) => boolean): ProjectedSpan | null {
-  if (row.payload_pruned || row.archived) return null;
+  if (row.payload_pruned) return null;
   const body = verifiedProjectionFields(ledger, scope, row, row.payload_inline);
   if (!body) return null;
   if (select && !select(body)) return null;
   if (!admittedScan(ledger)) return null;
   const keys = legacyLedgerRowKeys(ledger.workspace);
   const errors: string[] = [];
+  if (row.archived) {
+    const proofs = retentionProofs(ledger);
+    if (!proofs.ok) return null;
+    verifyEventRetentionState(row, ledger.workspace, errors, proofs);
+  }
   verifyRowIntegrity(keys, row, errors, ledger.workspace, true);
   const session = ledger.getSessionById(row.session_id);
   const tail = ledger.db.prepare("SELECT event_hash FROM evidence_events WHERE session_id = ? ORDER BY rowid DESC LIMIT 1")

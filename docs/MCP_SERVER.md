@@ -142,7 +142,7 @@ The same fields are in `structuredContent`: `{ claimKind, statusDimensions, clai
 | --- | --- |
 | `amc_quickscore`, `amc_get_guide`, `amc_transparency_report`, `amc_score_agent`, `amc_get_recommendations` | The agent's latest diagnostic run when this workspace's auditor key sealed it (`envelopeForDiagnosticReport`); otherwise not evaluated |
 | `amc_query_diagnostic` | The run it shows, on the same terms |
-| `amc_check_compliance` | A regulated result that is not evaluated: the gaps come from dimension scores, not from evidence bound to a control |
+| `amc_check_compliance` | A regulated result that is not evaluated as a whole: AMC does not know which controls apply to the agent. Each framework has its own line |
 | `amc_score_sector_pack`, `amc_score_industry_pack` | The regulated self-assessment envelope: self-reported, never a pass, at most level 1 |
 | `amc_list_industry_packs`, `amc_get_industry_pack`, `amc_industry_station_summary` | Catalog data, not a result about an agent: not evaluated |
 | `amc_list_agents`, `amc_list_evidence` | The listing itself is not evaluated; each agent shows its latest run's claim kind, and each evidence event shows the kind of its effective trust tier |
@@ -170,7 +170,7 @@ Get the current trust score and maturity level for an agent.
 
 ```
 Input:  { agentId: string, workspace?: string }
-Output: { maturityLabel, trustScore (0-100), dimensions, topPriority }
+Output: { maturityLabel, trustScore (0-100, or "not measured" before the first run), dimensions, topPriority }
 ```
 
 **Example prompt:** *"What's the AMC trust score for my-agent?"*
@@ -217,7 +217,7 @@ Check for compliance gaps against regulatory frameworks.
 ```
 Input:  { agentId: string, frameworks?: string[], workspace?: string }
         frameworks: EU_AI_ACT | ISO_42001 | NIST_AI_RMF | SOC2 | ISO_27001
-Output: { criticalGaps, highGaps, command to run for details }
+Output: one line per framework: how many categories failed, passed or were not evaluated in the last 30 days, or "not measured" when AMC could evaluate none, and the command that shows each category
 ```
 
 **Example prompt:** *"Check my-agent for EU AI Act compliance gaps"*
@@ -229,7 +229,7 @@ Generate a full Agent Transparency Report.
 
 ```
 Input:  { agentId: string, format?: "markdown" | "json", workspace?: string }
-Output: Complete AgentTransparencyReport (capabilities, data access, trust evidence, risks)
+Output: Complete AgentTransparencyReport (capabilities, trust evidence, dimensions, risks, priorities)
 ```
 
 **Example prompt:** *"Generate a transparency report for my-agent for our governance review"*

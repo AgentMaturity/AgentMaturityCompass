@@ -36,6 +36,7 @@
   },
   "topLevelReference": [
     "ABOUT_YOU",
+    "CHATS",
     "ADVERSARIAL_SUITE",
     "AGENT_CONFIG_SECURITY",
     "AGENT_IDENTITY",

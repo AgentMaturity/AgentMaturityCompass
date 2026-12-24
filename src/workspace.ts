@@ -49,7 +49,7 @@ import { canonPath, initCanon } from "./canon/canonLoader.js";
 import { diagnosticBankPath, initDiagnosticBank } from "./diagnostic/bank/bankLoader.js";
 import { cgxPolicyPath, initCgxPolicy } from "./cgx/cgxStore.js";
 import { initValuePolicy, valuePolicyPath } from "./value/valueStore.js";
-import { initMechanicWorkspace } from "./mechanic/mechanicApi.js";
+import { initMissingMechanicFiles } from "./mechanic/mechanicApi.js";
 import { mechanicTargetsPath } from "./mechanic/targetsStore.js";
 import { benchPolicyPath, initBenchPolicy } from "./bench/benchPolicyStore.js";
 import { initPromptPolicy, promptPolicyPath } from "./prompt/promptPolicyStore.js";
@@ -377,11 +377,7 @@ function initialize(workspace: string, opts: InitWorkspaceOptions) {
   }
 
   if (!pathExists(mechanicTargetsPath(workspace))) {
-    initMechanicWorkspace({
-      workspace,
-      scopeType: "WORKSPACE",
-      scopeId: "workspace"
-    });
+    initMissingMechanicFiles(workspace);
   }
 
   if (!pathExists(benchPolicyPath(workspace))) {

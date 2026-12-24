@@ -1,15 +1,16 @@
 import { escapePdfText, renderTextPdfStream } from "../utils/textPdf.js";
 import { randomUUID } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
-import YAML from "yaml";
+import { dirname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import type { DiagnosticReport, LayerName, TrustLabel } from "../types.js";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { readWholeFile, UnreadableFileError } from "../utils/readWholeFile.js";
+import { changeSettings, openSettings, settingsText } from "../utils/yamlSettings.js";
 import { latestRunFile, readRunReportBytes } from "../diagnostic/runReportResolution.js";
-import { getAgentPaths } from "./paths.js";
-import { agentConfigSchema, fleetEnvironmentSchema, listAgents, loadAgentConfig, saveAgentConfig, type AgentConfig } from "./registry.js";
+import { assertOwnerMode } from "../mode/mode.js";
+import { fleetAgentsDir, getAgentPaths } from "./paths.js";
+import { agentConfigSchema, fleetEnvironmentSchema, foldersWithoutAgentName, listAgents, loadAgentConfig, saveAgentConfig, type AgentConfig } from "./registry.js";
 
 export type FleetEnvironment = "development" | "staging" | "production";
 export type FleetDimension = 1 | 2 | 3 | 4 | 5;
@@ -57,12 +58,15 @@ export interface FleetSloEvaluation {
   eligibleAgents: number;
   compliantAgents: number;
   complianceRatio: number;
+  /** Agents that may belong here and are not counted, because AMC cannot read their settings. */
+  agentsNotKnown: string[];
   status: FleetSloStatus;
 }
 
 export interface FleetAgentHealth {
   agentId: string;
-  environment: FleetEnvironment;
+  /** Null: AMC cannot read the settings of this agent, so the environment is not known. */
+  environment: FleetEnvironment | null;
   runId: string | null;
   runTs: number | null;
   integrityIndex: number | null;
@@ -241,13 +245,20 @@ function loadLatestReportForAgent(workspace: string, agentId: string): Diagnosti
   }
 }
 
-function getEnvironmentForAgent(workspace: string, agentId: string): FleetEnvironment {
+/** Settings that are not there, or that name no environment, count as development. */
+function getEnvironmentForAgent(workspace: string, agentId: string): FleetEnvironment | null {
   try {
-    const config = loadAgentConfig(workspace, agentId);
-    return normalizeFleetEnvironment(config.environment ?? "development");
-  } catch {
-    return "development";
+    return readWholeFile(workspace, getAgentPaths(workspace, agentId).agentConfig, agentConfigSchema)?.environment ?? "development";
+  } catch (error) {
+    if (!(error instanceof UnreadableFileError)) throw error;
+    return null;
   }
+}
+
+/** One line for a person about the agents whose environment is not known, or null when there is none. */
+export function environmentNotKnownNote(agents: readonly FleetAgentHealth[]): string | null {
+  const names = agents.filter((agent) => agent.environment === null).map((agent) => agent.agentId);
+  return names.length === 0 ? null : `Environment not known: ${names.join(", ")}. AMC cannot read the file agent.config.yaml there, so no fleet objective counts ${names.length === 1 ? "this agent" : "these agents"}. Correct the file, then ask again.`;
 }
 
 function computeOverallLevel(report: DiagnosticReport): number {
@@ -282,6 +293,7 @@ function appendAlerts(state: FleetGovernanceState, nextAlerts: FleetGovernanceAl
 
 function evaluateSloStatuses(agents: FleetAgentHealth[], slos: FleetSloDefinition[]): FleetSloEvaluation[] {
   const rows: FleetSloEvaluation[] = [];
+  const agentsNotKnown = agents.filter((agent) => agent.environment === null).map((agent) => agent.agentId);
   for (const slo of slos) {
     const eligible = agents.filter((agent) => agent.environment === slo.environment && agent.integrityIndex !== null);
     const compliant = eligible.filter((agent) => {
@@ -299,6 +311,7 @@ function evaluateSloStatuses(agents: FleetAgentHealth[], slos: FleetSloDefinitio
       eligibleAgents: eligible.length,
       compliantAgents: compliant.length,
       complianceRatio: round(complianceRatio, 4),
+      agentsNotKnown,
       status: complianceRatio >= slo.requiredPercent ? "HEALTHY" : "BREACHED"
     });
   }
@@ -319,19 +332,19 @@ function driftSeverity(delta: number): FleetAlertSeverity {
 const guardrailsSchema = z.looseObject({
   thresholds: z.looseObject({ minIntegrityIndex: z.number().nullish() }).nullish(),
   governance: z.looseObject({}).nullish()
-}).nullable();
+});
 
 /** The owner's rules of one agent with the policy added to them. Nothing is written yet. */
 function guardrailsWithPolicy(workspace: string, agentId: string, policy: FleetGovernancePolicy, environment: FleetEnvironment): { path: string; content: string } {
   const path = getAgentPaths(workspace, agentId).guardrails;
-  const existing = readWholeFile(workspace, path, guardrailsSchema);
-  const next = {
+  const document = openSettings(workspace, path, guardrailsSchema), existing = document.toJS() as z.infer<typeof guardrailsSchema>;
+  changeSettings(document, existing, {
     ...existing,
     thresholds: {
-      ...existing?.thresholds,
-      minIntegrityIndex: round(Math.max(existing?.thresholds?.minIntegrityIndex ?? 0, policy.minimumIntegrityIndex), 4)
+      ...existing.thresholds,
+      minIntegrityIndex: round(Math.max(existing.thresholds?.minIntegrityIndex ?? 0, policy.minimumIntegrityIndex), 4)
     },
-    governance: { ...existing?.governance, ...policy.enforcedGuardrails },
+    governance: { ...existing.governance, ...policy.enforcedGuardrails },
     fleetPolicy: {
       policyId: policy.policyId,
       description: policy.description,
@@ -340,8 +353,8 @@ function guardrailsWithPolicy(workspace: string, agentId: string, policy: FleetG
       minimumDimensionLevel: policy.minimumDimensionLevel,
       updatedTs: policy.updatedTs
     }
-  };
-  return { path, content: YAML.stringify(next) };
+  });
+  return { path, content: settingsText(document) };
 }
 
 function renderComplianceMarkdown(health: FleetHealthDashboard, state: FleetGovernanceState): string {
@@ -364,7 +377,7 @@ function renderComplianceMarkdown(health: FleetHealthDashboard, state: FleetGove
       const overall = agent.overallLevel === null ? "-" : agent.overallLevel.toFixed(2);
       const dim2 = agent.dimensions[2] === null ? "-" : agent.dimensions[2]!.toFixed(2);
       const drift = agent.belowBaseline ? "yes" : "no";
-      return `| ${agent.agentId} | ${agent.environment} | ${integrity} | ${overall} | ${dim2} | ${agent.trustLabel} | ${drift} |`;
+      return `| ${agent.agentId} | ${agent.environment ?? "not known"} | ${integrity} | ${overall} | ${dim2} | ${agent.trustLabel} | ${drift} |`;
     })
     .join("\n");
 
@@ -388,6 +401,7 @@ function renderComplianceMarkdown(health: FleetHealthDashboard, state: FleetGove
           .map((alert) => `- [${alert.severity}] ${alert.kind} ${new Date(alert.ts).toISOString()} ${alert.message}`)
           .join("\n");
 
+  const notKnown = environmentNotKnownNote(health.agents);
   return [
     "# AMC Fleet Compliance Report",
     "",
@@ -406,6 +420,7 @@ function renderComplianceMarkdown(health: FleetHealthDashboard, state: FleetGove
     "|---|---|---:|---:|---:|---|---|",
     agentRows || "| - | - | - | - | - | - | - |",
     "",
+    ...(notKnown === null ? [] : [notKnown, ""]),
     "## Fleet SLO Status",
     sloRows,
     "",
@@ -511,6 +526,7 @@ export function tagFleetAgentEnvironment(params: {
   /** A checked name to save in the same write. */
   owner?: string;
 }): { agentId: string; environment: FleetEnvironment; configPath: string; sigPath: string; appliedPolicyId: string | null } {
+  assertOwnerMode(params.workspace, "fleet tag");
   const normalizedEnv = normalizeFleetEnvironment(params.environment);
   const existing = loadAgentConfig(params.workspace, params.agentId);
   const next = {
@@ -549,7 +565,7 @@ export function applyFleetGovernancePolicy(params: {
   policy: FleetGovernancePolicy;
   environment: FleetEnvironment | "all";
   updatedAgentIds: string[];
-  /** The agents whose own files AMC cannot read. Those files stay as they are. */
+  /** The agents whose own files AMC cannot read, and folders whose name is no agent name. They stay as they are. */
   notUpdated: { agentId: string; file: string; reason: string }[];
   statePath: string;
 } {
@@ -572,7 +588,10 @@ export function applyFleetGovernancePolicy(params: {
 
   const candidates = listFleetAgentIds(params.workspace);
   const updatedAgentIds: string[] = [];
-  const notUpdated: { agentId: string; file: string; reason: string }[] = [];
+  const notUpdated: { agentId: string; file: string; reason: string }[] = foldersWithoutAgentName(params.workspace).map((name) => {
+    const file = relative(params.workspace, join(fleetAgentsDir(params.workspace), name));
+    return { agentId: name, file, reason: `The folder ${file} has no letter from a to z and no digit in its name, so it is not the folder of an agent. AMC left it as it is.` };
+  });
   for (const agentId of candidates) {
     try {
       const config = readWholeFile(params.workspace, getAgentPaths(params.workspace, agentId).agentConfig, agentConfigSchema);
@@ -776,12 +795,14 @@ export function buildFleetHealthDashboard(params: {
 export function fleetSloStatus(workspace: string): {
   generatedTs: number;
   overallStatus: FleetSloStatus;
+  environmentNotKnown: string | null;
   statuses: FleetSloEvaluation[];
 } {
   const health = buildFleetHealthDashboard({ workspace });
   return {
     generatedTs: health.generatedTs,
     overallStatus: health.overallSloStatus,
+    environmentNotKnown: environmentNotKnownNote(health.agents),
     statuses: health.sloStatuses
   };
 }

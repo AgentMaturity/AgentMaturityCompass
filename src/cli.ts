@@ -176,6 +176,7 @@ import {
   applyFleetGovernancePolicy,
   buildFleetHealthDashboard,
   defineFleetSlo,
+  environmentNotKnownNote,
   fleetSloStatus,
   generateFleetComplianceReport,
   listFleetGovernancePolicies,
@@ -2179,7 +2180,8 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     const { liveWorkspace } = await import("./adapters/watchChange.js");
     await liveWorkspace(explicit);
   }
-  if (path.length > 0) assertCommandAllowed(commandRoot, path);
+  // `bootstrap` can name another folder, so runBootstrap asks about the folder that it is given.
+  if (path.length > 0 && path !== "bootstrap") assertCommandAllowed(commandRoot, path);
   await beforeCommandUpdate(path, actionCommand, !path && opensFrontDoor(commandRoot));
   if (path === "chat" && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot))
     ensureInstantWorkspace(commandRoot, "default");
@@ -2886,19 +2888,19 @@ program
         }
       };
 
-      await tick();
-      const timer = setInterval(tick, intervalMs);
-
-      // Handle graceful shutdown
-      process.on("SIGINT", () => {
-        clearInterval(timer);
+      const stop = (): never => {
         console.log(chalk.gray("\n  Watch mode stopped.\n"));
         process.exit(0);
-      });
-
-      // Keep alive
-      await new Promise(() => {}); // Never resolves — runs until SIGINT
-      return;
+      };
+      process.on("SIGINT", stop);
+      // One look after the other: a question of --apply is answered before the next look starts, and Ctrl+C there stops the watch too.
+      for (;;) {
+        await tick().catch((error: unknown) => {
+          if (error instanceof Error && error.name === "ExitPromptError") stop();
+          throw error;
+        });
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
+      }
     }
 
     /* ── Standard guide generation ───────────────── */
@@ -3619,7 +3621,6 @@ program
   .description("Bootstrap workspace for production deployment (non-interactive)")
   .option("--workspace <path>", "workspace directory (defaults to AMC_WORKSPACE_DIR or cwd)")
   .action(async (opts: { workspace?: string }) => {
-    assertOwnerMode(process.cwd(), "bootstrap");
     const vaultPassphrase = bootstrapVaultPassphrase();
     const runtime = loadStudioRuntimeConfig(process.env, {
       workspaceDir: opts.workspace ? resolve(opts.workspace) : undefined
@@ -3638,6 +3639,7 @@ program
       notaryRequiredAttestation: runtime.notaryRequiredAttestation,
       notaryAuthSecret: runtime.notaryAuthSecret
     });
+    if (out === null) { console.log("This project is set up already and runs for agents, so nothing was changed."); return; }
     console.log(chalk.green("Bootstrap completed"));
     console.log(`Workspace: ${out.workspace}`);
     console.log(`Report: ${out.reportPath}`);
@@ -3845,7 +3847,7 @@ hostCmd
     });
     console.log(chalk.green(`Host bootstrap complete for workspace '${result.workspaceId}'`));
     console.log(`Workspace dir: ${result.workspaceDir}`);
-    console.log(`Report: ${result.reportPath}`);
+    console.log(result.reportPath === null ? "The workspace is set up already and runs for agents, so nothing in it was changed." : `Report: ${result.reportPath}`);
   });
 
 hostCmd
@@ -8369,7 +8371,7 @@ ops
   .option("--timeout <ms>", "global timeout in ms", "10000")
   .option("--threshold <n>", "failure threshold before opening circuit", "5")
   .action(async (opts: { timeout: string; threshold: string }) => {
-    const { configureCircuitBreaker: configureCB, saveCircuitBreakerPolicy: saveCBPolicy } = await import("./ops/circuitBreaker.js");
+    const { configureCircuitBreaker: configureCB, initCircuitBreakerPolicy: saveCBPolicy } = await import("./ops/circuitBreaker.js");
     const policy = configureCB({
       globalTimeoutMs: parseInt(opts.timeout, 10),
       failureThreshold: parseInt(opts.threshold, 10),
@@ -10346,7 +10348,7 @@ gateway
         };
       }
 
-      const created = await initGatewayConfigAsync(process.cwd(), config);
+      const created = await initGatewayConfigAsync(process.cwd(), config, true);
       console.log(chalk.green(`Gateway config created: ${created.configPath}`));
       console.log(chalk.green(`Gateway config signature: ${created.sigPath}`));
     }
@@ -12645,15 +12647,15 @@ compliance
       console.log(chalk.gray(`  💡 Categories need control-bound AMC runtime evidence (meta.controlIds) in the window.`));
       console.log(chalk.gray(`     ${NO_PASS_YET}.`));
       console.log(chalk.gray(`     Absence of violations is not a pass. Capture evidence first:`));
-      console.log(chalk.gray(`     amc adapters run --agent <id> --adapter generic-cli -- <your-agent-command>`));
+      console.log(chalk.gray(`     amc adapters run --agent ${out.report.agentId} --adapter generic-cli -- <your-agent-command>`));
       console.log(chalk.gray(`     amc evidence collect`));
     }
     if (defaultToMarkdown) {
       console.log(chalk.gray(`  Tip: use --out report.json for machine-readable output`));
     }
     console.log(chalk.gray("\n💡 To improve coverage:"));
-    console.log(chalk.gray("  amc score evidence-coverage default    # See which evidence to add"));
-    console.log(chalk.gray("  amc evidence collect                   # Start collecting evidence"));
+    console.log(chalk.gray(`  ${out.outFile}    # Each category says there what it still needs`));
+    console.log(chalk.gray(`  amc evidence collect    # Start collecting evidence`));
   });
 
 compliance
@@ -13787,7 +13789,7 @@ experiment
 
 program
   .command("fix-signatures")
-  .description("Verify and re-sign gateway/fleet/agent configs")
+  .description("Check the signatures of the settings that changed, and sign them as they stand")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
     const preview = inspectSignatures(process.cwd(), opts.agent ?? namedAgent(program));
@@ -14387,6 +14389,8 @@ fleet
     console.log(`Dimension 2 average: ${health.dimensionAverages[2].toFixed(2)}`);
     const activeDrift = health.agents.filter((agent) => agent.belowBaseline).map((agent) => agent.agentId);
     console.log(`Drift below baseline: ${activeDrift.length > 0 ? activeDrift.join(", ") : "none"}`);
+    const notKnown = environmentNotKnownNote(health.agents);
+    if (notKnown) console.log(chalk.yellow(notKnown));
     // F25: guidance when all zeros
     if (health.scoredAgentCount === 0) {
       console.log("");
@@ -14417,6 +14421,8 @@ fleet
     } else {
       console.log(chalk.green(`  Health:          All agents at or above baseline`));
     }
+    const notKnown = environmentNotKnownNote(health.agents);
+    if (notKnown) console.log(chalk.yellow(`  ${notKnown}`));
     console.log("");
   });
 
@@ -14519,6 +14525,7 @@ fleetSlo
     console.log(color(`Overall SLO status: ${status.overallStatus}`));
     // SLOs are computed over each agent's latest run: the status claims no more than the weakest run.
     printClaimResult(fleetHealthClaim(buildFleetHealthDashboard({ workspace: process.cwd() })), {});
+    if (status.environmentNotKnown) console.log(chalk.yellow(status.environmentNotKnown));
     if (status.statuses.length === 0) {
       console.log("No fleet SLOs defined.");
       return;

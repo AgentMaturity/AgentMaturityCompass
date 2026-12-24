@@ -1,6 +1,6 @@
 import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import type { Server } from "node:http";
+import type { Server, ServerResponse } from "node:http";
 import { dirname, join, posix, resolve } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { signingKeyId } from "../keys/algorithmPolicy.js";
@@ -68,6 +68,18 @@ export function assertNoRegistryYet(kind: RegistryKind, dir: string): void {
   if (held === undefined) return;
   throw new RegistryRefused(`That folder already holds a registry (${held}). Nothing was changed. Name another folder for a new registry, `
     + `or run \`amc ${kind} registry rotate-key\` to change the key of this one.`);
+}
+
+/** The bytes to serve, read before any header is sent. Null after a 500 when this account may not read the file. */
+export function readRegistryFile(file: string, res: ServerResponse): Buffer | null {
+  try {
+    return readFileSync(file);
+  } catch (error) {
+    process.stderr.write(`AMC cannot read ${file}: ${(error as NodeJS.ErrnoException).code ?? "unknown reason"}\n`);
+    res.statusCode = 500;
+    res.end("This registry cannot read the file. Ask the person who runs it to check who may read it.");
+    return null;
+  }
 }
 
 /** Listens and returns the bound port; a listen error (a port in use) rejects instead of escaping as an uncaught error. */

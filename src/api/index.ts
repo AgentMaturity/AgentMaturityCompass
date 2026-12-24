@@ -62,6 +62,7 @@ import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasks
 import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
 import { handleFenceRoute } from './fenceRouter.js';
+import { handleChatsRoute } from './chatsRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
 import { handleExampleRoute } from '../studio/exampleRuns.js';
@@ -164,6 +165,11 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'program-chats', description: 'Personal chats with a verified local program',
     prefixes: ['/api/v1/program-chats'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleProgramTasksRoute
+  },
+  {
+    id: 'chats', description: "How a person sorts their own list of chats",
+    prefixes: ['/api/v1/chats'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleChatsRoute
   },
   {
     id: 'native-tasks',

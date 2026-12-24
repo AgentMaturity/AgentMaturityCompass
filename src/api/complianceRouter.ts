@@ -12,7 +12,8 @@ import { handleKeptSettingsRoute } from './keptSettingsRouter.js';
 import { handleRulesRoute } from './rulesRouter.js';
 import { verifyUsersConfigSignature } from '../auth/authApi.js';
 import { z } from 'zod';
-import { bodyJson, bodyJsonSchema, bodyWithoutQuery, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam } from './apiHelpers.js';
+import { bodyJson, bodyJsonSchema, bodyWithoutQuery, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam, startingErrorStatus } from './apiHelpers.js';
+import { StartingFileKeptError } from '../utils/readWholeFile.js';
 import { DebtExpiryError, readDebtExpiry } from '../governor/policyDebt.js';
 import { verifyTrustConfigSignature } from '../trust/trustConfig.js';
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from '../keys/provider.js';
@@ -130,7 +131,7 @@ export async function handleComplianceRoute(
         const out = initComplianceMapsCli(workspace);
         apiSuccess(res, { path: out.path, sigPath: out.sigPath }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Compliance init failed');
+        apiError(res, startingErrorStatus(err), err instanceof Error ? err.message : 'Compliance init failed');
       }
       return true;
     }
@@ -374,7 +375,7 @@ export async function handleComplianceRoute(
         const created = initActionPolicy(workspace);
         apiSuccess(res, { policyPath: created.policyPath, signaturePath: created.signaturePath }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Action policy init failed');
+        apiError(res, startingErrorStatus(err), err instanceof Error ? err.message : 'Action policy init failed');
       }
       return true;
     }
@@ -527,7 +528,7 @@ export async function handleComplianceRoute(
         if (res.headersSent) return true;
         if (err instanceof KeyProviderError && Object.hasOwn(KEY_PROVIDER_ERRORS, err.code)) { apiError(res, KEY_PROVIDER_ERRORS[err.code], err.code + ': policy-pack signing refused'); return true; }
         if (err instanceof KeyRevokedError) { apiError(res, 409, 'KEY_REVOKED: policy-pack signing key was revoked'); return true; }
-        apiError(res, 500, 'Policy pack apply failed');
+        apiRequestError(res, err, 'Policy pack apply failed', 500);
       }
       return true;
     }
@@ -567,7 +568,7 @@ export async function handleComplianceRoute(
         if (err instanceof KeyProviderError && Object.hasOwn(KEY_PROVIDER_ERRORS, err.code)) { apiError(res, KEY_PROVIDER_ERRORS[err.code], err.code + ': policy debt signing refused'); return true; }
         if (err instanceof KeyRevokedError) { apiError(res, 409, 'KEY_REVOKED: policy debt signing key was revoked'); return true; }
         if (isVaultLockedError(err)) { apiError(res, 423, 'VAULT_LOCKED: unlock the vault to sign policy debt'); return true; }
-        apiError(res, 500, 'Policy debt registration failed');
+        apiRequestError(res, err, 'Policy debt registration failed', 500);
       }
       return true;
     }
@@ -606,6 +607,7 @@ export async function handleComplianceRoute(
         if (err instanceof KeyProviderError && Object.hasOwn(KEY_PROVIDER_ERRORS, err.code)) {
           apiError(res, KEY_PROVIDER_ERRORS[err.code], err.code + ': ops policy signing refused'); return true;
         }
+        if (err instanceof StartingFileKeptError) { apiError(res, 409, err.message); return true; }
         apiError(res, 500, 'Ops policy init failed; inspect the policy pair before retrying');
       }
       return true;

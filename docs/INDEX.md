@@ -110,6 +110,7 @@ Start with a question, give an agent a job or check a signed record. Historical 
 - [Electronic Signatures](ELECTRONIC_SIGNATURES.md): opt-in signatures with a meaning, password re-entry at every signing and a manifest bound to the record; the controls AMC supplies and the customer's part
 - [Tool Output Redaction](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/TOOL_OUTPUT_REDACTION.md): secrets in tool output replaced before the model, the session and evidence see them
 - [Workspace Trust](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WORKSPACE_TRUST.md): a cloned workspace's signed configuration applies only after the operator trusts it on this machine
+- [Your Chats](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/CHATS.md): how you sort, find and close chats, and where AMC keeps your order
 - [About You](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ABOUT_YOU.md): what you tell AMC about yourself, which AI gets it, and what deleting does
 - [Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS.md): how you change the way AMC looks and works for you, where AMC keeps it, and which value counts
 - [List of Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS_LIST.md): every setting with its values

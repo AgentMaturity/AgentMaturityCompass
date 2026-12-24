@@ -584,7 +584,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc firewall migrate-signature` | Preserve and journal an existing verified Runtime Firewall policy | `--approve-legacy-kind`<br>`--json` | - |
 | `amc firewall status` | Show Runtime Firewall policy and signed rollout counters | `--json` | - |
 | `amc fix` | Score your agent, explain the top gaps in plain language, and write guardrail fixes into your agent's own config file | `--yes`<br>`--dry-run`<br>`--interactive`<br>`--agent <id>`<br>`--target <level>`<br>`--target-level <level>`<br>`--framework <name>`<br>`--ci`<br>`--file <path>`<br>`--json` | - |
-| `amc fix-signatures` | Verify and re-sign gateway/fleet/agent configs | `--agent <agentId>` | - |
+| `amc fix-signatures` | Check the signatures of the settings that changed, and sign them as they stand | `--agent <agentId>` | - |
 | `amc fleet` | Fleet operations | - | - |
 | `amc fleet contradictions` | Detect cross-agent contradictions | `--scope <scope>`<br>`--window <window>`<br>`--min-delta <n>` | - |
 | `amc fleet dag` | Visualize orchestration delegation graph | `--agent <id>`<br>`--window <window>` | - |
@@ -1249,15 +1249,22 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc score task-horizon` | Autonomy span: check the controls AMC lists for a run of a given length (self-reported; not METR's time-horizon measure; a longer run never scores higher) | `--minutes <n>`<br>`--controls <list>`<br>`--human-stepped-in`<br>`--json` | - |
 | `amc score tier` | Run tiered maturity assessment (quick/standard/deep) | `--tier <tier>`<br>`--question-set <version>`<br>`--json` | - |
 | `amc score transparency-log` | Score network transparency log (Merkle tree, inclusion proofs) | `--json` | - |
-| `amc session` | Native signed sessions: inspect, compact, verify, replay and recover (list them with amc sessions list) | - | - |
+| `amc session` | Native signed sessions: inspect, compact, verify, replay and recover; open, name and sort your chats (list them with amc sessions list) | - | - |
 | `amc session accept-head` | Accept an older copy of this workspace's evidence or a changed workspace identity at this path (interactive terminal, vault passphrase typed) | `--reason <text>`<br>`--session-token-file <file>` | - |
 | `amc session anchor` | Anchor a closed session's root into the transparency log | `--json` | - |
+| `amc session away` | Put a chat away. It leaves the list and does not end. | `--older-than <days>`<br>`--agent <id>` | - |
+| `amc session back` | Bring a chat that you put away back into the list. | `--agent <id>` | - |
 | `amc session compact` | List signed history origins, then apply an explicit native summary or drop without rewriting evidence | `--list`<br>`--origins <ids>`<br>`--summary-file <path>`<br>`--expect-head <hash>`<br>`--reason <text>`<br>`--summary-role <role>`<br>`--replace`<br>`--drop`<br>`--json` | - |
+| `amc session delete` | Delete the words of one of your chats, after a question. A signed note stays. | `--agent <id>` | - |
 | `amc session export` | Export a session for offline verification as an HTML viewer or a sealed JSON bundle | `--out <path>`<br>`--json`<br>`--include-content`<br>`--decrypt-content`<br>`--json-out <path>`<br>`--portable`<br>`--manifest`<br>`--expect-monitor <sha256>` | - |
+| `amc session find` | Find the chats in which you or the AI said these words. | `--agent <id>` | - |
 | `amc session latest` | Show the most recent session `agent-loop run --continue` would continue for this agent, or why none qualifies | `--agent <id>`<br>`--json` | - |
 | `amc session note-draft` | Draft a handoff note for a session: one model turn in a new fork of it writes the six summary sections to a file; the session itself gets no row | `--out <file>`<br>`--force`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--credentials-home <dir>` | - |
+| `amc session open` | Go on with one of your chats. Name it by its number or its name. | `--agent <id>` | - |
+| `amc session project` | Give one of your chats a project name. An empty name ("") takes it off. | `--agent <id>` | - |
 | `amc session proof` | Export a session's inclusion proof (checkable offline, without this workspace) | `--out <path>` | - |
 | `amc session recover` | Recover a crashed session by appending synthetic closers under a fenced claim (append-only) | `--force`<br>`--close`<br>`--stale-after <ms>`<br>`--json` | - |
+| `amc session rename` | Give one of your chats another name. An empty name ("") brings back its first words. | `--agent <id>` | - |
 | `amc session replay-request` | Rebuild each request this session sent from its signed rows and check it against the recorded digest | `--json`<br>`--out <path>`<br>`--run`<br>`--source-workspace <path>`<br>`--expect-monitor <sha256>`<br>`--trust-list <paths...>`<br>`--trust-root <fingerprints...>`<br>`--allow-self-reported`<br>`--live-model` | - |
 | `amc session rewind` | Put back the files a session's file tools changed after a turn, then continue from that turn as a new session | `--to-turn <n>`<br>`--dry-run`<br>`--only-clean`<br>`--json` | - |
 | `amc session search` | Search verified local session text and return references without excerpts | `--expect-monitor <fingerprint>`<br>`--deadline-ms <milliseconds>`<br>`--json` | - |
@@ -1267,7 +1274,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session verify-export` | Check a session export offline against an independently saved fingerprint or run code | `--accept-unverifiable-content`<br>`--expect-artifact <sha256>`<br>`--source-session <id>`<br>`--source-bundle <file>`<br>`--run-code <code>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--require-seal-check` | - |
 | `amc session verify-proof` | Verify a session inclusion proof offline — needs only the bundle and a pinned fingerprint | `--expect-auditor-key <sha256>`<br>`--json`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored` | - |
 | `amc sessions` | Find chats and see how to continue one. | - | - |
-| `amc sessions list` | List chats and activity reported by other programs. | `--agent <agentId>`<br>`--limit <n>`<br>`--sort <by>`<br>`--json` | - |
+| `amc sessions list` | List your chats by name, and activity reported by other programs. Add words to find a chat by its name. | `--agent <agentId>`<br>`--limit <n>`<br>`--away`<br>`--full`<br>`--chats`<br>`--sort <by>`<br>`--json` | - |
 | `amc settings` | Show and change how AMC looks and works for you | `--json` | - |
 | `amc settings get` | Show one setting with everything it can be | `--json` | - |
 | `amc settings list` | Show all settings, or the ones with these words | `--json` | - |

@@ -882,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1508,
+      "line": 1509,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -892,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1514,
+      "line": 1515,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2299,
+      "line": 2301,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1472,7 +1472,7 @@
     {
       "siteId": "src/fleet/registry.ts:rmSync:277b24bb66a872df:1",
       "path": "src/fleet/registry.ts",
-      "line": 447,
+      "line": 450,
       "call": "rmSync",
       "source": "rmSync(root, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1482,7 +1482,7 @@
     {
       "siteId": "src/gateway/config.ts:unlinkSync:88d18f888db629ae:1",
       "path": "src/gateway/config.ts",
-      "line": 363,
+      "line": 364,
       "call": "unlinkSync",
       "source": "if (pathExists(sigPath)) unlinkSync(sigPath);",
       "status": "blocked-pending",
@@ -1492,7 +1492,7 @@
     {
       "siteId": "src/governor/actionPolicyStore.ts:rmSync:4e1fdfae64654fdf:1",
       "path": "src/governor/actionPolicyStore.ts",
-      "line": 82,
+      "line": 83,
       "call": "rmSync",
       "source": "rmSync(actionPolicyAbsentPath(workspace), { force: true });",
       "status": "blocked-pending",
@@ -1991,7 +1991,7 @@
     {
       "siteId": "src/ops/retention/retentionRun.ts:ledger.pruneEventPayloadColumns:982c4b1d49f6eb08:1",
       "path": "src/ops/retention/retentionRun.ts",
-      "line": 209,
+      "line": 222,
       "call": "ledger.pruneEventPayloadColumns",
       "source": "run.progress.attemptedStages.push(\"payload-prune\"); ledger.pruneEventPayloadColumns(group.map(row => row.id), Date.now());",
       "status": "gated",
@@ -2001,7 +2001,7 @@
     {
       "siteId": "src/ops/retention/retentionRun.ts:unlinkSync:2163524431e4d4c0:1",
       "path": "src/ops/retention/retentionRun.ts",
-      "line": 273,
+      "line": 287,
       "call": "unlinkSync",
       "source": "unlinkSync(file.path); run.progress.removedBlobIds.push(plan.row.blobId); run.result.prunedBlobCount += 1;",
       "status": "gated",

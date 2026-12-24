@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v60";
+const CACHE_NAME = "amc-console-v61";
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -360,6 +360,7 @@ function staticAssets() {
     assetPath("assets/chat/workFacts.js"),
     assetPath("assets/chat/workView.js"),
     assetPath("assets/look/work.css"),
+    assetPath("assets/look/list.css"),
     assetPath("assets/taskRedirect.js"),
     assetPath("assets/chat/ais.js"),
     assetPath("assets/chat/answers.js"),
@@ -371,7 +372,16 @@ function staticAssets() {
     assetPath("assets/chat/flow.js"),
     assetPath("assets/chat/help.js"),
     assetPath("assets/chat/list.js"),
+    assetPath("assets/chat/order.js"),
     assetPath("assets/chat/live.js"),
+    assetPath("assets/chat/marks.js"),
+    assetPath("assets/chat/finder.js"),
+    assetPath("assets/chat/whole.js"),
+    assetPath("assets/chat/tidy.js"),
+    assetPath("assets/chat/save.js"),
+    assetPath("assets/chat/news.js"),
+    assetPath("assets/chat/private.js"),
+    assetPath("assets/chat/project.js"),
     assetPath("assets/chat/menus.js"),
     assetPath("assets/chat/program.js"),
     assetPath("assets/chat/programView.js"),

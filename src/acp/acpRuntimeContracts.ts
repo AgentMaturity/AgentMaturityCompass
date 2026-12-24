@@ -36,6 +36,8 @@ export const NATIVE_TASK_INITIATOR_ENV = "AMC_NATIVE_TASK_INITIATOR";
 export const NATIVE_TASK_SYSTEM_PROMPT_ENV = "AMC_NATIVE_TASK_SYSTEM_PROMPT";
 /** Only a Studio-spawned, tool-free trial may request the literal reviewed context. */
 export const NATIVE_TRIAL_REVIEW_ENV = "AMC_NATIVE_TRIAL_REVIEW_SHA256";
+/** A private chat (src/studio/nativeTaskPrivate.ts) gives its AI no lines about the person. */
+export const NATIVE_PRIVATE_CHAT_ENV = "AMC_NATIVE_PRIVATE_CHAT";
 export const NATIVE_DETACHED_TASK_ENV = "AMC_NATIVE_DETACHED_TASK_ID";
 export const ACP_RUNTIME_LIMITS = Object.freeze({
   inputFrameBytes: MAX_WIRE_LINE_BYTES,

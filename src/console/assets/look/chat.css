@@ -150,6 +150,33 @@
   font-size: 14px;
 }
 
+/* What was said in a chat, around the words that a person looked for. */
+.c-quote {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.c-said[hidden],
+.c-said [hidden] {
+  display: none;
+}
+
+/* A chat that is put away, with its way back below the name. */
+.c-back {
+  min-height: 44px;
+  margin: -8px 0 6px 2px;
+}
+
+.c-days > .c-act {
+  margin-top: 14px;
+}
+
 .c-none {
   padding: 16px 14px;
   color: var(--ink-2);
@@ -823,4 +850,14 @@
 }
 .c-over p {
   margin: 0;
+}
+.c-over .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+.c-over .btn {
+  max-width: 100%;
+  white-space: normal;
 }
