@@ -54,6 +54,8 @@ export const taskDescriptorSchema = z.object({
   // The name that the person gave the chat, sealed (src/studio/nativeTaskNames.ts); omitted likewise.
   // A single visible character may contain several joined emoji. Keep the same sealed bytes and record cap.
   name: z.string().regex(/^[A-Za-z0-9+/]{100,8192}={0,2}$/).optional(),
+  // When its person had the words deleted (src/studio/nativeTaskDelete.ts); omitted likewise. The record stays, in no list.
+  wordsDeletedAt: z.number().int().nonnegative().optional(),
   submissions: z.array(z.object({ clientRequestId: id, bodyHash: z.string().regex(/^[a-f0-9]{64}$/), revision }).strict()).min(1).max(NATIVE_TASK_MAX_MESSAGES)
 }).strict().superRefine((value, ctx) => {
   if (value.retiringLeaseIds && (value.tools !== "workspace" || (value.leaseId && value.retiringLeaseIds.includes(value.leaseId))
@@ -88,7 +90,7 @@ export function withName({ name: _before, ...rest }: NativeTaskDescriptor, name:
 }
 /** A person sees only their own tasks. The session of this computer sees plain chats, and the demo its made-up ones. */
 export function visible(actor: NativeTaskActor, d: NativeTaskDescriptor): boolean {
-  return d.principalId === actor.principalId && d.agentId === actor.agentId &&
+  return d.principalId === actor.principalId && d.agentId === actor.agentId && d.wordsDeletedAt === undefined &&
     (!actor.thisComputer || (d.tools === "none" && !d.detached && !d.trial)) &&
     (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"));
 }
