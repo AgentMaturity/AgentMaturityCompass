@@ -38,7 +38,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") screen("stop-all", async ({ pag
     }
     if (url.endsWith("/incidents")) return ok({ incidents: [{ incidentId: "i", triggerId: "kill_switch:k" }] });
     if (url.endsWith("/oversight")) return ok({ decision: "CLOSED" },201);
-    if (method === "PATCH") return ok({ state: "RESOLVED" });
+    if (method === "PATCH" && url.includes("/incidents/")) return ok({ state: "RESOLVED" });
     return false;
   };
   // Let Studio receive each POST, then lose only its reply. Destroying the server socket can replay the request.
