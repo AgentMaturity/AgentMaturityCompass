@@ -150,3 +150,26 @@ math {
   padding: 4px 8px;
   border: 1px solid currentcolor;
 }
+
+/* Make a picture (chat/newPicture.js). */
+.c-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+
+.c-study-ask .c-row label {
+  align-items: center;
+}
+
+.c-study-ask .c-row input {
+  margin-top: 0;
+}
+
+.c-made-picture {
+  display: block;
+  max-width: 100%;
+  max-height: 46vh;
+  margin: 12px auto;
+  border-radius: 12px;
+}
