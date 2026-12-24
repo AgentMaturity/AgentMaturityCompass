@@ -381,5 +381,40 @@ body[data-page=skills] main{overflow-wrap:anywhere}
 .q-pick ul{margin-top:14px}
 #q-command:empty::before{content:"Give it a name." / "";color:var(--ink-2)}
 
+.q-try { display: grid; gap: 10px; padding: 18px 0; border-top: 1.5px dashed var(--edge); }
+.q-try label { display: grid; gap: 4px; font-size: 16px; }
+.q-try input { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: var(--r-paper); background: none; color: inherit; font: inherit; font-size: 16px; }
+.q-try :is(p, h3) { margin: 0; font-size: 15px; }
+.q-try pre { margin: 0; padding: 14px; background: var(--sunk); font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.q-check:empty { display: none; }
 .q-draft summary { cursor: pointer; padding-block: 12px; }
 #q-file { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* who starts a skill: the words on the left, the switch or the button on the right */
+.q-who { padding: 22px 26px; margin-block: 28px; }
+.q-who h2 { font-size: 21px; }
+.q-who p { max-width: 62ch; margin-top: 6px; color: var(--ink-2); }
+.q-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px 32px; }
+.q-switch > :last-child { flex: none; }
+.q-who > .q-told { margin-top: 14px; }
+@media (max-width: 860px) { .q-switch:not(:has(> .s-sw)) { flex-direction: column; align-items: flex-start; } .q-who { padding: 18px 20px; } }
+
+/* find one, and take many into use */
+.q-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 16px; }
+.q-find { display: flex; flex: 1 1 260px; align-items: center; gap: 12px; padding-inline: 18px; border: 1px solid var(--edge); border-radius: var(--r-pill); background: var(--sunk); }
+.q-find:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
+.q-find input { flex: 1; min-width: 0; min-height: 48px; padding: 0; border: 0; outline: 0; background: none; }
+.q-from { display: flex; align-items: center; gap: 10px; }
+.q-from select { min-height: 48px; max-width: 220px; }
+.q-many { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 18px; }
+.q-many > p { flex: 1 1 280px; color: var(--ink-2); }
+.q-pickable { display: grid; grid-template-columns: 56px minmax(0, 1fr); }
+.q-pickable > .q-row { grid-column: 2; }
+.q-tick { display: grid; place-items: center; min-height: 48px; cursor: pointer; }
+.q-tick input { width: 22px; height: 22px; accent-color: var(--mark-2); }
+.q-pickable > span.q-tick { grid-column: 2; place-items: center start; min-height: 0; padding-top: 12px; cursor: auto; }
+.q-names { max-height: 20vh; overflow: auto; overflow-wrap: anywhere; }
+.q-again { margin: 28px 0 48px; }
+.q-none { margin-top: 20px; color: var(--ink-2); }
+@media (max-width: 860px) { .q-pickable { grid-template-columns: 44px minmax(0, 1fr); } .q-pickable > label.q-tick { place-items: start; padding-top: 20px; } }
+body[data-page=skills] [data-result]{margin-bottom:14px}

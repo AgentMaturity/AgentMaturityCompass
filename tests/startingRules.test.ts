@@ -42,12 +42,12 @@ function command(folder: string, args: readonly string[]): string {
 describe("amc init --coding and --regulated sign what they always signed", () => {
   // The digests of the three files as commit cca8ffe2e wrote them, before the starting rules had a place of their own.
   // The coding tool list has ls, glob and grep since; tests/workingRules.test.ts holds the list before that, row by row. Both lists close
-  // nine more usual names of secret files since (src/toolhub/closedPaths.ts).
+  // nine more usual names of secret files since (src/toolhub/closedPaths.ts) and hold skill.load.
   it.each([
-    ["coding", { "tools.yaml": "e7ed29db7e9c6369597400a1270ae9171f536247653215f68e60d6d443f8d930",
+    ["coding", { "tools.yaml": "dec921751066a12ea9fe5c66313216bb378127c3db32891c15b75336b124b4e2",
       "action-policy.yaml": "65ad938c8614d1e6a0ed21cc5bc5bac7f4ecc3557d83f55532c724755d7ff80d",
       "approval-policy.yaml": "c0dc1c25be964d9726e1887ffa8522ea135f62b5abc163e816c85f6a57c98134" }],
-    ["regulated", { "tools.yaml": "6acd9777c94636c4bd3fbcca001a61eca33f99824a2128c3ab5098ca403e798d",
+    ["regulated", { "tools.yaml": "dbb3f63ca600ec99941a7836f963eeb8690ea9a4dae87d85d3d049de75a932a6",
       "action-policy.yaml": "9c8c51f1a6162459d67eb349abbbc3ac7e1253eea1ae7975a41bd4b2c87fa104",
       "approval-policy.yaml": "93ef1da8d337a78d448e44917146604909da4b5b6c518f2a6a7a230fac6b2a97" }],
   ])("--%s, byte for byte", (kind, files) => {
@@ -102,7 +102,7 @@ const SETUP_PATHS: readonly (readonly [string, (folder: string) => Promise<strin
 describe("a new workspace starts with rules under which a yes works", () => {
   it.each(SETUP_PATHS)("%s", async (_name, make) => {
     const dir = realpathSync(await make(tempDir("amc-start-")));
-    expect(loadVerifiedToolsConfigSnapshot(dir).config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "ls", "glob", "grep", "delegate"]);
+    expect(loadVerifiedToolsConfigSnapshot(dir).config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "ls", "glob", "grep", "skill.load", "delegate"]);
     switchOn(dir, ["test.send"]);
     // The first score run cannot verify, because nobody pinned the recorder's key yet. A yes has to work after it too.
     const run = await runDiagnostic({ workspace: dir, agentId: "default", window: "14d", targetName: "default", claimMode: "auto" });

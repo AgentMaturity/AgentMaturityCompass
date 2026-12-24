@@ -17,7 +17,6 @@ export const experimentalPages = new Set([
   "monitoring",
   "org",
   "outcomes",
-  "plugins",
   "portfolioForecast",
   "simulator",
   "systemic",

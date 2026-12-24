@@ -4299,6 +4299,20 @@ components:
           type: integer
           minimum: 1
           description: The number of the person's message that begins here. The fork route takes it as upTo.
+        skill:
+          type: object
+          additionalProperties: false
+          required:
+            - name
+          properties:
+            name:
+              type: string
+            alone:
+              type: boolean
+              enum:
+                - true
+          description: "The skill that the person started with this message. alone: only its name was typed, and text is
+            its description."
         attachment:
           type: object
           additionalProperties: false

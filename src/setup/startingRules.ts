@@ -49,13 +49,16 @@ export function withWorkingYes(policy: ActionPolicy, kinds: readonly WorkingKind
       : rule.actionClass === "WRITE_HIGH" ? { ...rule, executeOnApproval: true, requireExecTicket: false } : { ...rule, executeOnApproval: true }) };
 }
 
+/** Hands an AI only skills that a person accepted, so that it can start a fitting one by itself. */
+const SKILLS: ToolDefinition = { name: "skill.load", actionClass: "READ_ONLY" };
+
 /**
- * The tool list of a new workspace: its files, the tools that list names and search text, and `delegate`, which gives an AI
- * helpers only in a chat where a person switched them on. No shell and nothing that uses the network.
+ * The tool list of a new workspace: its files, the tools that list names and search text, the skills, and
+ * `delegate`, which gives an AI helpers only in a chat where a person switched them on. No shell and nothing that uses the network.
  */
 export function startingToolsConfig(): ToolsConfig {
   const { tools } = defaultToolsConfig();
-  return toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(), ...searchRows(), { name: "delegate", actionClass: "READ_ONLY" }] } });
+  return toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(), ...searchRows(), SKILLS, { name: "delegate", actionClass: "READ_ONLY" }] } });
 }
 
 /** The line for commands: in the fence of this computer, changing files only in this folder, without the internet. */
@@ -63,13 +66,13 @@ export function fencedCommandTool(): ToolDefinition {
   return { ...defaultTool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } };
 }
 
-/** The file of the coding and the regulated starter: the file tools and a confined shell. `search`: with ls, glob and grep. `closed`: the names of secret files, when they are not today's. */
-export function starterToolsText({ webHosts = [], spillRead = false, search = false, closed }: { readonly webHosts?: readonly string[]; readonly spillRead?: boolean; readonly search?: boolean;
-  readonly closed?: readonly string[] }): string {
+/** The file of the coding and the regulated starter: the file tools and a confined shell. `search`: with ls, glob and grep. `before`: as AMC wrote it until 25 December 2026, to know such a list. */
+export function starterToolsText({ webHosts = [], spillRead = false, search = false, before = false }: { readonly webHosts?: readonly string[]; readonly spillRead?: boolean; readonly search?: boolean;
+  readonly before?: boolean }): string {
   const { tools } = defaultToolsConfig();
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
-  const config = toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(closed), ...(search ? searchRows() : []),
-    fencedCommandTool(),
+  const config = toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(before ? CLOSED_BEFORE : SECRET_PATHS), ...(search ? searchRows() : []),
+    fencedCommandTool(), ...(before ? [] : [SKILLS]),
     ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [
@@ -93,10 +96,10 @@ const EARLIER_DEFAULT_LISTS: ReadonlySet<string> = new Set([
 /** Whether a tool list is one that AMC wrote by itself and nobody touched. */
 export const isDefaultToolList = (digest: string): boolean => EARLIER_DEFAULT_LISTS.has(digest) || digest === sha256Hex(YAML.stringify(defaultToolsConfig()));
 
-/** For the coding list of `amc init --coding` as AMC wrote it before it searched text: today's, with ls, glob and grep and more closed names. Null for every other list. */
+/** For the coding list of `amc init --coding` as AMC wrote it before it searched text: today's, with ls, glob, grep and the skills, and more closed names. Null for every other list. */
 function codingListWithSearch(tools: ToolsConfig, digest: string): ToolsConfig | null {
   const coding = { webHosts: tools.tools.allowedTools.find(({ name }) => name === "web_fetch")?.allow?.hostAllowlist ?? [], spillRead: true };
-  return sha256Hex(starterToolsText({ ...coding, closed: CLOSED_BEFORE })) !== digest ? null : toolsConfigSchema.parse(YAML.parse(starterToolsText({ ...coding, search: true })));
+  return sha256Hex(starterToolsText({ ...coding, before: true })) !== digest ? null : toolsConfigSchema.parse(YAML.parse(starterToolsText({ ...coding, search: true })));
 }
 
 /**

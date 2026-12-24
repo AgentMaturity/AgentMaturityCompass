@@ -4,9 +4,9 @@
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { governedSkillCatalog } from "../src/skills/skillTiers.js";
+import { governedSkillCatalog, stillAsDecided } from "../src/skills/skillTiers.js";
 import { openSkillSessionGuard } from "../src/skills/skillSessionGuard.js";
 import { skillLoadTool } from "../src/skills/skillLoadTool.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../src/skills/skillTurn.js";
@@ -17,6 +17,9 @@ import { operatorTrustHome } from "./helpers/trustContext.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 import type { ToolExecution } from "../src/tools/toolTypes.js";
 vi.mock("../src/skills/ready/texts.js", () => ({ READY_TASKS: [] })); // the tasks that come with AMC: tests/readyTasks.test.ts
+
+const ready = vi.hoisted(() => ({ tasks: [] as { name: string; file: string }[] }));
+vi.mock("../src/skills/ready/texts.js", () => ({ READY_TASKS: ready.tasks }));
 
 let base: string, workspace: string, claude: string, amcHome: string;
 const personEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !AGENT_ENV_MARKERS.includes(name)));
@@ -42,7 +45,99 @@ beforeEach(() => {
   vi.stubEnv("AMC_CLAUDE_HOME", claude);
   vi.stubEnv("AMC_HOME", amcHome);
 });
-afterEach(() => { vi.unstubAllEnvs(); rmSync(base, { recursive: true, force: true }); });
+afterEach(() => { ready.tasks.length = 0; vi.unstubAllEnvs(); rmSync(base, { recursive: true, force: true }); });
+
+const command = (root: string, rel: string, text: string): string => {
+  mkdirSync(join(root, dirname(rel)), { recursive: true });
+  writeFileSync(join(root, rel), text);
+  return join(root, rel);
+};
+const names = (list: readonly { readonly name: string }[]): string[] => list.map(one => one.name);
+
+describe("the commands of Claude Code", () => {
+  it("wait for a person, work after a yes in a running chat, and wait again when they change", () => {
+    trustFolderForTest(workspace);
+    const undo = command(join(claude, "commands"), "git/undo.md", "Undo the last commit: $ARGUMENTS\n"), fix = command(join(workspace, ".claude", "commands"), "fix.md", "Fix it.\n");
+    const held = governedSkillCatalog(roots()).held;
+    expect(held.map(one => [one.name, one.kind, one.governance.scope])).toEqual([["fix", "command", "claude-project"], ["git:undo", "command", "claude-home"]]);
+    expect(held[1]!.reason).toContain("it comes from ~/.claude/commands and");
+    accept("git:undo", undo); accept("fix", fix);
+    const guard = openSkillSessionGuard({ workspace, persist: false }), type = () => prepareSkillTurn({ workspace, prompt: "/git:undo softly", amcHome, guard });
+    expect(type()).toMatchObject({ ok: true, prompt: "softly" });
+    expect(prepareSkillTurn({ workspace, prompt: "/fix", amcHome, guard })).toMatchObject({ ok: true });
+    guard.checkAll(false); guard.checkAll(true);
+    expect(Object.keys((readSkillTrust() as { marks: object }).marks)).toEqual([]);
+    writeFileSync(undo, "Undo everything.\n");
+    expect(type()).toMatchObject({ ok: false, reason: expect.stringMatching(/nobody has reviewed it/) });
+    accept("git:undo", undo);
+    expect(type(), "for a chat that was open already").toMatchObject({ ok: false, reason: expect.stringMatching(/written or changed during this session/) });
+  });
+
+  it("cost no skill when one of them is a link, and give way to a skill and to AMC's own command of their name", () => {
+    skill(join(claude, "skills"), "deploy", "Ship", "Ship it.");
+    const commands = join(claude, "commands");
+    command(commands, "deploy.md", "The other one.\n"); command(commands, "letter.md", "Claude's letter.\n");
+    accept("letter", command(join(amcHome, "commands"), "letter.md", "My letter.\n"));
+    const before = governedSkillCatalog(roots());
+    expect(before.held).toEqual([expect.objectContaining({ name: "deploy", kind: "skill", governance: expect.objectContaining({ shadows: [join(commands, "deploy.md")] }) })]);
+    expect(before.skills).toEqual([expect.objectContaining({ name: "letter", body: "My letter.\n" })]);
+    symlinkSync(join(commands, "letter.md"), join(commands, "linked.md"));
+    const after = governedSkillCatalog(roots());
+    expect(names(after.held)).toContain("deploy");
+    expect(names(after.skills)).toEqual(["letter"]);
+    expect(after.held.find(one => one.sourcePath === commands)).toMatchObject({ state: "unreadable", reason: "it could not be read: symbolic-link command entry" });
+  });
+});
+
+describe("a link in Claude Code's folder", () => {
+  const link = (target: string, name: string): void => { mkdirSync(join(claude, "skills"), { recursive: true }); symlinkSync(target, join(claude, "skills", name)); };
+  const shared = (): string => join(homedir(), ".agents", "skills");
+  beforeEach(() => { for (const name of ["HOME", "USERPROFILE"]) vi.stubEnv(name, join(base, "person")); mkdirSync(join(base, "person")); });
+
+  it("is left out when it points at exactly the shared folder of its name, which still needs its own review", () => {
+    const real = skill(shared(), "notes", "Notes", "Read.");
+    link(real, "notes");
+    expect(governedSkillCatalog(roots()).held).toEqual([expect.objectContaining({ name: "notes", state: "unreviewed", governance: expect.objectContaining({ scope: "agents-home" }) })]);
+    accept("notes", real);
+    expect(names(governedSkillCatalog(roots()).skills)).toEqual(["notes"]);
+  });
+
+  it("is refused when it points at another name, somewhere else, or when the shared folder holds a link itself", () => {
+    const real = skill(shared(), "notes", "Notes", "Read."), elsewhere = skill(join(base, "else"), "notes", "Other", "Other.");
+    const refused = () => governedSkillCatalog(roots()).held.filter(one => one.state === "unreadable").map(one => one.sourcePath);
+    link(real, "other");
+    expect(refused()).toEqual([join(claude, "skills", "other")]);
+    rmSync(join(claude, "skills", "other")); link(elsewhere, "notes");
+    expect(refused()).toEqual([join(claude, "skills", "notes")]);
+    rmSync(join(claude, "skills", "notes")); link(real, "notes");
+    symlinkSync(join(base, "else"), join(real, "more"));
+    const catalog = governedSkillCatalog(roots());
+    expect(catalog.skills).toEqual([]);
+    expect(catalog.held.map(one => [one.sourcePath, one.governance.treeSha256])).toEqual([[expect.stringContaining(real), null]]);
+  });
+});
+
+describe("a task that comes with AMC", () => {
+  it("works without a review, also in a chat that watches the skills, and gives way to a person's own", async () => {
+    ready.tasks.push({ name: "review", file: "---\nname: review\ndescription: Read a change.\n---\nLook at the change.\n" });
+    const guard = openSkillSessionGuard({ workspace, persist: false }), type = () => prepareSkillTurn({ workspace, prompt: "/review", amcHome, guard });
+    expect(type()).toMatchObject({ ok: true, loaded: { body: "Look at the change.\n", governance: { tier: "builtin" } } });
+    expect((await skillLoadTool({ roots: roots(), record: noRecord }).body(exec("review"))).output).toContain("Look at the change.");
+    expect((readSkillTrust() as { marks: object }).marks).toEqual({});
+    const mine = skill(join(amcHome, "skills"), "review", "Mine", "My way.");
+    expect(type(), "one that waits takes nobody's place").toMatchObject({ ok: true, loaded: { body: "Look at the change.\n" } });
+    accept("review", mine);
+    expect(prepareSkillTurn({ workspace, prompt: "/review", amcHome })).toMatchObject({ ok: true, loaded: { body: "My way.\n" } });
+  });
+
+  it("is refused when its text is not the one in the code", () => {
+    ready.tasks.push({ name: "review", file: "---\nname: review\ndescription: Read a change.\n---\nLook.\n" });
+    const one = governedSkillCatalog(roots()).skills[0]!, guard = openSkillSessionGuard({ workspace, persist: false });
+    expect([stillAsDecided(one), guard.check(one)]).toEqual([true, null]);
+    const other = { ...one, digest: "0".repeat(64) };
+    expect([stillAsDecided(other), guard.check(other)]).toEqual([false, expect.stringContaining("is not the one that comes with AMC")]);
+  });
+});
 
 describe("discovery", () => {
   it("lists a ~/.claude/skills skill as unreviewed, with its source, and never offers it", () => {

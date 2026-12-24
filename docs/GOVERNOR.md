@@ -28,7 +28,7 @@ A new workspace starts with signed rules under which a person's yes makes a call
 | `WRITE_HIGH`: sending, deleting, running a command | It asks first. Two people say yes, then it runs. The person who started the agent while signed in does not count. |
 | All other kinds | They never run on their own, and a yes does not run them. |
 
-- The tool list offers `fs.read`, `fs.write`, `fs.edit`, `ls`, `glob` and `grep`, for the whole folder. It has no shell and no tool that uses the network. `grep` searches the text of files. It opens no file that `fs.read` may not read, and it says how many files it left out. When the signature of the tool list does not match, it searches nothing. No tool of the kind `WRITE_HIGH` is switched on; the rule waits for one that an owner adds.
+- The tool list offers `fs.read`, `fs.write`, `fs.edit`, `ls`, `glob` and `grep`, for the whole folder, and `skill.load`, which gives an AI only [skills that a person accepted](NATIVE_SKILLS.md#the-ai-picks-a-skill-or-only-when-you-ask). It has no shell and no tool that uses the network. `grep` searches the text of files. It opens no file that `fs.read` may not read, and it says how many files it left out. When the signature of the tool list does not match, it searches nothing. No tool of the kind `WRITE_HIGH` is switched on; the rule waits for one that an owner adds.
 - Files that usually hold secrets stay closed for reading and writing, also after a yes: `.env` files, private keys and certificates, `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc`, `credentials.json`, `token.json` and folders named `secrets`. So does `.amc`. An owner closes more names on the page **What an AI may do**.
 - The Runtime Firewall policy is signed in the mode `warn`. It writes down what it finds and blocks nothing.
 - The daily limits in `.amc/budgets.yaml` count calls that run for real, such as 50 small changes a day for each agent. Reading counts only for an agent whose score lets it read as `EXECUTE`, up to 500 a day.
@@ -47,7 +47,7 @@ In a workspace that an earlier version of AMC made, a yes only leads to a simula
 
 `{"set":"previous"}` goes back to the earlier rules in the same two steps. On the agent’s **Rules** page, an owner can choose **Review working rules**, read the changes for the whole workspace, then choose **Sign and switch on**. Use the two requests above to go back. The **House rules** page also lets an owner change daily limits and who must approve.
 
-- Every value that is stricter stays, and so does a list of tools that somebody wrote. Only a default list that nobody changed gives way to the safer one.
+- Every value that is stricter stays, and so does a list of tools that somebody wrote. Only a default list that nobody changed gives way to the newest one.
 - Where the approval rules do not ask two different people for `WRITE_HIGH`, that kind stays as it is.
 - A workspace without a Runtime Firewall policy gets one in the mode `warn`. AMC cannot take it away again. After going back, the tools that only read therefore go on working, and the safer list of tools stays.
 - An open question ends, because it is bound to the rules it was asked under. The agent has to ask again. A chat that is open follows the new rules, but it may have to be started again when the list of tools changed.

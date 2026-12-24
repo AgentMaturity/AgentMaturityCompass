@@ -38,7 +38,7 @@ This is the go-live contract for AMC integration state.
 | Forecast | `/w/:id/console/forecast*.html` | Workspace | Trend bands, drift/anomaly warnings, ETA |
 | Advisories | `/w/:id/console/advisories.html` | Workspace | Evidence-bound warnings and acknowledgements |
 | Benchmarks | `/w/:id/console/bench*.html` | Workspace + Host | Exports/imports, registry browse, percentiles, portfolio compare |
-| Plugins | `/w/:id/console/plugins.html` | Workspace | Registries, install/upgrade/remove, approval progress |
+| Add-ons | `/w/:id/console/plugins.html` | Workspace | Plugins of Claude Code and AMC's own add-ons: add, switch off, upgrade, remove, approval progress |
 | Trust | `/w/:id/console/trust.html` | Workspace | Trust mode, notary health, attestation details |
 
 ## Security Boundary Matrix

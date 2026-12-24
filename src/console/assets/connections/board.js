@@ -89,7 +89,7 @@ function ways(s) {
       [`${at}:${apiPort}/api/v1`, "Read AMC’s records", "A pass that can only read, or a person’s sign-in"]
     ]) : html`<p>${ports === null ? "AMC could not read the addresses." : "Checking addresses…"}</p>`}
     <div class="actions">${canManage(s) && btn("Let my program read", { to: "./integrations?view=passes" })}${btn("Tools and open requests", { to: "./toolhub" })}${btn("Give an agent a pass for its work", { to: "./leases" })}
-    ${btn("Plugins", { to: "./plugins" })}</div>
+    ${btn("Add-ons", { to: "./plugins" })}</div>
     ${cmd("amc credentials list", "Names of keys")}
     ${cmd("amc connect --print-env --runtime otel", "What a program needs for traces")}</section>`;
 }

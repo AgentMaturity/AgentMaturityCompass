@@ -129,6 +129,7 @@ function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: 
       : removed.length === 0 ? `AMC adds to the list of tools: ${added.join(", ")}. Nobody had changed the list.`
         : `AMC replaces the list of tools with its newest one, because nobody had changed the old one. Files that usually hold secrets are closed. No longer offered: ${removed.join(", ")}.${added.length > 0 ? ` New: ${added.join(", ")}.` : ""}`,
       ...(set === "working" && added.includes("grep") ? ["The AI may then search the text of your files without a question. Files that usually hold keys stay closed."] : []),
+      ...(set === "working" && added.includes("skill.load") ? ["An AI may then start a skill by itself, among those that a person accepted."] : []),
       "A chat that is open now may have to be started again, because the list of tools changes.");
   }
   if (set === "previous" && opened) words.push("Tools that only read go on working, and the list of tools stays. AMC cannot go back to a workspace where no tool works.");

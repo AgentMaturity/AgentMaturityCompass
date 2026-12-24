@@ -59,7 +59,7 @@ describe("what a yes does here", () => {
   it("a new workspace: reading runs, a change asks one person, sending asks two, everything else is only simulated", async () => {
     const { canSwitchOn, agentRules, policy, row } = await answer(newOne());
     expect({ canSwitchOn, agentRules, policy }).toEqual({ canSwitchOn: false, agentRules: "none", policy: "signed" });
-    expect(row("READ_ONLY")).toMatchObject({ outcome: "runs", afterYes: "runs", peopleNeeded: 0, tools: ["fs.read", "ls", "glob", "grep", "delegate"], sentence: "It runs on its own." });
+    expect(row("READ_ONLY")).toMatchObject({ outcome: "runs", afterYes: "runs", peopleNeeded: 0, tools: ["fs.read", "ls", "glob", "grep", "skill.load", "delegate"], sentence: "It runs on its own." });
     expect(row("WRITE_LOW")).toMatchObject({ outcome: "asks a person", afterYes: "runs", peopleNeeded: 1, peopleHere: 0, tools: ["fs.write", "fs.edit"],
       sentence: "It asks first. One person says yes, then it runs." });
     expect(row("WRITE_HIGH")).toMatchObject({ outcome: "asks a person", afterYes: "runs", peopleNeeded: 2, peopleHere: 0, tools: [],

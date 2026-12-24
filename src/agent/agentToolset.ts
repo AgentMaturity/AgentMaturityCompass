@@ -235,7 +235,7 @@ export interface AgentToolset {
   /** HP-29: the session's skill guard; every load path checks a skill against it at use. */
   readonly skillGuard?: SkillSessionGuard;
   /** HP-29: record a person's `/name` load (written with the next model request, or at once with `now`). */
-  recordSkillLoad?(skill: GovernedSkill, now?: "now"): void;
+  recordSkillLoad?(skill: GovernedSkill, now?: "now", nameAlone?: boolean): void;
   /** The composed `ask_user` answerer and the current session; absent when no human is reachable. MCP elicitation asks through it. */
   readonly humanQuestion?: { readonly answerer: AskUserAnswerer; sessionId(): string };
 }
@@ -258,7 +258,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     throw new Error("Choose tools from the reviewed signed workspace policy before starting this task.");
   // The workspace's trusted command hooks ride every toolset built here: root, delegated child and ACP/SDK session alike.
   // HP-28: each command-hook run leaves a row in this session (recordAudit is declared below and read only when a hook runs).
-  const extensionHooks = workspaceNativeHooks(workspace, () => options.sessionId, options.extensionHooks, { record: row => recordAudit(row), delegated: options.delegation !== undefined });
+  const extensionHooks = workspaceNativeHooks(workspace, () => options.sessionId, options.extensionHooks, { record: row => recordAudit(row), recordClosed: row => recorder?.recordProjectedEvidence(row), delegated: options.delegation !== undefined });
   // HP-22: a floor that turns the folder's hooks off says so once, on the terminal and in the session's first receipt pass.
   const hooksSkipped = managedSkippedWorkspaceHooks(workspace);
   if (hooksSkipped !== null) process.stderr.write(`${hooksSkipped}\n`);
@@ -781,7 +781,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     planModeWithheld,
     recordAudit,
     get skillGuard() { return skills.guard; },
-    recordSkillLoad: (skill, now) => { skills.recordSkillLoad(skill); if (now !== undefined) skills.writeWaiting(row => recordAudit(row)); },
+    recordSkillLoad: (skill, now, nameAlone) => { skills.recordSkillLoad(skill, nameAlone); if (now !== undefined) skills.writeWaiting(row => recordAudit(row)); },
     ...(options.askUser ? { humanQuestion: { answerer: options.askUser, sessionId: currentSessionId } } : {}),
     hasOwnedWork,
     shutdown,

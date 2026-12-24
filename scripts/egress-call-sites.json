@@ -2230,11 +2230,11 @@
       "reason": "Studio discovery sends only a random challenge to /healthz on 127.0.0.1 at the recorded port. The admin token stays local and the response is checked against the process and port."
     },
     {
-      "siteId": "src/skills/pluginGitFetch.ts:spawnSync:de175d9ee7567e9c:1",
+      "siteId": "src/skills/pluginGitFetch.ts:execFile:1ec58a8ec4e633cf:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 44,
-      "call": "spawnSync",
-      "source": "const out = spawnSync(\"git\", [...gitConfig(protocol), ...args], { cwd, env, shell: false, encoding: \"utf8\", timeout: timeoutMs,",
+      "line": 52,
+      "call": "execFile",
+      "source": "const child = execFile(\"git\", [...gitConfig(protocol), ...args], { cwd, env, shell: false, encoding: \"utf8\", timeout: timeoutMs,",
       "status": "blocked-pending",
       "targetPR": "R2a",
       "reason": "A shipped tool/plugin Git command dispatches with a selected repository/worktree and environment. The child decides whether it opens a remote/redirect; this call does not bind workspace policy to the native transport."

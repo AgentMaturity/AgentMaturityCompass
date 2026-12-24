@@ -766,6 +766,7 @@ import {
   pluginWorkspaceVerifyCli
 } from "./plugins/pluginCli.js";
 import { registerRegistryRotateKey } from "./registry/registryKeyCommands.js";
+import { recordSwitch, registerPluginSwitchCommands } from "./plugins/pluginSwitchCommands.js";
 import { verifyAll, verifyAllTopReasons } from "./verify/verifyAll.js";
 import { smokeCli } from "./e2e/smokeCli.js";
 import { workspaceIdFromDirectory } from "./workspaces/workspaceId.js";
@@ -4859,7 +4860,7 @@ plugin
     }
     for (const row of out.items) {
       const status = row.verification.ok ? chalk.green("PASS") : chalk.red("FAIL");
-      console.log(`${status} ${row.id}@${row.version} pub=${row.publisherFingerprint} reg=${row.registryFingerprint}`);
+      console.log(`${status}${row.off ? " (switched off)" : ""} ${row.id}@${row.version} pub=${row.publisherFingerprint} reg=${row.registryFingerprint}`);
       for (const error of row.verification.errors) {
         console.log(`  - ${error}`);
       }
@@ -4891,9 +4892,11 @@ pluginRegistry
   .requiredOption("--dir <dir>", "registry directory")
   .requiredOption("--file <plugin>", "plugin package (.amcplug)")
   .requiredOption("--registry-key <key>", "registry private key")
-  .action((opts: { dir: string; file: string; registryKey: string }) => {
+  .option("--words", "also write its name and description into the list. An older AMC cannot read such a list")
+  .action((opts: { dir: string; file: string; registryKey: string; words?: boolean }) => {
     const out = pluginRegistryPublishCli({
       dir: opts.dir,
+      words: opts.words,
       pluginFile: opts.file,
       registryKeyPath: opts.registryKey
     });
@@ -5032,15 +5035,18 @@ plugin
     console.log(`approvalRequestId: ${out.approvalRequestId}`);
   });
 
+registerPluginSwitchCommands(plugin);
+
 plugin
   .command("execute")
-  .description("Execute approved plugin install/upgrade/remove request")
+  .description("Execute approved plugin install/upgrade/remove/off/on request")
   .requiredOption("--approval-request <id>", "approval request id")
   .action((opts: { approvalRequest: string }) => {
     const out = pluginExecuteCli({
       workspace: process.cwd(),
       approvalRequestId: opts.approvalRequest
     });
+    recordSwitch(out, opts.approvalRequest);
     console.log(chalk.green(`Plugin action executed: ${out.action}`));
     console.log(`outcome: ${out.outcome}`);
     console.log(`plugin: ${out.pluginId}@${out.version ?? "removed"}`);

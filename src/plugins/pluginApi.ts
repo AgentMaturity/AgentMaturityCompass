@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { copyFileSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
@@ -7,6 +7,7 @@ import { consumeApprovedExecution, createApprovalForIntent, verifyApprovalForExe
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
 import { assertDistinctPath } from "../utils/pathSafety.js";
 import {
   browseRegistry,
@@ -29,6 +30,7 @@ import {
   pluginInstalledPackagePath,
   pluginsInstalledDir,
   pluginsInstalledLockPath,
+  pluginsPendingDir,
   pluginsRegistriesPath,
   saveInstalledPluginsLock,
   verifyInstalledPluginsLock,
@@ -41,7 +43,7 @@ import { initializePluginFiles, initializePluginFilesAsync } from "./pluginPubli
 
 const pendingPluginActionSchema = z.object({
   v: z.literal(1),
-  action: z.enum(["install", "upgrade", "remove"]),
+  action: z.enum(["install", "upgrade", "remove", "off", "on"]),
   requestId: z.string().min(1),
   approvalRequestId: z.string().min(1),
   intentId: z.string().min(1),
@@ -57,6 +59,24 @@ const pendingPluginActionSchema = z.object({
 });
 
 export type PendingPluginAction = z.infer<typeof pendingPluginActionSchema>;
+
+/** What people say yes to. Their yes holds for these words and for no others. */
+type AskedFor = Omit<PendingPluginAction, "v" | "approvalRequestId" | "intentId" | "agentId" | "createdTs">;
+const askedFor = ({ requestId, action, registryId, registryFingerprint, pluginId, version, packageSha256, publisherFingerprint, riskCategory }: AskedFor): Record<string, unknown> =>
+  action === "install" || action === "upgrade"
+    ? { requestId, action, registryId, registryFingerprint, pluginId, version, sha256: packageSha256, publisherFingerprint, riskCategory }
+    : { requestId, action, pluginId, version };
+
+/** Whether this very request may be carried out now. */
+const approvalOf = (workspace: string, pending: PendingPluginAction): ReturnType<typeof verifyApprovalForExecution> => verifyApprovalForExecution({
+  workspace,
+  approvalId: pending.approvalRequestId,
+  expectedAgentId: pending.agentId,
+  expectedIntentId: pending.intentId,
+  expectedIntentHash: sha256Hex(canonicalize(askedFor(pending))),
+  expectedToolName: `plugin.${pending.action}`,
+  expectedActionClass: "SECURITY"
+});
 
 export function initPluginWorkspace(params: {
   workspace: string;
@@ -173,6 +193,7 @@ export function listInstalledPlugins(workspace: string): {
     publisherFingerprint: string;
     registryFingerprint: string;
     installedTs: number;
+    off?: true;
     verification: { ok: boolean; errors: string[] };
   }>;
 } {
@@ -252,6 +273,19 @@ function latestInstalledVersionFor(lock: ReturnType<typeof loadInstalledPluginsL
     return null;
   }
   return versions.sort((a, b) => a.localeCompare(b)).at(-1) ?? null;
+}
+
+/** Whether an add-on that is here came from this place and this maker. A short name alone says neither. */
+export function comesFromThere(here: { registryFingerprint: string; publisherFingerprint: string }, from: { registryFingerprint: string | null; publisherFingerprint: string | null }): boolean {
+  return here.registryFingerprint === from.registryFingerprint && here.publisherFingerprint === from.publisherFingerprint;
+}
+/** Another version takes the place of the one that is here only when it comes from the same place and the same maker. */
+function refuseAnotherOrigin(lock: ReturnType<typeof loadInstalledPluginsLock>, action: PendingPluginAction["action"], pluginId: string, from: Parameters<typeof comesFromThere>[1]): void {
+  const here = lock.installed.find((row) => row.id === pluginId);
+  if (here === undefined && action === "upgrade") throw new Error(`plugin is not installed: ${pluginId}`);
+  if (here !== undefined && !comesFromThere(here, from)) {
+    throw new Error(`The add-on ${pluginId} that is here comes from another place or another maker. Remove it first, then add this one.`);
+  }
 }
 
 function loadPendingAction(workspace: string, requestId: string): PendingPluginAction {
@@ -345,6 +379,7 @@ export async function requestPluginInstall(params: {
   }));
   const requestId = `plreq_${randomUUID().replace(/-/g, "")}`;
   try {
+    refuseAnotherOrigin(loadInstalledPluginsLock(workspace), action, resolved.pluginId, resolved);
     assertDistinctPath(pluginsInstalledDir(workspace), pluginInstalledPackagePath(workspace, resolved.pluginId, resolved.version));
     const intentId = `plugin-${action}-${requestId}`;
     const approval = createApprovalForIntent({
@@ -358,17 +393,7 @@ export async function requestPluginInstall(params: {
       requestedMode: "EXECUTE",
       effectiveMode: "EXECUTE",
       riskTier: resolved.riskCategory === "CRITICAL" ? "critical" : "high",
-      intentPayload: {
-        requestId,
-        action,
-        registryId,
-        registryFingerprint: resolved.registryFingerprint,
-        pluginId: resolved.pluginId,
-        version: resolved.version,
-        sha256: resolved.sha256,
-        publisherFingerprint: resolved.publisherFingerprint,
-        riskCategory: resolved.riskCategory
-      },
+      intentPayload: askedFor({ ...resolved, requestId, action, registryId, packageSha256: resolved.sha256 }),
       leaseConstraints: {
         routeAllowlist: [],
         modelAllowlist: [],
@@ -406,7 +431,9 @@ export async function requestPluginInstall(params: {
   }
 }
 
+/** Removing, or switching off or on, when that needs the yes of the people who approve. */
 export function requestPluginRemove(params: {
+  action?: "remove" | "off" | "on";
   workspace: string;
   agentId: string;
   /** Who raises the approval request (P1-78): the authenticated principal, or the CLI's self-reported OS user. */
@@ -424,14 +451,15 @@ export function requestPluginRemove(params: {
   if (!version) {
     throw new Error(`plugin is not installed: ${params.pluginId}`);
   }
+  const action = params.action ?? "remove";
   const requestId = `plreq_${randomUUID().replace(/-/g, "")}`;
-  const intentId = `plugin-remove-${requestId}`;
+  const intentId = `plugin-${action}-${requestId}`;
   const approval = createApprovalForIntent({
     workspace: params.workspace,
     initiator: params.initiator,
     agentId: params.agentId,
     intentId,
-    toolName: "plugin.remove",
+    toolName: `plugin.${action}`,
     actionClass: "SECURITY",
     workOrderId: undefined,
     requestedMode: "EXECUTE",
@@ -439,7 +467,7 @@ export function requestPluginRemove(params: {
     riskTier: "high",
     intentPayload: {
       requestId,
-      action: "remove",
+      action,
       pluginId: params.pluginId,
       version
     },
@@ -451,7 +479,7 @@ export function requestPluginRemove(params: {
   });
   const pending = pendingPluginActionSchema.parse({
     v: 1,
-    action: "remove",
+    action,
     requestId,
     approvalRequestId: approval.approval.approvalRequestId,
     intentId,
@@ -475,11 +503,45 @@ export function requestPluginRemove(params: {
   };
 }
 
+const CHANGED = { install: "PLUGIN_INSTALLED", upgrade: "PLUGIN_UPGRADED", remove: "PLUGIN_REMOVED", off: "PLUGIN_SWITCHED_OFF", on: "PLUGIN_SWITCHED_ON" } as const;
+type InstalledLock = ReturnType<typeof loadInstalledPluginsLock>;
+
+/** The list as AMC signed it. A list that somebody changed by hand is never changed further and signed again. */
+function signedLock(workspace: string): InstalledLock {
+  const signed = verifyInstalledPluginsLock(workspace);
+  if (!signed.valid && pathExists(pluginsInstalledLockPath(workspace))) throw new Error(`installed.lock signature invalid: ${signed.reason ?? "unknown"}`);
+  return loadInstalledPluginsLock(workspace);
+}
+
+/** Signs the changed list and writes down in the public log what changed. */
+function saveChangedLock(workspace: string, lock: InstalledLock, { action, pluginId, version, sha256, agentId }: Pick<PendingPluginAction, "action" | "pluginId" | "version"> & { sha256: string; agentId: string }) {
+  lock.updatedTs = Date.now();
+  lock.policySnapshot = lockPolicySnapshot(workspace);
+  const saved = saveInstalledPluginsLock(workspace, lock);
+  const transparency = appendTransparencyEntry({ workspace, type: CHANGED[action], agentId, artifact: { kind: "plugin", sha256, id: `${pluginId}@${version ?? "removed"}` } });
+  return { saved, transparency };
+}
+
+/** Changes the word in `lock`, for exactly this version, and gives back the fingerprint of its package. */
+function switchInLock(lock: InstalledLock, pluginId: string, version: string | null, off: boolean): string {
+  const one = lock.installed.find((row) => row.id === pluginId);
+  if (one === undefined || one.version !== version) throw new Error(`plugin is not installed in this version: ${pluginId}@${version ?? "unknown"}`);
+  const { off: _before, ...rest } = one;
+  lock.installed = lock.installed.map((row) => row === one ? { ...rest, ...(off && { off }) } : row);
+  return one.sha256;
+}
+
+/** Off by one person. src/plugins/nativeSwitch.ts decides when that is enough. */
+export function switchPluginOff(workspace: string, pluginId: string, version: string, agentId: string): void {
+  const lock = signedLock(workspace), sha256 = switchInLock(lock, pluginId, version, true);
+  saveChangedLock(workspace, lock, { action: "off", pluginId, version, sha256, agentId });
+}
+
 export function executePluginRequest(params: {
   workspace: string;
   approvalRequestId: string;
 }): {
-  action: "install" | "upgrade" | "remove";
+  action: PendingPluginAction["action"];
   pluginId: string;
   version: string | null;
   installedLockPath: string;
@@ -489,14 +551,7 @@ export function executePluginRequest(params: {
   outcome: "installed-not-loaded" | "restart-required";
 } {
   const pending = loadPendingAction(params.workspace, params.approvalRequestId);
-  const approvalCheck = verifyApprovalForExecution({
-    workspace: params.workspace,
-    approvalId: pending.approvalRequestId,
-    expectedAgentId: pending.agentId,
-    expectedIntentId: pending.intentId,
-    expectedToolName: `plugin.${pending.action}`,
-    expectedActionClass: "SECURITY"
-  });
+  const approvalCheck = approvalOf(params.workspace, pending);
   if (!approvalCheck.ok) {
     throw new Error(`plugin action approval not executable: ${approvalCheck.error ?? approvalCheck.status ?? "unknown"}`);
   }
@@ -514,7 +569,7 @@ export function executePluginRequest(params: {
       throw new Error("approval already consumed");
     }
   };
-  const lock = loadInstalledPluginsLock(params.workspace);
+  const lock = signedLock(params.workspace);
   let artifactSha = sha256Hex(Buffer.from(JSON.stringify(pending), "utf8"));
   if (pending.action === "install" || pending.action === "upgrade") {
     const pendingPkg = pendingPackagePath(params.workspace, pending.approvalRequestId);
@@ -541,6 +596,7 @@ export function executePluginRequest(params: {
     if (!verified.ok) {
       throw new Error(`pending plugin package publisher not admitted: ${untrustedReasons(verified.report).join("; ")}`);
     }
+    refuseAnotherOrigin(lock, pending.action, pending.pluginId, pending); // the list may have changed since people were asked
     assertDistinctPath(pluginsInstalledDir(params.workspace), pluginInstalledPackagePath(params.workspace, pending.pluginId, pending.version!));
     consumeApproval();
     const installPath = writeInstalledPackage({
@@ -551,15 +607,20 @@ export function executePluginRequest(params: {
     });
     artifactSha = sha256Hex(readFileSync(installPath));
     const retained = lock.installed.filter((row) => row.id !== pending.pluginId);
+    const off = lock.installed.some((row) => row.id === pending.pluginId && row.off); // another version does not switch it on
     retained.push({
       id: pending.pluginId,
       version: pending.version!,
       sha256: artifactSha,
       registryFingerprint: pending.registryFingerprint ?? "0".repeat(64),
       publisherFingerprint: verified.publisherFingerprint ?? pending.publisherFingerprint ?? "0".repeat(64),
-      installedTs: Date.now()
+      installedTs: Date.now(),
+      ...(off && { off })
     });
     lock.installed = retained.sort((a, b) => a.id.localeCompare(b.id) || a.version.localeCompare(b.version));
+  } else if (pending.action === "off" || pending.action === "on") {
+    artifactSha = switchInLock(lock, pending.pluginId, pending.version, pending.action === "off");
+    consumeApproval();
   } else {
     consumeApproval();
     lock.installed = lock.installed.filter((row) => row.id !== pending.pluginId);
@@ -568,24 +629,7 @@ export function executePluginRequest(params: {
       rmSync(pluginDir, { recursive: true, force: true });
     }
   }
-  lock.updatedTs = Date.now();
-  lock.policySnapshot = lockPolicySnapshot(params.workspace);
-  const saved = saveInstalledPluginsLock(params.workspace, lock);
-  const transparency = appendTransparencyEntry({
-    workspace: params.workspace,
-    type:
-      pending.action === "install"
-        ? "PLUGIN_INSTALLED"
-        : pending.action === "upgrade"
-          ? "PLUGIN_UPGRADED"
-          : "PLUGIN_REMOVED",
-    agentId: pending.agentId,
-    artifact: {
-      kind: "plugin",
-      sha256: artifactSha,
-      id: `${pending.pluginId}@${pending.version ?? "removed"}`
-    }
-  });
+  const { saved, transparency } = saveChangedLock(params.workspace, lock, { ...pending, sha256: artifactSha });
   removePending(params.workspace, pending.approvalRequestId);
   return {
     action: pending.action,
@@ -609,4 +653,26 @@ export function pendingPluginRequest(params: {
   } catch {
     return null;
   }
+}
+
+export interface PluginRequest {
+  readonly pending: PendingPluginAction;
+  /** `ready`: enough people said yes. `late`: nobody decided in time. `broken`: its records do not fit together. */
+  readonly state: "waiting" | "ready" | "no" | "late" | "broken";
+  readonly said: number;
+  readonly needed: number;
+}
+
+/** The requests that nobody has finished, newest first. */
+export function listPluginRequests(workspace: string): PluginRequest[] {
+  const dir = pluginsPendingDir(workspace);
+  if (!pathExists(dir)) return [];
+  return readdirSync(dir).filter(file => file.endsWith(".json")).flatMap((file): PluginRequest[] => {
+    const id = file.slice(0, -".json".length), pending = pendingPluginRequest({ workspace, approvalRequestId: id });
+    if (pending === null || pending.approvalRequestId !== id) return [];
+    const { ok, status, quorum } = approvalOf(workspace, pending);
+    if (status === "CONSUMED" || status === "CANCELLED") return [];
+    const state = ok ? "ready" : status === "PENDING" ? "waiting" : status === "DENIED" ? "no" : status === "EXPIRED" ? "late" : "broken";
+    return [{ pending, state, said: quorum?.received ?? 0, needed: quorum?.required ?? 0 }];
+  }).sort((a, b) => b.pending.createdTs - a.pending.createdTs);
 }

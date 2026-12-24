@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { READ_ONLY_TOOLS } from "../agent/turnVerification.js";
 import { loadVerifiedToolsConfigSnapshot, pathAllowedByPatterns } from "../toolhub/toolhubValidators.js";
+import { leftByHooks } from "../extensions/hookFiles.js";
 import { FILE_CHECKPOINT_AUDIT } from "../tools/builtin/fileCheckpoint.js";
 import { readRegularFile } from "../tools/builtin/fsRegularFile.js";
 import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
@@ -52,7 +53,7 @@ type RewindAction = "restore" | "recreate" | "remove" | "already";
 export interface RewindFile {
   readonly path: string;
   readonly action: RewindAction;
-  /** What the file holds now, and must still hold right before the change: a state that the session recorded (null: there is no file). */
+  /** What the file holds now, and must still hold right before the change: a state that the session recorded, or what its hooks made of one (null: there is no file). */
   readonly fromSha256: string | null;
   /** What it is put back to (null: the session created it, so it is removed). */
   readonly toSha256: string | null;
@@ -180,6 +181,7 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
   try { if (only === undefined) prepareForkConversation(workspace, prefix); }
   catch (error) { throw new SessionRewindRefused("FORK", `The conversation cannot continue from turn ${toTurn}, so nothing was rewound: ${error instanceof Error ? error.message : String(error)}`); }
   assertNoLiveWriter(events);
+  const hookRows = after.filter((row) => row.event_type === "audit").map((row) => ({ meta: metaOf(row), payload: () => payloadOf(workspace, row) }));
   const firstTs = new Map<string, number>();
   for (const change of changes) if (!firstTs.has(change.path)) firstTs.set(change.path, change.row.ts);
   // Only another session's rows from after this session's first change matter; older ones are not read at all.
@@ -212,9 +214,10 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
     if (denied(last.tool, full)) { conflict("symlink-or-protected"); continue; }
     if (others.some((change) => change.path === path && change.row.ts >= first)) { conflict("other-session"); continue; }
     const now = digestOrUnknown(full);
+    const left = leftByHooks(hookRows, last.callId, path, last.afterSha256); // a hook, such as one that formats, may have changed it since
     const already = now === head.beforeSha256;
-    // Every state of the file that this chat recorded after turn N is safe to replace: AMC or the chat wrote it.
-    if (!mine.some((change) => change.beforeSha256 === now || change.afterSha256 === now)) { conflict("changed-since"); continue; }
+    // Every state of the file that this chat recorded after turn N is safe to replace: AMC or the chat wrote it, or a hook, such as one that formats.
+    if (!mine.some((change) => change.beforeSha256 === now || change.afterSha256 === now || leftByHooks(hookRows, change.callId, path, change.afterSha256) === now)) { conflict("changed-since"); continue; }
     const mode = typeof checkpoint.payload.mode === "number" ? checkpoint.payload.mode : null;
     files.push({ path, action: already ? "already" : head.beforeSha256 === null ? "remove" : now === null ? "recreate" : "restore",
       fromSha256: now, toSha256: head.beforeSha256, bytes: Number(checkpoint.payload.bytes ?? 0), mode,

@@ -97,8 +97,8 @@ describe("what the AI is told, and what it reads", () => {
     try {
       expect(await load({ name: "release", file: "references/steps.md" })).toContain('no loadable skill named "release"');
       tools.recordSkillLoad?.(governedSkillCatalog(workspaceSkillRoots(workspace)).skills.find(one => one.name === "release")!);
-      // This folder's own rules allow a try only, so the answer says what a real call would have read.
-      expect(await load({ name: "release", file: "references/steps.md" })).toBe("[amc: SIMULATE skill.load release references/steps.md; not loaded]");
+      // This folder's own rules only simulate, and a file of a skill is still read: it only hands over text.
+      expect(await load({ name: "release", file: "references/steps.md" })).toContain("Tag first.");
       expect(await load({ name: "release" }), "the instructions themselves stay the person's to start").toContain('no loadable skill named "release"');
     } finally { void tools.close(); }
   });

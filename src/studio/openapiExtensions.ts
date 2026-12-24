@@ -3,6 +3,8 @@ import { bringOperations } from "./bringOpenapi.js";
 import { changesOperations } from "./changesOpenapi.js";
 import { foldersOperations } from "./foldersOpenapi.js";
 import { chatsOperations } from "./chatsOpenapi.js";
+import { hooksOperations } from "../extensions/hooksOpenapi.js";
+import { addonsOperations } from "../plugins/addonsOpenapi.js";
 import { aboutYouOperations } from "./aboutYouOpenapi.js";
 import { helperKindsOperations } from "./helperKindsOpenapi.js";
 import { otherProgramsOperations } from "./otherProgramsOpenapi.js";
@@ -23,6 +25,8 @@ export function studioExtensionPaths() {
     ...a4Endpoints(),
     ...operatorEndpoints(),
     ...skillsOperations(),
+    ...hooksOperations(),
+    ...addonsOperations(),
     ...helperKindsOperations(),
     ...otherProgramsOperations(),
     ...setupsOperations(),
