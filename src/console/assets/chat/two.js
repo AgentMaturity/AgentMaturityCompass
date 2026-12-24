@@ -1,10 +1,11 @@
-// The same question to a second AI: two answers side by side, and the person takes one. The second AI answers in a chat of
+// The same question to a second AI, or once more to the same AI with more thinking: two answers side by side, and the
+// person takes one. The second answer comes in a chat of
 // its own, so the open chat stays as it is until then. The chat of the answer that was not taken ends and leaves the list.
 // talk.js draws the two.
 import { html } from "../look/html.js";
-import { btn } from "../look/kit.js";
+import { btn, line } from "../look/kit.js";
 import { grow } from "../look/words.js";
-import { companyOf, known, nameOf, remember } from "./ais.js";
+import { companyOf, known, nameOf, onThisComputer, remember } from "./ais.js";
 import { newNumber, pack, question, refuse, withModel } from "./ask.js";
 import { connect } from "./connect.js";
 import { endedBadly, kindOf, whatHappened } from "./fails.js";
@@ -14,7 +15,7 @@ import { follow, pour, tail, writing } from "./live.js";
 import { anotherAi, choices, leavesNow, menu } from "./menus.js";
 import { archive, deliver } from "./send.js";
 import { canMove, read, rename } from "./server.js";
-import { carried } from "./tune.js";
+import { carried, harder } from "./tune.js";
 import { costOf, turnsOf, wordsOnly } from "./turns.js";
 
 /** A second AI needs the chat up to the question. Where AMC cannot copy it, only a first question can go to both. */
@@ -46,12 +47,27 @@ export function stop() {
 
 /* ---- the second question ---- */
 
-const other = (_, button, api) => menu(api, button, "Who else should answer?", html`${
-  choices(api.state, { without: known(api.state.chat.task), pick: chosen })}<hr>${anotherAi("ways-both")}`);
+let more = null; // the next higher level of the AI of this chat (tune.js), or null
+async function other(_, button, api) {
+  const { open } = api.state, found = await harder(api.state).catch(() => null); // without it the other AIs can still answer
+  if (api.state.open !== open || !api.state.chat) return;
+  more = found;
+  menu(api, button, "Who else should answer?", html`${more && line("retry", "The same AI, thinking harder", { act: "harder", text: `${more.level} instead of ${more.before}` })}${
+    choices(api.state, { without: known(api.state.chat.task), pick: chosen })}<hr>${anotherAi("ways-both")}`);
+}
 
-let wanted = null;
+let wanted = null, level = null;
+/** The same AI once more. It has the chat already, so only the cost is new. */
+function askHarder(api) {
+  if (!more) return undefined;
+  [wanted, level] = [known(api.state.chat.task), more];
+  return api.ask(`Ask ${nameOf(wanted)} again, thinking harder`, `This asks a second time and ${
+    onThisComputer(wanted) ? "takes as long again, or longer" : "costs about as much again, or more"}.`,
+  html`${btn(`Ask with “${level.level}”`, { act: "both-yes" })}${btn("Not now", { act: "amc-shut", quiet: true })}`);
+}
+
 function chosen(api, ai) {
-  wanted = remember(ai);
+  [wanted, level] = [remember(ai), null];
   const view = now(api.state), so = leavesNow(view, ai), company = companyOf(ai);
   if (!so) return askBoth(api);
   const [title, text] = view.turns.length === 1
@@ -70,14 +86,14 @@ async function askBoth(api) {
   api.shut();
   if (no) return refuse(api, no);
   stop();
-  const ours = () => api.state.two?.id === id;
+  const more = level, ours = () => api.state.two?.id === id;
   const change = (patch) => { if (ours()) api.draw({ two: { ...api.state.two, ...patch } }); };
-  api.draw({ two: { id, ai: wanted, task: null, say: "", busy: true, fail: "" }, fresh: false, ask: null });
+  api.draw({ two: { id, ai: wanted, ...(more && { levels: [more.before, more.level] }), task: null, say: "", busy: true, fail: "" }, fresh: false, ask: null });
   api.say(`${nameOf(wanted)} is writing.`);
   try {
     const ai = await withModel(wanted, api.state.can), upTo = turns.at(-1).n - 1;
     // A copy takes its choices along (nativeTaskSettings.ts). A first question starts a new chat, so they go with it.
-    const tune = turns.length === 1 ? await carried(task, ai) : undefined;
+    const tune = more ? more.tune : turns.length === 1 ? await carried(task, ai) : undefined;
     const other = await deliver({ id: newNumber(), copy: newNumber(), upTo, beside: true, words: body, ai, tune }, turns.length === 1 ? null : task);
     change({ ai, task: other });
     if (ours()) await watch(api, other, change, ours);
@@ -121,7 +137,8 @@ const letGo = (task) => { if (task) void archive(task).catch(() => undefined); }
 async function takeOne(which, _, api) {
   const { two, chat, names, chats } = api.state, first = which === "first";
   const won = nameOf(first ? known(chat.task) : two.ai), lost = first ? two.task : chat.task;
-  const next = two.fail ? "" : `You took ${won}'s answer. ${won} goes on from here.`;
+  const level = two.levels?.[first ? 0 : 1];
+  const next = two.fail ? "" : level ? `You took the answer with “${level}”. This chat goes on with it.` : `You took ${won}'s answer. ${won} goes on from here.`;
   const others = chats.filter(({ taskId }) => taskId !== lost?.taskId);
   stop();
   if (first) api.draw({ two: null, next, chats: others });
@@ -137,5 +154,5 @@ async function takeOne(which, _, api) {
 }
 
 export const acts = {
-  other, "both-yes": (_, __, api) => askBoth(api), "take-one": takeOne, "ways-both": (_, __, api) => connect(api, { then: chosen })
+  other, harder: (_, __, api) => askHarder(api), "both-yes": (_, __, api) => askBoth(api), "take-one": takeOne, "ways-both": (_, __, api) => connect(api, { then: chosen })
 };

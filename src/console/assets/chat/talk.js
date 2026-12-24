@@ -126,21 +126,21 @@ function answer(turn, index, now, last) {
     ${last && usedLine(used)}${turn.say && foot(turn, index, now, last)}${last && everyTime(ask)}</div>`;
 }
 
-const paper = (ai, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${nameOf(ai)}">
-  <p class="c-from"><strong>${nameOf(ai)}</strong><span>${cost}</span></p>${inside}</article>${below}</li>`;
-const takes = (ai, which) => btn(`Take ${nameOf(ai)}'s answer`, { act: "take-one", val: which });
+const paper = (name, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${name}">
+  <p class="c-from"><strong>${name}</strong><span>${cost}</span></p>${inside}</article>${below}</li>`;
+const takes = (ai, which, level) => btn(level ? `Take the answer with “${level}”` : `Take ${nameOf(ai)}'s answer`, { act: "take-one", val: which });
 
-/** The same question to two AIs (two.js). Each answer is a paper of its own, and the person takes one. */
-function pair(turn, { task, turns, two: { ai, busy, say, fail, cost } }) {
-  const first = known(turn), only = !busy && !say; // the second AI gave no answer
+/** The same question to two AIs, or to one AI at two levels of thinking (two.js). Each answer is a paper of its own, and the person takes one. */
+function pair(turn, { task, turns, two: { ai, busy, say, fail, cost, levels: [low, high] = [] } }) {
+  const named = (one, level) => level ? `${nameOf(one)}, ${level}` : nameOf(one), first = known(turn), only = !busy && !say; // the second AI gave no answer
   const one = html`<div class="words c-text">${answerText(turn)}</div>`;
   const two = html`<div class="words c-text"${busy && html` id="c-other"`}>${say ? asWords(say) : html`<p>${fail}</p>`}</div>`;
-  const head = only ? html`<strong>${nameOf(ai)} gave no answer</strong>`
-    : html`<strong>Two answers</strong><span>${busy ? `${nameOf(ai)} is writing` : "Take the one you like"}</span>`;
+  const head = only ? html`<strong>${named(ai, high)} gave no answer</strong>`
+    : html`<strong>Two answers</strong><span>${busy ? `${named(ai, high)} is writing` : "Take the one you like"}</span>`;
   const back = btn(`Go on with ${nameOf(first)}`, { act: "take-one", val: "first" });
   return html`<div class="c-say"><p class="c-who">${head}</p><ul class="c-two">${
-    paper(first, costOf(turn, task, turns.length), one, !only && takes(first, "first"))}${
-    paper(ai, cost, html`${two}<p class="c-note" id="c-other-complete" hidden>AMC shows the answer when it is complete.</p>`, only ? back : say && takes(ai, "other"))}</ul></div>`;
+    paper(named(first, low), costOf(turn, task, turns.length), one, !only && takes(first, "first", low))}${
+    paper(named(ai, high), cost, html`${two}<p class="c-note" id="c-other-complete" hidden>AMC shows the answer when it is complete.</p>`, only ? back : say && takes(ai, "other", high))}</ul></div>`;
 }
 
 const mark = (text) => html`<li class="c-mark"><span>${text}</span></li>`;

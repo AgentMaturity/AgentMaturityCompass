@@ -100,6 +100,20 @@ async function rowsHere(state) {
   return has ? rows.map((one) => recorded(one, has)) : rows;
 }
 
+/**
+ * The next higher level that this AI has and may use here, for the last question once more (two.js). null: it thinks as
+ * hard as it can already, or nobody knows how hard it thinks now.
+ * @returns {Promise<{ tune: object, level: string, before: string } | null>} the choices of the second chat, and both levels in words
+ */
+export async function harder(state) {
+  const { task } = now(state), one = (await rowsHere(state)).find(({ id }) => id === "chat.effort");
+  if (!task || !one || isFixed(one)) return null;
+  const { known = [], usual, control: { values, default: decides } } = one, value = one.value === decides ? usual : one.value;
+  const next = value === undefined ? undefined : known[known.indexOf(value) + 1];
+  return next === undefined || !known.includes(value) ? null
+    : { tune: { ...await carried(task, state.ai), "chat.effort": next }, level: values[next], before: values[value] };
+}
+
 /** The button that opens the box says the level that somebody chose, for this chat or for all of theirs. */
 export async function showLevel(api) {
   const { ai } = api.state;

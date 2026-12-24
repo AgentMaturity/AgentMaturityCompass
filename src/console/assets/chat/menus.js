@@ -26,7 +26,7 @@ export function hold() {
   if (button) button.dataset.near = "";
 }
 export function menu({ show }, button, title, content, look = "") {
-  anchor = bookmark(button);
+  if (!button.closest("dialog")) anchor = bookmark(button); // a button of an open box goes with that box, so the next one stands in its place
   hold();
   show(html`<h2 class="menu-head" tabindex="-1">${title}</h2>${content}`, { label: title, look: `menu c-pop ${look}` });
 }

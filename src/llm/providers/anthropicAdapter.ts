@@ -152,13 +152,16 @@ function usageChunk(counts: {
   output: number | undefined;
   cacheRead: number | undefined;
   cacheWrite: number | undefined;
+  thinking: number | undefined;
 }): StreamChunk | null {
   if (counts.input === undefined || counts.output === undefined) return null;
   const usage: StreamTokenUsage = {
     inputTokens: counts.input,
     outputTokens: counts.output,
     ...(counts.cacheRead === undefined ? {} : { cacheReadTokens: counts.cacheRead }),
-    ...(counts.cacheWrite === undefined ? {} : { cacheWriteTokens: counts.cacheWrite })
+    ...(counts.cacheWrite === undefined ? {} : { cacheWriteTokens: counts.cacheWrite }),
+    // A part of the output count. One that is larger than the whole cannot be right, so it stays out.
+    ...(counts.thinking === undefined || counts.thinking > counts.output ? {} : { reasoningTokens: counts.thinking })
   };
   return { type: "usage", usage };
 }
@@ -169,7 +172,8 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
     input: undefined as number | undefined,
     output: undefined as number | undefined,
     cacheRead: undefined as number | undefined,
-    cacheWrite: undefined as number | undefined
+    cacheWrite: undefined as number | undefined,
+    thinking: undefined as number | undefined // only the last message_delta has it
   };
   let stopReason: string | null = null;
   let terminated = false, usagePublished = false;
@@ -325,6 +329,7 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
       counts.output = reportedInteger(usage?.output_tokens) ?? counts.output;
       counts.cacheRead = reportedInteger(usage?.cache_read_input_tokens ?? undefined) ?? counts.cacheRead;
       counts.cacheWrite = reportedInteger(usage?.cache_creation_input_tokens ?? undefined) ?? counts.cacheWrite;
+      counts.thinking = reportedInteger(record(usage?.output_tokens_details)?.thinking_tokens ?? undefined) ?? counts.thinking;
       continue;
     }
 

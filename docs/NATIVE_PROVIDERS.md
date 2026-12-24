@@ -132,6 +132,12 @@ Where nothing names a level, the chat offers a few to try, and your usual choice
 
 The first line of "How hard the AI thinks" names the level that the AI takes by itself, for example "The AI decides (Medium)", where its company says which. The button that opens the box says the level that you chose.
 
+### The same question once more, with more thinking
+
+Under the last answer of a chat with only words, choose **More**, **Ask another AI**, **The same AI, thinking harder**. AMC asks the same question at the next level that the model has, up to the highest one allowed here. Both answers stand side by side with their levels, and you take one. The chat goes on with the level of the answer that you took. The line is missing when the AI thinks as hard as it can already, or when AMC does not know its levels. The second question costs about as much again, or more.
+
+**Record details** shows how many tokens went into thinking for Claude too, when Anthropic reports it.
+
 ### The highest level that an owner allows
 
 An owner can set the highest level for everybody in a workspace: Settings, **AIs and thinking**, Pro, "Highest level of thinking", or in a terminal:
