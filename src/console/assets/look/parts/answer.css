@@ -173,7 +173,7 @@
 
 /* An answer as a page: white paper in a dark room. */
 .c-sheet {
-  width: min(720px, 100vw - 28px);
+  width: min(720px, 100vw / var(--z) - 28px);
   margin: auto;
 }
 

@@ -789,7 +789,7 @@
 }
 .c-talk:has(.c-request) > .c-dock {
   flex: none;
-  max-height: 50vh;
+  max-height: calc(50vh / var(--z));
   overflow-y: auto;
 }
 
