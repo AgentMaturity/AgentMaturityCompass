@@ -39,7 +39,7 @@ async function check(api) {
 let report = "";
 
 export const here = {
-  id: "here", group: "computer",
+  id: "here", group: "computer", first: true,
   async load() {
     const [version, config] = await Promise.all([apiGet("/api/v1/health").then((health) => health.version), readApi("/api/v1/config/status").catch(() => null)]);
     return { version, config };
@@ -52,7 +52,7 @@ export const here = {
     ...(isOwner(me) ? [{ title: "Get help", text: "A report says which AMC you have, what the check found and what the log holds. AMC sends it nowhere.", control: btn("Make a report", { act: "here-report" }), find: "bug feedback support log error crash" },
       { title: "Leave AMC", text: "How to take AMC off this computer, and what stays behind. AMC removes nothing itself.", control: btn("Show the steps", { act: "here-leave" }), find: "uninstall remove delete quit" }] : [])
   ],
-  more: (data, { origin }) => html`${data?.newer?.newer && toGet(data.newer)}${canRepair(data?.repairs)}${data?.needs?.map(need(data.repairs))}${data?.needs?.some(({ id, run }) => run && !data.repairs?.some(({ check }) => check === id)) && html`<p class="tiny">Type a command in a terminal, in the folder ${data.config?.workspace ?? "of this workspace"}.</p>`}
+  more: (data, { origin }) => html`${data?.newer?.newer && toGet(data.newer)}${canRepair(data?.repairs)}${data?.needs?.map(need(data.repairs))}${data?.needs?.some(({ id, run }) => run && !data.repairs?.some(({ check }) => check === id)) && html`<p class="tiny s-after">Type a command in a terminal, in the folder ${data.config?.workspace ?? "of this workspace"}.</p>`}
     ${data?.result?.length > 0 && html`<div class="pro block"><h3>What AMC checked</h3>
       ${table(["Result", "Check", "What to do"], data.result.map((row) => [row?.status, row?.message, row?.fixHint]))}</div>`}
     <div class="pro block"><h3>Where things are</h3><div class="card">${table(["What", "Where", "Details"], locations(data?.config, origin, data?.studio))}</div>
@@ -62,6 +62,7 @@ export const here = {
     async "here-check"(_, __, api) {
       api.say("Checking this AMC…");
       await check(api);
+      requestAnimationFrame(() => document.querySelector("#set-part .s-problem")?.scrollIntoView({ block: "nearest" })); // what it found can stand below the window
     },
     "here-news": (_, __, api) => openNews(api.state.data.here?.version),
     async "here-newer"(_, __, api) {

@@ -330,3 +330,6 @@ dialog::backdrop {
 .news li { margin-top: 8px; }
 .news strong { color: var(--ink); }
 .news .actions { margin-top: 24px; }
+.news p { margin-top: 8px; }
+.news .cmd { margin-top: 8px; }
+.news :is(th, td):last-child { white-space: nowrap; }
