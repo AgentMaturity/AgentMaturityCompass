@@ -1,5 +1,6 @@
 import { projectTurnChecks } from "../agent/turnVerification.js";
 import { personAnswered } from "../evidence/recordStrength.js";
+import { ON_CHAT_YES } from "../session/approvalEventMeta.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { fileChangesOf } from "../tools/toolEvidence.js";
@@ -36,11 +37,13 @@ function lastCheck(events: readonly EvidenceEvent[]): string | null {
  */
 function chatReceipt(workspace: string, sessionId: string, leaving: boolean): string | null {
   const { events } = loadSessionEventHistory({ workspace, sessionId }), files = new Set<string>();
-  let steps = 0, commands = 0, helpers = 0, failed = 0, refused = 0, others = 0, simulated = 0, yes = 0, no = 0, unanswered = 0, brokeOff = 0, unread = 0;
+  let steps = 0, commands = 0, helpers = 0, failed = 0, refused = 0, others = 0, simulated = 0, yes = 0, no = 0, onChatYes = 0, unanswered = 0, brokeOff = 0, unread = 0;
   for (const event of events) {
     const meta = metaOf(event);
     if (event.event_type === "turn/end" && meta.reason !== "complete") brokeOff += 1;
-    if (event.event_type === "approval/answer" && personAnswered(meta)) { if (meta.answer === "allow") yes += 1; else no += 1; }
+    if (event.event_type === "approval/answer" && personAnswered(meta)) {
+      if (meta.reason === ON_CHAT_YES) onChatYes += 1; else if (meta.answer === "allow") yes += 1; else no += 1;
+    }
     // Only a question that was put to somebody has a request of its own.
     if (event.event_type === "approval/answer" && meta.answer === "unavailable" && typeof meta.approvalRequestId === "string") unanswered += 1;
     if (event.event_type !== "audit" || !/^TOOL_CALL_(ALLOWED|FAILED|DENIED)$/.test(String(meta.auditType))) continue;
@@ -62,7 +65,8 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
     ...(helpers === 0 ? [] : [`a helper worked ${times(helpers)}, with a record of its own`]),
     ...(others === 0 ? [] : [`${count(others, "other step")}`]),
     ...(simulated === 0 ? [] : [`${count(simulated, "step")} only simulated`]),
-    ...(yes + no > 0 ? [`a person said yes ${times(yes)} and no ${times(no)}`] : unanswered === 0 ? ["nobody was asked for a yes"] : []),
+    ...(yes + no > 0 ? [`a person said yes ${times(yes)} and no ${times(no)}`] : unanswered + onChatYes === 0 ? ["nobody was asked for a yes"] : []),
+    ...(onChatYes === 0 ? [] : [`${count(onChatYes, "step")} ran on a yes for the whole chat`]),
     ...(unanswered === 0 ? [] : [`${count(unanswered, "question")} got no answer`]),
     ...(refused === 0 ? [] : [`AMC refused ${count(refused, "step")}`]),
     ...(failed === 0 ? [] : [`${count(failed, "step")} failed`]),
