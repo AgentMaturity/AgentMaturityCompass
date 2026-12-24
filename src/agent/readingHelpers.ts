@@ -9,10 +9,11 @@ import type { ApprovalAnswerer } from "../approvals/seam/approvalSeamTypes.js";
 import type { HelperLimits } from "../settings/chat/helpers.js";
 import type { AgentSessionInit } from "./agentSession.js";
 import type { ToolApprovalGateOptions } from "./approvalGate.js";
+import type { SteeringOwner } from "./steering.js";
 import { rootIdentity } from "./delegationIdentity.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "./nativeToolCapabilities.js";
 import { createDriverRunner } from "./subagentRunner.js";
-import type { SubagentRunner } from "./subagentSpawn.js";
+import type { RunningDelegations, SubagentRunner } from "./subagentSpawn.js";
 import { EMPTY_TOOL_SEAM } from "./toolSeam.js";
 
 export interface ReadingHelpers extends HelperLimits {
@@ -25,16 +26,35 @@ const DELEGATE = NATIVE_DELEGATION_CAPABILITIES.filter(({ name }) => name === "d
 /** The chat shows only its own questions, so nobody could answer one of a helper. It gets its no at once and goes on. */
 const NOBODY_SEES_IT: ApprovalAnswerer = { name: "helper-without-a-person", answer: async () => "deny" };
 
-/** The same chat, whose AI may also ask helpers. `approval` is what the chat asks a person about. */
+export interface ChatWithHelpers<S> {
+  /** The same chat, whose AI may also ask helpers. */
+  readonly init: S;
+  /** Ends one helper; the others and the answer go on. The record of the chat says who did it. */
+  stop(helperId: string, by: SteeringOwner): "stopped" | "finished";
+}
+
+/** `approval` is what the chat asks a person about. */
 export function withReadingHelpers<S extends AgentSessionInit & { readonly sessionId: string }>(init: S, helpers: ReadingHelpers,
-  approval: ToolApprovalGateOptions | undefined, initiator: string): S {
+  approval: ToolApprovalGateOptions | undefined, initiator: string): ChatWithHelpers<S> {
+  const running: RunningDelegations = new Map();
+  let chatSession: Parameters<NonNullable<AgentSessionInit["bindTools"]>>[0]["session"] | undefined;
   let composed: Parameters<NonNullable<AgentSessionInit["onComposed"]>>[0] | undefined;
-  return { ...init,
+  const stop: ChatWithHelpers<S>["stop"] = (helperId, by) => {
+    const end = running.get(helperId);
+    if (end === undefined) return "finished";
+    // First the record. If it cannot be written, nothing is stopped and the person hears it.
+    chatSession!.recordProjectedEvidence({ eventType: "audit", payload: "", meta: {
+      kind: "delegation/stopped-by-person", version: 1, childSessionId: helperId, surface: by.surface, principalRef: by.principalRef } });
+    end();
+    return "stopped";
+  };
+  return { stop, init: { ...init,
     additionalCapabilities: [...(init.additionalCapabilities ?? []), ...DELEGATE],
     chosenBesideList: [...(init.chosenBesideList ?? []), ...DELEGATE.map(({ name }) => name)],
     onComposed: parts => { composed = parts; init.onComposed?.(parts); },
     bindTools: context => {
       const { session, toolset } = context;
+      chatSession = session;
       if (toolset !== null) {
         // The prompt and the control of the chat are ready only after its tools, so the runner is made at the first task.
         let runner: SubagentRunner | undefined;
@@ -56,8 +76,8 @@ export function withReadingHelpers<S extends AgentSessionInit & { readonly sessi
         };
         toolset.grantSubagents({ identity: rootIdentity(chat.agentId), session,
           runner: Object.assign(run, { hookControl: "inherited" as const }),
-          delegationScope: ["READ_ONLY"], maxDepth: 1, maxActiveChildren: helpers.atOnce, stopConditions: [`timeout-ms:${helpers.minutes * 60_000}`] });
+          delegationScope: ["READ_ONLY"], maxDepth: 1, maxActiveChildren: helpers.atOnce, running, stopConditions: [`timeout-ms:${helpers.minutes * 60_000}`] });
       }
       return init.bindTools?.(context) ?? toolset?.seam ?? EMPTY_TOOL_SEAM;
-    } };
+    } } };
 }

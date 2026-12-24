@@ -198,6 +198,11 @@ export interface DelegationRecorder {
   }): unknown;
 }
 
+/** How a delegation ends that a person stopped by itself, while its parent went on. The parent AI reads these words too. */
+export const STOPPED_BY_A_PERSON = "A person stopped this helper.";
+/** The delegations that run now, each by the session of its child, with what stops it. Whoever composes the run keeps it. */
+export type RunningDelegations = Map<string, () => void>;
+
 export interface SpawnSubagentInit {
   readonly workspace: string;
   readonly parent: DelegationIdentity;
@@ -224,6 +229,7 @@ export interface SpawnSubagentInit {
   readonly parentLeaseToken?: string;
   /** Operator-admitted agent definitions, passed to the child's context for its own delegations. */
   readonly definitions?: ReadonlyMap<string, AgentDefinition>;
+  readonly running?: RunningDelegations;
 }
 
 export type SubagentOutcome =
@@ -495,6 +501,7 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
   const account = (settledAs: DelegationSettlement, reason: string, release = true): void | Promise<void> => {
     if (closed) return accounting;
     closed = true;
+    init.running?.delete(childSessionId);
     if (lifetimeTimer !== undefined) clearTimeout(lifetimeTimer);
     parentSignal?.removeEventListener("abort", onParentAbort);
     const record = (failure: string | undefined): void => {
@@ -543,6 +550,7 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
     if (!active) account("cancelled", `${reason}; child was idle and was released`);
   };
   const onParentAbort = (): void => requestStop("parent cancelled the delegation");
+  init.running?.set(childSessionId, () => requestStop(STOPPED_BY_A_PERSON));
   const checkDeadline = (): void => {
     if (deadline !== undefined && performance.now() >= deadline) requestStop(`timeout-ms:${stops.timeoutMs} lifetime expired`);
   };
@@ -590,7 +598,7 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
       }
       latestText = result.text;
       if (stopReason !== undefined) {
-        await account("cancelled", `${stopReason}; runner returned${result.reason === undefined ? "" : `: ${result.reason}`}`);
+        await account("cancelled", stopReason === STOPPED_BY_A_PERSON ? stopReason : `${stopReason}; runner returned${result.reason === undefined ? "" : `: ${result.reason}`}`);
         await lineagePending;
         return { ok: false, text: result.text, reason: closeReason };
       }

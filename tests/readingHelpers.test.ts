@@ -1,79 +1,18 @@
 /** Helpers of a chat with a folder: which chats may have them, what the AI then sees, and what a helper can do. */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { prepareAcpNativeSession } from "../src/acp/acpNativeSession.js";
 import { agentToolset } from "../src/agent/agentToolset.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "../src/agent/nativeToolCapabilities.js";
-import type { ReadingHelpers } from "../src/agent/readingHelpers.js";
-import { composeApprovalMode } from "../src/approvals/approvalModes.js";
 import { activateKillSwitch } from "../src/runtime/killSwitch.js";
-import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
-import { openLedger } from "../src/ledger/ledger.js";
-import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
-import { LlmRuntime } from "../src/llm/adapter/llmRuntime.js";
-import { ANTHROPIC_CAPABILITIES } from "../src/llm/adapter/providerCapabilities.js";
-import { SessionService } from "../src/session/sessionService.js";
 import { helpersOfProgram, helpersRefusal } from "../src/studio/helpersOfChat.js";
 import { nativeTaskId, NativeTaskDescriptors } from "../src/studio/nativeTaskDescriptors.js";
 import { startingToolsConfig } from "../src/setup/startingRules.js";
 import { initToolsConfig, loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
-import { initWorkspace } from "../src/workspace.js";
-import { bodyFromChunks } from "../src/llm/adapter/transport.js";
-import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
-import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, scriptedAdapter, textStep, toolStep, toolStepMulti } from "./helpers/agentLoopHarness.js";
+import { textStep, toolStep, toolStepMulti } from "./helpers/agentLoopHarness.js";
+import { ALL, ask, chat, cleanUp, folder, helpers, rows } from "./helpers/chatWithHelpers.js";
 
-type Script = ReturnType<typeof textStep>;
-const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); vi.unstubAllEnvs(); });
-
-function folder(extra: ReturnType<typeof startingToolsConfig>["tools"]["allowedTools"] = [{ name: "grep", actionClass: "READ_ONLY" }]): string {
-  clearAgentMarkersForTest();
-  vi.stubEnv("AMC_VAULT_PASSPHRASE", "reading-helpers-fixture");
-  vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-reading-helpers-"))), home = realpathSync(mkdtempSync(join(tmpdir(), "amc-reading-home-")));
-  dirs.push(dir, home);
-  vi.stubEnv("AMC_HOME", home);
-  initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated", startingRules: true });
-  initApprovalPolicy(dir);
-  const config = startingToolsConfig();
-  initToolsConfig(dir, { ...config, tools: { ...config.tools, allowedTools: [...config.tools.allowedTools, ...extra] } });
-  writeFileSync(join(dir, "in.txt"), "the words of the file");
-  return dir;
-}
-const ALL = ["fs.edit", "fs.read", "fs.write", "glob", "grep", "ls"];
-const helpers = (more: Partial<ReadingHelpers> = {}): ReadingHelpers => ({ atOnce: 3, minutes: 5, refusal: () => null, ...more });
-const ask = (goal: string, runAs = "looker", id = runAs) => ({ id, name: "delegate", args: JSON.stringify({ runAs, goal }) });
-
-/** A chat whose AI and helpers answer from `scripts`: the first list is the AI, each next one is the next helper. */
-async function chat(workspace: string, scripts: readonly (readonly Script[])[], options: { readonly helpers?: ReadingHelpers; readonly toolNames?: readonly string[]; readonly wait?: () => Promise<void> } = {}) {
-  const sent: { readonly who: number; readonly tools: readonly string[]; readonly body: string }[] = [], mode = composeApprovalMode({ approvalMode: "default" });
-  let made = 0;
-  const makeLlm = (session: SessionService) => {
-    const who = made++, scripted = scriptedAdapter(scripts[who] ?? scripts.at(-1)!), registry = new AdapterRegistry();
-    registry.register({ providerId: LOOP_PROVIDER, baseUrl: "https://fixture.invalid", credentialRef: null, models: [LOOP_MODEL],
-      adapter: { ...scripted, capabilities: ANTHROPIC_CAPABILITIES, envelope: input => ({ ...scripted.envelope(input), signal: input.signal }) } });
-    return new LlmRuntime({ session, registry, credentials: new FixedCredentials(), transport: async envelope => {
-      const body = Buffer.from(envelope.body as Uint8Array).toString("utf8");
-      sent.push({ who, tools: ((JSON.parse(body) as { tools?: { name: string }[] }).tools ?? []).map(tool => tool.name), body });
-      if (who > 0) await options.wait?.();
-      envelope.signal?.throwIfAborted();
-      return { status: 200, headers: { "content-type": "text/event-stream" }, body: bodyFromChunks([]) };
-    } });
-  };
-  const session = await prepareAcpNativeSession({
-    session: { workspace, sessionId: "the-chat", agentId: "default", makeLlm, route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 } },
-      systemPrompt: "Words of the persona.", harnessVersion: "test", compositionDigest: "test", policyDigest: "test", tools: "workspace", maxSteps: 4,
-      expectedToolsDigest: loadVerifiedToolsConfigSnapshot(workspace).digestSha256!, toolNames: options.toolNames ?? ALL, composedApproval: mode },
-    ...(mode.gate ? { approval: mode.gate } : {}), ...(options.helpers ? { helpers: options.helpers } : {}),
-    signal: new AbortController().signal, initiator: "LOCAL_USER:a-person", onApprovalRaised: () => undefined });
-  return { session, sent };
-}
-function rows(workspace: string, of?: string) {
-  const ledger = openLedger(workspace, { readonly: true });
-  try { return ledger.getAllEvents().filter(row => of === undefined || row.session_id === of); } finally { ledger.close(); }
-}
+afterEach(cleanUp);
 
 describe("what the AI of a chat sees", () => {
   test("no helpers when nobody switched them on, although the signed list has them", async () => {

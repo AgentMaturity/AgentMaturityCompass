@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { defineTool } from "../tools/toolRegistry.js";
-import { spawnSubagent, type DelegationRecorder, type SubagentHandle, type SubagentRequest, type SubagentRunner } from "./subagentSpawn.js";
+import { spawnSubagent, type DelegationRecorder, type RunningDelegations, type SubagentHandle, type SubagentRequest, type SubagentRunner } from "./subagentSpawn.js";
 import { DEFAULT_MAX_DELEGATION_DEPTH, type DelegationIdentity } from "./delegationIdentity.js";
 import type { ToolDefinition, ToolExecution } from "../tools/toolTypes.js";
 import type { ActionClass } from "../types.js";
@@ -86,6 +86,8 @@ export interface SubagentCapability {
    * the toolset, never by the model: only in-process driver runners continue a child, and a foreign runner answers once.
    */
   readonly continuable?: boolean;
+  /** Where the delegations of this run stand while they work, so that a person can stop one of them. */
+  readonly running?: RunningDelegations;
 }
 
 const DELEGATE_PARAMETERS = Object.freeze({
@@ -223,6 +225,7 @@ export function delegateTool(capability: SubagentCapability, open?: OpenDelegate
           ...(capability.parentLeaseToken === undefined ? {} : { parentLeaseToken: capability.parentLeaseToken }),
           maxDepth,
           ...(maxActiveChildren === undefined ? {} : { maxActiveChildren }),
+          ...(capability.running === undefined ? {} : { running: capability.running }),
           ...(execution.signal === undefined ? {} : { signal: execution.signal })
         });
 

@@ -14,7 +14,18 @@ Helpers only read. They list, find and read files, and they have no tool that th
 
 Pro shows two limits: how many helpers of one chat work at the same time (3, at most 8), and how many minutes one helper has (5). A helper always has less time than the answer, so the AI can still use what the others found.
 
-When you stop the answer, its helpers stop too.
+## See them at work, and stop one
+
+While helpers work, the chat shows a line such as **3 helpers work** under the running answer. Open it to see each helper with its name, its task, its last step and how long it has worked.
+
+- **Open** shows its steps, the same way as the steps of the chat.
+- **Stop** ends this helper. The others and the answer go on. The AI of the chat reads "A person stopped this helper."
+
+After the answer the line stays there and says how each helper ended. Pro also shows the number of its record and how many tokens it used.
+
+When you stop the whole answer, its helpers stop too.
+
+If the record of a helper does not check out, AMC says so and shows none of its steps.
 
 ## When the switch does not move
 
@@ -39,7 +50,7 @@ New folders have these lines from the start. In a folder with an older list that
 
 ## What the record holds
 
-Every helper has a signed record of its own in the evidence of the workspace, with each question to the AI and each file that it read. The record of the chat names the helper and its task. AMC gives the words of a helper to the AI as text from outside, so an instruction in a file that a helper read is no order.
+Every helper has a signed record of its own in the evidence of the workspace, with each question to the AI and each file that it read. The record of the chat names the helper and its task. AMC gives the words of a helper to the AI as text from outside, so an instruction in a file that a helper read is no order. When a person stops a helper, both records hold the end, and the record of the chat says who did it.
 
 ## In the terminal
 
