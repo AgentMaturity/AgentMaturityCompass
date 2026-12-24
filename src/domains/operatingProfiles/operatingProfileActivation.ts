@@ -154,6 +154,7 @@ const OPS_RULES: Rules = [
   [/^retention\.pruneGuardEventsAfterDays$/, { kind: "floor", absent: Infinity }], // absent: never pruned
   [/^(onlyAis|encryption\.(blobEncryptionEnabled|reencryptOnRotate)|backups\.requireEncryptedBackups)$/, FALSE_WEAKER],
   [/^(encryption\.keyRotationDays|backups\.maxBackupAgeDaysWarning)$/, CEILING],
+  [/^startSettings$/, { kind: "ignore" }], // a suggestion for the look and the habits of a person, never a control
   [/^backups\.excludePaths$/, ADDED_WEAKER],
   [/^backups\.includePaths$/, REMOVED_WEAKER],
   // Tidying up deletes what is older or bigger.

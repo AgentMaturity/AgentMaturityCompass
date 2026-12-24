@@ -305,7 +305,7 @@ dialog::backdrop {
   transform: translateX(-50%);
 }
 
-#toast span {
+#toast > span {
   padding: 12px 14px 12px 0;
 }
 
@@ -314,9 +314,10 @@ dialog::backdrop {
 }
 
 #toast .btn {
-  min-height: 44px;
-  border-color: currentColor;
-  background: none;
+  min-height: 36px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--ground) 16%, transparent);
+  color: inherit;
 }
 
 @media (max-width: 860px) {

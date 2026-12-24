@@ -1,34 +1,33 @@
 // What a press on the settings page does. A setting of the person goes to their account or stays in this browser (api.js).
 // A setting of the workspace goes into its signed file, and AMC asks first when the new value makes it less strict.
-import { apiNativeRequest, getCurrentUser, keepChoices } from "../api.js";
+import { adoptView, apiNativeRequest, getCurrentUser, keepChoices } from "../api.js";
 import { chosen, chosenHere, useChoices } from "../choices.js";
 import { readApi } from "../hpKit.js";
 import { fill, html } from "../look/html.js";
+import { quiet } from "../look/boxes.js";
 import { btn } from "../look/kit.js";
 import { PARTS } from "./parts.js";
 import { quietActs } from "./quietHours.js";
+import { beganWith, controlOf, rowsOf, typedValue, valueWords } from "./rows.js";
+import { asKept, beforeOf, changeSome, here, namesOf, planActs, saving, settingAt, UNDO } from "./several.js";
 import { shortcutActs } from "./shortcuts.js";
-import { controlOf, rowsOf, typedValue, valueWords } from "./rows.js";
+import { suggested, SUGGEST } from "./suggest.js";
 import { partView } from "./view.js";
-
-const settingAt = (api, id) => rowsOf(api.state).find((one) => one.id === id);
-const here = () => getCurrentUser()?.settings ? {} : chosenHere();
-/** A field shows what AMC keeps. Without this, a new drawing would put back what was typed there. */
-export const asKept = (field) => { if (field?.defaultValue !== undefined) field.value = field.defaultValue; };
 
 export const readKept = () => readApi("/api/v1/policy/settings").catch(() => null);
 
-/** Until the answer nothing else draws the page. */
-async function saving(api, save) {
-  api.set({ saving: true });
-  try { return await save(); } finally { api.set({ saving: false }); }
-}
-
-function saved(api, id, patch) {
+/** `before` holds what the change replaced. Undo sends it back the same way, so a signed value is signed again and asks again. */
+function saved(api, id, patch, before) {
   asKept(controlOf(id));
-  api.draw(patch);
+  api.draw({ ...patch, before });
   const one = settingAt(api, id), words = valueWords(one);
-  api.say(`${one.title}${words && `: ${words}`}. Saved${one.file ? " for everybody here" : ""}.`);
+  api.toast(id !== SUGGEST ? `${one.title}${words && `: ${words}`}. Saved${one.file ? " for everybody here" : ""}.`
+    : api.state.kept.start ? "Everybody here finds this as Usual here. Nobody’s settings changed." : "You suggest nothing now. Nobody’s settings changed.", { button: UNDO });
+}
+async function takeBack(api, values) {
+  const ids = Object.keys(values), one = settingAt(api, ids[0]);
+  if (one?.file) return changeKept(api, one, values[one.id]);
+  await changeSome(api, values, `Taken back: ${namesOf(api, ids)}.`);
 }
 
 async function changeKept(api, one, value, confirmed) {
@@ -36,7 +35,7 @@ async function changeKept(api, one, value, confirmed) {
   try {
     const kept = await saving(api, () => apiNativeRequest("/api/v1/policy/settings", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken,
       body: { values: { [one.id]: value }, seen, ...(confirmed && { confirmed: true }) } }));
-    saved(api, one.id, { kept });
+    saved(api, one.id, { kept }, beforeOf(one));
   } catch (error) {
     if (error.code !== "WEAKER_NEEDS_YES") {
       if (error.code === "SETTINGS_CHANGED") api.set({ kept: await readKept() });
@@ -52,16 +51,17 @@ async function change(api, id, value) {
   const one = settingAt(api, id);
   if (one.file) return changeKept(api, one, value);
   const view = await saving(api, () => keepChoices({ [id]: value }));
-  saved(api, id, { ...(view && { view }), here: here() });
+  saved(api, id, { ...(view && { view }), here: here() }, beforeOf(one));
 }
 
+const givenAStart = ({ view }) => view.settings.some(({ start }) => start !== undefined);
 const LOOK = ["look.theme", "look.depth"];
 /** The menu of the person changes these two without this page, so the page takes over what they chose. */
 export function followLook(api) {
   const settings = api.state.view.settings.map((one) => {
     if (one.from === "organisation" || !LOOK.includes(one.id)) return one;
-    const value = chosen(one.id) ?? one.control.default;
-    return { ...one, value, from: value === one.control.default ? "default" : "you" };
+    const value = chosen(one.id) ?? beganWith(one);
+    return { ...one, value, from: value === beganWith(one) ? "default" : "you" };
   });
   api.draw({ view: { ...api.state.view, settings }, here: here() });
 }
@@ -69,7 +69,7 @@ export function followLook(api) {
 /** Only the right side: the words in the field stay as the person types them. */
 export function drawPart(api) {
   const part = document.getElementById("set-part");
-  if (part) fill(part, partView(api.state));
+  if (part && !api.state.at.first) fill(part, partView(api.state));
   for (const link of document.querySelectorAll(".s-parts a")) {
     if (link.hash === `#${api.state.at.part}` && !api.state.mine && !api.state.typed) link.setAttribute("aria-current", "true");
     else link.removeAttribute("aria-current");
@@ -78,7 +78,8 @@ export function drawPart(api) {
 
 /** A group, or what the person changed, takes the place of what was looked for. */
 export function open(api, patch) {
-  document.getElementById("set-find").value = "";
+  const find = document.getElementById("set-find");
+  if (find) find.value = "";
   api.draw({ typed: "", ...patch });
 }
 
@@ -91,9 +92,7 @@ export function changed(api, field) {
 }
 
 export const acts = {
-  ...Object.assign({}, ...PARTS.map((part) => part.acts)),
-  ...shortcutActs(change),
-  ...quietActs(change),
+  ...Object.assign({}, ...PARTS.map((part) => part.acts)), ...planActs, ...shortcutActs(change), ...quietActs(change),
   "set-switch": (id, _, api) => change(api, id, !settingAt(api, id).value),
   "set-choice": (named, _, api) => change(api, named.split("=", 1)[0], named.slice(named.indexOf("=") + 1)),
   "set-tick"(named, _, api) {
@@ -101,6 +100,13 @@ export const acts = {
     return change(api, id, value.includes(key) ? value.filter((one) => one !== key) : [...value, key]);
   },
   "set-words": (id, form, api) => change(api, id, typedValue(settingAt(api, id), form.elements.words.value)),
+  async "set-suggest"(_, form, api) {
+    const values = suggested(api.state, new Set([...form.querySelectorAll("[name=take]:checked")].map((box) => box.value)));
+    if (Object.keys(values).length === 0) return api.toast("Tick at least one line.");
+    api.shut();
+    await change(api, SUGGEST, values);
+  },
+  "set-suggest-none": (_, __, api) => change(api, SUGGEST, null),
   async "set-back"(id, _, api) {
     await change(api, id, null);
     (controlOf(id) ?? document.querySelector("[data-act=set-mine]"))?.focus({ preventScroll: true }); // the button is gone, and in this list the row as well
@@ -110,16 +116,25 @@ export const acts = {
     api.shut();
     await changeKept(api, settingAt(api, id), value, true);
   },
+  async "set-undo"(_, __, api) {
+    const { before } = api.state;
+    quiet();
+    api.set({ before: null });
+    if (before && Object.keys(before).length > 0) await takeBack(api, before);
+  },
+  "set-undo-last": (_, __, api) => takeBack(api, api.state.view.before),
   "set-mine": (_, __, api) => open(api, { mine: !api.state.mine }),
-  "set-all-back": (_, __, api) => api.ask("Put everything back?", "All your settings go back to what AMC came with. Your chats, your agents and the rules of the workspace stay as they are.",
+  "set-all-back": (_, __, api) => api.ask("Put everything back?", `All your settings go back to ${givenAStart(api.state) ? "what your organisation or AMC began with" : "what AMC came with"}. Your chats, your agents and the rules of the workspace stay as they are.`,
     html`${btn("Put everything back", { act: "set-all-back-yes", go: true })}${btn("Keep my settings", { act: "amc-shut", quiet: true })}`),
   async "set-all-back-yes"(_, __, api) {
     const view = getCurrentUser()?.settings === undefined ? null
       : await apiNativeRequest("/api/v1/settings", { method: "DELETE", nativeCsrfToken: api.me.nativeCsrfToken, body: { confirmed: true } });
-    useChoices(Object.fromEntries(Object.keys(chosenHere()).map((id) => [id, null])));
+    const before = Object.fromEntries(rowsOf(api.state).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]));
+    if (view) adoptView(view);
+    else useChoices(Object.fromEntries(Object.keys(chosenHere()).map((id) => [id, null])));
     document.querySelectorAll("[data-setting]").forEach(asKept);
     api.shut();
-    api.draw({ ...(view && { view }), here: {}, mine: false });
-    api.say("All settings are back.");
+    api.draw({ ...(view && { view }), here: {}, mine: false, before });
+    api.toast("All settings are back.", { button: UNDO });
   }
 };

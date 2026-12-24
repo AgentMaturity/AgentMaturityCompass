@@ -1303,13 +1303,22 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session verify-export` | Check a session export offline against an independently saved fingerprint or run code | `--accept-unverifiable-content`<br>`--expect-artifact <sha256>`<br>`--source-session <id>`<br>`--source-bundle <file>`<br>`--run-code <code>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--require-seal-check` | - |
 | `amc session verify-proof` | Verify a session inclusion proof offline — needs only the bundle and a pinned fingerprint | `--expect-auditor-key <sha256>`<br>`--json`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored` | - |
 | `amc sessions` | Find chats and see how to continue one. | - | - |
+| `amc sessions bring` | Bring old chats over from Claude Code, Codex, pi, ChatGPT or Claude | `--yes` | - |
+| `amc sessions brought` | List the old chats that you brought over, find words in them, or read one by its number | `--delete`<br>`--delete-all` | - |
 | `amc sessions list` | List your chats by name, and activity reported by other programs. Add words to find a chat by its name. | `--agent <agentId>`<br>`--limit <n>`<br>`--away`<br>`--full`<br>`--chats`<br>`--sort <by>`<br>`--json` | - |
 | `amc settings` | Show and change how AMC looks and works for you | `--json` | - |
+| `amc settings edit` | Change all your settings as text in your own editor | - | - |
+| `amc settings export` | Save your settings in a file, or show them | `--about-me` | - |
 | `amc settings get` | Show one setting with everything it can be | `--json` | - |
 | `amc settings history` | Show who changed the settings of this workspace | `--json` | - |
+| `amc settings import` | Show what a file with settings changes, and use it | `--from <program>`<br>`--yes`<br>`--about-me` | - |
 | `amc settings list` | Show all settings, or the ones with these words | `--json`<br>`--weaker`<br>`--at <day>` | - |
+| `amc settings path` | Show the file with your settings | - | - |
 | `amc settings reset` | Put one setting back, or all of your own | `--all`<br>`--yes` | - |
 | `amc settings set` | Change one setting | `--yes` | - |
+| `amc settings sets` | Show the ready sets of settings and your own | `--keep <name>`<br>`--remove <name>` | - |
+| `amc settings undo` | Take back the last change of your own settings | - | - |
+| `amc settings use` | Show what a set of settings changes, and use it | `--yes` | - |
 | `amc setup` | Setup wizard for the full-score path and Studio gateway | `--provider <name>`<br>`--auto`<br>`--non-interactive`<br>`--demo` | - |
 | `amc shell` | Interactive AMC session — natural language + commands | `--agent <id>`<br>`--no-color` | - |
 | `amc shield` | Threat detection and security scanning | - | - |

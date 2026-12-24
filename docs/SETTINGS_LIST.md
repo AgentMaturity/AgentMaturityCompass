@@ -850,3 +850,17 @@ The page with the changes of a chat has a button for each file. Choose what it d
 - Can be: `folder` (Show in folder), `code` (VS Code), `cursor` (Cursor), `zed` (Zed), `sublime` (Sublime Text), `xcode` (Xcode), `jetbrains` (JetBrains)
 - Without your choice: folder (Show in folder)
 - Counts: at once
+
+## Sets and moving
+
+Change many settings with one press. You see each change before it counts.
+
+### Suggested settings
+
+Everybody who works here finds them as the set Usual here, sees each change, and decides.
+
+- Name: `start.for-everybody`
+- Can be: up to 100 entries with a name
+- Without your choice: nothing set
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.startSettings`. Only an owner changes it.

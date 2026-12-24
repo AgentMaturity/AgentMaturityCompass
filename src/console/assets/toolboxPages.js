@@ -88,6 +88,7 @@ export const toolboxPages = [
   ["hooks", "Hooks", "Look after AMC", "Let your own program check what an AI does.", "guard script pretooluse before after", "Hooks"],
   ["schedules", "Schedules", "Look after AMC", "Let AMC ask an AI at set times.", "cron routine loop every day morning reminder automation plan", "Schedules"],
   ["bring", "Bring your things", "Look after AMC", "Choose what to copy from other assistants.", "import Claude Code Codex keys", "Bring your things"],
+  ["old-chats", "Old chats", "Look after AMC", "Read chats that you had with other assistants.", "import history claude code codex pi chatgpt conversations", "Old chats"],
   ["profile", "Your profile", "Look after AMC", "How you sign in and what you may do.", "password phone account recovery", "Your profile"],
   ["ai-rules", "What an AI may do", "Set limits", "Switch each tool on or off.", "tools permissions allow deny commands", "What an AI may do"],
   ["folders", "Folders", "Look after AMC", "Which folders AMC trusts on this computer.", "trust workspace project instructions open another", "Folders"],

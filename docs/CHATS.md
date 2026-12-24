@@ -179,9 +179,31 @@ Open **Settings**, choose **Privacy and history**, then **Save my things**. AMC 
 
 - each of your chats with every word, as a page that opens in a browser
 - the list of your chats, with their names, AIs and projects
-- the sentences that AMC keeps [about you](ABOUT_YOU.md), and the settings that you chose
+- the sentences that AMC keeps [about you](ABOUT_YOU.md), and the settings that you chose. Another AMC takes them with [Bring settings from a file](SETTINGS.md)
 
-The file is not locked, so whoever gets it can read it. AMC puts no key and no password in it. When you typed one into a chat, AMC hid it where it recognized it. What agents recorded belongs to the workspace and stays there. `read-me.txt` in the zip names what is not in it, for example a chat whose record did not pass its checks. A private chat is left out, because a copy would stay when you end it. In a folder with several accounts the chats of the terminal are left out, because their records do not say who wrote them. A folder whose rules keep the record encrypted gives no words.
+The file is not locked, so whoever gets it can read it. AMC puts no key and no password in it. When you typed one into a chat, AMC hid it where it recognized it. What agents recorded belongs to the workspace and stays there. `read-me.txt` in the zip names what is not in it, for example a chat whose record did not pass its checks, or your old chats from other programs. A private chat is left out, because a copy would stay when you end it. In a folder with several accounts the chats of the terminal are left out, because their records do not say who wrote them. A folder whose rules keep the record encrypted gives no words.
+## Old chats from other programs
+
+The page **Old chats** takes chats that you had in Claude Code, Codex or pi, and in ChatGPT or Claude on the web. You find it under **Bring your things**, and with **Find**.
+
+1. Press **Choose a folder** or **Choose files**. The page says where each program keeps its chats. For ChatGPT and Claude, ask there for a copy of your data, open the ZIP file, and choose `conversations.json`.
+2. AMC shows the chats that it found, the newest first. Take out the tick where you do not want a chat.
+3. Press **Bring**. A chat that is here already has no tick. When it went on in the other program meanwhile, you can bring it again. The longer one then takes its place.
+
+You can read each chat, find words in all of them, and delete one or all for good. **Go on in a new chat** puts the end of the old chat into the field of a new one, up to about 12,000 letters. You can change the words there. No AI gets them before you send them.
+
+AMC did not record these chats. So they are no evidence, they do not stand among your own chats, and nothing about them is signed. AMC keeps what you and the AI wrote, and leaves out what the AI did with tools. It hides keys and passwords that it recognizes. It keeps up to 1,000 old chats, and of a very long one the newest part. The other program stays as it is.
+
+In the terminal:
+
+```text
+amc sessions bring ~/.claude/projects    # shows the chats and brings them after your yes
+amc sessions brought                     # lists them, with a number for each
+amc sessions brought tomatoes            # finds words in them
+amc sessions brought 1a2b3c4d            # shows one, and with --delete deletes it after your yes
+```
+
+They lie on this computer, in `state/old-chats` in the home folder of AMC, in clear words that only your computer account can open.
 
 ## Where AMC keeps your order
 
@@ -200,6 +222,8 @@ The file holds 2,000 marks at most. Without an account on this computer, or when
 | `GET /api/v1/chats/terminal?agentId=` | The chats that were begun in the terminal, and notes about those that are not there |
 | `GET /api/v1/chats/terminal/<number>?agentId=` | One of them, with its words and steps |
 | `POST /api/v1/chats/terminal/<number>/go-on?agentId=` | Copies it into a new chat: `{"clientRequestId":"<uuid>"}`. The same number gives the same copy |
+| `GET /api/v1/chats/brought`, `GET /api/v1/chats/brought/<number>` | Your old chats from other programs, and one of them with its words |
+| `POST /api/v1/chats/brought`, and with `/search` or `/delete` after it | Keeps old chats, finds words in them, or deletes some: `{"confirmed":true,"chats":["<number>"]}` |
 | `GET /api/v1/chats/<number>/page?agentId=&as=html` | The whole chat with every word, as a page or with `as=json` as JSON, and the fingerprint for the check |
 | `GET /api/v1/chats/take-out` | Everything of yours as one zip |
 | `GET /api/v1/chats/<number>/delete-words?agentId=` | Says whether AMC can delete the words of the chat, and what you should know first. Changes nothing |

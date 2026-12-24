@@ -82,7 +82,7 @@ function elsewhere({ chats, sorted, work, ...state }) {
   const part = (title, tasks, back) => tasks.length > 0 && html`<section><h2>${title}</h2><ul>${tasks.map((task) =>
     entry(task, state, back && html`<button type="button" class="c-act c-back" data-act="bring-back" data-val="${task.taskId}"
       aria-label="Bring it back: ${nameOfChat(task, state.names)}">Bring it back</button>`))}</ul></section>`;
-  return html`${part("Put away", away, true)}${part("Closed for good", closed)}${away.length + closed.length === 0
+  return html`${part("Put away", away, true)}${part("Closed for good", closed)}<p class="c-none"><a href="./old-chats">Old chats from other programs</a></p>${away.length + closed.length === 0
     && html`<p class="c-none">Nothing is put away.</p>`}`;
 }
 

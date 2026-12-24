@@ -6,6 +6,7 @@ import { configWeakenings } from "../../domains/operatingProfiles/operatingProfi
 import { opsPolicyPath, opsPolicySchema, opsPolicySigPath, readVerifiedOpsPolicy, replaceOpsPolicyAsync, type OpsPolicy } from "../../ops/policy.js";
 import { RegimeRetentionRefused } from "../../ops/retention/regimeRetention.js";
 import { pathExists } from "../../utils/fs.js";
+import { START_SETTINGS } from "../startSettings.js";
 import { keeper } from "./keeper.js";
 
 /** The signature itself was checked right before. */
@@ -24,6 +25,11 @@ export const opsKeeper = keeper<OpsPolicy>({
       help: "AMC refuses sites, tool servers on other computers, messages, traces, add-ons from an address and the look for a newer version.",
       careful: "Agents cannot search or open the web then. Programs that run on this computer, such as a tool server or Claude Code, can still go out on their own. A second signer and your own database for records also stay open.",
       find: "quiet offline internet web network block close leaves egress private", takesEffect: "now", control: { kind: "switch", default: false }
+    },
+    [START_SETTINGS]: {
+      at: "opsPolicy.startSettings", group: "sets", title: "Suggested settings", pro: true,
+      help: "Everybody who works here finds them as the set Usual here, sees each change, and decides.",
+      find: "default start values team colleagues suggest share", takesEffect: "now", control: { kind: "map", most: 100, longest: 200, default: {} }
     },
     "records.copy-warning": {
       at: "opsPolicy.backups.maxBackupAgeDaysWarning", group: "records", title: "When a copy is too old",
@@ -53,7 +59,7 @@ export const opsKeeper = keeper<OpsPolicy>({
   },
   parse: bytes => {
     const { opsPolicy } = opsPolicySchema.parse(YAML.parse(bytes.toString("utf8")));
-    return { opsPolicy: { ...opsPolicy, retention: { privateChats: true, ...opsPolicy.retention } } }; // where the owner said nothing
+    return { opsPolicy: { startSettings: {}, ...opsPolicy, retention: { privateChats: true, ...opsPolicy.retention } } }; // where the owner said nothing
   },
   weakenings: configWeakenings.opsPolicy,
   sign: (workspace, bytes, seen, { checkOwner, note }) => replaceOpsPolicyAsync(workspace, bytes, seen, { beforePublish: checkOwner, signed: note }),

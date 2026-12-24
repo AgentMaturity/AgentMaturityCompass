@@ -128,7 +128,7 @@ export function startCover() {
   document.addEventListener("visibilitychange", follow);
   // After the words of the page itself, so that the button stands there. A page that asks by itself gets no note.
   addEventListener("amc-covered", () => navigator.userActivation?.isActive !== false && setTimeout(() => toast("Names are covered now. Uncover them first.",
-    { stay: true, more: btn("Uncover", { act: "amc-uncover" }) })));
+    { stay: true, button: btn("Uncover", { act: "amc-uncover" }) })));
 }
 const spaceName = () => (workspaceName() === "Local workspace" ? "" : workspaceName());
 

@@ -16,7 +16,7 @@ export const SETTING_GROUPS = {
   records: { title: "Records and copies", about: "Keep a copy of the workspace, and decide how long things stay." },
   computer: { title: "This computer", about: "The version of AMC, a check of its set-up, and the chat in a terminal." },
   workspace: { title: "The workspace", about: "What counts for everybody here. Each place says who may change it." },
-  sets: { title: "Your settings elsewhere", about: "Ready-made sets, and taking your settings with you." }
+  sets: { title: "Sets and moving", about: "Change many settings with one press. You see each change before it counts." }
 } as const satisfies Record<string, { readonly title: string; readonly about: string }>;
 export type SettingGroup = keyof typeof SETTING_GROUPS;
 
