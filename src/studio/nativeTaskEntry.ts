@@ -1,6 +1,7 @@
 import type { sessionReceipts } from "../execution/executionStatus.js";
 import type { AMCNativeClient, AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import type { NativeTaskState, NativeTaskView } from "./nativeTaskTypes.js";
+import type { ChatTimes } from "./chatTimes.js";
 import type { LiveWords } from "./nativeTaskLive.js";
 import type { FirstWords } from "./nativeTaskNames.js";
 import type { Withdrawal } from "./nativeResidency.js";
@@ -16,7 +17,7 @@ export interface Entry {
   writerAtDispatch?: NativeTaskProjection["writer"];
   exitedWriter?: NativeTaskProjection["writer"];
   checkingStart?: boolean;
-  preparation?: Promise<void>; runtimeStartedAt: number;
+  preparation?: Promise<void>; runtimeStartedAt: number; times: ChatTimes;
   /** P1-67: the lease this process minted for its runtime, until it is revoked (another process may record a newer one). */
   leaseId?: string;
   /** Only the Studio instance holding this claim may start a leased runtime for this task. */

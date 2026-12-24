@@ -292,7 +292,7 @@ export class ChatStandIn {
     return {
       schemaVersion: "2026-09-08", agentId: this.agent, demo: this.demo, providers: this.demo ? [provider("stub")] : [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in",
       scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
-      limits: { maxActive: 4, maxSteps: 256, steps: 64, maxTokens: 16_384, turnTimeoutMs: 600_000, idleTimeoutMs: 900_000, lifetimeMs: 3_600_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
+      limits: { maxActive: 4, maxSteps: 256, steps: 64, maxTokens: 16_384, turnTimeoutMs: 3_600_000, idleTimeoutMs: 900_000, lifetimeMs: 10_800_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
       validation: { ready: this.folder, configSha256: "c".repeat(64), message: "Check a file",
         checks: [{ id: "report", title: "Check report", requiredTool: "fs.read" }] }, boundary: "", executionBlocked: false, shell: { unconfined: false }, ...(this.later && this.forget && { forget: true })
     };

@@ -29,6 +29,7 @@ import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { verificationNotice } from "./nativeTaskVerdict.js";
 import { nativeTaskSealing } from "./nativeTaskSealing.js";
 import { loadTrustContext } from "../trust/trustContext.js";
+import { answerStopWords, chatTimes, LONGEST_TIMES } from "./chatTimes.js";
 import { chatProgram } from "./nativeTaskLaunch.js";
 import { chosenSteps, settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
@@ -48,8 +49,8 @@ import { assertNextMessage, checkStart, startProgram, inUse, nativeTaskWake, nat
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
 import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
-const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, turnTimeoutMs: 10 * 60_000,
-  idleTimeoutMs: 15 * 60_000, lifetimeMs: 60 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
+const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, ...LONGEST_TIMES,
+  idleTimeoutMs: 15 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
 /** A runtime's start, load or release that takes longer is given up. A reviewed example's one answer has no more time either. */
 const REQUEST_TIMEOUT_MS = 120_000;
 const SWEEP_MS = 10_000;
@@ -65,7 +66,7 @@ export interface NativeTaskServiceOptions {
 export function createNativeTaskService(options: NativeTaskServiceOptions): NativeTaskService {
   const workspace = resolve(options.workspace), descriptors = new NativeTaskDescriptors(workspace);
   const { taskLeaseIds, runtimeLease, delegationView, retireLease, revokeSuperseded, revokeForArchive,
-    pendingRetirement, endProvisionalLease } = nativeTaskLeases(workspace, LIMITS.lifetimeMs, descriptors);
+    pendingRetirement, endProvisionalLease } = nativeTaskLeases(workspace, descriptors);
   const approvals = approvalUpdates(workspace, options.onApproval), environment = { ...(options.environment ?? process.env) };
   // The credentials directory controls key-file permissions and locks. Moving
   // that file must not change the operator's trust roots or workspace consent.
@@ -101,7 +102,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (!entry) {
       entry = { descriptor: d, state: d.closed ? "closed" : d.sessionId ? "released" : "failed",
         error: restingError(d, workspace),
-        projectionAt: 0, touchedAt: Date.now(), runtimeStartedAt: Date.now(), startupCancelled: false, startupAbort: new AbortController(), verification: "not-verified", live: new LiveWords() };
+        projectionAt: 0, touchedAt: Date.now(), runtimeStartedAt: Date.now(), times: LONGEST_TIMES, startupCancelled: false, startupAbort: new AbortController(), verification: "not-verified", live: new LiveWords() };
       entries.set(d.taskId, entry);
     } else if (taskBodyHash(withName(entry.descriptor, d.name)) === taskBodyHash(d)) {
       if (entry.descriptor.name !== d.name) entry.descriptor = d; // another Studio gave it a name, which is no reason to stop its work
@@ -236,7 +237,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       // Only the original, solitary missing-pin verdict at the same authenticated head is actionable as setup.
       verification: unread ? "not-verified" : entry.verification, verificationScope: !unread && (entry.verification === "externally-anchored" || entry.verification === "anchored-prefix") ? entry.verificationScope ?? null : null, approvals: p?.approvals ?? [], approvalError: p?.approvalError ?? null,
       nextCursor: p?.nextCursor ?? 0, firstCursor: p?.firstCursor ?? 1, droppedEvents: p?.droppedEvents ?? 0,
-      history, resumeBlockedReason, runtimeStopsAt: entry.client ? runtimeEnd(entry, LIMITS.lifetimeMs) - SWEEP_MS : null, recovery: recovery ? { eligible: recovery.eligible, state: recovery.state, message: recovery.message } : null,
+      history, resumeBlockedReason, runtimeStopsAt: entry.client ? runtimeEnd(entry) - SWEEP_MS : null, recovery: recovery ? { eligible: recovery.eligible, state: recovery.state, message: recovery.message } : null,
       canResume: !d.trial && !!d.sessionId && !!p && (p.history.backend === "sqlite" || recovery?.eligible === true) && !d.closed && !p.closed && !entry.client && entry.state !== "starting" && entry.state !== "verifying",
       execution, delegation: delegationView(entry), ...(entry.session?.orphanSessions === undefined ? {} : {
         orphanSessions: entry.session.orphanSessions, workspaceWarning: sessionOrphanWarning(entry.session.orphanSessions.count)! }) };
@@ -258,7 +259,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
     const providers = webOptions(workspace, actor, await describeProviders(actor.demo, actor.plan));
-    return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: LIMITS,
+    return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: { ...LIMITS, ...chatTimes(workspace) },
       scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true,
         tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
           paths: t.allow?.paths ?? [], deniedPaths: t.deny?.paths ?? [], hosts: t.allow?.hostAllowlist ?? [], binaries: t.allow?.binariesAllowlist ?? [],
@@ -292,7 +293,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     checkStart(entry);
     const previousLeases = taskLeaseIds(entry);
     // The lifetime clock starts no later than the lease, so the sweeper stops the runtime before the lease expires.
-    entry.runtimeStartedAt = Date.now();
+    entry.runtimeStartedAt = Date.now(); entry.times = chatTimes(workspace);
     // P2-37: the agent's signed prompt pack and A4 context plugin; an unverified one refuses here in a regulated workspace.
     if (trial && (d.trial?.practice || d.trial?.checksDigest)) {
       const { reserveTrialCheck } = await import("./nativeReplyCheck.js");
@@ -323,13 +324,13 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     entry.client = await AMCNativeClient.start(bindTaskWaitCheck(bindStudioTurn(bindStudioSteeringLaunch(chatProgram({ workspace, command, task: d, environment: childEnv,
       systemPrompt: agentContext.systemPrompt, leaseToken: lease?.token, unconfinedShell, validationConfig, credentialsHome: amcHome, credentialsFile: file,
       timeoutMs: REQUEST_TIMEOUT_MS, startupSignal: entry.startupAbort.signal }), d.taskId),
-      { turnTimeoutMs: d.trial ? REQUEST_TIMEOUT_MS : LIMITS.turnTimeoutMs, ...(typeof mode === "object" && mode.words ? { forkWords: mode.words } : {}),
+      { turnTimeoutMs: d.trial ? REQUEST_TIMEOUT_MS : entry.times.turnTimeoutMs, ...(typeof mode === "object" && mode.words ? { forkWords: mode.words } : {}),
         ...(d.trial || d.detached ? {} : { onLiveText: notice => { if (notice.sessionId === entry.descriptor.sessionId) entry.live.take(notice); },
           cancelOnWorkLimit: () => {
             if (!entry.turn || entry.state !== "running") return;
             entry.state = "cancel-requested";
             entry.turn.cancel();
-            entry.error = "The answer took longer than ten minutes, so AMC stopped it. What was written stays. Send a message to go on.";
+            entry.error = answerStopWords(entry.times);
           } }) }), () => ({ workspace, ...entry.descriptor }), id => approvals.raised(d, id)));
     checkStart(entry);
     if (input) assertNativeTaskInputCapability(entry.client.capabilities, input);
@@ -439,12 +440,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       }
     })();
   }
-  const { startAgain, wake } = nativeTaskWake({ workspace, turnTimeoutMs: LIMITS.turnTimeoutMs, capacity, settledRefresh, persist, stop,
-    timeLeft: entry => entry.runtimeStartedAt + LIMITS.lifetimeMs - SWEEP_MS - Date.now(), prepare: (actor, entry) => prepare(actor, entry, "resume") });
+  const { startAgain, wake } = nativeTaskWake({ workspace, capacity, settledRefresh, persist, stop,
+    timeLeft: entry => entry.runtimeStartedAt + entry.times.lifetimeMs - SWEEP_MS - Date.now(), prepare: (actor, entry) => prepare(actor, entry, "resume") });
   const sweep = setInterval(() => {
     // One sweep early on lifetime, so a runtime never outlives its lease (minted with the full lifetime).
     for (const entry of entries.values()) if (entry.client && !entry.finishing
-      && (Date.now() >= runtimeEnd(entry, LIMITS.lifetimeMs) - SWEEP_MS || (!entry.turn && entry.state !== "running" && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? entry.planStopsAt ? planPassStopWords : lifetimeStopWords : undefined);
+      && (Date.now() >= runtimeEnd(entry) - SWEEP_MS || (!entry.turn && entry.state !== "running" && Date.now() - entry.touchedAt >= LIMITS.idleTimeoutMs))) void stop(entry, entry.turn ? entry.planStopsAt ? planPassStopWords : lifetimeStopWords(entry.times) : undefined);
   }, SWEEP_MS);
   sweep.unref();
   const service: InternalTaskService = {
@@ -610,7 +611,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       assertContinuable(entry.descriptor);
       assertPersonal(actor, entry.descriptor);
       requireWeb(workspace, actor, entry.descriptor);
-      if (entry.descriptor.provider === "chatgpt" && (!await actor.plan?.signedIn() || Date.now() >= runtimeEnd(entry, LIMITS.lifetimeMs)))
+      if (entry.descriptor.provider === "chatgpt" && (!await actor.plan?.signedIn() || Date.now() >= runtimeEnd(entry)))
         throw new NativeTaskServiceError("CHATGPT_SIGN_IN", 409, "Open this chat again to check your ChatGPT sign-in.");
       assertNativeTaskData(input);
       const parsed = nativeTaskTurnSchema.safeParse(input);

@@ -14,6 +14,9 @@ import type { Entry } from "./nativeTaskEntry.js";
 import { TOO_LONG } from "./nativeTaskProjection.js";
 import { NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskState } from "./nativeTaskTypes.js";
 
+/** A pass of a ChatGPT plan is good for about an hour. After this time the next message gets a new one. */
+const PLAN_PASS_MS = 50 * 60_000;
+
 /** The chat holds one of the places: its process runs, or is being started. */
 export const inUse = (entry: Entry): boolean => !!entry.client || !!entry.preparation || entry.state === "starting";
 
@@ -143,7 +146,6 @@ function recoverInterrupted(workspace: string, sessionId: string, entry: Entry):
 export interface WakeHooks {
   readonly workspace: string;
   /** How long one answer may take, and how long a process may still live at `now`. */
-  readonly turnTimeoutMs: number;
   timeLeft(entry: Entry): number;
   capacity(needed: number, allowIdle: boolean): void;
   settledRefresh(entry: Entry): Promise<boolean>;
@@ -205,10 +207,12 @@ export function nativeTaskWake(hooks: WakeHooks): {
     return signal;
   }
 
+  /** The program has the time of one whole answer. The pass of a ChatGPT plan ends earlier, so there its age counts. */
+  const lasts = (entry: Entry): boolean => entry.planStopsAt === undefined ? hooks.timeLeft(entry) >= entry.times.turnTimeoutMs : Date.now() - entry.runtimeStartedAt < PLAN_PASS_MS;
   /** Before a message is admitted: the chat's process runs, and has at least the time that one answer may take. */
   async function wake(actor: NativeTaskActor, entry: Entry): Promise<AbortSignal> {
     if (entry.preparation || entry.finishing) throw new NativeTaskServiceError("TURN_BUSY", 409, BUSY.starting!);
-    if (entry.client && entry.state === "idle" && hooks.timeLeft(entry) >= hooks.turnTimeoutMs) return entry.startupAbort.signal;
+    if (entry.client && entry.state === "idle" && lasts(entry)) return entry.startupAbort.signal;
     if (entry.client) await hooks.stop(entry);
     const signal = await startAgain(actor, entry);
     if (entry.state === "failed") throw new NativeTaskServiceError("RESUME_REFUSED", 409, `${entry.error} Your message was not sent.`);

@@ -65,8 +65,8 @@ export async function personalLaunch(actor: NativeTaskActor, entry: Entry): Prom
   return secret;
 }
 
-export function runtimeEnd(entry: Entry, lifetime: number): number {
-  return Math.min(entry.runtimeStartedAt + lifetime, entry.planStopsAt ?? Infinity);
+export function runtimeEnd(entry: Entry): number {
+  return Math.min(entry.runtimeStartedAt + entry.times.lifetimeMs, entry.planStopsAt ?? Infinity);
 }
 
 export async function endPlanChats(entries: Iterable<Entry>, principalId: string, stop: (entry: Entry) => Promise<void>): Promise<void> {
