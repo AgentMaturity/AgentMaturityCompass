@@ -25,6 +25,7 @@ import { observe, loadReviews, projectLink, record, recordActs } from "./chat/re
 import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { decide, readRequests } from "./chat/requests.js";
 import { plans } from "./chat/workView.js";
+import { notice as noticeWish, rememberActs } from "./chat/remember.js";
 import { talk } from "./chat/talk.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
@@ -260,12 +261,14 @@ const acts = {
   ...helpActs,
   ...twoActs,
   ...wayActs,
+  ...rememberActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
-  send(_, __, api) {
+  send(_, button, api) {
     if (api.state.pending || api.state.stale) return;
     if (api.state.readOnly) return api.draw({ notice: "Only an operator or owner can send messages." });
     if (now(api.state).busy && api.state.chat?.task.tools === "workspace") return steer(api);
     if (!api.state.ai && field().value.trim()) return firstSend(api);
+    if (!now(api.state).busy && button?.dataset.act !== "idea") noticeWish(api, field().value);
     if (api.state.ai?.helperId) return ask(api, field().value, api.state.files);
     void ask(api, field().value, api.state.files);
     return undefined;

@@ -178,5 +178,8 @@ export const used = (id, turn) => maybe("about", async () => {
 export const signal = (name, id) => maybe("about", async () => (await change(`${ABOUT}/signals`, { signal: name, chat: id })).ask, null);
 export const answerAsk = (id, body) => change(`${ABOUT}/asked/${id}`, body);
 export const forgetLine = (id) => change(`${ABOUT}/lines/${id}`, {}, "DELETE");
+/** One sentence that the person told an AI in a chat: for every chat, or for the folder. The error of a refusal is for the person. */
+export const rememberThis = (text) => change(`${ABOUT}/lines`, { text });
+export const rememberHere = (text) => change("/api/v1/instructions/lines", { text });
 export const skills = async () => !owner(getCurrentUser()) ? [] : maybe("skills", async () =>
   (await apiNativeRequest("/api/v1/skills")).skills.filter(({ state }) => state === "ready"), []);

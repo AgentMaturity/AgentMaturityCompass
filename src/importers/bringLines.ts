@@ -40,9 +40,12 @@ const bare = (raw: string): string => raw.replace(/^[\s>]+/, "").replace(/^(?:[-
 const startsPoint = (raw: string): boolean => /^\s*(?:[-*+•–]|\d{1,3}[.)])\s/.test(raw);
 const endsSentence = (point: string): boolean => /[.!?…][)"'”’]*(?:\s*\([^()]{1,40}\))?$/.test(point);
 
+/** What a sentence says it is about, or `otherwise`. */
+export const kindOfWords = (text: string, otherwise: LineKind = "work"): LineKind => SAYS.find(([says]) => says.test(text))?.[1] ?? otherwise;
+
 function asLine(point: string, below: LineKind): BringLine {
   const unsure = UNSURE.test(point), text = plainLine(point.replace(UNSURE, "")), holds = identifiersIn(text), shown = holds.includes(SECRET) ? null : text;
-  return { kind: SAYS.find(([says]) => says.test(text))?.[1] ?? below, text: shown, tooLong: shown !== null && shown.length > LINE, holds, unsure };
+  return { kind: kindOfWords(text, below), text: shown, tooLong: shown !== null && shown.length > LINE, holds, unsure };
 }
 
 /** The points of a text, each with the kind of its heading. When its lines are `wrapped`, a sentence that goes on in the next line is one point. */
