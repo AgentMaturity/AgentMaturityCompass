@@ -26,6 +26,12 @@ start a provider server.
 
 `provider="stub"` is a local recording demonstration with a canned answer, and remains the Python compatibility default. It does not establish real provider access or successful model work.
 
+## Ask one question
+
+`ask("Why did this fail?", ai="ollama/llama3.2", files=["error.log"]).answer` starts `amc ask` once and gives back its answer and its signed
+record. `watch_approvals(show_to_a_person, …)` starts an agent and calls your function when a step waits for a yes. Both stand in
+[the guide of the kits](../../docs/NATIVE_SDK.md#one-question-one-answer).
+
 ## Receive committed updates and cancel
 
 ```python

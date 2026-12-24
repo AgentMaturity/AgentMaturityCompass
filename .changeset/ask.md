@@ -14,6 +14,8 @@ A question takes a pipe along now. `cat error.log | amc agent-loop run "Why did 
 
 A ready workflow in `amc-action/review` lets an AI review each new pull request on GitHub. The remarks stand on the lines, and the signed records lie in the run as files. One job reads and holds the key; the other one writes comments and never sees it. It approves nothing. Nobody has tried it on GitHub yet.
 
+Programs can ask one question: `ask()` in TypeScript and in Python gives back the answer, an object with `shape`, and the signed record. `watchApprovals()` and `watch_approvals()` start an agent and call a function when a step waits for the yes of a person. The function only tells. `denyApproval()` and `agent.deny()` record the no of a person.
+
 freeze-exception: SH-UI - `amc ask` Ask one question and get only the answer.
 freeze-exception: SH-UI - `amc editor` Show the text that puts AMC into Zed or JetBrains.
 freeze-exception: SH-UI - `amc review` Let an AI look for mistakes in the changes of this folder.
