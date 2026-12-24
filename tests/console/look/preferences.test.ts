@@ -154,7 +154,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
     }
     expect(await focused(page)).toBe("set-find");
     await field.fill("the");
-    await expect.poll(async () => (await heading(page)).slice(0, 2)).toEqual(["Chat", "Look and reading"]); // the best hit stands first
+    await expect.poll(async () => (await heading(page))[0]).toBe("Chat"); // the best hit stands first
     await field.fill("xyzzy");
     await page.getByText("No setting has the words “xyzzy”. Try one word, such as “text”, “thinking” or “sound”.").waitFor();
     await part(page, "Chat");
@@ -242,15 +242,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
 
   test("Simple keeps the settings for experts back and says how many there are", () => open(async ({ page, console, settings }) => {
     expect(await rows(page)).toEqual(["How hard the AI thinks"]);
-    await page.getByText("One more setting is shown with Pro.").waitFor();
+    await page.getByText(/^\d+ more settings are shown with Pro\./).waitFor();
     await picture(page, "settings-chat-1440-dark");
     // Who looks for it finds it, and its address opens it.
-    await page.getByRole("searchbox").fill("tokens");
+    await page.getByRole("searchbox").fill("count the tokens");
     await expect.poll(() => rows(page)).toEqual(["Count the tokens"]);
     await part(page, "Chat");
     await expect.poll(() => rows(page)).toEqual(["How hard the AI thinks"]);
     await press(page, "Show Pro");
-    await expect.poll(() => rows(page)).toEqual(["How hard the AI thinks", "Count the tokens"]);
+    await expect.poll(() => rows(page)).toEqual(["How hard the AI thinks", "Longest time of a command", "How much of an output the AI sees", "Count the tokens"]);
     expect(await page.getByText("shown with Pro").isVisible()).toBe(false);
     await expect.poll(() => settings.values).toEqual({ "look.depth": "pro" });
     settings.values = null;

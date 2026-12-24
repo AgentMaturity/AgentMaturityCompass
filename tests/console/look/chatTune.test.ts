@@ -242,7 +242,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
     return withChat(browser, async ({ page }) => {
       await openBox(page);
       const why = 'Your usual choice "Hard" does not count here.';
-      expect([await levels(page).inputValue(), await box(page).locator(".s-note").innerText()]).toEqual(["auto", `${why} AMC does not know which levels this model has. Choose one for this chat to try it.`]);
+      expect([await levels(page).inputValue(), await box(page).locator("#set-chat-effort-row .s-note").innerText()]).toEqual(["auto", `${why} AMC does not know which levels this model has. Choose one for this chat to try it.`]);
       await levels(page).selectOption("Hard");
       await expect.poll(() => marked(page)).toBe(1);
       expect(await box(page).innerText()).not.toContain(why); // now it does
@@ -427,13 +427,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
 
   /* ---- everybody can use it ---- */
 
-  test("in a low window the box finds a place where all of it is in sight", () => {
+  for (const [depth, sight] of [["simple", "all of it is in sight"], ["pro", "all of it can be reached"]] as const) test(`in a low window the box finds a place where ${sight}, ${depth}`, () => {
     const chats = saying();
-    chats.settings.values = { "chat.effort": "high", "look.depth": "pro" }; // the most words: why the usual choice does not count
+    chats.settings.values = { "chat.effort": "high", "look.depth": depth }; // the most words: why the usual choice does not count
     return withChat(browser, async ({ page }) => {
       for (const [width, height] of [[1024, 700], [1280, 720], [1366, 768], [1440, 900], [1920, 1080]] as const) {
         await page.setViewportSize({ width, height });
         await openBox(page);
+        if (depth === "pro") await box(page).locator(".c-tuned").scrollIntoViewIfNeeded(); // more rows than a low window holds
         const seen = await box(page).evaluate((element) => {
           const { top, bottom } = element.getBoundingClientRect();
           return { inTheWindow: top >= 0 && bottom <= innerHeight, whole: element.querySelector(".c-tuned")!.getBoundingClientRect().bottom <= bottom };
