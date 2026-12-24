@@ -1,8 +1,9 @@
 import type { CommandLimitOptions } from "../agent/commandLimits.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
+import { forOneStart, startOptions, type StartOptions } from "../cli/ask/forOneStart.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { chatChoices, programOptions, type ChatAi } from "../settings/chatSettings.js";
-import { settingsOf } from "../settings/settingsStore.js";
+import { settingsFrom, settingsOf } from "../settings/settingsStore.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
@@ -27,27 +28,34 @@ export function chatDefaults(workspace: string, provider: string, model: string 
 /**
  * How hard the AI thinks in a new chat, as the person usually wants it (docs/SETTINGS.md), or as the AI needs it. A flag
  * about thinking leaves all of it to the person. A chat that goes on keeps what it started with, so there only the needs
- * of the AI count.
+ * of the AI count. A setting typed for this start (`--set`) comes before the kept ones, and before the chat of a copy.
  */
-export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget">, ai: ChatAi):
-  { readonly flags: Pick<NativeChatOptions, "effort">; readonly note?: string } {
-  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: {} };
-  const mine = settingsOf(terminalPerson(workspace), { workspace });
-  const { value, from, note } = chatChoices(ai, mine).find(choice => choice.id === "chat.effort")!;
-  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: {} };
+export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget">, ai: ChatAi):
+  { readonly flags: Pick<NativeChatOptions, "effort"> & StartOptions; readonly note?: string } {
+  const asked = typed.session === undefined ? forOneStart(typed.set) : {}, level = asked["chat.effort"], more = startOptions(asked, ai);
+  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: more };
+  const mine = level === undefined ? settingsOf(terminalPerson(workspace), { workspace }) : settingsFrom({ "chat.effort": level });
+  const { value, from, note } = chatChoices(ai, mine, {}, level !== undefined).find(choice => choice.id === "chat.effort")!;
+  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined && level === undefined)) return { flags: more };
   // The note matters where the AI decides, or where the person's own choice does not count.
-  return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
+  return { flags: value === "auto" ? more : { ...more, effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note: level === undefined ? note : note.replace("Your usual choice", "The choice for this chat") } : {}) };
 }
 
-/** The numbers for commands: what was typed, then what a chat that goes on began with, or for a new one what the person usually wants. */
-export function chatCommandLimits(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "commandMinutes" | "commandOutputKb">, before: CommandLimitOptions | null = null): CommandLimitOptions {
+const COMMAND_NUMBERS = ["chat.command-time", "chat.command-output"] as const;
+
+/** The numbers for commands: what counts for this start (`--set`), what was typed, then what a chat that goes on began with, or for a new one what the person usually wants. */
+export function chatCommandLimits(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "commandMinutes" | "commandOutputKb">, before: CommandLimitOptions | null = null): CommandLimitOptions {
+  const asked = typed.session === undefined ? forOneStart(typed.set) : {};
   let from = before ?? {};
   if (typed.session === undefined && typed.forkFrom === undefined) {
     const mine = settingsOf(terminalPerson(workspace), { workspace });
-    const { commandMinutes: minutes, commandOutputKb: kb } = programOptions("", Object.fromEntries((["chat.command-time", "chat.command-output"] as const).map(id => [id, mine.get(id)])));
+    const { commandMinutes: minutes, commandOutputKb: kb } = programOptions("", Object.fromEntries(COMMAND_NUMBERS.map(id => [id, mine.get(id)])));
     from = { commandMinutes: minutes?.toString(), commandOutputKb: kb?.toString() };
   }
-  return { commandMinutes: typed.commandMinutes ?? from.commandMinutes, commandOutputKb: typed.commandOutputKb ?? from.commandOutputKb };
+  return {
+    commandMinutes: asked["chat.command-time"]?.toString() ?? typed.commandMinutes ?? from.commandMinutes,
+    commandOutputKb: asked["chat.command-output"]?.toString() ?? typed.commandOutputKb ?? from.commandOutputKb
+  };
 }
 
 /**

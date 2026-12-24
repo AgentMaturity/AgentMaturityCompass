@@ -2,6 +2,7 @@ import type { Command } from "commander";
 import { COMMAND_MINUTES, COMMAND_OUTPUT_KB, commandLimitsOf } from "../agent/commandLimits.js";
 import { startAcpStdio } from "./acpStdioMain.js";
 import { serveAcpStartupRefusal } from "./acpStartupRefusal.js";
+import { openKeyForEditor } from "./editorKey.js";
 import { NATIVE_DETACHED_TASK_ENV, NATIVE_TRIAL_REVIEW_ENV, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "./acpRuntimeContracts.js";
 import { takeNativeTaskLease } from "./nativeTaskLease.js";
 import { takeNativeTaskSteeringId } from "./acpSteering.js";
@@ -37,6 +38,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--tools <mode>", "none, workspace, or web for a signed Studio chat", "none")
     .option("--unsafe-unconfined-shell", "macOS without Seatbelt only: offer the native shell UNCONFINED, with your full user rights; ignored where Seatbelt or Bubblewrap confines it, refused on Windows")
     .option("--trust-workspace", "trust this workspace's signed configuration (key set, tools policy and presets) on this machine, recording the consent in the AMC home; otherwise a workspace this machine never trusted is refused (AMC_TRUST_WORKSPACE=1 for headless hosts)")
+    .option("--keep-chats", "Put a chat aside when the editor closes it, and list these chats so that the editor can go on with one")
     .option("--ask-user", "Send ask_user to the client as _amc/ask_user and sign its answer host-side; requires workspace tools")
     .option("--web-search-searxng <origin>", "Opt-in web_search provider: a SearXNG JSON origin, also granted under web_search in the signed tools policy")
     .option("--expected-tools-digest <sha256>", "Refuse any workspace tool call after its signed policy digest changes")
@@ -81,6 +83,7 @@ export function registerAcpCommands(program: Command): void {
       tools: string;
       unsafeUnconfinedShell?: boolean;
       askUser?: boolean;
+      keepChats?: boolean;
       webSearchSearxng?: string;
       expectedToolsDigest?: string;
       workspaceTool?: string[];
@@ -119,6 +122,7 @@ export function registerAcpCommands(program: Command): void {
         const leaseToken = takeNativeTaskLease();
         const taskId = takeNativeTaskSteeringId();
         const compaction = compactionFromFlags(opts);
+        openKeyForEditor(process.cwd());
         handle = startAcpStdio({
           ...(taskId === undefined ? {} : { steeringTaskId: taskId }),
           ...(sdk === "sdk" || sdk === "denied" ? { sdkSteering: sdk } : {}),
@@ -135,6 +139,7 @@ export function registerAcpCommands(program: Command): void {
           ...(opts.unsafeUnconfinedShell === true ? { unconfinedShell: true } : {}), ...commandLimitsOf(opts),
           ...(opts.trustWorkspace === true ? { trustWorkspace: true } : {}),
           ...(opts.askUser === true ? { askUser: true } : {}),
+          ...(opts.keepChats === true ? { keepChats: true } : {}),
           ...(opts.webSearchSearxng === undefined ? {} : { webSearchSearxng: opts.webSearchSearxng }),
           ...(opts.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: opts.expectedToolsDigest }),
           ...(opts.workspaceTool === undefined ? {} : { toolNames: opts.workspaceTool }),

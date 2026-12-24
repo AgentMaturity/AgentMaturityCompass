@@ -11,6 +11,7 @@ import { now, openChat, refresh } from "./flow.js";
 import { nameOfChat } from "./list.js";
 import { menu } from "./menus.js";
 import { canAskBoth } from "./two.js";
+import { canScript, scriptBox } from "./script.js";
 import { archive } from "./send.js";
 import { act, answerAsk, canForget, canMove, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
@@ -72,13 +73,15 @@ function page(index, _, api) {
 }
 
 /** A name that every system takes for a file. */
-const fileName = (name) => `${name.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "chat"}.md`;
-function saveText(name, text) {
-  const href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
-  const link = Object.assign(document.createElement("a"), { download: fileName(name), href });
+const fileName = (name) => name.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "chat";
+function saveText(name, text, ending = "md") {
+  const href = URL.createObjectURL(new Blob([text], { type: ending === "md" ? "text/markdown" : "text/plain" }));
+  const link = Object.assign(document.createElement("a"), { download: `${fileName(name)}.${ending}`, href });
   link.click();
   setTimeout(() => URL.revokeObjectURL(href), 60_000);
 }
+/** The question itself, with nothing added, for `amc ask - < question.txt`. */
+const saveQuestion = (_, __, api) => saveText("question", now(api.state).turns.at(-1).you, "txt");
 const save = (index, _, api) => saveText(nameNow(api), `${turnAt(api, index).say}\n`);
 
 /** A copy of the chat up to one answer. The old chat stays as it is. */
@@ -138,7 +141,7 @@ const wayOut = ({ can, chat: { task } }) => (canForget(can) && task.tools === "n
 function chatMenu(_, button, api) {
   const { task } = api.state.chat, out = GONE[wayOut(api.state)];
   menu(api, button, nameNow(api), html`${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
-    ${line("save", "Save it as a file", { act: "save-chat" })}${
+    ${line("save", "Save it as a file", { act: "save-chat" })}${canScript(now(api.state)) && line("computer", "Do this from a script", { act: "script" })}${
       task.trial ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
         : !task.helperId && line("close", out.line, { act: "gone", text: out.small })}`, "c-right");
 }
@@ -202,5 +205,5 @@ export const acts = {
   "go-on": (_, __, api) => ask(api, GO_ON),
   copy: copyAnswer, more, language, page, save, branch, print: () => print(),
   used: usedBox, forget, yes, no,
-  "chat-menu": chatMenu, name: nameBox, rename: keepName, "save-chat": saveChat, gone, "gone-yes": goneYes
+  "chat-menu": chatMenu, name: nameBox, rename: keepName, "save-chat": saveChat, script: scriptBox, "save-question": saveQuestion, gone, "gone-yes": goneYes
 };

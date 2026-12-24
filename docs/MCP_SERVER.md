@@ -23,6 +23,8 @@ curl -fsSL https://agentmaturity.co/install.sh | sh
 # 3. Ask your AI assistant: "What's the trust score for my agent?"
 ```
 
+The page Connections shows the line for each assistant: choose "Pro", then "Connect something". Use the assistant in the folder where AMC works.
+
 Or print ready-to-paste configs:
 
 ```bash
@@ -77,6 +79,29 @@ File: `.vscode/mcp.json`. VS Code keeps the servers of this file under `servers`
 ```json
 {
   "servers": {
+    "amc": {
+      "command": "amc",
+      "args": ["mcp", "serve"]
+    }
+  }
+}
+```
+
+### Codex
+AMC does not check whether your version of Codex reads this text. The same is true for Zed.
+
+File: `~/.codex/config.toml`. You can also let Codex write it: `codex mcp add amc -- amc mcp serve`.
+```toml
+[mcp_servers.amc]
+command = "amc"
+args = ["mcp", "serve"]
+```
+
+### Zed
+File: `~/.config/zed/settings.json`. To put AMC itself into Zed as an assistant, use `amc editor zed` ([AMC in your editor](ACP.md)).
+```json
+{
+  "context_servers": {
     "amc": {
       "command": "amc",
       "args": ["mcp", "serve"]

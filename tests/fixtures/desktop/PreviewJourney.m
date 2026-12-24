@@ -59,7 +59,7 @@ static void fail(NSString *step) {
 - (NSUInteger)fileCount {
   return self.inboxMode || self.pairMode ? 2 : 4;
 }
-- (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple completion:(void (^)(NSArray<NSURL *> *))finish {
+- (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple on:(NSWindow *)window completion:(void (^)(NSArray<NSURL *> *))finish {
   if (!check || multiple || self.saved != self.fileCount || self.picked >= self.fileCount) fail(@"file picker");
   if (self.pairMode) {
     if (!self.evidence || !self.privateFile) fail(@"missing draft");

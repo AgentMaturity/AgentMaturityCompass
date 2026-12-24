@@ -77,7 +77,8 @@ export async function installedInvites(app: string) {
     const binary = join(home, "check-desktop-invites");
     const env = { HOME: home, PATH: "/usr/bin:/bin:/usr/sbin:/sbin", TMPDIR: home };
     execFileSync("/usr/bin/clang", ["-fobjc-arc", "-framework", "Cocoa", "-framework", "WebKit", "-framework", "Security",
-      "-framework", "UniformTypeIdentifiers", "tests/a4/desktopInvite.m", "-o", binary], { env, timeout: 60_000 });
+      "-framework", "UniformTypeIdentifiers", "-framework", "UserNotifications", "-framework", "ServiceManagement", "-framework", "Carbon",
+      "tests/a4/desktopInvite.m", "-o", binary], { env, timeout: 60_000 });
     const cookie = await fixtureSessionCookie(workspace, server.url, "a4-owner", "p235-owner-password");
     if (!cookie.startsWith("amc_session=")) throw new Error("The fixture owner cannot start a local session.");
     const url = server.url + "/console/a4Project?project=" + project.projectId + "&stage=aspire";

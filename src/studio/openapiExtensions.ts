@@ -4,6 +4,7 @@ import { aboutYouOperations } from "./aboutYouOpenapi.js";
 import { fenceOperations } from "./fenceOpenapi.js";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "./nativeTaskOpenapi.js";
 import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
+import { programPassOperations } from "./programPassOpenapi.js";
 import { projectTraceEndpoints, projectTraceSchemas } from "./projectTraceOpenapi.js";
 import { keptSettingsOperations, settingsOperations } from "./settingsOpenapi.js";
 import { skillsOperations } from "./skillsOpenapi.js";
@@ -16,6 +17,7 @@ export function studioExtensionPaths() {
     ...operatorEndpoints(),
     ...skillsOperations(),
     ...bringOperations(),
+    ...programPassOperations(),
     ...aboutYouOperations(),
     ...settingsOperations(),
     ...keptSettingsOperations(),

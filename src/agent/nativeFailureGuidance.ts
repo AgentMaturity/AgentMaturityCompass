@@ -24,6 +24,7 @@ const GUIDANCE = {
   AMC_AGENT_RULES_REFUSED: ["AMC could not check the rules of this agent, so nothing runs for it. No question was sent to an AI company.", `Run amc verify all. ${STORE_RECOVERY} If the agent is still refused, an owner must check and save its rules again.`],
   DATA_FLOW_REFUSED: ["Protected-data admission refused this model request before it was sent (P2-02).", "Inspect the recorded refusal reason, processor and purpose, then the signed processor registry (.amc/dataflow/processors.yaml) the operator maintains. Do not retry the same request or remove the registry to bypass admission."],
   AMC_MANAGED_MODEL_REFUSED: ["Your organisation's floor on this machine does not allow this model or provider address, so AMC refused the request before sending it.", "Run amc managed show to see the models your organisation allows, and start the run with one of them (--provider, --model). Only an administrator can change the floor (docs/MANAGED_POLICY.md)."],
+  KILL_SWITCH_ACTIVE: ["An owner stopped AMC or this agent, so AMC sent no question to an AI.", "An owner can look at the stop and end it in AMC under Agents."],
   AMC_RESIDENCY_EGRESS_BLOCKED: ["AMC's residency check refused the model request before sending it.", "Run amc residency status in the workspace folder to see what the registry declares; an owner declares the destination, with its region, and signs the registry with amc residency init --file <registry.yaml> (docs/OPS_HARDENING.md, Residency routing). Do not remove the registry to bypass the check."],
   AMC_EVIDENCE_INTEGRITY: ["Workspace evidence failed verification before a session start or budget admission.", "Run amc verify in the workspace folder: it lists every finding and the row that failed. Rows written with AMC_NO_SIGN=1, or edited rows, fail verification; restore the original evidence. Do not delete or rewrite evidence to bypass this."],
   AMC_PROMPT_HOOK_UNTRUSTED: ["This workspace's prompt hooks (.amc/hooks.json) are not trusted on this machine, so AMC refused the prompt before it was queued. Nothing was sent to the model.", "In the workspace folder run amc native-extension hooks inspect to review the hooks and the files they run, then trust them with the amc native-extension hooks trust command it prints."],
@@ -98,7 +99,7 @@ export function nativeFailureGuidance(code: unknown, status?: unknown): NativeFa
 export function liveNativeFailureGuidance(error: unknown): NativeFailureGuidance {
   if (error instanceof DataFlowRefused) return nativeFailureGuidance(error.code);
   const code = own(error, "code");
-  if (code === "AMC_AGENT_RULES_REFUSED" || code === "AMC_NATIVE_BUDGET_REFUSED" || code === "AMC_MANAGED_MODEL_REFUSED") return nativeFailureGuidance(code);
+  if (code === "AMC_AGENT_RULES_REFUSED" || code === "AMC_NATIVE_BUDGET_REFUSED" || code === "AMC_MANAGED_MODEL_REFUSED" || code === "KILL_SWITCH_ACTIVE") return nativeFailureGuidance(code);
   const failure = own(error, "failure");
   return own(failure, "code") === code && typeof code === "string"
     ? nativeFailureGuidance(code, own(failure, "status")) : nativeFailureGuidance("UNKNOWN");

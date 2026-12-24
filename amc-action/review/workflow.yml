@@ -1,0 +1,35 @@
+# Copy this file to .github/workflows/amc-review.yml in your project. Change the two lines that say so,
+# and put a commit of AMC that you looked at into the two places <reviewed-commit-sha>.
+name: AMC review
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+permissions: {}
+jobs:
+  review:
+    # This job holds the key of the AI. It can read the project and write nothing there.
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.review.outputs.sha256 }}
+    steps:
+      - id: review
+        uses: AgentMaturity/AgentMaturityCompass/amc-action/review@<reviewed-commit-sha>
+        with:
+          ai: anthropic/claude-opus-4-5 # Change this: the AI that reviews.
+        env:
+          AMC_CI_PROVIDER_KEY: ${{ secrets.ANTHROPIC_API_KEY }} # Change this: the name of its key in your project.
+  comment:
+    # This job writes the comments. It never sees the key.
+    needs: review
+    if: needs.review.outputs.sha256 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: AgentMaturity/AgentMaturityCompass/amc-action/review/comment@<reviewed-commit-sha>
+        with:
+          sha256: ${{ needs.review.outputs.sha256 }}

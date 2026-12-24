@@ -180,7 +180,6 @@ import {
   generateFleetComplianceReport,
   listFleetGovernancePolicies,
   listFleetSlos,
-  tagFleetAgentEnvironment,
   type FleetHealthDashboard
 } from "./fleet/governance.js";
 import {
@@ -193,7 +192,7 @@ import {
 } from "./fleet/trustComposition.js";
 import { registerPassportCard } from "./cli/passportCard.js";
 import { registerAgentAdd } from "./cli/agentAdd.js";
-import { fleetStatusExtras, fleetTagOwner, fleetTrustReceipts, type FleetStatusOptions } from "./fleet/fleetCli.js";
+import { fleetStatusExtras, fleetTag, fleetTrustReceipts, type FleetStatusOptions } from "./fleet/fleetCli.js";
 import {
   createDag,
   appendDagNode,
@@ -257,6 +256,7 @@ import { registerSessionCommands } from "./cli-session-commands.js";
 import { registerDsarCommands } from "./cli-subject-rights-commands.js";
 import { registerMemoryCommands } from "./cli-memory-commands.js";
 import { registerAboutYouCommands } from "./cli-about-you-commands.js";
+import { registerAutomationCommands } from "./cli-automation-commands.js";
 import { registerSettingsCommands } from "./cli-settings-commands.js";
 import { registerSpillCommands } from "./cli-spill-commands.js";
 import { registerWireCommands } from "./wire/wireCli.js";
@@ -324,7 +324,7 @@ import { buildDashboard } from "./dashboard/build.js";
 import { serveDashboard } from "./dashboard/serve.js";
 import { assignOwnership, createCommitmentPlan, learnQuestion } from "./eoc/flows.js";
 import inquirer from "inquirer";
-import { assertOwnerMode, getMode, leaveAgentMode, setMode, type AMCMode } from "./mode/mode.js";
+import { assertCommandAllowed, assertOwnerMode, getMode, leaveAgentMode, setMode, type AMCMode } from "./mode/mode.js";
 import { writeRuntimeFirewallPolicyAsync, migrateRuntimeFirewallPolicySignatureAsync } from "./runtime/firewallPolicyAsync.js";
 import { installFatalHandlers } from "./runtime/fatalDiagnostic.js";
 import { changeVaultPassphraseInteractive, initVaultInteractive, lockVaultNow, printVaultPassphraseChange, promptPassphrase, unlockVaultInteractive, vaultStatusNow } from "./vault/vaultCli.js";
@@ -2179,7 +2179,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     const { liveWorkspace } = await import("./adapters/watchChange.js");
     await liveWorkspace(explicit);
   }
-  if (path.length > 0) assertOwnerMode(commandRoot, path);
+  if (path.length > 0) assertCommandAllowed(commandRoot, path);
   await beforeCommandUpdate(path, actionCommand, !path && opensFrontDoor(commandRoot));
   if (path === "chat" && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot))
     ensureInstantWorkspace(commandRoot, "default");
@@ -2868,7 +2868,11 @@ program
             // If --apply was also set, auto-apply on drift
             if (opts.apply) {
               const targetFile = typeof opts.apply === "string" ? opts.apply : undefined;
-              await doApply(guide, targetFile, fs, path);
+              // A file that AMC leaves as it is does not end the watch. Ctrl+C at the question does.
+              await doApply(guide, targetFile, fs, path).catch((error: unknown) => {
+                if (error instanceof Error && error.name === "ExitPromptError") throw error;
+                console.error(chalk.red(`  [${now}] ${toErrorMessage(error)}`));
+              });
             }
           } else {
             console.log(`  [${now}] Initial: L${guide.currentLevel} | ${guide.sections.length} gaps | Guides written to ${guidesDir}`);
@@ -5383,7 +5387,7 @@ program
   .option("--question-set <version>", "assessment question set: legacy or lifecycle")
   .option("--industry-pack-weights", "deprecated: has no effect (Industry Pack weighting was removed in 2.0.0)", false)
   .option("--json", "emit structured JSON output", false)
-  .option("--fix", "after scoring, generate a signed one-command fix plan to improve the agent", false)
+  .option("--fix", "after scoring, save a plan with a next step for every weak area", false)
   .action(
     async (opts: {
       window: string;
@@ -5590,15 +5594,15 @@ program
         printLabelledReport(renderUnifiedResult(result, { ci: opts.ci, claimLine: formatClaimLabel(renderClaimLabel(claim), "cli") }));
       }
 
-      // One-command fix: generate a signed plan to improve the agent
+      // Save the next steps for every weak area
       if (opts.fix && !result.incomplete) {
         try {
-          const { buildAgentFixPlan, writeAgentFixPlan, renderAgentFixPlanText } = await import("./mechanic/agentFixPlan.js");
-          const fixPlan = buildAgentFixPlan({ result, agentId, now: Date.now() });
+          const { agentStation, buildAgentFixPlan, writeAgentFixPlan, renderAgentFixPlanText } = await import("./mechanic/agentFixPlan.js");
+          const fixPlan = buildAgentFixPlan({ result, agentId, station: agentStation(workspace, agentId), hasVault: vaultStatusNow(workspace).exists, now: Date.now() });
           const fixWritten = writeAgentFixPlan({ plan: fixPlan, workspace, stamp: result.diagnosticRunId ?? String(result.ts) });
           if (!opts.json) {
             console.log("");
-            console.log(chalk.hex('#4AEF79')(`  \u2699 AMC Fix \u2014 ${fixPlan.stepCount} improvement${fixPlan.stepCount === 1 ? "" : "s"} generated, staged, and signed`));
+            console.log(chalk.hex('#4AEF79')(`  \u2699 AMC Fix: ${fixPlan.stepCount} improvement${fixPlan.stepCount === 1 ? "" : "s"} to review`));
             console.log(renderAgentFixPlanText(fixPlan));
             console.log(chalk.gray(`  Plan: ${fixWritten.planMarkdownPath}`));
           }
@@ -14460,9 +14464,9 @@ fleetPolicy
     console.log(chalk.green(`Fleet policy applied: ${result.policy.policyId}`));
     console.log(`Scope: ${result.environment}`);
     console.log(`Agents updated: ${result.updatedAgentIds.length}`);
-    if (result.updatedAgentIds.length > 0) {
-      console.log(`- ${result.updatedAgentIds.join(", ")}`);
-    }
+    if (result.updatedAgentIds.length > 0) console.log(`- ${result.updatedAgentIds.join(", ")}`);
+    for (const row of result.notUpdated) console.log(chalk.yellow(`Not updated: ${row.agentId}. ${row.reason}`));
+    if (result.notUpdated.length > 0) process.exitCode = 1;
     console.log(`State: ${result.statePath}`);
   });
 
@@ -14488,21 +14492,7 @@ fleet
   .command("tag")
   .description("Tag an agent with an environment or a named owner")
   .argument("<agentId>").option("--env <environment>", "dev|staging|production").option("--owner <name>", "the person or team answerable for this agent")
-  .action((agentId: string, opts: { env?: string; owner?: string }) => {
-    fleetTagOwner(process.cwd(), agentId, opts);
-    if (opts.env === undefined) return;
-    const result = tagFleetAgentEnvironment({
-      workspace: process.cwd(),
-      agentId,
-      environment: opts.env
-    });
-    console.log(chalk.green(`Agent ${result.agentId} tagged as ${result.environment}`));
-    console.log(`Config: ${result.configPath}`);
-    console.log(`Signature: ${result.sigPath}`);
-    if (result.appliedPolicyId) {
-      console.log(`Applied policy: ${result.appliedPolicyId}`);
-    }
-  });
+  .action((agentId: string, opts: { env?: string; owner?: string }) => fleetTag(process.cwd(), agentId, opts));
 
 fleetSlo
   .command("define")
@@ -15743,25 +15733,13 @@ program
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .requiredOption("--requirement <req>", "waived requirement description")
   .requiredOption("--justification <text>", "justification for the waiver")
-  .requiredOption("--expires <ts>", "expiry timestamp (epoch ms) or duration e.g. 7d")
+  .requiredOption("--expires <ts>", "how long it lasts (7d, 12h, 30m) or a date in the future (YYYY-MM-DD)")
   .option("--created-by <who>", "who created this waiver", "operator")
   .action(async (opts: { agent?: string; requirement: string; justification: string; expires: string; createdBy: string }) => {
     const { registerPolicyDebtAsync } = await import("./governor/policyCanary.js");
+    const { readDebtExpiry } = await import("./governor/policyDebt.js");
+    const expiresTs = readDebtExpiry(opts.expires);
     const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
-    let expiresTs: number;
-    if (/^\d+$/.test(opts.expires)) {
-      expiresTs = parseInt(opts.expires, 10);
-    } else {
-      const match = opts.expires.match(/^(\d+)([dhm])$/);
-      if (match) {
-        const val = parseInt(match[1]!, 10);
-        const unit = match[2];
-        const ms = unit === "d" ? val * 86400000 : unit === "h" ? val * 3600000 : val * 60000;
-        expiresTs = Date.now() + ms;
-      } else {
-        expiresTs = Date.now() + 86400000; // default 1 day
-      }
-    }
     const entry = await registerPolicyDebtAsync({
       agentId,
       waivedRequirement: opts.requirement,
@@ -15788,7 +15766,7 @@ program
       console.log(`  ${d.debtId}: ${d.waivedRequirement} (expires ${new Date(d.expiresTs).toISOString()})`);
     }
     if (opts.all) {
-      const expired = getExpiredPolicyDebt(agentId);
+      const expired = getExpiredPolicyDebt(agentId, process.cwd());
       console.log(chalk.dim(`\nExpired: ${expired.length}`));
       for (const d of expired) {
         console.log(chalk.dim(`  ${d.debtId}: ${d.waivedRequirement}`));
@@ -19315,19 +19293,14 @@ program
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .requiredOption("--type <type>", "waiver|override|exception")
   .requiredOption("--reason <reason>", "reason for the debt")
-  .option("--expiry <expiry>", "expiry (e.g., 7d or epoch ms)", "7d")
+  .option("--expiry <expiry>", "how long it lasts (7d, 12h, 30m) or a date in the future (YYYY-MM-DD)", "7d")
   .option("--policies <policies>", "comma-separated affected policy IDs", "")
   .option("--risk <risk>", "LOW|MEDIUM|HIGH|CRITICAL", "MEDIUM")
   .option("--created-by <who>", "who created this", "operator")
   .action(async (opts: { agent?: string; type: string; reason: string; expiry: string; policies: string; risk: string; createdBy: string }) => {
-    const { addDebtEntryAsync } = await import("./governor/policyDebt.js");
+    const { addDebtEntryAsync, readDebtExpiry } = await import("./governor/policyDebt.js");
+    const expiryTs = readDebtExpiry(opts.expiry);
     const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
-    let expiryTs: number;
-    if (/^\d+$/.test(opts.expiry)) {
-      expiryTs = parseInt(opts.expiry, 10);
-    } else {
-      expiryTs = Date.now() + parseWindowToMs(opts.expiry);
-    }
     const entry = await addDebtEntryAsync(process.cwd(), {
       type: opts.type as never,
       reason: opts.reason,
@@ -23782,6 +23755,7 @@ registerLoginCommands(program);
 registerA4Commands(program);
 registerAboutYouCommands(program);
 registerSettingsCommands(program);
+registerAutomationCommands(program, ensureInstantWorkspace);
 guideTerminalCommands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {
   const args = argv.slice(2);

@@ -1,7 +1,7 @@
 import { beforeServiceUpdate, studioUpdateEnv } from "../setup/updateNotice.js";
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, openSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { constants, existsSync, fstatSync, openSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadGatewayConfig } from "../gateway/config.js";
 import { initActionPolicyAsync } from "../governor/actionPolicyEngine.js";
@@ -16,6 +16,7 @@ import { vaultExists, unlockVault, vaultStatus } from "../vault/vault.js";
 import { agentDashboardDir, buildDashboard } from "../dashboard/build.js";
 import { serveDashboard } from "../dashboard/serve.js";
 import { startGateway } from "../gateway/server.js";
+import { ensureContainedDir } from "../utils/containedFs.js";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -35,7 +36,6 @@ import {
   ensureAdminToken,
   processRunning,
   readStudioState,
-  studioDir,
   studioLogsDir,
   writeStudioState,
   type StudioState
@@ -86,10 +86,12 @@ function ensureDemoVaultPassphrase(hostDir: string): string {
   return generated;
 }
 
+/** The folder of the logs in this workspace. A link in its place is refused, so nothing outside is written or tidied away. */
+const ownLogsDir = (workspace: string): string => ensureContainedDir(workspace, ".amc/studio/logs");
+
 function enforceStudioLogRetention(workspace: string, retentionDays: number): void {
   const days = Math.max(1, Math.trunc(retentionDays));
-  const dir = studioLogsDir(workspace);
-  ensureDir(dir);
+  const dir = ownLogsDir(workspace);
   const cutoffTs = Date.now() - days * 24 * 60 * 60 * 1000;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isFile()) {
@@ -517,8 +519,7 @@ export async function runStudioForeground(params: FirstOwnerChannel & {
     await guard(async () => writeConfigSignatureAudit(workspace, agentId));
   }
 
-  const logFile = join(studioLogsDir(workspace), "studio.log");
-  ensureDir(studioLogsDir(workspace));
+  const logFile = join(ownLogsDir(workspace), "studio.log");
 
   const state: StudioState = {
     pid: process.pid,
@@ -612,8 +613,7 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
     else await ensureWorkspace(workspace);
   }
   if (!recovery) enforceStudioLogRetention(workspace, 30);
-  ensureDir(studioDir(workspace));
-  ensureDir(studioLogsDir(workspace));
+  const logFile = join(ownLogsDir(workspace), "studio.log");
   const existing = readStudioState(workspace);
   if (existing && processRunning(existing.pid)) {
     if (options.allowLocalDemoWorkspace) await assertDemoListener(existing, options);
@@ -622,10 +622,10 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
     return existing;
   }
 
-  const logFile = join(studioLogsDir(workspace), "studio.log");
-  const outFd = openSync(logFile, "a");
-  const errFd = openSync(logFile, "a");
-  const logStart = statSync(logFile).size; // what this start appends begins here
+  const appendOnly = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW;
+  const outFd = openSync(logFile, appendOnly, 0o666);
+  const errFd = openSync(logFile, appendOnly, 0o666);
+  const logStart = fstatSync(outFd).size; // what this start appends begins here
 
   const args = [process.argv[1] ?? "", "_studio-daemon", "--workspace", workspace];
   if (options.hostDir) {

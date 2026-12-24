@@ -54,6 +54,7 @@ import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { ACP_MAX_TURN_UPDATE_BYTES } from "./acpCommittedUpdates.js";
 import type { AcpSink } from "./acpConnection.js";
 import { acpAskUserAnswerer } from "./acpAskUser.js";
+import { keptChats } from "./acpSessionList.js";
 import { searxngSearchProvider } from "../tools/builtin/webSearchProviders.js";
 import { bindAcpSteering } from "./acpSteering.js";
 import { browserAboutYou } from "../you/aboutYouChat.js";
@@ -159,6 +160,8 @@ export interface AcpStdioInit {
   readonly initiator?: string;
   /** Trusted launcher bindings for the private ACP connection. */
   readonly steeringTaskId?: string;
+  /** `--keep-chats`: put chats aside at the end and list them, so that an editor can go on with them. */
+  readonly keepChats?: boolean;
   readonly sdkSteering?: "sdk" | "denied";
   readonly validationConfig?: string;
   readonly validationConfigSha256?: string;
@@ -488,6 +491,9 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     lineageForkFactory: params => forkNative(params, params.words !== undefined),
     write: createAcpStdioSink(stdout),
     sessionFactory: params => nativeSession(sessionOptions(params), params.signal, false, params.approvalRaised),
+    ...(init.keepChats === true ? { keptChats: keptChats({ workspace: init.workspace, agentId: init.agentId,
+      // Only the two fingerprints are read, and no chat is opened, so no lease is made.
+      controls: () => sessionOptions({ sessionId: "", workspace: init.workspace, agentId: init.agentId }, { leaseToken: "" }) }) } : {}),
     resumeSessionFactory: params => nativeSession(sessionOptions(params), params.signal, true, params.approvalRaised),
     ...(permission === undefined ? {} : { onApprovalRaised: event => permission.handle(event) }),
     // Skills only: `amc acp` loads no native extensions, so nothing else is runnable here. The same roots an ACP prompt
