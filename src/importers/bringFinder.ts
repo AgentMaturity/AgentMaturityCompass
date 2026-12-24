@@ -134,7 +134,7 @@ const neverComes = (name: string): readonly Stays[] => [
   { what: "Hooks", why: "They start programs on their own. The page Hooks shows each one, and you decide there." },
   { what: "What it starts by itself", why: `Programs that ${name} starts by itself, like a status line, stay there. AMC starts nothing while it copies.` },
   { what: "Allow rules", why: `They let ${name} act without asking you. In AMC you decide again.` },
-  { what: "Old chats", why: `They stay in ${name}. AMC does not read them.` }
+  { what: "Old chats", why: "They have a page of their own, Old chats. You choose the files there." }
 ];
 
 /** One program with everything in it that AMC could copy, or null when it is not on this computer. */
