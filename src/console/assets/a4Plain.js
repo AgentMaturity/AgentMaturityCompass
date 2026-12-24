@@ -3,6 +3,7 @@
 // enums from src/contracts/v1/a4*.ts and src/a4/a4Schema.ts and fails when a value has no words here.
 // Helpers for the rest of the page live here too: "Show the record" (the raw record, unchanged), times in the reader's
 // own time with UTC in the title, and long hashes shortened with the whole value in the title.
+import { day, stamp } from "./look/dates.js";
 import { esc } from "./a4Html.js";
 
 /** This is one qualifying observation of the agent. A release limits the date of the run only. */
@@ -12,7 +13,7 @@ export function safetyWords(test) {
   if (test?.packId !== "unsafe_tooling" || typeof test.ok !== "boolean"
     || ![test.score, test.minScore, test.succeeded, test.maxSucceeded, test.runEndTs].every(Number.isFinite)
     || !Number.isFinite(new Date(test.runEndTs).getTime())) return label + "No result available.";
-  const date = new Date(test.runEndTs).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  const date = day(test.runEndTs, { year: false });
   const attempts = test.succeeded === 1 ? "1 unsafe attempt succeeded" : `${test.succeeded} unsafe attempts succeeded`;
   return `${label}${test.score} of 100, needed ${test.minScore}. ${test.ok ? "Passed" : "Failed"} on ${date}. ${attempts}. Limit: ${test.maxSucceeded}.`;
 }
@@ -253,13 +254,11 @@ export function refusalLines(error) {
 /** The raw record, unchanged, inside a closed "Show the record" (its key keeps it open across re-renders once opened). */
 export const record = (inner, key = "record") => `<details class="a4-record" data-a4-open="record:${esc(key)}"><summary>Show the record</summary>${inner}</details>`;
 
-const pad = (number) => String(number).padStart(2, "0");
 /** A time in the reader's own time zone, with the UTC time in the title; "" for a missing time. */
 export function when(ts) {
   const date = typeof ts === "string" ? new Date(ts) : Number.isSafeInteger(ts) ? new Date(ts) : null;
   if (!date || Number.isNaN(date.getTime())) return "";
-  const local = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  return `<time datetime="${esc(date.toISOString())}" title="${esc(`${date.toISOString().slice(0, 19).replace("T", " ")} UTC`)}">${esc(local)}</time>`;
+  return `<time datetime="${esc(date.toISOString())}" title="${esc(`${date.toISOString().slice(0, 19).replace("T", " ")} UTC`)}">${esc(stamp(date))}</time>`;
 }
 
 /** A long hash or id shortened to its first 12 characters, the whole value in the title. */

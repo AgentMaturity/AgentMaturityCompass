@@ -1,3 +1,4 @@
+import { day, stamp } from "./look/dates.js";
 import { esc, referenceLink } from "./a4Html.js";
 
 const messages = {
@@ -12,7 +13,7 @@ const labels = { "manual-only": "Check by hand", unobserved: "No reading", basel
   error: "Couldn’t read", unchanged: "Unchanged", changed: "Feed changed" };
 
 function time(value) {
-  return new Date(value).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  return stamp(value);
 }
 
 function link(title, address, feed) {

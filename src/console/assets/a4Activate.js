@@ -6,6 +6,7 @@
 // generic Complete button: a lease token is answered once, kept in this page's memory only and shown until it reloads.
 // Renderers are pure: every server string goes through esc(); statuses, claim kinds and reason codes are printed as Studio
 // returned them. The release, value and monitor views are read on request (Load), never on render.
+import { exact } from "./look/dates.js";
 import { apiNativeRequest } from "./api.js";
 import { registerStageAction, registerStageCard } from "./a4Cards.js";
 import * as view from "./a4View.js";
@@ -123,7 +124,7 @@ function releaseRecord(release) {
       <code>${release.envelopeValid ? "valid under this workspace's keys or its pinned notary" : "does not verify"}</code> · transparency entry <code>${esc(release.transparencyEntryId ?? release.transparency?.reason ?? "none")}</code>
       · previous <code>${esc(release.previousReleaseId ?? "none")}</code> · base <code>${esc(release.baseReleaseId ?? "none")}</code></p>
     <p class="muted">Expert review at the deployment approval: <code>${esc(release.expertReview?.status ?? "not_recorded")}</code>${release.expertReview?.acknowledgement
-      ? ` · acknowledged by <code>${esc(release.expertReview.acknowledgement.by)}</code> until ${esc(new Date(release.expertReview.acknowledgement.expiresTs).toISOString())}: ${esc(release.expertReview.acknowledgement.reason)}`
+      ? ` · acknowledged by <code>${esc(release.expertReview.acknowledgement.by)}</code> until ${esc(exact(release.expertReview.acknowledgement.expiresTs))}: ${esc(release.expertReview.acknowledgement.reason)}`
       : ""}</p>
     <h4>Eight surfaces</h4>${table(["Surface", "Status", "Reason", "Values"], list(release.surfaceTable).map((row) => [`<code>${esc(row.surface)}</code>`,
       `<code>${esc(row.status)}</code>`, esc(row.reason ?? ""), json(row.values)]), "No surface table.")}

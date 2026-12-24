@@ -19,6 +19,16 @@ export const LOOK_SETTINGS = {
     group: "look", title: "How much you see", help: "Simple shows what you need now. Pro adds tables, files, commands and more settings.", find: "detail expert advanced depth", page: true, takesEffect: "now",
     control: { kind: "choice", values: { simple: "Simple", pro: "Pro" }, default: "simple" }
   },
+  "look.date-order": {
+    group: "look", title: "Order of a date", help: "How the pages write a day. The month is always a word, or the year stands first. Signed records keep their exact world time.",
+    find: "date day month year format american iso", page: true, pro: true, takesEffect: "now",
+    control: { kind: "choice", values: { auto: "As on this computer", day: "24 December 2026", month: "December 24, 2026", year: "2026-12-24" }, default: "auto" }
+  },
+  "look.clock": {
+    group: "look", title: "Clock", help: "How the pages write a time. They use the time zone of this computer.",
+    find: "time hours am pm 12 24 format", page: true, pro: true, takesEffect: "now",
+    control: { kind: "choice", values: { auto: "As on this computer", "24h": "24 hours, 18:13", "12h": "12 hours, 6:13 PM" }, default: "auto" }
+  },
   "look.glass": {
     group: "look", title: "See-through panels", help: "Off makes the panels solid. Some people read that more easily.", find: "glass blur transparency transparent", page: true, takesEffect: "now",
     control: { kind: "switch", default: true }

@@ -1,5 +1,6 @@
 // What the page of a plan says at every point of its way: one headline, one box, one press. The order in which things
 // are looked at is nextMove's (a4Start.js). This file only finds the words, from what the server says. Unknown is said.
+import { clock, day as date } from "../look/dates.js";
 import { STAGE_SHORT as QUARTERS, itemTitle } from "../a4Plain.js";
 import { missingText } from "./partQuestions.js";
 import { retryMove } from "../a4PlanStep.js";
@@ -13,7 +14,7 @@ const AFTER = { aspire: "assemble", assemble: "adapt", adapt: "activate" };
 const list = (value) => (Array.isArray(value) ? value : []);
 export const codesOf = (readiness, id) => list(list(readiness?.items).find((item) => item.id === id)?.reasonCodes);
 const after = (codes, prefix) => codes.filter((code) => String(code).startsWith(prefix)).map((code) => String(code).slice(prefix.length));
-export const day = (ts) => new Date(ts).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+export const day = (ts) => `${date(ts, { year: false })} at ${clock(ts)}`;
 
 /** The question that is open at this step: about the plan, or the sign-off. Joined with its votes. */
 export function openGate(ctx) {

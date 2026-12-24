@@ -1,3 +1,5 @@
+import { exact } from "./look/dates.js";
+
 function esc(value) {
   return String(value ?? "unknown").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -6,7 +8,7 @@ function rows(value) { return Array.isArray(value) ? value : []; }
 function count(value) { return Number.isSafeInteger(value) && value >= 0 ? String(value) : "unknown"; }
 function time(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > 8.64e15) return "unknown";
-  return new Date(value).toISOString();
+  return exact(value);
 }
 function fieldList(label, values) {
   const items = rows(values);

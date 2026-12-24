@@ -1,3 +1,4 @@
+import { stamp } from "./look/dates.js";
 import { esc, expandedRunIds, runLink } from "./a4Html.js";
 import { activeDraft } from "./a4Who.js";
 import { previewReplyRules, replyRuleLabels, textRuleNames } from "./a4TrialChecks.js";
@@ -60,7 +61,7 @@ export function mountDrafts(element, owner, load) {
       }
       list.innerHTML = `<p>Open a draft to use its saved setup or choose a model.</p>
         <ul>${drafts.slice(0, 8).map(row => `<li><a href="./a4?try=1&amp;project=${encodeURIComponent(row.projectId)}">${esc(row.name)}</a>
-          <small> · ${esc(new Date(row.updatedTs).toLocaleString("en-GB"))}</small></li>`).join("")}</ul>
+          <small> · ${esc(stamp(row.updatedTs))}</small></li>`).join("")}</ul>
         ${drafts.length > 8 ? '<a href="./a4">See all projects</a>' : ""}`;
     } catch {
       list.textContent = "Couldn’t open your drafts. Check Agent projects for details.";
