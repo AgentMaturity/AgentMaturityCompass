@@ -13,23 +13,24 @@ export const field = () => document.getElementById("c-in");
 
 /* ---- words that wait: they survive a new chat, a reload and a sign-in, in this window only ---- */
 
-function key(open) {
+function key(open, page = location.pathname) {
   const me = getCurrentUser();
   if (!me?.userId) return null;
   const owner = me.thisComputer ? me.issuedTs : me.createdTs;
-  return JSON.stringify(["amc-chat-draft", location.pathname, me.userId, owner, agent(), open]);
+  return JSON.stringify(["amc-chat-draft", page, me.userId, owner, agent(), open]);
 }
-export function draft(open) {
+export function draft(open, page) {
   try {
-    const id = key(open);
+    const id = key(open, page);
     return id ? sessionStorage.getItem(id) ?? "" : "";
   } catch {
     return ""; // no storage in this window
   }
 }
-export function keepDraft(open, text) {
+/** `page`: the address of the chat page, for another page that leaves words there. */
+export function keepDraft(open, text, page) {
   try {
-    const id = key(open);
+    const id = key(open, page);
     if (!id) return;
     if (text) sessionStorage.setItem(id, text); else sessionStorage.removeItem(id);
   } catch {

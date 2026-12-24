@@ -137,7 +137,9 @@ export function controls(view) {
   return list;
 }
 
-export const recordMenu = view => html`${view.task.tools === "workspace" && view.turns.some(turn => changedFiles(turn.steps)) && line("file", "What changed", { to: changesLink(view.task), text: "In the files of this folder" })}${controls(view).map(([name, label]) =>
+export const recordMenu = view => html`${view.task.tools === "workspace" && view.turns.some(turn => changedFiles(turn.steps)) && html`${
+  line("file", "What changed", { to: changesLink(view.task), text: "In the files of this folder" })}${
+  line("retry", "Put my files back", { to: changesLink(view.task, null, true), text: "To the state before this chat" })}`}${controls(view).map(([name, label]) =>
   html`<button type="button" data-act="control" data-val="${name}" id="nativeTask${name[0].toUpperCase() + name.slice(1)}">${label}</button>`)}
   <button data-act="history-list" type="button">${view.archived ? "Show current chats" : "Show archived chats"}</button>
   ${view.task.resumeBlockedReason && html`<p>${view.task.resumeBlockedReason}</p>`}`;
