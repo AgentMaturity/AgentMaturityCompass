@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
+import { wantsJson } from "./cli-settings-commands.js";
 import { settingHistory } from "./evidence/settingChanges.js";
 import { assertChatPerson } from "./session/chatRows.js";
 import { keptSetting } from "./settings/keptSettings.js";
@@ -21,7 +22,7 @@ export function registerSettingHistoryCommands(program: Command): void {
         if (!existsSync(join(workspace, ".amc"))) throw new SettingsError("NO_FILE", 404, "There is no workspace here. Go to its folder first.");
         const history = settingHistory(workspace, HERE), changes = history.changes.filter(({ id }) => name === undefined || id === name);
         if (name !== undefined && changes.length === 0 && keptSetting(name) === undefined) throw new SettingsError("SETTING_UNKNOWN", 404, `This workspace has no setting ${name}. Your own settings have no history, because AMC does not sign them.`);
-        if (command.optsWithGlobals<{ json?: boolean }>().json) { console.log(JSON.stringify({ ...history, changes }, null, 2)); return; }
+        if (wantsJson(command)) { console.log(JSON.stringify({ changes, unread: history.unread }, null, 2)); return; }
         console.log(escapeTerminalControls([
           changes.length === 0 ? "Nobody changed this." : "What changed for everybody in this workspace, newest first:",
           ...changes.flatMap(({ id, title, from, to, weaker, at, who, through, record }) => [`${id}  from ${from} to ${to}${weaker ? " · less strict" : ""}`,

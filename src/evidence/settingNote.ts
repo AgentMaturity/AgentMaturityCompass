@@ -8,6 +8,7 @@ import { inWords, storedValue, type SettingValue } from "../settings/settingType
 
 const value = storedValue.nullable().optional().transform(one => one ?? null);
 const note = z.object({ ownerUserId: z.string().nullable(), through: z.enum(["terminal", "browser"]), file: z.string(), previousDigest: z.string(),
+  previousSignedAt: z.number().nullish(), digest: z.string().optional(),
   changes: z.array(z.object({ id: z.string().max(80), from: value, to: value, weaker: z.boolean() })).min(1).max(100) });
 export type SettingNote = z.infer<typeof note>;
 

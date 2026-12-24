@@ -60,12 +60,16 @@ The signed record of a chat holds the settings it started with. AMC does not cha
 amc settings                          # shows what you changed
 amc settings list                     # shows all settings
 amc settings list thinking            # shows the ones with this word
+amc settings list --weaker            # shows the workspace's that are less strict than at the start
+amc settings list --at 2026-12-01     # shows how the workspace's stood at the end of a day
 amc settings get chat.effort          # shows one with everything it can be
 amc settings set chat.effort high     # changes one
 amc settings reset chat.effort        # puts one back
 amc settings reset --all              # puts all of yours back
 amc settings history                  # shows who changed the workspace's
 ```
+
+`--at` starts from the signed files of now and goes back through the signed notes. Where somebody changed a file without a note, AMC writes **not known** and does not guess. Your own settings have no history, because AMC does not sign them.
 
 The terminal uses the account of the folder that has the name of your computer account. Without one, the terminal has settings of its own, and the browser does not show them. `amc chat` takes the settings of the part **Chat** for a new session. A flag that you type wins over them. A session that you open again keeps the way it worked.
 

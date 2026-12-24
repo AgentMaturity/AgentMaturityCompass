@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { changeKept, keptSetting, keptView, type KeptSettingView } from "./settings/keptSettings.js";
+import { settingsAt, type SettingsThen } from "./evidence/settingsAt.js";
+import { changeKept, keptSetting, keptView, looserSettings, type KeptSettingView } from "./settings/keptSettings.js";
 import { isSettingId, settingAt } from "./settings/register.js";
 import { changeSettings, resetSettings, SettingsError } from "./settings/settingsStore.js";
 import { settingsView, type SettingView } from "./settings/settingsView.js";
@@ -61,6 +62,20 @@ function whole(row: Row): string {
     ...(row.careful === undefined ? [] : [`   Before you change it: ${row.careful}`])].join("\n");
 }
 
+/** `--json` belongs to `amc settings` too, which takes it before its own commands see it. */
+export const wantsJson = (command: Command): boolean => command.opts<{ json?: boolean }>().json === true || command.parent?.opts<{ json?: boolean }>().json === true;
+
+/** Whoever types here holds the folder with the records. */
+const HERE = new Set(["AUDITOR"]);
+function stood({ day, settings, unread }: SettingsThen, words: readonly string[], json: boolean): string {
+  const hits = settings.filter(row => words.every(word => `${row.id} ${row.title}`.toLowerCase().includes(word.toLowerCase())));
+  if (json) return JSON.stringify({ day, settings: hits.map(({ id, title, file, known, value }) => ({ id, title, file, known, value })), unread }, null, 2);
+  return [`How the settings of this workspace stood at the end of ${day}, by the signed notes of each change:`,
+    ...hits.map(row => `${row.id}  ${row.known ? shown(row, row.value) : "not known"}\n   ${row.title}`),
+    ...(hits.some(({ known }) => !known) ? ["Not known: this file was signed later without a note, or a note does not pass its check. See the notes: amc settings history"] : []),
+    "Your own settings have no history, because AMC does not sign them."].join("\n");
+}
+
 /** Changes one signed setting of the workspace here, with the checks of the settings page. The key store says who may sign. */
 async function changeHere(workspace: string, id: string, value: SettingValue | null, confirmed: boolean): Promise<void> {
   const { files, settings } = keptView(workspace), { file } = settings.find(row => row.id === id)!;
@@ -104,16 +119,25 @@ export function registerSettingsCommands(program: Command): void {
         `AMC has ${all.length} settings. See them all: amc settings list`, "Look for one: amc settings list thinking"].join("\n");
     }));
   settings.command("list [words...]").description("Show all settings, or the ones with these words").option("--json", "JSON output")
-    .action((words: string[], _options: unknown, command: Command) => answer((person, { workspace }) => {
-      const hits = rows(person, workspace).filter(row => found(row, words));
-      if (command.optsWithGlobals<{ json?: boolean }>().json) return JSON.stringify(hits, null, 2);
+    .option("--weaker", "only the ones that make AMC less strict than it came").option("--at <day>", "how the settings of the workspace stood at the end of a day, such as 2026-12-01")
+    .action((words: string[], { weaker, at }: { weaker?: boolean; at?: string }, command: Command) => answer((person, { workspace }) => {
+      const here = existsSync(join(workspace, ".amc"));
+      if ((weaker || at !== undefined) && !here) throw new SettingsError("NO_FILE", 404, "There is no workspace here. Go to its folder first.");
+      if (weaker && at !== undefined) throw new SettingsError("INPUT_INVALID", 400, "Use --weaker or --at, not both.");
+      if (at !== undefined) return stood(settingsAt(workspace, at, HERE), words, wantsJson(command));
+      const looser = weaker ? looserSettings(workspace) : null;
+      if (looser !== null) for (const { problem } of keptView(workspace).files) if (problem !== null) throw new SettingsError("NOT_CHECKED", 409, problem);
+      const hits = rows(person, workspace).filter(row => found(row, words) && (looser === null || looser.has(row.id)));
+      if (wantsJson(command)) return JSON.stringify(hits, null, 2);
+      if (looser !== null) return [hits.length === 0 ? "No setting of this workspace makes AMC less strict than it came." : "These settings make AMC less strict than it came:",
+        ...hits.map(row => `${short(row)}\n   AMC came with: ${shown(row, row.control.default)}`), "Your own settings are not in this list, because they never make a rule of the workspace less strict."].join("\n");
       if (hits.length === 0) return `No setting has the words ${words.join(" ")}.`;
       return Object.entries(SETTING_GROUPS).flatMap(([id, { title }]) => { const own = hits.filter(row => row.group === id); return own.length === 0 ? [] : [`${title}\n`, ...own.map(short), ""]; }).join("\n");
     }));
   settings.command("get <name>").description("Show one setting with everything it can be").option("--json", "JSON output")
     .action((name: string, _options: unknown, command: Command) => answer((person, { workspace }) => {
       const row = one(person, workspace, name);
-      return command.optsWithGlobals<{ json?: boolean }>().json ? JSON.stringify(row, null, 2) : whole(row);
+      return wantsJson(command) ? JSON.stringify(row, null, 2) : whole(row);
     }));
   settings.command("set <name> <value...>").description("Change one setting").option(...YES)
     .action((name: string, words: string[], { yes }: { yes?: boolean }) => {

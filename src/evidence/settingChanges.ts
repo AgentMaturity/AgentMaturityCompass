@@ -10,7 +10,7 @@ import type { EvidenceEvent } from "../types.js";
 import { checkRecord } from "./recordCheck.js";
 import { recordWindow } from "./recordDetail.js";
 import { RecordReader } from "./recordList.js";
-import { ownerOf, say, settingNote, titleOf } from "./settingNote.js";
+import { ownerOf, say, settingNote, titleOf, type SettingNote } from "./settingNote.js";
 
 const undone = z.object({ file: z.string(), previousDigest: z.string() });
 export interface SettingChange {
@@ -25,8 +25,12 @@ export interface SettingChange {
 export interface SettingHistory {
   /** Newest first. */
   readonly changes: readonly SettingChange[];
+  /** What each note says about its file, newest first. */
+  readonly notes: readonly (Pick<SettingNote, "file" | "previousDigest" | "previousSignedAt" | "digest" | "changes"> & { readonly at: number })[];
   /** Notes that are there but do not pass their check. Nothing of them is shown. */
   readonly unread: number;
+  /** When the first record of this workspace was made. Null while there is none. */
+  readonly since: number | null;
 }
 /** `ops-…` is the name that appendOpsAuditEvent gives the session of its note. */
 const NOTES = `SELECT rowid,* FROM evidence_events WHERE event_type='audit'
@@ -36,7 +40,7 @@ export function settingHistory(workspace: string, roles: ReadonlySet<string>): S
   const ledger = openLedger(workspace, { readonly: true, existingOnly: true });
   try {
     return ledger.db.transaction((): SettingHistory => {
-      const reader = new RecordReader(ledger, roles), changes: { readonly key: string; readonly rows: readonly SettingChange[] }[] = [];
+      const reader = new RecordReader(ledger, roles), changes: { readonly key: string; readonly note: SettingHistory["notes"][number]; readonly rows: readonly SettingChange[] }[] = [];
       let unread = 0;
       for (const row of ledger.db.prepare(NOTES).all() as EvidenceEvent[]) {
         const window = recordWindow(reader, row.id), payload = readEventPayload(workspace, row, { maxBytes: 65536 });
@@ -52,10 +56,11 @@ export function settingHistory(workspace: string, roles: ReadonlySet<string>): S
         const read = settingNote(words);
         if (read === null) { unread++; continue; }
         const who = reader.canReadContent("SETTINGS_CHANGED") ? ownerOf(workspace, read) : null;
-        changes.push({ key: `${read.file} ${read.previousDigest}`, rows: read.changes.map(({ id, from, to, weaker }) => ({ id, title: titleOf(id), from: say(id, from), to: say(id, to),
+        changes.push({ key: `${read.file} ${read.previousDigest}`, note: { ...read, at: row.ts }, rows: read.changes.map(({ id, from, to, weaker }) => ({ id, title: titleOf(id), from: say(id, from), to: say(id, to),
           was: from, is: to, weaker, at: row.ts, record: row.id, through: read.through, who })) });
       }
-      return { changes: changes.flatMap(({ rows }) => rows).reverse(), unread };
+      return { changes: changes.flatMap(({ rows }) => rows).reverse(), notes: changes.map(({ note }) => note).reverse(), unread,
+        since: (ledger.db.prepare("SELECT MIN(ts) AS since FROM evidence_events").get() as { since: number | null }).since };
     })();
   } finally { ledger.close(); }
 }

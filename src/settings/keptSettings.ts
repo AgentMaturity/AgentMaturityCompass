@@ -61,6 +61,13 @@ export function keptView(workspace: string): KeptView {
   };
 }
 
+const inForce = (keeper: Keeper, workspace: string): KeptFile | null => { const now = opened(keeper, workspace); return now instanceof SettingsError ? null : now; };
+/** The settings with a value that makes AMC less strict than it came. */
+export const looserSettings = (workspace: string): ReadonlySet<string> => new Set(KEEPERS.flatMap(keeper => inForce(keeper, workspace)?.looser() ?? []));
+/** The digest of each signed file and when it got its signature. A file that is not there or does not verify is left out. */
+export const signedFiles = (workspace: string): ReadonlyMap<string, Pick<KeptFile, "digest" | "signedAt">> =>
+  new Map(KEEPERS.flatMap(keeper => { const now = inForce(keeper, workspace); return now === null ? [] : [[keeper.file, now] as const]; }));
+
 export interface KeptChange {
   readonly workspace: string;
   /** The account of the owner who signed in, or null at the terminal, where the key store says who may sign. */
@@ -112,6 +119,7 @@ export async function changeKept({ workspace, ownerId, checkOwner, values, seen,
       throw new SettingsError("WEAKER_NEEDS_YES", 409, `This makes AMC less strict. ${each.join(" ")}`);
     }
     const payload = { ownerUserId: ownerId, through: ownerId === null ? "terminal" : "browser", file, previousDigest: now.digest,
+      previousSignedAt: now.signedAt, digest: now.after(changes),
       changes: Object.entries(changes).map(([id, to]) => ({ id, from: now.values[id], to, weaker: weaker.includes(id) })) };
     await now.sign(changes, { checkOwner, note: () => {
       appendOpsAuditEvent({ workspace, auditType: SETTINGS_CHANGED, severity: weaker.length > 0 ? "HIGH" : "MEDIUM", payload });

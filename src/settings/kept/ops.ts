@@ -1,10 +1,16 @@
 /** `.amc/ops-policy.yaml`: which ways out are open, copies of the workspace, how long things stay, and tidying up. */
+import { readFileSync } from "node:fs";
 import YAML from "yaml";
+import { z } from "zod";
 import { configWeakenings } from "../../domains/operatingProfiles/operatingProfileActivation.js";
-import { opsPolicyPath, opsPolicySchema, readVerifiedOpsPolicy, replaceOpsPolicyAsync, type OpsPolicy } from "../../ops/policy.js";
+import { opsPolicyPath, opsPolicySchema, opsPolicySigPath, readVerifiedOpsPolicy, replaceOpsPolicyAsync, type OpsPolicy } from "../../ops/policy.js";
 import { RegimeRetentionRefused } from "../../ops/retention/regimeRetention.js";
 import { pathExists } from "../../utils/fs.js";
 import { keeper } from "./keeper.js";
+
+/** The signature itself was checked right before. */
+const signedTime = (workspace: string): number | null =>
+  z.object({ signedTs: z.number() }).safeParse(JSON.parse(readFileSync(opsPolicySigPath(workspace), "utf8"))).data?.signedTs ?? null;
 
 export const opsKeeper = keeper<OpsPolicy>({
   file: ".amc/ops-policy.yaml", make: "amc ops init",
@@ -39,7 +45,7 @@ export const opsKeeper = keeper<OpsPolicy>({
   read: workspace => {
     if (!pathExists(opsPolicyPath(workspace))) return null;
     const { bytes, sha256 } = readVerifiedOpsPolicy(workspace);
-    return { bytes, digest: sha256 };
+    return { bytes, digest: sha256, signedAt: signedTime(workspace) };
   },
   parse: bytes => opsPolicySchema.parse(YAML.parse(bytes.toString("utf8"))),
   weakenings: configWeakenings.opsPolicy,

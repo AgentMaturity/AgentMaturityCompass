@@ -6,6 +6,7 @@
  * people who approve need a second person: their own pages stay the only way to change them.
  */
 import YAML from "yaml";
+import { sha256Hex } from "../../utils/hash.js";
 import type { Setting, SettingValue } from "../settingTypes.js";
 
 export interface KeptSetting extends Omit<Setting, "page" | "chat"> {
@@ -27,6 +28,12 @@ export interface KeptFile {
   readonly values: KeptValues;
   /** The names of the changes that make AMC weaker than it is now. */
   readonly weaker: (changes: KeptValues) => readonly string[];
+  /** The names of the settings that make AMC weaker than it came. */
+  readonly looser: () => readonly string[];
+  /** When this file got its signature, or null when that does not stand there. */
+  readonly signedAt: number | null;
+  /** The digest of the file with these changes. */
+  readonly after: (changes: KeptValues) => string;
   readonly sign: (changes: KeptValues, signing: Signing) => Promise<void>;
 }
 
@@ -44,7 +51,7 @@ export interface Keeper {
 
 interface Definition<C> extends Omit<Keeper, "open" | "refusal"> {
   /** The bytes whose signature AMC checked, or null where there is no file. */
-  readonly read: (workspace: string) => { readonly bytes: Buffer; readonly digest: string } | null;
+  readonly read: (workspace: string) => { readonly bytes: Buffer; readonly digest: string; readonly signedAt: number | null } | null;
   readonly parse: (bytes: Buffer) => C;
   readonly weakenings: (before: C, after: C) => readonly string[];
   readonly sign: (workspace: string, bytes: Buffer, seen: string, signing: Signing) => Promise<unknown>;
@@ -78,6 +85,9 @@ export function keeper<C>({ read, parse, weakenings, sign, refusal = () => null,
         digest: now.digest,
         values: Object.fromEntries(Object.keys(file.settings).map(id => [id, valueAt(before, steps(id)) ?? unset(id)])),
         weaker: changes => Object.keys(changes).filter(id => weakenings(before, parse(changed(now.bytes, { [id]: changes[id]! }))).length > 0),
+        looser: () => Object.entries(file.settings).filter(([id, { control }]) => weakenings(parse(changed(now.bytes, { [id]: control.default })), before).length > 0).map(([id]) => id),
+        signedAt: now.signedAt,
+        after: changes => sha256Hex(changed(now.bytes, changes)),
         sign: async (changes, signing) => { await sign(workspace, changed(now.bytes, changes), now.digest, signing); }
       };
     }

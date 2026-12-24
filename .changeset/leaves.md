@@ -12,8 +12,10 @@ The page **Keys for signing** says in one sentence who signs the records. Owners
 
 **Save a summary** on the page Evidence and `amc evidence summary` make one readable page about some days: decisions, refusals, changes and what went out, without words of chats. `docs/EVIDENCE_SUMMARY.md` explains it.
 
+An owner can let AMC reach only the AIs, with one switch for the workspace (`privacy.only-ais`).
+
+`amc settings list --weaker` shows which settings of the workspace make AMC less strict than it came. `amc settings list --at 2026-12-01` shows how they stood at the end of a day, from the signed notes. `--json` now works for `amc settings list`, `get` and `history`.
+
 freeze-exception: SH-UI - `amc leaves` Show what AMC sends out of this computer, and to whom.
 freeze-exception: SH-UI - `amc settings history` Show who changed the settings of this workspace.
 freeze-exception: SH-UI - `amc evidence summary` Save one readable page about what happened on some days.
-
-An owner can let AMC reach only the AIs, with one switch for the workspace (`privacy.only-ais`).
