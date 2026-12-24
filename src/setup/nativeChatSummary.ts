@@ -1,8 +1,6 @@
 import chalk from "chalk";
 import { toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
-import { renderNativeRunUsage } from "../agent/nativeRunUsage.js";
-import { renderNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
-import { renderNativeCost } from "../budgets/nativeCostProjection.js";
+import { sessionDetailLines } from "./nativeChatFailure.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
 import type { ChatContextReading } from "./nativeChatDisplay.js";
 
@@ -51,9 +49,14 @@ function renderChatUsage(totals: ChatUsageTotals): string {
   return `${counted} · ${cost}`;
 }
 
+/** The same phrase for the usage of an answer's summary. */
+export const usageInWords = (usage: unknown): string => renderChatUsage(chatUsageTotals(usage));
+
 function renderContext(reading: ChatContextReading | null): string | null {
   if (reading === null || reading.promptTokens === null || reading.windowTokens === null || reading.windowTokens <= 0) return null;
-  return `context ${Math.round(reading.promptTokens / reading.windowTokens * 100)}% of ${tokens(reading.windowTokens)} (estimated)`;
+  const full = Math.round(reading.promptTokens / reading.windowTokens * 100);
+  // AMC shortens by itself at 80 percent at the latest, so the hint comes earlier.
+  return `context ${full}% of ${tokens(reading.windowTokens)} (estimated)${full >= 60 ? " · /compact makes it shorter" : ""}`;
 }
 
 /** The dim line under each reply: recorded or not, the turn's ending, session usage so far, and context fill. */
@@ -64,9 +67,9 @@ export function renderTurnFooter(input: { readonly recorded: boolean; readonly t
   return chalk.dim(`${parts.filter(part => part !== null).join(" · ")}`);
 }
 
-/** At most six lines on leaving chat; the details are in /status. */
+/** At most six lines on leaving chat, the last one says what the AI did when it used tools; the details are in /status. */
 export function renderExitSummary(input: { readonly sessionId: string; readonly summary: NativeChatChildSummary | null;
-  readonly resume: string; readonly verify: string }): string[] {
+  readonly receipt?: string | null; readonly resume: string; readonly verify: string }): string[] {
   const ending = input.summary?.endings.at(-1);
   const turns = input.summary?.endings.length ?? 0;
   return [
@@ -74,16 +77,16 @@ export function renderExitSummary(input: { readonly sessionId: string; readonly 
     `Usage: ${renderChatUsage(chatUsageTotals(input.summary?.usage))}`,
     `Continue in this folder: ${input.resume}`,
     `Check the record: ${input.verify}`,
-    "Details: type /status during a chat, or run amc session show <session id>."
+    input.receipt ?? "Details: type /status during a chat, or run amc session show <session id>."
   ];
 }
 
-/** /cost: the session's usage and the cost projection behind the footer. */
+/** /cost: the tokens and the cost of the chat. /status has the parts of the estimate. */
 export function renderCostLines(summary: NativeChatChildSummary | null): string[] {
-  if (summary === null) return ["No task has run in this chat yet, so there is no usage to show."];
+  if (summary === null) return ["No answer came since you opened this chat, so there is nothing to count yet. After the next answer /cost counts the whole chat."];
   const totals = chatUsageTotals(summary.usage);
   if (totals.standIn || totals.requests === 0) return [`This chat: ${renderChatUsage(totals)}.`];
-  return [`This chat: ${renderChatUsage(totals)}.`, renderNativeCost(record(summary.usage)?.cost),
+  return [`This chat: ${renderChatUsage(totals)}.`, ...(totals.costUsd === null ? ["AMC has no price for this AI, or the AI did not report its tokens."] : totals.costComplete ? [] : ["For some answers AMC knows no price, so the cost can be higher."]),
     "Estimates use the model price list AMC ships with; the AI company’s bill is what counts."];
 }
 
@@ -101,10 +104,7 @@ export function renderStatusLines(input: { readonly scope: readonly string[]; re
   const lines = [...input.scope];
   if (input.shell !== null) lines.push(input.shell);
   lines.push(...input.notes);
-  if (input.summary !== null) {
-    lines.push(renderNativeRunUsage(input.summary.usage, { requestWindow: "latest" }), renderNativeRunDiagnostics(input.summary.diagnostics),
-      `Public task validation: ${input.summary.validation?.status ?? "unavailable"}. Passing the selected checks does not show the work is correct.`);
-  }
+  if (input.summary !== null) lines.push(...sessionDetailLines(input.summary));
   if (input.resume !== null) lines.push(`Continue in this folder: ${input.resume}`);
   if (input.verify !== null) lines.push(`Check the record: ${input.verify}`);
   return lines;

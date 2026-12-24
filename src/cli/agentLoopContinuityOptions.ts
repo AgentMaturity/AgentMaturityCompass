@@ -25,6 +25,7 @@ export interface ContinuityOptions extends RunOptions {
   readonly plan?: boolean;
   readonly stop?: readonly string[];
   readonly interactiveSteer?: boolean;
+  readonly forkWords?: boolean;
   readonly continueFrom?: string;
   readonly note?: string;
 }
@@ -45,6 +46,7 @@ export function withContinuityRunOptions(command: Command): Command {
     .option("--plan", "plan mode: only READ_ONLY tools are offered; delegate, workflow and job_kill are withheld; the plan is recorded with the plan tool and executed by a later turn without --plan")
     .option("--stop <condition>", STOP_HELP, collect)
     .option("--continue-from <id>", CONTINUE_FROM_HELP).option("--note <file>", NOTE_HELP)
+    .option("--fork-words", "with --fork-from: copy only the words of the chat, which every AI can read; refused when it used tools or files")
     .option("--interactive-steer", "accept steer, queue and withdraw frames from the AMC parent over dedicated Node IPC; each is answered with its signed inbox receipt");
 }
 
@@ -100,6 +102,7 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
   let handoff: ContinuityRun["handoff"];
   try { handoff = handoffFlags(opts, context.workspace); } catch (error) { return refuse(error instanceof Error ? error.message : String(error)); }
   if (opts.continue && (opts.session !== undefined || opts.forkFrom !== undefined)) return refuse("--continue chooses the session itself; it cannot be combined with --session or --fork-from.");
+  if (opts.forkWords && opts.forkFrom === undefined) return refuse("--fork-words needs --fork-from <id>, the chat whose words are copied.");
   if (opts.plan && (context.wantsDelegation || opts.goalRounds !== undefined)) return refuse("--plan cannot be combined with --delegate or --goal-rounds: a child's toolset is built after plan mode narrows the root's, so the restriction would not reach it.");
   if (opts.plan && context.toolMode !== "workspace") return refuse("--plan narrows the workspace tools; add --tools workspace.");
   if (opts.plan && (opts.validate?.length ?? 0) > 0) return refuse("--plan cannot be combined with --validate: public checks run through bash, which plan mode denies, so they could only fail.");

@@ -88,7 +88,7 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
     }
     const { exportSessionBundle } = await import("./evidence/sessionExport.js");
     const bundle = exportSessionBundle({ workspace, sessionId: id });
-    writeFileSync(outFile, `${JSON.stringify(bundle, null, 2)}\n`, { mode: 0o600 });
+    writeFileSync(outFile, `${JSON.stringify(bundle, null, 2)}\n`, { mode: 0o600, flag: "wx" });
     monitorKeyFingerprint = bundle.descriptor.monitorKeyFingerprint;
     eventCount = bundle.rows.length;
   } else {
@@ -98,8 +98,8 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
     const { renderSessionExportHtml } = await import("./observability/sessionExportHtml.js");
     const doc = buildSessionExport({ workspace, sessionId: id, includeContent: opts.includeContent === true,
       decryptContent: opts.decryptContent === true, onOrphans: count => { orphanCount = count; } });
-    writeFileSync(outFile, renderSessionExportHtml(doc), { mode: 0o600 });
-    if (opts.jsonOut !== undefined) writeFileSync(resolve(opts.jsonOut), JSON.stringify(doc, null, 2), { mode: 0o600 });
+    writeFileSync(outFile, renderSessionExportHtml(doc), { mode: 0o600, flag: "wx" });
+    if (opts.jsonOut !== undefined) writeFileSync(resolve(opts.jsonOut), JSON.stringify(doc, null, 2), { mode: 0o600, flag: "wx" });
     monitorKeyFingerprint = doc.monitorKeyFingerprint;
     eventCount = doc.rows.length;
     metadataNote = doc.content === null;
@@ -274,7 +274,8 @@ export function registerSessionExportCommands(session: Command): void {
     .action(async (id: string, opts: ExportOptions) => {
       try { await writeSessionExport(id, opts); }
       catch (error) {
-        console.error(chalk.red(`Export refused: ${error instanceof Error ? error.message : String(error)}`));
+        const taken = (error as NodeJS.ErrnoException).code === "EEXIST" ? (error as NodeJS.ErrnoException).path : undefined;
+        console.error(chalk.red(`Export refused: ${taken !== undefined ? `${escapeTerminalControls(taken)} exists. Choose another name.` : error instanceof Error ? error.message : String(error)}`));
         process.exitCode = 1;
       }
     });

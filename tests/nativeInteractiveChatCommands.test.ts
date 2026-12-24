@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 vi.mock("node:readline", async original => (await import("./helpers/terminalChat.js")).typedLines(await original()));
 vi.mock("node:child_process", async original => (await import("./helpers/terminalChat.js")).silentAi(await original()));
 const seen = vi.hoisted(() => [] as { readonly words: string; readonly model: string | null; readonly tools: string; readonly sessionId: string | null }[]);
+const switches = vi.hoisted(() => [] as (readonly string[])[]);
 vi.mock("../src/setup/chat-commands/index.js", async original => {
   const { CHAT_COMMANDS } = await original<typeof import("../src/setup/chat-commands/index.js")>();
   const mine: typeof CHAT_COMMANDS = [
@@ -14,14 +15,24 @@ vi.mock("../src/setup/chat-commands/index.js", async original => {
       seen.push({ words, model, tools, sessionId });
       return words === "" ? undefined : `Explain ${words} in one line.`;
     } },
+    { name: "twice", also: ["double"], description: "Asks two things.", run: async (words, chat) => {
+      switches.push(chat.switches());
+      await chat.send(`First ${words}`, ["--max-tokens", "7"]);
+      chat.later("Later");
+      return `Then ${words}`;
+    } },
+    { name: "choose", description: "Asks for one of two.", run: async (_, { pick, say }) => { say(`Taken: ${await pick("Which one?", [{ name: "A\u001b[2J", value: 1 }, { name: "B", value: 2 }])}`); } },
     { name: "breaks", description: "Fails.", changes: true, run: async () => { throw new Error("This folder has no such thing."); } }
   ];
   return { CHAT_COMMANDS: [...CHAT_COMMANDS, ...mine] };
 });
 
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
+import { readLine } from "../src/setup/chat-commands/find.js";
+import { helpLines } from "../src/setup/chat-commands/help.js";
+import { CHAT_COMMANDS } from "../src/setup/chat-commands/index.js";
 import { initWorkspace } from "../src/workspace.js";
-import { asTerminal, talk } from "./helpers/terminalChat.js";
+import { amcPrints, asTerminal, earlyPrograms, flagIn, talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 asTerminal();
@@ -33,7 +44,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_HOME", at.home);
   initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
   trustFolderForTest(at.project);
-  seen.length = 0;
+  seen.length = 0; switches.length = 0;
 });
 afterEach(() => { rmSync(join(at.project, ".."), { recursive: true, force: true }); vi.unstubAllEnvs(); });
 const chat = (...lines: string[]) => talk(runNativeInteractiveSession, at, lines, { provider: "anthropic", model: "claude-opus-5" });
@@ -51,8 +62,98 @@ test("a command that fails says why, and the chat goes on", async () => {
   expect(questions).toEqual(["Still here?"]);
 }, 60_000);
 
-test("the commands of the program itself take no words, and /help names all of them", async () => {
-  const { said, problems } = await chat("/verify now", "/help");
-  expect(problems).toEqual(["/verify prompts for its inputs; use /help."]);
-  for (const name of ["/cost", "/withdraw", "/bookmark", "/bookmarks", "/explain"]) expect(said).toContain(`${name} `);
+test("/help shows ten commands in groups, /help all every one, and each line fits 60 letters without a long dash", async () => {
+  const own = CHAT_COMMANDS.filter(one => !["explain", "twice", "choose", "breaks"].includes(one.name));
+  const names = (all: boolean) => helpLines(own, all).flatMap(line => /^  \/(\S+)/.exec(line)?.[1] ?? []);
+  expect(names(false)).toEqual(["clear", "fork", "resume", "exit", "model", "mode", "help", "copy", "export", "verify"]);
+  expect(names(true).sort()).toEqual(own.map(one => one.name).sort());
+  for (const line of helpLines(own, true).filter(one => one.startsWith("  "))) { expect(line.length, line).toBeLessThanOrEqual(60); expect(line).not.toMatch(/[—–]/); }
+  expect(helpLines(own, true).at(-1)).toBe("Other names: /side is /btw, /new is /clear, /branch is /fork, /sessions is /resume, /usage is /cost, /quit is /exit.");
+  const { said, problems } = await chat("?", "/help all");
+  expect(problems).toEqual([]);
+  expect(said).toContain("/help all shows every command.");
+  expect(said).toContain("/withdraw [id]");
+  expect(said).toContain("/explain");
 }, 60_000);
+
+test("a command answers to its other names, and a wrong name gets the nearest one", async () => {
+  const { said, problems, questions } = await chat("/usage", "/resmue", "/EXIT", "/zzzzzz", " /help", "/Users/me/notes is a path", "/quit", "Never asked");
+  expect(said).toContain("No answer came since you opened this chat");
+  expect(problems).toEqual(["AMC has no command /resmue. Did you mean /resume?", "AMC has no command /EXIT. Did you mean /exit?",
+    "AMC has no command /zzzzzz. /help all shows every command.", "Write the / of a command as the first character. /help shows the commands."]);
+  expect(questions).toEqual(["/Users/me/notes is a path"]);
+}, 60_000);
+
+test.each(["/inspect", "/verify", "/fork", "/compact", "/bookmark", "/withdraw"])("%s waits for the first question", async line => {
+  const { problems, runs } = await chat(line);
+  expect(problems).toEqual(["There is no chat yet. Ask something first."]);
+  expect(runs).toEqual([]);
+}, 60_000);
+
+test("a command can ask the AI with switches of its own, leave a question for later and write the next one", async () => {
+  const talked = await chat("/double x", "/choose", "2", "/choose", "", "/choose", "9");
+  expect(talked.questions).toEqual(["First x", "Then x", "Later"]);
+  expect(talked.runs.map(argv => argv.join(" ").includes("--max-tokens 7"))).toEqual([true, false, false]);
+  expect(switches[0]).toEqual(expect.arrayContaining(["--model", "claude-opus-5", "--tools", "none"]));
+  expect(talked.said).toContain("Taken: 2");
+  expect(talked.said).toContain("Taken: null");
+  expect(talked.said).toContain("1. A\\u001b[2J");
+  expect(talked.problems).toEqual(["This number is not in the list.", "failed"]);
+}, 60_000);
+
+test("/fork, /model and /new decide where the next question goes", async () => {
+  const talked = await chat("One", "/branch", "/fork cancel", "Two", "/fork", "Three", "/model claude-sonnet-5", "Four", "/new", "Five");
+  expect(flagIn(talked, "--session")).toEqual([undefined, "session-1", undefined, undefined, undefined]);
+  expect(flagIn(talked, "--fork-from")).toEqual([undefined, undefined, "session-1", "session-3", undefined]);
+  expect(flagIn(talked, "--model")).toEqual(["claude-opus-5", "claude-opus-5", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-5"]);
+}, 60_000);
+
+test("the program for the next question waits with its switches, another choice stops it, and none is left at the end", async () => {
+  const early = earlyPrograms();
+  const talked = await chat("One", "/status", "Two", "/model claude-sonnet-5", "Three");
+  expect(talked.questions).toEqual(["One", "Two", "Three"]);
+  // Before One, before Two (once, also after /status), with the AI from before, with the new AI, and before /exit.
+  expect(early.map(program => program.asked)).toEqual([true, true, false, true, false]);
+  expect(early.map(program => program.killed)).toEqual([false, false, true, false, true]);
+  expect(early.map(program => program.argv[program.argv.indexOf("--model") + 1])).toEqual(["claude-opus-5", "claude-opus-5", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-5"]);
+  expect(talked.runs).toHaveLength(3);
+}, 60_000);
+
+test("/inspect and /verify show the colours of AMC and no other control sign", async () => {
+  amcPrints(argv => argv.includes("show") || argv.includes("verify") ? "\u001b[32mgood\u001b[39m\u001b[2J" : undefined);
+  const { said, problems } = await chat("One", "/inspect", "/verify");
+  expect(said.split("\u001b[32mgood\u001b[39m\\u001b[2J")).toHaveLength(3);
+  expect(problems).toEqual([]);
+}, 60_000);
+
+test("/compact shows the plan, takes three answers and records them; a plan that AMC refuses is said", async () => {
+  amcPrints(argv => argv.includes("--list") ? JSON.stringify({ ok: true, headEventHash: "head-1", entries: [{ id: "a" }] }) : argv.includes("compact") ? "receipt" : undefined);
+  const { said, problems } = await chat("One", "/compact parts", "a, b", "short.txt", "too long", "/compact parts", "");
+  expect(said).toContain("receipt Compaction recorded");
+  expect(problems).toEqual([]);
+  amcPrints(argv => argv.includes("--list") ? "not a plan" : undefined);
+  expect((await chat("One", "/compact parts")).problems).toEqual(["Could not read a valid compaction plan. The session was not changed."]);
+}, 60_000);
+
+test("/extensions, /load, /unload, /sessions, /mcp, /plan, /status and /steer answer without a question to the AI", async () => {
+  const { said, problems, questions } = await chat("/extensions", "/load missing.yaml", "/unload", "/unload gone", "/sessions", "/resume", "/mcp", "/plan", "/status", "/steer");
+  expect(questions).toEqual([]);
+  expect(said).toContain("\"loaded\": []");
+  expect(said).toContain("No add-on is loaded in this chat.");
+  expect(said).toContain("There is no earlier chat in this folder.");
+  expect(said).toContain("Limits per question:");
+  expect(problems).toHaveLength(3);
+  expect(problems[1]).toContain("Plan mode narrows the workspace tools");
+  expect(problems[2]).toContain("The AI is not working now.");
+}, 60_000);
+
+test("a line is words, a command or refused", () => {
+  const kind = (line: string) => { const read = readLine(line, CHAT_COMMANDS); return read.kind === "command" ? [read.command?.name, read.words] : read.kind; };
+  expect(kind("/resume  March invoice ")).toEqual(["resume", "March invoice"]);
+  expect(kind("/new")).toEqual(["clear", ""]);
+  expect(kind("?")).toEqual(["help", ""]);
+  expect(kind("/ns:skill two\nlines")).toEqual([undefined, "two\nlines"]);
+  expect(kind("What is /help?")).toBe("message");
+  expect(kind("/usr/bin/env fails")).toBe("message");
+  expect(kind("/\u001b[2J")).toBe("refused");
+});

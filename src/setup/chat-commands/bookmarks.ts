@@ -6,11 +6,15 @@ const number = /^[1-9][0-9]*$/;
 
 export const bookmark: ChatCommand = {
   name: "bookmark",
-  description: "Name a verified sealed turn in the current session.",
+  group: "chat",
+  words: "[name]",
+  pro: true,
+  needsChat: true,
+  description: "Name an answer to find it again",
   changes: true,
-  async run(_, chat) {
-    if (chat.sessionId === null || chat.copyWaits) throw new Error("Run a task or select its recorded session before bookmarking a turn.");
-    const name = await chat.question("Bookmark name (blank cancels): ");
+  async run(words, chat) {
+    if (chat.sessionId === null || chat.copyWaits) throw new Error("This chat goes on in a copy with your next question. Ask it first.");
+    const name = words || await chat.question("Bookmark name (blank cancels): ");
     if (!name?.trim()) return;
     const turn = await chat.question("Sealed turn number (blank selects latest sealed turn): ");
     if (turn === null) return;
@@ -22,7 +26,9 @@ export const bookmark: ChatCommand = {
 
 export const bookmarks: ChatCommand = {
   name: "bookmarks",
-  description: "Browse signed bookmarks and inspect a verified turn.",
+  group: "chat",
+  pro: true,
+  description: "List your bookmarks and look at one",
   async run(_, chat) {
     const all = listNativeInteractiveBookmarks(chat.workspace);
     chat.log("Signed bookmarks (target evidence checked on navigation; no writer acquired):");

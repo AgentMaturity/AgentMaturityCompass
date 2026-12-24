@@ -109,8 +109,10 @@ const equalToolsBytes = (a: Buffer | null, b: Buffer | null) => a === null ? b =
 function captureToolsConfigPlan(workspace: string, replacement?: Uint8Array, options: ToolsConfigPairOptions = {}) {
   const file = options.explicitPath ? resolve(workspace, options.explicitPath) : toolsConfigPath(workspace);
   const copy = replacement === undefined ? undefined : Buffer.from(replacement), onlyIfMissing = options.onlyIfMissing === true;
-  const beforePublish = options.beforePublish, assertInputsCurrent = options.assertInputsCurrent;
-  beforePublish?.();
+  const assertInputsCurrent = options.assertInputsCurrent;
+  // Every way to a signed list of tools comes through here, so each of them is the owner's.
+  const beforePublish = (): void => { options.beforePublish?.(); assertOwnerMode(workspace, "tools sign"); };
+  beforePublish();
   const previous = withToolsConfigLock(file, () => readToolsConfigPair(file));
   if (onlyIfMissing && previous.config !== null) throw new Error("tools config appeared while initializing; retry");
   const bytes = copy ?? previous.config;
@@ -118,7 +120,7 @@ function captureToolsConfigPlan(workspace: string, replacement?: Uint8Array, opt
   refuseInvalidDenyPatterns(toolsConfigSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown));
   const original = captureConfigSignatureAuthority(workspace, "tools config"); // No key initialization under the tools lock.
   const digest = sha256Hex(bytes);
-  const beforeSign = () => { beforePublish?.(); assertInputsCurrent?.(); original.assertCurrent(); assertOrgPairsCurrent(previous.before); };
+  const beforeSign = () => { beforePublish(); assertInputsCurrent?.(); original.assertCurrent(); assertOrgPairsCurrent(previous.before); };
   beforeSign(); return { workspace, file, bytes, digest, replacement: copy !== undefined, previous, original, beforePublish, assertInputsCurrent, beforeSign };
 }
 function completeToolsConfigPlan(plan: ReturnType<typeof captureToolsConfigPlan>, signature: string, checkedCurrent?: () => void) {
@@ -130,11 +132,11 @@ function completeToolsConfigPlan(plan: ReturnType<typeof captureToolsConfigPlan>
       throw new Error("prepared tools signature does not match its original config authority");
   };
   assertSignatureCurrent();
-  const assertCurrent = () => { plan.beforePublish?.(); assertSignatureCurrent(); assertOrgPairsCurrent(published ?? plan.previous.before); };
+  const assertCurrent = () => { plan.beforePublish(); assertSignatureCurrent(); assertOrgPairsCurrent(published ?? plan.previous.before); };
   const publishObserved = (recorded: (path: string) => void) => {
     let expected = plan.previous.before;
     const signatureBytes = Buffer.from(toolsSignatureBytes(digest, signature));
-    const guard = () => { plan.beforePublish?.(); plan.assertInputsCurrent?.(); assertSignatureCurrent(); assertOrgPairsCurrent(expected); };
+    const guard = () => { plan.beforePublish(); plan.assertInputsCurrent?.(); assertSignatureCurrent(); assertOrgPairsCurrent(expected); };
     const committed: string[] = []; let attemptedPath = plan.replacement ? file : sigPath;
     try {
       for (const member of plan.replacement ? [{ path: file, bytes }, { path: sigPath, bytes: signatureBytes }] : [{ path: sigPath, bytes: signatureBytes }]) {
@@ -152,7 +154,7 @@ function completeToolsConfigPlan(plan: ReturnType<typeof captureToolsConfigPlan>
   return { bytes: Buffer.from(bytes), digestSha256: digest, assertCurrent, publish(recorded?: (path: string) => void) {
     if (recorded !== undefined) return withToolsConfigLock(file, () => publishObserved(recorded));
     return withToolsConfigLock(file, () => {
-      plan.beforePublish?.(); plan.assertInputsCurrent?.(); assertSignatureCurrent();
+      plan.beforePublish(); plan.assertInputsCurrent?.(); assertSignatureCurrent();
       const signatureBytes = Buffer.from(toolsSignatureBytes(digest, signature));
       assertOrgPairsCurrent(plan.previous.before);
       const committed: string[] = []; let attemptedPath = plan.replacement ? file : sigPath;

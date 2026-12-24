@@ -70,7 +70,8 @@ Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key i
 - `--file src/app.ts:10-24` takes only these lines along, and `--file src/app.ts:10` one line. Only the size of the
   lines counts then, up to a file of 32 MB.
 - `@notes.md` inside the question you type does the same, also with lines. In text from a pipe an `@` means nothing.
-- `--image picture.png` takes a picture along.
+- `src/` with its slash gives the AI the names in that folder, not the words of the files.
+- `--image picture.png` takes a picture along, and so do `@picture.png` and `--file picture.png`.
 
 Up to 100 KB for one file and 256 KB together. AMC never sends its own folder, `.env` files or keys in this way.
 

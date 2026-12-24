@@ -21,7 +21,7 @@ interface ChatExtrasInput {
   readonly error: (line: string) => void;
   readonly question: (prompt: string) => Promise<string | null>;
 }
-interface Taken { readonly words: string; readonly texts: readonly string[]; readonly pages: ReadonlySet<string> }
+export interface TakenExtras { readonly words: string; readonly texts: readonly string[]; readonly pages: ReadonlySet<string> }
 
 const REQUEST = /^\/([A-Za-z0-9_-]{1,32}):(\S*)(?:\s+([\s\S]*))?$/, PAGE = /(?:^|\s)@([A-Za-z0-9_-]{1,32}):(\S*)/g;
 const lines = (text: string): string => { const count = text.split("\n").length - 2; return `${count} line${count === 1 ? "" : "s"}`; };
@@ -55,16 +55,24 @@ export function chatExtras({ workspace, home, servers, names, say, error, questi
   };
   const here = (id: string, what: string): boolean => nameOf(id) !== undefined && !names().includes(`${id}:${what}`);
 
+  /** Does the person name something of a tool program here? */
+  const named = (line: string): boolean => {
+    const request = REQUEST.exec(line.trimEnd());
+    return request !== null ? here(request[1]!, request[2]!) : !line.startsWith("/") && [...line.matchAll(PAGE)].some(([, id]) => nameOf(id!) !== undefined);
+  };
+  const begun = (line: string) => /(?:^|\s)(@([A-Za-z0-9_-]{0,32})(:\S*)?)$/.exec(line);
+
   async function hits(line: string): Promise<[string[], string]> {
-    const request = REQUEST.exec(line), page = /(?:^|\s)(@([A-Za-z0-9_-]{0,32})(:\S*)?)$/.exec(line);
+    const request = REQUEST.exec(line), page = begun(line);
     if (request && request[3] === undefined && here(request[1]!, request[2]!)) {
       return [(await offered(request[1]!)).requests.map(({ name }) => `/${request[1]}:${name}`).filter(name => name.startsWith(line)), line];
     }
     if (page && !line.startsWith("/")) {
+      const files = nativeInteractiveCompleter(line, names(), workspace)[0];
       const all = page[3] === undefined ? ids().map(id => `@${id}:`) : nameOf(page[2]!) === undefined ? [] : (await offered(page[2]!)).pages.map(({ uri }) => `@${page[2]}:${uri}`);
-      return [all.filter(name => name.startsWith(page[1]!)), page[1]!];
+      return [[...files, ...all.filter(name => name.startsWith(page[1]!))], page[1]!];
     }
-    const [commands, typed] = nativeInteractiveCompleter(line, names());
+    const [commands, typed] = nativeInteractiveCompleter(line, names(), workspace);
     const own = /^\/[A-Za-z0-9_-]*$/.test(line) ? ids().map(id => `/${id}:`).filter(name => name.startsWith(line)) : [];
     // The commands come with near misses when none begins like this.
     return [own.length === 0 ? commands : [...commands.filter(name => name.startsWith(line)), ...own], typed];
@@ -79,7 +87,7 @@ export function chatExtras({ workspace, home, servers, names, say, error, questi
     if (pagesClosed) say(`${id} also has pages. To allow them, leave the chat, then: amc mcp review ${id} --pages`);
   }
 
-  async function takeRequest(id: string, name: string, typed: string): Promise<Taken | null> {
+  async function takeRequest(id: string, name: string, typed: string): Promise<TakenExtras | null> {
     const all = await offered(id), found = all.requests.find(one => one.name === name);
     if (found === undefined) {
       if (name !== "") error(`${id} has no prepared request ${shownServerText(name, 80)}.`);
@@ -98,7 +106,7 @@ export function chatExtras({ workspace, home, servers, names, say, error, questi
     return { words: [`Do what the prepared request ${name} of ${id} asks.`, rest].filter(Boolean).join(" "), texts: [text], pages: new Set() };
   }
 
-  async function takePages(typed: string): Promise<Taken> {
+  async function takePages(typed: string): Promise<TakenExtras> {
     const texts: string[] = [], pages = new Set<string>();
     for (const [, id, written] of typed.matchAll(PAGE)) {
       if (nameOf(id!) === undefined || pages.has(`${id}:${written}`)) continue;
@@ -115,14 +123,22 @@ export function chatExtras({ workspace, home, servers, names, say, error, questi
     complete(line: string, done: (error: null, result: [string[], string]) => void): void {
       hits(line).catch((): [string[], string] => [[], line]).then(result => { done(null, result); });
     },
-    /** The person's words with what they named beside them. Null: AMC said why, and nothing goes out. */
-    async take(typed: string): Promise<Taken | null> {
+    /** Whether the Tab key has something to offer here. Asks no program. */
+    completes(line: string): boolean {
+      const page = line.startsWith("/") ? null : begun(line), request = REQUEST.exec(line);
+      if (page?.[3] === undefined ? page !== null && ids().some(id => `@${id}:`.startsWith(page[1]!)) : nameOf(page[2]!) !== undefined) return true;
+      if (/^\/[A-Za-z0-9_-]*$/.test(line) && ids().some(id => `/${id}:`.startsWith(line)) || request !== null && request[3] === undefined && nameOf(request[1]!) !== undefined) return true;
+      const [found, word] = nativeInteractiveCompleter(line, names(), workspace);
+      return found.some(one => one !== word);
+    },
+    named,
+    /** The person's words with what they named beside them. `whole` puts pasted text in place of its marks. Null: AMC said why, and nothing goes out. */
+    async take(typed: string, whole: (words: string) => string = words => words): Promise<TakenExtras | null> {
+      if (!named(typed)) return { words: typed, texts: [], pages: new Set() };
       const request = REQUEST.exec(typed.trimEnd()), own = request !== null && here(request[1]!, request[2]!);
-      const pages = !typed.startsWith("/") && [...typed.matchAll(PAGE)].some(([, id]) => nameOf(id!) !== undefined);
-      if (!own && !pages) return { words: typed, texts: [], pages: new Set() };
       const operator = interactiveOperator({ workspace });
       if (!operator.ok) { error(`Only a person at a terminal can take something from a tool program. Refused because ${operatorRefusalText(operator)}.`); return null; }
-      try { return own ? await takeRequest(request[1]!, request[2]!, request[3] ?? "") : await takePages(typed); }
+      try { return own ? await takeRequest(request[1]!, request[2]!, whole(request[3] ?? "")) : await takePages(typed); }
       catch (failed) {
         if (!(failed instanceof ServerExtraRefused || failed instanceof McpScopeError)) throw failed;
         error(`${failed.message} Nothing was sent.`);

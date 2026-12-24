@@ -1,4 +1,3 @@
-import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
 import { shownServerText } from "../../mcp/mcpAddReview.js";
 import { MCP_NOT_RECORDED, signInMcpByName, switchMcpOffByName, switchMcpOnByName } from "../../mcp/mcpByName.js";
 import { checkMcpServer } from "../../mcp/mcpCheck.js";
@@ -6,10 +5,7 @@ import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs, type
 import type { ChatServers } from "../../mcp/mcpForChat.js";
 import { nameQuestion } from "../../mcp/mcpReviewSteps.js";
 import { MCP_USE_UNREADABLE, mcpInUse, McpUseError } from "../../mcp/mcpUse.js";
-import { prepareForkConversation, selectForkPrefix } from "../../session/forkConversation.js";
-import { loadSessionEventHistory } from "../../session/sessionEventHistory.js";
-import { SessionHistoryRefused } from "../../session/sessionHistoryReader.js";
-import { extractEnvelope } from "../../session/sessionTypes.js";
+import { chatCopyFor } from "../nativeChatCopies.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const RULES = "Allowing tools changes the rules of this folder. Leave the chat, then:";
@@ -39,12 +35,9 @@ function list(chat: ChatCommandView): void {
 }
 
 /** A chat goes on in a copy when its tool programs change. A copy can hold the steps of most AIs, not of all. */
-function canBeCopied(workspace: string, sessionId: string): boolean {
-  try {
-    const rows = loadSessionEventHistory({ workspace, sessionId }).events.map(row => evidenceWithOpenedMetadata(workspace, row)).filter(row => extractEnvelope(row.meta_json) !== null);
-    prepareForkConversation(workspace, selectForkPrefix(rows).rows);
-    return true;
-  } catch (error) { return !(error instanceof SessionHistoryRefused && error.code === "UNSUPPORTED_FORMAT"); } // What is wrong with the record itself, the copy says.
+function canBeCopied({ workspace, provider, tools, copyWaits }: ChatCommandView, sessionId: string): boolean {
+  if (copyWaits) return true;
+  try { chatCopyFor(workspace, sessionId, { provider, tools }); return true; } catch { return false; }
 }
 
 /** The next question brings these. Says what becomes of the chat. */
@@ -52,11 +45,11 @@ function goOn(chat: ChatCommandView, id: string, next: ChatServers, unchanged: s
   const { servers, sessionId, say } = chat, list = (all: ChatServers) => all.map(({ name }) => name).join(" "), before = list(servers.now);
   if (servers.named.includes(id)) { say(`${id} was named when this chat began, so it stays in this chat.`); return; }
   if (list(next) === before) { say(unchanged); return; }
-  if (sessionId !== null && !canBeCopied(chat.workspace, sessionId)) {
+  if (sessionId !== null && !canBeCopied(chat, sessionId)) {
     say("This chat keeps its tool programs. To change them, AMC goes on in a copy, and it cannot copy a chat with a long result or with steps that only its own AI can read. A new chat has them as they are now: /clear");
     return;
   }
-  for (const note of servers.use(next)) say(inChat(note));
+  for (const note of chat.change({ servers: next })) say(inChat(note));
   if (sessionId !== null && list(servers.now) !== before) say("Your next question goes on in a copy of this chat. This one stays as it is. To keep this one instead: /fork cancel");
 }
 
@@ -107,7 +100,9 @@ function known({ workspace, servers: { home, now } }: ChatCommandView, name: str
 
 export const mcp: ChatCommand = {
   name: "mcp",
-  description: "See, try and switch your tool programs.",
+  group: "tools",
+  words: "[on|off|test|login name]",
+  description: "See, try and switch your tool programs",
   async run(words, chat) {
     const [step = "", name, ...rest] = words.split(/\s+/);
     if (step === "") { list(chat); return; }
