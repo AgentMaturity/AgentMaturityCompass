@@ -41,7 +41,7 @@ export interface ForkHooks {
   carryName(from: Entry, to: Entry): void;
   view(entry: Entry): NativeTaskView;
   /** The AI, with what this workspace adds to the settings of such a chat. */
-  chatAi(ai: ChatAi, chat: Pick<NativeTaskDescriptor, "approvalMode" | "toolNames">): ChatAi;
+  chatAi(ai: ChatAi, chat: Pick<NativeTaskDescriptor, "toolNames">): ChatAi;
 }
 
 const unfinished = (): never => { throw new NativeTaskServiceError("TURN_BUSY", 409, "The last answer is not finished yet. Wait for it, or stop it, then try again."); };

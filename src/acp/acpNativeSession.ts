@@ -63,7 +63,7 @@ export async function prepareAcpNativeSession(options: {
         ...(options.session.journalAllCalls ? { detached: true } : {}), ...reviewedNativeMcpApprovalOptions(reviewed) }));
     }
   };
-  const helped = options.helpers && withReadingHelpers(chat, options.helpers, options.approval, options.initiator), init = helped?.init ?? chat;
+  const helped = options.helpers && withReadingHelpers(chat, options.helpers, options.approval, options.initiator, waits), init = helped?.init ?? chat;
   let session: OrderedAgentSession;
   try { session = options.claimant ? resumeAgentSession({ ...init, claimant: options.claimant }) : openAgentSession(init); }
   catch (error) {

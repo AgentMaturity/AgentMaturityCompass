@@ -110,14 +110,13 @@ describe("a helper", () => {
 });
 
 describe("which chats can have helpers", () => {
-  const mode = { approvalMode: "default", toolNames: ALL };
+  const mode = { toolNames: ALL };
   test("a chat with a folder that reads without asking", () => { expect(helpersRefusal(folder(), mode, ALL)).toBeNull(); });
 
   test("every other one hears why not", () => {
     const workspace = folder();
     expect(helpersRefusal(workspace, { ...mode, detached: true }, ALL)).toBe("Background work cannot use helpers yet.");
     expect(helpersRefusal(workspace, { ...mode, toolNames: ["fs.read"] }, ALL)).toBe("This agent has a fixed list of tools. Helpers are not on it.");
-    expect(helpersRefusal(workspace, { toolNames: ALL }, ALL)).toBe("This workspace asks before every step, reading too. Helpers cannot work here yet.");
     vi.stubEnv("AMC_NO_SIGN", "1");
     expect(helpersRefusal(workspace, mode, ALL)).toBe("AMC runs without signatures, so it cannot keep a record of a helper.");
     vi.stubEnv("AMC_NO_SIGN", undefined);
@@ -147,5 +146,5 @@ test("the program of a chat learns about helpers only from the signed record of 
   write({ "chat.helpers": true, "chat.helpers.at-once": 2 });
   expect(helpersOfProgram(program)).toMatchObject({ atOnce: 2, minutes: 5 });
   expect(helpersOfProgram(program)!.refusal()).toBeNull();
-  for (const other of [{ steeringTaskId: undefined }, { tools: "none" }, { approvalMode: undefined }, { trialReview: "a" }, { detachedTask: taskId }]) expect(helpersOfProgram({ ...program, ...other })).toBeNull();
+  for (const other of [{ steeringTaskId: undefined }, { tools: "none" }, { trialReview: "a" }, { detachedTask: taskId }]) expect(helpersOfProgram({ ...program, ...other })).toBeNull();
 });

@@ -469,7 +469,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     shellOptIn: shellOptIn ?? null,
     configuration,
-    chatAi: (ai, demo) => chatAi(ai, folderChatMode(workspace, { pageChat: true, demo })),
+    chatAi: ai => chatAi(ai, {}),
     openKeyStore, removeChatKey, describeKeys, endPlanChats: id => endPlanChats(entries.values(), id, stop),
     list(actor, includeArchived = false) {
       assertActor(actor);
@@ -530,7 +530,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
           ...mode,
           ...(admittedNames ? { toolNames: admittedNames } : {}),
-          ...(actor.pageChat ? settingsForChat(actor.principalId, chatAi({ provider: input.provider, model: input.model ?? null, tools: input.tools }, { ...mode, toolNames: input.toolNames, detached: input.detached }), input.settings) : {}),
+          ...(actor.pageChat ? settingsForChat(actor.principalId, chatAi({ provider: input.provider, model: input.model ?? null, tools: input.tools }, { toolNames: input.toolNames, detached: input.detached }), input.settings) : {}),
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),

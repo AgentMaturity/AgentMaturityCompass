@@ -2,15 +2,17 @@
  * Helpers in a chat with a folder. The AI of the chat may hand a task to other AIs that read and search in the folder,
  * several at once. A person switches them on for the chat (`chat.helpers`).
  *
- * A helper works under the chat: the same AI, key, words and limits, and the same fixed list of tools, of which it gets
- * only the ones that read. It has a signed record of its own. What it says comes back to the AI as data.
+ * A helper works under the chat: the same AI, key, words and limits, and the same fixed list of tools. It gets only the
+ * ones that read, unless the person chose "Do what this chat may do" (`chat.helpers.may`). Its questions are the ones of
+ * the chat, and the chat shows them under its name. It has a signed record of its own. What it says comes back to the AI
+ * as data.
  */
-import type { ApprovalAnswerer } from "../approvals/seam/approvalSeamTypes.js";
 import type { HelperLimits } from "../settings/chat/helpers.js";
 import type { AgentDefinition } from "./agentDefinitions.js";
 import type { AgentSessionInit } from "./agentSession.js";
 import type { ToolApprovalGateOptions } from "./approvalGate.js";
 import type { SteeringOwner } from "./steering.js";
+import { helpersThatAsk, type WaitsForPerson } from "./helperQuestions.js";
 import { rootIdentity } from "./delegationIdentity.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "./nativeToolCapabilities.js";
 import { createDriverRunner } from "./subagentRunner.js";
@@ -26,9 +28,6 @@ export interface ReadingHelpers extends HelperLimits {
 
 const DELEGATE = NATIVE_DELEGATION_CAPABILITIES.filter(({ name }) => name === "delegate");
 
-/** The chat shows only its own questions, so nobody could answer one of a helper. It gets its no at once and goes on. */
-const NOBODY_SEES_IT: ApprovalAnswerer = { name: "helper-without-a-person", answer: async () => "deny" };
-
 export interface ChatWithHelpers<S> {
   /** The same chat, whose AI may also ask helpers. */
   readonly init: S;
@@ -36,10 +35,10 @@ export interface ChatWithHelpers<S> {
   stop(helperId: string, by: SteeringOwner): "stopped" | "finished";
 }
 
-/** `approval` is what the chat asks a person about. */
+/** `approval` is what the chat asks a person about. `waits` hears when a helper waits for one. */
 export function withReadingHelpers<S extends AgentSessionInit & { readonly sessionId: string }>(init: S, helpers: ReadingHelpers,
-  approval: ToolApprovalGateOptions | undefined, initiator: string): ChatWithHelpers<S> {
-  const running: RunningDelegations = new Map();
+  approval: ToolApprovalGateOptions | undefined, initiator: string, waits: WaitsForPerson): ChatWithHelpers<S> {
+  const running: RunningDelegations = new Map(), asks = helpersThatAsk(waits);
   let chatSession: Parameters<NonNullable<AgentSessionInit["bindTools"]>>[0]["session"] | undefined;
   let composed: Parameters<NonNullable<AgentSessionInit["onComposed"]>>[0] | undefined;
   const stop: ChatWithHelpers<S>["stop"] = (helperId, by) => {
@@ -71,15 +70,15 @@ export function withReadingHelpers<S extends AgentSessionInit & { readonly sessi
             ...(chat.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: chat.expectedToolsDigest }),
             ...(chat.toolNames === undefined ? {} : { toolNames: chat.toolNames }),
             ...(chat.composedApproval === undefined ? {} : { approvalMode: chat.composedApproval.mode }),
-            ...(approval === undefined ? {} : { approvalGate: { ...approval, answerers: [NOBODY_SEES_IT], initiator } }),
+            ...(approval === undefined ? {} : { approvalGate: { ...approval, initiator } }), asks,
             ...(chat.leaseToken === undefined ? {} : { leaseToken: chat.leaseToken }),
             parentShell: toolset.readiness.shell,
             config: { ...(chat.maxSteps === undefined ? {} : { maxStepsPerTurn: chat.maxSteps }) } });
-          return runner(child);
+          return runner(child).finally(() => asks.ended(child));
         };
         toolset.grantSubagents({ identity: rootIdentity(chat.agentId), session,
           runner: Object.assign(run, { hookControl: "inherited" as const }),
-          delegationScope: ["READ_ONLY"], maxDepth: 1, maxActiveChildren: helpers.atOnce, running, ...(helpers.definitions === undefined ? {} : { definitions: helpers.definitions }), stopConditions: [`timeout-ms:${helpers.minutes * 60_000}`] });
+          ...(helpers.may === "chat" ? {} : { delegationScope: ["READ_ONLY"] }), maxDepth: 1, maxActiveChildren: helpers.atOnce, running, ...(helpers.definitions === undefined ? {} : { definitions: helpers.definitions }), stopConditions: [`timeout-ms:${helpers.minutes * 60_000}`] });
       }
       return init.bindTools?.(context) ?? toolset?.seam ?? EMPTY_TOOL_SEAM;
     } } };

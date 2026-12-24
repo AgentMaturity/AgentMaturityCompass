@@ -4,7 +4,7 @@ import { readEventPayload } from "../session/eventPayload.js";
 import { deniedToolNamesForScope, intersectDelegationScopes, parseDelegationScope } from "./delegationScope.js";
 import { parseSubagentStopConditions } from "./subagentStopConditions.js";
 import { ApprovalSeam, type ApprovalSeamInit } from "../approvals/seam/approvalSeam.js";
-import { gateToolCallsOnApproval, type ToolApprovalGateOptions } from "./approvalGate.js";
+import { gateToolCallsOnApproval, type ToolApprovalGateOptions, type ToolApprovalSeam } from "./approvalGate.js";
 import type { ApprovalMode } from "../approvals/approvalModes.js";
 import { DEFAULT_AGENT_LOOP_CONFIG, NO_HOOKS, type AgentLoopConfig, type LoopHookControl, type LoopHooks } from "./loopTypes.js";
 import type { ActionClass } from "../types.js";
@@ -21,6 +21,8 @@ import { nativeLeaseFields } from "../leases/nativeRunIdentity.js";
 import { issueChildLease } from "../leases/delegatedLease.js";
 import type { AgentDefinition } from "./agentDefinitions.js";
 import { childDefinitionLimits } from "./subagentDefinitionLimits.js";
+import type { HelpersThatAsk } from "./helperQuestions.js";
+import { cleanLabel } from "../utils/untrustedFence.js";
 import { admitNativeUpdate } from "../lifecycle/admitNativeUpdate.js";
 import type { AgentVersionManifest } from "../lifecycle/versionManifest.js";
 
@@ -96,6 +98,8 @@ export interface DriverRunnerInit {
   readonly config?: Partial<AgentLoopConfig>;
   /** Existing policy and answerers, rebound to each actual child session. */
   readonly approvalGate?: ToolApprovalGateOptions & Pick<ApprovalSeamInit, "answerers" | "onRaised" | "initiator">;
+  /** Only in a chat with a person: who hears the questions of the children, and which one may change files. */
+  readonly asks?: HelpersThatAsk;
   /** The parent's approval mode (SH-SANDBOX-04): every child toolset is composed under it, so `plan` runs nothing in a child either. */
   readonly approvalMode?: ApprovalMode;
   /**
@@ -436,12 +440,19 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
             if (scope !== undefined) childTools.registry.restrict({ deny: new Set(deniedToolNamesForScope(childTools.registry, scope)) });
             // Allow intersects and fails closed: a tool mounted later is hidden too unless the definition names it.
             if (ctx.agentDefinition?.tools !== undefined) childTools.registry.restrict({ allow: new Set(ctx.agentDefinition.tools) });
-            const approval = childGate === undefined ? undefined : new ApprovalSeam({ session, workspace: init.workspace,
+            const helper = cleanLabel(ctx.identity.runAs).slice(0, 80);
+            const seam = childGate === undefined ? undefined : new ApprovalSeam({ session, workspace: init.workspace,
               agentId: ctx.toolsetAgentId,
               ...(childGate.answerers === undefined ? {} : { answerers: childGate.answerers }),
-              ...(childGate.onRaised === undefined ? {} : { onRaised: childGate.onRaised }),
+              onRaised: event => { init.asks?.asked(ctx, event); childGate.onRaised?.({ ...event, helper }); },
               ...(childGate.initiator === undefined ? {} : { initiator: childGate.initiator }) });
-            return approval === undefined || childGate === undefined ? childTools.seam : gateToolCallsOnApproval(childTools.seam, approval, childGate);
+            // The question names who asks. The name comes from an AI, so it stands there as a label.
+            const approval: ToolApprovalSeam | undefined = seam && { request: async ask => {
+              try { return await seam.request({ ...ask, question: `Asked by the helper "${helper}". ${ask.question}` }); }
+              finally { init.asks?.answered(ctx, ask.toolCallId); }
+            } };
+            const gated = approval === undefined || childGate === undefined ? childTools.seam : gateToolCallsOnApproval(childTools.seam, approval, childGate);
+            return init.asks?.tools(ctx, childTools.seam, gated) ?? gated;
           },
           cleanup: () => toolset?.shutdown() ?? Promise.resolve(true),
           hasOwnedWork: () => toolset?.hasOwnedWork() ?? false,

@@ -128,7 +128,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
       await shut(page);
       await pick(page, /^What it may use/, /^A folder/);
       await openBox(page);
-      await box(page).getByText("Helpers only read. Each one asks the AI by itself, and that costs extra.").waitFor();
+      await box(page).getByText("Each one asks the AI by itself, and that costs extra.").waitFor();
       expect(await box(page).getByText(why).count()).toBe(0);
       await helpers(page).focus();
       await page.keyboard.press("Space");

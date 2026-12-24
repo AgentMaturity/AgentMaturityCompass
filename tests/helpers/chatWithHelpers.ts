@@ -39,7 +39,7 @@ export function folder(extra: ReturnType<typeof startingToolsConfig>["tools"]["a
   return dir;
 }
 export const ALL = ["fs.edit", "fs.read", "fs.write", "glob", "grep", "ls"];
-export const helpers = (more: Partial<ReadingHelpers> = {}): ReadingHelpers => ({ atOnce: 3, minutes: 5, refusal: () => null, ...more });
+export const helpers = (more: Partial<ReadingHelpers> = {}): ReadingHelpers => ({ atOnce: 3, minutes: 5, may: "read", refusal: () => null, ...more });
 export const ask = (goal: string, runAs = "looker", id = runAs) => ({ id, name: "delegate", args: JSON.stringify({ runAs, goal }) });
 
 /** A chat whose AI and helpers answer from `scripts`: the first list is the AI, each next one is the next helper. */

@@ -10,9 +10,20 @@ A helper is another AI that the AI of your chat sends out. Other programs call i
 
 Then ask as usual, for example: "Send a helper through each part of this folder and tell me what is still open." The AI decides when it sends one out. The chat shows it as a step, **Asked a helper**, with the answer of the helper.
 
-Helpers only read. They list, find and read files, and they have no tool that the chat itself lacks. A helper cannot change a file, run a command or send out more helpers. It works with the same AI and the same key as the chat. Each helper asks the AI by itself, and that costs extra.
+Usually helpers only read. They list, find and read files, and they have no tool that the chat itself lacks. A helper cannot send out more helpers. It works with the same AI and the same key as the chat. Each helper asks the AI by itself, and that costs extra.
 
 Pro shows two limits: how many helpers of one chat work at the same time (3, at most 8), and how many minutes one helper has (5). A helper always has less time than the answer, so the AI can still use what the others found.
+
+### Let helpers change files
+
+In Pro, **Helpers may** has two choices:
+
+- **Only read** is the usual one.
+- **Do what this chat may do, with the same questions**: a helper can also change files, run commands and open web pages, as far as the chat itself can.
+
+A helper asks you wherever the chat would ask. The question stands in the chat like any other, with the line "The helper reviewer asks for this." Your yes counts for this one step of this one helper. A no ends only that step. While you think, the time of the answer and the time of that helper stand still.
+
+One helper at a time changes files. When a second one wants to, it hears that and gives back what should change. When you stop a helper or the answer, its open questions are taken back.
 
 ## See them at work, and stop one
 
@@ -39,7 +50,7 @@ A kind of helper is a name, a sentence that says when to use it, and your words 
 
 Pro also sets the tools, the most steps, the most minutes, when the helper asks a person, and the skills that it may load.
 
-Every kind only takes rights away. A helper never gets a tool, more time or fewer questions than the run that sends it out. In a chat, helpers only read, so other tools in the list count only for `amc agent-loop run`.
+Every kind only takes rights away. A helper never gets a tool, more time or fewer questions than the run that sends it out. In a chat, tools in the list that do more than read count only when **Helpers may** lets them, and for `amc agent-loop run`.
 
 A chat uses these files only in a folder that you trust. When AMC does not use them yet, the page says so. Then run `amc trust workspace` in a terminal in that folder. A chat that is open keeps the kinds that it started with.
 
@@ -72,7 +83,6 @@ AMC shows the reason beside the switch:
 | --- | --- |
 | Helpers read the files of a folder. | Start a chat with a folder. |
 | Helpers are not in the signed tool list of this folder. | A list that somebody changed stays as it is. An owner adds the two lines below to `.amc/tools.yaml` and runs `amc tools sign`. |
-| This workspace asks before every step, reading too. | Helpers cannot work there yet. |
 | This workspace keeps one record at a time. | Use the usual store. Helpers write their own records while the chat writes too. |
 | This workspace controls the version of its agents. | Helpers cannot work there yet. |
 | AMC runs without signatures. | Start AMC without `AMC_NO_SIGN`. |
@@ -94,7 +104,7 @@ Press **Look at it** to see one helper as AMC would save it. Above its words sta
 | In Claude Code | In AMC |
 | --- | --- |
 | `name`, `description` and the words | The same. A name that is taken gets a number, for example `critic-2`. |
-| `Read`, `LS`, `Glob`, `Grep`, `Edit`, `Write`, `Bash`, `WebFetch`, `WebSearch`, `TodoWrite`, `Skill` | The tool of AMC that does the same. In a chat the helper still only reads. The others count for `amc agent-loop run`. |
+| `Read`, `LS`, `Glob`, `Grep`, `Edit`, `Write`, `Bash`, `WebFetch`, `WebSearch`, `TodoWrite`, `Skill` | The tool of AMC that does the same. In a chat the helper only reads, unless **Helpers may** allows more. |
 | `Bash(git log:*)` and other tools with a limit | Left out. AMC cannot keep the limit, so it does not give the whole tool. |
 | `disallowedTools` | These tools are taken off the list. |
 | `maxTurns` | The most steps, 256 at most. |
@@ -223,7 +233,7 @@ tools:
 
 `bash` (`actionClass: WRITE_HIGH`) and `delegate` must be in the signed list too: a check is a command, and each round is a helper. The chat must have the tools of the folder (`--tools workspace`), and plan mode must be off.
 
-Unlike a helper in a chat on the page, a round can change files. The rules of the chat hold in every round, and AMC asks you wherever the chat would ask. A goal has a signed record of its own, and the chat shows its number. The AI of the chat sees the changed files, and not the talk of the rounds.
+A round can change files. The rules of the chat hold in every round, and AMC asks you wherever the chat would ask. A goal has a signed record of its own, and the chat shows its number. The AI of the chat sees the changed files, and not the talk of the rounds.
 
 ## What the record holds
 

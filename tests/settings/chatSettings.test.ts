@@ -132,10 +132,10 @@ describe("helpers", () => {
   const rows = (to: ChatAi, kept = usual(), asked?: Choices) => chatChoices(to, kept, asked).filter(({ id }) => id.startsWith("chat.helpers"));
 
   test("a chat with a folder has the choice, and its record holds only what differs", () => {
-    expect(rows(folder)).toMatchObject([{ id: "chat.helpers", value: false, from: "default" }, { id: "chat.helpers.at-once", value: 3 }, { id: "chat.helpers.minutes", value: 5 }]);
+    expect(rows(folder)).toMatchObject([{ id: "chat.helpers", value: false, from: "default" }, { id: "chat.helpers.may", value: "read" }, { id: "chat.helpers.at-once", value: 3 }, { id: "chat.helpers.minutes", value: 5 }]);
     expect(recordedChoices(rows(folder))).toEqual({});
     expect(recordedChoices(rows(folder, on, { "chat.helpers.at-once": 8 }))).toEqual({ "chat.helpers": true, "chat.helpers.at-once": 8 });
-    expect(helperLimits({ "chat.helpers": true, "chat.helpers.at-once": 8 })).toEqual({ atOnce: 8, minutes: 5 });
+    expect(helperLimits({ "chat.helpers": true, "chat.helpers.at-once": 8 })).toEqual({ atOnce: 8, minutes: 5, may: "read" });
     expect(helperLimits({ "chat.helpers.at-once": 8 })).toBeNull();
   });
 
@@ -149,9 +149,9 @@ describe("helpers", () => {
 
   test("a helper has less time than the answer", () => {
     const why = "One answer may take 10 minutes here, so a helper gets at most 9.";
-    expect(rows(folder, usual(), { "chat.helpers.minutes": 9 })[2]).toMatchObject({ value: 9, from: "chat" });
+    expect(rows(folder, usual(), { "chat.helpers.minutes": 9 })[3]).toMatchObject({ value: 9, from: "chat" });
     expect(refusal(() => rows(folder, usual(), { "chat.helpers.minutes": 10 }))).toEqual(["AI_LACKS_VALUE", 409, why]);
-    expect(rows(folder, settingsFrom({ "chat.helpers.minutes": 30 }, {}))[2]).toMatchObject({ value: 5, note: `Your usual choice "30 minutes" does not count here. ${why}` });
-    expect(rows({ ...folder, answerMinutes: 3 })[2]).toMatchObject({ value: 2, from: "ai" });
+    expect(rows(folder, settingsFrom({ "chat.helpers.minutes": 30 }, {}))[3]).toMatchObject({ value: 5, note: `Your usual choice "30 minutes" does not count here. ${why}` });
+    expect(rows({ ...folder, answerMinutes: 3 })[3]).toMatchObject({ value: 2, from: "ai" });
   });
 });

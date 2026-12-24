@@ -67,7 +67,7 @@ function seen(work: HandOver, running: boolean, read: () => NativeTaskProjection
   const steps = record.events.filter(({ kind }) => kind === "tool" || kind === "tool-update"), last = steps.at(-1);
   // The title of a step stands at its call, how it ended at its result.
   const name = [...steps].reverse().find(({ kind, toolCallId }) => kind === "tool" && toolCallId === last?.toolCallId) ?? last;
-  return { events: record.events, helper: { ...base,
+  return { events: record.events, helper: { ...base, ...(base.state === "working" && record.approvals.length > 0 ? { note: "It waits for a yes." } : {}),
     task: (record.events.find(({ kind }) => kind === "user")?.text ?? "").slice(0, TASK_LETTERS),
     lastStep: last === undefined ? null : { text: name!.text, status: last.status ?? "" },
     tokens: counts.length === 0 ? null : counts.reduce((sum, count) => sum + count, 0) } };

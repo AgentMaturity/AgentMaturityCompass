@@ -115,6 +115,8 @@ export interface NativeTaskApproval {
   readonly required: number; readonly received: number; readonly expiresTs: number;
   /** Who may decide, from the signed request (policy roles such as APPROVER, OWNER). */
   readonly rolesAllowed: readonly string[];
+  /** The name of the helper that asks, when it is not the AI of the chat itself. Words of an AI. */
+  readonly helper?: string;
 }
 export interface NativeTaskEvent {
   readonly web?: import("../llm/web/webEvidence.js").WebRecord;
@@ -231,7 +233,7 @@ export interface NativeTaskService {
   readonly shellOptIn?: "cli-flag" | null;
   configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration>;
   /** The AI of a new chat in the browser, with what this workspace adds to its settings. */
-  chatAi?(ai: ChatAi, demo: boolean): ChatAi;
+  chatAi?(ai: ChatAi): ChatAi;
   /** The key store Studio's own chats read. Throws while it is locked; the caller closes it. */
   openKeyStore(): LocalCredentialsService;
   removeChatKey?(name: string, check: (current: string | null) => void): Promise<void>;

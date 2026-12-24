@@ -176,10 +176,10 @@ describe("helpers", () => {
     expect(await refused({})).toMatchObject({ code: "NATIVE_AI_LACKS_VALUE", statusCode: 409, message: "Helpers read the files of a folder. Start a chat with a folder first." });
     expect(await refused({ ...folder, toolNames: ["fs.read"] })).toMatchObject({ statusCode: 409, message: "This agent has a fixed list of tools. Helpers are not on it." });
     expect(await refused({ ...folder, settings: { ...ON, "chat.helpers.minutes": 59 } })).toMatchObject({ statusCode: 409, message: expect.stringMatching(/^One answer may take \d+ minutes here, so a helper gets at most \d+\.$/) });
-    expect(service.chatAi!({ ...CLAUDE, tools: "workspace" }, false)).toMatchObject({ noHelpers: null });
-    expect(service.chatAi!({ ...CLAUDE, tools: "none" }, false)).toEqual({ ...CLAUDE, tools: "none" });
+    expect(service.chatAi!({ ...CLAUDE, tools: "workspace" })).toMatchObject({ noHelpers: null });
+    expect(service.chatAi!({ ...CLAUDE, tools: "none" })).toEqual({ ...CLAUDE, tools: "none" });
     vi.stubEnv("AMC_SESSION_STORE", "jsonl");
-    expect(service.chatAi!({ ...CLAUDE, tools: "workspace" }, false).noHelpers).toBe("This workspace keeps one record at a time. Helpers need the usual store.");
+    expect(service.chatAi!({ ...CLAUDE, tools: "workspace" }).noHelpers).toBe("This workspace keeps one record at a time. Helpers need the usual store.");
     vi.stubEnv("AMC_SESSION_STORE", undefined);
     expect(chats()).toBe(0);
   }, 60_000);

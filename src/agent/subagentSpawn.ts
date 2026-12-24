@@ -92,6 +92,8 @@ export interface SubagentRunContext {
    * delegation settles either way, and the reason says which happened.
    */
   readonly signal?: AbortSignal;
+  /** The runner says when a person begins and ends to think about a question of this child. That time does not count for `timeout-ms`. */
+  readonly personThinks?: (thinks: boolean) => void;
 }
 
 /**
@@ -451,7 +453,8 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
   const controller = new AbortController();
   // A monotonic deadline also refuses late admission when the event loop has
   // not yet delivered the timer callback. Continuations never reset it.
-  const deadline = stops.timeoutMs === undefined ? undefined : performance.now() + stops.timeoutMs;
+  let deadline = stops.timeoutMs === undefined ? undefined : performance.now() + stops.timeoutMs;
+  let thinkingSince: number | undefined; // since when a person thinks about a question of the child
   let lifetimeTimer: ReturnType<typeof setTimeout> | undefined;
   let active = false;
   let closed = false;
@@ -552,7 +555,7 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
   const onParentAbort = (): void => requestStop("parent cancelled the delegation");
   init.running?.set(childSessionId, () => requestStop(STOPPED_BY_A_PERSON));
   const checkDeadline = (): void => {
-    if (deadline !== undefined && performance.now() >= deadline) requestStop(`timeout-ms:${stops.timeoutMs} lifetime expired`);
+    if (deadline !== undefined && thinkingSince === undefined && performance.now() >= deadline) requestStop(`timeout-ms:${stops.timeoutMs} lifetime expired`);
   };
   const limitReached = (): boolean => stops.maxTurns !== undefined && turns >= stops.maxTurns;
   const publicResult = (result: SubagentRunResult): SubagentRunResult => ({ ok: result.ok, text: result.text,
@@ -620,8 +623,18 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
 
   parentSignal?.addEventListener("abort", onParentAbort, { once: true });
   if (parentSignal?.aborted) onParentAbort();
+  const armLifetime = (left: number): void => {
+    lifetimeTimer = setTimeout(() => requestStop(`timeout-ms:${stops.timeoutMs} lifetime expired`), Math.max(0, left));
+  };
+  const personThinks = (thinks: boolean): void => {
+    if (closed || deadline === undefined || thinks === (thinkingSince !== undefined)) return;
+    if (thinks) { thinkingSince = performance.now(); clearTimeout(lifetimeTimer); return; }
+    deadline += performance.now() - thinkingSince!;
+    thinkingSince = undefined;
+    armLifetime(deadline - performance.now());
+  };
   if (!closed && stops.timeoutMs !== undefined) {
-    lifetimeTimer = setTimeout(() => requestStop(`timeout-ms:${stops.timeoutMs} lifetime expired`), stops.timeoutMs);
+    armLifetime(stops.timeoutMs);
     // Referenced during active work, unreferenced only while a retained child
     // is idle. Even an executor waiting on a handle-free promise gets a timeout.
   }
@@ -631,7 +644,7 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
     ...(scopeClasses === undefined ? {} : { delegationScope: scopeClasses }),
     ...(request.agentDefinition === undefined ? {} : { agentDefinition: request.agentDefinition }),
     ...(init.definitions === undefined ? {} : { definitions: init.definitions }),
-    ...(request.stopConditions === undefined ? {} : { stopConditions: stops.conditions }), signal: controller.signal }));
+    ...(request.stopConditions === undefined ? {} : { stopConditions: stops.conditions }), signal: controller.signal, personThinks }));
   if (!first.ok) return { ok: false, reason: first.reason ?? closeReason, packetId,
     ...(first.text.length === 0 ? {} : { childText: first.text }),
     ...(cleanupUnknown || accountingError !== undefined ? { unknown: true as const } : {}) };

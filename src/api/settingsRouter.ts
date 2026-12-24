@@ -28,7 +28,7 @@ export async function handleSettingsRoute(
   // The browser of this computer has no account yet, so its choices stay in that browser.
   const person = context.nativeTasks.admissionActor.thisComputer ? null : browserPerson(context.nativeTasks.principalId);
 
-  const { service, demo } = context.nativeTasks, chatAi = (ai: ChatAi): ChatAi => service?.chatAi?.(ai, demo) ?? ai;
+  const { service } = context.nativeTasks, chatAi = (ai: ChatAi): ChatAi => service?.chatAi?.(ai) ?? ai;
 
   // A question that names something twice, or something that nothing here reads, is a mistake of the program that asks.
   const query = [...new URL(req.url ?? "/", "http://amc.invalid").searchParams], asked = Object.fromEntries(query);

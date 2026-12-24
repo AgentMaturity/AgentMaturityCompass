@@ -321,7 +321,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   // Helpers count too, and only where a person switched them on.
   const helpers = helpersOfProgram(init);
   const modeIdentity = { ...(mode ? { approvalMode: mode.mode, gatesClasses: mode.gate ? [...mode.gate.gatesClasses].sort() : null } : {}),
-    ...(helpers ? { helpers: { atOnce: helpers.atOnce, minutes: helpers.minutes } } : {}) };
+    ...(helpers ? { helpers: { atOnce: helpers.atOnce, minutes: helpers.minutes, ...(helpers.may === "chat" ? { may: helpers.may } : {}) } } : {}) };
   init = mergeScopedMcpSelection(init, init.workspace);
   if (init.mcpConfigSha256 !== undefined && init.mcpConfig === undefined) throw new NativeMcpConfigError("ACP MCP digest pin requires an explicit config path.", "mcp-config-unpaired");
   if (init.mcpConfig !== undefined && (tools !== "workspace" || !approval)) throw new Error("ACP MCP requires --tools workspace and a signed approval gate.");

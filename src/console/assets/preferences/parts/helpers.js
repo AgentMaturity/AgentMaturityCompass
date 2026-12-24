@@ -49,12 +49,12 @@ function form(kind, isNew, data) {
   return html`<form class="y-invite s-helper" data-act="helpers-save" data-val="${isNew ? "" : kind.sha256}"${isNew && kind.sha256 && html` data-from="${kind.sha256}"`}${kind.tools === null && html` data-any="yes"`} autocomplete="off">
     <h2 tabindex="-1">${isNew ? "New kind of helper" : kind.name}</h2>
     ${stays(kind.leftOut)}
-    ${(kind.tools ?? CHANGES).some(tool => CHANGES.includes(tool)) && html`<p>In a chat this helper only reads. It can change files or run commands only when you start it with <code>amc agent-loop run</code>.</p>`}
+    ${(kind.tools ?? CHANGES).some(tool => CHANGES.includes(tool)) && html`<p>In a chat this helper only reads, unless you let the helpers of that chat do more. You find that under “Helpers may” in Pro.</p>`}
     ${isNew ? field("helper-name", "Name", "Small letters, numbers and dashes, for example price-reader.", html`<input id="helper-name" name="name" value="${kind.name}" required maxlength="64" spellcheck="false" autocapitalize="none" aria-describedby="helper-name-help">`)
       : html`<input type="hidden" name="name" value="${kind.name}">`}
     ${field("helper-when", "When to use it", "The AI reads this to choose a helper.", html`<textarea id="helper-when" name="description" rows="2" required maxlength="512" aria-describedby="helper-when-help">${kind.description}</textarea>`)}
     ${field("helper-words", "What it does", "Your words to the helper: how to work, and what to answer.", html`<textarea id="helper-words" name="body" rows="8" required aria-describedby="helper-words-help">${kind.body}</textarea>`)}
-    <div class="pro"><fieldset><legend>Tools it may use</legend><small>It never gets a tool that the chat itself lacks. Helpers of a chat only read.</small>
+    <div class="pro"><fieldset><legend>Tools it may use</legend><small>It never gets a tool that the chat itself lacks. Usually the helpers of a chat only read.</small>
       ${all.map(tool => html`<label class="y-pick"><input type="checkbox" name="tools" value="${tool}"${has.includes(tool) && html` checked`}><span>${TOOLS[tool] ?? tool}</span></label>`)}</fieldset>
       ${field("helper-steps", "Most steps", "1 to 256. Empty: as many as the chat allows.", html`<input id="helper-steps" name="maxSteps" type="number" min="1" max="256" value="${kind.maxSteps ?? ""}" aria-describedby="helper-steps-help">`)}
       ${field("helper-minutes", "Most minutes", "Empty: the limit of the chat. A longer time than the chat allows does not count.", html`<input id="helper-minutes" name="minutes" type="number" min="0" step="any" value="${kind.minutes ?? ""}" aria-describedby="helper-minutes-help">`)}

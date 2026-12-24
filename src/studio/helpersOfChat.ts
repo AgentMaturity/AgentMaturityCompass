@@ -24,11 +24,9 @@ function workspaceRefusal(workspace: string): string | null {
 }
 
 /** Why this chat with a folder cannot have helpers, or null. `offered`: the tools that a chat has here when nobody picks some. */
-export function helpersRefusal(workspace: string, chat: { readonly approvalMode?: string; readonly toolNames?: readonly string[]; readonly detached?: boolean }, offered: readonly string[]): string | null {
+export function helpersRefusal(workspace: string, chat: { readonly toolNames?: readonly string[]; readonly detached?: boolean }, offered: readonly string[]): string | null {
   if (chat.detached) return "Background work cannot use helpers yet.";
   if (chat.toolNames && offered.some(name => !chat.toolNames!.includes(name))) return "This agent has a fixed list of tools. Helpers are not on it.";
-  // Without a mode a chat asks a person before every step, and nobody sees the questions of a helper.
-  if (!chat.approvalMode) return "This workspace asks before every step, reading too. Helpers cannot work here yet.";
   return workspaceRefusal(workspace);
 }
 
@@ -40,7 +38,7 @@ function kindsOf(workspace: string): ReadonlyMap<string, AgentDefinition> {
 /** What the signed record of the chat that this program runs says. A chat without helpers, and every other program, gets null. */
 export function helpersOfProgram(init: { readonly workspace: string; readonly steeringTaskId?: string; readonly tools?: string; readonly approvalMode?: string;
   readonly trialReview?: string; readonly detachedTask?: string }): ReadingHelpers | null {
-  if (!init.steeringTaskId || init.tools !== "workspace" || !init.approvalMode || init.trialReview !== undefined || init.detachedTask !== undefined) return null;
+  if (!init.steeringTaskId || init.tools !== "workspace" || init.trialReview !== undefined || init.detachedTask !== undefined) return null;
   const limits = helperLimits(new NativeTaskDescriptors(init.workspace).read(init.steeringTaskId)?.settings ?? {});
   return limits && { ...limits, refusal: () => workspaceRefusal(init.workspace), definitions: kindsOf(init.workspace) };
 }
