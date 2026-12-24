@@ -249,7 +249,7 @@ In **Connections**, switch to **Pro** and choose **Plugins** (`/console/plugins`
 
 ### Connect a tool or message channel
 
-For a folder, web address or tool program, use **Connections**, **Connect something**, then **A tool for agents**. Choose **A folder**, **A web address** or **Another program** and enter the details. **Show the line for Terminal** gives instructions only. For a folder or host, review the changes to `.amc/tools.yaml` and have an owner run `amc tools sign` after editing. For a program, review the command before running it. Check installed programs with `amc mcp list`.
+For a folder, web address or tool program, use **Connections**, **Connect something**, then **A tool for agents**. Choose **A folder** or **A web address** and enter the details; **Show the line for Terminal** gives instructions only. **Another program** leads to a form that adds it on the page ([NATIVE_MCP.md](NATIVE_MCP.md#add-one-on-the-page)). For a folder or host, review the changes to `.amc/tools.yaml` and have an owner run `amc tools sign` after editing. Check installed programs with `amc mcp list`.
 
 For Teams, choose **Messages to people** and follow the [channel steps](APPROVALS.md#lifecycle-delivery). Check delivery with `amc integrations status`.
 
