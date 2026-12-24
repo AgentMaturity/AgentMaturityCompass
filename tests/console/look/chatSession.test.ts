@@ -130,7 +130,7 @@ test("an operator does not request the owner's skills", async () => {
 });
 
 import { aiFor, stateFor } from "../../../src/console/assets/chat/flow.js";
-import { dropChoices, keepChoices, staying } from "../../../src/console/assets/chat/kept.js";
+import { dropChoices, keepChoices, keptChoices, staying } from "../../../src/console/assets/chat/kept.js";
 
 test("a reload keeps what the person chose for a new chat, and never work after leaving", async () => {
   tab();
@@ -153,7 +153,7 @@ test("a reload keeps what the person chose for a new chat, and never work after 
   expect(stateFor(state, null)).toMatchObject({ web: true, folder: null });
   expect(stateFor({ ...state, can: { ...can, providers: [can.providers[2]] } }, null).web).toBe(false);
   keep({ ai: usual }); // nothing chosen: a later usual AI counts
-  expect(sessionStorage.getItem(JSON.stringify(["amc-chat-choices"]))).toBeUndefined();
+  expect(keptChoices()).toEqual({});
   keep({ ai: gpt });
   dropChoices();
   expect(stateFor(state, null).ai).toEqual(usual);
