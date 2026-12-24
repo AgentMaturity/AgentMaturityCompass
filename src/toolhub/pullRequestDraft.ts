@@ -76,7 +76,8 @@ export async function pullRequestDraft(folder: string, sessionId: string, option
   const draft = { title: hidden(line(title)), text: hidden(text), branch, place: null, url: null, push: null };
   const stop = (why: string, command: string | null = null): PullRequestDraft => ({ ...draft, problem: { words: why, command } });
   if (branch === null) return stop("This folder stands on no branch. Make one for your change.", "git switch -c my-change");
-  if (/[\p{Cc}\p{Cf}]/u.test(branch)) return stop("The name of this branch holds hidden signs. Give the branch another name first.");
+  // Git reads a plus sign at the front as a forced push and a dash as an option, whatever stands around the word.
+  if (/[\p{Cc}\p{Cf}]/u.test(branch) || !/^[\p{L}\p{N}]/u.test(branch)) return stop("The name of this branch begins with a special sign or holds hidden ones, so AMC writes no command with it. Give the branch another name first.", "git branch -m my-change");
   if (base === null ? /^(main|master)$/.test(branch) : base === `origin/${branch}`) return stop(`You are on the main branch, ${line(branch)}. A pull request needs a branch of its own. This command makes one that holds your commit.`, "git switch -c my-change");
   if (read === null) return stop("This folder has no address of a server yet. Copy the title and the text.");
   const place = placeOf(read);

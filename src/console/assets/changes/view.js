@@ -115,7 +115,8 @@ function changesPart(state) {
       ${data?.files.length > 0 && html`<div class="pro h-side">${seg("h-side", side ? "two" : "one", [["one", "One column"], ["two", "Two columns"]], "How to show it")}</div>`}</div>
     ${failure && html`<p role="alert">${failure}</p><div class="actions">${btn("Try again", { act: "h-scope", val: scope })}</div>`}
     ${data?.working && html`<p class="h-note">The AI still works in this chat, so more can come. ${btn("Look again", { act: "h-scope", val: scope, quiet: true })}</p>`}
-    ${made && html`<p class="h-note" data-result role="status">Commit ${made.commit.slice(0, 10)} is made. Nothing was sent anywhere.${made.record === null && " AMC could not write the last row of its record about it."}</p>`}
+    ${made && html`<p class="h-note" data-result role="status">Commit ${made.commit.slice(0, 10)} is made. Nothing was sent anywhere.${made.record === null && " AMC could not write the last row of its record about it."}</p>
+      ${!data?.files.length && html`<p class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</p>`}`}
     <div id="h-gone"></div>
     ${data && others(data)}
     ${doing(state)}
