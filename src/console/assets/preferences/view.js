@@ -39,8 +39,8 @@ export function placeAt(s, hash) {
 }
 
 const list = (rows) => rows.length > 0 && html`<ul class="s-rows">${rows.map((one) => row(one))}</ul>`;
-const lines = (all) => all.length > 0 && html`<ul class="y-lines">${all.map(({ title, text, control, result }) =>
-  html`<li><h3>${title}</h3>${result ? html`<p data-result>${result}</p>` : html`<p>${text}</p>`}${control}</li>`)}</ul>`;
+const lines = (all) => all.length > 0 && html`<ul class="y-lines">${all.map(({ title, text, control, result, pro }) =>
+  html`<li${pro && html` class="pro"`}><h3>${title}</h3>${result ? html`<p data-result>${result}</p>` : html`<p>${text}</p>`}${control}</li>`)}</ul>`;
 
 /* What the search reads: the name, the help, the choices, and what other programs call it. */
 const rowWords = (one) => ({ ...one, name: one.title, text: one.help, words: `${one.find ?? ""} ${one.id.replaceAll(/[.-]/g, " ")} ${one.control.kind === "choice" ? Object.values(one.control.values).join(" ") : ""}` });
@@ -87,7 +87,7 @@ export function partView(s) {
   const now = shown(s);
   if (now.typed || now.mine) return found(s, now);
   const { part } = s.at, group = s.view.groups.find(({ id }) => id === part);
-  const hidden = now.hits.filter((one) => one.pro).length;
+  const hidden = [...now.hits, ...now.parts.flatMap((one) => linesOf(s, one))].filter((one) => one.pro).length;
   return html`<h2 id="set-head" tabindex="-1">${group.title}</h2><p class="s-about">${group.about}</p>
     ${part === "look" && preview(s)}${list(now.hits.filter(({ id }) => id !== "look.theme"))}${shared(s, now.hits)}
     ${hidden > 0 && html`<p class="simple-only s-hidden">${hidden === 1 ? "One more setting is" : `${hidden} more settings are`} shown with Pro. ${btn("Show Pro", { act: "amc-detail", val: "pro", quiet: true })}</p>`}
