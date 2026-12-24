@@ -5,3 +5,5 @@
 The AI of a chat with a folder can send out helpers. Switch on **May use helpers** behind the button with the sliders. A helper reads and searches in the folder, several at once, and gives its answer back to the chat. Helpers cannot change anything, and each one has a signed record of its own. Pro sets how many work at the same time and for how long. A new folder has the tool for it in its signed list. No AI gets helpers until a person switches them on. `docs/HELPERS.md` explains it.
 
 While helpers work, the chat shows a line such as **3 helpers work** under the running answer. It opens to each helper with its task, its last step and its time. **Open** shows its steps. **Stop** ends one helper, and the others and the answer go on.
+
+An owner can make kinds of helper under **Settings**, **Helpers and schedules**: a name, when to use it, and the words that say how it works. Three ready ones only read. Each kind is a text file in `.amc/agents`, and it can only take rights away.

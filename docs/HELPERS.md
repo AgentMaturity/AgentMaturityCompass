@@ -27,6 +27,43 @@ When you stop the whole answer, its helpers stop too.
 
 If the record of a helper does not check out, AMC says so and shows none of its steps.
 
+## Make your own kinds of helper
+
+A kind of helper is a name, a sentence that says when to use it, and your words that say how it works. An owner makes them under **Settings**, **Helpers and schedules**, **Kinds of helper**. They count for the workspace of this AMC.
+
+- **Add a ready one** offers three that only read: `look-around` finds things in the files, `check-my-work` looks for mistakes, and `read-long-texts` reads long files and says what is in them. You see the words first and can change them.
+- **New** starts with an empty one.
+- **Open** shows the words again, so you can change them.
+- **Switch off** keeps the file and adds `.off` to its name. Nothing is deleted.
+- **Copy the words that call it** gives you "Use the helper reviewer for this:". Put it into a chat with helpers and write the task behind it. The AI can also choose a kind by itself.
+
+Pro also sets the tools, the most steps, the most minutes, when the helper asks a person, and the skills that it may load.
+
+Every kind only takes rights away. A helper never gets a tool, more time or fewer questions than the run that sends it out. In a chat, helpers only read, so other tools in the list count only for `amc agent-loop run`.
+
+A chat uses these files only in a folder that you trust. When AMC does not use them yet, the page says so. Then run `amc trust workspace` in a terminal in that folder. A chat that is open keeps the kinds that it started with.
+
+### The file
+
+Each kind is a text file in `.amc/agents`, for example `.amc/agents/reviewer.md`. You can also write it in an editor.
+
+```markdown
+---
+name: reviewer
+description: Checks a text for mistakes before it goes out.
+tools: ls, glob, grep, fs.read
+maxSteps: 20
+timeoutMs: 120000
+permissionMode: untrusted
+skills: house-style
+---
+Read the text that the task names. List each mistake with the file, the line and the words. Do not rewrite the text.
+```
+
+Only `name` and `description` have to be there. The name must be the name of the file. AMC refuses a file with a field that it does not know, and the page says which file it cannot use.
+
+Each saved change writes an entry in the audit log, with the fingerprint of the file.
+
 ## When the switch does not move
 
 AMC shows the reason beside the switch:

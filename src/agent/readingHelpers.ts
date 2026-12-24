@@ -7,6 +7,7 @@
  */
 import type { ApprovalAnswerer } from "../approvals/seam/approvalSeamTypes.js";
 import type { HelperLimits } from "../settings/chat/helpers.js";
+import type { AgentDefinition } from "./agentDefinitions.js";
 import type { AgentSessionInit } from "./agentSession.js";
 import type { ToolApprovalGateOptions } from "./approvalGate.js";
 import type { SteeringOwner } from "./steering.js";
@@ -19,6 +20,8 @@ import { EMPTY_TOOL_SEAM } from "./toolSeam.js";
 export interface ReadingHelpers extends HelperLimits {
   /** The rules of the workspace can change while a chat is open. Asked before each helper starts. */
   readonly refusal: () => string | null;
+  /** The kinds of helper of the folder (agentDefinitionWriter.ts). The AI may name one, and that only takes rights away. */
+  readonly definitions?: ReadonlyMap<string, AgentDefinition>;
 }
 
 const DELEGATE = NATIVE_DELEGATION_CAPABILITIES.filter(({ name }) => name === "delegate");
@@ -76,7 +79,7 @@ export function withReadingHelpers<S extends AgentSessionInit & { readonly sessi
         };
         toolset.grantSubagents({ identity: rootIdentity(chat.agentId), session,
           runner: Object.assign(run, { hookControl: "inherited" as const }),
-          delegationScope: ["READ_ONLY"], maxDepth: 1, maxActiveChildren: helpers.atOnce, running, stopConditions: [`timeout-ms:${helpers.minutes * 60_000}`] });
+          delegationScope: ["READ_ONLY"], maxDepth: 1, maxActiveChildren: helpers.atOnce, running, ...(helpers.definitions === undefined ? {} : { definitions: helpers.definitions }), stopConditions: [`timeout-ms:${helpers.minutes * 60_000}`] });
       }
       return init.bindTools?.(context) ?? toolset?.seam ?? EMPTY_TOOL_SEAM;
     } } };
