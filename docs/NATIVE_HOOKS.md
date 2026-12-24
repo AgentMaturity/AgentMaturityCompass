@@ -45,11 +45,13 @@ The trust value binds the hooks.json digest to the digest of every regular file 
 - **Try it** runs one accepted hook with a made-up action and shows its answer, its time and what it wrote to its error output. The program really runs, with your rights. The row `HOOK_TRIED` is written before it starts.
 - Hooks that your organisation requires stand below with a lock. The page also says when nothing runs because nobody trusted the folder, or because your organisation switched the hooks of folders off.
 
-**Switch a hook off.** Each hook has a switch on the page, and **All hooks off for now** stands above them. In a terminal, `amc native-extension hooks off PreToolUse:1` switches one off and `hooks on PreToolUse:1` switches it on again. `hooks inspect` shows the event and the number; without a name both count for all hooks of the folder. Each way needs a person and leaves a signed row, `HOOKS_SWITCHED`, with the trust value before and after. AMC writes `"off": true` at the hook, or `"allOff": true` at the top of the file, and accepts the new version for you. The words stand in the file only while something is off.
+**In the terminal chat.** `/hooks` says whether the hooks of the folder run, each hook as a sentence, and when a change counts. It decides nothing. **Read again** on the page reads the folder anew.
+
+**Switch a hook off.** Each hook has a switch on the page, and **All hooks off for now** stands below them. In a terminal, `amc native-extension hooks off PreToolUse:1` switches one off and `hooks on PreToolUse:1` switches it on again. `hooks inspect` shows the event and the number; without a name both count for all hooks of the folder. Each way needs a person and leaves a signed row, `HOOKS_SWITCHED`, with the trust value before and after. AMC writes `"off": true` at the hook, or `"allOff": true` at the top of the file, and accepts the new version for you. The words stand in the file only while something is off.
 
 - Only a file that this machine trusts can be switched. Somebody who writes the word by hand gets a file that nobody trusts, and AMC refuses calls until a person accepts it.
 - A hook keeps its number, its text and its notes while it is off. It needs no program then, so you can also switch off one whose program is gone.
-- The switch counts in the next chat. A chat on the page takes it when it goes on after a rest of 15 minutes.
+- When a change counts: in the next chat. A chat on the page takes it when it goes on after a rest of 15 minutes, a chat in the terminal with the next question. A hook on `UserPromptSubmit` is read anew for every question, so it counts at once.
 - An AMC build from before the switch refuses a file with one of these words, and with it every action in the folder.
 - A hook that your organisation requires cannot be switched off here.
 

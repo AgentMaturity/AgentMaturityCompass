@@ -14,7 +14,8 @@ const hooks = full({
   path: text, mark: orNull("The fingerprint of exactly this version. Null when there is nothing that can be trusted."), trustedBefore: { ...flag, description: "Somebody trusted hooks of this folder on this computer." },
   hooks: list(card), allOff: { ...flag, description: "One word at the top of the file switches all of them off." }, files: list(full({ path: text, sha256: text, bytes: integer, text: orNull("Null when AMC does not show it.") })),
   changed: { ...full({ kept: { ...flag, description: "AMC kept the texts of last time." }, files: list(full({ path: text, diff: orNull("The lines that are different. Null when AMC cannot tell.") })) }), nullable: true },
-  organisation: { ...full({ label: text, why: text, works: flag, hooks: list(card) }), nullable: true }
+  organisation: { ...full({ label: text, why: text, works: flag, hooks: list(card) }), nullable: true },
+  counts: { ...text, description: "When a change of them counts." }
 });
 const tried = full({ answer: { ...text, enum: ["refused", "asks", "lets-through", "watched", "failed"] }, reason: text, milliseconds: integer, exitCode: { type: ["integer", "null"] },
   messages: { ...text, description: "The first 256 characters of what it wrote to its error output, without keys." }, tool: orNull("The made-up tool it was tried with.") });

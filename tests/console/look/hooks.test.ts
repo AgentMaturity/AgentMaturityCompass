@@ -15,7 +15,7 @@ const mark = "a".repeat(64);
 const hook = { id: "PreToolUse:1", sentence: "Before the AI writes a file, AMC runs guard.js. It may refuse.", mayRefuse: true, off: false, program: "guard.js", file: ".amc/hooks/guard.js",
   command: ["node", ".amc/hooks/guard.js"], matcher: "fs.write", seconds: 10, notes: [{ name: "why", text: "Keeps letters in their folder." }] };
 const list = { state: "changed", why: "Something is different.", path: "/home/rosa/letters/.amc/hooks.json", mark, trustedBefore: true, allOff: false, hooks: [hook, { ...hook, id: "PostToolUse:1", sentence: "After the AI runs a command, AMC runs note.js. It only watches.", program: "note.js", file: null }],
-  files: [{ path: ".amc/hooks.json", sha256: mark, bytes: 40, text: "{\n}\n" }, { path: ".amc/hooks/guard.js", sha256: mark, bytes: 60, text: "<img src=x>\nprocess.exit(2);\n" }],
+  counts: "A changed hook counts in the next chat.", files: [{ path: ".amc/hooks.json", sha256: mark, bytes: 40, text: "{\n}\n" }, { path: ".amc/hooks/guard.js", sha256: mark, bytes: 60, text: "<img src=x>\nprocess.exit(2);\n" }],
   changed: { kept: true, files: [{ path: ".amc/hooks/guard.js", diff: "--- a\n+++ b\n@@ -1 +1 @@\n-process.exit(0);\n+process.exit(2);" }] },
   organisation: { label: "acme #7", why: "Only your organisation can change these.", works: true, hooks: [{ ...hook, sentence: "Before the AI runs a command, AMC runs org-guard. It may refuse.", file: null, notes: [] }] } };
 
@@ -45,14 +45,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     await main.getByRole("button", { name: "Trust it" }).click();
     await page.locator("#q-word").fill(randomUUID());
     await page.locator("#q-word").press("Enter");
-    await main.getByText("You trust this version. This counts in the next chat, and in an open one after a rest of 15 minutes.").waitFor();
+    await main.getByText("You trust this version. A changed hook counts in the next chat.").waitFor();
     await main.getByRole("button", { name: "Try it" }).first().click();
     await main.getByText("It refused. It said: Not here.").waitFor();
     await fits(page);
     await main.getByRole("switch", { name: "Run guard.js" }).click();
     await page.locator("#q-word").fill(randomUUID());
     await page.locator("#q-word").press("Enter");
-    await main.getByText("Switched off. This counts in the next chat").waitFor();
+    await main.getByText("Switched off. A changed hook counts in the next chat.").waitFor();
     await main.getByText("One is switched off.").waitFor();
     expect(await main.getByRole("switch", { name: "Run guard.js" }).getAttribute("aria-checked")).toBe("false");
     await main.getByRole("switch", { name: "All hooks off for now" }).click();
@@ -60,6 +60,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     await page.keyboard.press("Escape");
     expect(sent).toEqual([["decision", { decision: "trust", mark }, "string"], ["try", { hook: "PreToolUse:1", mark }, "undefined"],
       ["switch", { hook: "PreToolUse:1", off: true, mark }, "string"]]);
+    await main.getByRole("button", { name: "Read again" }).click();
+    await main.getByText("This is how it is now.").waitFor();
     await main.getByRole("button", { name: "Stop trusting it" }).click();
     await page.getByText("Then AMC refuses every action of an AI in this folder").waitFor();
   });

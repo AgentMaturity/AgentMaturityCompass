@@ -8,6 +8,7 @@ import { hookSentence, programOf } from "./hookWords.js";
 import { readHookTexts, type HookText } from "./hookTexts.js";
 import { organisationHookSetup } from "./managedRequiredHooks.js";
 import { hooksTrustedBefore, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOKS_REL, type NativeCommandHookHandler, type NativeCommandHookLoad, type ParsedHooks } from "./nativeCommandHookConfig.js";
+import { HOOKS_COUNT } from "./whenItCounts.js";
 
 /**
  * The hooks of this folder for the person who owns it (docs/NATIVE_HOOKS.md): every hook as a sentence, the programs behind
@@ -57,6 +58,8 @@ export interface HooksList {
   readonly files: readonly HookText[];
   readonly changed: HookChanges | null;
   readonly organisation: OrganisationCards | null;
+  /** When a change of them counts. */
+  readonly counts: string;
 }
 
 const REFUSES = "Until somebody does, AMC refuses every action of an AI in this folder.";
@@ -118,5 +121,5 @@ export function readHooks(workspace: string): HooksList {
   if (files === null) throw new StepRefusal(409, "HOOKS_CHANGED", "The file changed. Look at it again.");
   return { state, path: load.path, mark: parsed?.mark ?? null, trustedBefore: before !== null, hooks: parsed === null ? [] : cardsOf(parsed), allOff: parsed?.allOff === true, files,
     why: state === "invalid" ? `AMC cannot use the file, so it refuses every action of an AI in this folder. The mistake: ${load.status === "invalid" ? cleanLabel(load.reason) : ""}` : WHY[state],
-    changed: state === "changed" && before !== null ? changesOf(files, before) : null, organisation: organisationCards() };
+    changed: state === "changed" && before !== null ? changesOf(files, before) : null, organisation: organisationCards(), counts: HOOKS_COUNT };
 }

@@ -408,5 +408,6 @@ body[data-page=skills] main{overflow-wrap:anywhere}
 .q-tick input { width: 22px; height: 22px; accent-color: var(--mark-2); }
 .q-pickable > span.q-tick { grid-column: 2; place-items: center start; min-height: 0; padding-top: 12px; cursor: auto; }
 .q-names { max-height: 20vh; overflow: auto; overflow-wrap: anywhere; }
+.q-again { margin: 28px 0 48px; }
 .q-none { margin-top: 20px; color: var(--ink-2); }
 @media (max-width: 860px) { .q-pickable { grid-template-columns: 44px minmax(0, 1fr); } .q-pickable > label.q-tick { place-items: start; padding-top: 20px; } }

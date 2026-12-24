@@ -88,7 +88,8 @@ export const skillActs = {
     }
     confirmSkill(api, "accept", api.state.paper.skill.name);
   },
-  ...writes({ "q-take": async (_, form, api) => {
+  ...writes({ "q-again": async (_, b, api) => api.draw({ ...await get("skills"), group: 0, ticked: [], result: "This is how it is now." }),
+  "q-take": async (_, form, api) => {
     const password = takePassword(form), chosen = tickedSkills(api.state);
     if (!password || !chosen.length) return;
     const { accepted, left, ...list } = await change(api, "skills/decisions", { skills: chosen.map(({ name, digest }) => ({ name, digest })), password });

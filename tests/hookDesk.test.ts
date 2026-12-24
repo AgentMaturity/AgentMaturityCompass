@@ -11,6 +11,7 @@ import { planHookSwitch } from "../src/extensions/hookSwitch.js";
 import { toolFor } from "../src/extensions/hookTry.js";
 import { hookSentence } from "../src/extensions/hookWords.js";
 import { trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent } from "../src/extensions/nativeCommandHookConfig.js";
+import { HOOKS_COUNT } from "../src/extensions/whenItCounts.js";
 import { installLayer, layer, removeLayer, newLayerDir } from "./helpers/managedLayer.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
@@ -95,7 +96,7 @@ describe("a switch", () => {
     const { state, hooks } = readHooks(folder);
     expect([state, hooks.map(({ id, off, notes }) => [id, off, notes.length])]).toEqual(["works", [["PreToolUse:1", true, 0], ["PreToolUse:2", false, 1]]]);
     planHookSwitch(folder, "all", true).run();
-    expect(readHooks(folder)).toMatchObject({ state: "off", allOff: true, trustedBefore: true });
+    expect(readHooks(folder)).toMatchObject({ state: "off", allOff: true, trustedBefore: true, counts: HOOKS_COUNT });
     planHookSwitch(folder, "all", false).run();
     expect(readHooks(folder).hooks.map(({ off }) => off)).toEqual([true, false]);
   });

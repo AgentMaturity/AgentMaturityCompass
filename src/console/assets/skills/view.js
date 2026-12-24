@@ -22,6 +22,9 @@ function box(all, readOnly) {
   </div>`;
 }
 
+/** When a change counts, and a button that reads the folders anew. */
+export const counted = ({ counts }, act) => counts && html`<section class="q-again"><p class="soft">${counts}</p><div class="actions">${btn("Read again", { act })}</div></section>`;
+
 /** A switch that says what it closes. `off`: something else decides, and `help` says what. */
 const toggle = (id, title, help, on, { val, off } = {}) => html`<div class="q-switch"><div><h2 id="${id}-title">${title}</h2><p id="${id}-help">${help}</p></div>
   <button type="button" class="s-sw" role="switch" id="${id}" data-act="q-only" ${val !== undefined && html`data-val="${val}"`} aria-checked="${String(on)}"
@@ -99,7 +102,7 @@ export function listView(s) {
       ${!s.readOnly && btn("Write one", { to: write })}</div>
       ${s.notes.map(note => html`<p class="soft q-note">${note}</p>`)}</div>${box(list, s.readOnly)}</div>
     ${whoStarts(s)}
-    ${list.length > 0 && rows(list, s)}
+    ${list.length > 0 && rows(list, s)}${counted(s, "q-again")}
     <section class="q-more"><div><h2>More skills</h2><ul class="q-rows">
       ${!s.readOnly && html`<li><a class="q-way" href="${write}">${ico("edit")}<span><strong>Write one</strong>
         <small>Start from a good answer, or from nothing.</small></span>${ico("open")}</a></li>`}

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importSkillFolder } from "../src/importers/configImport.js";
 import { setMode } from "../src/mode/mode.js";
+import { SKILLS_COUNT } from "../src/extensions/whenItCounts.js";
 import { listSkills, showSkill, type SkillCard } from "../src/skills/skillDesk.js";
 import { renderSkillBody } from "../src/skills/skillArguments.js";
 import { planKeptSkill, planSkillDecision } from "../src/skills/skillSteps.js";
@@ -94,7 +95,7 @@ describe("the list", () => {
     skill(join(workspace, ".amc", "skills"), "house");
     symlinkSync(minutes, join(claude, "skills", "linked"));
 
-    expect(listSkills(workspace)).toEqual({ notes: [], byItself: { tool: "unverified", onlyWhenAsked: false, told: 2, leftOut: [] }, skills: [
+    expect(listSkills(workspace)).toEqual({ notes: [], counts: SKILLS_COUNT, byItself: { tool: "unverified", onlyWhenAsked: false, told: 2, leftOut: [] }, skills: [
       { name: "deploy", about: "About deploy.", from: "Claude Code's folder", state: "waiting", why: "Nobody has accepted it on this computer yet. Read it first.",
         start: null, files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: true, fromList: false },
       { name: "house", about: "About house.", from: "This project", state: "ready", why: "It belongs to this project, and this folder is trusted.",

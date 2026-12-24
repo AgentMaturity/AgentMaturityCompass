@@ -316,6 +316,12 @@ changes while you decide, AMC leaves it out, accepts the others and names both.
 
 The page also finds a skill by a word, and shows only the ones that wait, are in use or are stopped, or that come from one place.
 
+## Your skills in the terminal chat
+
+`/skills` lists the skills that work, with a number each. Type the number and your words, and AMC sends them as `/name words`. `/skills letter` lists the ones with that word. `/skills waiting` names the ones that wait for you, why, and the command that shows each one. The chat decides nothing about a skill: decide on the page **Skills**, or with `amc skills review <name>` in another terminal.
+
+A skill that is new or changed counts in the next chat. "Only when I ask" counts at once. **Read again** on the page reads the folders anew. A skill of yours with the name `skills` or `hooks` does not start in the terminal chat, because AMC's own command has that name.
+
 ## The AI picks a skill, or only when you ask
 
 An AI can start a fitting skill by itself. You can also keep that for you, for one skill or for all of them. Then the AI starts

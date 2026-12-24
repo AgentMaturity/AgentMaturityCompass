@@ -31,7 +31,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     await page.route("**/users", route => route.fulfill({ json: { users: [{ username: "rosa.lind" }] } }));
     await page.route("**/api/v1/skills**", async route => {
       const req = route.request(), url = new URL(req.url());
-      let data: unknown = { skills: [ready, card], notes: [] };
+      let data: unknown = { skills: [ready, card], notes: [], counts: "A skill that is new counts in the next chat." };
       if (req.method() === "POST") {
         const { digest, name, decision, text } = req.postDataJSON() as Record<string, string>;
         requests.push(decision ?? "keep");
@@ -49,6 +49,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     await page.goto(base + "/skills");
     await page.getByText("Read it now").waitFor();
     expect(await page.locator(".q-row").count()).toBe(2);
+    await page.getByText("A skill that is new counts in the next chat.").waitFor();
+    await page.getByRole("button", { name: "Read again" }).click();
+    await page.getByText("This is how it is now.").waitFor();
     await fits(page);
     await page.getByText("Read it now").click();
     await page.locator(".q-sign").waitFor();

@@ -32,7 +32,7 @@ const paper = full({ skill: card, place: { ...text, description: "Its folder or 
 const byItself = full({ tool: { ...text, enum: ["listed", "missing", "unverified"], description: "Whether the signed list of tools holds the tool with which an AI starts a skill, or whether AMC cannot rely on that list." },
   onlyWhenAsked: { ...flag, description: "An AI starts a skill only when a person types its name." }, told: { ...integer, description: "How many skills an AI is told about at the start of a chat." },
   leftOut: { ...stringList, description: "Ready skills it is not told about, for want of room." } });
-const listed = { skills: list(card), byItself, notes: { ...stringList, description: "What kept AMC from reading a whole folder." } };
+const listed = { skills: list(card), byItself, notes: { ...stringList, description: "What kept AMC from reading a whole folder." }, counts: { ...text, description: "When a change of them counts." } };
 const skillList = full(listed);
 const mayStart = { ...flag, description: "True lets an AI start it by itself, and needs the password. False closes that and needs none." };
 

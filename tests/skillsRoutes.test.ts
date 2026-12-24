@@ -89,7 +89,7 @@ describe("reading", () => {
     expect([list.status, list.headers["cache-control"]]).toEqual([200, "no-store"]);
     expect(list.data).toEqual({ skills: [{ name: "letters", about: "About letters.", from: "AMC's own folder", state: "waiting", why: expect.any(String), start: null, files: 1,
       digest: expect.stringMatching(/^[a-f0-9]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: true, fromList: false }],
-      byItself: { tool: "missing", onlyWhenAsked: false, told: 0, leftOut: [] }, notes: expect.any(Array) });
+      byItself: { tool: "missing", onlyWhenAsked: false, told: 0, leftOut: [] }, notes: expect.any(Array), counts: expect.any(String) });
     const [card] = list.data.skills;
     for (const path of ["/letters", `/letters?digest=${card.digest}`]) {
       const { status, data } = await send("GET", path);

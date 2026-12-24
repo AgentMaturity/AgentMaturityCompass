@@ -4,8 +4,6 @@ import { onReturn } from "../self/reads.js";
 import { takePassword } from "../skills/actions.js";
 import { confirmHooks, confirmSwitch } from "./view.js";
 
-/** An open chat keeps the hooks of its start. */
-const counts = "This counts in the next chat, and in an open one after a rest of 15 minutes.";
 export const loadHooks = ({ me }) => loadMine(me, "hooks", () => get("hooks"));
 const ask = (api, trust) => api.show(confirmHooks(trust), { label: "Confirm your decision", look: "ask" });
 
@@ -27,12 +25,13 @@ export const hookActs = {
     api.show(confirmSwitch(hook, off), { label: "Confirm your decision", look: "ask" });
   },
   ...writes({
+    "k-again": async (_, b, api) => api.draw({ ...await get("hooks"), tried: {}, result: "This is how it is now." }),
     "k-switched": async (id, form, api) => {
       const password = takePassword(form), off = api.state.switching;
       if (!password) return;
       const list = await change(api, "hooks/switch", { ...(id ? { hook: id } : {}), off, mark: api.state.mark, password });
       api.shut();
-      api.draw({ ...list, tried: {}, result: `Switched ${off ? "off" : "on"}. ${counts}` });
+      api.draw({ ...list, tried: {}, result: `Switched ${off ? "off" : "on"}. ${list.counts}` });
     },
     "k-try": async (id, _, api) => {
       api.draw({ trying: id });
@@ -48,7 +47,7 @@ export const hookActs = {
       const list = await change(api, "hooks/decision", decision === "trust" ? { decision, mark: api.state.mark, password } : { decision, password });
       api.shut();
       for (const file of document.querySelectorAll(".k-file[open]")) file.open = false; // read, and out of the way
-      api.draw({ ...list, tried: {}, result: decision === "trust" ? `You trust this version. ${counts}` : "Nobody trusts these hooks now." });
+      api.draw({ ...list, tried: {}, result: decision === "trust" ? `You trust this version. ${list.counts}` : "Nobody trusts these hooks now." });
     }
   })
 };

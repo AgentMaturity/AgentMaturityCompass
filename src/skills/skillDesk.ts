@@ -2,6 +2,7 @@ import { setImmediate } from "node:timers/promises";
 import { basename, join, resolve, sep } from "node:path";
 import { toolsClosedWith } from "../agent/nativeToolCapabilities.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
+import { SKILLS_COUNT } from "../extensions/whenItCounts.js";
 import { admitFolderContent } from "../security/workspaceTrust.js";
 import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
 import { changedMeanwhile } from "../studio/localOwner.js";
@@ -66,6 +67,8 @@ interface SkillList {
   readonly byItself: SkillsByItself;
   /** What kept AMC from reading a whole folder. */
   readonly notes: readonly string[];
+  /** When a change of them counts. */
+  readonly counts: string;
 }
 
 /** One file of a skill as the person reads it. `found` is what the scan found in it, by line; empty when nothing. */
@@ -323,7 +326,7 @@ function byItself(workspace: string, { entries, allOnlyWhenAsked }: Desk): Skill
   const { told, leftOut } = toldAndLeftOut(entries.filter(({ card, skill }) => card.state === "ready" && card.onlyWhenAsked === null && skill?.paths === undefined));
   return { tool: skillToolState(workspace), onlyWhenAsked: allOnlyWhenAsked, told: told.length, leftOut: leftOut.map(one => one.card.name) };
 }
-const cards = (workspace: string, desk: Desk): SkillList => ({ skills: desk.entries.map(one => one.card), byItself: byItself(workspace, desk), notes: desk.notes });
+const cards = (workspace: string, desk: Desk): SkillList => ({ skills: desk.entries.map(one => one.card), byItself: byItself(workspace, desk), notes: desk.notes, counts: SKILLS_COUNT });
 
 export function listSkills(workspace: string): SkillList {
   return cards(workspace, finishCatalog(readDesk(workspace, undefined, skillReader(false))));

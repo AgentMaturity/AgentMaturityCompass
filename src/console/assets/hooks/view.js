@@ -3,7 +3,7 @@ import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
 import { facts, lede, link } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
-import { secret } from "../skills/view.js";
+import { counted, secret } from "../skills/view.js";
 import { EXAMPLE, heading, noteRows, toRead, triedWords } from "./facts.js";
 
 const fileId = path => "file-" + path.replace(/[^A-Za-z0-9]+/g, "-");
@@ -80,6 +80,7 @@ export function hooksView(s) {
     ${decision(s)}
     ${s.organisation && organisation(s, s.organisation)}
     ${s.state === "works" && html`<p class="soft">Each chat counts how often its hooks ran. ${link("./agent-runs", "Look at the chats")}</p>`}
+    ${counted(s, "k-again")}
     <section class="pro"><h2>In a terminal</h2>${facts([["File", s.path], ["Fingerprint", s.mark ?? "Unavailable"]])}
       ${cmd("amc native-extension hooks inspect", "The same as here")}${s.mark && open && cmd("amc native-extension hooks trust --sha256 " + s.mark, "Trust exactly this version")}</section>`;
 }

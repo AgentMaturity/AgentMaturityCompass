@@ -10,6 +10,8 @@ The commands that you wrote for Claude Code, in `~/.claude/commands` and in a tr
 
 The new page **Hooks** says every hook of a folder as a sentence and shows the programs behind it. After a change it shows the lines that are different. An owner at this computer trusts exactly this version there, takes the trust back, or tries one hook with a made-up action. New routes: `GET /api/v1/hooks`, `POST /api/v1/hooks/decision` and `POST /api/v1/hooks/try`. A switch on each hook, and one for all of them, turns hooks off for now without losing their text or your trust. In a terminal that is `amc native-extension hooks off` and `hooks on`. New route: `POST /api/v1/hooks/switch`. `amc native-extension hooks untrust` now needs a person, as `hooks trust` does.
 
+In the terminal chat, `/skills` lists your skills and starts one, `/skills waiting` names the ones that wait for you and why, and `/hooks` says whether your hooks run. Both pages say when a change counts and have the button **Read again**.
+
 freeze-exception: SH-UI - `amc skills accept` Accept several skills at once, only where AMC read every file and found nothing.
 freeze-exception: SH-UI - `amc skills by-itself` Let an AI start skills by itself, or only when you type a name; for all skills, or for one.
 freeze-exception: SH-UI - `amc native-extension hooks off` Switch one hook off, such as PreToolUse:1, or all of them for now.
