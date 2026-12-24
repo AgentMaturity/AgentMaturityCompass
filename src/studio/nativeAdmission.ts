@@ -71,11 +71,12 @@ export function isNativeStudioPath(pathname: string): boolean {
     || isOwnerPath(pathname);
 }
 
-/** The skills of this computer, bringing things from another program, and passes for programs: Studio hands these routers the owner who signed in. */
+/** The skills of this computer, bringing things from another program, passes for programs, and the repair of this AMC: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
     || pathname === "/api/v1/bring" || pathname.startsWith("/api/v1/bring/")
-    || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/");
+    || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/")
+    || pathname.startsWith("/api/v1/computer/");
 }
 
 /** Where an `a4_comment` session credential is admitted: every A4 read, and posting a comment. Nothing else. */
