@@ -437,6 +437,7 @@ import { passportPublicationFailure } from "../passport/passportPublication.js";
 import { emitPassportSse } from "../passport/passportSse.js";
 import { handleStudioPassportBadge } from "./passportBadgeRead.js";
 import { listenerProof } from "../setup/openPrivately.js";
+import { organisationMessage } from "../managed/organisationView.js";
 import { directSameOrigin, fromThisComputer, startLink, linkDone, mayStartHere } from "./startLink.js";
 import { regulatedWorkspace } from "./regulatedWorkspace.js";
 import { peopleState } from "../auth/firstPerson.js";
@@ -1528,6 +1529,13 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       if (pathname === "/auth/first-owner" && setupOwner) {
         const result = await setupOwner(req, () => readBody(req, Math.min(8192, options.maxRequestBytes ?? 8192)));
         json(res, result.status, result.body);
+        return;
+      }
+
+      if (pathname === "/auth/organisation" && method === "GET") {
+        // Before the sign-in, because whoever cannot sign in needs the contact most. Only these two texts.
+        if (!healthLimiter(`organisation:${clientIp}`)) { json(res, 429, { error: "rate limited" }); return; }
+        json(res, 200, { message: organisationMessage() });
         return;
       }
 

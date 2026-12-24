@@ -185,12 +185,14 @@ export const ACCOUNT_NEEDED = { ok: false, code: "ACCOUNT_NEEDED", error: "This 
 /** Exact methods and paths only. An added handler gets no access by default. */
 const THIS_COMPUTER_ROUTES = [
   // Identity, signing in, signing out and public probes.
-  /^GET \/(?:auth\/(?:me|first-owner|owner-check)|healthz?|readyz)$/,
+  /^GET \/(?:auth\/(?:me|first-owner|owner-check|organisation)|healthz?|readyz)$/,
   /^POST \/auth\/(?:start|login|logout|first-owner|owner-check)$/,
   // Home reads in app.js and the project picker.
   /^GET \/(?:agents|status|benchmarks\/stats|industry-packs\/list|onboarding\/status|api\/v1\/a4\/(?:projects|options))$/,
   // The settings with what AMC came with, and what an AI takes of them. This browser keeps the changes until there is an account.
   /^GET \/api\/v1\/settings(?:\/chat)?$/,
+  // The rules of the organisation on this computer.
+  /^GET \/api\/v1\/account\/organisation$/,
   // The chat list, choices, words and recorded history.
   /^GET \/api\/v1\/native-tasks(?:\/(?:options|[a-f0-9]{64}(?:\/(?:timeline|live))?))?$/,
   // Chat actions only. The body and stored task get their own execution checks.
