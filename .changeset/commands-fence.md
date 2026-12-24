@@ -16,7 +16,7 @@ You choose how long one command of an AI may run in your chats, 1 to 10 minutes,
 
 In `amc chat`, a line that begins with `!` runs a command of your own inside the same fence, and its output goes along with your next message. With `!!` it stays out of the chat. `amc sandbox try -- npm test` does it from your shell. `amc sandbox try` and the button **Try the fence** under Settings run three harmless commands and show what the fence stopped. New route `POST /api/v1/fence/try`, which takes no command.
 
-You see which web sites commands and web tools reached or wanted to reach: `amc sandbox reached`, with `--session` and `--json`, under Settings, and for one chat on the page of its records. The list comes from the signed rows, and it says when a row was changed or is missing. On a Mac a command without an allowed site now reads which site AMC stopped and how an owner allows it. New route `GET /api/v1/fence/reached`.
+You see which web sites commands and web tools reached or wanted to reach: `amc sandbox reached`, with `--session` and `--json`, under Settings, and for one chat on the page Live runs. The list comes from the signed rows, and it says when a row was changed or is missing. On a Mac a command without an allowed site now reads which site AMC stopped and how an owner allows it. New route `GET /api/v1/fence/reached`.
 
 In a new folder AMC refuses when an AI wants to write what looks like a key of a known service into a file, and the AI reads what to do. In an older folder an owner adds `contentGuard` to `.amc/tools.yaml` and signs it. `docs/TOOLHUB.md` says how. A folder with this rule cannot be opened by an AMC from before this rule.
 

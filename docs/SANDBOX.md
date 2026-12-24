@@ -441,7 +441,7 @@ through, how often it stopped one, and since when the signed rules allow which
 sites. Commands of a person are in the list too. **Settings**, **What an AI may do**,
 **What commands reached** shows the same list, to everybody who may read the records.
 For one chat, use `--session <chat>` or the button **Show web sites** beside the chat
-on the page of its records. `--json` prints the same numbers for a program.
+on the page **Live runs**. `--json` prints the same numbers for a program.
 
 ```text
 $ amc sandbox reached
