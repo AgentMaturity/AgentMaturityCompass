@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "freezeActive": true,
-  "measuredAt": "2026-12-24T22:46:30.515Z",
-  "measuredOn": "b97dbf1cc62ae4b6a8de379a8ac9331fd740f5b6",
+  "measuredAt": "2026-12-24T22:50:48.170Z",
+  "measuredOn": "118339990a2e719ce83c85485329746d39f7289f",
   "counts": {
     "cliCommandPaths": 1584,
     "cliInventoryPaths": 1584,

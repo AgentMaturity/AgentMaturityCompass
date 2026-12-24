@@ -57,7 +57,7 @@ jobs:
           bin="$RUNNER_TEMP/bin"; dl="$RUNNER_TEMP/dl"; mkdir -p "$bin" "$dl"; cd "$dl"
           # check <file> <checksum file>: the checksum file holds a bare hash or "<hash>  <file>" lines.
           check() { want=$(awk -v f="$1" 'NF==1 || $2==f || $2=="*"f {print $1; exit}' "$2"); test -n "$want"; echo "$want  $1" | sha256sum -c -; }
-          get() { curl -fsSLo "$(basename "$1")" "$1"; curl -fsSLo "$(basename "$1").sum" "$2"; check "$(basename "$1")" "$(basename "$1").sum"; }
+          get() { curl -fsSL --retry 5 --retry-all-errors -o "$(basename "$1")" "$1"; curl -fsSL --retry 5 --retry-all-errors -o "$(basename "$1").sum" "$2"; check "$(basename "$1")" "$(basename "$1").sum"; }
           get "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz.sha256sum"
           tar -xzf "helm-${HELM_VERSION}-linux-amd64.tar.gz" -C "$bin" --strip-components=1 linux-amd64/helm
           get "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/CHECKSUMS"
@@ -141,7 +141,7 @@ jobs:
           bin="$RUNNER_TEMP/bin"; dl="$RUNNER_TEMP/dl"; mkdir -p "$bin" "$dl"; cd "$dl"
           # check <file> <checksum file>: the checksum file holds a bare hash or "<hash>  <file>" lines.
           check() { want=$(awk -v f="$1" 'NF==1 || $2==f || $2=="*"f {print $1; exit}' "$2"); test -n "$want"; echo "$want  $1" | sha256sum -c -; }
-          get() { curl -fsSLo "$(basename "$1")" "$1"; curl -fsSLo "$(basename "$1").sum" "$2"; check "$(basename "$1")" "$(basename "$1").sum"; }
+          get() { curl -fsSL --retry 5 --retry-all-errors -o "$(basename "$1")" "$1"; curl -fsSL --retry 5 --retry-all-errors -o "$(basename "$1").sum" "$2"; check "$(basename "$1")" "$(basename "$1").sum"; }
           get "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz.sha256sum"
           tar -xzf "helm-${HELM_VERSION}-linux-amd64.tar.gz" -C "$bin" --strip-components=1 linux-amd64/helm
           get "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/CHECKSUMS"

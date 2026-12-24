@@ -28,8 +28,9 @@ const STOPPED: Partial<Record<SessionRewindRefused["code"], string>> = {
   PLATFORM: `AMC cannot put files back on Windows yet. ${NOTHING}`
 };
 
-function refused(error: unknown): unknown {
+function refused(error: unknown, chat: NativeTaskDescriptor): unknown {
   if (!(error instanceof SessionRewindRefused)) return error;
+  if (error.code === "LIVE_WRITER" && error.openSessionId === chat.sessionId) return new StepRefusal(409, "CHANGES_LIVE_WRITER", `This chat is still open, perhaps in a terminal or in another window. Close it there, then try again. ${NOTHING}`);
   return new StepRefusal(error.code === "NOT_FOUND" ? 404 : 409, `CHANGES_${error.code}`, STOPPED[error.code] ?? `AMC could not check the record of this chat. ${NOTHING}`);
 }
 
@@ -55,7 +56,7 @@ function planFor(workspace: string, chat: NativeTaskDescriptor, message: number 
   const { toTurn, files } = filesToPutBack(workspace, chat, message), later = new Map(files.map((file) => [file.path, file.later]));
   if (files.length === 0) throw new StepRefusal(409, "CHANGES_NONE", "This answer changed no file with the file tools of AMC.");
   if (chosen?.some((path) => !later.has(path))) throw changedMeanwhile("CHANGES_MOVED");
-  try { return { plan: planSessionRewind(workspace, chat.sessionId!, toTurn, null, chosen ?? [...later.keys()]), later }; } catch (error) { throw refused(error); }
+  try { return { plan: planSessionRewind(workspace, chat.sessionId!, toTurn, null, chosen ?? [...later.keys()]), later }; } catch (error) { throw refused(error, chat); }
 }
 
 export function putBackList(workspace: string, chat: NativeTaskDescriptor, message?: number): PutBackList {
@@ -86,5 +87,5 @@ export async function putFilesBack(workspace: string, chat: () => NativeTaskDesc
     // Planned again: the password took a moment, and an AI may have begun to work.
     const { results, finishedEventId } = await executeSessionRewindBesideOthers(plan(), owner);
     return { files: results.map(({ path, status }) => ({ path, done: status !== "failed" })), record: finishedEventId };
-  } catch (error) { throw refused(error); } finally { busy.delete(workspace); }
+  } catch (error) { throw refused(error, chat()); } finally { busy.delete(workspace); }
 }
