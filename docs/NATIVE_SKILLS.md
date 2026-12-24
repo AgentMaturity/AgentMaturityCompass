@@ -298,7 +298,8 @@ same way when the instructions name it.
 
 `skill.load` is a tool like any other, so it runs only where the signed tools policy lists it
 (`name: skill.load`, `actionClass: READ_ONLY`). Without it, a person can still start a skill with `/name`, and the model has
-its instructions but not its other files. An owner adds it with one press or one command, as the next section says.
+its instructions but not its other files. The lists that `amc init` writes hold it. In a folder that is older,
+an owner adds it with one press or one command, as the next section says.
 
 ## The AI picks a skill, or only when you ask
 

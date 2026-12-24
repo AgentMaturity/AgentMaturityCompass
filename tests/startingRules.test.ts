@@ -40,12 +40,12 @@ function command(folder: string, args: readonly string[]): string {
 }
 
 describe("amc init --coding and --regulated sign what they always signed", () => {
-  // The digests of the three files as commit cca8ffe2e wrote them, before the starting rules had a place of their own.
+  // The digests of the three files. The rules are as commit cca8ffe2e wrote them; the tool lists also hold skill.load since 24 December 2026.
   it.each([
-    ["coding", { "tools.yaml": "604a85a24e1cc16e5b6ee14ea6b13d5921680f2afb5289d934824e9c145d2886",
+    ["coding", { "tools.yaml": "ac95fe719347a346d6a1b5ffb36908772b91321646164a015108141e8891ad56",
       "action-policy.yaml": "65ad938c8614d1e6a0ed21cc5bc5bac7f4ecc3557d83f55532c724755d7ff80d",
       "approval-policy.yaml": "c0dc1c25be964d9726e1887ffa8522ea135f62b5abc163e816c85f6a57c98134" }],
-    ["regulated", { "tools.yaml": "35835144b0c00c697831ce01ec4d97b58f647cabf5286dbfa1c048d8ee2f1e66",
+    ["regulated", { "tools.yaml": "02af2ec14766e117b1fd1f12b7df687d8db7e0ff9b4d1273e954e1bec8c235ed",
       "action-policy.yaml": "9c8c51f1a6162459d67eb349abbbc3ac7e1253eea1ae7975a41bd4b2c87fa104",
       "approval-policy.yaml": "93ef1da8d337a78d448e44917146604909da4b5b6c518f2a6a7a230fac6b2a97" }],
   ])("--%s, byte for byte", (kind, files) => {
@@ -100,7 +100,7 @@ const SETUP_PATHS: readonly (readonly [string, (folder: string) => Promise<strin
 describe("a new workspace starts with rules under which a yes works", () => {
   it.each(SETUP_PATHS)("%s", async (_name, make) => {
     const dir = realpathSync(await make(tempDir("amc-start-")));
-    expect(loadVerifiedToolsConfigSnapshot(dir).config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "ls", "glob"]);
+    expect(loadVerifiedToolsConfigSnapshot(dir).config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "ls", "glob", "skill.load"]);
     switchOn(dir, ["test.send"]);
     // The first score run cannot verify, because nobody pinned the recorder's key yet. A yes has to work after it too.
     const run = await runDiagnostic({ workspace: dir, agentId: "default", window: "14d", targetName: "default", claimMode: "auto" });

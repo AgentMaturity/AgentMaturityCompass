@@ -103,6 +103,7 @@ function starterTools(webHosts: readonly string[] = [], spillRead = false): stri
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
   const config = toolsConfigSchema.parse({ tools: { ...defaults, allowedTools: [...fileToolRows(),
     { ...tool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } },
+    { name: "skill.load", actionClass: "READ_ONLY" }, // an AI starts a fitting skill by itself, one that a person accepted
     ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [
