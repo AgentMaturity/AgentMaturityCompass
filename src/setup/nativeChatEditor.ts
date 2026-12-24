@@ -19,13 +19,13 @@ export interface EditedWords {
  * Lets the person write these words in their own editor: VISUAL, EDITOR, or nano. It starts without a shell and without the
  * keys and the password of AMC. The words lie in a file that only this person can read, and it goes when the editor is closed.
  */
-export async function editWords(words: string, env: NodeJS.ProcessEnv = process.env): Promise<EditedWords> {
+export async function editWords(words: string, env: NodeJS.ProcessEnv = process.env, called = "message.md"): Promise<EditedWords> {
   const wanted = (env.VISUAL ?? "").trim() || (env.EDITOR ?? "").trim() || (process.platform === "win32" ? "notepad" : "nano");
   const [program, ...switches] = existsSync(wanted) ? [wanted] : wanted.split(/\s+/), name = escapeTerminalControls(program!), began = Date.now();
   let folder: string | null = null;
   try {
     folder = mkdtempSync(join(tmpdir(), "amc-words-"));
-    const file = join(folder, "message.md");
+    const file = join(folder, called);
     writeFileSync(file, words === "" ? "" : `${words}\n`, { mode: 0o600, flag: "wx" });
     const ended = await new Promise<"missing" | "fault" | "ok">(end => {
       try {

@@ -21,7 +21,8 @@ const sample = s => clinicOwner(s.me) ? "./example" : `./chat?agent=${encodeURIC
 function first(s, title) {
   return html`<div class="w-top w-day"><h1 id="homeGreeting">${title}</h1>
     <p class="sub">${chatRole(s.me)?.text || "Ask a question, or see how AMC checks an agent’s work."}</p>
-    <div class="w-bar" data-lamp="1.3">${ask(s.me, true)}${keepMyWork(s.me)}</div></div>
+    <div class="w-bar" data-lamp="1.3">${ask(s.me, true)}${keepMyWork(s.me)}</div>
+    <p class="sub"><a class="link" href="./settings#start">Set AMC up in four steps</a></p></div>
     ${shelf(s)}`;
 }
 

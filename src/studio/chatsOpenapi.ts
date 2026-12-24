@@ -14,6 +14,11 @@ const row = full({ number: session, name: text, ai: { anyOf: [full({ provider: t
 const notHere = { "404": { description: "The person has no such chat of the terminal, or it goes on in the browser already." } };
 const nobody = { "403": { description: "Nobody signed in at this computer." } };
 
+const old = { ...text, description: "The number of the old chat, as the list gives it." }, bool = { type: "boolean" };
+const oldRow = { program: { ...text, enum: ["claude-code", "codex", "pi", "chatgpt", "claude"] }, title: text, at: { ...integer, description: "When the last message was written. 0: the file does not say." }, folder: text, cut: { ...bool, description: "The beginning was too long and is not here." } };
+const oldTurns = { type: "array", items: full({ who: { ...text, enum: ["you", "ai"] }, text }) };
+const oldList = full({ ...oldRow, id: old, turns: integer, bytes: integer, brought: integer });
+
 export function chatsOperations(): Paths {
   return protectedEndpoints("Chats", [
     { method: "GET", path: "/chats/marks", summary: "Read how the signed-in person sorted their chats", sessionOnly: true, query: { agentId: text },
@@ -24,6 +29,19 @@ export function chatsOperations(): Paths {
       body: only({ chats: { type: "object", minProperties: 1, maxProperties: 200, additionalProperties: object({ away: { type: ["integer", "null"], minimum: 0 }, pinned: { enum: [true, null] }, seen: { type: ["integer", "null"], minimum: 0 }, back: { type: ["integer", "null"], minimum: 0 }, project: { type: ["string", "null"] } }) } }),
       responses: { ...nobody, "400": { description: "AMC did not understand the change. Nothing changed." },
         "409": { description: "AMC cannot change the file, or it holds 2,000 marks." }, "503": { description: "Another window is changing the marks. Try again." } } },
+    { method: "GET", path: "/chats/brought", summary: "List the old chats that the person brought over from other programs", sessionOnly: true,
+      description: "AMC did not record these chats. Nothing here is signed, and no AI gets a word of them by itself.",
+      data: full({ chats: { type: "array", items: oldList }, problem: { type: ["string", "null"], description: "Why AMC cannot show them." } }), responses: nobody },
+    { method: "GET", path: "/chats/brought/{old}", parameters: { old }, summary: "Read one old chat", sessionOnly: true, data: full({ chat: oldList, turns: oldTurns }),
+      responses: { ...nobody, "404": { description: "The person has no such old chat." }, "409": { description: "AMC cannot read its words." } } },
+    { method: "POST", path: "/chats/brought", summary: "Keep old chats that the page read out of a file", sessionOnly: true, nativeIntent: true, data: full({ brought: integer }),
+      description: "Up to 200 at once. A chat with the same program and source is replaced. AMC hides keys and passwords that it recognizes.",
+      body: only({ chats: { type: "array", minItems: 1, maxItems: 200, items: full({ ...oldRow, source: { ...text, description: "The number of the chat in the other program." }, turns: oldTurns }) } }),
+      responses: { ...nobody, "409": { description: "There is no room for more, or AMC cannot change the list." }, "413": { description: "This is too much at once." } } },
+    { method: "POST", path: "/chats/brought/search", summary: "Find words in the old chats", sessionOnly: true, nativeIntent: true, body: only({ words: text }),
+      data: full({ hits: { type: "array", items: full({ id: old, said: { ...text, description: "The words around the first place. Empty when only the name fits." } }) } }), responses: nobody },
+    { method: "POST", path: "/chats/brought/delete", summary: "Delete old chats for good", sessionOnly: true, nativeIntent: true, data: full({ deleted: integer }),
+      body: only({ confirmed: { const: true }, chats: { type: "array", minItems: 1, maxItems: 1000, items: old } }), responses: { ...nobody, "409": { description: "AMC cannot change the list." } } },
     { method: "GET", path: "/chats/{number}/page", parameters: { number }, summary: "Save a whole chat with every word, for somebody who checks it", sessionOnly: true, query: { agentId: text, as: { ...text, enum: ["html", "json"] } },
       description: "What amc session export writes with --include-content --decrypt-content: the words stand in clear, with keys and passwords hidden that AMC recognizes. Takes the number of a chat of the browser or of the terminal.",
       data: full({ text: { ...text, description: "The file. amc session verify-export takes it only byte for byte as it stands here." },

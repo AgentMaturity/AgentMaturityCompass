@@ -42,6 +42,7 @@ import { ledgerFullFsync, ledgerSynchronousMode } from "../ledger/ledgerDurabili
 import { WINDOWS_REFUSAL } from "../sandbox/nativeShellGate.js";
 import { shellFence } from "../sandbox/fencedRun.js";
 import { adminTokenCheck, amcGitignoreCheck } from "./secretFileChecks.js";
+import { startValuesCheck } from "./startValuesCheck.js";
 import { requestDoctorStatus, doctorCarrierCheck } from "./doctorLiveProbe.js";
 import { adoptWorkspaceRecordHead, type RecordLocation } from "../storage/workspaceRecordStore.js";
 import { amcConfigSignatureProblem, verifyAmcConfigSignature } from "../config/amcConfigSignature.js";
@@ -284,7 +285,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   checks.push(...localMcpChecks(workspace));
   if (process.platform === "win32") checks.push({ id: "windows-shell", status: "INFO", message: WINDOWS_REFUSAL });
   else checks.push(commandFenceCheck());
-  for (const check of [amcGitignoreCheck(workspace), adminTokenCheck(workspace)]) if (check !== null) checks.push(check);
+  for (const check of [amcGitignoreCheck(workspace), adminTokenCheck(workspace), startValuesCheck()]) if (check !== null) checks.push(check);
 
   // The key history decides which public keys may verify as each role, so a
   // silent insertion there forges every signature of that role. Report a broken

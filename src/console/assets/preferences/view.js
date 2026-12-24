@@ -5,8 +5,11 @@ import { btn, initials } from "../look/kit.js";
 import { keepMyWork } from "../look/parts/account.js";
 import { lead, waiting } from "../self/parts.js";
 import { NEVER } from "./never.js";
+import { firstView } from "./first.js";
+import { over, overView } from "./over.js";
 import { dataOf, linesOf, partsFor } from "./parts.js";
 import { backButton, row, rowsOf } from "./rows.js";
+import { SUGGEST } from "./suggest.js";
 
 const look = (theme, name) => html`<div class="y-look" data-theme="${theme}" aria-hidden="true">
   <div class="y-bartop"><i></i><i></i><i></i>${word(14)}
@@ -35,7 +38,7 @@ const groupsOf = (s) => {
 export function placeAt(s, hash) {
   const asked = hash.slice(1), groups = groupsOf(s);
   const one = rowsOf(s).find(({ id }) => id === asked);
-  return { part: one?.group ?? groups.find(({ id }) => id === asked)?.id ?? groups[0].id, one: one?.id ?? "" };
+  return { part: one?.group ?? groups.find(({ id }) => id === asked)?.id ?? groups[0].id, one: one?.id ?? "", first: asked === "start" };
 }
 
 const list = (rows) => rows.length > 0 && html`<ul class="s-rows">${rows.map((one) => row(one))}</ul>`;
@@ -48,7 +51,8 @@ const lineWords = (line, group) => ({ ...line, group, line: true, name: line.tit
 
 /** What the page shows now, so that preferences.js reads only the parts that are on the screen. */
 export function shown(s) {
-  const rows = rowsOf(s), parts = partsFor(s), typed = (s.typed ?? "").trim();
+  // What an owner suggests has a line of its own in "Sets and moving".
+  const rows = rowsOf(s).filter(({ id }) => id !== SUGGEST), parts = partsFor(s), typed = (s.typed ?? "").trim();
   // Who looks for a setting or changed it sees it, also when Simple leaves it out of its group.
   const whole = (hits) => hits.map((one) => ({ ...one, pro: false }));
   if (typed) {
@@ -58,6 +62,12 @@ export function shown(s) {
   }
   if (s.mine) return { mine: true, hits: whole(rows.filter(({ from }) => from === "you")), never: [], parts: [] };
   return { hits: rows.filter(({ group }) => group === s.at.part), never: [], parts: parts.filter(({ group }) => group === s.at.part) };
+}
+
+/** The last change of the account, also after the note about it is gone. */
+function undoLast(s) {
+  const titles = Object.keys(s.view.before).map((id) => s.view.settings.find((one) => one.id === id)?.title);
+  return html`<div class="s-last"><p>Your last change: ${titles.length > 3 ? `${titles.length} settings` : titles.join(", ")}.</p>${btn("Undo it", { act: "set-undo-last" })}</div>`;
 }
 
 /** What a person looked for, or what they changed: under the name of each group, the best hit first. */
@@ -70,7 +80,7 @@ function found(s, { typed, mine, hits, never }) {
   const count = hits.length + never.length;
   return html`<p class="sr" role="status">${mine ? `${count} changed` : `${count} found`}</p>
     ${count === 0 && html`<p class="s-none">${typed ? `No setting has the words “${typed}”. Try one word, such as “text”, “thinking” or “sound”.` : "You changed nothing yet. AMC works with what it came with."}</p>`}
-    ${groups}${never.length > 0 && html`<h2>What AMC does not have</h2>${lines(never)}`}${mine && backButton(count)}`;
+    ${groups}${never.length > 0 && html`<h2>What AMC does not have</h2>${lines(never)}`}${mine && html`${s.view.before && undoLast(s)}${backButton(count)}`}`;
 }
 
 /** Why the values of the workspace cannot be changed, once for the whole group. */
@@ -97,6 +107,7 @@ export function partView(s) {
 export function view(s) {
   const pending = waiting(s, "Settings");
   if (pending) return pending;
+  if (s.at.first) return firstView(s, preview(s));
   const changed = rowsOf(s).filter(({ from }) => from === "you").length;
   return html`${lead("Settings.", "Make AMC yours.")}
     ${s.view.problem && html`<p class="s-problem" role="alert">${s.view.problem} ${btn("Put everything back", { act: "set-all-back" })}</p>`}
@@ -104,6 +115,7 @@ export function view(s) {
     <div class="s-tools"><label class="s-find">${ico("search", 22)}<input id="set-find" name="find" type="search" autocomplete="off" spellcheck="false" aria-label="Look for a setting"
         aria-controls="set-part" placeholder="Look for a setting, for example thinking" value="${s.typed ?? ""}"></label>
       <button type="button" class="pill" data-act="set-mine" aria-pressed="${String(Boolean(s.mine))}">What I changed <b>${changed}</b></button></div>
+    ${overView(s.me.thisComputer ? null : dataOf(s, over), lines)}
     <div class="s-cols"><nav class="s-parts" aria-label="Parts of the settings">${groupsOf(s).map(({ id, title }) =>
       html`<a href="#${id}"${id === s.at.part && !s.mine && !s.typed && html` aria-current="true"`}>${title}</a>`)}</nav>
       <section id="set-part" class="s-part">${partView(s)}</section></div>

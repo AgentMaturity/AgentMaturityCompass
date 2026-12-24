@@ -1,8 +1,8 @@
 {
   "v": 1,
-  "sourceCommit": "f643a513df333a22f746460af887344a77a3c3af",
+  "sourceCommit": "f75324174a1d478cb146eb48bf25c330a8f6a190",
   "tools": {"jscpd":"5.4.0","knip":"6.39.0"},
-  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"b5b06ead750b14bd9107351cd35f40830ae0bb0b178395580a00021865e36800"},
+  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"24f3d733dad3566d9bc11d210de92ece3f2bc9c4cb081363dceee25d3f22c8e0"},
   "duplicates": [
     {"id":"00357babee06669873eec81af692bded20c9a3ada9345c245a0b360fa0d3d2c3","paths":["score/capabilityGovernance.ts","score/processDeceptionDetection.ts"],"format":"typescript"},
     {"id":"00c9ddd63dee6eacde12ebf1d7fd4156c83956ebffabd810f905a2a8d247b9f1","paths":["integrations/integrationDeliveryStore.ts","integrations/integrationDeliveryStore.ts"],"format":"typescript"},
@@ -3622,6 +3622,6 @@
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"b56df0fd277fefd3c562bd563f7861512f09a2a3a479c538a031963079052d58","configTo":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","added":0,"reason":"knip.json lists the seven HP console page scripts (evolve, harness, memory, monitoring, rewind, signatures, validation) as entries: each page loads its script as a module script, which knip cannot see, and through them the hpKit.js exports; with the 32 HP-lane exports made file-local this adds no finding","rebaselinedBy":"AgentMaturity","date":"2026-11-25"},
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","configTo":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","added":0,"reason":"Knip now scans the documented browser, SDK and optional qualification entry points and excludes only unused exports from the vendored Anatomy drawing kit.","rebaselinedBy":"AgentMaturity","date":"2026-12-05"},
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","configTo":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","added":0,"reason":"Remove the vendored Anatomy export ignore after pruning unused helpers and making internal helpers private; generated figures are byte-identical.","rebaselinedBy":"Devin AI","date":"2026-12-07"},
-    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","configTo":"b5b06ead750b14bd9107351cd35f40830ae0bb0b178395580a00021865e36800","added":3,"reason":"The page Schedules has a script of its own, schedules.js, so knip.json names it as an entry like every page script of the new console.","rebaselinedBy":"AgentMaturity","date":"2026-12-24"}
+    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","configTo":"24f3d733dad3566d9bc11d210de92ece3f2bc9c4cb081363dceee25d3f22c8e0","added":3,"reason":"The page Old chats has a script of its own, old-chats.js, so knip.json names it as an entry like every page script of the new console.","rebaselinedBy":"AgentMaturity","date":"2026-12-24"}
   ]
 }

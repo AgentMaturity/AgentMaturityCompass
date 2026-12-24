@@ -552,6 +552,13 @@ export async function apiNativeRequest(path, options = {}) {
   return result.data.data;
 }
 
+/** What the account keeps now counts on this page and in this browser. No copy of what only the account keeps, such as the person's own questions. */
+export function adoptView(view) {
+  state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && (one.from !== "default" || one.start !== undefined)).map(one => [one.id, one.value])) };
+  adoptChoices(state.me.settings);
+  window.dispatchEvent(new CustomEvent("amc-person-changed")); // the frame draws the sign of the person again
+}
+
 /**
  * Keeps what the person chose in AMC's settings: on this page and in this browser at once, and in the account when there
  * is one. An account that never kept a setting also gets what this browser holds. Returns what the account keeps now, or
@@ -561,11 +568,11 @@ export async function keepChoices(values) {
   const before = chosenHere(), { settings, nativeCsrfToken } = state.me ?? {};
   useChoices(values);
   if (settings === undefined) return null;
+  const save = (some) => apiNativeRequest("/api/v1/settings", { method: "PATCH", nativeCsrfToken, body: { values: some } });
   try {
-    const view = await apiNativeRequest("/api/v1/settings", { method: "PATCH", nativeCsrfToken, body: { values: { ...(settings === null && before), ...values } } });
-    state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && one.from !== "default").map(one => [one.id, one.value])) };
-    adoptChoices(state.me.settings); // no copy of what only the account keeps, such as the person's own questions
-    window.dispatchEvent(new CustomEvent("amc-person-changed")); // the frame draws the sign of the person again
+    if (settings === null && Object.keys(before).length > 0) await save(before); // on its own, so that taking the change back leaves these
+    const view = await save(values);
+    adoptView(view);
     return view;
   } catch (error) {
     adoptChoices(before);

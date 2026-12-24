@@ -4,6 +4,7 @@ import { configWeakenings } from "../../domains/operatingProfiles/operatingProfi
 import { opsPolicyPath, opsPolicySchema, readVerifiedOpsPolicy, replaceOpsPolicyAsync, type OpsPolicy } from "../../ops/policy.js";
 import { RegimeRetentionRefused } from "../../ops/retention/regimeRetention.js";
 import { pathExists } from "../../utils/fs.js";
+import { START_SETTINGS } from "../startSettings.js";
 import { keeper } from "./keeper.js";
 
 export const opsKeeper = keeper<OpsPolicy>({
@@ -25,6 +26,11 @@ export const opsKeeper = keeper<OpsPolicy>({
       help: "Some companies answer faster for two times the usual price or more. While this is on, a person can choose that for one chat.",
       find: "fast mode speed priority service tier price cost", pro: true, takesEffect: "now",
       control: { kind: "switch", default: true }
+    },
+    [START_SETTINGS]: {
+      at: "opsPolicy.startSettings", group: "sets", title: "Suggested settings", pro: true,
+      help: "Everybody who works here finds them as the set Usual here, sees each change, and decides.",
+      find: "default start values team colleagues suggest share", takesEffect: "now", control: { kind: "map", most: 100, longest: 200, default: {} }
     },
     "records.copy-warning": {
       at: "opsPolicy.backups.maxBackupAgeDaysWarning", group: "records", title: "When a copy is too old",
@@ -54,7 +60,7 @@ export const opsKeeper = keeper<OpsPolicy>({
   },
   parse: bytes => {
     const { opsPolicy } = opsPolicySchema.parse(YAML.parse(bytes.toString("utf8")));
-    return { opsPolicy: { ...opsPolicy, retention: { privateChats: true, ...opsPolicy.retention } } }; // where the owner said nothing
+    return { opsPolicy: { startSettings: {}, ...opsPolicy, retention: { privateChats: true, ...opsPolicy.retention } } }; // where the owner said nothing
   },
   weakenings: configWeakenings.opsPolicy,
   sign: (workspace, bytes, seen, { checkOwner, note }) => replaceOpsPolicyAsync(workspace, bytes, seen, { beforePublish: checkOwner, signed: note }),

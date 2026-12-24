@@ -48,8 +48,9 @@ const CHAT_IDS = SETTING_IDS.filter(id => settingAt(id).chat === true);
 
 function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "source">, asked: SettingValue | undefined, tried: boolean): ChatChoice {
   const { control, title } = settingAt(id), option = OPTIONS[id], takes = option?.takes?.(ai);
-  // The organisation's usual value stands above a value for one AI, and that one above the person's usual value.
-  const own = option?.ownIn === undefined || kept.source(id) === "organisation" ? undefined : option.own?.(ai, kept);
+  // The organisation's usual value stands above a value for one AI, and that one above the person's usual value. What the
+  // organisation only gave to begin with never stands above what the person chose.
+  const own = option?.ownIn === undefined || kept.source(id) === "organisation" || kept.source(option.ownIn) === "default" && kept.source(id) === "you" ? undefined : option.own?.(ai, kept);
   const has = (value: SettingValue | null, among: readonly SettingValue[] | undefined): boolean => among === undefined || value === control.default || value !== null && among.includes(value);
   if (asked !== undefined) {
     assertValue(id, asked);
@@ -67,7 +68,7 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
   if (asked !== undefined) return { id, value: asked, from: "chat", ...limits };
   // Who names one AI has chosen for it, so the level may also be one that AMC only offers to try.
   if (!has(mine, tried || own !== undefined ? takes?.values : takes?.known)) {
-    return { id, value: control.default, from: "default", ...limits, note: `${from === "organisation" ? "Your organisation's" : "Your usual"} choice "${inWords(control, mine)}" does not count here. ${takes!.why}` };
+    return { id, value: control.default, from: "default", ...limits, note: `${from === "default" || from === "organisation" ? "Your organisation's" : "Your usual"} choice "${inWords(control, mine)}" does not count here. ${takes!.why}` };
   }
   return { id, value: mine, from, ...limits, ...(own === undefined ? {} : { own: true }), ...(takes !== undefined && (control.kind !== "choice" || takes.known.length < Object.keys(control.values).length - 1) ? { note: takes.why } : {}) };
 }
@@ -82,9 +83,9 @@ export function chatChoices(ai: ChatAi, kept: Pick<Settings, "get" | "source">, 
   return CHAT_IDS.map(id => choiceFor(id, { ...ai, effort }, kept, asked[id], tried));
 }
 
-/** What goes into the signed record: each choice that somebody or the AI made, and nothing for a plain default. */
+/** What goes into the signed record: each choice that somebody, the organisation or the AI made, and nothing for what AMC came with. */
 export function recordedChoices(choices: readonly ChatChoice[]): Choices {
-  return Object.fromEntries(choices.flatMap(({ id, value, from }) => value === null || from === "default" || (from === "ai" && value === settingAt(id).control.default) ? [] : [[id, value]]));
+  return Object.fromEntries(choices.flatMap(({ id, value, from }) => value === null || ((from === "default" || from === "ai") && JSON.stringify(value) === JSON.stringify(settingAt(id).control.default)) ? [] : [[id, value]]));
 }
 
 /** The recorded choices as options of the program that runs the chat. The organisation's values are in the record already. */

@@ -23,12 +23,14 @@ import { models } from "./parts/models.js";
 import { month } from "./parts/month.js";
 import { network } from "./parts/network.js";
 import { organisation } from "./parts/organisation.js";
+import { moving } from "./parts/moving.js";
 import { places } from "./parts/places.js";
 import { programs } from "./parts/programs.js";
 import { rules } from "./parts/rules.js";
+import { sets } from "./parts/sets.js";
 import { stranger } from "./parts/stranger.js";
 
-export const PARTS = [rules, fence, stranger, organisation, copies, helpers, programs, mac, here, network, devices, models, month, code, places];
+export const PARTS = [rules, fence, stranger, organisation, copies, helpers, programs, mac, here, network, devices, models, month, code, places, sets, moving];
 /** The parts that a person sees now. */
 export const partsFor = ({ me, data }) => PARTS.filter((part) => (!me.thisComputer || part.everybody) && (!part.here || part.here(data?.[part.id])));
 /** What the page has to know before it can say which parts there are. */
