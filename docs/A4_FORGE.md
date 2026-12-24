@@ -21,6 +21,8 @@ To start from a finished AI answer in Chat, open **More** under the answer and c
 
 Answer the five questions about the job, what the agent may read, who gets its answers, what it must avoid and how to judge the result. From Chat, fill in only what is missing. Choose the field and risk when asked. Choose **Write the plan**. You can read it before anything runs.
 
+For **Setup**, **Rules** and **Go live**, choose **Answer them** beside the plan. If AMC offers **Take over what AMC knows**, choose that first. Each answer becomes a paper in the folder. Choose a paper to correct it, then **Save these answers**. Use **More answers (optional)** for the full form. Save the short answers first if you want them in the record. After saving, **Change my answers** opens the papers again.
+
 To return, open **Agents**, select the agent and choose **Open the plan** on its **Tests** tab. Check the risk, who can approve and where the agent will work. Choose **Ask for approval** when ready. If AMC offers **Copy the message**, send it to the reviewers yourself. They can read and decide in [Approvals](APPROVALS.md#review-a-project-plan).
 
 Check who can say yes beside the plan. For real work with an Industry Pack, the author, requester and builders cannot approve their own work. Under the usual rules for regulated projects, finishing **Setup** takes two other people. One reviewer needs the auditor role to finish **Rules**. [Check the exact requirements](#approvals-and-separation-of-duties).
@@ -408,9 +410,9 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    minutes, two project approvers each write a reason and press **Yes, put it in place**
    (`POST …/approvals/<approvalRequestId>/approve`). `amc a4 complete` then applies the reviewed resources. The command
    line has no command to open an effect gate or decide its request.
-   Adapt asks for audiences and languages (the rest may stay unknown) and compiles the control plan. Requirements left
+   Adapt asks who uses the agent, which languages it needs and what work it does. It then compiles the control plan. Requirements left
    unresolved keep `plan_unresolved` WAITING, and `complete` refuses with `A4_NOT_READY: not ready: plan_unresolved`
-   even after two approvals; an owner acknowledges it out of scope with a reason (`POST …/acknowledge`, `itemId`
+   even after two approvals. Answer the missing questions. On a standard project an owner can instead give a reason (`POST …/acknowledge`, `itemId`
    `plan_unresolved`) before requesting the gate, since an acknowledgement supersedes an open gate. Run the context
    probe after Review (`POST …/stages/adapt/probe`). Adapt's completion needs two approvals, one from an AUDITOR; a
    non-regulated project completes with its plan signed, not activated.
@@ -691,6 +693,8 @@ the CLI, another project or this one) or a journal that no longer verifies reads
 
 ## Assemble: building the agent
 
+In **Setup**, choose the work, whether the agent may act, and the AI. **Practice AI** gives made-up answers at no cost. If the agent may act, AMC runs it. Select the tools it may request and check their limits. Otherwise, choose AMC or your own program.
+
 Assemble turns the approved brief into a built agent: the native path through Studio's native tasks, or an external
 framework through a scaffold, connect instructions and a trace import.
 
@@ -814,6 +818,10 @@ framework through a scaffold, connect instructions and a trace import.
   engine requests are mirrored to the human action log (`HUMAN_APPROVAL_DECISION`), as Studio's approvals page does.
 
 ## Adapt: the compiled plan and the agent's context
+
+In **Rules**, name the people, languages and kinds of work. If rules still need facts, choose **Answer** to see just those questions. A strict plan needs the answers. Otherwise a project owner can choose **Go on without the answer** and record a reason. Those rules stay open in the record.
+
+**None of these** declares that no listed use case, data class, organisation type or domain fits. AMC records the member’s assertion as an empty list in the profile. Send `["none"]` alone for `useCases`, `dataClasses`, `entityTypes` or `domains`. **I do not know yet** leaves the fact open.
 
 Adapt makes the agent specific to its audiences, markets, sector and data: applicability, signing, activation and the
 conformance statement, then the context plugin and its probe, the memory policy, the operating-profile widenings and
@@ -1059,6 +1067,8 @@ the agent's prompt pack.
   Adapt never advances the lifecycle; the A4 lifecycle wrapper (P1-62) does.
 
 ## Activate: the release, the package and the leases
+
+In **Go live**, choose one computer or a cluster. Give a host name and optional port, without a path or sign-in details. Check the model names, test and live routes, access and limits per minute. The practice AI has no route. You can enter a model and both routes yourself. AMC prepares files for a person to put in place.
 
 Activate asks where and how the release runs: the target (`compose` or `helm`, both recordable in v1), the
 `destinationRef` host that a receipt and AMC's check must name (a host name and port, never a URL with credentials), the
