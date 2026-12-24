@@ -1,18 +1,19 @@
 import { defaultAgentArtifactBodies, defaultAgentContextGraph as defaultContextGraph, scaffoldAgentForAddAsync } from "./agentScaffoldPublication.js";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import inquirer from "inquirer";
 import YAML from "yaml";
 import { z } from "zod";
 import { captureRawConfigPair, captureRawConfigPairForAsync, verifyRawConfigSignature, type ConfigSignaturePairOptions } from "../config/configSignaturePair.js";
-import { assertOrgPairsCurrent, captureOrgFiles, captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
+import { assertOrgPairsCurrent, captureOrgFiles, captureOrgPairs, orgPairBytes, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { createSignedTargetProfile, defaultTargetMapping, saveTargetProfile } from "../targets/targetProfile.js";
 import type { RiskTier, TrustTier } from "../types.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { StartingFileKeptError } from "../utils/readWholeFile.js";
 import { getProviderTemplateById, providerTemplateChoices } from "../providers/providerTemplates.js";
 import {
   agentRoot,
@@ -51,7 +52,7 @@ const fleetSchema = z.object({
 
 export type FleetConfig = z.infer<typeof fleetSchema>;
 
-const fleetEnvironmentSchema = z.enum(["development", "staging", "production"]);
+export const fleetEnvironmentSchema = z.enum(["development", "staging", "production"]);
 export type FleetEnvironment = z.infer<typeof fleetEnvironmentSchema>;
 
 export const agentConfigSchema = z.object({
@@ -138,6 +139,15 @@ export function defaultFleetConfig(orgName = "AMC Fleet"): FleetConfig {
   };
 }
 
+/** The fleet file as it is now. AMC writes one itself when it makes a workspace; with other words in it, it is the owner's and stays. */
+function fleetFileToReplace(workspace: string, next: string): OrgPairsSnapshot {
+  const file = fleetConfigPath(workspace), previous = captureOrgPairs([file]), there = orgPairBytes(previous, file)?.toString("utf8");
+  if (there !== undefined && there !== next && there !== YAML.stringify(defaultFleetConfig())) {
+    throw new StartingFileKeptError(relative(workspace, file), "Change it there, then sign it with `amc fix-signatures`.");
+  }
+  return previous;
+}
+
 export function initFleet(workspace: string, config?: Partial<FleetConfig>): {
   fleetPath: string;
   signaturePath: string;
@@ -153,9 +163,9 @@ export function initFleet(workspace: string, config?: Partial<FleetConfig>): {
       ...(config?.globalPolicies ?? {})
     }
   });
-  const fleetPath = fleetConfigPath(workspace);
-  const prepared = captureRawConfigPair(workspace, fleetPath, Buffer.from(YAML.stringify(merged)),
-    { beforePublish() { assertOwnerMode(workspace, "fleet init"); } });
+  const fleetPath = fleetConfigPath(workspace), next = YAML.stringify(merged);
+  const prepared = captureRawConfigPair(workspace, fleetPath, Buffer.from(next),
+    { previous: fleetFileToReplace(workspace, next), beforePublish() { assertOwnerMode(workspace, "fleet init"); } });
   const signed = prepared.prepareSync(); signed.assertCurrent();
   ensureDir(fleetAgentsDir(workspace));
   const signaturePath = signed.publish().sigPath;
@@ -165,9 +175,9 @@ export function initFleet(workspace: string, config?: Partial<FleetConfig>): {
 export async function initFleetAsync(workspace: string, config?: Partial<FleetConfig>): Promise<{ fleetPath: string; signaturePath: string; fleet: FleetConfig }> {
   assertOwnerMode(workspace, "fleet init");
   const base = defaultFleetConfig(), copied = structuredClone(config ?? {});
-  const fleet = fleetSchema.parse({ ...base, ...copied, globalPolicies: { ...base.globalPolicies, ...copied.globalPolicies } });
-  const prepared = await prepareFleetConfigPair(workspace, Buffer.from(YAML.stringify(fleet)),
-    { beforePublish() { assertOwnerMode(workspace, "fleet init"); } });
+  const fleet = fleetSchema.parse({ ...base, ...copied, globalPolicies: { ...base.globalPolicies, ...copied.globalPolicies } }), next = YAML.stringify(fleet);
+  const prepared = await prepareFleetConfigPair(workspace, Buffer.from(next),
+    { previous: fleetFileToReplace(workspace, next), beforePublish() { assertOwnerMode(workspace, "fleet init"); } });
   prepared.assertCurrent(); ensureDir(fleetAgentsDir(workspace));
   const result = prepared.publish();
   return { fleetPath: result.path, signaturePath: result.sigPath, fleet };

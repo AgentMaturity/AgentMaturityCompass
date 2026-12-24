@@ -6,6 +6,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import { requestUrl } from "../../utils/controlHttpResponses.js";
 import {
   NATIVE_MCP_AUTHORIZE_HINT, NativeMcpOAuthRefused, discoverNativeMcpAuthorizationServer, discoverNativeMcpProtectedResource, isLoopbackHttp, nativeMcpOAuthNetwork, type NativeMcpOAuthNetwork,
   nativeMcpOAuthChallenge, nativeMcpOAuthFetch, nativeMcpOAuthUrl, nativeMcpScopes,
@@ -105,7 +106,8 @@ async function loopbackCallback(port: number, signal?: AbortSignal) {
   let settle!: (value: URLSearchParams | Error) => void;
   const outcome = new Promise<URLSearchParams | Error>(resolve => { settle = resolve; });
   const server = createServer((request, response) => {
-    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const url = requestUrl(request, response);
+    if (!url) return;
     if (request.method !== "GET" || url.pathname !== "/callback") { response.writeHead(404).end(); return; }
     response.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" })
       .end("AMC received the authorization response. Return to the terminal.");

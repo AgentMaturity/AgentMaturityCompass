@@ -760,7 +760,7 @@ framework through a scaffold, connect instructions and a trace import.
   (`POLICY_UNVERIFIED`), still surface as the session's start error after the step is recorded. A build session that
   failed before its runtime opened a session, or never started, has nothing to resume: its owner presses Build again at
   Build (`allowed.review` carries `BUILD_RETRYABLE`), which runs every check a first Build runs and journals a new
-  session in a new revision. If the work started and then failed, resume it in Chat. Choose **Put aside for later**,
+  session in a new revision. If the work started and then failed, resume it in Chat. Choose **Pause this chat**,
   then **Go on after a break**. This keeps the original record. Propose already leaves such checks out of the plan and lists them as
   unsupported (`NOT_IN_VALIDATION_CONFIG`, `VALIDATION_SCOPE_REQUIRED`), and builds the prompt from the capabilities with
   control characters removed, cut by code point.

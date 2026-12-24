@@ -114,6 +114,7 @@ for (const pkg of manifest.packages ?? []) {
       `${base}/install.cmd`,
       `${base}/Open AMC.ps1`,
       `${base}/Open AMC.cmd`,
+      `${base}/startLink.mjs`,
       `${base}/amc-studio.ico`,
       `${base}/README.md`,
       `${base}/LEGAL_NOTICE.md`,
@@ -136,6 +137,7 @@ for (const pkg of manifest.packages ?? []) {
         : [
           `${base}/launch-studio.sh`,
           `${base}/amc-studio.sh`,
+          `${base}/startLink.mjs`,
           ...[48, 128, 256, 512].map((size) => `${base}/icons/hicolor/${size}x${size}/apps/agent-maturity-compass-studio.png`)
         ])
     ];

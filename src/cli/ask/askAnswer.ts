@@ -1,0 +1,109 @@
+/**
+ * What `amc ask` shows of a run. It reads the lines of `agent-loop run --output-format stream-json` and keeps the text
+ * after the last step: words that an AI writes before it uses a tool are not the answer.
+ */
+import { stripVTControlCharacters } from "node:util";
+import { escapeTerminalControls } from "../../utils/terminalEscape.js";
+import { STUB_PROVIDER_ID } from "../../agent/stubProvider.js";
+import { renderNativeVerifyHint } from "../../setup/nativeFirstUseGuide.js";
+import { aiAsTyped, aiInWords, type AskAi } from "./askAi.js";
+import { ENDED, NO_ANSWER_BY_AI, NOTHING_CHANGED, PROBLEMS } from "./askWords.js";
+
+/** The two outputs of the command. Only the answer goes to `write`. */
+export interface AskOutput {
+  readonly write: (text: string) => void;
+  readonly error: (line: string) => void;
+  /** Somebody reads along: the words show while they come. */
+  readonly live: boolean;
+}
+
+export interface AskResult { readonly exitCode: number; readonly record: string | null; readonly ended: string | null; readonly answer: string | Readonly<Record<string, unknown>>; readonly usage: unknown }
+
+/** The hint without its second line, which explains the placeholder: one line below an answer is enough. */
+export const checkCommand = (record: string): string => renderNativeVerifyHint(process.cwd(), record).split("\n", 1)[0]!;
+
+/** `--json`: one object, also when AMC refuses. `check` is the command that checks the record, `note` what a person has to know. */
+export function askJson(ai: AskAi | null, result: AskResult | null, refusal?: string, note: string | null = null): string {
+  const record = result?.record ?? null;
+  return `${JSON.stringify({
+    answer: refusal === undefined ? result?.answer ?? null : null, ended: result?.ended ?? null, exitCode: result?.exitCode ?? 1, record,
+    check: record === null ? null : checkCommand(record), ai: ai === null ? null : aiAsTyped(ai), usage: result?.usage ?? null, note,
+    ...(refusal === undefined ? {} : { refusal })
+  })}\n`;
+}
+
+/** The line below an answer: where it is recorded, who wrote it, and how to check it. docs/ASK.md says what stands for `<monitor sha256>`. */
+export function recordLines(ai: AskAi, record: string): string {
+  return `Record ${record.slice(0, 8)}, ${aiInWords(ai)}. Check it: ${checkCommand(record)}${ai.provider === STUB_PROVIDER_ID ? `\n${NO_ANSWER_BY_AI}` : ""}`;
+}
+
+interface RunLine {
+  readonly type?: unknown; readonly sessionId?: unknown; readonly text?: unknown; readonly truncated?: unknown; readonly mismatch?: unknown; readonly notice?: unknown;
+  readonly message?: unknown; readonly summary?: unknown; readonly exitCode?: unknown; readonly usage?: unknown;
+  readonly endings?: readonly { readonly reason?: unknown }[];
+  readonly code?: unknown;
+  readonly update?: { readonly sessionUpdate?: unknown; readonly content?: { readonly text?: unknown } | readonly { readonly content?: { readonly text?: unknown } }[] };
+}
+/** How a tool's result begins its reason when AMC only played the step through (src/tools/guards/actionPolicyGuard.ts). */
+const PLAYED_THROUGH = "\nsimulated, not executed: ";
+const text = (value: unknown): string | null => typeof value === "string" ? value : null;
+
+export class AskAnswer {
+  private parts: string[] = [];
+  private shown = "";
+  private cut = false;
+  private record: string | null = null;
+  private last: RunLine | null = null;
+  private problem: string | null = null;
+  private refusal: string | null = null;
+  private playedThrough = false;
+  constructor(private readonly out: AskOutput) {}
+
+  get started(): boolean { return this.record !== null; }
+  /** The reason when the run ended without a result, empty when it gave none. */
+  get refused(): string | null { return this.last === null ? this.refusal ?? "" : null; }
+
+  line(raw: string): void {
+    const line = JSON.parse(raw) as RunLine;
+    if (line.type === "system") this.record = text(line.sessionId);
+    else if (line.type === "text_delta") this.show(text(line.text) ?? "");
+    else if (line.type === "text_end") {
+      this.cut ||= line.truncated === true;
+      if (this.shown !== "" && !this.shown.endsWith("\n")) this.show("\n");
+      if (line.mismatch === true && text(line.notice) !== null) this.out.error(text(line.notice)!);
+    } else if (line.type === "update") this.update(line);
+    else if (line.type === "error" && text(line.message) !== null) this.refusal = text(line.message);
+    else if (line.type === "error") this.problem = PROBLEMS[text(line.code) ?? ""] ?? text(line.summary);
+    else if (line.type === "result") this.last = line;
+  }
+
+  private show(words: string): void {
+    if (!this.out.live) return;
+    this.shown += words;
+    this.out.write(escapeTerminalControls(words));
+  }
+
+  private update({ update }: RunLine): void {
+    if (update?.sessionUpdate === "tool_call") { this.parts = []; this.shown = ""; this.cut = false; }
+    const content = update?.content;
+    if (Array.isArray(content)) this.playedThrough ||= content.some(part => text(part?.content?.text)?.includes(PLAYED_THROUGH));
+    else if (update?.sessionUpdate === "agent_message_chunk") this.parts.push(text((content as { text?: unknown } | undefined)?.text) ?? "");
+  }
+
+  result(exitCode: number): AskResult {
+    return { exitCode, record: this.record, ended: text(this.last?.endings?.at(-1)?.reason), answer: this.parts.join(""), usage: this.last?.usage ?? null };
+  }
+
+  /** The recorded answer, unless a person has read it already while it came, and then why it ended early. */
+  finish({ exitCode, answer }: AskResult): void {
+    if (typeof answer === "string" && answer !== "" && (this.shown === "" || this.cut)) this.out.write(`${this.out.live ? escapeTerminalControls(answer) : answer}${answer.endsWith("\n") ? "" : "\n"}`);
+    for (const line of this.notes(exitCode)) this.out.error(line);
+  }
+
+  /** What a person has to know beside the answer. The AI may say that it saved something. */
+  notes(exitCode: number): string[] {
+    return [...(this.playedThrough ? [NOTHING_CHANGED] : []), ...(exitCode === 0 ? [] : [[ENDED[exitCode] ?? ENDED[1], exitCode === 1 ? this.problem : null].filter(Boolean).join(" ")])];
+  }
+}
+
+export const plainLine = (line: string): string => stripVTControlCharacters(line);

@@ -142,6 +142,7 @@ export class SessionService extends SessionEventWriter {
     assertStorageAdmission(this.workspace);
     const sessionId = params.sessionId ?? randomUUID();
     this.sessionIdValue = sessionId;
+    this.agentIdValue = params.agentId;
     this.runtime = params.runtime ?? "amc";
     this.spill = new SessionSpillPolicy(new SessionSpillStore(this.workspace, sessionId), this.spillConfig);
 

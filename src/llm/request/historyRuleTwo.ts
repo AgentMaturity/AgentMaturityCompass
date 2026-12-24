@@ -4,6 +4,7 @@
  */
 import type { EvidenceEvent } from "../../types.js";
 import { extractEnvelope } from "../../session/sessionTypes.js";
+import { answerWriters } from "../../session/answerWriters.js";
 import { failedRequestBlocks } from "../../session/historyRule.js";
 import { readOpenAIItem } from "../../session/openaiItemMeta.js";
 import { readRecordedAnthropicThinking } from "../../session/anthropicThinkingMeta.js";
@@ -18,6 +19,8 @@ interface HistoryRuleTwo {
   /** Maps each recorded block to its originating request header. */
   readonly openaiBlocks: ReadonlyMap<string, string>;
   readonly anthropicBlocks: ReadonlyMap<string, string>;
+  /** Thoughts that this chat took along from the chat it was copied from, and the provider whose model had them, when known. */
+  readonly copiedThoughts: ReadonlyMap<string, string | undefined>;
   /** The turn of the request being built: the cutoff row's turn. */
   readonly turn: number | null;
 }
@@ -39,18 +42,26 @@ export function historyRuleTwo(prefix: readonly EvidenceEvent[]): HistoryRuleTwo
     if (!blocks) continue;
     for (const block of meta.blocks as { eventId?: unknown }[]) if (typeof block?.eventId === "string") blocks.set(block.eventId, headerId);
   }
+  const copied = prefix.flatMap(row => {
+    const meta = row.event_type === "audit" && row.meta_json.includes("copiedThought") ? metaOf(row) : {};
+    return meta.copiedThought === true && typeof meta.copiedEventId === "string" ? [meta.copiedEventId] : [];
+  });
+  const writers = copied.length ? answerWriters(prefix) : undefined;
+  const copiedThoughts = new Map(copied.map(id => [id, writers?.get(id)?.provider] as const));
   const cutoff = prefix[prefix.length - 1];
-  return { failed: failedRequestBlocks(prefix), anthropicBlocks, openaiBlocks, turn: cutoff === undefined ? null : extractEnvelope(cutoff.meta_json)?.turn ?? null };
+  return { failed: failedRequestBlocks(prefix), anthropicBlocks, openaiBlocks, copiedThoughts, turn: cutoff === undefined ? null : extractEnvelope(cutoff.meta_json)?.turn ?? null };
 }
 
 /**
  * Whether rule 2 keeps this row out of the request: a partial reply the loop asked again (HP-54), a tool call recorded
  * by any failed request (it never ran, so it has no result and would go out as a dangling tool_use, which providers
- * refuse), or an Anthropic or Responses thinking block from an earlier turn.
+ * refuse), an Anthropic or Responses thinking block from an earlier turn, or a copied thought of anybody but `thoughtsOf`,
+ * the provider that takes whole thoughts of earlier answers back.
  */
-export function skippedByRuleTwo(rule: HistoryRuleTwo, row: EvidenceEvent, kind: string): boolean {
+export function skippedByRuleTwo(rule: HistoryRuleTwo, row: EvidenceEvent, kind: string, thoughtsOf: string | null): boolean {
   const failed = rule.failed.get(row.id);
   if (failed === true || (failed === false && kind === "tool_use")) return true;
+  if (kind === "thinking" && rule.copiedThoughts.has(row.id)) return rule.copiedThoughts.get(row.id) !== thoughtsOf;
   if (kind !== "thinking" || (!rule.anthropicBlocks.has(row.id) && !rule.openaiBlocks.has(row.id))) return false;
   return rule.turn === null || extractEnvelope(row.meta_json)?.turn !== rule.turn;
 }

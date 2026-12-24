@@ -137,10 +137,11 @@ Without a fallback list, a step retries on the exact route it pinned, and an exh
 
 Every model request is rebuilt from signed rows, and `agent-loop verify` rebuilds it again later and compares the bytes with the digest the signed `request/header` row commits to. Which rows become history is therefore versioned as a history rule, recorded in each `request/header` row as `historyRule` (absent means rule 1). A session keeps the rule of its first request for its whole life: a new session starts on rule 2, a session recorded before rule 2 existed stays on rule 1 when a newer build resumes it, and verification reports a session whose requests record different rules. Each request is rebuilt under the rule it recorded, so a session recorded under rule 1 still rebuilds byte for byte.
 
-Rule 2 differs from rule 1 in two ways:
+Rule 2 differs from rule 1 in three ways:
 
 - A reply that a failed request left behind (cut off by a transport error, a cancel or a timeout) is not sent as history when the loop asks the same request again (a signed `loop/retry` row with decision `retry`, or a context-window recovery decision `retry`, naming that failure). The retry is built from the history before the failed attempt (HP-54). The partial reply stays in the signed record, and `amc session show` labels it as cut off and not sent back. Under rule 1 it was sent back as history, which is why the change is versioned. A tool call that a failed request left behind is never sent as history, whether or not the loop asks again: it never ran, so it has no result, and a request holding a tool call without its result is refused by the provider.
 - A thinking block from an Anthropic request is history only within the current turn, where it goes back with its recorded signature; thinking blocks of earlier turns are omitted (HP-53, above).
+- When a chat is copied (`--fork-from`), the thinking of its AI is copied too, and a signed row with `copiedThought` marks it as part of an earlier answer. The next request holds it only when the same provider answers in a format that takes the whole text back: DeepSeek when tools are offered, and Ollama. Every other AI gets the conversation without it, and no provider gets the thinking of another provider's AI. A copy made before this mark existed is read as before: AMC refuses to send its thinking and sends no request.
 
 ## Fallback routes
 

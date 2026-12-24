@@ -1,0 +1,83 @@
+// Answers that nobody has read yet: a dot on the chat, a button that opens the next one, and "Mark as unread".
+//
+// The mark `seen` holds the number of messages whose answer the person had on the screen. AMC writes it when a question goes
+// out, and takes it off when the person sees the answer. So a chat without it counts as read, and an old list gets no dots.
+import { store } from "../shell.js";
+import { html } from "../look/html.js";
+import { ico } from "../look/icons.js";
+import { openChat } from "./flow.js";
+import { nameOfChat } from "./list.js";
+import { writing } from "./live.js";
+import { changed, inBrowser, KEY, keep, shown } from "./marks.js";
+import { waitingLine } from "./requests.js";
+import { chats, keepMarks } from "./server.js";
+
+const LOOK_AGAIN = 5000; // milliseconds
+const seenIn = ({ sorted }, { taskId }) => sorted?.marks[taskId]?.seen;
+/** `unread` in the state is the open chat when the person marked it, until another one is opened. */
+export const isNew = (task, state) => seenIn(state, task) < task.revision && !writing(task) && !waitingLine(task)
+  && (task.taskId !== state.open || state.unread === task.taskId);
+export const dot = html`<span class="c-dot"></span><span class="sr">Not read yet: </span>`;
+
+let line = Promise.resolve(); // one after the other: a short answer comes before AMC has kept that the question went out
+/** Nobody asked for this change, so it draws nothing and a failure says nothing. */
+function note(api, changes) {
+  const { sorted } = api.state;
+  if (sorted.here) store(KEY, JSON.stringify(changed(inBrowser(), changes)));
+  else line = line.then(() => keepMarks(changes)).catch(() => undefined);
+  api.set({ sorted: { ...sorted, marks: changed(sorted.marks, changes) } });
+}
+
+/** After every drawing, and when the person comes back to the window. */
+export function noteNews(api) {
+  const { state } = api, task = state.chat?.task;
+  if (!task || task.archived || !state.sorted || state.readOnly || state.signedOut) return;
+  const seen = seenIn(state, task);
+  if (writing(task)) { if (seen !== task.revision - 1) note(api, { [task.taskId]: { seen: task.revision - 1 } }); }
+  else if (seen !== undefined && !document.hidden && state.unread !== task.taskId && !waitingLine(task)) note(api, { [task.taskId]: { seen: null } });
+}
+
+/** The page follows the open chat. An answer in another one shows here: the list is read again as long as one is written. */
+export function watchOthers(api, signal) {
+  let reading = false;
+  const timer = setInterval(async () => {
+    const others = (state) => state.chats.filter((task) => task.taskId !== state.open && !task.terminal && !task.helperId);
+    if (reading || document.hidden || api.state.archived || !others(api.state).some(writing)) return;
+    reading = true;
+    try {
+      const now = new Map((await chats()).map((task) => [task.taskId, task]));
+      if (signal.aborted || api.state.signedOut || api.state.archived) return;
+      const before = others(api.state), moved = before.filter((task) => { const next = now.get(task.taskId); return next && (next.state !== task.state || next.revision > task.revision); });
+      if (moved.length === 0) return;
+      const ids = new Set(moved.map(({ taskId }) => taskId));
+      api.draw({ chats: api.state.chats.map((task) => (ids.has(task.taskId) ? now.get(task.taskId) : task)).sort((one, two) => two.updatedAt - one.updatedAt), fresh: false });
+      const ready = moved.filter(({ taskId }) => isNew(now.get(taskId), api.state));
+      if (ready.length > 0) api.say(`New answer: ${ready.map((task) => nameOfChat(task, api.state.names)).join(", ")}`);
+    } catch { /* the next look tells more */ } finally { reading = false; }
+  }, LOOK_AGAIN);
+  signal.addEventListener("abort", () => clearInterval(timer));
+}
+
+/** An answer of the open chat can wait for later again. */
+export const canUnread = ({ chat: { task }, sorted, readOnly }) => Boolean(sorted) && !readOnly && !task.trial && !task.archived && !writing(task) && task.revision > 0;
+const unread = (state) => shown(state).filter((task) => isNew(task, state));
+/** Above the list, as long as an answer waits to be read. */
+export function toNews(state) {
+  const { length } = unread(state);
+  return length > 0 && html`<button type="button" class="c-act" data-act="next-new">${ico("chat", 20)}<span>${length === 1 ? "1 new answer" : `${length} new answers`}</span></button>`;
+}
+
+export const newsActs = {
+  async "next-new"(_, __, api) {
+    const next = unread(api.state)[0];
+    api.shut();
+    if (next) await openChat(api, next.taskId);
+  },
+  async "mark-unread"(id, _, api) {
+    const task = api.state.chats.find((one) => one.taskId === id) ?? api.state.chat.task;
+    api.shut();
+    api.set({ unread: id });
+    if (await keep(api, { [id]: { seen: Math.max(task.revision - 1, 0) } })) api.toast("Marked as unread. The dot goes when you open the chat again.");
+    else api.set({ unread: null });
+  }
+};

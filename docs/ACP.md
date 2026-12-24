@@ -15,14 +15,16 @@ is validated. Outbound frames are checked against the same schema in tests.
 |---|---|---|
 | `initialize` | implemented | `authMethods: []`: the workspace and agent are fixed by whoever spawned the process |
 | `authenticate` | implemented | a no-op, honestly |
-| `session/new` | implemented | `cwd` must be the launch workspace; `mcpServers` must be empty (reviewed `--mcp-config` grants are process-bound); `additionalDirectories` unsupported |
+| `session/new` | implemented | `cwd` must be the launch workspace; servers of the editor in `mcpServers` are left out, never started (see [Servers of the editor](#servers-of-the-editor)); `additionalDirectories` unsupported |
 | `session/load` | implemented | verified resume; history replayed as `user_message_chunk` / `agent_message_chunk` / tool updates |
 | `session/fork` | implemented when the runtime can inherit verified context (`sessionCapabilities.fork`) | `_amc/session/fork` is the lineage-only CLI fork. With `words: {upTo?}` in `_meta["dev.agentmaturity.amc"]` it copies the messages and the finished answers as plain text, which any AI can read; a server that can do this advertises `forkWords: "amc-fork-words-v1"` |
 | `session/prompt` | implemented | text, images and audio as the route supports; `stopReason` per the ACP table plus `_meta["dev.agentmaturity.amc"]` with the execution phases |
 | `session/cancel` | implemented | a signed `loop/cancel` with cause `user` |
 | `session/request_permission` (agent → client) | implemented | see below |
 | `$/cancel_request` (agent → client) | sent for a withdrawn permission request | unstable in schema 0.18; a client may ignore it, and the server ignores any later answer either way |
-| `session/set_mode`, `session/set_config_option`, `session/list`, `session/resume`, `session/close` | not implemented | `-32601`. No stub returns success for something the server does not do. `session/list` is deferred until it can be agent-scoped, bounded and honest about truncation |
+| `session/list` | with `--keep-chats` | the chats that this start can open: the same agent, folder and settings, 50 at a time. No words of a chat. What was left out is counted by reason in `leftOut` under `_meta["dev.agentmaturity.amc"]` |
+| `session/close` | with `--keep-chats` | puts an idle chat aside; `session/load` opens it again |
+| `session/set_mode`, `session/set_config_option`, `session/resume` | not implemented | `-32601`. No stub returns success for something the server does not do |
 | client `fs/*`, `terminal/*` | never called | AMC runs its own governed tools under the signed allowlist and OS sandbox; delegating edits or commands to the editor would bypass the tool pipeline |
 | `_amc/session/release`, `_amc/session/events`, `_amc/session/withdraw`, `_amc/session/mcp`, `_amc/ask_user` | AMC extensions | release a writer, paged authenticated history, withdraw a queued submission, MCP status, `ask_user` to the client (`--ask-user`) |
 | `_amc/session/steer` | AMC extension | add plain text to the running prompt owned by this connection |
@@ -105,24 +107,48 @@ still wait in the inbox for `approve()` / `pending_approvals()`.
 
 ## Editor setup
 
-Zed (`settings.json`):
+Go to your project folder and type one of these:
 
-```json
-{
-  "agent_servers": {
-    "AMC": {
-      "command": "amc",
-      "args": ["acp", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--credential", "anthropic-api-key",
-               "--tools", "workspace", "--approve-tools", "WRITE_LOW",
-               "--reviewer-session-token-file", ".amc/private/reviewer-session.txt",
-               "--reviewer-reason", "approved in Zed by the signed-in reviewer"]
-    }
-  }
-}
+```
+amc editor zed
+amc editor jetbrains
 ```
 
-Start it in the workspace root (`cwd` must equal the launch workspace). The same `amc acp` command and arguments go
-into JetBrains' ACP agent configuration. The stub provider (`--provider stub`) needs no credential and runs no model.
+AMC prints a text and says where it belongs: the settings file of Zed, or `~/.jetbrains/acp.json` (the button "Add
+Custom Agent"). Copy it there, open the same folder in the editor and start a chat with the entry. AMC writes nothing
+into the files of the editor.
+
+- There is one entry for each AI in your own order (`amc me`), so you pick the AI by picking the entry.
+  `--ai ollama/llama3.2` makes one entry for that AI.
+- The entry works only for this folder. For another project, type the command there.
+- The AI may read the files of the folder. A change is only played through and nothing is written. Changes
+  after a yes need three things: a passphrase file (below), `default` in place of `plan`, and a reviewer login
+  (`--reviewer-session-token-file`, above).
+- The entry holds full paths, because an editor that was started from the desktop does not know where programs are.
+  After an update of AMC or of Node, type the command again.
+
+**Yesterday's chats.** The entries hold `--keep-chats`. With it AMC puts a chat aside when the editor closes it, and the
+editor can list the chats of this folder and go on with one. The list shows the day and the number of questions, no words.
+It holds only chats that open: with the same AI and settings as this entry, and not open somewhere else. A chat also stays
+out when the signed rules for tools have changed since. A chat that was put aside is not closed, so it cannot be handed
+over as a file yet; `amc agent-loop chat` has the same rule. Without the switch every chat ends for good with the connection.
+
+**The key of the folder.** A folder that AMC set up by itself opens on this computer, and the record says that nobody was
+at a terminal. A step that needs a yes is then refused at once. Such a folder stays closed for another assistant, in agent
+mode, and when it came from another computer. A folder with a passphrase of your own needs a private file outside the
+folder, by its full path: `amc editor zed --passphrase-file /full/path/to/file`. When the key stays locked, `amc acp`
+answers the editor with the reason `AMC_KEY_LOCKED` and one sentence.
+
+Nobody has tried these entries inside the two editors yet. They were tried with a program that starts them as an editor
+does. When a chat does not start, look first at the folder in which the editor starts the command: `amc acp` serves only
+that folder.
+
+### Servers of the editor
+
+Zed and JetBrains can send their own tool servers along with a chat. AMC starts none of them, because nobody here has
+reviewed them. The chat starts all the same. AMC names the servers in one sentence of the chat, in the signed record and
+in `serversLeftOut` under `_meta["dev.agentmaturity.amc"]`. It keeps no command, address or key of them. Servers that you
+want to use go through a review in AMC: [reviewed servers](NATIVE_MCP.md).
 
 ## Limits
 
