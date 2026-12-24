@@ -37,7 +37,7 @@ const privacy = "Use made-up details only. AMC keeps a record of this run. Leave
 export function frame(step, heading, content, project) {
   const steps = project?.approvedExample ? ["Project", "Plan", "Example", "Review", "Result"] : ["Choose", "Define", "Connect", "Review", "Result"];
   return `<section class="try-forge" aria-labelledby="tryHeading"${desktopPreview() ? " data-desktop" : ""}>
-    <div class="try-top"><div class="a4-trial-path"><span class="a4-eyebrow">A4 Forge</span><a href="./a4">Agent projects</a>${project?.name ? `<span>${esc(project.name)}</span>` : ""}</div>${step === 0 ? desktopCheckLink() : ""}${project ? `<a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Open full A4 Forge</a>` : ""}</div>
+    <div class="try-top"><div class="a4-trial-path"><a href="./a4">Your agents</a>${project?.name ? `<span>${esc(project.name)}</span>` : ""}</div>${step === 0 ? desktopCheckLink() : ""}${project ? `<a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Open full A4 Forge</a>` : ""}</div>
     <ol class="try-progress" aria-label="Build and try">${steps.map((name, index) =>
       `<li ${index === step ? 'aria-current="step"' : ""} class="${index < step ? "past" : ""}"><span>${index + 1}</span>${name}</li>`).join("")}</ol>
     <h2 tabindex="-1" id="tryHeading">${esc(heading)}</h2>
@@ -97,7 +97,7 @@ export function choose(starters, pack, job = "") {
         <strong>Example input</strong><p class="try-example">${esc(pack.example)}</p><strong>What to avoid</strong><p>${esc(pack.never)}</p></div>
       ${pack.id ? `<div class="try-refs">${references(pack, false)}</div>` : ""}</div>
 
-    <p class="try-foot">Start with a free sample or choose your own model. AMC requests one reply and provides no tools. <a href="./a4?new=1">Start with the full A4 process</a></p>
+    <p class="try-foot">Start with a free sample or choose your own model. AMC requests one reply and provides no tools. <a href="./a4?new=1">Make an agent step by step</a></p>
     <details class="try-existing"><summary>${desktopPreview() ? "Take the checker with you" : "Check a saved file"}</summary>
       <p>Open the checker in a browser, choose a saved run or exercise and paste the code you kept separately. You can also compare two model runs with the same text checks. You can disconnect first. The files stay on your device.</p>
       <a href="./assets/check-evidence.html" download="Check AMC evidence.html">Download offline checker</a></details>

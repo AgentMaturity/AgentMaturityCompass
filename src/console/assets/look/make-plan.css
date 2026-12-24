@@ -313,7 +313,7 @@
   grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
   gap: clamp(20px, 3vw, 48px);
   align-items: end;
-  margin-top: 26px;
+  margin: 26px 0 18px;
 }
 
 .m-way {
@@ -346,6 +346,12 @@
   font-size: 14px;
   line-height: 1.4;
   overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.m-place p {
+  max-width: 18ch;
+  margin-inline: auto;
 }
 
 .m-slab {
