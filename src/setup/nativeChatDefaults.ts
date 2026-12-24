@@ -40,7 +40,7 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   const { value, from, note } = chatChoices(ai, mine).find(choice => choice.id === "chat.effort")!;
   if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: {} };
   // The note matters where the AI decides, or where the person's own choice does not count.
-  return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
+  return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || (from === "default" && (mine.source("chat.effort") !== "default" || mine.source("ai.effort") !== "default"))) ? { note } : {}) };
 }
 
 /** The usual choices of the person beside the level. A typed flag wins, and a chat that goes on keeps what it started with. */

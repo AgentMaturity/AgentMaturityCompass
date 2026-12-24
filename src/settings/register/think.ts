@@ -28,5 +28,13 @@ export const THINK_SETTINGS = {
     help: "A busy service can say how long to wait. AMC waits that long, but never longer than this.",
     find: "retry delay pause busy wait seconds", chat: true, pro: true, takesEffect: "chat",
     control: { kind: "number", min: 10, max: 60, unit: "seconds", default: 60 }
+  },
+  "ai.effort": {
+    group: "ai", title: "A level of thinking for each AI",
+    help: "One line for each AI. In new chats with it, this level counts before your usual one. The last line for an AI wins.",
+    careful: "A line looks like this: openai/gpt-6.3-astra high.",
+    find: "effort level thinking model each", pro: true, page: true, takesEffect: "chat",
+    control: { kind: "list", most: 64, longest: 200, default: [],
+      line: { shape: "^[a-z0-9-]+/\\S+ (?:auto|off|low|medium|high|xhigh|max)$", example: "openai/gpt-6.3-astra high" } }
   }
 } as const satisfies Record<string, Setting>;

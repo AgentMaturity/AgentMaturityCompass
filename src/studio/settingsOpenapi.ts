@@ -19,6 +19,7 @@ const chatSetting = object({ ...words,
   offered: { ...list(value), description: "The values this AI takes, for a setting that depends on the AI." },
   known: { ...list(value), description: "The ones among them that the person's usual choice may use. Another one counts only when it is chosen for the chat." },
   usual: { ...value, description: "The value the AI takes by itself when nobody chooses one, where its company names it." },
+  own: { const: true, description: "The person keeps this value for this one AI (ai.effort)." },
   note: { ...text, description: "Why a value is missing, or why the usual choice does not count here." }
 }, always);
 const view = full({ groups: list(full({ id: text, title: text, about: text })), settings: list(setting),

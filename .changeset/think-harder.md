@@ -19,3 +19,5 @@ AMC asks Claude and Gemini for a short summary of what they thought, and keeps i
 AMC waits longer for a silent AI: 5 minutes, and 15 for one that thinks hard or runs on your own computer. The terminal gave up after 60 seconds before. You can choose 5, 15 or 60 minutes with "How long AMC waits when an AI is silent" (Pro, `chat.patience`), or up to 60 minutes with `--patience`.
 
 You can choose how often AMC asks again when a service is busy, from never to 10 times, and how long it waits at most before the next try (Pro, `chat.retries` and `chat.longest-pause`). Never means one question, also when the AI stays silent.
+
+You can keep a level for each AI, for example "Hard" for Claude and "A little" for GPT. Choose the level in a chat and press "Always with GPT", or write the list `ai.effort` in the settings (Pro) or in the terminal. It counts before your usual level.

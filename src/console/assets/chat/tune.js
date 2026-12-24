@@ -14,7 +14,12 @@ import { wordsOnly } from "./turns.js";
 
 const toolsOf = ({ web, folder }) => (web ? "web" : folder ? "workspace" : "none");
 const withoutAccount = () => getCurrentUser()?.settings === undefined;
-const keptHere = () => Object.keys(chosenHere()).some((id) => id.startsWith("chat."));
+const keptHere = () => Object.keys(chosenHere()).some((id) => id.startsWith("chat.") || id === EACH);
+
+/** The levels for single AIs, one line each: company, "/", model, a space, level. Both ways of OpenAI are one company (src/settings/chat/thinking.ts). */
+const EACH = "ai.effort";
+const lineOf = ({ provider, model }) => `${provider === "openai-responses" ? "openai" : provider}/${model ?? ""} `;
+const ownLevel = (ai) => (chosenHere()[EACH] ?? []).filter((line) => line.startsWith(lineOf(ai))).at(-1)?.slice(lineOf(ai).length);
 
 /** The words for "the AI decides" name the value it takes by itself, where its company says which. */
 const withUsual = (one) => { const { control, usual } = one, { values, default: first } = control;
@@ -26,8 +31,8 @@ async function rowsFor(ai, tools) {
   const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools })), of = query + JSON.stringify(chosenHere());
   if (last.of !== of) last = { of, rows: (await apiNativeRequest(`/api/v1/settings/chat?${query}`)).settings.map(withUsual) };
   return !withoutAccount() ? last.rows : last.rows.map((one) => {
-    const value = chosenHere()[one.id];
-    return value === undefined || one.from !== "default" || (one.known && !one.known.includes(value)) ? one : { ...one, value, from: "you" };
+    const own = one.id === "chat.effort" ? ownLevel(ai) : undefined, value = own ?? chosenHere()[one.id], takes = own ? one.offered : one.known;
+    return value === undefined || one.from !== "default" || (takes && value !== one.control.default && !takes.includes(value)) ? one : { ...one, value, from: "you", ...(own && { own: true }) };
   });
 }
 
@@ -56,12 +61,13 @@ const isFixed = ({ from }) => from === "organisation" || from === "ai";
  */
 export async function carried(task, ai) {
   const chosen = Object.entries(task.settings ?? {});
-  if (!chosen.length || same(ai, task)) return Object.fromEntries(chosen);
+  if (same(ai, task) || (!chosen.length && !(chosenHere()[EACH] ?? []).length)) return Object.fromEntries(chosen);
   const before = await rowsFor(task, task.tools), after = await rowsFor(ai, task.tools), at = (rows, id) => rows.find((one) => one.id === id);
-  return Object.fromEntries(chosen.filter(([id, value]) => {
+  const owns = after.filter(({ own }) => own).map(({ id, value }) => [id, value]); // a level that the person keeps for this AI
+  return Object.fromEntries([...chosen.filter(([id, value]) => {
     const to = at(after, id);
     return to && at(before, id)?.from !== "ai" && (!to.known || to.known.includes(value) || value === to.control.default);
-  }));
+  }), ...owns]);
 }
 
 /** What the open chat has. The note tells why a usual choice does not count, so it goes where the chat has a choice of its own. */
@@ -83,7 +89,7 @@ function content(view, rows) {
     ${!view.busy && html`<div class="c-tuned">${btn("Start a new chat", { act: "new-access" })}</div>`}`;
   return html`<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>
     <div class="c-tuned"><p>${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
-    ${tuned && btn("Use for all new chats", { act: "tune-keep" })}<a href="./settings#chat">All settings</a></div>`;
+    ${tuned && btn("Use for all new chats", { act: "tune-keep" })}${view.tune?.["chat.effort"] && view.ai?.model && btn(`Always with ${nameOf(view.ai)}`, { act: "tune-always" })}<a href="./settings#chat">All settings</a></div>`;
 }
 
 /** The rows for the chat that stands there: with what it holds, or with what a new one starts with. */
@@ -139,5 +145,13 @@ export const tuneActs = {
     last = { of: "", rows: [] };
     api.shut();
     api.toast("New chats start with these settings now.");
+  },
+  /** Only the level: the other choices stay for this chat. */
+  async "tune-always"(_, __, api) {
+    const { ai, tune: { "chat.effort": level } } = api.state, line = lineOf(ai);
+    await keepChoices({ [EACH]: [...(chosenHere()[EACH] ?? []).filter((one) => !one.startsWith(line)), line + level] });
+    last = { of: "", rows: [] };
+    api.shut();
+    api.toast(`New chats with ${nameOf(ai)} start with “${valueWords({ ...open.find(({ id }) => id === "chat.effort"), value: level })}” now.`);
   }
 };

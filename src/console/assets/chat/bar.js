@@ -55,9 +55,9 @@ const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="b
   aria-label="${label}">${
   icon && ico(icon, 20)}<span>${name}</span>${ico("down", 16)}</button>`;
 
-/** The way to the settings of the chat. It says the level that somebody chose, and carries a dot for another choice. */
-const tuneButton = ({ tune, level = "" }) => html`<button type="button" class="${level ? "c-pill" : `c-round${Object.keys(tune ?? {}).length > 0 ? " on" : ""}`}" data-act="tune"
-  aria-label="How the AI works in this chat${level && `. Thinking: ${level}`}">${ico("sliders", level ? 20 : 22)}${level && html`<span>${level}</span>`}</button>`;
+/** The way to the settings of the chat. It says the level that somebody chose, and carries a dot for another choice.
+ *  No aria-label: the open box finds its button again by that (look/boxes.js), and the level changes under it. */
+const tuneButton = ({ tune, level = "" }) => html`<button type="button" class="${level ? "c-pill" : `c-round${Object.keys(tune ?? {}).length > 0 ? " on" : ""}`}" data-act="tune">${ico("sliders", level ? 20 : 22)}<span class="sr">How the AI works in this chat${level && ". Thinking:"}</span>${level && html`<span>${level}</span>`}</button>`;
 
 const round = (busy, stopping, blocked) => (busy
   ? html`<button type="button" id="nativeTaskCancel" class="c-send stop" data-act="stop" aria-label="Stop"${stopping && html` disabled`}><i></i></button>`

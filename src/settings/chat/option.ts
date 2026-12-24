@@ -1,6 +1,7 @@
 /** What a setting of one chat does: which of its values an AI takes, and how a choice reaches the program that runs the chat. */
 import type { AMCNativeClientOptions } from "../../sdk/nativeAgentClient.js";
 import type { SettingId, ValueOf } from "../register.js";
+import type { Settings } from "../settingsStore.js";
 import type { SettingValue } from "../settingTypes.js";
 
 export interface ChatAi {
@@ -30,6 +31,10 @@ export type ProgramOptions = Partial<Pick<AMCNativeClientOptions, "thinking" | "
 interface ChatOption<K extends SettingId> {
   /** Without it, or without an answer, the setting works the same way with every AI. */
   readonly takes?: (ai: ChatAi) => Takes | undefined;
+  /** A value that the person keeps for this one AI. It counts before the usual one. */
+  readonly own?: (ai: ChatAi, kept: Pick<Settings, "get">) => ValueOf<K> | undefined;
+  /** The setting that holds those values. */
+  readonly ownIn?: SettingId;
   readonly program: (provider: string, value: ValueOf<K>) => ProgramOptions;
 }
 export type ChatOptions = { readonly [K in SettingId]?: ChatOption<K> };

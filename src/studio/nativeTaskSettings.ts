@@ -22,11 +22,13 @@ export const settingsForChat = (principal: string, ai: ChatAi, asked: Choices | 
 
 /**
  * A chat that goes on from another one works as that one did, except for the new choices. A value that only the AI
- * before needed stays behind: there the person's own choice counts again.
+ * before needed stays behind: there the person's own choice counts again. A level that the person keeps for the next AI
+ * (`ai.effort`) counts there too.
  */
 export function settingsForNext(parent: Pick<NativeTaskDescriptor, "principalId" | "settings" | "provider" | "model" | "tools">, ai: ChatAi, asked: Choices | undefined): Recorded {
   const before = settingsFrom(parent.settings ?? {}), usual = settingsOf(browserPerson(parent.principalId));
-  const forced = new Set(chatChoices(parent, before).filter(({ from }) => from === "ai").map(({ id }) => id));
+  const forced = new Set<SettingId>(chatChoices(parent, before).filter(({ from }) => from === "ai").map(({ id }) => id));
+  if (parent.provider !== ai.provider || parent.model !== ai.model) forced.add("ai.effort");
   const kept: Pick<Settings, "get" | "source"> = {
     get: <K extends SettingId>(id: K) => (forced.has(id) ? usual : before).get(id),
     source: id => (forced.has(id) ? usual : before).source(id)

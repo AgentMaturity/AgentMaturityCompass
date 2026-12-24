@@ -49,6 +49,14 @@ A few things need more than one owner, or have a page that explains them better.
 
 The button with the sliders in the message bar shows the settings of this chat. A change there counts for this chat only. **Use for all new chats** makes it your usual choice.
 
+**Always with GPT** (or the AI that answers in this chat) keeps only the level of "How hard the AI thinks", and only for this AI. AMC writes it into the list `ai.effort`, one line for each AI: company, `/`, model, a space and the level, for example `openai/gpt-6.3-astra high`. Both ways of OpenAI count as one company. In a new chat this level counts before your usual one, also when a chat goes on with that AI. What your organisation set stands above both. `amc chat` reads the list too:
+
+```bash
+amc settings set ai.effort "openai/gpt-6.3-astra low" "anthropic/claude-opus-5-6 high"
+```
+
+This writes the whole list. To take an AI out, take its line out.
+
 Not every AI takes every value. The box shows what the AI of this chat takes. When your usual choice does not work with an AI, AMC leaves it out for that chat and says so. It never puts another value in its place. When you chose a value for this one chat and the AI does not take it, AMC refuses and says why.
 
 The signed record of a chat holds the settings it started with. AMC does not change that record. When you change a setting in a running chat, your next message goes on in a new chat with the same words, and the old one stays in the records. A chat that uses a folder, or that holds a picture, a sound or a file, keeps its settings to the end.
