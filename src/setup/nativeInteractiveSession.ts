@@ -42,7 +42,7 @@ import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
-import { chatApprovalMode, chatDefaults, usualThinking } from "./nativeChatDefaults.js";
+import { chatApprovalMode, chatDefaults, usualSteps, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
@@ -334,7 +334,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     options = { ...options, ...usual.flags };
     const defaultedMode = chatApprovalMode(options, defaults);
     if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
-    const maxSteps = options.maxSteps ?? (provider === "stub" ? "2" : "8");
+    let maxSteps = usualSteps(cwd, typed, provider!);
     if (![maxTokens, maxSteps].every(value => /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value)))) {
       io.error("--max-tokens and --max-steps must be positive integers."); io.fail(); return;
     }
@@ -506,6 +506,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (process.stdout.isTTY && process.env.TERM !== "dumb") process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
         const earlier = sessionId;
         sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null;
+        maxSteps = usualSteps(cwd, { ...typed, session: undefined }, provider!);
         options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags };
         say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
         return false;
@@ -530,6 +531,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           if (confirm !== "resume") { io.log("Session selection cancelled; no writer acquired."); return false; }
           selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
           sessionId = selected.sessionId; forkFrom = null; previousSummary = null;
+          maxSteps = usualSteps(cwd, { ...typed, session: sessionId }, provider!);
           options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags };
           io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
         } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }

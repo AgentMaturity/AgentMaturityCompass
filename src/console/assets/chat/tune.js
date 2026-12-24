@@ -86,7 +86,8 @@ let open = []; // the rows of the open box
 async function tune(_, button, api) {
   if (!api.state.ai) return api.toast("Choose an AI first.");
   const { ai, task, ...view } = now(api.state), rows = await rowsFor(ai, toolsOf(view)), has = task && await carried(task, ai);
-  open = has ? rows.map((one) => recorded(one, has)) : rows;
+  // The record of every chat names its steps, also when nobody chose them.
+  open = has ? rows.map((one) => recorded(one, { ...has, "chat.steps": task.maxSteps })) : rows;
   menu(api, button, `How ${nameOf(api.state.ai)} works here`, html`<div id="c-tune">${content(now(api.state), open)}</div>`, "c-tune");
   document.getElementById("c-tune")?.addEventListener("change", ({ target }) => {
     const one = open.find(({ id }) => id === target.dataset?.setting);

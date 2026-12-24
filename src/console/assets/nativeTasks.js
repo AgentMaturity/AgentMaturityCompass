@@ -432,7 +432,7 @@ export async function renderNativeTasksPage({ root, initialAgent = "default" }) 
     if (task) { el("nativeTaskModel").value=task.model || ""; el("nativeTaskTools").value=task.tools; }
     if (!task && (config.demo || !config.scope.ready)) el("nativeTaskTools").value="none";
     for (const [name,key] of [["MaxSteps","maxSteps"],["MaxTokens","maxTokens"]]) {
-      const input=el(`nativeTask${name}`);input.max=String(config.limits[key]);input.value=String(task?.[key] || (key === "maxTokens" ? "" : config.limits[key]));
+      const input=el(`nativeTask${name}`);input.max=String(config.limits[key]);input.value=String(task?.[key] || (key === "maxTokens" ? "" : config.limits.steps ?? config.limits[key]));
     }
     el("nativeTaskPrompt").maxLength=config.limits.maxPromptBytes;
     el("nativeTaskLimits").textContent=`Task lifetime: ${Math.round(config.limits.lifetimeMs/60000)} minutes. Idle timeout: ${Math.round(config.limits.idleTimeoutMs/60000)} minutes. These limits do not grant additional tools or budget.`;

@@ -77,7 +77,7 @@ export function setupProblem(view) {
 export const folderRule = "Normally the AI can read and list files without asking, but it asks before changes. "
   + "A small change needs one yes (your yes counts), and deletions, moves and commands need two other people unless House rules allow one.";
 
-function permissions({ scope, limits, shell }, folder, task, settings) {
+function permissions({ scope, limits, shell }, folder, task) {
   if (!folder) return html`<p>Only this chat. The AI cannot open files in the folder.</p>`;
   if (!scope.ready || task && task.toolsDigest !== scope.digest)
     return html`<p>Folder permissions changed. Start a new chat to review them.</p>`;
@@ -87,11 +87,10 @@ function permissions({ scope, limits, shell }, folder, task, settings) {
     ["Write files", ["fs.write"]], ["Change files", ["fs.edit", "apply_patch"]], ["Run commands", ["bash"]],
     ["Use the web", ["web_fetch", "web_search"]]
   ].filter(([, tools]) => tools.some(t => names.has(t)));
-  const steps = task?.maxSteps ?? settings?.maxSteps ?? limits.maxSteps;
   return html`<p>${folderRule}</p>
     ${actions.length > 0 && html`<ul>${actions.map(([label]) => html`<li>${label}</li>`)}</ul>`}
     ${shell?.unconfined && html`<p>Commands can also reach files outside this folder.</p>`}
-    <p>${steps && `Up to ${steps} ${steps === 1 ? "step" : "steps"} per answer.`}
+    <p>${task && `Up to ${task.maxSteps} ${task.maxSteps === 1 ? "step" : "steps"} per answer.`}
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
 }
 
@@ -101,7 +100,7 @@ export function folderOptions({ can, task, settings = {}, ai, files, web = false
   const number = (key, label) => html`<label>${label}<input type="number" id="c-${key}" name="${key}"
     min="1" max="${limits[key]}" step="1" placeholder="AMC chooses" value="${settings[key] ?? ""}"></label>`;
   return html`<form data-act="settings" data-config="${checks?.configSha256}" class="c-work c-settings">
-    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task, settings)}
+    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task)}
     <div class="pro">${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
     ${checks?.checks.map(c => html`<label><input id="check-${c.id}" name="check" type="checkbox" value="${c.id}"
       ${(task || !allowed(can, task, c)) && html` disabled`}${pin?.checkIds.includes(c.id) && html` checked`}>
@@ -112,9 +111,8 @@ export function folderOptions({ can, task, settings = {}, ai, files, web = false
       ${settings.detached && html` checked`}${files.length > 0 && html` disabled`}> Keep working after I leave</label>
       <p>Use made-up text only. Leave AMC running. It saves the request, waits for permission and closes when done.
       After a break it may ask the AI for a summary. Each request can cost money.</p>`}</div>
-    ${!task && html`${number("maxSteps", "Maximum steps")}<div class="pro">
-      ${ai?.provider !== "chatgpt" && number("maxTokens", "Maximum output tokens")}</div>
-      <button class="btn" type="submit">Use these settings</button>`}
+    ${!task && html`<div class="pro">${ai?.provider !== "chatgpt" && number("maxTokens", "Maximum output tokens")}
+      <button class="btn" type="submit">Use these settings</button></div>`}
     <div class="pro">${folder && html`<p>${scope.message} ${can.shell?.reason}</p>`}
     <details><summary>Permissions and limits</summary><p>${can.boundary}</p>
       ${web ? "The web." : !folder ? "Only this chat." : task && task.toolsDigest !== scope.digest ? "Permissions changed. Start a new chat to use the new permissions."
@@ -122,14 +120,14 @@ export function folderOptions({ can, task, settings = {}, ai, files, web = false
       <pre>${JSON.stringify(limits, null, 2)}</pre></details></div></form>`;
 }
 
-export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false, settings = {} }) {
+export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false }) {
   const offer = offerOf(can, ai);
   return html`<details id="nativeTaskSettingsMore" class="c-work"><summary>Task settings</summary>
     ${agents.length > 1 && html`<form class="simple-only" data-act="agent"><label>Agent<select name="agent" id="c-agent" required>
       ${!agents.some(a => a.agentId === id) && html`<option value="" selected disabled>Choose an agent</option>`}
       ${agents.map(a => html`<option value="${a.agentId}"${a.agentId === id && html` selected`}>${a.agentName || a.agentId}</option>`)}
     </select></label><button class="btn" type="submit">Start a chat with this agent</button></form>`}
-    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, null, settings)}
+    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, null)}
     <button type="button" class="btn" data-act="folder-settings">Choose folder access and limits</button>
     <div class="pro"><form data-act="agent"><label>Agent<input id="nativeTaskAgent" name="agent" value="${id}" required maxlength="128"
       pattern="[a-z0-9][a-z0-9_\\-]*"></label><button class="btn">Check setup</button></form>
@@ -225,7 +223,7 @@ export const setupActs = {
   settings(_, form, api) {
     if (api.state.chat || !api.state.folder && !api.state.work) return;
     const data = new FormData(form), checkIds = data.getAll("check");
-    const settings = Object.fromEntries(["maxSteps", "maxTokens"].filter(k => data.get(k)).map(k => [k, Number(data.get(k))]));
+    const settings = Object.fromEntries(["maxTokens"].filter(k => data.get(k)).map(k => [k, Number(data.get(k))]));
     if (checkIds.length) settings.validation = { configSha256: form.dataset.config, checkIds };
     if (data.has("detached")) settings.detached = true;
     api.shut();

@@ -50,11 +50,11 @@ const copied = (task, { copy, ai, upTo, beside, tune }) => withRoom(() => act(ta
 /** The choices for this chat (tune.js), as AMC takes them. */
 const tuned = (tune) => tune && Object.keys(tune).length > 0 && { settings: tune };
 
-/** Only the two numeric limits apply to company searches, even after switching from folder work. */
-export function startOptions({ web = false, folder, settings = {}, tune = undefined }) {
+/** Only the limit for the words of an answer applies to company searches, even after switching from folder work. */
+export function startOptions({ web = false, folder, settings = {}, tune = /** @type {object | undefined} */ (undefined) }) {
   if (!web) return { tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...settings, ...tuned(tune) };
-  const { maxSteps, maxTokens } = settings;
-  return { tools: "web", ...tuned(tune), ...(maxSteps != null && { maxSteps }), ...(maxTokens != null && { maxTokens }) };
+  const { maxTokens } = settings;
+  return { tools: "web", ...tuned(tune), ...(maxTokens != null && { maxTokens }) };
 }
 
 /**

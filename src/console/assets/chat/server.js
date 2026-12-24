@@ -110,6 +110,7 @@ export async function read(id, tries = 0) {
     if (!/^[a-zA-Z0-9_-]{8,128}$/.test(id)) throw Object.assign(new Error("Unknown chat."), { status: 404 });
     const chat = await apiNativeRequest(`${CHATS}/${id}?${AGENT}&cursor=0`, { signal: AbortSignal.timeout(15000) });
     if (chat.task.history?.status === "unavailable") {
+      if (chat.task.history.tooLong) throw Object.assign(new Error(chat.task.history.message), { status: 409, code: "NATIVE_CHAT_TOO_LONG" });
       throw Object.assign(new Error("AMC cannot check the record of this chat. Open it again."),
         { status: 409, code: "NATIVE_EVIDENCE_UNAVAILABLE" });
     }

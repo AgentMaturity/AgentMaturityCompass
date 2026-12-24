@@ -24,6 +24,7 @@ import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
 import { DEFAULT_MAX_DELAY_MS } from "../llm/retryPolicy.js";
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import type { AgentSessionInit } from "../agent/agentSession.js";
+import { recordedSteps, USUAL_STEPS } from "../agent/answerSteps.js";
 import { resolveCompactionConfig } from "../agent/compaction/promptPressure.js";
 import type { CompactionConfig } from "../agent/loopTypes.js";
 import { isActionClass } from "../governor/actionCatalog.js";
@@ -291,7 +292,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const toolScope = init.expectedToolsDigest === undefined ? {} :
     { expectedToolsDigest: init.expectedToolsDigest, ...(toolNames ? { toolNames } : {}) };
   const maxTokens = init.maxTokens ?? 512;
-  const maxSteps = init.maxSteps ?? (init.providerId === STUB_PROVIDER_ID ? 2 : 8);
+  const maxSteps = init.maxSteps ?? (init.providerId === STUB_PROVIDER_ID ? 2 : USUAL_STEPS);
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000 || !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 1024) throw new Error("ACP token/step limits are outside the supported positive integer bounds.");
   if (init.trialReview !== undefined && (!/^[0-9a-f]{64}$/.test(init.trialReview) || !init.steeringTaskId ||
     !init.initiator?.startsWith("LOCAL_USER:") || init.credentialsMode !== "operator-only" || tools !== "none" ||
@@ -382,7 +383,18 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     ...(init.trialReview ? { review: { digest: init.trialReview, provider: route.providerId, model: init.model ?? null,
       initiator: init.initiator!, systemPrompt: init.systemPrompt } } : {}),
     ...(init.steeringTaskId === undefined ? {} : { taskId: init.steeringTaskId }) });
-  const sessionOptions = (params: { sessionId: string; workspace: string; agentId: string }, lease = sessionLease()): AgentSessionInit & { sessionId: string } =>
+  const compositionWith = (steps: number): string => sha256Hex(JSON.stringify({ surface: "acp-native", provider: route.providerId, model: route.models?.[0], tools: init.tools ?? tools, maxTokens, maxSteps: steps, approval, ...modeIdentity, mcp: mcpIdentity,
+    ...(init.trialReview === undefined ? {} : { trialReview: init.trialReview }),
+    ...(init.detachedTask === undefined ? {} : { detachedTask: init.detachedTask, recovery: "text-only", journal: "all", literalTask: true,
+      approvalFloor: "surface-and-tool", failedCall: "halt", system: sha256Hex(init.systemPrompt) }),
+    ...(init.askUser === true ? { askUser: "acp-client" } : {}), ...(webSearchProvider === undefined ? {} : { webSearch: webSearchProvider.origin }),
+    ...(route.providerId === "deepseek" ? { params: requestParams } : {}),
+    ...(validation === undefined ? {} : { validation }), ...(compaction === undefined ? {} : { compaction }),
+    ...toolScope }));
+  // A chat that began before AMC had the larger number goes on with its own. A number that somebody named stands as it is.
+  const stepsOf = (sessionId: string): number => init.maxSteps !== undefined || route.providerId === STUB_PROVIDER_ID ? maxSteps
+    : recordedSteps(init.workspace, sessionId, "compositionDigest", compositionWith) ?? maxSteps;
+  const sessionOptions = (params: { sessionId: string; workspace: string; agentId: string }, lease = sessionLease(), steps = stepsOf(params.sessionId)): AgentSessionInit & { sessionId: string } =>
     ({
       workspace: params.workspace,
       sessionId: params.sessionId,
@@ -415,19 +427,12 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       ...(init.trialReview ? { rowStamp: { reviewedExample: true } } : {}),
       ...(init.detachedTask === undefined ? {} : { journalAllCalls: true }),
       harnessVersion: amcVersion,
-      compositionDigest: sha256Hex(JSON.stringify({ surface: "acp-native", provider: route.providerId, model: route.models?.[0], tools: init.tools ?? tools, maxTokens, maxSteps, approval, ...modeIdentity, mcp: mcpIdentity,
-        ...(init.trialReview === undefined ? {} : { trialReview: init.trialReview }),
-        ...(init.detachedTask === undefined ? {} : { detachedTask: init.detachedTask, recovery: "text-only", journal: "all", literalTask: true,
-          approvalFloor: "surface-and-tool", failedCall: "halt", system: sha256Hex(init.systemPrompt) }),
-        ...(init.askUser === true ? { askUser: "acp-client" } : {}), ...(webSearchProvider === undefined ? {} : { webSearch: webSearchProvider.origin }),
-        ...(route.providerId === "deepseek" ? { params: requestParams } : {}),
-        ...(validation === undefined ? {} : { validation }), ...(compaction === undefined ? {} : { compaction }),
-        ...toolScope })),
+      compositionDigest: compositionWith(steps),
       policyDigest: sha256Hex(JSON.stringify({ tools: init.tools ?? tools, signedTools: tools === "workspace" ? loadVerifiedToolsConfigSnapshot(params.workspace).digestSha256 : null, approval, ...modeIdentity, mcp: mcpIdentity,
         ...(validation === undefined ? {} : { validation }),
         ...toolScope })),
       ...(mode ? { composedApproval: mode } : {}),
-      tools, maxSteps, ...shellOptIn, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
+      tools, maxSteps: steps, ...shellOptIn, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
       ...(validation === undefined ? {} : { validation }), ...lease,
       // `agent` exists by the time any session is composed; its connection carries the client request.
       ...(init.askUser === true ? { askUser: acpAskUserAnswerer({ workspace: params.workspace, request: (method, body, signal) => agent.connection.request(method, body, signal) }) } : {}),

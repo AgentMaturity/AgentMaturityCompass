@@ -1,9 +1,11 @@
+import { CAREFUL_STEPS, recordedLoopSteps } from "../agent/answerSteps.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { chatChoices, type ChatAi } from "../settings/chatSettings.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
+import { loadChatSettings } from "./nativeChatInput.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 
 /**
@@ -36,6 +38,14 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: {} };
   // The note matters where the AI decides, or where the person's own choice does not count.
   return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
+}
+
+/** The steps for one answer: what the person typed, else the number a chat that goes on began with, or what the person usually wants. The stand-in AI needs two. */
+export function usualSteps(workspace: string, { maxSteps, session }: Pick<NativeChatOptions, "maxSteps" | "session">, provider: string): string {
+  if (maxSteps !== undefined) return maxSteps;
+  if (provider === "stub") return "2";
+  if (session === undefined) return String(settingsOf(terminalPerson(workspace), { workspace }).get("chat.steps"));
+  return loadChatSettings(workspace, session)?.maxSteps ?? String(recordedLoopSteps(workspace, session) ?? CAREFUL_STEPS);
 }
 
 /**
