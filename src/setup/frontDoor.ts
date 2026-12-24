@@ -219,15 +219,15 @@ async function openConsole(io: FrontDoorIo): Promise<void> {
 
 /**
  * Agent projects (A4 Forge) are a preview that Studio serves by default (AMC_A4_PREVIEW=0 turns it off). Choosing this
- * line starts AMC if needed and opens the start form; an AMC that already runs is left as it is.
+ * line starts AMC if needed and opens the five questions; an AMC that already runs is left as it is.
  */
 async function buildAgent(io: FrontDoorIo, wasRunning: boolean): Promise<void> {
   const origin = await ensureStudio(io);
   if (origin === null) return;
-  await showInBrowser(io, `${origin}/console/a4?try=1`);
+  await showInBrowser(io, `${origin}/console/a4?new=1`);
   io.log("Sign in as the owner. To make the first account, type amc account and link your authenticator.");
-  io.log("First, pick your industry or write a job. Try made-up data without a key. Check the answer.");
-  io.log("This test cannot use tools or put an agent to work. Check the recorder key before saving evidence.");
+  io.log("AMC asks five short questions and writes a plan. Nothing runs before the plan has its yes.");
+  io.log("To look first, open More on Home and choose Try a guided example. It works with made-up data, without a key.");
 
   if (wasRunning) io.log("AMC was already running. If the page says agent projects are turned off, it was started with AMC_A4_PREVIEW=0: run amc down, then choose this line again.");
 }

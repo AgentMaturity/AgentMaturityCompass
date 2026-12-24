@@ -36,10 +36,10 @@ For a real answer in the terminal, run `amc chat --tools none` and enter a key o
 
 ### Give an agent a job
 
-On **Home**, choose **Give an agent a job** to start a plan. You can also open **More** under a finished AI answer in Chat and choose **Let an agent do this** when available.
+On **Home**, choose **Give an agent a job** to start a plan. In a project with files, the terminal menu offers the same choice after you type `amc`. You can also open **More** under a finished AI answer in Chat and choose **Let an agent do this** when available.
 Review the job, answer the remaining questions and choose **Write the plan**. Saving a plan starts no agent.
 
-For a [guided test](docs/A4_FORGE.md#try-one-task-before-asking-for-approval), open **More** on Home and choose **Try a guided example**. In a project with files, the terminal menu offers the same test under **Give an agent a job** after you type `amc`.
+For a [guided test](docs/A4_FORGE.md#try-one-task-before-asking-for-approval), open **More** on Home and choose **Try a guided example**.
 As the local owner, choose a field and **Use this example** if offered.
 Try made-up data first. State the job and its limits, then read the answer against the input.
 [Ask a question and check its record](docs/START_HERE.md#first-recorded-action).

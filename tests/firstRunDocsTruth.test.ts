@@ -175,7 +175,7 @@ describe("the first pages tell the current first-run story", () => {
     }
     expect(startHere).toContain("public GitHub branch");
     expect(startHere).not.toMatch(/only after the website/);
-    expect(read("src/setup/frontDoor.ts")).toContain("/console/a4?try=1");
+    expect(read("src/setup/frontDoor.ts")).toContain("/console/a4?new=1");
     expect(read("src/console/assets/a4TrialView.js")).toContain("Use this example");
   });
 

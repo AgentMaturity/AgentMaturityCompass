@@ -4,11 +4,11 @@ import { connectPackKeys, matchIndustryPacks } from "./industrySearch.js";
 import { icon } from "./iconSet.js";
 
 const destinations = [
-  ["A4 projects", "./a4", "build", "agents test score tune deploy"],
-  ["Run a task", "./native-tasks", "run", "tools"],
+  ["Agent projects", "./a4", "build", "agents test score tune deploy"],
+  ["A chat with files", "./native-tasks", "run", "tools run a task"],
   ["Approvals", "./approvals", "approvals", "review"],
-  ["Records", "./evidence", "records", "evidence"],
-  ["Live runs", "./runtime", "live", "monitor"],
+  ["Evidence", "./evidence", "records", "records"],
+  ["What is running now", "./runtime", "live", "live runs monitor"],
   ["Target levels", "./equalizer", "score", "maturity"],
   ["Tools", "./toolhub", "build", "permissions"],
   ["Budgets", "./budgets", "shield", "limits"],

@@ -79,7 +79,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Stud
     await page.goBack();
     await page.waitForURL(/\/console\/chat$/);
     await expect.poll(() => seen(page)).toEqual({ theme: "light", menu: true, main: true });
-    expect(await page.locator("h1").innerText()).toBe("What do you need?");
+    await expect.poll(() => page.locator("h1").innerText()).toBe("What do you need?");
     await page.goBack();
     await page.waitForURL(/\/console\/score\.html$/);
     await expect.poll(() => seen(page)).toEqual({ theme: "light", menu: true, main: true });

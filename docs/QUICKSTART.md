@@ -216,7 +216,7 @@ mkdir my-agent && cd my-agent
 amc
 ```
 
-In a project with files, type `amc` and choose **Give an agent a job** for the [guided example](A4_FORGE.md#try-one-task-before-asking-for-approval), or watch a signed-in helper.
+In a project with files, type `amc` and choose **Give an agent a job** to write a plan, or watch a signed-in helper. For the [guided example](A4_FORGE.md#try-one-task-before-asking-for-approval), open **More** on Home.
 At home or in an empty folder, `amc` opens Chat in the browser. For a score, run `amc --no-menu` in the project folder.
 A new folder without a terminal needs `amc --yes` before AMC can set it up.
 

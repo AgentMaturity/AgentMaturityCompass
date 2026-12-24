@@ -438,6 +438,37 @@ button[aria-busy=true] {
   color: var(--ink);
 }
 
+/* Nobody is signed in and the page holds nothing: the notice is the one thing to do, so it stands in the middle. */
+main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 24px;
+  width: min(100% - 32px, 440px);
+  margin-top: clamp(40px, 18vh, 200px);
+  padding: 32px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-sheet);
+}
+
+main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] p:first-child {
+  flex: none;
+  color: var(--ink-2);
+}
+
+main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] strong {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] a {
+  background: var(--lume);
+  color: var(--on-lume);
+}
+
 /* ---- something is stopped, or AMC cannot tell ---- */
 
 .stop-band {

@@ -340,7 +340,7 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    fills a field the pack suggests (the sector, the risk level, the governance and the rules to check), even when it is
    pressed before the pack's suggestions arrive. Pack content is experimental
    and AI-drafted until a named expert signs it, and starting from a pack does not show the agent meets any rule. In a project folder, the
-   `amc` menu offers **Give an agent a job** for the guided example. It starts AMC with the preview enabled.
+   `amc` menu offers **Give an agent a job** for a new plan. It starts AMC with the preview enabled.
 
    **One section at a time.** The project page keeps open only the section the next step needs, and the Approvals card
    while an approval is under way. Every other section of the stage, Members included, is under "Everything else in this
@@ -399,13 +399,15 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
 
 5. **Assemble and Adapt.** Assemble asks for capabilities, autonomy, the build provider (`stub` runs offline) and the
    path (`native`). Its Build starts one native build session; Review is refused (`409 A4_NOT_READY`,
-   `BUILD_SESSION_OPEN`) until its owner opens **More for this chat** and chooses **Close and verify**. Studio's
-   readiness says so before you press Review (`allowed.review` carries `BUILD_SESSION_OPEN`), so the panel's step is
-   **Close the build session**: its button opens the work in Chat, and **Back to the agent project** returns. Its
-   completion needs two approvals and then an effect gate, `a4.assemble.apply`: the owner opens it on the stage's
-   effect card (`POST …/stages/assemble/effects/a4.assemble.apply/open` with the completion `gateId`), two project
-   approvers approve its request on that card (`POST …/approvals/<approvalRequestId>/approve`), and `amc a4 complete`
-   then applies the reviewed resources. The command line has no command to open an effect gate or decide its request.
+   `BUILD_SESSION_OPEN`) until its owner closes that session. Studio's readiness says so before you press Review
+   (`allowed.review` carries `BUILD_SESSION_OPEN`). When the AI has finished, press **Read what it wrote** beside the
+   plan. It opens the work in Chat, and **Back to the agent project** returns. Then press **Close the run**: AMC closes
+   the session and checks its record. In Chat, **More for this chat** and **Close and verify** do the same. The
+   completion of this part needs two approvals and then an effect gate, `a4.assemble.apply`. The owner presses **Ask
+   them once more** (`POST …/stages/assemble/effects/a4.assemble.apply/open` with the completion `gateId`). Within 15
+   minutes, two project approvers each write a reason and press **Yes, put it in place**
+   (`POST …/approvals/<approvalRequestId>/approve`). `amc a4 complete` then applies the reviewed resources. The command
+   line has no command to open an effect gate or decide its request.
    Adapt asks for audiences and languages (the rest may stay unknown) and compiles the control plan. Requirements left
    unresolved keep `plan_unresolved` WAITING, and `complete` refuses with `A4_NOT_READY: not ready: plan_unresolved`
    even after two approvals; an owner acknowledges it out of scope with a reason (`POST …/acknowledge`, `itemId`

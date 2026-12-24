@@ -522,7 +522,7 @@ export function showShellNotice(kind, doc = typeof document === "undefined" ? nu
   if (kind === "signedOut") {
     doc.body.dataset.session = "none";
     const next = `${(doc.location?.pathname || "").split("/").pop() || "home"}${doc.location?.search || ""}`;
-    notice.innerHTML = `<p><strong>You are signed out.</strong> Sign in again to go on; you come back to this page.</p>
+    notice.innerHTML = `<p><strong>You are signed out.</strong> Sign in to go on. Then you come back to this page.</p>
       <p><a class="button" href="./login?next=${encodeURIComponent(next)}">Sign in</a></p>`;
     return;
   }

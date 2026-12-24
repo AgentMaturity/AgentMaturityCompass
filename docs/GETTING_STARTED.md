@@ -41,7 +41,7 @@ Read the folder line and open the private link on this computer. Use `amc down` 
 
 In a folder with files, `amc` shows a menu. Some choices depend on your setup.
 
-- **Give an agent a job** opens the guided example after you agree. This terminal shortcut needs a local owner. The button with the same name on Home starts a new plan.
+- **Give an agent a job** opens the five questions for a new plan after you agree, like the button with the same name on Home. You need a local owner.
 - **Chat with an AI in my browser** starts Chat. Ask “Which detail is missing from a meeting notice with no date?”
 - **Try made-up answers** checks the recorder without contacting an AI.
 - **Watch Claude Code** and **Watch Codex** appear for signed-in helpers. AMC asks before it changes project settings. The helper reports its own calls. AMC cannot block them in watch mode.
