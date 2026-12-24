@@ -365,12 +365,13 @@ function addCommittedReleases(workspace: string, proposals: Iterable<KillSwitchR
 function ledgerAudit(workspace: string, auditType: string, ts: number, meta: Record<string, unknown>, eventId?: string): void {
   const ledger = openLedger(workspace, writerStore());
   try {
+    const sessionId = `kill-switch-${randomUUID()}`;
     runImmediateTransaction(ledger.db, () => {
-      const sessionId = `kill-switch-${randomUUID()}`;
       ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-kill-switch", binarySha256: "amc-kill-switch" });
       ledger.appendEvidence({ ...(eventId ? { id: eventId } : {}), sessionId, runtime: "unknown", eventType: "audit", ts,
         payload: JSON.stringify({ auditType, ...meta }), inline: true, meta: { auditType, trustTier: "OBSERVED", ...meta } });
     });
+    ledger.sealSession(sessionId); // a session that nobody closes counts as damaged after 15 minutes, and then no chat can begin
   } finally {
     ledger.close();
   }
