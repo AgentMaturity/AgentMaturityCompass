@@ -1,3 +1,4 @@
+import { assertOwnerMode } from "../../mode/mode.js";
 import { sessionChanges } from "../../session/sessionRewindChanges.js";
 import { allFiles, changesView } from "../../session/sessionRewindChangesView.js";
 import { openGitChanges } from "../../toolhub/gitChanges.js";
@@ -7,6 +8,7 @@ export const diff: ChatCommand = {
   name: "diff",
   description: "Show what the last answer changed in your files. /diff chat: the whole chat. /diff git: all open changes of a Git folder.",
   async run(words, chat) {
+    assertOwnerMode(chat.workspace, "session changes"); // as the command: it shows the text of files before a change
     if (words === "git") {
       const { files, more } = await openGitChanges(chat.workspace);
       if (files.length === 0) { chat.say("Nothing is open in this Git folder. Every change is in a commit."); return; }
