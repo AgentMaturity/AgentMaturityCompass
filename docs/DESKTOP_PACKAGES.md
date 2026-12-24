@@ -112,12 +112,14 @@ Studio > Try the Demo switches to the view-only sample workspace. Studio > Open 
 Choose **File**, then **Open Folder** (Command-O), and pick the folder of your project. The chats and records are then those of this folder. With an owner account the agents can read and change its files, within the rules you set. The window names the folder.
 
 - **Open Recent** lists the last five folders. **My Workspace** takes you back. **Show Folder in Finder** shows where you are. The app opens the same folder at the next start.
-- AMC keeps the records inside the folder, in `.amc`, and asks before it makes one. Only your user account can open a new `.amc`. The folder and your files keep their rights, and what an agent makes gets the usual ones.
+- AMC keeps the records inside the folder, in `.amc`, and asks before it makes one. Only your user account can open `.amc`. The folder and your files keep their rights, and what an agent makes gets the usual ones.
+- Does the folder bring an `.amc` that this Mac did not make? AMC asks before it opens it. If somebody else gave you the folder, do not open it there. AMC refuses an `.amc` with links in it.
+- Keep the name and the place of the folder. The passphrase and the account belong to its path. If you renamed or moved it, give it its old name and place, and open it again. Is the `.amc` of a folder with an account gone? Put it back, or give the folder another name to start again.
 - Each folder has its own chats, people and rules. An account counts for one folder. To let agents work in a second one, choose **Keep my work** there too.
-- One AMC runs in the app at a time. If an agent is working, or AMC could not check, it asks before it stops. The same question comes before the demo. An AMC that you started in a terminal goes on when the app leaves its folder.
+- One AMC runs in the app at a time. If an agent is working, or AMC could not check, it asks before it stops. The same question comes before the demo. An AMC that you started in a terminal goes on when the app leaves its folder. An update of the app stops it when it runs from the files of the app.
 - AMC refuses your whole home folder, the top of a disk, its own folders, a folder of somebody else and one where it cannot write.
-- When AMC starts in a folder, it asks your own shell once where your programs are (its `PATH`), and waits five seconds at most. It uses nothing else that the shell prints. So an agent finds the programs that you find in a terminal.
-- Was the folder set up in a terminal? The app may not know its passphrase yet. Then it shows one line for the terminal. Say yes to both questions there, and click **Retry**. An owner account made in a terminal signs in on the page with its own password.
+- When AMC starts in a folder, it asks your own shell once where your programs are (its `PATH`), and waits five seconds at most. It uses nothing else that the shell prints. So an agent finds the programs that you find in a terminal. The Node.js that your home folder uses runs AMC in every folder.
+- Did you set up the folder in a terminal yourself? The app may not know its passphrase yet. Then it shows one line for the terminal. Say yes to both questions there, and click **Retry**. An owner account made in a terminal signs in on the page with its own password.
 
 Instructions, programs and tool servers that a folder brings along stay off until you trust the folder. AMC Preview always works in a folder of its own.
 

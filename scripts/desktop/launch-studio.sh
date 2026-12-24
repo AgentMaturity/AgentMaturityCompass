@@ -284,7 +284,7 @@ ensure_runtime() {
   command -v npm >/dev/null 2>&1 || fail "AMC needs npm, which comes with Node.js, and it was not found on $MACHINE. Reinstall Node.js from https://nodejs.org, then $AGAIN."
   if [ -z "$CURRENT_DIGEST" ]; then say "AMC_STATUS=Installing AMC (first launch only). This takes a minute or two."; else say "AMC_STATUS=Updating AMC to the version in this app."; fi
   # Check for a live Studio even when the previous runtime is incomplete.
-  leave_studio
+  leave_studio; [ -z "$OWN" ] || own_free_runtime
   stop_studio "$DEMO_DIR"
   mkdir -p "$RUNTIME_DIR" || fail "$WRITE_ERROR"
   log "Installing $PACKAGE into $RUNTIME_DIR (time limit $INSTALL_LIMIT s)"
@@ -527,11 +527,10 @@ preview_create_secret() {
 }
 
 no_passphrase() {
-  SAFE_WORKSPACE=$(printf '%s' "$WORKSPACE_DIR" | sed 's/[$`"\]/\\&/g')
-  SAFE_BIN=$(printf '%s' "$AMC_BIN" | sed 's/[$`"\]/\\&/g')
+  LINE="cd '$(printf '%s' "$WORKSPACE_DIR" | sed "s/'/'\\\\''/g")' && '$(printf '%s' "$AMC_BIN" | sed "s/'/'\\\\''/g")' up"
   # --no-baseline: this start always asks about the passphrase. The short start uses the saved one without a word.
-  [ -z "$OWN" ] || fail "This folder was set up in the terminal, so the app does not have its passphrase yet. Open Terminal, type cd \"$SAFE_WORKSPACE\" && \"$SAFE_BIN\" up --no-baseline and press Return. Say yes when AMC offers to use and to remember the passphrase. Then click Retry."
-  fail "Your workspace has a vault, but its passphrase is not in your macOS Keychain, so AMC cannot open it. If you know the passphrase: open Terminal, type cd \"$SAFE_WORKSPACE\" && \"$SAFE_BIN\" up and press Return, enter the passphrase when asked, and say yes when AMC offers to remember it. Then click Retry."
+  [ -z "$OWN" ] || fail "The app does not have the passphrase of this folder. Did you rename or move it? Give it its old name and place, then open it again. Did you set it up in the terminal yourself? Open Terminal, type $LINE --no-baseline and press Return, say yes to both questions, then click Retry. Did somebody else give you this folder? Then do not open it here."
+  fail "Your workspace has a vault, but its passphrase is not in your macOS Keychain, so AMC cannot open it. If you know the passphrase: open Terminal, type $LINE and press Return, enter the passphrase when asked, and say yes when AMC offers to remember it. Then click Retry."
 }
 
 new_secret() {
@@ -708,7 +707,7 @@ run_workspace() {
   else start_studio "$WORKSPACE_DIR"; fi
   PORT=$(studio_port "$WORKSPACE_DIR" "$AMC_STUDIO_PORT")
   [ "$PREVIEW" != 1 ] || [ "$PORT" = "$AMC_STUDIO_PORT" ] || fail "The console address changed. Please restart AMC Preview."
-  [ -z "$OWN" ] || [ "$PORT" = "$AMC_STUDIO_PORT" ] || say "AMC_STAYS=1"
+  [ -z "$OWN" ] || own_confirm
   PAGE="" TERMINAL_OWNER=0
   if [ "$STUDIO_OS" = mac ]; then
     STATE=$(person state) || fail "AMC could not check your account. Restore your original workspace to continue."
@@ -774,7 +773,7 @@ case "$MODE" in
     say "AMC_CONSOLE_USER=$CONSOLE_USER"
     if command -v node >/dev/null 2>&1; then say "AMC_NODE=Node.js $(node --version 2>/dev/null | LC_ALL=C tr -cd 'A-Za-z0-9.+-' | cut -c1-40) ($(command -v node))"; fi
     if [ -f "$WORKSPACE_DIR/.amc/users.yaml" ]; then say "AMC_SETUP_DONE=1"; else say "AMC_SETUP_DONE=0"; fi
-    [ -z "$OWN" ] || [ -e "$OWN/.amc" ] || say "AMC_FOLDER_NEW=1"
+    [ -z "$OWN" ] || { [ -e "$OWN/.amc" ] && own_known; } || { [ ! -e "$OWN/.amc" ] && say "AMC_FOLDER_NEW=1"; } || say "AMC_FOLDER_NEW=records"
     ;;
   workspace|account) run_workspace ;;
   demo) run_demo ;;

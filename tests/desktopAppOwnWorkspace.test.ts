@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -81,12 +81,18 @@ vault=unset
 echo "amc $* vault=$vault" >>"${calls}"
 [ -z "$AMC_APP_FOLDER" ] || echo "tool $(command -v only-in-my-shell) in $(pwd -P)" >>"${calls}"
 if [ "$1" = up ] && [ -n "$UP_FAILS" ]; then echo "$UP_FAILS" >&2; exit 1; fi
-if [ "$1" = up ] && ! grep -q terminal .amc/studio/state.json 2>/dev/null; then mkdir -p .amc/studio; printf '{"pid":1,"apiPort":%s}' "$CONSOLE_PORT" > .amc/studio/state.json; fi
+if [ "$1" = up ] && ! grep -q terminal .amc/studio/state.json 2>/dev/null; then mkdir -p .amc/studio; printf '{"pid":%s,"apiPort":%s}' "\${CONSOLE_PID:-1}" "$CONSOLE_PORT" > .amc/studio/state.json; fi
 [ "$1" != up ] || [ -z "$AMC_APP_FOLDER" ] || echo made > made-by-an-agent.txt
-if [ "$1" = down ]; then kill "$(sed 's/.*"pid":\\([0-9]*\\).*/\\1/' .amc/studio/state.json)"; rm .amc/studio/state.json; fi
+if [ "$1" = down ] && ! grep -q "\"pid\":${process.pid}," .amc/studio/state.json; then kill "$(sed 's/.*"pid":\\([0-9]*\\).*/\\1/' .amc/studio/state.json)"; rm .amc/studio/state.json; fi
 if [ "$1 $2" = "user init" ]; then printf '%s' "$(cat "$6")" > "${dir}/user-init-password"; mkdir -p .amc; echo users > .amc/users.yaml; fi
 if [ "$1 $2" = "user password" ]; then printf '%s' "$(cat "$5")" > "${dir}/server-password"; fi
 exit 0
+`, { mode: 0o755 });
+  // The console of a test stands in this process. In a folder of the person AMC looks who holds its port.
+  writeFileSync(join(stubs, "ps"), `#!/bin/sh
+for last; do :; done
+[ "$last" = "$CONSOLE_PID" ] || exec /bin/ps "$@"
+echo "node amc _studio-daemon --workspace $AMC_APP_FOLDER"
 `, { mode: 0o755 });
   // The separate packaged helper normally checks signed users and the listener.
   writeFileSync(join(resources, "startLink.mjs"), `
@@ -217,7 +223,7 @@ test.skipIf(process.platform === "win32")("a refused password leaves the account
   expect(refused.status).toBe(1);
   expect(refused.lines.at(-1)).toMatch(/^AMC_ERROR=Your workspace has a vault, but its passphrase is not in your macOS Keychain/);
   // The way out names the app's own amc by its full path: an app user has no amc on PATH.
-  expect(refused.lines.at(-1)).toContain(`"${join(box.support, "runtime", "node_modules", ".bin", "amc")}" up`);
+  expect(refused.lines.at(-1)).toContain(`'${join(box.support, "runtime", "node_modules", ".bin", "amc")}' up`);
   expect(refused.lines.at(-1)).not.toContain("local-vault-passphrase");
   expect(existsSync(join(box.dir, "keychain", `amc-vault.${box.workspaceKey()}`))).toBe(false);
 });
@@ -358,7 +364,7 @@ function project(box: ReturnType<typeof sandbox>, name = `Größe "eins" o'zwei`
   for (const place of [tools, join(folder, "bin")]) writeFileSync(join(place, "only-in-my-shell"), "#!/bin/sh\n", { mode: 0o755 });
   writeFileSync(shell, `#!/bin/sh\necho Welcome back\necho "$1" >>"${box.dir}/shell-asked"\nPATH="${folder}/bin:bin:$PATH:${tools}" exec /bin/sh -c "$2"\n`, { mode: 0o755 });
   mkdirSync(join(box.dir, "home"));
-  return { folder, tools, env: (port: number) => ({ LANG: "en_US.UTF-8", AMC_APP_FOLDER: folder, SHELL: shell, CONSOLE_PORT: String(port), AMC_STUDIO_PORT: String(port) }) };
+  return { folder, tools, env: (port: number) => ({ LANG: "en_US.UTF-8", AMC_APP_FOLDER: folder, SHELL: shell, CONSOLE_PORT: String(port), CONSOLE_PID: String(process.pid), AMC_STUDIO_PORT: String(port) }) };
 }
 
 test.skipIf(process.platform === "win32")("a folder of my own opens with its own people and Keychain entry, and its files keep their rights", async () => {
@@ -407,11 +413,12 @@ test.skipIf(process.platform === "win32")("a folder from the terminal keeps its 
   mkdirSync(records);
   chmodSync(records, 0o755);
   writeFileSync(join(records, "vault.amcvault"), "vault");
-  const words = /^AMC_ERROR=This folder was set up in the terminal, so the app does not have its passphrase yet\. .* up --no-baseline and press Return\..*Then click Retry\.$/;
+  expect((await box.run("info", env(server.port))).lines).toContain("AMC_FOLDER_NEW=records");
+  const words = /^AMC_ERROR=The app does not have the passphrase of this folder\. Did you rename or move it\? .* up --no-baseline and press Return, .* Did somebody else give you this folder\? Then do not open it here\.$/;
   const nobody = await box.run("workspace", env(server.port));
   expect(nobody.status).toBe(1);
   expect(nobody.lines.at(-1)).toMatch(words);
-  expect(nobody.lines.at(-1)).toContain(`cd "${folder.replaceAll('"', '\\"')}"`);
+  expect(nobody.lines.at(-1)).toContain(`cd '${folder.replaceAll("'", "'\\''")}' && '`);
   expect(readFileSync(box.calls, "utf8")).not.toContain("security -i");
   // With people in it, AMC itself says that it found no passphrase.
   writeFileSync(join(records, "users.yaml"), "somebody");
@@ -426,40 +433,151 @@ test.skipIf(process.platform === "win32")("a folder from the terminal keeps its 
   expect(owner.lines.at(-1)).toBe(`AMC_STUDIO_URL=http://127.0.0.1:${server.port}/console/`);
   expect(owner.lines.join("\n")).not.toContain("AMC_SESSION");
   expect(server.logins).toHaveLength(0);
-  expect(mode(records)).toBe(0o755);
+  // Its records are closed for others from now on. The folder itself keeps its rights.
+  expect([mode(records), mode(folder)]).toEqual([0o700, 0o755]);
 }, 30_000);
+
+/** A stand-in for a running AMC: it holds a port, and its command line names a folder. */
+async function running(folder: string): Promise<{ child: ReturnType<typeof spawn>; port: string }> {
+  const child = spawn(process.execPath, ["-e", "const s = require('node:http').createServer().listen(0, '127.0.0.1', () => console.log(s.address().port))", "_studio-daemon", "--workspace", folder],
+    { stdio: ["ignore", "pipe", "ignore"] });
+  return { child, port: await new Promise((done) => child.stdout!.once("data", (chunk) => done(String(chunk).trim()))) };
+}
 
 test.skipIf(process.platform === "win32")("leaving a folder stops the AMC of the app there, and leaves alone what a terminal started", async () => {
   const box = sandbox(), { folder, tools, env } = project(box);
   const server = await consoleServer(() => "unused");
   const state = join(folder, ".amc", "studio", "state.json");
   const live: ReturnType<typeof spawn>[] = [];
-  const start = (port: number) => {
-    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "_studio-daemon", "--workspace", folder], { stdio: "ignore" });
-    live.push(child);
-    mkdirSync(dirname(state), { recursive: true });
-    writeFileSync(state, JSON.stringify({ pid: child.pid, startedTs: 5, apiPort: port, by: "terminal" }));
-    return child;
-  };
   try {
     await box.run("workspace", env(server.port)); // installs the runtime
-    const terminal = start(server.port);
-    const opened = await box.run("workspace", { ...env(server.port), AMC_STUDIO_PORT: "3232" });
+    const { child: terminal, port } = await running(folder);
+    live.push(terminal);
+    writeFileSync(state, JSON.stringify({ pid: terminal.pid, startedTs: 5, apiPort: Number(port), by: "terminal" }));
+    const opened = await box.run("workspace", { ...env(Number(port)), AMC_STUDIO_PORT: "49132" });
     expect(opened.lines).toEqual(expect.arrayContaining(["AMC_STARTED=0", "AMC_STAYS=1"]));
-    expect(opened.lines.at(-1)).toContain(`http://127.0.0.1:${server.port}/console/`);
-    expect((await box.run("leave", { ...env(server.port), AMC_STUDIO_PORT: "3232" })).status).toBe(0);
+    expect(opened.lines.at(-1)).toContain(`http://127.0.0.1:${port}/console/`);
+    expect((await box.run("leave", { ...env(Number(port)), AMC_STUDIO_PORT: "49132" })).status).toBe(0);
     expect(terminal.exitCode ?? terminal.signalCode).toBe(null);
     expect(existsSync(state)).toBe(true);
     // On the port of the app it is the app's own. Node.js can be known to the person's own shell only.
     writeFileSync(join(tools, "node"), `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
     const bare = `${join(box.dir, "stubs")}:/usr/bin:/bin`;
-    expect(await box.run("leave", { ...env(server.port), AMC_LAUNCHER_FALLBACK_PATH: "" }, bare)).toEqual({ status: 0, lines: [""] });
+    expect(await box.run("leave", { ...env(Number(port)), AMC_LAUNCHER_FALLBACK_PATH: "" }, bare)).toEqual({ status: 0, lines: [""] });
     expect(existsSync(state)).toBe(false);
     expect(terminal.signalCode).toBe("SIGTERM");
-    // A folder that is gone has nothing to stop, so nobody is caught in it.
-    expect((await box.run("leave", { ...env(server.port), AMC_APP_FOLDER: folder + "-gone" })).status).toBe(0);
+    // Nobody is caught in a folder that is gone.
+    expect((await box.run("leave", { ...env(server.port), AMC_STUDIO_PORT: "49132", AMC_APP_FOLDER: folder + "-gone" })).status).toBe(0);
   } finally { for (const child of live) child.kill("SIGKILL"); }
 }, 30_000);
+
+test.skipIf(process.platform === "win32")("AMC stops when its folder got another name, and the AMC of another folder goes on", async () => {
+  const box = sandbox(), { folder, env } = project(box);
+  const live: ReturnType<typeof spawn>[] = [];
+  try {
+    for (const act of ["leave", "stop", "stop with its number"]) {
+      const { child, port } = await running(folder);
+      live.push(child);
+      renameSync(folder, folder + "-2");
+      for (const other of [folder.slice(0, -1), folder + " 2"]) {
+        await box.run("leave", { ...env(0), AMC_STUDIO_PORT: port, AMC_APP_FOLDER: other });
+        expect(child.signalCode, other).toBe(null);
+      }
+      const other = await box.run("stop", { ...env(0), AMC_STUDIO_PORT: port, AMC_STOP_INSTANCE: "workspace:1:5" });
+      expect(other).toEqual({ status: 1, lines: [expect.stringMatching(/^AMC_ERROR=This folder is not there any more\./)] });
+      const done = await box.run(act.split(" ")[0]!, { ...env(0), AMC_STUDIO_PORT: port, ...(act.includes(" ") ? { AMC_STOP_INSTANCE: `workspace:${child.pid}:5` } : {}) });
+      expect(done, act).toEqual({ status: 0, lines: [""] });
+      expect(child.signalCode, act).toBe("SIGTERM");
+      renameSync(folder + "-2", folder);
+    }
+    // Nothing runs there any more: Stop says why it could not look, and the demo can still be stopped.
+    renameSync(folder, folder + "-2");
+    expect((await box.run("stop", { ...env(1), AMC_STUDIO_PORT: "49133" })).lines.at(-1)).toMatch(/^AMC_ERROR=This folder is not there any more\./);
+    expect((await box.run("stop", { ...env(1), AMC_STUDIO_PORT: "49133", AMC_STOP_INSTANCE: "demo:7:5" })).lines.at(-1)).toMatch(/^AMC_ERROR=AMC changed while you were using it\./);
+  } finally { for (const child of live) child.kill("SIGKILL"); }
+}, 60_000);
+
+test.skipIf(process.platform === "win32")("a folder keeps to itself: its records, its Node.js and the page that opens", async () => {
+  const box = sandbox(), { folder, env } = project(box);
+  const server = await consoleServer(() => "unused");
+  // Links among the records.
+  const other = join(box.dir, "other"), old = join(other, "old.txt"), logs = join(folder, ".amc", "studio", "logs");
+  mkdirSync(other);
+  writeFileSync(old, "mine");
+  utimesSync(old, 1, 1);
+  mkdirSync(dirname(logs), { recursive: true });
+  for (const [target, link] of [[other, logs], [old, join(logs, "studio.log")]] as const) {
+    if (link !== logs) mkdirSync(logs);
+    symlinkSync(target, link);
+    for (const act of ["info", "workspace"])
+      expect(await box.run(act, env(server.port))).toEqual({ status: 1, lines: [expect.stringMatching(/^AMC_ERROR=This folder has links in its \.amc folder/)] });
+    expect((await box.run("leave", { ...env(server.port), AMC_STUDIO_PORT: "49132" })).status).toBe(0);
+    rmSync(link);
+  }
+  expect([readFileSync(old, "utf8"), readdirSync(other), existsSync(box.calls)]).toEqual(["mine", ["old.txt"], false]);
+  const kept = join(folder, ".amc", "snapshots", "one");
+  mkdirSync(kept, { recursive: true });
+  symlinkSync("old.txt", join(kept, "link"));
+  expect((await box.run("info", env(server.port))).lines).toContain("AMC_FOLDER_NEW=records");
+
+  // A program named node that asks the current folder which one it is.
+  const first = join(box.dir, "first");
+  mkdirSync(first);
+  writeFileSync(join(first, "node"), `#!/bin/sh\n[ ! -f .node-place ] || exec "$(cat .node-place)" "$@"\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(folder, "bin", "node"), `#!/bin/sh\necho called >>"${box.dir}/folder-node"\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(folder, ".node-place"), join(folder, "bin", "node"));
+  const place = `${first}:${join(box.dir, "stubs")}:/usr/bin:/bin`;
+  const opened = await box.run("workspace", env(server.port), place);
+  expect(opened.lines.at(-1)).toContain("/console/chat#start=");
+  expect(existsSync(join(box.dir, "folder-node"))).toBe(false);
+  // This Mac made the records now.
+  expect((await box.run("info", env(server.port))).lines.join("\n")).not.toContain("AMC_FOLDER_NEW");
+  // One that does not say who it is: nothing starts, and the folder can still be left.
+  writeFileSync(join(first, "node"), "#!/bin/sh\nexit 1\n");
+  expect((await box.run("workspace", env(server.port), place)).lines).toEqual([expect.stringMatching(/^AMC_ERROR=AMC needs Node\.js 20 or newer, and the one found on this Mac does not start/)]);
+  expect((await box.run("leave", { ...env(server.port), AMC_STUDIO_PORT: "49132" }, place)).status).toBe(0);
+
+  // The state names a process that does not hold the port, or another program.
+  const { child } = await running(folder);
+  try {
+    for (const pid of [child.pid, 1]) {
+      writeFileSync(join(folder, ".amc", "studio", "state.json"), JSON.stringify({ pid, apiPort: server.port, by: "terminal" }));
+      const run = await box.run("workspace", env(server.port));
+      expect(run.status).toBe(1);
+      expect(run.lines.at(-1)).toMatch(/^AMC_ERROR=AMC could not confirm which program/);
+      expect(run.lines.join("\n")).not.toContain("AMC_STUDIO_URL");
+    }
+  } finally { child.kill("SIGKILL"); }
+}, 60_000);
+
+test.skipIf(process.platform === "win32")("a folder whose account is known and whose records are gone is not started anew", async () => {
+  const box = sandbox(), { folder, env } = project(box);
+  mkdirSync(box.support);
+  writeFileSync(join(box.support, "console-user-" + box.workspaceKey(folder)), "me\n");
+  for (const act of ["info", "workspace"])
+    expect(await box.run(act, env(1))).toEqual({ status: 1, lines: [expect.stringMatching(/^AMC_ERROR=This folder had an account, .*Put the old \.amc folder back, or give the folder another name/)] });
+  expect(existsSync(join(folder, ".amc"))).toBe(false);
+  expect((await box.run("leave", env(1))).status).toBe(0);
+}, 30_000);
+
+test.skipIf(process.platform === "win32")("an update ends the AMC that a terminal started from the files of the app", async () => {
+  const box = sandbox(), { folder, env } = project(box);
+  const server = await consoleServer(() => "unused");
+  await box.run("workspace", env(server.port));
+  const digest = readdirSync(box.support, { recursive: true }).map(String).find((name) => name.endsWith("package.sha256"))!;
+  const live: ReturnType<typeof spawn>[] = [];
+  try {
+    for (const [program, stays] of [[join(box.support, "runtime", "amc.js"), false], [join(box.dir, "amc.js"), true]] as const) {
+      writeFileSync(program, "setInterval(() => {}, 1000)");
+      const child = spawn(process.execPath, [program, "_studio-daemon", "--workspace", folder], { stdio: "ignore" });
+      live.push(child);
+      writeFileSync(join(folder, ".amc", "studio", "state.json"), JSON.stringify({ pid: child.pid, startedTs: 5, apiPort: 1, by: "terminal" }));
+      writeFileSync(join(box.support, digest), "an older one");
+      await box.run("workspace", env(server.port));
+      expect(child.signalCode, program).toBe(stays ? null : "SIGTERM");
+    }
+  } finally { for (const child of live) child.kill("SIGKILL"); }
+}, 60_000);
 
 test.skipIf(process.platform === "win32")("the launcher refuses folders that are no project, starts nothing there and makes none again", async () => {
   const box = sandbox(), { folder } = project(box);

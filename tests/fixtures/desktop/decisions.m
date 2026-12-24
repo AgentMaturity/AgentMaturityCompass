@@ -66,7 +66,7 @@ int main(void) {
         @"AMC could not create the workspace.", @"Another program uses port 49129. Quit that program."]
     };
     // The name of a folder can hold any word. It never changes the way out.
-    NSString *words = @"This folder was set up in the terminal. Type cd \"/x/Restore incomplete keychain\"";
+    NSString *words = @"The app does not have the passphrase of this folder. Type cd '/x/Restore incomplete keychain'";
     assert([AMCProblem(words)[0] isEqual:words] && [AMCProblem(words)[1] isEqual:@"Retry"]);
     for (NSString *folder in @[@"This folder is not there any more.", @"This folder is closed for AMC.", @"This folder belongs to somebody else.",
                                @"AMC needs a folder of its own.", @"AMC cannot write to this folder."])
