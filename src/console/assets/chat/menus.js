@@ -267,6 +267,9 @@ function use(what, _, api) {
 const TEXTS = ".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.log,.xml,.html,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.rs,.go,.java,.sh,.sql,.toml,.ini";
 const pictures = ({ can, ai }) => sees(can, ai);
 
+/** OpenAI makes a picture only with a key of its own (newPicture.js). */
+export const hasPictureKey = ({ can }) => can?.providers?.some(({ id, credential }) => id === "openai" && credential?.configured) === true;
+
 async function add(_, button, api) {
   const typed = () => /^\/(\S*)$/.exec(field()?.value ?? ""), sign = typed();
   if (!sign && api.state.settings?.detached) return api.toast("Background work takes text only.");
@@ -286,6 +289,7 @@ async function add(_, button, api) {
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
     ${line("folder", "A file of the folder", { act: "at-list", text: "Its name goes into your message" })}
     ${line("search", "Research a question", { act: "study", text: "A plan, many sources, and a report" })}
+    ${hasPictureKey(api.state) && line("picture", "Make a picture", { act: "picture", text: "OpenAI makes it with your key" })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
     ${questions.length > 0 && html`<h2 class="menu-head">Your questions</h2>${questionLines(questions)}`}
     ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}`);

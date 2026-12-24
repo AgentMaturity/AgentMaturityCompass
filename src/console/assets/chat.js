@@ -3,6 +3,7 @@
 // This file loads the page, draws it and joins the presses. The parts stand in chat/: list.js the chats, talk.js the
 // conversation, bar.js the message bar, fails.js what went wrong. ask.js sends a question, flow.js follows its answer.
 // answers.js, two.js, menus.js, help.js and connect.js hold what the buttons do. Only server.js asks AMC.
+import { pictureActs } from "./chat/newPicture.js";
 import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
@@ -336,7 +337,7 @@ const acts = {
   ...tuneActs,
   ...helpActs,
   ...twoActs,
-  ...studyActs,
+  ...studyActs, ...pictureActs,
   ...wholeActs,
   ...tidyActs,
   ...saveActs,

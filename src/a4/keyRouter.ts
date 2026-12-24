@@ -93,7 +93,7 @@ const save = (route: A4Route, id: AiCompanyId, key: string, confirmed = false) =
   return { saved: true, ...tested };
 });
 
-const savedKey = (route: A4Route, id: AiCompanyId, person = localPerson) => withStore(route, (store) => {
+export const savedKey = (route: A4Route, id: AiCompanyId, person = localPerson) => withStore(route, (store) => {
   const key = store.resolve(credentialRef(companyKeyName(id)));
   if (key === null) throw a4Fail(409, "A4_KEY_MISSING", `No key from ${aiCompany(id).name} is saved yet. Paste one first.`);
   return key;
