@@ -14,7 +14,7 @@ export const TERMINAL_SETTINGS = {
     control: { kind: "switch", default: false }
   },
   "terminal.colour": {
-    group: "computer", title: "Colours in the terminal", help: "Never leaves out all colours. NO_COLOR and --no-color do the same for one command.",
+    group: "computer", title: "Colours in the terminal", help: "With Never, AMC writes without colours. NO_COLOR and --no-color do the same for one command.",
     find: "terminal color no-color monochrome ansi", pro: true, takesEffect: "now",
     control: { kind: "choice", values: { terminal: "As the terminal does", never: "Never" }, default: "terminal" }
   },
