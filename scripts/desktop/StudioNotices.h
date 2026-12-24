@@ -11,6 +11,7 @@ static NSString *AMCPerson;          // who was signed in at the last answer
 static id<NSObject> AMCWork;         // tells macOS not to slow the app down
 static NSActivityOptions AMCWorkKind;
 static NSUInteger AMCBlindLooks;
+static NSInteger AMCBusyChats;       // my chats that are being answered, at the last answer
 
 // The clock ticks every 5 seconds. While AMC watches work or a page waits, it reads at each tick, else at each sixth.
 static BOOL AMCReadAt(NSUInteger tick, BOOL quick, BOOL pending) { return tick % 6 == 0 || (quick && !pending); }
@@ -50,12 +51,17 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL aw
   AMCLookSince = NSDate.date;
   NSUInteger number = ++AMCLookNumber;
   NSDictionary *want = @{@"ready": [self chosen:@"messages.answer-ready"], @"needs": @([[self chosen:@"messages.needs-me"] isEqual:@"on"]),
-    @"names": @([[self chosen:@"messages.show-names"] isEqual:@"on"]), @"front": @(self.inFront)};
+    @"names": @([[self chosen:@"messages.show-names"] isEqual:@"on"]), @"front": @(self.inFront),
+    @"at": self.frontPage.URL.absoluteString ?: @"", @"first": @(self.frontPage == self.webView)};
   [self runScript:@"return desktopNews(expected,status,before,want);"
     with:@{@"status": status, @"before": AMCLastLook ?: NSNull.null, @"want": want} done:^(id look) {
       if (number != AMCLookNumber) return;
       AMCLookSince = nil;
       if (![look isKindOfClass:NSDictionary.class]) return;
+      // A request that has its answer leaves the list of macOS.
+      NSMutableArray<NSString *> *over = [NSMutableArray array];
+      for (NSString *asked in AMCLastLook[@"asked"]) if (![look[@"seen"][@"asked"] containsObject:asked]) [over addObject:[@"needs-" stringByAppendingString:asked]];
+      if (over.count) [self.noticeCenter removeDeliveredNotificationsWithIdentifiers:over];
       AMCLastLook = look[@"seen"];
       for (NSDictionary *one in look[@"news"]) [self showNotice:one];
     }];
@@ -76,13 +82,17 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL aw
 }
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center didReceiveNotificationResponse:(UNNotificationResponse *)response withCompletionHandler:(void (^)(void))done {
   NSDictionary *info = response.notification.request.content.userInfo;
-  dispatch_async(dispatch_get_main_queue(), ^{ [self openNotice:info]; done(); });
+  dispatch_async(dispatch_get_main_queue(), ^{ done(); [self openNotice:info]; });
 }
 
-// A press opens the chat or Approvals. A notice of another folder only brings AMC to the front.
+// A press opens the chat or Approvals. In the demo or another folder that page is not there.
 - (void)openNotice:(NSDictionary *)info {
   [self openAMC:nil];
-  if ([info[@"folder"] isEqual:self.folder ?: @""]) [self goTo:info[@"page"]];
+  NSString *folder = info[@"folder"];
+  if ([self.mode isEqual:@"demo"]) [self tell:@"The demo is open." detail:@"Choose Studio, Open My Workspace. Then open the chat there."];
+  else if ([folder isEqual:self.folder ?: @""]) [self goTo:info[@"page"]];
+  else [self tell:@"This notice belongs to another folder." detail:folder.length ?
+    [NSString stringWithFormat:@"Choose File, Open Recent and open “%@”.", folder.lastPathComponent] : @"Choose File, My Workspace."];
 }
 
 static BOOL AMCStillWaits(void) { return AMCWaitingPage && AMCWaitingSince.timeIntervalSinceNow > -600; }
@@ -118,10 +128,18 @@ static BOOL AMCStillWaits(void) { return AMCWaitingPage && AMCWaitingSince.timeI
   else [self forgetWaiting];
 }
 
+// A sign-in ends after eight hours. Say it once when that ends the watching of a chat. Whoever signs out in front of AMC knows it.
+- (void)noteSignedOut {
+  if (AMCBusyChats > 0 && self.watches && !self.inFront)
+    [self showNotice:@{@"id": @"signed-out", @"page": @"", @"title": @"", @"text": @"AMC does not know who you are any more. Sign in, then it can tell you again."}];
+  AMCBusyChats = 0;
+}
+
 // Two readings without an answer count as "nothing works".
 - (void)noteWork:(NSNumber *)working {
   AMCBlindLooks = working ? 0 : AMCBlindLooks + 1;
   if (!working && AMCBlindLooks < 2 && self.studioURL) return;
+  AMCBusyChats = working.integerValue;
   NSActivityOptions kind = AMCActivityFor(working, self.watches, [[self chosen:@"computer.keep-awake"] isEqual:@"on"]);
   if (kind == AMCWorkKind) return;
   if (AMCWork) [NSProcessInfo.processInfo endActivity:AMCWork];
@@ -137,7 +155,7 @@ static BOOL AMCStillWaits(void) { return AMCWaitingPage && AMCWaitingSince.timeI
 - (void)startClock {
   __block NSUInteger tick = 0;
   [NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer *timer) {
-    if (AMCReadAt(++tick, AMCStillWaits() || (self.watches && self.working.integerValue > 0), self.pendingPoll != 0)) [self refreshStatus];
+    if (AMCReadAt(++tick, AMCStillWaits() || (self.watches && AMCBusyChats > 0), self.pendingPoll != 0)) [self refreshStatus];
   }];
 }
 @end

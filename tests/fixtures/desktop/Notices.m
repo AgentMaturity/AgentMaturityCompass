@@ -4,15 +4,19 @@
 #undef main
 #undef NDEBUG
 #include <assert.h>
+#import <objc/runtime.h>
 
 @interface Center : NSObject
 @property BOOL allows;
 @property NSUInteger asked;
 @property (strong) NSMutableArray<UNNotificationRequest *> *shown;
+@property (strong) NSArray<NSString *> *taken;
+@property (strong) id delegate;
 @end
 @implementation Center
 - (void)requestAuthorizationWithOptions:(UNAuthorizationOptions)options completionHandler:(void (^)(BOOL, NSError *))done { self.asked++; done(self.allows, nil); }
 - (void)addNotificationRequest:(UNNotificationRequest *)request withCompletionHandler:(void (^)(NSError *))done { [self.shown addObject:request]; }
+- (void)removeDeliveredNotificationsWithIdentifiers:(NSArray<NSString *> *)names { self.taken = names; }
 @end
 @interface Page : NSObject
 @property (copy) NSURL *URL;
@@ -50,10 +54,24 @@
 @interface StatusPicture : NSObject
 @property (strong) NSMenu *menu;
 @property (copy) NSString *title, *accessibilityLabel;
+@property (strong) id image;
+@property NSCellImagePosition imagePosition;
 @property BOOL visible;
 @end
 @implementation StatusPicture
 - (id)button { return self; }
+- (id)statusItemWithLength:(CGFloat)length { return self; }
+@end
+// The menu bar of this Mac gets no picture from a test.
+@implementation NSStatusBar (Test)
++ (id)noBar { return [StatusPicture new]; }
+@end
+// What macOS hands over when somebody presses a notice.
+@interface Press : NSObject
+@property (strong) UNNotificationRequest *request;
+@end
+@implementation Press
+- (id)notification { return self; }
 @end
 @interface Choices : NSObject
 @property (strong) NSMutableDictionary *kept;
@@ -69,8 +87,12 @@
 @property (strong) Choices *store;
 @property (strong) Center *center;
 @property (strong) NSMutableArray<NSString *> *told;
+@property UInt32 key;
+@property BOOL front;
 @end
 @implementation TestApp
+- (BOOL)inFront { return self.front; }
+- (BOOL)takeKey:(UInt32)modifiers { self.key = modifiers; return YES; }
 - (NSUserDefaults *)choices { return (id)self.store; }
 - (SMAppService *)loginItem { return nil; }
 - (UNUserNotificationCenter *)noticeCenter { return (id)self.center; }
@@ -116,7 +138,7 @@ int main(void) {
     NSString *away = @"Tell Me While I Am Away", *needs = @"Tell Me When an Agent Needs Me", *names = @"Show the Name of the Chat";
 
     // Before a tick AMC asks macOS nothing and compares nothing.
-    page.status = @{@"working": @1, @"who": @"owner"};
+    page.status = @{@"working": @1, @"busy": @1, @"who": @"owner"};
     page.look = @{@"seen": @{@"who": @"owner"}, @"news": @[]};
     [app refreshStatus];
     assert(!app.watches && !page.given && !app.center.asked && !AMCWork);
@@ -144,7 +166,7 @@ int main(void) {
     // The first look has nothing to compare with. The next one gets what the first one saw, and its news are shown.
     [app refreshStatus];
     assert([page.given[@"before"] isEqual:NSNull.null] && [page.given[@"status"] isEqual:page.status]);
-    assert([page.given[@"want"] isEqual:(@{@"ready": @"away", @"needs": @YES, @"names": @NO, @"front": @NO})]);
+    assert([page.given[@"want"] isEqual:(@{@"ready": @"away", @"needs": @YES, @"names": @NO, @"front": @NO, @"at": @"http://127.0.0.1:3232/console/home", @"first": @YES})]);
     assert(AMCWork && AMCWorkKind == NSActivityUserInitiatedAllowingIdleSystemSleep);
     page.look = @{@"seen": @{@"who": @"owner"}, @"news": @[@{@"id": @"chat-one-1", @"page": @"chat?chat=chat-one-1", @"title": @"", @"text": @"Your answer is ready."}]};
     [app refreshStatus];
@@ -153,13 +175,28 @@ int main(void) {
     assert([notice.identifier isEqual:@"chat-one-1"] && [notice.content.body isEqual:@"Your answer is ready."] && !notice.content.title.length);
     assert(!notice.trigger && !notice.content.categoryIdentifier.length); // at once, and without a button
 
-    // A press opens the chat. A notice of another folder opens nothing, and so does a page that is not on the list.
+    // A request that has its answer leaves the list of macOS. One that still waits stays there.
+    page.look = @{@"seen": @{@"who": @"owner", @"asked": @[@"r-1", @"r-2"]}, @"news": @[]};
+    [app refreshStatus];
+    assert(!app.center.taken);
+    page.look = @{@"seen": @{@"who": @"owner", @"asked": @[@"r-2"]}, @"news": @[]};
+    [app refreshStatus];
+    assert([app.center.taken isEqual:@[@"needs-r-1"]]);
+
+    // A press opens the chat. A notice of another folder opens nothing and says where the chat is, and a page that is not on the list opens nothing.
     [app openNotice:notice.content.userInfo];
     assert([page.asked isEqual:@"http://127.0.0.1:3232/console/chat?chat=chat-one-1"]);
     page.asked = nil;
     app.folder = @"/another";
     [app openNotice:notice.content.userInfo];
+    assert([app.told.lastObject isEqual:@"Choose File, My Workspace."]);
     app.folder = nil;
+    [app openNotice:@{@"folder": @"/Users/me/Shop", @"page": @"chat?chat=chat-one-1"}];
+    assert([app.told.lastObject containsString:@"open “Shop”"]);
+    app.mode = @"demo";
+    [app openNotice:notice.content.userInfo];
+    assert([app.told.lastObject containsString:@"Open My Workspace"]);
+    app.mode = @"workspace";
     [app openNotice:@{@"folder": @"", @"page": @"https://example.com/"}];
     assert(!page.asked && !AMCWaitingPage);
 
@@ -220,9 +257,50 @@ int main(void) {
     page.status = signedIn;
     [app refreshStatus];
     assert(app.keepsAwake && [[(id)app.statusItem menu] indexOfItemWithTitle:@"Keeping this Mac awake"] >= 0);
-    page.status = @{@"working": @0};
+    page.status = @{@"working": @3, @"busy": @0};
     [app refreshStatus];
     assert(!app.keepsAwake && [[(id)app.statusItem menu] indexOfItemWithTitle:@"Keeping this Mac awake"] < 0);
+
+    // The menu cannot count what works, but a chat of mine is being answered.
+    page.status = @{@"busy": @1, @"who": @"owner"};
+    [app refreshStatus];
+    assert(app.keepsAwake);
+
+    // The sign-in ended while AMC watched a chat: one notice, and a press on it opens AMC. In front the page itself says it.
+    shown = app.center.shown.count;
+    page.status = @{@"signedOut": @YES};
+    [app refreshStatus];
+    [app refreshStatus];
+    assert(app.center.shown.count == shown + 1 && [app.center.shown.lastObject.content.body containsString:@"Sign in"] && !app.keepsAwake);
+    [app openNotice:app.center.shown.lastObject.content.userInfo];
+    assert(!page.asked);
+    page.status = @{@"busy": @1, @"who": @"owner"};
+    [app refreshStatus];
+    app.front = YES;
+    page.status = @{@"signedOut": @YES};
+    [app refreshStatus];
+    app.front = NO;
+    page.status = @{@"busy": @0, @"who": @"owner"};
+    [app refreshStatus];
+    page.status = @{@"signedOut": @YES};
+    [app refreshStatus];
+    assert(app.center.shown.count == shown + 1);
+
+    // When the app starts it hears the notices, the menu Services finds it, and the key of last time is its key again.
+    method_exchangeImplementations(class_getClassMethod(NSStatusBar.class, @selector(systemStatusBar)), class_getClassMethod(NSStatusBar.class, @selector(noBar)));
+    app.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 300) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+    app.store.kept[AMCQuickKeyChoice] = @"option-space";
+    [app installStatus];
+    assert(app.center.delegate == app && NSApp.servicesProvider == app && app.key == AMCKeyModifiers(@"option-space") && app.key);
+    page.status = signedIn;
+    [app refreshStatus];
+    page.asked = nil;
+    __block BOOL heard = NO;
+    Press *pressed = [Press new];
+    pressed.request = notice;
+    [app.center.delegate userNotificationCenter:(id)app.center didReceiveNotificationResponse:(id)pressed withCompletionHandler:^{ heard = YES; }];
+    turn();
+    assert(heard && [page.asked hasSuffix:@"chat?chat=chat-one-1"]);
 
     // Every 30 seconds, and every 5 while AMC watches work, but never a new reading over a slow one.
     assert(AMCReadAt(6, NO, NO) && AMCReadAt(6, NO, YES) && !AMCReadAt(1, NO, NO) && AMCReadAt(1, YES, NO) && !AMCReadAt(1, YES, YES));

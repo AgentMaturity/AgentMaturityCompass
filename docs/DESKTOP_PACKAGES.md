@@ -157,7 +157,7 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 
 ### Work in more windows
 
-**File**, **New Window** (Shift-Command-N) opens another window with a new chat, up to eight more. Hold Command and press a link: its page opens in a new window. So two chats can answer side by side, or a chat stands next to **Approvals**. All windows share one sign-in and one workspace.
+**File**, **New Window** (Shift-Command-N) opens another window with a new chat, up to eight more. Hold Command and press a link: its page opens in a new window. So two chats can answer at the same time, or a chat stands next to **Approvals**. A window of AMC is at least 1024 points wide, so on a small screen they lie on top of each other. All windows share one sign-in and one workspace.
 
 **New Chat**, **Back**, **Bigger**, **Print**, **Reload** and **Open in Browser** mean the window in front. The size of the page and **Keep on Top** hold for every window. The red line that says that everything is stopped stands in the first window.
 
@@ -165,29 +165,29 @@ The other windows close when AMC stops or starts again, and when you open the de
 
 ### How the app starts, stops and stays awake
 
-Open the **AMC** menu, then **This Mac**. The same choices stand on the settings page of the app under **This computer**. With **Simple** you see the first two there, with **Pro** all of them. The app keeps them for you on this Mac, also when another person signs in to AMC.
+Open the **AMC** menu, then **This Mac**. With an account the same choices stand on the settings page of the app under **This computer**. With **Simple** you see the first two there, with **Pro** all of them. The app keeps them for you on this Mac, also when another person signs in to AMC.
 
 - **Start AMC with This Mac** is off. When you turn it on, AMC opens when you sign in to the Mac. macOS shows it in **System Settings**, **General**, **Login Items**, and you can take it away there too. macOS may ask you to allow it. AMC has to be in your Applications folder for this.
 - **When I quit:** ask you, always stop AMC, or always keep it running without its window. AMC still asks before it stops an agent at work. If you once chose "Do not ask again", you change that here.
-- **Keep This Mac Awake While an Agent Works** is off. When you turn it on, the Mac does not go to sleep while the app is open and an agent works, also while the agent waits for your yes. After you quit the app, nothing keeps the Mac awake. The menu bar then says "Keeping this Mac awake". The Mac still sleeps when you close the lid.
+- **Keep This Mac Awake While an Agent Works** is off. When you turn it on, the Mac does not go to sleep while the app is open and an agent works in one of your chats, also while the agent waits for your yes. An agent that only sends its records to AMC does not count, and AMC looks at five agents at most. After you quit the app, nothing keeps the Mac awake. The menu bar then says "Keeping this Mac awake". The Mac still sleeps when you close the lid.
 - **Show AMC in the Menu Bar** is on. When you turn it off, the number on the Dock icon still tells you what waits for you.
 
 ### Notices
 
 Start a long task, go to another program, and let the Mac tell you when AMC has something for you. Open the **AMC** menu, then **Notices**. Nothing is on until you choose it, and macOS asks you once whether AMC may send notices.
 
-- **When an answer is ready:** never, only while you are away from AMC, or always. AMC leaves out the chat that you have open in front of you. If your AI breaks off, the notice says that. A chat that you stopped yourself gives no notice.
+- **When an answer is ready:** never, only while you are away from AMC, or always. AMC leaves out the chat that you have open in front of you. If your AI breaks off, the notice says that. A chat that you stopped yourself gives no notice. Chats with Codex give no notice yet, and AMC watches the chats of five agents at most.
 - **Tell Me When an Agent Needs Me** is for people with an account. It says that an agent asks you something and how many minutes are left. You say yes or no on the page. The notice has no button for it.
-- **Show the Name of the Chat** is off. macOS keeps the text of notices, and a chat without a name of its own shows your first words.
+- **Show the Name of the Chat** is off. macOS keeps the text of notices, so a notice shows only the name that you gave a chat, or the name of the agent that asks. A chat without a name is "A chat". The words of a chat never stand in a notice.
 
-Press a notice to open the chat or **Approvals**. Three or more new things come as one notice. While an agent works, AMC looks every 5 seconds, also when the window is closed. It tells you nothing about the demo or about what happened while the app was closed. If macOS refuses, allow AMC in **System Settings**, **Notifications**, and choose it again.
+Press a notice to open the chat or **Approvals**. Three or more new things come as one notice. While an agent works, AMC looks every 5 seconds, also when the window is closed. It tells you nothing about the demo or about what happened while the app was closed. With an account, AMC signs you out after eight hours. If that happens while an answer is being written, one notice asks you to sign in again. If macOS refuses, allow AMC in **System Settings**, **Notifications**, and choose it again.
 
 ### Ask from any program
 
 - **A key:** choose one in the **AMC** menu, **This Mac**, **Quick Question Key**: Option-Space, Control-Option-Space or Shift-Option-Space. AMC has no key until you choose one. Press it in any program, type your question and press Return. Press the key again or Escape to close the field. Your words stay in it.
 - **Marked text:** mark words in another program, then choose **Ask AMC** in its **Services** menu. If macOS does not show it, turn it on in **System Settings**, **Keyboard**, **Keyboard Shortcuts**, **Services**.
 
-AMC opens a new chat and puts the words into its field, after anything that stands there already. It sends nothing. You see which AI gets the words, and you press Return yourself. AMC takes up to 5,000 characters this way and leaves out signs that you cannot see. If another program uses the key already, AMC says so and keeps the key from before. macOS asks for no permission, because AMC hears only this one key.
+AMC opens a new chat and puts the words into its field, after anything that stands there already. It sends nothing. You see which AI gets the words, and you press Return yourself. AMC takes up to 5,000 characters this way. It leaves out signs that you cannot see, except where a script or a picture needs one. If another program uses the key already, AMC says so and keeps the key from before. macOS asks for no permission, because AMC hears only this one key.
 
 ### Check a case file
 
@@ -203,10 +203,11 @@ Put a link into a ticket, a note or a script. A click opens AMC at that place, a
 | --- | --- |
 | `amc://chat/new` | A new chat |
 | `amc://chat/new?text=Is%20it%20open%3F` | A new chat with these words in its field |
-| `amc://chat/<number>` | One chat. Its number stands after `chat=` in the address of the page |
+| `amc://chat/<number>` | One chat. Choose **Studio**, **Open in Browser**: the number stands after `chat=` in the address |
+| `amc://chat/<agent>/<number>` | One chat of another agent. Its name stands after `agent=` in the address |
 | `amc://approvals`, `amc://evidence`, `amc://settings` | That page |
 
-Words from a link go in only after AMC showed you all of them and you pressed **Put Them In**. AMC sends nothing. A link can hold up to 5,000 characters. Write a space as `%20`.
+Words from a link go in only after AMC showed you all of them and you pressed **Put Them In**. It says how many lines there are, and it makes long gaps between the words short. AMC sends nothing. A link can hold up to 5,000 characters. Write a space as `%20`.
 
 A link opens your own workspace or the folder that is open. It cannot choose a folder, an AI or a rule, and it cannot say yes to anything. AMC refuses every other link with "AMC does not know this link." You see only what you may see: AMC asks you to sign in first when you are signed out. AMC Preview takes `amc-preview://` instead, so the two apps do not take each other's links.
 

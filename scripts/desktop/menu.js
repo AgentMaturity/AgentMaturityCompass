@@ -1,6 +1,7 @@
 // Evaluated in a private WKContentWorld. The page cannot supply a URL or request a stop.
 const REST = ["idle","released","failed","closed"], BUSY = ["starting","running","cancel-requested","releasing","verifying"];
 const knownChats = (list, agent) => Array.isArray(list) && list.every(t => t?.agentId === agent && [...REST,...BUSY].includes(t.state));
+const READY = "Your answer is ready.";
 const oneLine = (text, most) => String(text ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,"").slice(0,most);
 
 async function desktopMenu(origin, reason) {
@@ -8,7 +9,7 @@ async function desktopMenu(origin, reason) {
   const options = {mode:"same-origin", credentials:"same-origin", redirect:"error", cache:"no-store",
     signal:AbortSignal.timeout(10000)};
   const me = await fetch("/auth/me", options);
-  if (!me.ok) return reason === null ? null : me.status;
+  if (!me.ok) return reason !== null ? me.status : me.status === 401 ? {signedOut:true} : null;
   const person = await me.json();
   if (!person || !Array.isArray(person.roles) || (person.thisComputer && reason !== null)) return reason === null ? null : 403;
   const read = async path => {
@@ -24,7 +25,7 @@ async function desktopMenu(origin, reason) {
     const chats = (await read("native-tasks?agentId=default"))?.tasks;
     const known = knownChats(chats, "default");
     const working = known ? chats.filter(t => BUSY.includes(t.state)).length : null;
-    return {count:person.account === false ? 0 : null, rows:[], stopped:false, limited:true, working,
+    return {count:person.account === false ? 0 : null, rows:[], stopped:false, limited:true, working, busy:working,
       who:person.username, agents:working ? ["default"] : [], asked:[]};
   }
   if (reason !== null) {
@@ -40,7 +41,8 @@ async function desktopMenu(origin, reason) {
     stop.kills.find(k => k?.scope?.kind === "workspace" && k.scope.id && k.mode === "stop_all" &&
       typeof k.signature === "string" && !!k.signature && k.signature !== "unsigned");
   // who, agents and asked are for desktopNews: my agents that work now, and what waits for my decision.
-  const result = {count:null,rows:[],working:null,stopped:!!globalStop,who:person.username,agents:[],asked:null};
+  // busy counts my chats that are being answered. It keeps the Mac awake, also while the menu cannot say what else runs.
+  const result = {count:null,rows:[],working:null,busy:null,stopped:!!globalStop,who:person.username,agents:[],asked:null};
   if (globalStop && typeof globalStop.reason === "string") result.reason = globalStop.reason.slice(0,500);
   if (typeof person.username === "string" && person.username && waiting?.person?.username === person.username &&
       !waiting.truncated && Array.isArray(waiting.items) &&
@@ -68,8 +70,20 @@ async function desktopMenu(origin, reason) {
     const running = now.tasks.filter(t => t.state === "running");
     result.working = new Set([...running,...now.actions].map(row => row.agentId)).size;
   }
-  if (Array.isArray(now?.tasks))
-    result.agents = [...new Set(now.tasks.filter(t => t?.mine === true && ["starting","running"].includes(t.state)).map(t => String(t.agentId)))];
+  if (Array.isArray(now?.tasks)) {
+    // A long step leaves no signed row for a minute, and an open chat at rest looks the same there. The list of chats knows which it is.
+    const mine = states => now.tasks.filter(t => t?.mine === true && states.includes(t.state)).map(t => String(t.agentId));
+    const sure = new Set(mine(["starting","running"])), agents = [...new Set([...sure,...mine(["unknown"])])].slice(0,5);
+    const lists = await Promise.all(agents.map(agent => read("native-tasks?agentId=" + encodeURIComponent(agent))));
+    let busy = 0, blind = false;
+    agents.forEach((agent, i) => {
+      const known = knownChats(lists[i]?.tasks,agent), chats = known ? lists[i].tasks.filter(t => BUSY.includes(t.state)).length : 0;
+      busy += chats;
+      blind ||= !known;
+      if (chats || (!known && sure.has(agent))) result.agents.push(agent);
+    });
+    result.busy = busy || (blind ? null : 0);
+  }
   return result;
 }
 
@@ -101,31 +115,48 @@ function desktopCheck(origin) {
 }
 
 // What is new since the last look, for a notice of macOS. The first look only remembers. `status` is what desktopMenu found,
-// `before` is `seen` of the last look, `want` holds the choices of the person and whether AMC is in front.
+// `before` is `seen` of the last look, `want` holds the choices of the person, whether AMC is in front, and the address of the
+// page in the front window. `first`: that window is the first one, where this script runs.
 async function desktopNews(origin, status, before, want) {
   if (location.origin !== origin || !status || typeof status.who !== "string") return null;
   const mine = before?.who === status.who ? before : null, busy = [], news = [];
   const agents = [...new Set([...(mine?.busy ?? []).map(one => one.agent),...status.agents])].slice(0,5);
-  const page = location.pathname.split("/").pop(), minutes = n => !(n > 0) ? "" : n === 1 ? " 1 minute left." : " " + n + " minutes left.";
-  const open = page !== "chat" ? null : new URLSearchParams(location.search).get("chat") ??
-    document.querySelector('.c-open[aria-current="true"]')?.dataset.val;
-  for (const one of mine && want.needs && !(want.front && ["approvals","chat"].includes(page)) ? status.asked ?? [] : [])
+  const here = want.at?.startsWith(origin + "/") ? new URL(want.at) : null, page = here?.pathname.split("/").pop();
+  const minutes = n => !(n > 0) ? "" : n === 1 ? " 1 minute left." : " " + n + " minutes left.";
+  const open = page !== "chat" ? null : here.searchParams.get("chat") ??
+    (want.first ? document.querySelector('.c-open[aria-current="true"]')?.dataset.val : null);
+  // A chat shows its own requests only.
+  const shown = want.front && (page === "approvals" || (page === "chat" && want.first && !!document.querySelector(".c-request")));
+  const get = async path => {
+    const response = await fetch("/api/v1/native-tasks" + path, {mode:"same-origin", credentials:"same-origin", redirect:"error",
+      cache:"no-store", signal:AbortSignal.timeout(10000)});
+    return response.ok ? (await response.json())?.data : null;
+  };
+  // How it ended. The list does not say it for a chat at rest, so read this one chat.
+  const ending = async chat => {
+    const end = chat.state === "failed" ? "error" : await get("/" + encodeURIComponent(chat.taskId) + "?agentId=" + encodeURIComponent(chat.agentId))
+      .then(data => data?.task?.turnEndReason).catch(() => null);
+    return end === "cancelled" ? null : end === "complete" ? READY :
+      end ? "Your AI stopped before the answer was ready." : "Your AI stopped writing. Open the chat to see how far it got.";
+  };
+  for (const one of mine && want.needs && !shown ? status.asked ?? [] : [])
     if (!mine.asked.includes(one.id)) news.push({id:"needs-" + one.id, page:"approvals", title:want.names ? one.name : "",
       text:(one.call ? "An agent asks you something." : "Something waits for your yes.") + minutes(one.minutes)});
   const answers = await Promise.all(agents.map(async agent => {
     const worked = (mine?.busy ?? []).filter(one => one.agent === agent), found = {busy:worked, news:[]};
     try {
-      const response = await fetch("/api/v1/native-tasks?agentId=" + encodeURIComponent(agent), {mode:"same-origin",
-        credentials:"same-origin", redirect:"error", cache:"no-store", signal:AbortSignal.timeout(10000)});
-      const list = response.ok && (await response.json())?.data?.tasks;
+      const list = (await get("?agentId=" + encodeURIComponent(agent)))?.tasks;
       if (!knownChats(list,agent)) return found; // AMC could not check, so the next look compares again
-      found.busy = list.filter(t => BUSY.includes(t.state)).map(t => ({id:t.taskId,agent}));
+      // Without `answers` a chat was only being closed or checked.
+      const answered = chat => worked.some(one => one.id === chat.taskId && one.answers);
+      found.busy = list.filter(t => BUSY.includes(t.state)).map(t => ({id:t.taskId, agent, answers:["starting","running"].includes(t.state) || answered(t)}));
       for (const chat of list) {
-        const ready = chat.state === "idle" && chat.turnEndReason !== "cancelled";
-        if (!worked.some(one => one.id === chat.taskId) || !(ready || chat.state === "failed")) continue;
+        // Work that goes on after the person left ends as "closed".
+        if (!answered(chat) || BUSY.includes(chat.state)) continue;
         if (want.ready === "never" || (want.front && (want.ready !== "always" || open === chat.taskId))) continue;
-        found.news.push({id:chat.taskId, page:"chat?" + (agent === "default" ? "" : "agent=" + agent + "&") + "chat=" + chat.taskId,
-          title:want.names ? oneLine(chat.title,60) : "", text:ready ? "Your answer is ready." : "Your AI stopped before the answer was ready."});
+        const text = await ending(chat);
+        if (text) found.news.push({id:chat.taskId, page:"chat?" + (agent === "default" ? "" : "agent=" + agent + "&") + "chat=" + chat.taskId,
+          title:!want.names ? "" : chat.named === true ? oneLine(chat.title,60) : "A chat", text}); // never the first words of a question
       }
     } catch { /* The next look compares again. */ }
     return found;
@@ -134,5 +165,6 @@ async function desktopNews(origin, status, before, want) {
   const asks = news.filter(one => one.page === "approvals").length, all = news.length;
   return {seen:{who:status.who, busy, asked:status.asked ? status.asked.map(one => one.id) : mine?.asked ?? []},
     news:all < 3 ? news : [{id:"many", page:news[0].page, title:"",
-      text:all + (asks === all ? " things need you." : asks ? " things wait for you." : " answers are ready.")}]};
+      text:all + (asks === all ? " things need you." : asks ? " things wait for you." :
+        news.every(one => one.text === READY) ? " answers are ready." : " chats are done.")}]};
 }

@@ -36,12 +36,6 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
   [self restoreView];
 }
 
-- (void)keepOnTop:(id)sender {
-  NSUserDefaults *defaults = self.choices;
-  [defaults setBool:![defaults boolForKey:AMCKeepOnTopKey] forKey:AMCKeepOnTopKey];
-  [self restoreView];
-}
-
 - (void)restoreView {
   NSUserDefaults *defaults = self.choices;
   NSInteger size = [defaults integerForKey:AMCPageSizeKey];
@@ -57,10 +51,6 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
   NSWindow *front = self.frontWindow;
   WKWebView *page = [self pageOf:front];
   BOOL seen = [self pageReadyIn:front] && front.visible;
-  if (action == @selector(keepOnTop:)) {
-    item.state = [self.choices boolForKey:AMCKeepOnTopKey] ? NSControlStateValueOn : NSControlStateValueOff;
-    return YES;
-  }
   if (action == @selector(pressChoice:))
     item.state = [[self chosen:item.representedObject[0]] isEqual:item.representedObject[1]] ? NSControlStateValueOn : NSControlStateValueOff;
   if (action == @selector(newWindow:)) return self.mayOpenWindow;
@@ -176,7 +166,7 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
   NSMenu *windowMenu = add(@"Window");
   [windowMenu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
   [windowMenu addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
-  [self addItem:@"Keep on Top" action:@selector(keepOnTop:) key:@"" to:windowMenu];
+  [self addChoice:@"Keep on Top" name:@"window.on-top" value:@"on" to:windowMenu];
   [windowMenu addItem:NSMenuItem.separatorItem];
   [windowMenu addItemWithTitle:@"Bring All to Front" action:@selector(arrangeInFront:) keyEquivalent:@""];
   [NSApp setWindowsMenu:windowMenu];

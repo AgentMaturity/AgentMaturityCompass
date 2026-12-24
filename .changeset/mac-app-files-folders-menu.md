@@ -12,13 +12,13 @@ The Mac app works in your own project folder: **File**, **Open Folder** (Command
 
 The needle in the menu bar works without an account: it says whether your AI is answering and whether something needs you.
 
-The Mac app can tell you when an answer is ready or when an agent needs you: **AMC**, **Notices**. It is off until you choose it. A press on the notice opens the chat or the request. The notice never holds the words of a chat unless you let it show names, and it cannot say yes for you.
+The Mac app can tell you when an answer is ready or when an agent needs you: **AMC**, **Notices**. It is off until you choose it. A press on the notice opens the chat or the request. The notice never holds the words of a chat, and it cannot say yes for you. If you let it show names, it shows the name that you gave the chat.
 
 The menu **AMC**, **This Mac** and the settings page of the app now hold how the app behaves on this Mac: start with the Mac, what happens when you quit, keep the Mac awake while an agent works, and the sign in the menu bar. The start with the Mac and the keeping awake are off until you choose them.
 
 Ask from any program: choose a key in **AMC**, **This Mac**, **Quick Question Key**, or mark text and choose **Ask AMC** in the Services menu. The words stand in a new chat and wait there until you send them. AMC takes no key until you choose one.
 
-Links open the Mac app at one place: `amc://chat/new`, `amc://chat/<number>`, `amc://approvals`, `amc://evidence` and `amc://settings`. A link can bring words for a new chat. AMC shows you all of them first and sends nothing.
+Links open the Mac app at one place: `amc://chat/new`, `amc://chat/<number>`, `amc://chat/<agent>/<number>`, `amc://approvals`, `amc://evidence` and `amc://settings`. A link can bring words for a new chat. AMC shows you all of them first and sends nothing.
 
 **File**, **New Window** (Shift-Command-N) opens another window with a chat, up to eight. Hold Command and press a link to open its page in a new window.
 

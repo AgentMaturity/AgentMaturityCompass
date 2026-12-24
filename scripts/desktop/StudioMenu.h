@@ -145,7 +145,8 @@ static BOOL AMCKnownPage(NSString *page) {
     self.pendingPoll = 0;
     NSDictionary *status = [value isKindOfClass:NSDictionary.class] ? value : nil;
     [self notePerson:status[@"who"]];
-    [self noteWork:[status[@"working"] isKindOfClass:NSNumber.class] ? status[@"working"] : nil];
+    if (status[@"signedOut"]) { [self noteSignedOut]; status = nil; }
+    [self noteWork:[status[@"busy"] isKindOfClass:NSNumber.class] ? status[@"busy"] : nil];
     [self renderStatus:status];
     [self lookForNews:status];
     if (status) [self openWaitingPage];

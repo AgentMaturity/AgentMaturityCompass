@@ -113,7 +113,7 @@ static NSArray<NSString *> *AMCPageChoices(void) {
   [self addChoice:@"Tell Me When an Agent Needs Me" name:@"messages.needs-me" value:@"on" to:notices];
   [notices addItem:NSMenuItem.separatorItem];
   [self addChoice:@"Show the Name of the Chat" name:@"messages.show-names" value:@"on" to:notices].toolTip =
-    @"A chat without a name of its own shows your first words. macOS keeps the text of notices.";
+    @"The name that you gave a chat, or the name of an agent that asks. macOS keeps the text of notices.";
 }
 
 // The settings page asks with {} or changes one choice with {name, value}, and gets all of them back. Nobody else gets an answer.

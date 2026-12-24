@@ -384,9 +384,9 @@ int main(void) {
     assert(page.pageZoom == 2);
 
     NSMenuItem *top = find(menu, @"Keep on Top");
-    [app keepOnTop:top];
+    [app pressChoice:top];
     assert([app validateMenuItem:top] && top.state == NSControlStateValueOn && window.level == NSFloatingWindowLevel);
-    [app keepOnTop:top];
+    [app pressChoice:top];
     assert([app validateMenuItem:top] && top.state == NSControlStateValueOff && window.level == NSNormalWindowLevel);
     picture(app);
     folders(app, menu, page);

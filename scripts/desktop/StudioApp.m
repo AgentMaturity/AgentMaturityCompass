@@ -74,6 +74,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)hearChoices:(WKWebViewConfiguration *)configuration;
 - (NSString *)chosen:(NSString *)name;
 - (void)addChoicesTo:(NSMenu *)appMenu;
+- (NSMenuItem *)addChoice:(NSString *)title name:(NSString *)name value:(NSString *)value to:(NSMenu *)menu;
 @end
 @interface AMCStudioDelegate (QuickAsk) <NSTextFieldDelegate>
 - (NSString *)holdKey:(NSString *)key;
@@ -87,6 +88,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)forgetNews;
 - (void)lookForNews:(NSDictionary *)status;
 - (void)noteWork:(NSNumber *)working;
+- (void)noteSignedOut;
 - (BOOL)keepsAwake;
 - (void)openWaitingPage;
 - (void)forgetWaiting;
