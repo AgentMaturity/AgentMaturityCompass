@@ -71,7 +71,7 @@ async function byTheAi(chat: ChatCommandView, sessionId: string, keep: string): 
   let path = join(DRAFTS, `${sessionId}.md`), out = {};
   for (let n = 2; existsSync(join(workspace, path)); n += 1) { path = join(DRAFTS, `${sessionId}-${n}.md`); out = { out: path }; }
   const all = switches(), of = (flag: string, name: string) => all.includes(flag) ? { [name]: all[all.indexOf(flag) + 1]! } : {};
-  const route = { ...of("--provider", "provider"), ...of("--model", "model"), ...of("--base-url", "baseUrl"), ...of("--credential", "credential"), ...of("--credentials-home", "credentialsHome") };
+  const route = { ...of("--provider", "provider"), ...of("--model", "model"), ...of("--base-url", "baseUrl"), ...of("--credential", "credential"), ...of("--credentials-home", "credentialsHome"), ...of("--credentials-file", "credentialsFile") };
   say(`This asks ${provider === "stub" ? "the stand-in AI" : escapeTerminalControls(model ?? provider)} one question, in a copy of the chat. It can take a minute.`);
   // The chat starts the run itself, not through `session note-draft`, so that Ctrl-C reaches the program that asks the AI.
   const { args, input } = handoffDraftRun(sessionId, route, { keep, words: copy === "words" });

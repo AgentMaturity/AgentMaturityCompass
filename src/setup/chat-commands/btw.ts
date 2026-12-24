@@ -1,6 +1,7 @@
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { renderMarkdown } from "../../utils/terminalMarkdown.js";
 import { chatCopyFor, type ChatCopy } from "../nativeChatCopies.js";
+import { attachMentionedFiles } from "../nativeChatInput.js";
 import { parseNativeChatResult } from "../nativeChatResult.js";
 import { usageInWords } from "../nativeChatSummary.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
@@ -27,8 +28,11 @@ async function ask(chat: ChatCommandView, sessionId: string, words: string): Pro
   const taken = (flags: readonly string[]) => flags.flatMap(flag => all.includes(flag) ? [flag, all[all.indexOf(flag) + 1]!] : []);
   say(provider === "stub" ? "This asks beside the chat. The answers are made up, so nothing is charged."
     : `This asks ${escapeTerminalControls(model ?? provider)} beside the chat, without tools. It reads the chat again, and that costs its tokens again.`);
+  const { prompt, notes, pictures } = attachMentionedFiles(workspace, words);
+  if (pictures.length > 0) throw new Error("A picture cannot go along with a side question. Nothing was sent.");
+  notes.forEach(say);
   const ran = await amc(["agent-loop", "run", "--fork-from", sessionId, ...(copy === "words" ? ["--fork-words"] : []), "--tools", "none", "--json",
-    ...taken(ROUTE), ...(tools === "none" ? taken(THINKING) : provider === "deepseek" ? ["--effort", "off"] : []), "--", "-"], words);
+    ...taken(ROUTE), ...(tools === "none" ? taken(THINKING) : provider === "deepseek" ? ["--effort", "off"] : []), "--", "-"], /^\s*\//.test(prompt) ? `Question:\n${prompt}` : prompt);
   if (ran.cancelRequested) { say(`Stopped. ${AS_IT_WAS}`); return; }
   const result = parseNativeChatResult({ stdout: ran.stdout, truncated: ran.truncated, requestedSessionId: null, forkFrom: sessionId });
   const answer = ran.code === 0 && result.ok ? answerText(workspace, result.summary.sessionId) : null;

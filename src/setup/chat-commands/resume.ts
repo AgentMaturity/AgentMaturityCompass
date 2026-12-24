@@ -6,8 +6,9 @@ import type { ChatCommand, ChatCommandView } from "./command.js";
 async function find(words: string, rows: readonly NativeChatRow[], { say, pick }: ChatCommandView): Promise<NativeChatRow | null> {
   const numbered = /^[1-9][0-9]*$/.test(words) ? rows[Number(words) - 1] : undefined;
   if (numbered !== undefined) return numbered;
-  const found = words === "" ? rows : rows.filter(row => row.name !== null && hasWords(row.name, words));
-  if (found.length === 0) { say("No chat has these words."); return null; }
+  const id = words.toLowerCase(), byId = /^[0-9a-z-]{4,}$/.test(id) ? rows.filter(row => row.chat.sessionId.toLowerCase().startsWith(id)) : [];
+  const found = words === "" ? rows : byId.length > 0 ? byId : rows.filter(row => row.name !== null && hasWords(row.name, words));
+  if (found.length === 0) { say(rows.every(row => row.name === null) ? "AMC shows no words of these chats here, so it cannot look for one. /resume shows the list, and a number of the list works." : "No chat has these words."); return null; }
   if (found.length === 1 && words !== "") return found[0]!;
   const taken = await pick("Go on with which chat?", found.map(row => ({ name: renderChatRow(row), value: row })));
   if (taken === null) say("Nothing was changed.");

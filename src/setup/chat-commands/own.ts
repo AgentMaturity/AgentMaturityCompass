@@ -33,6 +33,9 @@ export interface ChatOwn {
   readonly open: (row: NativeChatRow, copy: boolean) => Promise<void>;
   /** Where AMC looks for the saved keys, when the person named a place. */
   readonly credentialsHome: string | undefined;
+  readonly credentialsFile: string | undefined;
+  /** Waits with a moving sign. Null when the person stops it with Esc or Ctrl+C; the chat goes on then. */
+  readonly until: <T>(label: string, work: Promise<T>) => Promise<T | null>;
   /** How often AMC asks the person: the mode, null without one, and why it stays as it is. */
   readonly asking: { readonly mode: string | null; readonly refusal: string | null };
   /** Another AI, another level of thinking or another way of asking, from the next question on. A recorded chat goes on in a copy. `agree` is asked when nothing else is in the way. Throws when AMC refuses it. */

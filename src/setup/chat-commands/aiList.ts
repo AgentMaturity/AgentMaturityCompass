@@ -9,8 +9,8 @@ import { toErrorMessage } from "../../utils/errors.js";
 export interface AiChoice { readonly provider: string; readonly model: string }
 
 /** `problems`: why a company with a key gave no list. A program that does not run here is no problem. */
-export async function aiList(workspace: string, credentialsHome?: string): Promise<{ readonly ais: readonly AiChoice[]; readonly problems: readonly string[] }> {
-  const store = openStore(credentialsHome === undefined ? {} : { home: credentialsHome });
+export async function aiList(workspace: string, keys: { readonly home?: string; readonly file?: string } = {}): Promise<{ readonly ais: readonly AiChoice[]; readonly problems: readonly string[] }> {
+  const store = openStore(keys);
   try {
     const companies = AI_COMPANIES.map(({ id }) => ({ id, key: store.resolve(credentialRef(companyKeyName(id))) })).filter(one => one.key !== null);
     const lists = await Promise.all([...companies, ...STUDIO_LOCAL_PROVIDERS.map(id => ({ id, key: null }))].map(async ({ id, key }) => {

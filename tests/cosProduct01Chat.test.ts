@@ -465,7 +465,7 @@ describe("P01 connected native chat behavior", () => {
     terminalSteering("/steer pending");
     await run();
     expect(seam.steerFrames).toHaveLength(1);
-    expect(errors.join("\n")).toContain("AMC cannot tell whether the AI got this: pending /inspect shows what is recorded.");
+    expect(errors.join("\n")).toContain("AMC cannot tell whether the AI got this: \"pending\". /inspect shows what is recorded.");
     expect(seam.commands).toHaveLength(1);
   });
 
@@ -610,14 +610,14 @@ describe("P01 connected native chat behavior", () => {
     expect(seam.commands).toHaveLength(1);
     expect(option(seam.commands[0]!, "--session")).toBe("known-session");
     expect(option(seam.commands[0]!, "--fork-from")).toBeUndefined();
-    expect(logs.join("\n")).toContain("Queued fork cleared. The next task resumes known-session");
+    expect(logs.join("\n")).toContain("There is no copy any more. Your next question goes on in this chat");
   });
 
   it("prints the not-yet-created fork continuation even when no session was opened", async () => {
     seam.answers = ["/exit"];
     await run({ forkFrom: "parent-only" });
     expect(seam.commands).toEqual([]);
-    expect(logs.join("\n")).toContain("fork remains queued, not created");
+    expect(logs.join("\n")).toContain("The copy of this chat was not begun.");
     expect(logs.join("\n")).toContain("--fork-from parent-only");
     expect(logs.join("\n")).not.toContain("--session parent-only");
   });
@@ -706,7 +706,7 @@ describe("P01 connected native chat behavior", () => {
     expect(logs.join("\n")).toContain("Continue in this folder:");
     expect(logs.join("\n")).toContain("This chat: no model requests yet.");
     expect(errors.join("\n")).toContain("This chat uses made-up answers. Type /model to choose an AI");
-    expect(logs.join("\n")).toContain("Cleared. Your next task starts a new conversation. The earlier session is kept: known-session");
+    expect(logs.join("\n")).toContain("Your next question starts a new chat. The one before it is kept: /resume known-session");
     expect(seam.commands[1]).not.toContain("--session");
     expect(seam.commands[1]).not.toContain("--fork-from");
     expect(logs.filter(line => line.startsWith("Chat second-session · 1 turn"))).toHaveLength(1);

@@ -1,4 +1,6 @@
+import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import type { ChatCommand } from "./command.js";
+import { companyName } from "./model.js";
 
 export const fork: ChatCommand = {
   name: "fork",
@@ -10,13 +12,13 @@ export const fork: ChatCommand = {
   changes: true,
   async run(words, chat) {
     if (words === "cancel") {
-      if (!chat.copyWaits) { chat.log("No fork is queued."); return; }
+      if (!chat.copyWaits) { chat.say("No copy waits."); return; }
       chat.change({ copy: false });
-      chat.log(chat.sessionId === null ? "Queued fork cleared. The next task starts a new independent session; no existing history was changed."
-        : `Queued fork cleared. The next task resumes ${chat.sessionId}; no existing history was changed.`);
+      const ai = chat.provider === "stub" ? "made-up answers" : `${escapeTerminalControls(chat.model ?? "")} (${companyName(chat.provider)})`;
+      chat.say(`There is no copy any more. Your next question ${chat.sessionId === null ? "starts a new chat" : "goes on in this chat"} with ${ai}.`);
       return;
     }
     chat.change({ copy: true });
-    chat.log(`Fork queued from ${chat.sessionId}. Your next task copies the verified conversation into a new signed session; unsupported history refuses. No child has been created yet.`);
+    chat.say("Your next question goes on in a copy of this chat. This chat stays as it is. /fork cancel takes it back.");
   }
 };

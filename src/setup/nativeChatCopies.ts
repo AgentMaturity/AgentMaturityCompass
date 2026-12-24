@@ -31,11 +31,11 @@ export function chatCopyFor(workspace: string, sessionId: string, next: { readon
   return "whole";
 }
 
-/** True only when the record shows that nothing went to an AI since then: no chat that began after it holds a request. */
-export function nothingWasSent(workspace: string, since: number): boolean {
+/** True only when the record shows that nothing went to an AI since then: no chat that began after it holds a request, and `opened`, an old chat that goes on, holds no new one. */
+export function nothingWasSent(workspace: string, since: number, opened: string | null = null): boolean {
   try {
     const { events } = loadSessionEventHistory({ workspace }), old = new Set<string>(), begun = new Set<string>();
     for (const row of events) if (!old.has(row.session_id) && !begun.has(row.session_id)) (row.ts < since ? old : begun).add(row.session_id);
-    return !events.some(row => begun.has(row.session_id) && row.event_type === "request/header");
+    return !events.some(row => row.event_type === "request/header" && (begun.has(row.session_id) || (row.session_id === opened && row.ts >= since)));
   } catch { return false; }
 }

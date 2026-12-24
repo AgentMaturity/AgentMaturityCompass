@@ -65,13 +65,13 @@ test("an old chat of another company goes on with its AI, its company, its limit
   expect(flagIn(talked, "--credential")).toEqual(["DEEPSEEK_API_KEY", "DEEPSEEK_API_KEY"]);
   expect(flagIn(talked, "--session")).toEqual(["old", undefined]);
   expect(talked.runs.flat().join(" ")).not.toContain("127.0.0.1");
-  expect(talked.said).toContain("This chat goes on with deepseek-v4-flash (deepseek).");
+  expect(talked.said).toContain("This chat goes on with deepseek-v4-flash (DeepSeek).");
 }, 60_000);
 
 test("without the key of its company the old chat is not taken, and the chat of now goes on", async () => {
   seed("old", "Explain rust", "Rust is", { settings: { provider: "mistral", model: "mistral-large-latest", tools: "none" } });
   const { runs, problems } = await chat("/resume rust", "Go on here");
-  expect(problems[0]).toBe("No key for mistral is saved. This command saves it: amc credentials set MISTRAL_API_KEY");
+  expect(problems[0]).toBe("No key for Mistral is saved. This command saves it: amc credentials set MISTRAL_API_KEY");
   expect(runs).toHaveLength(1);
   expect(runs[0]).toEqual(expect.arrayContaining(["--provider", "anthropic"]));
   expect(runs[0]).not.toContain("--session");

@@ -6,15 +6,15 @@ The commands of the terminal chat (`amc chat`) are easier to find. `/help` or `?
 
 The message box of the terminal chat takes several lines (Ctrl+J, Alt+Enter, `\` and Enter, or Shift+Enter where the terminal sends it), and a pasted text is one message. The up arrow and Ctrl+R bring back earlier questions of the folder, also from earlier chats. Ctrl+C empties a box with words in it.
 
-You can type while the AI works. Enter gives your words to the AI before its next step, Tab lets them wait until the answer is there, `/queue` shows what waits, and Esc stops the AI. After a stop your waiting words come back into the box, and one line replaces the long report.
+You can type while the AI works. Enter gives your words to the AI before its next step, Tab lets them wait until the answer is there, `/queue` shows what waits, and Esc stops the AI. After a stop your waiting words come back into the box, and one line replaces the long report. A question of AMC waits until you stop typing, and the request stands right above it.
 
-The first word of an answer comes sooner, because the chat loads the program for the next question while it waits for you.
+The chat loads the program for the next question while it waits for you.
 
 The terminal chat shows each step of the AI while it happens: the file it reads, the command it runs, the change with red and green lines, and its to-do list. `/show 3` opens the whole output of step 3. After a refused step the answer ends with one line instead of the long report.
 
 `/resume` finds an earlier chat by its words, as in `/resume invoice`, and shows a list with first words, time, answers and AI instead of long ids. The chat goes on with the AI, the tools and the limits it was begun with. The menu of `amc` offers to go on with your last chat.
 
-`/model` shows a list of the AIs you can use, also those of other companies, and the chat goes on with the one you choose. Before another company gets the chat, AMC asks you once. `/effort` says how hard the AI thinks, and `/mode` how often AMC asks you: as usual, plan first, or before everything. When a copy of a chat is refused before anything was sent, the chat before it goes on.
+`/model` shows a list of the AIs you can use, also those of other companies, and the chat goes on with the one you choose. Before another company gets the chat, AMC asks you once. `/model anthropic` lists the AIs of one company, and Esc ends the search for them. `/effort` says how hard the AI thinks, and `/mode` how often AMC asks you: as usual, plan first, or before everything. When a copy of a chat is refused before anything was sent, the chat before it goes on.
 
 freeze-exception: SH-UI - `amc agent-loop run --fork-words` Copy only the words of a chat, so that another AI can go on.
 
@@ -22,7 +22,7 @@ freeze-exception: SH-UI - `amc agent-loop run --fork-words` Copy only the words 
 
 `/edit` or Ctrl+G opens your own editor for a long message. Tab completes a file name behind `@`, also one with blanks (`@"my notes.md"`), and `@src/` gives the AI the names in a folder. A picture goes along with a question: write `@photo.png` or drop it into the window. When an AI takes no pictures, chat says so before anything is sent and your words come back.
 
-`/copy` puts the last answer into the clipboard, `/copy 2` the one before. `/export report.html` writes the chat into a page that a browser opens, asks first, checks the page itself and shows the code with which somebody else can check it. When you leave a chat with tools, one line says which files the AI changed, how many commands ran, how often a person said yes and no, and whether a check ran after the last change. `/receipt` shows it at any time.
+`/copy` puts the last answer into the clipboard, `/copy 2` the one before. `/export report.html` writes the chat into a page that a browser opens, asks first, never writes over a file, checks the page itself and shows the code with which somebody else can check it. When you leave a chat with tools, one line says which files the AI changed, how many commands ran, how often a person said yes and no, which questions got no answer, and whether a check ran after the last change. `/receipt` shows it at any time.
 
 After a long answer the terminal gives a tone, and also when AMC asks something while you look away. The title of the window says whether AMC works or asks. The setting "Tell me when an answer is done" takes a message in place of the tone, or nothing.
 
