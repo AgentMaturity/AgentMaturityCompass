@@ -247,7 +247,7 @@ export interface OrderedAgentSession extends AgentSession {
 }
 
 /** A prompt a UserPromptSubmit hook or a missing change refused, by its fixed code (src/agent/nativeFailureGuidance.ts). */
-class PromptHookRefused { constructor(readonly code: "AMC_PROMPT_HOOK_UNTRUSTED" | "AMC_PROMPT_HOOK_REFUSED" | "AMC_ABOUT_YOU_REFUSED" | "AMC_NO_CHANGE_TO_SHOW") {} }
+class PromptHookRefused { constructor(readonly code: "AMC_PROMPT_HOOK_UNTRUSTED" | "AMC_PROMPT_HOOK_REFUSED" | "AMC_ABOUT_YOU_REFUSED" | "AMC_NO_CHANGE_TO_SHOW" | "AMC_CHANGE_NOT_READ") {} }
 
 export function openAgentSession(init: AgentSessionInit): OrderedAgentSession {
   refuseTrialKeys(init);
@@ -474,8 +474,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       // HP-29 review M1: checked against the session's skill baseline at use; a person's load is recorded with its tier.
       const guard = toolset?.skillGuard ?? activeSkillGuard(workspace);
       const loaded = prepareSkillTurn({ workspace, prompt: text, ...(guard === undefined ? {} : { guard }) });
-      const prepared = await withItsChange(loaded, { workspace, chat: sessionId, page: true });
-      if (!prepared.ok) return loaded.ok ? new PromptHookRefused("AMC_NO_CHANGE_TO_SHOW") : prepared.reason;
+      const prepared = await withItsChange(loaded, { workspace, chat: sessionId, folder: init.tools !== "none", page: true });
+      if (!prepared.ok) return loaded.ok ? new PromptHookRefused(prepared.unread ? "AMC_CHANGE_NOT_READ" : "AMC_NO_CHANGE_TO_SHOW") : prepared.reason;
       const refused = await promptRefusal(submitted, prepared.loaded?.name);
       if (refused !== undefined) return refused;
       // SH-EXT-05: the skill's disallowed-tools narrows this session's registry for the rest of the session.

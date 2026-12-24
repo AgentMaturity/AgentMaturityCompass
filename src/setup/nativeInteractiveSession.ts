@@ -653,7 +653,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (text.startsWith("/")) {
           const expanded = extensions.expandCommand(text);
           if (expanded === null) {
-            const skill = await withItsChange(prepareSkillTurn({ workspace: cwd, prompt: text, amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills }), { workspace: cwd, chat: sessionId ?? forkFrom ?? undefined });
+            const skill = await withItsChange(prepareSkillTurn({ workspace: cwd, prompt: text, amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills }), { workspace: cwd, chat: sessionId ?? forkFrom ?? undefined, folder: tools === "workspace" });
             if (!skill.ok) { io.error(skill.reason); continue; }
             // Preserve the slash command: the child resolves and records its own
             // skill context alongside workspace instructions and extensions.
