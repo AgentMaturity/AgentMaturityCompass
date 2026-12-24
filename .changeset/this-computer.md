@@ -14,11 +14,13 @@ An owner can press **Repair this AMC**. AMC closes files with secrets to other p
 
 **Help** in the menu under your name has the guide, the words of AMC, an example with made-up data for the owner, what is new and the way to a report. Everybody finds it, on every page.
 
-The check also says when the disk gets full, before AMC cannot save any more.
+The check also says when the disk gets full, before AMC cannot save any more, and when other accounts on the computer can open a file with secrets.
+
+The example with made-up data goes on where you left it, also in another tab or after you closed the first one.
 
 **Leave AMC** and `amc uninstall` list the steps for taking AMC off a computer, and each folder that stays behind with its size. AMC removes nothing itself. New route: `/api/v1/computer/leaving`.
 
-In the chat in a terminal, `/doctor` checks this AMC, `/bug` makes the report and `/changelog` says what is new. None of them goes to the AI. `amc … | head` no longer leaves a file about a crash.
+In the chat in a terminal, `/doctor` checks this AMC, `/bug` (also `/feedback`) makes the report and `/changelog` (also `/release-notes`) says what is new. None of them goes to the AI. `amc … | head` no longer leaves a file about a crash.
 
 freeze-exception: SH-UI - `amc update` Ask whether there is a newer AMC, and say how to get it.
 freeze-exception: SH-UI - `amc changelog` What is new in this AMC, in plain words.

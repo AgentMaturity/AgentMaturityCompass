@@ -29,6 +29,7 @@ const WORDS: Readonly<Record<string, Words>> = {
   "native-modules": { says: "The part of AMC that stores records does not fit the Node.js on this computer. This happens after Node.js was updated." },
   "amc-home-permissions": { says: "Other people on this computer can open the folder with your AMC keys. AMC does not start until only you can." },
   "amc-gitignore": { says: "Files with secrets could end up in your Git history.", run: null },
+  "amc-secret-files": { says: "Other people on this computer can open a file with secrets of this workspace.", run: "amc doctor-fix" },
   "studio-admin-token": { says: "The short-lived pass that AMC uses to start does not check out, or others can read it.", run: "amc studio rotate-admin-token" },
   "monitor-key-pin": { says: "Nobody has confirmed yet that the key which signs your records is the right one. Chats work. AMC makes no files for an auditor until you confirm it once.", run: "amc trust pin-monitor" },
   "workspace-initialized": { says: "AMC is not set up in this folder yet.", run: "amc" },

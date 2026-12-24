@@ -3,6 +3,7 @@ import { dirname, join, sep } from "node:path";
 import { permissionsAreEnforced } from "../credentials/credentialsFilePermissions.js";
 import { resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
 import { rotateAdminToken } from "../studio/adminToken.js";
+import type { DoctorCheck } from "./doctorRules.js";
 import { AMC_SECRET_FILES, ensureAmcGitignore } from "../workspaceGitignore.js";
 import { adminTokenCheck } from "./secretFileChecks.js";
 
@@ -39,6 +40,21 @@ function close(path: string): void {
   } finally { closeSync(file); }
 }
 
+/** AMC's own secret files that others on this computer can open. The start pass has a check and a repair of its own: one that others could read is replaced, not only closed. */
+function openSecretFiles(workspace: string): string[] {
+  const amc = join(workspace, ".amc");
+  if (!permissionsAreEnforced() || !existsSync(amc)) return [];
+  const real = realpathSync(amc);
+  const inside = (path: string): boolean => { const folder = realpathSync(dirname(path)); return folder === real || folder.startsWith(real + sep); };
+  return AMC_SECRET_FILES.filter((name) => name !== "studio/admin.token").filter((name) => { const path = join(amc, name); return isOpen(path) && lstatSync(path).isFile() && inside(path); });
+}
+
+/** Null when nothing is open: then there is nothing to say. */
+export function secretFilesCheck(workspace: string): DoctorCheck | null {
+  const open = openSecretFiles(workspace);
+  return open.length === 0 ? null : { id: "amc-secret-files", status: "WARN", message: `Open to group or other users: ${open.map((name) => `.amc/${name}`).join(", ")}`, fixHint: "Run: amc doctor-fix" };
+}
+
 function steps(workspace: string): Step[] {
   const amc = join(workspace, ".amc"), found: Step[] = [];
   if (!existsSync(amc)) return found;
@@ -54,9 +70,7 @@ function steps(workspace: string): Step[] {
     found.push({ id: "home", check: "amc-home-permissions", says: "Close the folder with your AMC keys to other people on this computer.",
       run: () => { for (const path of [home.homeDir, home.file]) if (isOpen(path)) close(path); } });
   }
-  const inside = (path: string): boolean => realpathSync(dirname(path)).startsWith(realpathSync(amc) + sep) || realpathSync(dirname(path)) === realpathSync(amc);
-  // The start pass has its own repair above: one that others could read is replaced, not only closed.
-  const open = AMC_SECRET_FILES.filter((name) => name !== "studio/admin.token").map((name) => join(amc, name)).filter((path) => isOpen(path) && lstatSync(path).isFile() && inside(path));
+  const open = openSecretFiles(workspace).map((name) => join(amc, name));
   if (open.length > 0) {
     found.push({ id: `secrets-${open.length}`, check: "amc-secret-files", says: `Close ${open.length === 1 ? "a file" : `${open.length} files`} with secrets in this workspace to other people on this computer.`,
       run: () => { for (const path of open) close(path); } });

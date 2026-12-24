@@ -75,7 +75,8 @@ is not a governed-turn receipt, complete platform acceptance or release gate.
    - `control-review-overdue` (WARN): controls whose `reviewBy` date has passed, the first five by name with their dates. Review each one, then change or remove its `reviewBy` and sign or trust the file again (`amc fix-signatures`, `amc tools sign`, `amc native-extension hooks trust --sha256 <value>`).
    - `control-reasons` (INFO): how many controls record no reason (`why`). It has no fix hint, because no control AMC ships records a reason. The notes themselves change no allow or deny decision.
 
-11. Room on the disk (`disk-space`): a warning below the limit of the readiness check (`AMC_MIN_FREE_DISK_MB`, 1024 MB when you set none), a failure below 100 MB.
+11. Open secret files (`amc-secret-files`): a warning that names the secret files in `.amc` that other accounts on the computer can open. The row is there only when AMC finds one, and `amc doctor-fix` closes them.
+12. Room on the disk (`disk-space`): a warning below the limit of the readiness check (`AMC_MIN_FREE_DISK_MB`, 1024 MB when you set none), a failure below 100 MB.
 
 Doctor prints what needs a look first: one plain sentence for each problem, and the command that helps. The PASS/FAIL/WARN rows with their direct fix hints follow.
 
@@ -85,7 +86,7 @@ In the browser, open **Settings**, choose **This computer** and press **Check th
 
 An owner presses **Make a report** on the same page, reads the text, and saves or copies it. In a terminal, `amc doctor --report` prints the same text. It holds the version of AMC and Node.js, the system, the rows that need a look and at most 200 lines from the end of the log. AMC takes out what looks like a key, a password, a sign-in link or a mail address, and writes `~` for your home folder. Read it before you pass it on. AMC sends it nowhere. `amc logs` still prints the log as it is.
 
-In the chat in a terminal, `/doctor` shows what needs a look, `/bug` prints the report and `/changelog` says what is new. None of them goes to the AI.
+In the chat in a terminal, `/doctor` shows what needs a look, `/bug` (also `/feedback`) prints the report and `/changelog` (also `/release-notes`) says what is new. None of them goes to the AI.
 
 ## Repairs
 
