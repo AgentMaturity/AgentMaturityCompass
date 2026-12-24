@@ -3219,6 +3219,10 @@ components:
         title:
           type: string
           description: The name that the person gave, or the first words of the first message.
+        named:
+          description: The person gave the title. Without this field the title holds words of the chat.
+          enum:
+            - true
         forkedFrom:
           type: string
           pattern: ^[a-f0-9]{64}$
