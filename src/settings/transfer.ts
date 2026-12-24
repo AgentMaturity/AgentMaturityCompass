@@ -58,9 +58,9 @@ export function readSettingsFile(text: string): Brought {
   const refused = (why: string): SettingsError => new SettingsError("FILE_REFUSED", 400, why);
   if (text.length > MOST_FILE_CHARACTERS) throw refused("This file is too large for a file with settings.");
   let parsed: unknown;
-  try { parsed = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { throw refused("AMC cannot read this file. Choose the file that you saved under Settings, Sets and moving."); }
+  try { parsed = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { throw refused("AMC cannot read this file. Choose a file with settings: one that AMC saved, settings.json of Claude Code or pi, or config.toml of Codex."); }
   const file = fileSchema.safeParse(parsed);
-  if (!file.success) throw refused("This is not a file with settings that AMC knows. Choose the file that you saved under Settings, Sets and moving.");
+  if (!file.success) throw refused("AMC does not know this file. Choose a file with settings: one that AMC saved, settings.json of Claude Code or pi, or config.toml of Codex.");
   return { title: "Settings from your file", ...whatFits(file.data.settings), lines: file.data.aboutMe ?? [] };
 }
 

@@ -22,6 +22,14 @@ A set changes only your own settings. It never changes a rule of the workspace, 
 
 **Bring settings from a file** shows what the file would change, each line with a tick. A setting that costs something or sends words to a company starts without its tick, and lines about you do too. Below the table AMC says what stays behind and why: a setting that this AMC does not have, a value that does not fit, or one that your organisation set. You need an account for this, because AMC keeps your settings there.
 
+### From Claude Code, Codex or pi
+
+**Bring settings from a file** also reads the settings file of another program: `.claude/settings.json` of Claude Code, `.codex/config.toml` of Codex, or `.pi/agent/settings.json` of pi, all in your home folder. In a terminal, `amc settings import --from claude` finds the file itself. The same works with `codex` and `pi`.
+
+AMC takes over how things look, how hard the AI thinks, notices, your editor, and the line in your commits. Other areas have their own way: skills, helpers and tool servers on **Bring your things**, and stricter rules with `amc rules bring`. The other program stays as it is.
+
+Some things never come along: keys and sign-ins, a rule that allows something, and a mode that asks less. AMC names each line that stays behind and says why. It does not show the value.
+
 ## Where AMC keeps your settings
 
 AMC keeps only what you changed, in one file for each person. The file is in the AMC home folder (`AMC_HOME`, or `~/.config/amc`) and never in a project:
@@ -86,6 +94,7 @@ amc settings sets --keep evening      # keeps your settings as they are now as a
 amc settings use careful              # shows what a set changes, asks, and changes it
 amc settings export mine.json         # saves your settings in a file, and never writes over one
 amc settings import mine.json         # shows what a file changes, asks, and changes it
+amc settings import --from codex      # does the same with the settings of Codex here, or of claude or pi
 amc settings undo                     # takes back your last change, and after it the one before
 ```
 
@@ -107,7 +116,7 @@ The routes under `/api/v1/settings` work on the file of the signed-in person. No
 | `POST /api/v1/settings/sets` | Keeps the settings as a set: `{"name":"evening"}`. `sets` in the answer of the first route holds all of them, with the values |
 | `DELETE /api/v1/settings/sets` | Removes a set of the person: `{"name":"evening"}` |
 | `GET /api/v1/settings/file?aboutMe=yes` | The words of the file. Without `aboutMe` it has no lines about the person |
-| `POST /api/v1/settings/file` | Reads such a file: `{"text":"…"}`. It changes nothing. The answer has `values`, `lines` and what is `left` with the reason |
+| `POST /api/v1/settings/file` | Reads such a file, or one of Claude Code, Codex or pi: `{"text":"…"}`. It changes nothing. The answer has `values`, `lines` and what is `left` with the reason |
 | `GET /api/v1/settings/chat?provider=&model=&tools=` | What a new chat with this AI can choose, and what it starts with |
 | `GET /api/v1/policy/settings` | The settings of the workspace, with the signed file each one stands in |
 | `POST /api/v1/policy/settings` | An owner changes some of one file: `{"values":{"records.copy-warning":3},"seen":"<digest from the answer above>"}`. AMC answers 409 `WEAKER_NEEDS_YES` with a sentence when the change makes it less strict. `"confirmed":true` does it |

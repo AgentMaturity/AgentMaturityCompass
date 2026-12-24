@@ -4,7 +4,8 @@ import { forgetSet, keepSet, settingsSets } from "./settings/profiles.js";
 import { isSettingId, settingAt, type SettingId } from "./settings/register.js";
 import { changeSettings, lastChange, SettingsError, settingsOf } from "./settings/settingsStore.js";
 import { inWords, type SettingValue } from "./settings/settingTypes.js";
-import { bringLines, MOST_FILE_CHARACTERS, readSettingsFile, settingsFile } from "./settings/transfer.js";
+import { PROGRAM_FILES, readAnySettings } from "./settings/otherPrograms.js";
+import { bringLines, MOST_FILE_CHARACTERS, settingsFile } from "./settings/transfer.js";
 import { assertAboutYouAllowed } from "./you/aboutYouPerson.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
@@ -67,15 +68,17 @@ export function registerSettingsSetsCommands(settings: Command, { answer, row }:
       }
       return `Your settings are in ${path}. The file holds no key and no password. Bring them to another AMC with: amc settings import ${path}`;
     }));
-  settings.command("import <file>").description("Show what a file with settings changes, and use it").option("--yes", "use it without a question").option("--about-me", "also take the lines about you in it")
-    .action((path: string, { yes = false, aboutMe = false }: { yes?: boolean; aboutMe?: boolean }) => answer((person, { workspace }) => {
-      const { values, lines, left } = readSettingsFile(fileText(path));
-      const { usual, careful } = withoutCareful(values), taken = aboutMe ? lines : [];
+  settings.command("import [file]").description("Show what a file with settings changes, and use it").option("--from <program>", "read the settings of claude, codex or pi on this computer").option("--yes", "use it without a question").option("--about-me", "also take the lines about you in it")
+    .action((named: string | undefined, { yes = false, aboutMe = false, from }: { yes?: boolean; aboutMe?: boolean; from?: string }) => answer((person, { workspace }) => {
+      const usual = from === undefined ? undefined : Object.hasOwn(PROGRAM_FILES, from) ? PROGRAM_FILES[from]!() : null, path = named ?? usual;
+      if (typeof path !== "string" || (named !== undefined && from !== undefined)) throw new SettingsError("INPUT_INVALID", 400, "Name a file, or a program: amc settings import --from codex. AMC knows claude, codex and pi.");
+      const { title, values, lines, left } = readAnySettings(fileText(path));
+      const { free, careful } = withoutCareful(values), taken = aboutMe ? lines : [];
       if (taken.length > 0) assertAboutYouAllowed(workspace);
       for (const { what, why } of left) console.log(escapeTerminalControls(`Stays behind: ${what}. ${why}`));
       for (const id of careful) console.log(`Stays behind: ${id}. ${settingAt(id).careful} Change it yourself with: amc settings set ${id}`);
       if (lines.length > taken.length) console.log(`The file has ${lines.length} lines about you. Take them with --about-me.`);
-      return useValues(person, workspace, usual, { yes, done: "Your settings are here now.", again: `amc settings import ${JSON.stringify(path)}`,
+      return useValues(person, workspace, free, { yes, done: `${title} are here now.`, again: `amc settings import ${from === undefined ? JSON.stringify(path) : `--from ${from}`}`,
         lines: taken.map(({ text }) => `About you: ${text}`), also: () => bringLines(person, taken, { workspace }) });
     }));
 }
@@ -92,7 +95,7 @@ function fileText(path: string): string {
 }
 
 /** A setting that costs something or sends words to a company does not come along with a file: the person chooses it by itself. */
-function withoutCareful(values: Values): { readonly usual: Values; readonly careful: readonly SettingId[] } {
+function withoutCareful(values: Values): { readonly free: Values; readonly careful: readonly SettingId[] } {
   const careful = Object.entries(values).flatMap(([id, value]) => isSettingId(id) && settingAt(id).careful !== undefined && JSON.stringify(value) !== JSON.stringify(settingAt(id).control.default) ? [id] : []);
-  return { usual: Object.fromEntries(Object.entries(values).filter(([id]) => !careful.includes(id as SettingId))), careful };
+  return { free: Object.fromEntries(Object.entries(values).filter(([id]) => !careful.includes(id as SettingId))), careful };
 }

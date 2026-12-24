@@ -3,6 +3,7 @@
 import { apiNativeRequest } from "../../api.js";
 import { html } from "../../look/html.js";
 import { btn } from "../../look/kit.js";
+import { table } from "../../look/parts/table.js";
 import { plainErrorText } from "../../plainError.js";
 import { planOf, showPlan } from "../several.js";
 
@@ -39,15 +40,19 @@ async function readFile(api, file) {
   };
   // A setting that costs something or sends words to a company starts without its tick.
   showPlan(api, { title, about: "This is what would change here. Take out the tick where you want to keep what you have.", rows: planOf(api, values), off: (one) => Boolean(one.careful),
-    left: left.map(({ what, why }) => [what, why]), also: aboutMe(lines), then: taken, done: "Your settings are here now." });
+    left: left.map(({ what, why }) => [what, why]), also: aboutMe(lines), then: taken, done: `${title} are here now.` });
 }
 
 export const moving = {
   id: "moving", group: "sets",
   lines: (_, s) => s.view.keeps ? [
     { title: "Save my settings as a file", text: "For another computer, or to keep. The file holds no key and no password.", find: "export download backup take along move sync json", control: btn("Save the file", { act: "moving-save" }) },
-    { title: "Bring settings from a file", text: "You see every change before it counts.", find: "import upload restore load json", control: btn("Choose the file", { act: "moving-choose" }) }
+    { title: "Bring settings from a file", text: "From AMC, Claude Code, Codex or pi. You see every change before it counts.", find: "claude codex pi move switch import upload restore load json", control: btn("Choose the file", { act: "moving-choose" }) }
   ] : [],
+  more: (_, s) => s.view.keeps && html`<details class="s-left"><summary>Where the other programs keep their settings</summary>
+    ${table(["Program", "File in your home folder"], [["Claude Code", ".claude/settings.json"], ["Codex", ".codex/config.toml"], ["pi", ".pi/agent/settings.json"]])}
+    <p>A name that begins with a dot is hidden. On a Mac, press ⌘⇧. in the window for choosing a file to see it.</p>
+    <p>Skills, helpers, tool servers and texts have a page of their own: <a href="./bring">Bring your things</a>. Keys, sign-ins and rules that allow something never come along.</p></details>`,
   acts: {
     "moving-save": (_, __, api) => api.ask("Save my settings as a file", "The file holds what you changed on this page, also words that you wrote here. It holds no key, no password and no rule of the workspace.",
       html`${btn("Save the file", { act: "moving-save-yes", val: "", go: true })}${btn("Save it with About you", { act: "moving-save-yes", val: "yes" })}`),
@@ -57,6 +62,6 @@ export const moving = {
       save("amc-settings.json", text);
       api.toast("“amc-settings.json” lies with your downloads.");
     },
-    "moving-choose": (_, __, api) => choose(api, ".json,application/json", (file) => readFile(api, file))
+    "moving-choose": (_, __, api) => choose(api, ".json,.toml,application/json", (file) => readFile(api, file))
   }
 };

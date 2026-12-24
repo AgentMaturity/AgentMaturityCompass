@@ -62,3 +62,4 @@
 .s-name .actions { margin-top: 12px; }
 .s-also { margin: 22px 0 8px; font-size: 18px; }
 .s-also ~ .s-tick { padding: 8px 0; }
+.s-left > p { margin-top: 14px; color: var(--ink-2); }

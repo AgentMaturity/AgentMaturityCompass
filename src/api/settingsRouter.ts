@@ -6,7 +6,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { forgetSet, keepSet } from "../settings/profiles.js";
 import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
-import { MOST_FILE_CHARACTERS, readSettingsFile, settingsFile } from "../settings/transfer.js";
+import { readAnySettings } from "../settings/otherPrograms.js";
+import { MOST_FILE_CHARACTERS, settingsFile } from "../settings/transfer.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
 import { chatView, NOBODY, settingsView } from "../settings/settingsView.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
@@ -66,7 +67,7 @@ export async function handleSettingsRoute(
       nothingAsked();
       if (person === null) throw new SettingsError("NO_PERSON", 403, NOBODY);
       const input = await bodyJsonSchema(req, words);
-      if (context.revalidateAuthority?.() !== false) apiSuccess(res, readSettingsFile(input.text));
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, readAnySettings(input.text));
     }
     else apiError(res, 404, "AMC does not know this address.", "NOT_FOUND");
   } catch (error) {
