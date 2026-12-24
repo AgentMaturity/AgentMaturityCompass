@@ -19,7 +19,8 @@ function saved(api, id, patch, before) {
   asKept(controlOf(id));
   api.draw({ ...patch, before });
   const one = settingAt(api, id), words = valueWords(one);
-  api.toast(`${one.title}${words && `: ${words}`}. Saved${one.file ? " for everybody here" : ""}.`, { button: UNDO });
+  api.toast(id !== SUGGEST ? `${one.title}${words && `: ${words}`}. Saved${one.file ? " for everybody here" : ""}.`
+    : api.state.kept.start ? "Everybody here finds this as Usual here. Nobody’s settings changed." : "You suggest nothing now. Nobody’s settings changed.", { button: UNDO });
 }
 async function takeBack(api, values) {
   const ids = Object.keys(values), one = settingAt(api, ids[0]);
