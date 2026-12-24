@@ -40,7 +40,7 @@ export async function changeSome(api, values, words) {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const short = (text) => text.length > 60 ? `${text.slice(0, 60)}…` : text;
 /** What a value is in words, also for the ones that a person typed. */
-const words = (one, value) => valueWords({ ...one, value }) || short(Array.isArray(value) ? value.join(", ") : value && typeof value === "object"
+export const words = (one, value) => valueWords({ ...one, value }) || short(Array.isArray(value) ? value.join(", ") : value && typeof value === "object"
   ? Object.entries(value).map(([name, text]) => `${name} = ${text}`).join(", ") : value) || "Nothing";
 
 /** The changes that these values would make: only the ones that differ from now, and none that the organisation decides. */
@@ -51,7 +51,7 @@ export function planOf(api, values) {
   });
 }
 
-const tick = ({ one, next }, off) => html`<label class="s-tick"><input type="checkbox" name="take" value="${one.id}"${!off(one) && html` checked`}>
+export const tick = ({ one, next }, off) => html`<label class="s-tick"><input type="checkbox" name="take" value="${one.id}"${!off(one) && html` checked`}>
   <span>${one.title}${one.careful && !same(next, one.control.default) && html`<small>${one.careful}</small>`}</span></label>`;
 
 let open = null;

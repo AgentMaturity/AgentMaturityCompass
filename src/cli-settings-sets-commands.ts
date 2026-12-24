@@ -1,9 +1,12 @@
 import type { Command } from "commander";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { forgetSet, keepSet, settingsSets } from "./settings/profiles.js";
+import { join } from "node:path";
+import { keptView } from "./settings/keptSettings.js";
+import { forgetSet, keepSet, settingsSets, type SettingsSet } from "./settings/profiles.js";
 import { isSettingId, settingAt, type SettingId } from "./settings/register.js";
 import { changeSettings, lastChange, SettingsError, settingsOf, settingsPath } from "./settings/settingsStore.js";
 import { settingsFromText, settingsText } from "./settings/handEdit.js";
+import { USUAL_HERE } from "./settings/startSettings.js";
 import { inWords, type SettingValue } from "./settings/settingTypes.js";
 import { PROGRAM_FILES, readAnySettings } from "./settings/otherPrograms.js";
 import { bringLines, MOST_FILE_CHARACTERS, settingsFile } from "./settings/transfer.js";
@@ -19,6 +22,12 @@ export interface SettingsCommandParts {
   readonly row: (person: string, workspace: string, id: string) => string;
 }
 type Values = Readonly<Record<string, SettingValue | null>>;
+
+/** The set of this workspace, when an owner suggests one, then the ready ones and the person's own. */
+function setsHere(person: string, workspace: string): readonly SettingsSet[] {
+  const start = existsSync(join(workspace, ".amc")) ? keptView(workspace).start : null;
+  return [...(start === null ? [] : [start]), ...settingsSets(person)];
+}
 
 /** Shows what these values would change, asks, and changes it. Without a terminal it changes nothing unless `yes` says so. */
 async function useValues(person: string, workspace: string, values: Values, { yes, done, again, lines = [], also }: { readonly yes: boolean; readonly done: string; readonly again: string; readonly lines?: readonly string[]; readonly also?: () => void }): Promise<string> {
@@ -53,13 +62,13 @@ export function registerSettingsSetsCommands(settings: Command, { answer, row }:
       if (keep !== undefined && remove !== undefined) throw new SettingsError("INPUT_INVALID", 400, "Use --keep or --remove, not both.");
       if (keep !== undefined) return `AMC keeps your settings as ${keepSet(person, keep, options)}.`;
       if (remove !== undefined) { forgetSet(person, remove, options); return `The set ${remove} is gone. Your settings stay as they are.`; }
-      return [...settingsSets(person).map(({ id, about }) => `${id}\n   ${about}`), "", "See what one changes, and use it: amc settings use careful"].join("\n");
+      return [...setsHere(person, options.workspace).map(({ id, about }) => `${id}\n   ${about}`), "", "See what one changes, and use it: amc settings use careful"].join("\n");
     }));
   settings.command("use <set>").description("Show what a set of settings changes, and use it").option("--yes", "use it without a question")
     .action((name: string, { yes = false }: { yes?: boolean }) => answer((person, { workspace }) => {
-      const set = settingsSets(person).find(({ id, title }) => id === name || title.toLowerCase() === name.toLowerCase());
+      const set = setsHere(person, workspace).find(({ id, title }) => id === name || title.toLowerCase() === name.toLowerCase());
       if (set === undefined) throw new SettingsError("SET_UNKNOWN", 404, `AMC has no set called ${name}. See them all: amc settings sets`);
-      return useValues(person, workspace, set.values, { yes, done: `You use ${set.title} now.`, again: `amc settings use ${JSON.stringify(set.id)}` });
+      return useValues(person, workspace, set.id === USUAL_HERE.id ? nothingCareful(set.values) : set.values, { yes, done: `You use ${set.title} now.`, again: `amc settings use ${JSON.stringify(set.id)}` });
     }));
   settings.command("edit").description("Change all your settings as text in your own editor").action(() => answer(async (person, { workspace }) => {
     if (!process.stdin.isTTY || !process.stdout.isTTY) throw new SettingsError("NO_TERMINAL", 409, "This opens your editor, so type it yourself in a terminal. For one setting: amc settings set look.theme dark");
@@ -92,10 +101,10 @@ export function registerSettingsSetsCommands(settings: Command, { answer, row }:
       const usual = from === undefined ? undefined : Object.hasOwn(PROGRAM_FILES, from) ? PROGRAM_FILES[from]!() : null, path = named ?? usual;
       if (typeof path !== "string" || (named !== undefined && from !== undefined)) throw new SettingsError("INPUT_INVALID", 400, "Name a file, or a program: amc settings import --from codex. AMC knows claude, codex and pi.");
       const { title, values, lines, left } = readAnySettings(fileText(path));
-      const { free, careful } = withoutCareful(values), taken = aboutMe ? lines : [];
+      const taken = aboutMe ? lines : [];
       if (taken.length > 0) assertAboutYouAllowed(workspace);
       for (const { what, why } of left) console.log(escapeTerminalControls(`Stays behind: ${what}. ${why}`));
-      for (const id of careful) console.log(`Stays behind: ${id}. ${settingAt(id).careful} Change it yourself with: amc settings set ${id}`);
+      const free = nothingCareful(values);
       if (lines.length > taken.length) console.log(`The file has ${lines.length} lines about you. Take them with --about-me.`);
       return useValues(person, workspace, free, { yes, done: `${title} are here now.`, again: `amc settings import ${from === undefined ? JSON.stringify(path) : `--from ${from}`}`,
         lines: taken.map(({ text }) => `About you: ${text}`), also: () => bringLines(person, taken, { workspace }) });
@@ -113,8 +122,9 @@ function fileText(path: string): string {
   }
 }
 
-/** A setting that costs something or sends words to a company does not come along with a file: the person chooses it by itself. */
-function withoutCareful(values: Values): { readonly free: Values; readonly careful: readonly SettingId[] } {
+/** A setting that costs something or sends words to a company does not come along from elsewhere: AMC names it, and the person chooses it by itself. */
+function nothingCareful(values: Values): Values {
   const careful = Object.entries(values).flatMap(([id, value]) => isSettingId(id) && settingAt(id).careful !== undefined && JSON.stringify(value) !== JSON.stringify(settingAt(id).control.default) ? [id] : []);
-  return { free: Object.fromEntries(Object.entries(values).filter(([id]) => !careful.includes(id as SettingId))), careful };
+  for (const id of careful) console.log(`Stays behind: ${id}. ${settingAt(id).careful} Change it yourself with: amc settings set ${id}`);
+  return Object.fromEntries(Object.entries(values).filter(([id]) => !careful.includes(id as SettingId)));
 }

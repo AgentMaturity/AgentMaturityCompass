@@ -9,6 +9,7 @@ import { btn } from "../look/kit.js";
 import { PARTS } from "./parts.js";
 import { controlOf, rowsOf, typedValue, valueWords } from "./rows.js";
 import { asKept, beforeOf, changeSome, here, namesOf, planActs, saving, settingAt, UNDO } from "./several.js";
+import { suggested, SUGGEST } from "./suggest.js";
 import { partView } from "./view.js";
 
 export const readKept = () => readApi("/api/v1/policy/settings").catch(() => null);
@@ -95,6 +96,13 @@ export const acts = {
     return change(api, id, value.includes(key) ? value.filter((one) => one !== key) : [...value, key]);
   },
   "set-words": (id, form, api) => change(api, id, typedValue(settingAt(api, id), form.elements.words.value)),
+  async "set-suggest"(_, form, api) {
+    const values = suggested(api.state, new Set([...form.querySelectorAll("[name=take]:checked")].map((box) => box.value)));
+    if (Object.keys(values).length === 0) return api.toast("Tick at least one line.");
+    api.shut();
+    await change(api, SUGGEST, values);
+  },
+  "set-suggest-none": (_, __, api) => change(api, SUGGEST, null),
   async "set-back"(id, _, api) {
     await change(api, id, null);
     (controlOf(id) ?? document.querySelector("[data-act=set-mine]"))?.focus({ preventScroll: true }); // the button is gone, and in this list the row as well

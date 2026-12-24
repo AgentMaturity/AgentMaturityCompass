@@ -41,6 +41,8 @@ const digest = { ...text, pattern: "^[a-f0-9]{64}$" };
 const keptView = full({
   settings: list(object({ ...words, id: text, from: { ...text, enum: ["default", "workspace"] }, file: { ...text, description: "The signed file it stands in." },
     at: { ...text, description: "Where it stands in that file." } }, [...always, "file", "at"])),
+  start: { type: ["object", "null"], description: "The set Usual here: what an owner suggests to everybody who works here. Send the wanted values to PATCH /settings. Null: nothing is suggested.",
+    properties: { id: text, title: text, about: text, values: { type: "object", additionalProperties: value } } },
   files: list(full({ file: text, seen: { type: ["string", "null"], description: "Send it back with a change. Null while nothing in this file can be changed." },
     problem: { type: ["string", "null"], description: "Why nothing in this file can be changed." } }))
 });

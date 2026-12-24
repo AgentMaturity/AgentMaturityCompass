@@ -9,6 +9,7 @@ import { firstView } from "./first.js";
 import { over, overView } from "./over.js";
 import { dataOf, linesOf, partsFor } from "./parts.js";
 import { backButton, row, rowsOf } from "./rows.js";
+import { SUGGEST } from "./suggest.js";
 
 const look = (theme, name) => html`<div class="y-look" data-theme="${theme}" aria-hidden="true">
   <div class="y-bartop"><i></i><i></i><i></i>${word(14)}
@@ -50,7 +51,8 @@ const lineWords = (line, group) => ({ ...line, group, line: true, name: line.tit
 
 /** What the page shows now, so that preferences.js reads only the parts that are on the screen. */
 export function shown(s) {
-  const rows = rowsOf(s), parts = partsFor(s.me), typed = (s.typed ?? "").trim();
+  // What an owner suggests has a line of its own in "Sets and moving".
+  const rows = rowsOf(s).filter(({ id }) => id !== SUGGEST), parts = partsFor(s.me), typed = (s.typed ?? "").trim();
   // Who looks for a setting or changed it sees it, also when Simple leaves it out of its group.
   const whole = (hits) => hits.map((one) => ({ ...one, pro: false }));
   if (typed) {

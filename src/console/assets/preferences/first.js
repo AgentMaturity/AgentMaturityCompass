@@ -6,12 +6,13 @@ import { back } from "../look/parts/facts.js";
 import { keepMyWork } from "../look/parts/account.js";
 import { owner } from "../self/facts.js";
 import { row, rowsOf } from "./rows.js";
+import { setsOf } from "./suggest.js";
 
 const step = (title, text, inside) => html`<li><h2>${title}</h2><p class="s-about">${text}</p>${inside}</li>`;
 
 /** @param {object} s the state of the settings page. @param {unknown} picture the picture that chooses dark or light */
 export function firstView(s, picture) {
-  const depth = rowsOf(s).find(({ id }) => id === "look.depth"), ais = s.data?.over?.ais, ready = s.view.sets.filter(({ mine }) => !mine);
+  const depth = rowsOf(s).find(({ id }) => id === "look.depth"), ais = s.data?.over?.ais, ready = setsOf(s).filter(({ mine }) => !mine);
   const connected = ais?.providers?.some(({ credential }) => credential?.configured) || ais?.start?.ais?.length > 0;
   return html`${back("./settings", "All settings")}<header class="lede"><h1 tabindex="-1" id="set-head">Set AMC up.</h1><p>Four short steps.</p>
       <p class="soft">Leave out what you do not need. Everything counts at once, and you can change it later.</p></header>

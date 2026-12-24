@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { PersonalFile, type PersonalFileOptions, type PersonalFileRefusal } from "../you/personalFile.js";
 import { isSettingId, settingAt, SETTING_IDS } from "./register.js";
+import { USUAL_HERE } from "./startSettings.js";
 import { fits, SettingsError, settingsFrom, settingsOf } from "./settingsStore.js";
 import { settingIdShape, storedValue, type SettingValue } from "./settingTypes.js";
 
@@ -78,7 +79,7 @@ export function settingsSets(person: string | null, options: PersonalFileOptions
 export function keepSet(person: string, words: string, options: PersonalFileOptions = {}): string {
   const named = name.safeParse(words);
   if (!named.success) throw new SettingsError("NAME_REFUSED", 400, "Give the set a name of at most 40 letters.");
-  if ([BALANCED, ...READY].some(({ id, title }) => [id, title.toLowerCase()].includes(named.data.toLowerCase()))) throw new SettingsError("NAME_TAKEN", 409, `AMC has a set called ${named.data} already. Choose another name.`);
+  if ([BALANCED, ...READY, USUAL_HERE].some(({ id, title }) => [id, title.toLowerCase()].includes(named.data.toLowerCase()))) throw new SettingsError("NAME_TAKEN", 409, `AMC has a set called ${named.data} already. Choose another name.`);
   const values = changedBy(person, options);
   if (Object.keys(values).length === 0) throw new SettingsError("NOTHING_CHANGED", 409, "You changed no setting yet, so there is nothing to keep.");
   file.change(person, kept => {

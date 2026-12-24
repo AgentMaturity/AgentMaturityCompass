@@ -33,6 +33,19 @@ The part **Sets and moving** has ready sets: Balanced, Careful, Quick, Thorough,
 
 A set changes only your own settings. It never changes a rule of the workspace, an agent, or a value that your organisation set. When a change costs something or sends words to a company, its line says so.
 
+### Usual here: what an owner suggests
+
+An owner can give everybody in the workspace a start. **Suggest my settings to everybody here** in the same part shows the settings that the owner changed, each with a tick. What stays ticked becomes the set **Usual here**. Everybody who signs in finds it first among the sets, also in the four first steps, sees each change, and decides. Nobody's settings change before they press.
+
+- Only a value that AMC names can stand there: on or off, a number, or one of the choices. Words that a person wrote stay with that person.
+- A setting that costs something or sends words to a company starts without its tick, for the owner and for each colleague. The terminal leaves it out and names it.
+- The suggestion stands in `.amc/ops-policy.yaml` under `startSettings`. AMC signs the change and leaves a signed note, as for the other settings of the workspace.
+- **Suggest nothing** takes it away. Who has used the set keeps the settings.
+
+In a terminal, in the folder of the workspace: `amc settings use usual-here`. An owner suggests with `amc settings set start.for-everybody look.theme=dark chat.effort=high`. This takes the place of what was suggested before.
+
+A value that nobody may change is something else: the organisation sets it in its managed policy, see below.
+
 ## Your settings in a file
 
 **Save my settings as a file** in the same part writes what you changed into `amc-settings.json`, for another computer or to keep. The file holds no key, no password and no rule of the workspace. It can hold words that you wrote in a setting. With **Save it with About you** it also holds your lines from the page About you.
@@ -141,7 +154,7 @@ The routes under `/api/v1/settings` work on the file of the signed-in person. No
 | `GET /api/v1/settings/file?aboutMe=yes` | The words of the file. Without `aboutMe` it has no lines about the person |
 | `POST /api/v1/settings/file` | Reads such a file, or one of Claude Code, Codex or pi: `{"text":"…"}`. It changes nothing. The answer has `values`, `lines` and what is `left` with the reason |
 | `GET /api/v1/settings/chat?provider=&model=&tools=` | What a new chat with this AI can choose, and what it starts with |
-| `GET /api/v1/policy/settings` | The settings of the workspace, with the signed file each one stands in |
+| `GET /api/v1/policy/settings` | The settings of the workspace, with the signed file each one stands in. `start` holds the set Usual here, or `null` |
 | `POST /api/v1/policy/settings` | An owner changes some of one file: `{"values":{"records.copy-warning":3},"seen":"<digest from the answer above>"}`. AMC answers 409 `WEAKER_NEEDS_YES` with a sentence when the change makes it less strict. `"confirmed":true` does it |
 
 `POST /api/v1/native-tasks` and its `fork` take `settings` for one chat. An unknown name gets 404 `SETTING_UNKNOWN`, a value that does not fit 400 `VALUE_REFUSED`, a value that the AI does not take 409 `AI_LACKS_VALUE`, and a setting of the organisation 403 `SET_BY_ORGANISATION`.
