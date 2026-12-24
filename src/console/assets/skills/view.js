@@ -135,7 +135,7 @@ function found(s) {
     ${[...addresses(p.addresses), ...restrictions(p.limits)].map(item => html`<li><i></i><span>${item}</span></li>`)}
     </ul><p class="soft">AMC cannot see everything. Your reading counts.</p>
     ${facts([["From", k.from], ["State", labels[k.state]], ["Files", k.files]])}
-    ${!s.readOnly && k.digest && k.state !== "refused" && btn(k.state === "ready" ? "Take it out of use" : "Remove it", { act: "q-out" })}</aside>`;
+    ${!s.readOnly && k.digest && k.from !== "AMC" && k.state !== "refused" && btn(k.state === "ready" ? "Take it out of use" : "Remove it", { act: "q-out" })}</aside>`;
 }
 
 export const use = k => k.start && html`<div class="q-do">
@@ -174,7 +174,7 @@ export function password(decision, name, skipped = false) {
     ${skipped && html`<p>You did not open every file. Check them before deciding.</p>`}
     ${secret("q-confirm", decision, label)}`;
 }
-const secret = (act, val, label) => html`<form data-act="${act}" data-val="${val}"><label class="field-in" for="q-word">Your password</label>
+export const secret = (act, val, label) => html`<form data-act="${act}" data-val="${val}"><label class="field-in" for="q-word">Your password</label>
   <input id="q-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">
   <div class="actions"><button type="submit" class="btn go">${label}</button>${btn("Not now", { act: "amc-shut" })}</div></form>`;
 

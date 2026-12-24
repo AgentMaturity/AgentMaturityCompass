@@ -12,6 +12,7 @@ import { addressesIn, rememberAddresses } from "./skillAddresses.js";
 import { judgeSkillFile, skillReader } from "./skillCatalog.js";
 import { DECIDERS_REL, noteSkillDecider, readSkillDeciders, type SkillDecider } from "./skillDeciders.js";
 import { addressesToRemember, foundIn, lookUpSkills, sentence, type SkillCard, type SkillEntry } from "./skillDesk.js";
+import { isReadyPlace } from "./readyTasks.js";
 import { scanSkill } from "./skillPrompt.js";
 import { bringSkillBack, isTaken, setSkillAside } from "./skillsRemoved.js";
 import { skillFilesDigest } from "./skillTree.js";
@@ -68,6 +69,7 @@ export function planSkillDecision(workspace: string, name: string, digest: strin
   const read = (entries: readonly SkillEntry[]): SkillEntry[] => entries.filter(one => one.card.name === name && one.card.digest === digest);
   const meant = read(named);
   if (meant.length === 0) throw changedMeanwhile("SKILL_CHANGED");
+  if (meant.some(one => isReadyPlace(one.place))) throw new StepRefusal(409, "SKILL_COMES_WITH_AMC", nothingChanged("This skill comes with AMC. Write your own with the same name, and yours takes its place."));
   if (decision === "accept" && meant.every(one => one.removed !== undefined && isTaken(one.place))) {
     throw new StepRefusal(409, "SKILL_PLACE_TAKEN", nothingChanged("Another skill with this name stands in its place. Remove that one first."));
   }

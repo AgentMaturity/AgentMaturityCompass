@@ -19,7 +19,7 @@ import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, scriptedAdapter, silentTra
 import { trustFolderForTest } from "./trustFolder.js";
 
 /** The skills of the made-up workspace, by what their `disallowed-tools` say. */
-const SKILLS: Readonly<Record<string, string>> = { strict: "[fs.write]", noshell: "[bash]", typo: "[Write]", plain: "" };
+const SKILLS: Readonly<Record<string, string>> = { strict: "[fs.write]", noshell: "[bash]", typo: "[Wirte]", fromclaude: "[Write]", absent: "ExitPlanMode", plain: "" };
 const HANDS_ON = ["delegate", "workflow", "delegate_continue"].map(name => ({ name, actionClass: "READ_ONLY" as const }));
 const ALSO_ALLOWED = [...HANDS_ON, { name: "skill.load", actionClass: "READ_ONLY" as const }, { name: "acp_delegate", actionClass: "DATA_EXPORT" as const },
   ...["acp_delegate_permission", "job_start", "terminal_open", "terminal_send"].map(name => ({ name, actionClass: "WRITE_HIGH" as const }))];
@@ -29,7 +29,7 @@ const claimant = () => ({ pid: process.pid, hostId: hostname(), bootId: randomUU
 
 export interface SkillChatWorkspace { readonly workspace: string; written(id: string): boolean; remove(): void }
 
-/** A trusted workspace with four skills, whose signed tools policy also allows skill.load and everything that hands work on. */
+/** A trusted workspace with these skills, whose signed tools policy also allows skill.load and everything that hands work on. */
 export function skillChatWorkspace(): SkillChatWorkspace {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "amc-skill-chat-"))), workspace = join(base, "workspace");
   mkdirSync(workspace);

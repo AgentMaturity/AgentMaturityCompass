@@ -97,6 +97,10 @@ it("what the owner brings from Claude Code waits, works in a chat after they acc
 
   expect((await bring("/undo", { undo: copied.body.data.undo })).body.data).toMatchObject({ takenBack: 2, of: 3, left: [{ name: "standup", why: "It was accepted since. Remove it under Skills." }] });
   expect((await cardOf("standup")).state).toBe("ready");
+  // The two that were taken back work where they are too, after one yes.
+  expect(await cardOf("git:undo")).toMatchObject({ state: "waiting", from: "Claude Code's folder" });
+  expect((await decide("git:undo", "accept")).body.data).toMatchObject({ state: "ready", start: "/git:undo" });
+  expect((await chat("/git:undo softly")).given).toContain("Explain how to undo the last commit: softly");
   expect(stateOf(`${home}/.claude`)).toEqual(before);
 }, 240_000);
 

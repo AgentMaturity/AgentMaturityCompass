@@ -1,4 +1,5 @@
 import YAML from "yaml";
+import { inAmcNames } from "./claudeToolNames.js";
 import { collapseStars, PATH_GLOB_LIMITS, pathGlobProblem } from "./skillPathGlob.js";
 
 /**
@@ -8,7 +9,8 @@ import { collapseStars, PATH_GLOB_LIMITS, pathGlobProblem } from "./skillPathGlo
  *
  * Fields follow Claude Code's names. `allowed-tools`, `model` and `effort` are parsed and shown but never applied:
  * workspace text cannot widen a signed tool policy or pick a route. So `allowed-tools` may name anything, as other programs
- * write it (`Bash(git diff:*)`). `disallowed-tools` only narrows, and is obeyed, so every item must be a tool's name.
+ * write it (`Bash(git diff:*)`). `disallowed-tools` only narrows, and is obeyed: every item names a tool, of AMC or of
+ * Claude Code (./claudeToolNames.ts), and one with a pattern behind it closes the whole tool.
  */
 export interface SkillFields {
   readonly name?: string;
@@ -21,8 +23,10 @@ export interface SkillFields {
   readonly argumentNames?: readonly string[];
   /** Reported only; never widens policy. */
   readonly allowedTools?: readonly string[];
-  /** Narrows the turn's toolset. */
+  /** Narrows the turn's toolset. By the names of AMC. */
   readonly disallowedTools?: readonly string[];
+  /** Its `disallowed-tools` name only some uses of a tool, and AMC closes the whole tool. */
+  readonly closesWholeTools?: true;
   /** HP-29: workspace-relative globs; the model is offered the skill only after the session read or edited a matching file. */
   readonly paths?: readonly string[];
   /** Reported only. */
@@ -54,9 +58,10 @@ export function hidesFrontmatter(raw: string): boolean {
 }
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
-const TOOL = /^[A-Za-z0-9_.:-]{1,128}$/;
 /** A relative glob: no leading slash, no `..` segment, no control characters, at most 256 characters. */
 const PATH_GLOB = /^(?![\\/])(?!(?:.*[\\/])?\.\.(?:[\\/]|$))[^\u0000-\u001f]{1,256}$/;
+/** A tool, and perhaps the uses that are meant: `Bash(rm *)`. A bracket inside the brackets is not understood. */
+const TOOL_USE = /^([A-Za-z0-9_.:-]{1,128})(\([^()]*\))?$/;
 const TEXT_MAX = 1_024;
 
 class FieldError extends Error {}
@@ -114,6 +119,16 @@ function reportedTools(value: unknown, written: unknown): readonly string[] | un
   if (value === undefined || value === null) return undefined;
   const tools = isText(value) ? value : isText(written) && written.length > 0 ? written : fail("allowed-tools must be a list or a string");
   return Object.freeze(typeof tools === "string" ? outsideBrackets(tools.replace(/^\[(.*)\]$/, "$1")) : [...tools]);
+}
+
+/** `disallowed-tools` by the names of AMC, and whether one of them named only some uses. What cannot be read fails, so no limit is lost. */
+function closedTools(value: unknown): Pick<SkillFields, "disallowedTools" | "closesWholeTools"> {
+  if (value === undefined || value === null) return {};
+  if (!isText(value)) return fail(Array.isArray(value) ? "disallowed-tools contains an item that is not a tool name" : "disallowed-tools must be a list or a string");
+  const items = typeof value === "string" ? outsideBrackets(value.replace(/^\[(.*)\]$/, "$1")) : value;
+  if (items.length > 64) return fail("disallowed-tools lists more than 64 items");
+  const uses = items.map(item => TOOL_USE.exec(item.trim()) ?? fail("disallowed-tools contains an item that is not a tool name"));
+  return { disallowedTools: inAmcNames(uses.map(use => use[1]!)), ...(uses.some(use => use[2] !== undefined) ? { closesWholeTools: true as const } : {}) };
 }
 
 /** HP-29 `paths`: relative globs, at most 16, each within the matcher's limits (runs of `*` collapsed first). */
@@ -195,7 +210,7 @@ export function parseSkillFrontmatter(front: string): { fields: SkillFields } | 
       ...(text(fields, "when_to_use") === undefined ? {} : { whenToUse: text(fields, "when_to_use")! }),
       ...(list(fields, "arguments", NAME, "argument name") === undefined ? {} : { argumentNames: list(fields, "arguments", NAME, "argument name")! }),
       ...(allowedTools === undefined ? {} : { allowedTools }),
-      ...(list(fields, "disallowed-tools", TOOL, "tool name") === undefined ? {} : { disallowedTools: list(fields, "disallowed-tools", TOOL, "tool name")! }),
+      ...closedTools(fields["disallowed-tools"]),
       ...(pathGlobs(fields) === undefined ? {} : { paths: pathGlobs(fields)! }),
       ...(text(fields, "model") === undefined ? {} : { model: text(fields, "model")! }),
       ...(text(fields, "effort") === undefined ? {} : { effort: text(fields, "effort")! })

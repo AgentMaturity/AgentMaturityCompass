@@ -232,7 +232,7 @@ export function finishCatalog<T>(steps: Generator<void, T>): T {
 }
 
 interface CatalogOptions {
-  readonly commands?: false;
+  readonly commands?: false | "only";
   readonly read?: typeof readContainedOrNull;
   readonly onlyName?: string;
 }
@@ -341,9 +341,9 @@ export function* skillCatalogSteps(roots: readonly string[], layout: CatalogLayo
     report("*roots", "", `Skill roots exceed the ${SKILL_CATALOG_LIMITS.roots} root limit.`);
   for (const input of roots.slice(0, SKILL_CATALOG_LIMITS.roots)) {
     const layerNames = new Set<string>();
-    // HP-29: a Claude Code skill root is read without the `commands` folder beside it.
+    // Claude Code's skills and its `commands` are read apart, so a link among the commands costs no skill.
     const layer: ReadonlyArray<readonly [string, Skill["kind"]]> = layout === SKILL_LAYOUT && opts.commands !== false
-      ? [[resolve(input), "skill"], [commandsRootFor(input), "command"]] : [[resolve(input), "skill"]];
+      ? [...(opts.commands === "only" ? [] : [[resolve(input), "skill"] as const]), [commandsRootFor(input), "command"]] : [[resolve(input), "skill"]];
     for (const [root, kind] of layer) {
       const observation = { sourcePath: root, status: "read" as "absent" | "read" | "incomplete" };
       observations.push(observation);

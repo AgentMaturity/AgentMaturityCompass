@@ -4,7 +4,7 @@ import { sha256Hex } from "../utils/hash.js";
 /**
  * `$ARGUMENTS` substitution for skills and command files (SH-EXT-05), Claude Code's dialect: `$ARGUMENTS` is the whole
  * argument text, `$ARGUMENTS[N]` and `$N` (0-based) are quote-aware words, `$name` is a declared argument fed
- * positionally, `${AMC_SKILL_DIR}` and `${AMC_WORKSPACE}` are paths, and `\$` is a literal dollar.
+ * positionally, `${AMC_SKILL_DIR}` and `${AMC_WORKSPACE}` are paths (`${CLAUDE_SKILL_DIR}` and `${CLAUDE_PROJECT_DIR}` too), and `\$` is a literal dollar.
  *
  * ONE PASS, LITERAL VALUES. Every placeholder is replaced by one regular-expression callback over the original body, so
  * a value containing `$0` or `$ARGUMENTS` is inserted as text and never expanded again. Values are inserted as typed
@@ -45,7 +45,8 @@ export function tokenizeSkillArguments(rest: string): string[] {
   return words;
 }
 
-const PLACEHOLDER = /\\\$|\$\{AMC_SKILL_DIR\}|\$\{AMC_WORKSPACE\}|\$ARGUMENTS\[(\d{1,2})\]|\$ARGUMENTS\b|\$(\d{1,2})\b|\$([A-Za-z_][A-Za-z0-9_]{0,31})\b/g;
+const SKILL_DIR = /^\$\{(?:AMC|CLAUDE)_SKILL_DIR\}$/, PATHS = /\$\{(?:AMC_SKILL_DIR|CLAUDE_SKILL_DIR|AMC_WORKSPACE|CLAUDE_PROJECT_DIR)\}/g;
+const PLACEHOLDER = /\\\$|\$\{(?:AMC_SKILL_DIR|CLAUDE_SKILL_DIR|AMC_WORKSPACE|CLAUDE_PROJECT_DIR)\}|\$ARGUMENTS\[(\d{1,2})\]|\$ARGUMENTS\b|\$(\d{1,2})\b|\$([A-Za-z_][A-Za-z0-9_]{0,31})\b/g;
 
 /** Quote-aware words; quotes that do not balance (`the user's bug`) fall back to whitespace words, never a refusal. */
 function wordsOf(rest: string): string[] {
@@ -54,14 +55,18 @@ function wordsOf(rest: string): string[] {
 }
 
 /**
- * THE PROMPT IS NEVER REFUSED FOR ITS SHAPE. A bare `/name` leaves the body exactly as written (as before SH-EXT-05, so
- * an `awk '{print $1}'` example survives). Otherwise the text is split into words only when a `$N`, `$ARGUMENTS[N]` or
+ * THE PROMPT IS NEVER REFUSED FOR ITS SHAPE. A bare `/name` fills only the paths and leaves the rest as written (so an
+ * `awk '{print $1}'` example survives). Otherwise the text is split into words only when a `$N`, `$ARGUMENTS[N]` or
  * declared `$name` placeholder needs them, and the argument caps bound only what is substituted.
  */
 export function renderSkillBody(body: string, init: { readonly rest: string; readonly argumentNames?: readonly string[];
   readonly skillDirectory?: string; readonly workspace: string }): RenderedSkillBody {
   const rest = init.rest.trim();
-  if (rest.length === 0) return { text: body, substituted: false, argumentsText: rest, argumentsSha256: sha256Hex(rest), renderedSha256: sha256Hex(body) };
+  const path = (blank: string): string => SKILL_DIR.test(blank) ? init.skillDirectory ?? "" : init.workspace;
+  if (rest.length === 0) {
+    const text = body.replace(PATHS, path);
+    return { text, substituted: false, argumentsText: rest, argumentsSha256: sha256Hex(rest), renderedSha256: sha256Hex(text) };
+  }
   const names = init.argumentNames ?? [];
   let words: string[] | undefined;
   const argument = (): string => {
@@ -76,8 +81,7 @@ export function renderSkillBody(body: string, init: { readonly rest: string; rea
   let substituted = false;
   const text = body.replace(PLACEHOLDER, (match, indexed?: string, positional?: string, name?: string) => {
     if (match === "\\$") return "$";
-    if (match === "${AMC_SKILL_DIR}") return init.skillDirectory ?? "";
-    if (match === "${AMC_WORKSPACE}") return init.workspace;
+    if (match.startsWith("${")) return path(match);
     if (indexed !== undefined || positional !== undefined) { substituted = true; return word(Number(indexed ?? positional)); }
     if (name !== undefined) { if (!names.includes(name)) return match; substituted = true; return word(names.lastIndexOf(name)); }
     substituted = true; return argument(); // $ARGUMENTS

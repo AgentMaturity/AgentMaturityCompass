@@ -9,11 +9,13 @@ import { isClosedPath } from "../toolhub/closedPaths.js";
 import { addressesIn, describeAddresses, rememberAddresses, type SkillAddresses } from "./skillAddresses.js";
 import { finishCatalog, skillReader, SKILL_CATALOG_LIMITS, type Skill } from "./skillCatalog.js";
 import { readSkillDeciders, type SkillDecider } from "./skillDeciders.js";
+import { strangeToolWords } from "./claudeToolNames.js";
+import { isReadyPlace } from "./readyTasks.js";
 import { toldAndLeftOut } from "./skillLoadTool.js";
 import { scanSkill } from "./skillPrompt.js";
 import { readSkillSwitches, SKILL_SWITCHES_REL, type OnlyWhenAsked } from "./skillSwitches.js";
 import { skillToolState, type SkillToolState } from "./skillToolGrant.js";
-import { governedSkillSteps, type GovernedSkill, type HeldSkill, type SkillInspection, type SkillReading } from "./skillTiers.js";
+import { governedSkillSteps, placeOfSkill, sharedAgentsFolder, type GovernedSkill, type HeldSkill, type SkillInspection, type SkillReading } from "./skillTiers.js";
 import { placeBefore, removedSkills, type RemovedSkill } from "./skillsRemoved.js";
 import { skillTreeDigest, TREE_CHANGED, type SkillFolderFile } from "./skillTree.js";
 import { scanSkillFile, scanSkillFiles, type SkillTreeScan } from "./skillTreeScan.js";
@@ -199,6 +201,7 @@ class Memory {
 
   from(name: string, place: string, digest: string | null, scope: GovernedSkill["governance"]["scope"]): string {
     const mark = this.trust === "corrupt" ? undefined : this.trust.marks[place];
+    if (isReadyPlace(place)) return "AMC";
     if (digest !== null && this.decider(reviewKey(place, digest))?.fromChat) return "Kept from a chat";
     if (mark?.origin === "imported") return `Brought from ${programOf(mark.from ?? "")}`;
     // A running chat marks every skill that is new or different since it began, whoever wrote it.
@@ -221,10 +224,9 @@ function whenLoaded(skill: GovernedSkill, flagged: boolean): Pick<SkillCard, "st
   if (flagged) return { state: "refused", why: TERMINAL_ONLY };
   const { tier } = skill.governance;
   return { state: "ready", why: [
-    tier === "signed" ? "It is signed with a key that this computer trusts." : tier === "reviewed" ? "This version was accepted on this computer." : "It belongs to this project, and this folder is trusted.",
+    tier === "builtin" ? "It comes with AMC." : tier === "signed" ? "It is signed with a key that this computer trusts." : tier === "reviewed" ? "This version was accepted on this computer." : "It belongs to this project, and this folder is trusted.",
     ...(skill.userInvocable !== false ? [] : [skill.disableModelInvocation === true ? "Only an AI could start it, and no AI may start it by itself, so nobody uses it now."
-      : `Only the AI can start it, not a person with /${skill.name}.`]),
-    ...((skill.disallowedTools ?? []).length === 0 ? [] : ["It switches tools off: a chat with tools uses it only when AMC has every tool that it names."])
+      : `Only the AI can start it, not a person with /${skill.name}.`])
   ].join(" ") };
 }
 
@@ -245,14 +247,30 @@ function whenHeld(held: HeldSkill, acceptedBefore: boolean, scan: SkillTreeScan 
   }
 }
 
-function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: SkillInspection): SkillEntry {
+/** What is different here from the program that the text was written for, and which copy of a name counts. `winner` is the place of the copy that loads instead. */
+function whatElse(one: GovernedSkill | HeldSkill, skill: Skill | undefined, state: SkillState, winner: string | undefined): readonly string[] {
+  const hidden = one.governance.shadows.filter(place => !isReadyPlace(place)), others = hidden.map(oneLine).join(", ");
+  const linked = "state" in one && one.state === "unreadable" && one.reason.endsWith("symbolic-link skill source refused");
+  return [
+    ...(skill === undefined ? [] : [
+      ...(/!`[^`\n]+`/.test(skill.body) ? ["This text wants to start a program. AMC does not do that. The AI reads the words as they stand."] : []),
+      ...(skill.closesWholeTools === true ? ["It closes only some uses of a tool. AMC closes the whole tool."] : []),
+      ...[strangeToolWords(skill.disallowedTools ?? [])].filter(words => words !== null)]),
+    ...(winner !== undefined ? [`Another copy with this name counts: ${oneLine(winner)}`] : []),
+    ...(linked && hidden.some(place => place.startsWith(sharedAgentsFolder("skills") + sep)) ? ["A link with this name hides the skill in ~/.agents/skills. Take the link away, and AMC can use that skill."]
+      : hidden.length > 0 && (state === "ready" || state === "waiting") ? [`This one counts, and not the other ${hidden.length === 1 ? "copy" : "copies"} with this name: ${others}`] : []),
+    ...(hidden.length < one.governance.shadows.length ? ["It takes the place of the one that comes with AMC."] : [])
+  ];
+}
+
+function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: SkillInspection, winner?: string): SkillEntry {
   const { name, governance: { treeSha256: digest, scope } } = one;
   const skill = "state" in one ? one.skill : one;
-  const place = realSkillPath(skill?.directory ?? one.sourcePath);
+  const place = skill === undefined ? realSkillPath(one.sourcePath) : placeOfSkill(skill);
   const scan = inspection?.scan ?? null, flagged = inspection?.instructions != null;
   const { state, why } = "state" in one ? whenHeld(one, memory.acceptedBefore(place), scan, flagged) : whenLoaded(one, flagged);
   return { place, ...(inspection && { inspection }), decided: memory.review(place, digest)?.decision ?? null, ...(skill === undefined ? {} : { skill }), card: {
-    name: oneLine(name), about: oneLine(skill?.description ?? ""), from: memory.from(name, place, digest, scope), state, why,
+    name: oneLine(name), about: oneLine(skill?.description ?? ""), from: memory.from(name, place, digest, scope), state, why: [why, ...whatElse(one, skill, state, winner)].join(" "),
     start: state === "ready" && skill?.userInvocable !== false ? `/${name}` : null,
     files: scan?.files.length ?? (skill?.kind === "command" ? 1 : 0), digest, ...memory.accepted(place, digest), onlyWhenAsked: one.governance.onlyWhenAsked ?? null,
     fitsTheList: state === "waiting" && digest !== null && !flagged && scan !== null && !scan.flagged && !scan.opaque } };
@@ -279,7 +297,7 @@ function* readDesk(workspace: string, name: string | undefined, read: SkillReadi
   const broken = catalog.problems.map((problem): HeldSkill => ({ name: problem.name, kind: "unknown", sourcePath: problem.sourcePath, state: "unreadable",
     reason: `it could not be read: ${oneLine(problem.reason)}`, governance: { tier: "unreviewed", scope: "amc", treeSha256: null, origin: null, shadows: [] } }));
   const found = [...catalog.skills, ...catalog.held, ...broken];
-  const standing = found.filter(one => !one.name.startsWith("*")).map(one => entryOf(one, memory, inspections.get(one.sourcePath)));
+  const standing = found.filter(one => !one.name.startsWith("*")).map(one => entryOf(one, memory, inspections.get(one.sourcePath), "state" in one ? catalog.skills.find(loads => loads.name === one.name)?.sourcePath : undefined));
   const version = ({ card }: SkillEntry): string => `${card.name}\n${card.digest}`;
   // One card for a version: the one that stands, or the one removed last.
   const seen = new Set(standing.map(version));

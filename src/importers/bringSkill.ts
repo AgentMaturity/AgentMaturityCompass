@@ -4,6 +4,7 @@ import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan
 import { lineFinder, secretRegions } from "../shield/redaction/redactSecrets.js";
 import { judgeSkillFile, SKILL_CATALOG_LIMITS, type Skill } from "../skills/skillCatalog.js";
 import { foundIn, sentence } from "../skills/skillDesk.js";
+import { strangeToolWords } from "../skills/claudeToolNames.js";
 import { scanSkill } from "../skills/skillPrompt.js";
 import { readSkillFolder, SKILL_SIGNATURE_FILE, skillFilesDigest, type SkillFolderFile } from "../skills/skillTree.js";
 import { keyLineOf, scanSkillFile, SKILL_FILE_FINDINGS_SHOWN } from "../skills/skillTreeScan.js";
@@ -70,6 +71,7 @@ function mayHoldKey({ path, bytes }: SkillFolderFile): string[] {
 function warningsOf(skill: Skill, main: SkillFolderFile, others: readonly SkillFolderFile[]): string[] {
   const text = main.bytes.toString("utf8"), top = text.slice(0, text.length - skill.body.length);
   const scanned = others.map(file => ({ file, scan: scanSkillFile(file.path, file.bytes) })), unread = scanned.filter(one => one.scan.kind !== "text").map(one => one.file);
+  const strange = strangeToolWords(skill.disallowedTools ?? []);
   const flagged = scanSkill(skill, text), risky = scanSkillFile(main.path, main.bytes).findings;
   return [
     ...[main, ...scanned.filter(one => one.scan.kind === "text").map(one => one.file)].flatMap(mayHoldKey),
@@ -81,7 +83,7 @@ function warningsOf(skill: Skill, main: SkillFolderFile, others: readonly SkillF
     ...(/!`[^`\n]+`/.test(skill.body) ? ["It holds a command that Claude Code runs before the AI reads the text. AMC does not run it: the AI reads the command itself."] : []),
     ...(/^hooks\s*:/m.test(top) ? ["It names hooks. AMC runs none of them."] : []),
     ...((skill.allowedTools ?? []).length === 0 ? [] : ["It names tools that may run without a question. AMC does not follow that."]),
-    ...((skill.disallowedTools ?? []).length === 0 ? [] : [`It switches tools off: ${skill.disallowedTools!.map(cleanLabel).join(", ")}. A chat with tools uses it only when AMC has every tool that it names.`])
+    ...((skill.disallowedTools ?? []).length === 0 ? [] : [`It switches tools off: ${skill.disallowedTools!.map(cleanLabel).join(", ")}.${strange === null ? "" : ` ${strange}`}`])
   ];
 }
 

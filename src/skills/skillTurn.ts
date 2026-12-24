@@ -11,6 +11,7 @@ import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../security/worksp
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { renderSkillBody, SkillArgumentError } from "./skillArguments.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
+import { strangeTools } from "./claudeToolNames.js";
 import { toolsClosedWith } from "../agent/nativeToolCapabilities.js";
 import { RUN_CODE_TOOL } from "../tools/toolPipeline.js";
 
@@ -102,8 +103,9 @@ export type PreparedSkillTurn =
 
 /**
  * Narrow a turn's registry by the loaded skill's `disallowed-tools` (SH-EXT-05), whoever starts it: a person with `/name`,
- * or the model with `skill.load` (its `narrow`). A name that is not registered is an ERROR, not a no-op: a restriction
- * that silently restricts nothing is worse than none. One that an earlier start of a skill closed is registered still, so
+ * or the model with `skill.load` (its `narrow`). A name that this run has no tool for is closed already when AMC knows
+ * it (`bash` in a folder without a shell). One that nobody knows is an ERROR, not a no-op: it is a typing mistake, and a
+ * restriction that silently restricts nothing is worse than none. One that an earlier start of a skill closed is registered still, so
  * a skill can be started twice. `allowed-tools` is never applied; workspace text cannot widen a signed policy.
  *
  * The ways around them are withheld with them (S8, `toolsClosedWith`): a delegated child composes its own toolset without
@@ -120,7 +122,7 @@ export function applySkillToolRestriction(registry: { defines(name: string, scop
   if (!turn.ok || turn.disallowedTools.length === 0) return undefined;
   const skill = `skill "${turn.loaded?.name}"`;
   if (turn.disallowedTools.includes(RUN_CODE_TOOL)) return `${skill} disallows ${RUN_CODE_TOOL}, the Code Mode transport, which cannot be restricted by name; list the tools it dispatches instead`;
-  const unknown = turn.disallowedTools.filter(name => !registry.defines(name, agentId));
+  const unknown = strangeTools(turn.disallowedTools).filter(name => !registry.defines(name, agentId));
   if (unknown.length > 0) return `${skill} disallows tools that are not registered for this run: ${unknown.join(", ")}; fix the frontmatter or run without the skill`;
   try { registry.restrict({ deny: new Set(toolsClosedWith(turn.disallowedTools)) }); }
   catch (error) { return `${skill}: its disallowed-tools could not be applied (${error instanceof Error ? error.message : "restriction refused"})`; }

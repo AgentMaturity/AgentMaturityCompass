@@ -15,6 +15,7 @@ import { toolsClosedWith } from "../agent/nativeToolCapabilities.js";
 import { governedSkillCatalog, newLayers, stillAsDecided, type GovernedSkill, type GovernedSkillCatalog } from "./skillTiers.js";
 import { openSkillSessionGuard, type SkillSessionGuard } from "./skillSessionGuard.js";
 import { renderSkillContext, renderSkillFile, scanSkill } from "./skillPrompt.js";
+import { renderSkillBody } from "./skillArguments.js";
 import { skillTreeDigest, TREE_CHANGED, type SkillFolderFile } from "./skillTree.js";
 import { keyLineOf, scanSkillFile, SKILL_TEXT_MAX } from "./skillTreeScan.js";
 import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
@@ -206,7 +207,8 @@ export function skillLoadTool(options: { readonly roots: readonly string[]; read
       if (!stillAsDecided(skill as GovernedSkill)) throw new NativeToolRefusal("skill.load", `skill "${name}" changed while it was being loaded, so it was not loaded`);
       close();
       allow(evidence);
-      return { ok: true, output: renderSkillContext(skill) };
+      const paths = renderSkillBody(skill.body, { rest: "", workspace: execution.workspace, ...(skill.directory === undefined ? {} : { skillDirectory: skill.directory }) });
+      return { ok: true, output: renderSkillContext(skill, paths) };
     })
   });
   // Read per request (the tool list is built for every model request): a `paths` skill appears once a matching file is touched.

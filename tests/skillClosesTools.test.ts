@@ -43,8 +43,19 @@ describe("a skill that closes tools, started by the AI itself", () => {
     const { offered, receipts } = await chat([load("a", "typo"), write("still"), textStep("Done.")], ["Use the typo skill."]);
     expect(offered[1]).toEqual(offered[0]);
     expect(written("still")).toBe(true);
-    expect(receipts).toEqual([expect.objectContaining({ decision: "deny", reason: expect.stringMatching(/^skill\.load refused: This skill closes tools, and AMC cannot close them here: .*not registered for this run: Write/) })]);
+    expect(receipts).toEqual([expect.objectContaining({ decision: "deny", reason: expect.stringMatching(/^skill\.load refused: This skill closes tools, and AMC cannot close them here: .*not registered for this run: Wirte/) })]);
     expect(JSON.stringify(receipts)).not.toContain("closedTools");
+  }, 60_000);
+
+  it("closes the tools of AMC for a name of Claude Code, and starts when this chat does not have the tool at all", async () => {
+    const { offered, receipts } = await chat([load("a", "absent"), load("b", "fromclaude"), write("late"), textStep("Done.")], ["Use both."]);
+    expect(offered[0]).toEqual(expect.arrayContaining(["fs.write", "apply_patch"]));
+    expect(offered[0]).not.toContain("plan_exit");
+    expect(offered[2]).not.toEqual(expect.arrayContaining(["fs.write"]));
+    expect(offered[2]).not.toEqual(expect.arrayContaining(["apply_patch"]));
+    expect(written("late")).toBe(false);
+    expect(receipts.slice(0, 2)).toEqual([expect.objectContaining({ decision: "allow", skill: "absent", closedTools: expect.arrayContaining(["plan_exit"]) }),
+      expect.objectContaining({ decision: "allow", skill: "fromclaude", closedTools: expect.arrayContaining(["fs.write", "apply_patch"]) })]);
   }, 60_000);
 
   it("changes nothing when the skill closes no tool", async () => {
