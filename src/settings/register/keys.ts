@@ -7,6 +7,12 @@ export const KEY_SETTINGS = {
     find: "enter return send submit newline new line shortcut", page: true, takesEffect: "now",
     control: { kind: "choice", values: { enter: "Sends", short: "Sends one line", mod: "Starts a new line" }, default: "enter" }
   },
+  "keys.while-busy": {
+    group: "keys", title: "What Enter does while the AI works",
+    help: "Your message can wait for the answer, or go into the running work of a chat with a folder. Cmd or Ctrl with Enter does the other one once, with Shift too when that sends already.",
+    find: "queue steer send enter interrupt", pro: true, page: true, takesEffect: "now",
+    control: { kind: "choice", values: { after: "After this answer", now: "Into the running work" }, default: "after" }
+  },
   "keys.spelling": {
     group: "keys", title: "Mark spelling mistakes",
     help: "In the message field of a chat. Your browser makes the marks. Some browsers can send text away to check it. That is a choice in the browser.",

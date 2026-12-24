@@ -45,7 +45,7 @@ import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, type ChatRoute } from "./nativeChatRoute.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
-import { createChatBox } from "./nativeChatBox.js";
+import { createChatBox } from "./nativeChatBox.js"; import { inWords, keysFor, readChatKeys } from "./nativeChatKeys.js";
 import { createChatDisplay, isSetupLine } from "./nativeChatDisplay.js";
 import { CHAT_NEXT_RUN_ENV, createNextRun } from "./nativeChatNextRun.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
@@ -188,7 +188,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const waiting = createChatWaiting();
   /** Words that go back into the box, or are named when this terminal has none. */
   let returned: readonly string[] = [];
-  const box = createChatBox({ terminal, output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
+  const box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
     completes: words => { const [found, word] = complete(words); return found.some(one => one !== word); }, picture: droppedPicture,
     // Ctrl+C belongs to the editor while it is open.
     edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
@@ -438,7 +438,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
     say(chalk.dim(process.env.TERM === "dumb"
       ? "Type /help for commands. Ctrl-C asks AMC to cancel or leaves an idle chat."
-      : "Type /help for commands. Tab completes them. Ctrl+J starts a new line. The up arrow brings earlier questions. Ctrl+C stops the AI, empties the box or leaves."));
+      : `Type /help for commands. Tab completes them. ${inWords(keysFor("line", readChatKeys(cwd)))} starts a new line. The up arrow brings earlier questions. Ctrl+C stops the AI, empties the box or leaves.`));
     say(chalk.dim("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it."));
     if (route.thinkingNote !== undefined) say(route.thinkingNote);
     if (saved !== null) say(`Continuing chat ${sessionId} with its original settings.`);

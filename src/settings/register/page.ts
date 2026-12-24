@@ -56,11 +56,5 @@ export const PAGE_SETTINGS = {
     help: "Questions that you keep in the chat, one on each line. Type / in an empty message to use one. A word in square brackets is a blank.",
     find: "prompt template snippet saved slash command placeholder", pro: true, takesEffect: "now",
     control: { kind: "list", most: 50, longest: 500, default: [] }
-  },
-  "keys.while-busy": {
-    group: "keys", title: "What Enter does while the AI works",
-    help: "Your message can wait for the answer, or go into the running work of a chat with a folder. Cmd or Ctrl with Enter does the other one once, with Shift too when that sends already.",
-    find: "queue steer send enter interrupt", pro: true, page: true, takesEffect: "now",
-    control: { kind: "choice", values: { after: "After this answer", now: "Into the running work" }, default: "after" }
   }
 } as const satisfies Record<string, Setting>;
