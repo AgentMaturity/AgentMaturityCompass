@@ -882,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1513,
+      "line": 1514,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -892,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1519,
+      "line": 1520,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2307,
+      "line": 2308,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2289,7 +2289,7 @@
     {
       "siteId": "src/sandbox/bwrapBackend.ts:rmSync:f311a1459737794d:1",
       "path": "src/sandbox/bwrapBackend.ts",
-      "line": 331,
+      "line": 334,
       "call": "rmSync",
       "source": "if (temporary) rmSync(temporary, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2355,7 +2355,7 @@
     {
       "siteId": "src/sandbox/seatbeltBackend.ts:rmSync:796fc8c32bc5e476:1",
       "path": "src/sandbox/seatbeltBackend.ts",
-      "line": 173,
+      "line": 174,
       "call": "rmSync",
       "source": "rmSync(profileDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2365,7 +2365,7 @@
     {
       "siteId": "src/sandbox/seatbeltNativeShell.ts:rmSync:046a6218d4127c76:1",
       "path": "src/sandbox/seatbeltNativeShell.ts",
-      "line": 228,
+      "line": 238,
       "call": "rmSync",
       "source": "if (launcher) rmSync(launcher, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2718,7 +2718,7 @@
     {
       "siteId": "src/studio/studioSupervisor.ts:unlinkSync:0bf9036c70f4fbce:1",
       "path": "src/studio/studioSupervisor.ts",
-      "line": 105,
+      "line": 106,
       "call": "unlinkSync",
       "source": "unlinkSync(filePath);",
       "status": "blocked-pending",
