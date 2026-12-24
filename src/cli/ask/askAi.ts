@@ -8,7 +8,7 @@ import { resolveChatSetup, type ChatSetupDeps } from "../../setup/nativeChatSetu
 import { NATIVE_FIRST_USE_PROVIDERS } from "../../setup/nativeFirstUseGuide.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
 import { aiName } from "../../you/aboutYouCompanies.js";
-import { AskRefusal, NO_AI, NO_KEY, NO_MODEL, NO_RECORD, NOTHING_EARLIER, UNKNOWN_AI } from "./askWords.js";
+import { ASK_WITH, AskRefusal, NO_AI, NO_KEY, NO_MODEL, NO_RECORD, NOTHING_EARLIER, UNKNOWN_AI } from "./askWords.js";
 
 export interface AskAi { readonly provider: string; readonly model: string | null }
 export interface EarlierRecord { readonly id: string; readonly ai: AskAi | null }
@@ -47,12 +47,12 @@ export interface AiChoice {
 }
 
 /** Asks a person for what is missing; without a person every question is answered with nothing, so nobody is waited for. */
-export async function findAi(choice: AiChoice, deps: ChatSetupDeps): Promise<AskAi> {
+export async function findAi(choice: AiChoice, deps: ChatSetupDeps, shown = ASK_WITH): Promise<AskAi> {
   const found = await resolveChatSetup(choice, deps);
-  if (found === null) throw new AskRefusal(choice.provider === undefined ? NO_AI : NO_MODEL(choice.provider));
+  if (found === null) throw new AskRefusal(choice.provider === undefined ? NO_AI(shown) : NO_MODEL(choice.provider, shown));
   const { provider, guide } = found;
-  if (guide.code === "PROVIDER_UNSUPPORTED") throw new AskRefusal(provider === "" ? NO_AI : UNKNOWN_AI(oneLineText(provider, 60), NATIVE_FIRST_USE_PROVIDERS));
-  if (guide.status === "needs-model") throw new AskRefusal(NO_MODEL(provider));
+  if (guide.code === "PROVIDER_UNSUPPORTED") throw new AskRefusal(provider === "" ? NO_AI(shown) : UNKNOWN_AI(oneLineText(provider, 60), NATIVE_FIRST_USE_PROVIDERS));
+  if (guide.status === "needs-model") throw new AskRefusal(NO_MODEL(provider, shown));
   if (guide.status === "needs-credential") throw new AskRefusal(NO_KEY(aiName(provider), guide.credential?.ref ?? nativeRouteDefaults(provider)?.defaultCredentialRef ?? "NAME"));
   if (guide.status !== "ready") throw new AskRefusal(guide.message);
   return { provider, model: provider === "stub" ? null : found.model ?? null };

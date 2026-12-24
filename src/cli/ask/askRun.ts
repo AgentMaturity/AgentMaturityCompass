@@ -63,7 +63,7 @@ function conflict(opts: AskOptions): string | null {
 }
 
 /** The home folder itself never becomes a workspace: AMC goes to its own folder there, and makes it only for a person. */
-function goToFolder(person: () => boolean): void {
+export function goToFolder(person: () => boolean): void {
   let own: string | null;
   try { own = homeFolder(person() ? "chat" : "status"); } catch (error) { throw new AskRefusal(error instanceof Error ? error.message : NEW_FOLDER); }
   if (own !== null) process.chdir(own);
@@ -83,18 +83,15 @@ async function questionOf(words: readonly string[], opts: AskOptions, host: AskH
   return fromPipe ? read + attached.prompt : read;
 }
 
-async function openKey(folder: string, person: boolean, host: AskHost): Promise<void> {
+/** The key of the folder: from the environment, from a named file, or from a person at the terminal. `nobody` decides when there is no person. */
+export async function openKey(folder: string, person: boolean, nobody: () => void): Promise<void> {
   if (!vaultExists(folder) || (process.env.AMC_VAULT_PASSPHRASE ?? "") !== "" || vaultStatus(folder).unlocked) return;
   if ((process.env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim() !== "") {
     unlockWithPassphraseFile(folder);
     if (!vaultStatus(folder).unlocked) throw new AskRefusal(WRONG_FILE);
     return;
   }
-  if (!person) {
-    const kept = openKeptFolder(folder, host.error);
-    if (!kept.opened) throw new AskRefusal(LOCKED[kept.reason]);
-    return;
-  }
+  if (!person) { nobody(); return; }
   const deps = defaultChatVaultDeps();
   const passphrase = await chatVaultPassphrase(folder, { ...deps, ask: async (_folder, opens) => {
     // The question goes to the error output: the output holds only the answer, and it may be a file.
@@ -153,7 +150,10 @@ export async function runAsk(words: readonly string[], opts: AskOptions, host: A
       host.setUp(folder, "default");
       host.error(SET_UP);
     }
-    await openKey(folder, person(), host);
+    await openKey(folder, person(), () => {
+      const kept = openKeptFolder(folder, host.error);
+      if (!kept.opened) throw new AskRefusal(LOCKED[kept.reason]);
+    });
     if (!person()) rememberNobodyHere(folder, host.error); // Also where a named file or the environment opened it.
     const agentId = resolveAgentId(folder), earlier = opts.continue || opts.from !== undefined ? earlierRecord(folder, agentId, opts.from) : null;
     const named = opts.ai !== undefined ? splitAi(opts.ai) : opts.provider !== undefined || opts.model !== undefined ? { provider: opts.provider, model: opts.model }

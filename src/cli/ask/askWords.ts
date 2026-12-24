@@ -4,8 +4,10 @@ import { KEPT_FOLDER_WORDS } from "../../vault/keptFolder.js";
 /** A reason to stop that a person can act on. Anything else that is thrown is a fault. */
 export class AskRefusal extends Error {}
 
-export const NO_AI = "AMC does not know which AI to ask. Name one, for example: amc ask --ai ollama/llama3.2 \"Your question\". Or open AMC, go to Connections and put the AI that you use most in first place.";
-export const NO_MODEL = (ai: string): string => `Name the model as well, for example: amc ask --ai ${ai}/<model> "Your question".`;
+/** The command that a sentence shows, with the AI in its place. */
+export const ASK_WITH = (ai: string): string => `amc ask --ai ${ai} "Your question"`;
+export const NO_AI = (shown = ASK_WITH): string => `AMC does not know which AI to ask. Name one, for example: ${shown("ollama/llama3.2")}. Or open AMC, go to Connections and put the AI that you use most in first place.`;
+export const NO_MODEL = (ai: string, shown = ASK_WITH): string => `Name the model as well, for example: ${shown(`${ai}/<model>`)}.`;
 export const UNKNOWN_AI = (ai: string, known: readonly string[]): string => `AMC does not know the AI company "${ai}". Before the slash it knows: ${known.join(", ")}.`;
 export const NO_KEY = (name: string, ref: string): string => `AMC has no key for ${name} yet. Add it once at a terminal: amc credentials set ${ref}. For a script, put it into the environment as ${ref}.`;
 export const NO_QUESTION = "Type a question after amc ask, or send one through a pipe.";

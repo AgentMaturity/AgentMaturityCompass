@@ -14,7 +14,9 @@ import { AGENT_ENV_MARKERS } from "../../src/vault/operatorContext.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { initWorkspace } from "../../src/workspace.js";
 
-export type Reply = string | { readonly tool: string; readonly input: Record<string, unknown> } | { readonly status: number } | { readonly cut: string };
+type Said = string | { readonly tool: string; readonly input: Record<string, unknown> } | { readonly status: number } | { readonly cut: string };
+/** A function writes the answer from the question, for example to give back a code that stands in it. */
+export type Reply = Said | ((asked: Sent) => Said);
 export interface Sent { readonly model: string; readonly options?: { readonly num_predict?: number }; readonly tools?: readonly { readonly function: { readonly name: string } }[];
   readonly messages: readonly { readonly role: string; readonly content: string }[] }
 
@@ -29,7 +31,7 @@ export async function standInAi(): Promise<StandIn> {
     let body = "";
     request.on("data", (part: Buffer) => { body += part.toString("utf8"); });
     request.on("end", () => {
-      const asked = JSON.parse(body) as Sent, reply = ai.replies.shift() ?? "OK";
+      const asked = JSON.parse(body) as Sent, next = ai.replies.shift() ?? "OK", reply = typeof next === "function" ? next(asked) : next;
       sent.push(asked);
       if (typeof reply === "object" && "status" in reply) { response.writeHead(reply.status, { "content-type": "application/json" }); response.end("{\"error\":\"words of another program\"}"); return; }
       const row = { model: asked.model, created_at: "2026-12-24T10:00:00Z" };

@@ -1,7 +1,8 @@
-/** Commands for work without a person in front of it: one question from a script, and AMC inside an editor. */
+/** Commands for work without a person in front of it: one question from a script, a review of a change, and AMC inside an editor. */
 import { Option, type Command } from "commander";
 import type { EditorOptions } from "./acp/editorSetup.js";
 import type { AskHost, AskOptions } from "./cli/ask/askRun.js";
+import type { ReviewOptions } from "./review/reviewCommand.js";
 
 const collect = (value: string, previous: string[] = []): string[] => [...previous, value];
 const more = (flags: string, words: string): Option => new Option(flags, words).helpGroup("More:");
@@ -61,8 +62,26 @@ function registerEditor(program: Command): void {
     });
 }
 
+function registerReview(program: Command, setUp: AskHost["setUp"]): void {
+  program.command("review")
+    .description("Let an AI look for mistakes in the changes of this folder.")
+    .argument("[names...]", "only these folders or files; - takes a change from a pipe")
+    .option("--ai <company/model>", "the AI to ask, for example ollama/llama3.2")
+    .option("--against <branch>", "everything since this branch left the other one, for example main")
+    .option("--diff <file>", "a file that git diff wrote, instead of the changes of this folder")
+    .option("--json", "print one JSON object for a program")
+    .addOption(more("--base-url <address>", "the address of your own AI server"))
+    .addOption(more("--credential <name>", "the name of the key to use, never the key"))
+    .addHelpText("after", "\nExamples:\n  amc review\n  amc review --against main\n  amc review -- src/api\n\nThe review is advice; it approves nothing. AMC changes no file.\nGuide: docs/REVIEW.md")
+    .action(async (names: string[], opts: ReviewOptions) => {
+      const { reviewHost, runReview } = await import("./review/reviewCommand.js");
+      await runReview(names, opts, reviewHost(setUp));
+    });
+}
+
 export function registerAutomationCommands(program: Command, setUp: AskHost["setUp"]): void {
   process.argv = withShortForm(process.argv);
   registerAsk(program, setUp);
+  registerReview(program, setUp);
   registerEditor(program);
 }

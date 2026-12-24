@@ -403,6 +403,13 @@ describe("amc eval cross-review", () => {
     expect(run.out).toContain("  line 1 (high): deletes\\u001b[2J data\\nnext Quote: \"rm -rf /var/data\"\n");
   });
 
+  it("says how much of a long text the reviewer read", async () => {
+    state.sessions.set("reviewer-session", [header("openai")]);
+    writeFileSync(diffPath, "+ const x = 1;\n".repeat(2000));
+    const run = await runCli(["eval", "cross-review", "--reviewer", "openai", "--reviewer-model", "gpt-x", "--diff", diffPath, "--author-provider", "anthropic"]);
+    expect(run.out).toContain("The reviewer read the first 16,384 of 30,000 characters. amc review reads a longer change in parts.\n");
+  });
+
   it("exits non-zero when the reviewer gave no readable verdict", async () => {
     await hosts({ vendor: "openai", mode: "echo" });
     const run = await runCli(["eval", "cross-review", "--reviewer", "acp:reviewer", "--diff", diffPath, "--author-provider", "anthropic"]);
