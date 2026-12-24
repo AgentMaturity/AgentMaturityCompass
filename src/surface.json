@@ -245,6 +245,7 @@
       "mcp serve",
       "mcp sign",
       "mcp test",
+      "mcp uses",
       "me",
       "me add",
       "me forget",
