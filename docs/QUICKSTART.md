@@ -1,6 +1,6 @@
 # Try AMC in a terminal
 
-Use the [source install](INSTALL.md#option-b-from-github-development) for this guide.
+Use the [source install](INSTALL.md#option-b-from-github-development) for this guide. For the browser, follow [one recorded action](START_HERE.md#first-recorded-action).
 In an empty folder, type `amc chat --provider stub --tools none`.
 Ask “What is missing from a meeting notice without a date?”
 AMC repeats your words to test recording. No AI answers. Type `/exit`, then `amc verify`.
@@ -8,7 +8,7 @@ If the key is unfamiliar, [check the fingerprint](GETTING_STARTED.md#pin-your-mo
 
 For a real answer, use `amc chat --tools none`, then choose the AI and model.
 For an agent with tools, read [the setup guide](NATIVE_AGENT_WORKFLOW.md) before giving access.
-To try AMC in the browser, follow [one recorded action](START_HERE.md#first-recorded-action).
+Run `amc up` for a private link to Chat on this computer. Use `amc down` in the same folder to stop it.
 
 ## Prerequisites
 
@@ -170,8 +170,7 @@ there and writes the kit; like the move below, that needs you at your own termin
 a code span and no rule word, so `amc harness show` reports zero listed sentences for the new `AGENTS.md` and
 `amc rules propose` proposes nothing from it.
 
-A folder you already set up with bare `amc` can move to the same setup in place: choose "Set up an agent that edits
-files and runs commands here" in the `amc` menu, or run `amc init --coding` there in your own terminal. It shows what
+A folder you already set up with bare `amc` can move to the same setup in place: choose **Set up file edits and commands (asks you first)** in the `amc` menu, or run `amc init --coding` there in your own terminal. It shows what
 the setup allows (the file tools never open `.env` or key files, but a command you approve can read anything your
 account can), changes nothing until you type the phrase it shows, keeps the folder's keys, records and history, and
 asks you to type a vault passphrase of your own and the owner's login (it never takes them from the environment or a
@@ -217,8 +216,8 @@ mkdir my-agent && cd my-agent
 amc
 ```
 
-In a project with files, type `amc` and choose **Give an agent a job**, or watch a signed-in helper.
-At home or in an empty folder, AMC starts Chat. For a score, run `amc --no-menu` in the project folder.
+In a project with files, type `amc` and choose **Give an agent a job** for the [guided example](A4_FORGE.md#try-one-task-before-asking-for-approval), or watch a signed-in helper.
+At home or in an empty folder, `amc` opens Chat in the browser. For a score, run `amc --no-menu` in the project folder.
 A new folder without a terminal needs `amc --yes` before AMC can set it up.
 
 On a clean project, the report can be signed and `VALID` while evidence readiness is `INSUFFICIENT_EVIDENCE`. This is the honest first baseline: the artifact is intact, but AMC has not yet observed enough execution evidence to support external claims.

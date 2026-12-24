@@ -2,9 +2,9 @@
 
 Start with a fictional task. Choose the kind of connection you need before sharing any real data.
 
-- **Watch tool calls.** In Studio, open **Other ways in** and choose **Watch an agent I already use**. Open **Connections** to check the provider and mode. An observe hook records events that reach it. It cannot stop the tool.
+- **Watch tool calls.** On Home, open **More** and expand **Watch an agent I already use**. Run the connection command in the workspace terminal. Choose **Open connections** to check the program and mode. An observe hook records events that reach it. It cannot stop the tool.
 - **Run a task in AMC.** Follow [Sign in with ChatGPT or use Claude](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md) for account, API and local model options. Signing in to a coding tool does not give AMC permission to reuse that tool’s private credentials.
-- **Enforce a rule.** Check [which controls each connection supports](adapters/CONTROL_MATRIX.md). Test an allowed action and a harmless action your policy should block. Open **Records** and check who recorded each result. An action outside the controlled path can escape both checks and recording.
+- **Enforce a rule.** Check [which controls each connection supports](adapters/CONTROL_MATRIX.md). Test an allowed action and a harmless action your policy should block. Open **Evidence** and check who recorded each result. An action outside the controlled path can escape both checks and recording.
 
 ## Watch Claude Code or Codex from a terminal
 

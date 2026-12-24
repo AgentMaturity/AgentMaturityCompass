@@ -1,14 +1,14 @@
 # Chat in AMC Studio
 
-Open **Chat** and choose **A folder**, or find **Run a task with files** (`/console/chat?chat=new&folder=1`). Existing `/console/native-tasks` bookmarks lead to Chat. In **Task settings**, choose an agent by name if several are available. Choose an AI. Open **A folder** again to review access and set a step limit. Pro also offers **Check setup** and optional checks. Write the job and press **Send**. Return through the chat list. When finished, open More and choose **Close and verify** to check the record. Read the answer separately for mistakes. AMC records the conversation in its evidence ledger. No DSH or Pi installation is required.
+Open a new **Chat**. Press **Only this chat** and choose **A folder** when available, or use **Find** to open **Run a task with files** (`/console/chat?chat=new&folder=1`). Existing `/console/native-tasks` bookmarks lead to Chat. In **Task settings**, choose an agent by name if several are available. Choose an AI. Open **A folder** again to review access and set a step limit. Press **Use these settings**. Pro also offers **Check setup** and optional checks. Write the job and press **Send**. Return through the chat list. When finished, open **More for this chat** at the top and choose **Close and verify** to check the record. Read the answer separately for mistakes. AMC records the conversation in its evidence ledger. No DSH or Pi installation is required.
 
 For a terminal example, run `amc agent-loop run "Check the recording path." --provider stub --tools none`. For a conversation, open **Chat** or run `amc chat`.
 
-Choose **Stand-in model (canned replies)** to try the workflow without a key or a charge. This exercises recording and task controls; it does not produce a real model answer. A demo chat can use this mode with no tools. Sign in as an authorized operator to use another AI or workspace tools.
+When **Which AI should answer?** opens, choose **Look first, with made-up answers** to try the workflow without a key or a charge. This exercises recording and task controls; it does not produce a real model answer. A demo chat can use this mode with no tools. A local chat can also use an available AI without an account. Sign in as an owner or operator for workspace tools.
 
 ## Connect a model
 
-As the local owner, open **Connections**. Choose **Connect an AI**, or **Connect something** then **An AI**. Choose **Paste a key**. In the terminal on the same computer, `amc credentials set ANTHROPIC_API_KEY` prompts for a key without showing it. The server can also read its environment. The local route `POST /api/v1/a4/connections/keys` saves a key too, for the owner signed in on this computer. AMC tests a key with its company first; [Saved model keys](VAULT.md#saved-model-keys) has the rules. Do not enter a secret into the task prompt. The page displays configuration metadata, never the credential value. Studio native tasks use the server environment and managed credential store; they exclude both project and user `.env` files.
+As the local owner, open **Connections**. Choose **Connect an AI** if you have none yet. Otherwise, choose **Connect something**, then **An AI**. Choose **Paste a key**. In the terminal on the same computer, `amc credentials set ANTHROPIC_API_KEY` prompts for a key without showing it. The server can also read its environment. The local route `POST /api/v1/a4/connections/keys` saves a key too, for the owner signed in on this computer. AMC tests the key when the company supports a test. Otherwise, the first question tests it. See [Saved model keys](VAULT.md#saved-model-keys) for the rules. Do not enter a secret into the task prompt. The page displays configuration metadata, never the credential value. Studio native tasks use the server environment and managed credential store; they exclude both project and user `.env` files.
 
 Select an AI company, and supply a model ID your account can access. Checking setup makes no request to the company. A saved key may still fail. The first answer tells you whether it works. Submitting a real task can incur provider charges. Browser requests cannot override provider origins, the native process command, environment variables or credential paths. For explicit operator-controlled custom provider origins, use the [native CLI workflow](NATIVE_AGENT_WORKFLOW.md).
 
@@ -30,7 +30,7 @@ Workspace tools require valid signed configuration and an approval policy with a
 
 Under an active compiled plan whose `identity-binding` requires an agent lease (`L0-IDN-01`), Studio mints a signed lease for each workspace-tools runtime it starts or resumes, hands it to that runtime alone and revokes it when the runtime stops and at archive. Such a task does not start when the active plan does not verify or no lease can be minted, for example because the lease signing key is unavailable; the task shows the reason. See [compiled-plan enforcement](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/catalog/COMPILER.md#activation-and-enforcement).
 
-**Run a task** cannot grant itself tools or raise limits. An owner can change the daily defaults in **House rules**, or use **Apply budgets** on [Budgets](BUDGETS.md). In **Connect something**, choose **A tool for agents** and then **Show the line for Terminal** after entering the details. Follow the [tool instructions](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PLUGINS.md#connect-a-tool-or-message-channel) in the terminal. The page cannot install an MCP server. See [native shell confinement](NATIVE_SANDBOX_UBUNTU.md) before enabling shell execution.
+A chat cannot grant itself tools or raise limits. An owner can change the daily defaults in **House rules**, or use **Apply budgets** on [Budgets](BUDGETS.md). In **Connect something**, choose **A tool for agents** and then **Show the line for Terminal** after entering the details. Follow the [tool instructions](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PLUGINS.md#connect-a-tool-or-message-channel) in the terminal. The page cannot install an MCP server. See [native shell confinement](NATIVE_SANDBOX_UBUNTU.md) before enabling shell execution.
 
 You can use a read-only workspace policy for repository review. The native runtime accepts a signed subset such as `fs.read`, `glob` and `grep` with matching `READ_ONLY` action classes; editing and shell tools need not be granted. In Pro, **Check setup** shows whether the AI can only read files. Open **A folder** and expand **Permissions and limits** to see each tool and its restrictions. Studio still requires its configured approval quorum for each workspace tool call. To change an existing policy, review its entries and path restrictions on the host, then use `amc tools sign`; resetting all tool defaults is unnecessary.
 
@@ -46,13 +46,13 @@ Check the recorded messages before you send another prompt. Resume does not repl
 
 An operator can make named checks available through `AMC_NATIVE_VALIDATION_CONFIG`, pointing to an explicit host JSON file. Programmatic Studio service composition can set `validationConfig` instead. Use the [native public-check configuration](NATIVE_AGENT_WORKFLOW.md#public-task-validation): schema version 1, one through eight checks, each with an ID, public title, command and bounded timeout. This configuration is operator input, not model-generated instructions or a hidden benchmark oracle. Its file path and commands are not returned to the browser.
 
-In **A folder**, under **Check the work with**, select the checks you want before starting a task. None are selected automatically. A file digest check needs `fs.read`. A command check needs `bash`. Both require the selected tool in the signed scope and the existing approval quorum. Demo and no-tools tasks cannot select them. Check selection creates no tool grant, and checks use the same policy, budget, sandbox and approval pipeline as native tool execution. They run sequentially after a normally completed model turn, without an automatic repair loop. A check's timeout cannot extend Studio's ten-minute turn deadline.
+In **Pro**, open **A folder** again. Under **Check the work with**, select the checks and press **Use these settings** before sending your message. None are selected automatically. A file digest check needs `fs.read`. A command check needs `bash`. Both require the selected tool in the signed scope and the existing approval quorum. Demo and no-tools tasks cannot select them. Check selection creates no tool grant, and checks use the same policy, budget, sandbox and approval pipeline as native tool execution. They run sequentially after a normally completed model turn, without an automatic repair loop. A check's timeout cannot extend Studio's ten-minute turn deadline.
 
-Studio pins the exact configuration-file digest and ordered check IDs in the signed task descriptor. Every follow-up and resume keeps that selection; a changed or unavailable configuration requires a new reviewed task. The browser accepts IDs and the displayed digest, never commands, config paths or environment overrides. Existing tasks created without validation retain **Not requested**, including after restart.
+Studio pins the exact configuration-file digest and ordered check IDs in the signed task descriptor. Every follow-up and resume keeps that selection; a changed or unavailable configuration requires a new reviewed task. The browser accepts IDs and the displayed digest, never commands, config paths or environment overrides. Existing tasks created without validation keep that setting after restart. AMC hides the checks when none were requested.
 
-The **Public validation** panel reports **Not requested**, **Pending**, **Selected checks passed**, **Selected checks failed** or **Validation unavailable** independently of model completion and evidence verification. It shows each check's title, actual exit code when known, timeout and recorded reason. A model ending `complete` can still have failed checks. Denied, canceled, timed-out, missing or unauthenticated check results never become a pass; an earlier turn's pass is not reused while a new admission awaits evidence.
+Under **Checks**, read the result beside each title. Look for **Passed**, **Failed**, **Waiting**, **Ran out of time**, **Unavailable** or **No result recorded**. Check the exit code and reason when shown. Check the answer and evidence separately. A model ending `complete` can still have failed checks. Denied, canceled, timed-out, missing or unauthenticated check results never become a pass; an earlier turn's pass is not reused while a new admission awaits evidence.
 
-Open **View check output** for the exact authenticated check-result payload. AMC checks its complete bytes against the signed digest before decoding or redacting the display. Displayed output is escaped, secret-redacted and capped at 16 KiB per check; shortened output is labeled. Pruned, unreadable, non-text, mismatched or over-2-MiB payloads are withheld with an explicit message and event reference. The displayed digest identifies original payload bytes, not redacted text. Use runtime records for evidence beyond this display bound. Passing the selected public checks establishes only their assertions, not general coding quality or full task correctness.
+Open **Check output** to read the available result. AMC checks its complete bytes against the signed digest before decoding or redacting the display. Displayed output is escaped, secret-redacted and capped at 16 KiB per check; shortened output is labeled. Pruned, unreadable, non-text, mismatched or over-2-MiB payloads are withheld with an explicit message and event reference. The displayed digest identifies original payload bytes, not redacted text. Use runtime records for evidence beyond this display bound. Passing the selected public checks establishes only their assertions, not general coding quality or full task correctness.
 
 ## Continue, cancel and recover
 
@@ -90,7 +90,7 @@ sessions can then be resumed without restarting Studio. No inspection or refresh
 replays a prompt, approves a tool, clears an uncertain submission, resets a budget
 or starts a replacement session.
 
-**Resume** reconstructs only Studio's own native approval and public-validation
+Resuming a chat reconstructs only Studio's own native approval and public-validation
 bindings under the task's original execution settings. Changed approval/tool/
 validation composition cannot be silently adopted, including on SQLite. Current
 signed policy, quota, owner/revision and browser controls still apply. A new turn
@@ -195,9 +195,8 @@ The browser withholds the previous transcript, validation outputs and verificati
 badge when authentication fails. A prior verification also expires when the
 observed store head changes; restore evidence and explicitly verify a new snapshot.
 
-Eligible JSONL sessions display **Session ready to resume** or **Interrupted
-session · recovery available**, with **Resume** available to their authenticated
-operator. Recovery preserves the original session and history. It acknowledges
+For eligible JSONL sessions, the signed-in operator can choose **Go on after a break**
+or **Recover interrupted chat** under **More for this chat** when offered. Recovery preserves the original session and history. It acknowledges
 unfinished work as interrupted or unknown, does not rerun previous effects, and
 waits for a new explicit turn. Task responses expose `recovery.eligible`,
 `recovery.state` and a public `recovery.message`; these are readiness information,
@@ -230,6 +229,8 @@ origin must be established by the operator, not inferred from the rendered label
 
 ### Reuse an answer or ask another AI
 
+Under a finished AI answer, an owner can choose **Keep this as a skill**. Read **The exact file** before choosing **Review and keep**. Enter your password and choose **Keep and accept**. For a second answer, open **More** and choose **Ask another AI** when offered.
+
 A signed-in owner or operator on this computer can read their own
 `GET /api/v1/native-tasks/{taskId}/draft?agentId=…`. It returns the revision,
 first question, last finished answer, its SHA-256 fingerprint, and folder and skill notes.
@@ -246,7 +247,9 @@ the turn route. Never switch on reload. A finished answer may repeat private inf
 
 ### Start a brief from a chat
 
-Read the private chat draft first. Use the person's first question for the editable job.
+Open **More** below the answer and choose **Let an agent do this**. Name the agent, review the job and choose **Save**. [Finish the plan](A4_FORGE.md#start-on-home).
+
+For the API, read the private chat draft first. Use the person's first question for the editable job.
 Folder and skill suggestions are notes. They grant no permission. A skill marked
 `review: true` has changed or is unavailable. Check it again before use.
 

@@ -11,7 +11,7 @@ The CLI, Dashboard, diagnostics, and Studio all read this chain. There is no sep
 
 ## Review a request in AMC
 
-Open **Approvals** and choose **For you**. Open a request and read the exact action, the agent and who asked. For a tool call, choose **Yes, approve** or **No**. Add your reason and choose **Record decision**. If the action needs a signature, use **Sign to decide** and check the statement before signing. In **Pro**, **Dry run only** cannot authorize a real action. Check **Decided** for your answer. Other reviewers may still need to act.
+Open **Approvals** and choose **For you**. Open a request and read the exact action, the agent and who asked. For a tool call, choose **Yes, approve** or **No**. You can add a reason. Choose **Record decision**. If the action needs a signature, use **Sign to decide** and check the statement before signing. In **Pro**, **Dry run only** cannot authorize a real action. Check **Decided** for your answer. Other reviewers may still need to act.
 
 In a terminal, start with `amc approvals list --agent <agentId> --status pending`. Follow the [CLI steps](#cli) to inspect the request and sign in as the reviewer.
 
@@ -19,7 +19,7 @@ In a terminal, start with `amc approvals list --agent <agentId> --status pending
 
 An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. When no rules exist, choose **Set up approval rules** or run `amc policy approval init`.
 
-Choose **See who decides what** to open **People and roles**. Owners can use **Change role** or **Take out** for an existing account. See [first account and invitations](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#people-and-programs).
+Choose **See who decides what** to open **People and roles**. You can also reach it from your picture menu. For local sign-in, people use their password. Owners also need an authenticator app. Owners can use **Change role** or **Take out** for an existing account. See [first account and invitations](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#people-and-programs).
 
 ## Flow
 
@@ -96,7 +96,9 @@ An exception or review is a recorded human decision, never a certification or a 
 
 ## Review a project plan
 
-In Studio, choose **Review plan and storage**. Check the project, the data it handles and the destinations at the displayed fingerprint before you decide. If the inbox cannot load the project, go to **Agent projects**. Ask the owner if the request has been replaced. [A4 Forge](A4_FORGE.md) explains changed settings and failed activations.
+Open **Approvals** and choose **For you**. Open the plan or sign-off request. Read the exact version and check who must decide. If you can decide, choose **Yes, approve**, **No** or **Ask for a change** when available. Write the required reason without secrets and choose **Record my answer**. Check **Decided** for your answer.
+
+For a request to switch on the rules, choose **Review plan and storage**. Check the project, the data it handles and the destinations at the displayed fingerprint before you decide. If AMC cannot match the request to a plan, choose **Check the current plan in Agent projects**. Ask the owner if the request has been replaced. [A4 Forge](A4_FORGE.md) explains changed settings and failed activations.
 
 When an electronic signature is required, choose **Sign decision** in the current project review. Read the statement and re-enter your password to sign. Each reviewer uses their own account. Check the recorded votes after a network interruption. A changed plan, replaced request or change in project membership can require another review. See [Signing in Studio](ELECTRONIC_SIGNATURES.md#signing-in-studio).
 

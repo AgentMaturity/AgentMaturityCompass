@@ -2,11 +2,11 @@
 
 Use AMC in an empty folder to try a chat. Choose a project folder to work with files you already have.
 For a test with made-up data, follow [one recorded action](START_HERE.md#first-recorded-action).
-The guided example needs a local owner. Choose **Use this example** if it appears.
+To try the guided example as a local owner, open **More** on Home and choose **Try a guided example**. Pick a field and choose **Use this example**.
 
 ## Install
 
-The command below builds the **public GitHub branch**. It prints the commit it installed. Two builds can show the same version number and have different screens. Use the commit to identify the build. If **Use this example** is missing, check that you signed in directly on this computer as a local owner in a writable workspace. On Agent projects, select **Choose a task**. Earlier builds may only offer the project form. For a preview checkout you already have, follow [the local build steps](INSTALL.md#by-hand-development) in that checkout.
+The command below builds the **public GitHub branch**. It prints the commit it installed. Two builds can show the same version number and have different screens. Use the commit to identify the build. If **Use this example** is missing, check that you signed in directly on this computer as a local owner in a writable workspace. Earlier builds may only offer the project form. For a preview checkout you already have, follow [the local build steps](INSTALL.md#by-hand-development) in that checkout.
 
 **Install the current source build.** You need git and Node.js (>=20, tested on 22 and 24) with Corepack. Node.js 20, 22 and 24 include Corepack; Node.js 25 and later do not, so install 22 or 24. On macOS or Linux, run:
 
@@ -36,12 +36,12 @@ The hosted installer pins the published 1.1.1 GitHub release and verifies the do
 
 ## Start: type `amc`
 
-Open a new terminal. In an empty folder, type `amc`. From home AMC normally uses `~/AMC` or `~/AMC-workspace`.
+Open a new terminal. In an empty folder, type `amc` to open Chat in your browser. From home AMC normally uses `~/AMC` or `~/AMC-workspace`.
 Read the folder line and open the private link on this computer. Use `amc down` where you started AMC to close it.
 
 In a folder with files, `amc` shows a menu. Some choices depend on your setup.
 
-- **Give an agent a job** opens the guided example after you agree.
+- **Give an agent a job** opens the guided example after you agree. This terminal shortcut needs a local owner. The button with the same name on Home starts a new plan.
 - **Chat with an AI in my browser** starts Chat. Ask “Which detail is missing from a meeting notice with no date?”
 - **Try made-up answers** checks the recorder without contacting an AI.
 - **Watch Claude Code** and **Watch Codex** appear for signed-in helpers. AMC asks before it changes project settings. The helper reports its own calls. AMC cannot block them in watch mode.
@@ -369,7 +369,7 @@ It signs with the workspace vault. When a passphrase is remembered, it first ask
 logins (for example after `amc init --coding`) use `amc user add` instead (`--force` replaces every login). Add more logins with `amc user add --username <name> --role <roles>`
 (see [RBAC](RBAC.md)).
 
-Open Chat to ask a question. Open Evidence to inspect what AMC wrote down.
+On Home, choose **Open Chat** to ask a question. Check where the message goes before you press **Send**. When **Recorded** appears below an answer, choose it to open **Evidence**.
 Check each answer against the input before you use it.
 
 The dashboard port is `AMC_DASHBOARD_PORT`, default 4173. If it is busy, AMC can use a free port. Type `amc status` for the address.
@@ -394,7 +394,7 @@ System Settings > Privacy & Security and choose Open Anyway. Studio keeps runnin
 
 ## Connecting Your Agent Framework
 
-[Try a program with a local model](agent-framework-compatibility.md#try-one-local-model) or see [the current SDK checks](agent-framework-compatibility.md). `amc adapters list` shows registered launchers. `amc adapters detect` checks binaries and host runtimes. Run a small task and look for a gateway request and response in **Records**. Use separate checks for graph state, approvals or real tool effects.
+[Try a program with a local model](agent-framework-compatibility.md#try-one-local-model) or see [the current SDK checks](agent-framework-compatibility.md). `amc adapters list` shows registered launchers. `amc adapters detect` checks binaries and host runtimes. Run a small task and look for a gateway request and response in **Evidence**. Use separate checks for graph state, approvals or real tool effects.
 
 ---
 
@@ -460,7 +460,7 @@ amc ingest ./external-agent-logs/ --type generic_json --agent imported-agent
 ### Scoring
 | Command | What it does |
 |---------|-------------|
-| `amc` | Full evidence-backed maturity score |
+| `amc run` | Run an assessment and save the result |
 | `amc quickscore --rapid` | Optional lightweight pulse check |
 | `amc quickscore --answers answers.json --json` | Non-interactive diagnostic from provided L0-L5 answers |
 | `amc score formal-spec <agent>` | Full formal maturity score |
@@ -623,7 +623,7 @@ Use `amc doctor` to check again.
 Check whether the agent has records that count toward the score.
 1. Run `amc evidence collect --first-run --runtime any -- node agent.js` to capture the first real run
 2. Or use `--json` to pipe in evidence programmatically
-3. Or run `amc` for a full local baseline
+3. Or run `amc --no-menu` for a full local baseline
 
 ### Python tests
 ```bash
@@ -657,7 +657,7 @@ cd platform/python && python3 -m pytest tests/ -q
 
 ## Next Steps
 
-1. **Run `amc`** — pick "Give an agent a job", "Watch Claude Code as it works" (or Codex), or "Score this folder" for your full baseline
+1. In a project folder with files, type `amc` and pick "Give an agent a job", "Watch Claude Code as it works" (or Codex), or "Score this folder" for your full baseline
 2. **Run `amc guide --go`** — generate and apply guardrails automatically
 3. **Run `amc doctor`** — check your environment
 4. **Run `amc setup --demo`** — explore with sample data

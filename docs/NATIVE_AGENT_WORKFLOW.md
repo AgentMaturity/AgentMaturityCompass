@@ -6,7 +6,7 @@ AMC runs its own model loop with workspace tools, approval gates, sessions, cont
 
 For a conversation, open **Chat** and type a question. Choose **Only this chat** to leave folders out. Press **Send**. When **Recorded** appears below an answer, open it to inspect the record. In the terminal, use `amc chat --provider stub --tools none` for made-up replies.
 
-For an agent job, use **Find** to open **Run a task**. Open **Task settings**, check the agent and choose **Check setup**. Review access before **Run task**. Use **Your tasks** to return and **Close and verify** to check the record. See [Run native AMC tasks in Studio](NATIVE_STUDIO_TASKS.md).
+For a job with files, use **Find** to open **Run a task with files**. In **Task settings**, check the agent. In **Pro**, choose **Check setup**. Review access before you press **Send**. Return through the chat list. Choose **More for this chat**, then **Close and verify** to check the record. See [Chat in AMC Studio](NATIVE_STUDIO_TASKS.md).
 
 To watch another program, open **Connect something** in **Connections** or use **Find**. Choose **An agent I already have**, then **Claude Code** or **Codex**. Follow the [browser and terminal steps](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#watch-claude-code-or-codex). Watching records events from that program. It does not put the program in charge of Chat.
 

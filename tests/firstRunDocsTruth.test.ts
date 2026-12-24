@@ -11,23 +11,40 @@ const readme = read("README.md");
 const gettingStarted = read("docs/GETTING_STARTED.md");
 const website = read("website/docs/getting-started.html");
 
-test("the first action gives an owner a working no-code path before the developer instructions", () => {
+test("the first action leads from Chat to evidence and a plan before the terminal instructions", () => {
   const start = read("docs/START_HERE.md").split("## First recorded action")[1]!.split("<!-- first-run:begin -->")[0]!;
   const preview = start.split("### Use a terminal")[0]!;
   expect(readme).toContain("(docs/START_HERE.md#first-recorded-action)");
   const desktop = read("scripts/desktop/StudioApp.m");
-  const setup = read("src/console/assets/ownerCheck.js");
-  const trial = read("src/console/assets/a4TrialView.js");
-  for (const [source, labels] of [
-    [desktop, ["Keep my work", "Make an account"]],
-    [setup, ["Protect your workspace", "Open my workspace"]],
-    [read("src/console/assets/a4ListPage.js"), ["Choose a task"]],
-    [read("src/console/assets/check-evidence.html"), ["Check the file", "Signature and run match your code."]],
-    [trial, ["Use this example", "Save and choose a model", "Sample reply", "Review this run", "Run sample",
+  const assets = (file: string) => read("src/console/assets/" + file);
+  const steps = preview.split("### Use your own AI")[0]!;
+  expect(steps.match(/^\d+\. /gm)?.length).toBeLessThanOrEqual(7);
+  expect(steps).not.toMatch(/\*\*(Build an agent|Choose a task)\*\*/);
+  for (const [file, labels] of [
+    ["home/view.js", ["Open Chat", "See an agent at work"]],
+    ["chat/bar.js", ["Send"]],
+    ["look/parts/ways.js", ["Which AI should answer?"]],
+    ["look/parts/waysView.js", ["Look first, with made-up answers"]],
+    ["chat/talk.js", ["Recorded", "Keep this as a skill", "More"]],
+    ["evidence/list.js", ["What AMC recorded"]],
+    ["chat/taskAddress.js", ["Yes, once"]],
+    ["chat/answers.js", ["Let an agent do this"]]
+  ] as const) for (const label of labels) {
+    expect(assets(file)).toContain(label);
+    expect(steps).toContain("**" + label + "**");
+  }
+  const guided = read("docs/DESKTOP_PACKAGES.md") + read("docs/A4_FORGE.md");
+  for (const [source, doc, labels] of [
+    [desktop, preview, ["Keep my work", "Make an account"]],
+    [assets("login/view.js"), preview, ["Protect your workspace", "Open my workspace"]],
+    [assets("home/view.js"), preview, ["Try a guided example"]],
+    [assets("make/briefView.js"), preview, ["Write the plan"]],
+    [assets("check-evidence.html"), guided, ["Check the file", "Signature and run match your code."]],
+    [assets("a4TrialView.js"), guided, ["Use this example", "Save and choose a model", "Sample reply", "Review this run", "Run sample",
       "Run on this Mac", "Save evidence", "Download offline checker", "Signature checked"]]
   ] as const) for (const label of labels) {
     expect(source).toContain(label);
-    expect(preview).toContain("**" + label + "**");
+    expect(doc).toContain("**" + label + "**");
   }
   for (const text of ["authenticator", "recovery codes", "fictional", "local owner", "on this computer", "ChatGPT", "Claude", "SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md"])
     expect(preview).toContain(text);

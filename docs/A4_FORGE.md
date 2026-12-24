@@ -6,20 +6,28 @@ Start with one job you can check. For example, ask your agent to draft a reminde
 
 | Stage | What you decide |
 | --- | --- |
-| **Aspire** | What is the job? Who is it for? When must the agent stop? |
-| **Assemble** | Which model, tools and data can it use? |
-| **Adapt** | Which limits apply, and what tests should it pass? |
-| **Activate** | Who can approve a release, deploy it and stop it? |
+| **Job** (Aspire) | What is the job? Who is it for? When must the agent stop? |
+| **Setup** (Assemble) | Which model, tools and data can it use? |
+| **Rules** (Adapt) | Which limits apply, and what tests should it pass? |
+| **Go live** (Activate) | Who can approve a release, deploy it and stop it? |
 
 AMC keeps a signed project history. Each approval names the exact version someone reviewed. A person’s assessment stays labelled as self-reported. Check correctness, safety and legal requirements separately before any real use. [See what deployment involves](#deployment-boundary).
 
 ## Start on Home
 
-On **Home**, choose **Give an agent a job**. You can also open **Agents** and choose **New agent** when it appears. On **Build an agent**, choose an industry pack. For a first example, choose **Digital Health Record**. One fictional record has a consent reference and the other has none. Check that the reply asks about the right record, copies its whole ID and leaves the consent decision open.
+On **Home**, choose **Give an agent a job**. You can also open **Agents** and choose **New agent**. An owner or operator can write the job or open the list of ideas beside the suggestions.
+
+To start from a finished AI answer in Chat, open **More** under the answer and choose **Let an agent do this**. Give the agent a name. Check the first question that AMC copied into the job. Edit it and choose **Save**. Notes about folders and skills give no access.
+
+Answer the five questions about the job, what the agent may read, who gets its answers, what it must avoid and how to judge the result. From Chat, fill in only what is missing. Choose the field and risk when asked. Choose **Write the plan**. You can read it before anything runs.
+
+To return, open **Agents**, select the agent and choose **Open the plan** on its **Tests** tab. Check the risk, who can approve and where the agent will work. Choose **Ask for approval** when ready. If AMC offers **Copy the message**, send it to the reviewers yourself. They can read and decide in [Approvals](APPROVALS.md#review-a-project-plan).
+
+Check who can say yes beside the plan. For real work with an Industry Pack, the author, requester and builders cannot approve their own work. Under the usual rules for regulated projects, finishing **Setup** takes two other people. One reviewer needs the auditor role to finish **Rules**. [Check the exact requirements](#approvals-and-separation-of-duties).
 
 - In the desktop demo, choose **Try the example**. Edit the reply and select **Check reply**. Try **Load sample reply** and check again. The demo runs the text rules locally without a model. It saves no project or assessment. Even a copy of the input can pass a wording check.
-- As the local owner of a writable workspace, choose **Review this task** to edit the job before choosing a model. **Build an agent** also lets you write your own job. An operator can start a project with the pack. Choose **View agent projects** on Home to inspect existing work.
-- On Home, use **Find** to open a page such as **Industry Packs**. In A4, use its search to find a project or pack. Press Command+K in the Mac app or Ctrl+K on Windows. Type `score` and a project name or agent ID to open its score history. In a writable workspace, builders can also use `test`, `tune` or `deploy` before a name. Use the arrow keys and Enter to open a result, or Escape to return. Save any edits first. Opening a panel starts no model run, assessment or deployment.
+- To try one job without making a full plan, [open a guided example](#try-one-task-before-asking-for-approval). Try **Health** and the Digital Health Record pack. One fictional record has a consent reference and the other has none. Check that the answer asks about the right record, copies its whole ID and leaves the consent decision open.
+- On Home, use **Find** to open a page such as **Industry Packs**. Press Command+K on a Mac or Ctrl+K on Windows to find a page. To find a project or pack in A4, choose **Find an agent** when available. Type `score` and a project name or agent ID to open its score history. In a writable workspace, builders can also use `test`, `tune` or `deploy` before a name. Use the arrow keys and Enter to open a result, or Escape to return. Save any edits first. Opening a panel starts no model run, assessment or deployment.
 
 ## First approval rules
 
@@ -33,15 +41,15 @@ Automation that calls `POST /api/v1/policy/approval/init` must use a signed-in o
 
 ## Try one task before asking for approval
 
-1. Sign in directly on this computer as the local Studio owner of a writable workspace. On Home, select **View agent projects**. From Agent projects, select **Choose a task**.
+1. Sign in directly on this computer as the local Studio owner of a writable workspace. On **Home**, open **More** and choose **Try a guided example**. For an existing draft, open the agent in **Agents** and choose **Tests**. On this page (Tune), choose **Try this job in the builder** if offered. For a first test, look for **Write the first test**.
 2. Pick a field and a starting point. You can also choose **Find a pack** and type a pack name or a word like `timetable`. Choosing a result opens the example. It does not call a model. Choose **Use this example** to edit a sample job, or **Write my own task** to start with an empty name, job and success check. The selected pack keeps its limits and approval requirements. Choose **General** for a simple draft. Say who will read the answer and what the agent must avoid. Use fictional details. When you reopen a draft with your own job, enter a fresh example before running it.
-3. Save the draft. Choose a sample reply to see the process without a model. For a real reply, use a local server, [an eligible ChatGPT plan](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md), a configured provider or a key for this run. A provider may charge you. **Find local models** reads model names only from the selected service on this computer. To use a [Claude subscription in Claude](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md#use-a-claude-subscription-in-claude), copy the prompt by hand. That comparison skips the direct run and earns no receipt.
-   To try a different version of the same problem, choose **Use changed facts**. Choose **Use original facts** to switch back. This keeps your connection and changes just the fictional input. Read the suggested checks again and select them if you want them. No request goes to a model when you switch.
+3. Choose **Save and choose a model**. Select **Sample reply** to check recording without a model. The sample repeats your input. For a real reply, use a local server, [an eligible ChatGPT plan](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md), an AI you already connected or a key for this run. The AI company may charge you. **Find local models** reads model names only from the selected service on this computer. To use a [Claude subscription in Claude](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md#use-a-claude-subscription-in-claude), copy the prompt by hand. That comparison skips the direct run and earns no receipt.
+   To try a different version of the same problem, choose **Use changed facts**. Choose **Use original facts** to switch back. This keeps your connection and changes only the fictional input. Read the suggested checks again and select them if you want them. No request goes to a model when you switch.
 4. Review the instructions, example, model and destination. Check the text for personal information and secrets before sending. A reply can repeat your example. AMC keeps the task record in your workspace. Enter a key only in the dedicated key field. Studio passes that key to one model process and leaves it out of the project, task descriptor and receipt.
-5. If you want to check the reply offline, choose your text rules before you run the example. Keep the wording in plain text. Hidden characters that change how text reads can prevent export. Run once. The agent receives no tools. Compare the answer with the original example. Your assessment is a separate, self-reported comment.
-6. Select **Save evidence**. Save the signed record and keep the run check code in a separate trusted place. Download the offline checker from the same panel. This is enough to verify a record.
+5. If you want to check the reply offline, choose your text rules before you run the example. Keep the wording in plain text. Hidden characters that change how text reads can prevent export. For the sample, choose **Review this run** and **Run sample**. For a real answer, review the destination and run once. The agent receives no tools. Compare the answer with the original example. Your assessment is a separate, self-reported comment.
+6. Check for ticks beside **Complete reply recorded**, **One turn with no tools** and **Signature checked**. If a check has a dash, open the record and find out why. If a key is missing, [check the recorder fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) with the owner. Leave the result unverified until the check succeeds. Select **Save evidence**. Save the signed record and keep the run check code in a separate trusted place. Download the offline checker from the same panel. This is enough to verify a record.
 7. To repeat the text checks, save two more files before you leave the result. Choose **Save reply as text** and **Save text checks**. Studio offers each file when it matches the corresponding fingerprint in the signed record. Both files may contain private details. Review them before sharing. **Previous runs** can show a signed result without retaining your original wording.
-8. Open the checker in a recent browser, choose the evidence file, paste the code and select **Check the file**. After the signature check, open **Check a reply file**. Select the reply text and then the **Text checks file** for the same run. No internet access is needed.
+8. Open the checker in a recent browser, choose the evidence file, paste the code and select **Check the file**. For a run summary, look for **Signature and run match your code.** If the check fails, stop and confirm the file and code with the sender. After a match, open **Check a reply file**. Select the reply text and then the **Text checks file** for the same run. No internet access is needed.
 
 The checker repeats each rule on the saved reply. It shows which rules passed and which missed. If the result cannot be reproduced, confirm that all three files came from the same run and are unchanged. An extra space or line break matters. Review the facts even if every rule passes.
 
@@ -55,7 +63,7 @@ The guided route saves an Aspire project. To return, select **Try this draft** o
 
 Choose **Continue in A4 Forge** on the result. Check the agent ID, pack and version above the four actions. Use the actions in this order for a first comparison.
 
-1. **Test** opens the available example or the build session. When **Set up a separate task** is offered, it opens Run a task with the same agent ID. Review its model and permissions before starting. This separate task has no approval from the project’s example. Read the input and the exact reply. A text rule may accept “Record A-7890” when it checks for the opening “Record A”. Check unfamiliar IDs character by character. The on-screen hint looks for short letter prefixes followed by digits. It can miss errors or flag valid codes. It leaves the signed rule result unchanged. On supported devices, some unchanged starter jobs also flag replies that appear to have the wrong number of sentences. Check the wording yourself.
+1. **Test** opens the available example or the build session. When **Set up a separate task** is offered, it opens Chat with the same agent ID. Review its model and permissions before starting. This separate task has no approval from the project’s example. Read the input and the exact reply. A text rule may accept “Record A-7890” when it checks for the opening “Record A”. Check unfamiliar IDs character by character. The on-screen hint looks for short letter prefixes followed by digits. It can miss errors or flag valid codes. It leaves the signed rule result unchanged. On supported devices, some unchanged starter jobs also flag replies that appear to have the wrong number of sentences. Check the wording yourself.
 2. **Tune** lets you change the draft or inspect the current stage, model, tools and limits. For a controlled test, choose **Tune and retest** on a complete, verified model reply from your current Aspire draft. Change one instruction. Check the model, input, destination and rules again before sending. Each new request can count against a plan or incur a charge. Keep the result page open through the retest.
 3. Compare the replies. With the same fictional input and matching signed rules, AMC shows which rules changed and whether the model or connection labels changed. **Open earlier run** opens the previous record. If AMC cannot recover private rule wording, supply it again. Pass counts describe wording only. For a fictional inbox, review a fresh batch after the edit. With the same model and connection labels, AMC compares only tickets with the same question, version, rule, request and expected action. Open **Compare those choices** to check newly missed tickets first. Different totals can reflect different tickets. Codex selects its model each time, so review those batches separately. Practice does not change maturity. After the project moves past Aspire or records a release, its owner can use **Test** and **View earlier tests** when no new example is available. If the pack changed since the project was saved, **Previous runs** can still show the original authenticated replies. Choose **Check saved record** to verify a closed run after restarting Studio and recover any signed text results. This does not send another prompt. Use **Save evidence** to export the record. Start a new example to use the current pack.
 4. **Score** reads the history for this agent across projects. **Check agent maturity** on a current, verified model reply opens the same history. Opening the panel or returning to the window checks history without starting an assessment. If the profile is missing, finish the Build step of Aspire. An owner or operator in a writable workspace can choose an evidence window and select **Run assessment** to save a diagnostic. Choose **Assessment settings** to include additional lifecycle questions on governance, traceability and operations. AMC offers the last question set again while Studio supports it. Check the selected set and window before each run. Changing either one prevents a direct comparison. A pack supplies industry context and does not change scoring weights. The assessment itself makes no model request. With no accepted evidence, review **Evidence to collect**. Use **Record a task for this agent** to open the same agent, review permissions and choose an authorized task. A model reply alone cannot establish maturity. After you close and verify a task, select **Back to A4 score**. Review the previous settings, then select **Run assessment** to count new evidence.
@@ -69,7 +77,7 @@ Choose **Continue in A4 Forge** on the result. Check the agent ID, pack and vers
    **Why does AMC still need a denied tool call?** A reviewer can stop a request before it reaches the tool. AMC records that decision and the task can show a denial. The Level 2 check for per-step tool access looks for a separate `TOOL_CALL_DENIED` entry in the tool audit log. Check the agent and the assessment window when reviewing those records. A denial by itself cannot establish a maturity level.
 
 5. Check the date, method, evidence sources and run ID under **How AMC assessed this agent**. Agent activity excludes audit entries. The counts by source include audit entries. The evidence count shows how many included questions had a match in the verified report. Choose **What matched** to see up to three examples. If the two most recent assessments have matching scope and verified coverage, AMC shows the previous count even when the evidence still cannot support a level. Open **What changed** when questions gain or lose evidence. Equal totals can hide a gain on one question and a loss on another. Older events can fall outside the window. A match says a question has evidence. It does not say that an answer was correct or a control was effective. Repeating the same task can leave coverage unchanged. Choose **Explore an evidence gap** for a question without a match and the guidance that was saved with the assessment. A displayed level is the average across areas on a scale of zero to five. Before showing a level, AMC rechecks the live ledger against the operator’s current trust settings and checks the saved history and claim. If a monitor pin is missing, compare the fingerprint with the one recorded at setup before running `amc trust pin-monitor` in the workspace. Choose **Check history** after resolving a trust issue. **Review layers and gaps** opens My agent. **Back to A4 score** returns to the project without starting an assessment. Improve one weak area and assess again using the same settings. **Compare by area** shows the two latest eligible results when the two most recent reports have matching scope, including the same window length, rubric and counted questions. An incomplete assessment or an intervening unsigned preview prevents comparison. Overlapping windows can contain the same observations. An increase alone cannot establish which change helped.
-6. To change work that has passed a gate, an owner can open **Tune** on the current stage. Choose an earlier stage when available. For an agent with a recorded release at Activate, choose **Model, tools or capabilities** to return to Assemble or **Operating rules or limits only** to start in Adapt if the build still matches. Give a reason without personal data, choose **Review change** and check the destination and the release ID before confirming. The earlier release stays in place. AMC refuses stale changes. Before a first release, reopening Aspire brings back the last Aspire answers. After release, use **Test → View earlier tests** to check saved replies and **Set up a separate task** to try the same agent. Follow the new stage, obtain fresh approvals and reassess the agent.
+6. To change work that has passed a gate, an owner can open **Tune** on the current stage. Choose an earlier stage when available. For an agent with a recorded release at Activate, choose **Model, tools or capabilities** to return to Assemble or **Operating rules or limits only** to start in Adapt if the build still matches. Give a reason without personal data, choose **Review change** and check the destination and the release ID before confirming. The earlier release stays in place. AMC refuses stale changes. Before a first release, reopening Aspire brings back the last Aspire answers. After release, open **Test** and choose **View earlier tests** to check saved replies and **Set up a separate task** to try the same agent. Follow the new stage, obtain fresh approvals and reassess the agent.
 7. **Deploy** opens the requirements for Activate. It does not send or deploy the agent. Choose **Go to release records** in Activate, then load the release, value and monitor views. Review the permissions, the exact release, approvals and target. A desktop workspace supports local testing and assessment. For deployment, start the project on the Compose or Helm installation where it will run. Expand **Deployment checks** when available to review the image and target limits. The operator applies the approved plan on the same Compose or Helm host that built the agent and records the outcome. Check whether the receipt is for staging or production in this cycle. A sign-off authorizes the next step. It does not record a deployment. The previous production release can remain active while a new candidate is in staging. Read the operator’s report alongside AMC’s check. A reachable service can be running a different release. An owner’s acknowledgement leaves expert review pending. A high score confers no permission to deploy and establishes no regulatory compliance.
 
 For automation, a signed-in workspace reader can request `GET /agents/<agentId>/status?view=assessment` using the exact agent ID. The response state is `setup`, `empty`, `untrusted` or `reported`. Treat a null level as withheld. AMC omits the claim fields if the stored result proposes a pass that the assessment cannot confirm. An untrusted response returns no assessment. The optional `MONITOR_UNPINNED` reason identifies a missing pin. A comparison marked `unavailable` omits previous levels. When the two reports have comparable, verified coverage, `comparison.coverageChange` includes `gained` and `lost` counts. `gains` and `losses` show up to three examples each when the current report has matching explanations. Missing counts mean the comparison is unavailable. The ordinary status response is unchanged. A score request before the agent has a profile returns HTTP 409 with `AGENT_CONTEXT_REQUIRED`.
@@ -84,7 +92,7 @@ The private option needs the full original text. If the reply is hidden, incompl
 
 ### Find a pack in your own words
 
-Choose **Build an agent → Find a pack**. Describe a fictional task in English, such as “Help me check missing patient consent forms.” Leave out real records and identifiers. This search compares your words with the pack names, topics, descriptions and examples in the browser. It does not call a model or decide which rules apply.
+On **Home**, open **More** and choose **Try a guided example**. Expand **Find a pack**. Describe a fictional task in English, such as “Help me check missing patient consent forms.” Leave out real records and identifiers. This search compares your words with the pack names, topics, descriptions and examples in the browser. It does not call a model or decide which rules apply.
 
 Use the arrow keys to move through suggestions and Enter to select one, or tap a result. Read the matching words and the pack's example. When you type a task of three or more words, **Start with my task** carries the description into the editable draft. A pack name opens its example. Change the description, audience and limits as needed. Add your own answer check. AMC saves the project when you choose **Save and choose a model**. Review **Find official sources** and the pack's questions with a qualified person before using it for real work.
 
@@ -227,9 +235,9 @@ Text checks use the full original reply, including field names.
 
 ### Run the same task with another example
 
-1. Start with **Build an agent**. Save the job, connect a model and run one fictional example. Compare the answer with the original input.
+1. Open the [guided example](#try-one-task-before-asking-for-approval). Save the job, connect a model and run one fictional example. Compare the answer with the original input.
 2. If a complete, verified reply meets your requirements, passes any text checks and is not marked for an AMC evidence ID, choose **Meets my check**. Open **Save this task for another day**. Review what will be shared and choose **Save task for next time**. Do this while the original check wording is still on screen.
-3. Next time, select **View agent projects** on Home, then **Choose a task**, open **Saved tasks** and select the draft. Enter a fresh fictional example or choose **Use the original input** while the box is empty. That button checks the original run and fills the box. You can edit it. The previous reply stays out of the request.
+3. Next time, open **More** on Home and choose **Try a guided example**. Open **Saved tasks** and select the draft. Enter a fresh fictional example or choose **Use the original input** while the box is empty. That button checks the original run and fills the box. You can edit it. The previous reply stays out of the request.
 4. Review the job, limits, model, example and checks again. Authorize just that run. AMC rechecks the earlier record and the saved settings. If the setup changed, open the draft, review it and save a new setup.
 5. Compare the two results. With signed text checks on both runs, Studio shows whether the request body and the reply text matched exactly. It names any check that stopped passing. For a repeatability test, enter the same fictional example. A different answer can be ordinary variation. Review the facts before acting.
 
@@ -297,7 +305,7 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
 3. **Start a project and run Aspire.** Sign in to AMC at the address `amc up` prints.
    On **Home**, choose **Give an agent a job**. You need the role of an owner or an operator. The API accepts
    `POST /api/v1/a4/projects` with `name` and `expertise`. See [Using the API directly](#using-the-api-directly).
-   Find existing projects with **View agent projects** or `amc a4 list`.
+   Find existing projects in **Agents** or with `amc a4 list`.
 
    That page asks five questions, one after the other: what the agent should do, what it may read, who gets its answers,
    what it must never do, and when an answer is good. Each answer becomes a sheet of paper in a folder, and you can change
@@ -319,7 +327,7 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    If something is missing from a list, ask a qualified reviewer how to proceed. A choice on this screen records what
    you told AMC. It does not establish which laws apply. Only answers you edit are submitted when you save.
 
-   **Starting from an Industry Pack.** The first question has three ideas and **All ideas**, a list of every Industry Pack
+   **Starting from an Industry Pack.** The first question offers up to three ideas. The button with the total opens every Industry Pack
    grouped by its field. Pick the idea closest to what the agent will do (or press **Build an agent with this pack** on a
    pack in the Industry Packs page). When the project opens, AMC fills four empty Aspire answers from the pack: the
    station, a risk appetite taken from the pack's risk tier (critical stays critical, very-high and high become high,
@@ -331,8 +339,8 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    You can tighten these controls. Start a separate project to change packs. **Use an example** never
    fills a field the pack suggests (the sector, the risk level, the governance and the rules to check), even when it is
    pressed before the pack's suggestions arrive. Pack content is experimental
-   and AI-drafted until a named expert signs it, and starting from a pack does not show the agent meets any rule. The
-   `amc` menu's "Build an agent for my industry (A4 Forge preview)" line starts AMC with the flag set and opens this form.
+   and AI-drafted until a named expert signs it, and starting from a pack does not show the agent meets any rule. In a project folder, the
+   `amc` menu offers **Give an agent a job** for the guided example. It starts AMC with the preview enabled.
 
    **One section at a time.** The project page keeps open only the section the next step needs, and the Approvals card
    while an approval is under way. Every other section of the stage, Members included, is under "Everything else in this
@@ -391,9 +399,9 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
 
 5. **Assemble and Adapt.** Assemble asks for capabilities, autonomy, the build provider (`stub` runs offline) and the
    path (`native`). Its Build starts one native build session; Review is refused (`409 A4_NOT_READY`,
-   `BUILD_SESSION_OPEN`) until the session's owner presses Close and verify on the Run a task page. Studio's
+   `BUILD_SESSION_OPEN`) until its owner opens **More for this chat** and chooses **Close and verify**. Studio's
    readiness says so before you press Review (`allowed.review` carries `BUILD_SESSION_OPEN`), so the panel's step is
-   **Close the build session**: its button opens that session on Run a task, and **Back to the agent project** returns. Its
+   **Close the build session**: its button opens the work in Chat, and **Back to the agent project** returns. Its
    completion needs two approvals and then an effect gate, `a4.assemble.apply`: the owner opens it on the stage's
    effect card (`POST …/stages/assemble/effects/a4.assemble.apply/open` with the completion `gateId`), two project
    approvers approve its request on that card (`POST …/approvals/<approvalRequestId>/approve`), and `amc a4 complete`
@@ -538,7 +546,7 @@ files read unsigned until that verifier admits the pinned notary.
   one OWNER and one user with both APPROVER and AUDITOR). With fewer, a gate cannot reach its quorum before it expires.
   Before you ask, AMC checks which active accounts can approve with their current workspace roles. It excludes
   authors and builders as the step requires. It also checks whether anyone eligible holds each required role. Two
-  owners who lack the auditor role cannot finish **Fit it to your rules** by themselves. In **Users**, an owner can
+  owners who lack the auditor role cannot finish **Fit it to your rules** by themselves. In **People and roles**, an owner can
   check a person's access. In **Members**, they can invite a suitable reviewer. Adding a member cancels the open
   request. Ask again after adding the person.
 
@@ -744,8 +752,8 @@ framework through a scaffold, connect instructions and a trace import.
   (`POLICY_UNVERIFIED`), still surface as the session's start error after the step is recorded. A build session that
   failed before its runtime opened a session, or never started, has nothing to resume: its owner presses Build again at
   Build (`allowed.review` carries `BUILD_RETRYABLE`), which runs every check a first Build runs and journals a new
-  session in a new revision. A session that opened and then failed is resumed on Run a task instead (Release for
-  later, then Resume session), never replaced. Propose already leaves such checks out of the plan and lists them as
+  session in a new revision. If the work started and then failed, resume it in Chat. Choose **Put aside for later**,
+  then **Go on after a break**. This keeps the original record. Propose already leaves such checks out of the plan and lists them as
   unsupported (`NOT_IN_VALIDATION_CONFIG`, `VALIDATION_SCOPE_REQUIRED`), and builds the prompt from the capabilities with
   control characters removed, cut by code point.
   With the `stub` provider and autonomy `act_with_approval`, the stub calls the first tool it is offered; when that
@@ -1008,7 +1016,7 @@ the agent's prompt pack.
 
   If a server or cloud service stores the evidence, or this workspace has settings already, ask the operator to verify the location, transfer permissions and provider destinations. Use `amc residency status` for details. For an active plan, `amc residency profile --out .amc/residency/profile.yaml` exports its pinned profile. An operator signs reviewed settings with `amc residency init --file <registry.yaml>`. Each profile includes the source of every answer, so changing an answer may change the profile digest.
 
-  If storage later stops matching the active plan, Studio holds new sessions for all projects. A4 Build and Run a task report `409 NATIVE_RESIDENCY_REFUSED`. Keep the plan paused while the owner checks the signed settings. The same restriction applies to `amc agent-loop run`.
+  If storage later stops matching the active plan, Studio holds new sessions for all projects. A4 Build and Chat report `409 NATIVE_RESIDENCY_REFUSED`. Keep the plan paused while the owner checks the signed settings. The same restriction applies to `amc agent-loop run`.
 
   The following example declares a local US location and a stand-in model. Check the real location and permission for your own task before using it.
 

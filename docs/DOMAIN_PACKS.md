@@ -6,7 +6,7 @@ AMC domain packs extend the base 244-question AMC rubric with industry-specific 
 
 1. In **Find**, open **Industry Packs**. Under **Pick your field**, choose a station and press **Open** beside a pack.
 2. Answer the questions and press **Score**. AMC skips unanswered questions. The result is self-reported. In a terminal, use `amc domain pack self-assess --pack <packId>`. The older `run` spelling still works.
-3. Choose **Review evidence for this station** to inspect records separately. To start a project with suggested rules, choose **Build an agent with this pack**. Review the choices before **Start an agent project**.
+3. Choose **Review evidence for this field** to inspect records separately. To start a project with suggested rules, choose **Build an agent with this pack**. Check the suggested job, answer the questions and review the choices before you press **Write the plan**.
 
 **Score** does not run tests against an agent. For that, use `amc domain pack test --pack digital-health-record --agent <agentId> --executed-attempts 1`.
 

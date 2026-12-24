@@ -1,6 +1,6 @@
 # Your first five minutes with AMC
 
-Start in an empty folder you own. Use made-up data while you learn what AMC records.
+Start in an empty folder you own. Follow [one recorded action](START_HERE.md#first-recorded-action) with made-up data while you learn what AMC records.
 
 ## Get AMC
 
@@ -17,7 +17,8 @@ Open a new terminal after the build. [Other installation options](INSTALL.md) in
 Type `amc`. The private link opens Chat on this computer. If it does not open, follow the link yourself.
 In your home folder AMC uses `~/AMC` or `~/AMC-workspace`. Read the folder line before you continue.
 
-Try “The clinic opens on Monday. What information is missing from this notice?”
+Type “The clinic opens on Monday. What information is missing from this notice?”
+Check where your words will go and press **Send**. If AMC asks which AI should answer, choose one. An online answer can cost money.
 Look for a question about opening hours. Reject an answer that invents the hours.
 
 ## Choose an AI
@@ -34,7 +35,7 @@ AMC repeats your words. Read the line under the answer. Type `/exit` to leave th
 In a project with files, `amc` shows a menu. Move with the arrow keys and press Enter.
 Available choices depend on your folder, AI keys and installed helpers.
 
-- **Give an agent a job** opens the [guided example](START_HERE.md#first-recorded-action) after you agree.
+- **Give an agent a job** opens the [guided example](A4_FORGE.md#try-one-task-before-asking-for-approval) after you agree.
 - **Try made-up answers** lets you see how recording works.
 - **Score this folder** uses records AMC already has. A new folder may have no score.
 - **Watch Claude Code** or **Watch Codex** appears when that helper is signed in.

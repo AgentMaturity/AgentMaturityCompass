@@ -3,7 +3,7 @@
 ## Starting from a terminal
 
 [Install the source build](INSTALL.md#option-b-from-github-development) for the current terminal commands.
-Type `amc` in an empty folder. It starts Chat on this computer.
+Type `amc` in an empty folder. It opens Chat in the browser on this computer. Type `amc up` to get the link directly.
 The private link works once. Type `amc account` to make the first account and `amc down` to close AMC.
 The packaged launchers below manage their own folders. Check the folder before looking for a record.
 
@@ -15,15 +15,15 @@ For Windows 10 or 11, follow [Try AMC Preview on Windows](WINDOWS_PREVIEW.md). C
 
 If you received **AMC Preview.app** directly from a local build you trust, open it to start a chat. The preview includes Node.js and the installed AMC package. Setup works without a terminal, an npm download or an AI account. This build has a local ad hoc signature. It has not been notarized by Apple.
 
-For the guided task below, choose **Keep my work**, then **Make an account**. Have an authenticator app ready. When **Protect your workspace** appears, scan the QR code or enter the setup key from **Can’t scan? Enter a setup key**. Enter the six digits, choose **Continue** and save your recovery codes somewhere private. Check **I saved my codes somewhere safe** and choose **Open my workspace**. Keep your setup key and recovery codes out of chats, shared drives and screenshots. You can [follow a worked example](START_HERE.md#first-recorded-action).
+To ask a question without an account, [start in Chat](START_HERE.md#first-recorded-action). For the guided task below, choose **Keep my work**, then **Make an account**. Have an authenticator app ready. When **Protect your workspace** appears, scan the QR code or enter the setup key from **Can’t scan? Enter a setup key**. Enter the six digits, choose **Continue** and save your recovery codes somewhere private. Check **I saved my codes somewhere safe** and choose **Open my workspace**. Keep your setup key and recovery codes out of chats, shared drives and screenshots. You can [follow a worked example](A4_FORGE.md#try-one-task-before-asking-for-approval).
 
-1. From Home choose **Build an agent**, then **Choose a task**. Pick a field, choose a fictional example and edit the task or limits.
-2. Choose **Built into this Mac app** if available to get an AI reply without an account. Or use **Sample reply** to see a copy of your input and check what AMC records. For your own model, pick a [supported connection](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). Keep real customer data out of this preview.
-3. Review the text and destination before sending it. Review the result against your success check.
+1. On **Home**, open **More** and choose **Try a guided example**. Pick a field and choose **Use this example**. Edit the job and limits, then choose **Save and choose a model**.
+2. Choose **Built into this Mac app** if available to get an AI reply without an AI account. Or use **Sample reply** to see a copy of your input and check what AMC records. For your own model, pick a [supported connection](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md). Keep real customer data out of this preview.
+3. Choose **Review this run**. Check the text and destination before sending it. For the sample, choose **Run sample**. Review the result against your success check.
 4. If **Signature checked**, **Complete reply recorded** and **One turn with no tools** have ticks, choose **Save evidence**. Save the check code separately. To check the words later, choose **Save reply as text**. To check on another computer, choose **Download offline checker**.
-5. Once the files have finished saving, choose **Check a saved file**. Pick the evidence file, paste the code and choose **Check the file**. The file stays on this Mac. If you saved the reply, open **Check a reply file** after the checker confirms the signature.
+5. Once the files have finished saving, return to the first page of the guided example and choose **Check a saved file**. Pick the evidence file, paste the code and choose **Check the file**. The file stays on this Mac. If you saved the reply, open **Check a reply file** after the checker confirms the signature.
 
-The first setup trusts the new workspace recorder. **Studio → Show Recorder Fingerprint** shows its identity. Keep a copy outside this Mac. In **Check a saved file**, you can open **Compare a workspace recorder** and paste those 64 characters. It checks which recorder the signer named. You still need the complete run check code from a trusted source. A signed record can show changes to a run. It cannot establish whether an answer is correct or a deployment is safe. The recorder and signing keys are on the same computer, so protect the Mac, its Keychain and your backups.
+The first setup trusts the new workspace recorder. Open the **Studio** menu and choose **Show Recorder Fingerprint** to see its identity. Keep a copy outside this Mac. In **Check a saved file**, you can open **Compare a workspace recorder** and paste those 64 characters. It checks which recorder the signer named. You still need the complete run check code from a trusted source. A signed record can show changes to a run. It cannot establish whether an answer is correct or a deployment is safe. The recorder and signing keys are on the same computer, so protect the Mac, its Keychain and your backups.
 
 AMC checks your signed settings before opening the workspace for normal use, even if Studio is running. If the check fails, quit and reopen the app. If the warning returns, keep the workspace intact and restore its signed settings from a trusted backup. The preview only opens on this Mac.
 
@@ -101,7 +101,7 @@ The native macOS build renders AMC in a native WebKit window. It needs macOS 13.
 
 1. AMC creates your workspace in `~/Library/Application Support/Agent Maturity Compass/workspace` and opens Chat. Anyone using this Mac login shares that chat identity.
 2. The window shows each stage as it starts. The version that installs with npm needs internet access and allows up to 15 minutes for the install. You can quit while it works.
-3. Choose **Studio > Keep my work**, then **Make an account** for owner access. Scan the code with your authenticator, enter the six digits and save the recovery codes. On later visits enter a fresh code to open Home.
+3. In the **Studio** menu, choose **Keep my work**, then **Make an account** for owner access. Scan the code with your authenticator, enter the six digits and save the recovery codes. On later visits enter a fresh code to open Home.
 
 Studio > Try the Demo switches to the view-only sample workspace. Studio > Open My Workspace returns to your private workspace. Only one runs at a time.
 
@@ -127,7 +127,7 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 ### Menus, quitting and errors
 
 - Studio menu: Reload (Command-R), Open in Browser (Command-O), Try the Demo or Open My Workspace, Stop AMC, Show Logs, Close Window. Window menu: Minimize (Command-M), Zoom, Bring All to Front. Help menu: AMC Help (opens https://agentmaturity.co/docs/) and Show Logs. The app menu has About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log, and the console account.
-- Quitting leaves a server that was already running open. Use **Studio > Stop AMC** to stop it. If the app started the server, you can stop it on quit or keep it running. **Do not ask again** saves that choice. AMC asks again before stopping if the latest check found work in progress or could not tell. In either case, keeping it running is the default. Quitting during startup cancels the launch.
+- Quitting leaves a server that was already running open. Choose **Stop AMC** in the **Studio** menu to stop it. If the app started the server, you can stop it on quit or keep it running. **Do not ask again** saves that choice. AMC asks again before stopping if the latest check found work in progress or could not tell. In either case, keeping it running is the default. Quitting during startup cancels the launch.
 - Closing the window leaves AMC open. Use the needle in the menu bar or the Dock icon to reopen it. The number counts decisions you can make. AMC checks every 30 seconds while the workspace is open. A missing number can also mean AMC could not check. The menu shows work in progress and lets an owner stop new work across the workspace after giving a reason. Work already sent may finish.
 - If startup fails, follow the action on screen. **Show Logs** opens `~/Library/Logs/Agent Maturity Compass/studio-launcher.log` in the standard app.
 - After an update to a new AMC version, the app clears its cached scripts and service workers before the first load, so an old cached console cannot run under the new one. Local storage stays. AMC clears the previous sign-in before opening a workspace.

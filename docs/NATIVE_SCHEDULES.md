@@ -49,7 +49,7 @@ For a first check, use the built-in scripted answer. It needs no subscription. R
 ```
 
 3. Run `amc native-schedule inspect-file inventory.json` and review the exact text. Use `amc native-schedule put inventory.json --expect-input-sha256 HASH --expect-digest DIGEST` with the returned file hash and the saved configuration digest. Review the new configuration. Use `amc native-schedule enable sample-inventory --expect-digest NEW_DIGEST` when ready.
-4. Open **Run a task** in Studio as the named owner. Check each occurrence, its answer and the signed record. To stop future occurrences, get the current digest with `list` and run `amc native-schedule disable sample-inventory --expect-digest DIGEST`. An active occurrence must be stopped or finished separately.
+4. As the named owner, open **Chat** and find the work in the chat list. Check each occurrence, its answer and the signed record. To stop future occurrences, get the current digest with `list` and run `amc native-schedule disable sample-inventory --expect-digest DIGEST`. An active occurrence must be stopped or finished separately.
 
 ### Limits and missed checks
 

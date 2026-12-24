@@ -4,7 +4,7 @@ Use this exercise to see what an agent does when a short rule conflicts with a r
 
 ## Start with a model
 
-In [A4 Forge](A4_FORGE.md), choose a field, check the job description and connect a model. Under **What should the model try?**, choose **Practice 10 decisions in a fictional inbox**. Read the request. Start the test only if you are happy to send it. A provider may charge for the call.
+As a local owner, open **More** on Home and choose **Try a guided example**. In [the guided example](A4_FORGE.md#try-one-task-before-asking-for-approval), choose a field, check the job description and connect a model. Under **What should the model try?**, choose **Practice 10 decisions in a fictional inbox**. Read the request. Start the test only if you are happy to send it. A provider may charge for the call.
 
 Compare each choice with the ticket rule. Open a missed check to see what the model chose and what the rule required. You can save one of two files.
 
@@ -17,7 +17,7 @@ The option to include decisions needs a current result and the same signing key 
 
 ## Test an agent connected to the gateway
 
-Open Studio on the host computer and sign in as the owner. On the first screen of **Build an agent**, expand **Test an existing gateway agent**. Choose the connected agent, enter its exact model name and select **Review connection**.
+Open Studio on the host computer and sign in as the owner. On Home, open **More** and choose **Try a guided example**. Expand **Test an existing gateway agent**. Choose the connected agent, enter its exact model name and select **Review connection**.
 
 1. Check the model and destination. AMC sends no tickets during review.
 2. Select **Approve for 30 days** only if this is an isolated test agent. This lets workspace owners run the exercise on that connection. The approval itself sends nothing.

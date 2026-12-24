@@ -27,19 +27,22 @@ The [Windows source installer](docs/INSTALL.md) has not been tested on a real Wi
 
 ## Three steps
 
-1. **Open Chat.** Type `amc` in an empty folder you control. If the browser stays closed, open the private link on this computer. In a project folder, choose **Chat with an AI in my browser**.
-2. **Ask a question.** Choose an AI and send “Our meeting is on Tuesday at the library. What detail is missing?” An online AI receives what you send and may charge you. To try the recorder without a key, run `amc chat --provider stub --tools none` in a terminal for made-up answers.
-3. **Check the work.** Did the answer mention the missing time? Check the record separately with `amc verify` in the folder AMC printed. [Check the signing key](docs/GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) before trusting the result.
+1. **Open Chat.** Type `amc` in an empty folder you control to open Chat in the browser. Use `amc up` for a private link. If the browser stays closed, open the private link on this computer. In a project folder with files, type `amc` and choose **Chat with an AI in my browser**.
+2. **Ask a question.** Type “The meeting is on Tuesday at the library. What detail is missing?” Check where your words go and press **Send**. If AMC asks **Which AI should answer?**, choose one. An online AI receives what you send and may charge you. To try the recorder without a key, run `amc chat --provider stub --tools none` in a terminal for made-up answers.
+3. **Check the work.** Did the answer mention the missing time? Choose **Recorded** under the answer when available to open **Evidence**. Check the record separately with `amc verify` in the folder AMC printed. [Check the signing key](docs/GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) before trusting the result.
 
 When started from home, AMC normally uses `~/AMC` or `~/AMC-workspace`. Run `amc down` where you started AMC to stop it.
 For a real answer in the terminal, run `amc chat --tools none` and enter a key only at the hidden prompt.
 
 ### Give an agent a job
 
-In a project with files, type `amc` and choose **Give an agent a job**.
+On **Home**, choose **Give an agent a job** to start a plan. You can also open **More** under a finished AI answer in Chat and choose **Let an agent do this** when available.
+Review the job, answer the remaining questions and choose **Write the plan**. Saving a plan starts no agent.
+
+For a [guided test](docs/A4_FORGE.md#try-one-task-before-asking-for-approval), open **More** on Home and choose **Try a guided example**. In a project with files, the terminal menu offers the same test under **Give an agent a job** after you type `amc`.
 As the local owner, choose a field and **Use this example** if offered.
 Try made-up data first. State the job and its limits, then read the answer against the input.
-[Try one task and check its signed record](docs/START_HERE.md#first-recorded-action).
+[Ask a question and check its record](docs/START_HERE.md#first-recorded-action).
 
 For work on files, start with [the coding setup](docs/GETTING_STARTED.md).
 Read each request before you agree. See pending requests for the default agent with
@@ -577,7 +580,7 @@ This image installs the published release 1.1.1 after a SHA-256 check, not this 
 | Path | Best for | Start here |
 |------|----------|------------|
 | **Browser** | First-touch evaluation, demos, understanding scoring | [Web Playground](https://agentmaturity.co/playground.html) |
-| **CLI** | Real agent scoring, evidence capture, shareable outputs | [Install AMC](docs/INSTALL.md), then run `amc` |
+| **CLI** | Real agent scoring, evidence capture, shareable outputs | [Install AMC](docs/INSTALL.md), then run `amc --no-menu` |
 | **Desktop Studio** | People who want a local launcher app (the macOS app window was not opened in testing; the Windows and Linux launchers were never run on those systems) | [Desktop Packages](docs/DESKTOP_PACKAGES.md) |
 | **CI/CD** | Release gates, score thresholds, PR comments | [CI Templates](docs/CI_TEMPLATES.md) |
 | **Enterprise** | Self-hosted, managed deployment | [Deployment Options](docs/DEPLOYMENT_OPTIONS.md) |
