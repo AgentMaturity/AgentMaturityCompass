@@ -72,12 +72,13 @@ export async function editorSetup(editor: string, options: EditorOptions, log: (
     return [`AMC, ${basename(folder)}, ${aiInWords(ai)}`, { ...(known === "zed" ? { type: "custom" as const } : {}), command: process.execPath,
       args: [resolve(process.argv[1]!), "acp", "--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
         ...(options.baseUrl === undefined ? [] : ["--base-url", options.baseUrl]), ...(options.credential === undefined ? [] : ["--credential", options.credential]),
-        "--max-tokens", maxTokens, ...(tools === "workspace" ? ["--tools", "workspace", "--approval-mode", "plan"] : ["--tools", "none"])],
+        "--max-tokens", maxTokens, ...(tools === "workspace" ? ["--tools", "workspace", "--approval-mode", "plan"] : ["--tools", "none"]), "--keep-chats"],
       env }];
   });
   return { where: EDITORS[known].where, block: { agent_servers: Object.fromEntries(entries) },
     notes: [...notes, "When the file has agent_servers already, add only the entries.",
       `Then open the folder ${folder} in ${EDITORS[known].name} and start a chat with "${entries[0]![0]}". The entry works only for this folder.`,
       "The AI may read the files of this folder. A change is only played through.",
+      "The editor lists the chats of this folder and can go on with one. A chat stays with the AI and the settings it began with.",
       "After an update of AMC or of Node, type this command again: the places of both programs may have changed."] };
 }

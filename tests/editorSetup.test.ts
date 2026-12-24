@@ -28,6 +28,7 @@ describe("amc editor", () => {
     expect(entry.args[1]).toBe("acp");
     expect([after("--provider"), after("--model"), after("--tools"), after("--approval-mode")]).toEqual(["ollama", "small", "workspace", "plan"]);
     expect(Number(after("--max-tokens"))).toBeGreaterThan(1024);
+    expect(entry.args).toContain("--keep-chats");
     expect(where).toContain("settings file");
     expect(JSON.parse(JSON.stringify(block))).toEqual(block);
     expect(JSON.stringify(block)).not.toContain(readFileSync(localVaultPassphrasePath(here.folder), "utf8").trim());

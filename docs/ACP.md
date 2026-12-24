@@ -22,7 +22,9 @@ is validated. Outbound frames are checked against the same schema in tests.
 | `session/cancel` | implemented | a signed `loop/cancel` with cause `user` |
 | `session/request_permission` (agent → client) | implemented | see below |
 | `$/cancel_request` (agent → client) | sent for a withdrawn permission request | unstable in schema 0.18; a client may ignore it, and the server ignores any later answer either way |
-| `session/set_mode`, `session/set_config_option`, `session/list`, `session/resume`, `session/close` | not implemented | `-32601`. No stub returns success for something the server does not do. `session/list` is deferred until it can be agent-scoped, bounded and honest about truncation |
+| `session/list` | with `--keep-chats` | the chats that this start can open: the same agent, folder and settings, 50 at a time. No words of a chat. What was left out is counted by reason in `leftOut` under `_meta["dev.agentmaturity.amc"]` |
+| `session/close` | with `--keep-chats` | puts an idle chat aside; `session/load` opens it again |
+| `session/set_mode`, `session/set_config_option`, `session/resume` | not implemented | `-32601`. No stub returns success for something the server does not do |
 | client `fs/*`, `terminal/*` | never called | AMC runs its own governed tools under the signed allowlist and OS sandbox; delegating edits or commands to the editor would bypass the tool pipeline |
 | `_amc/session/release`, `_amc/session/events`, `_amc/session/withdraw`, `_amc/session/mcp`, `_amc/ask_user` | AMC extensions | release a writer, paged authenticated history, withdraw a queued submission, MCP status, `ask_user` to the client (`--ask-user`) |
 | `_amc/session/steer` | AMC extension | add plain text to the running prompt owned by this connection |
@@ -124,6 +126,12 @@ into the files of the editor.
   (`--reviewer-session-token-file`, above).
 - The entry holds full paths, because an editor that was started from the desktop does not know where programs are.
   After an update of AMC or of Node, type the command again.
+
+**Yesterday's chats.** The entries hold `--keep-chats`. With it AMC puts a chat aside when the editor closes it, and the
+editor can list the chats of this folder and go on with one. The list shows the day and the number of questions, no words.
+It holds only chats that open: with the same AI and settings as this entry, and not open somewhere else. A chat also stays
+out when the signed rules for tools have changed since. A chat that was put aside is not closed, so it cannot be handed
+over as a file yet; `amc agent-loop chat` has the same rule. Without the switch every chat ends for good with the connection.
 
 **The key of the folder.** A folder that AMC set up by itself opens on this computer, and the record says that nobody was
 at a terminal. A step that needs a yes is then refused at once. Such a folder stays closed for another assistant, in agent
