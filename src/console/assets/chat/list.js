@@ -1,4 +1,5 @@
 // Your chats: the column on the left, and the same list in a box when the window has no room for a column.
+import { asksLine } from "./handed.js";
 import { waitingLine } from "./requests.js";
 import { taskStateLabel } from "../nativeTasksView.js";
 import { withWork } from "./setup.js";
@@ -29,9 +30,10 @@ export function nameOfChat({ title, taskId, ...ai }, names) {
 
 const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(time) : day(time));
 
-function entry(task, { names, open, chat, decisions, stale }) {
+function entry(task, { names, open, chat, decisions, stale, declined }) {
   const current = task.taskId === open;
-  const wait = waitingLine(current && chat ? chat.task : task, decisions, current && stale);
+  const shown = current && chat ? chat.task : task, no = current && declined !== undefined && declined === shown.handed?.turn;
+  const wait = waitingLine(shown, decisions, current && stale) || (no ? "" : asksLine(shown));
   const resting = !task.archived && !task.queue && ["idle", "released"].includes(task.state);
   const status = resting ? when(task.updatedAt) : withWork(task) || task.archived
     ? taskStateLabel(task) + " · " + when(task.updatedAt) : writing(task) ? "is writing" : when(task.updatedAt);

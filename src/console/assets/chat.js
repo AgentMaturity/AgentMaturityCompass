@@ -209,6 +209,10 @@ function mount(main, api) {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) void checkVisit().then(() => refresh(api)).catch(() => undefined);
   }, { signal });
+  // Another chat waits now, or a request changed. While this chat works, its list comes with its own answer.
+  addEventListener("amc-requests-changed", () => {
+    if (!document.hidden && !document.querySelector("dialog[open]") && !now(api.state).busy) void refresh(api).catch(() => undefined);
+  }, { signal });
   document.addEventListener("input", ({ target }) => seek(target, api), { signal });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing || !event.target.matches?.("[data-seek]")) return;
