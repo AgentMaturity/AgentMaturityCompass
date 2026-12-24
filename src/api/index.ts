@@ -58,7 +58,7 @@ import { buildHealthPayload } from './health.js';
 import { deprecatedBridgeRoute, sdkVersionPolicy } from '../sdk/versioning.js';
 import { handleMarketplaceRoute } from '../marketplace/marketplaceRouter.js';
 import { handleDomainProofRoute } from './domainProofRouter.js';
-import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
+import { chatMessageBytes, handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
@@ -675,7 +675,7 @@ export async function handleApiRoute(
   }
 
   try {
-    if (!admitRequestBody(req, res)) return true;
+    if (!admitRequestBody(req, res, nativeTasks && chatMessageBytes(pathname, method))) return true;
     const route = matchApiRoute(pathname);
     const resultRoute = matchResultRoute(API_RESULT_ROUTES, method.toUpperCase(), pathname);
     if (resultRoute) labelResultsOn(res, (data) => labelResult(resultRoute, data, workspace));

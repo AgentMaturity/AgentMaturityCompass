@@ -1,7 +1,7 @@
 import { greetingName } from "../home/facts.js";
 import { read, readGreeting } from "../home/read.js";
 import { fill, html } from "../look/html.js";
-import { composeNativeTaskInput, nativeTaskMediaCapabilities } from "../nativeTaskSubmission.js";
+import { ALONE_TEXT_BYTES, composeNativeTaskInput, nativeTaskMediaCapabilities } from "../nativeTaskSubmission.js";
 import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
 import { refused } from "../look/parts/aiRules.js";
 import { offerOf } from "./ais.js";
@@ -147,11 +147,15 @@ const folderIdeas = [
 export const suggestions = (folder = false) => (folder ? folderIdeas : RUN_SUGGESTIONS).map(([label, text]) =>
   html`<button type="button" class="pill" data-act="suggest" data-val="${text}">${label}</button>`);
 
-export function fileReview({ can, ai, typed, files }) {
+export const inKB = bytes => `${Math.ceil(bytes / 1024)} KB`;
+/** The room for the words of one message. A question that goes on after a person leaves stands in one signed row, so it has less. */
+export const roomFor = ({ can, chat, settings }) => settings?.detached && !chat?.task ? ALONE_TEXT_BYTES : can.limits.maxPromptBytes;
+
+export function fileReview({ can, ai, typed, files, chat, settings }) {
   if (!files.length) return "";
   let preview, count = 0;
   try {
-    const { input, prompt } = composeNativeTaskInput(typed.trim(), files, offerOf(can, ai)?.input, can.limits.maxPromptBytes);
+    const { input, prompt } = composeNativeTaskInput(typed.trim(), files, offerOf(can, ai)?.input, roomFor({ can, chat, settings }));
     const text = prompt ?? input.parts[0].text;
     const size = s => new TextEncoder().encode(s).length;
     preview = html`<p class="pro" id="nativeTaskDraftBytes">${size(text)} text bytes${input &&
@@ -162,7 +166,7 @@ export function fileReview({ can, ai, typed, files }) {
       <p class="pro" id="nativeTaskDraftBytes">${error.message}</p>`;
   }
   return html`<details class="c-work" id="nativeTaskSubmissionPreview"><summary>Review files and message</summary>
-    <p>Up to four text files. Their text goes first with your words. Original pictures or WAV audio follow in this order.
+    <p>Up to 20 text files. Their text goes first with your words. Original pictures or WAV audio follow in this order.
     The AI may get the original pictures and audio. Their names stay here. Leave out secrets. AMC has not checked whether the AI can read them.</p>
     ${files.map((f, i) => html`<p>${f.type && `Media ${++count} · `}${f.name} <span class="pro">· ${f.bytes} bytes ${f.mimeType}</span>
       ${f.type && count > 1 && html`<button type="button" data-act="earlier" data-val="${i}"

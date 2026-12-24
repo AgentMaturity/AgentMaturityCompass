@@ -38,11 +38,21 @@ export const answerText = turn => turn.web ? webAnswer(turn, asWords) : asWords(
 
 const size = (bytes) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
-const question = ({ you, files, pictures, helperId }) => html`<div class="c-you native-task-event-user"><p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>${
+/** A long message shows its first dozen lines and folds the rest, so the answer stays in reach. Nothing is left out of it. */
+function folded(you) {
+  if (you.length <= 2400 && you.split("\n", 41).length <= 40) return [you, ""];
+  const near = you.split("\n", 12).join("\n").slice(0, 600), space = Math.max(near.lastIndexOf("\n"), near.lastIndexOf(" ")) + 1;
+  const at = near.length < 600 ? near.length : space || [...near].slice(0, -1).join("").length;
+  return [you.slice(0, at), you.slice(at)];
+}
+const written = (text, plain) => plain ? html`<bdi>${text}</bdi>` : text;
+
+const question = ({ you, files, pictures, helperId }) => { const [start, rest] = folded(you); return html`<div class="c-you native-task-event-user"><p><span class="sr">You wrote: </span>${written(start, helperId)}</p>${
+  rest && html`<details class="c-rest"><summary>Show the rest of this message (${size(new Blob([rest]).size)})</summary><p>${written(rest, helperId)}</p></details>`}${
   files.length + pictures.length > 0 && html`<ul class="c-files">${files.map((name) => html`<li>${ico("file", 18)}${name}</li>`)}${
     pictures.map(({ byteLength, type, mimeType, sha256 }) => html`<li>${ico("picture", 18)}${type === "audio" ? "Audio" : "A picture"}, ${size(byteLength)}
       ${sha256 && html`<details><summary>Recorded original</summary>${mimeType} · ${byteLength} bytes
-        <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>`;
+        <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>`; };
 
 /** Under an answer: what to do with it on the left; who, when and what it cost on the right. */
 export function buildLink({ canBuild, task, fail }, turn, last) {

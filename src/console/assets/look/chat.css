@@ -797,7 +797,7 @@
 .c-sources { margin-top: 1em; color: var(--ink-2); font-size: 15px; overflow-wrap: anywhere; }
 .c-sources a { display: grid; min-height: 44px; padding: 6px 0; }
 .c-sources small { color: var(--ink-2); font-size: 14px; }
-.c-sources summary { cursor: pointer; padding-block: 10px; min-height: 44px; }
+:is(.c-sources, .c-rest) summary { cursor: pointer; padding-block: 10px; min-height: 44px; }
 .c-cited > p:has(+ sup), .c-cited > sup + p { display: inline; }
 .c-cited sup a { padding: 0 .25em; font-weight: 600; }
 /* A chat that takes no more words: one sentence and the way to a new one, where the field stood. */

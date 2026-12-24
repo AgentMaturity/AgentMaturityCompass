@@ -68,14 +68,27 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat", { timeout: B
     expect(await page.locator(".is-busy, .c-fail").count()).toBe(0);
   }, { chats: clinic({ say: () => ({ text: SHORT, pace: 0 }) }) }));
 
-  test("a message that is too long stays in the field, and the page says how much has to go", () => withChat(browser, async ({ page, chats }) => {
-    // 16,384 bytes fit. In Hindi one sign takes three of them, so a number of signs would be wrong here.
-    const long = "क".repeat(6000);
+  test("a message that is too long stays in the field, and the page says how much fits", () => withChat(browser, async ({ page, chats }) => {
+    // 256 KB fit. In Hindi one sign takes three bytes, so a number of signs would be wrong here.
+    const long = "क".repeat(100_000);
     await field(page).fill(long);
     await field(page).press("Enter");
-    await expect.poll(() => page.locator("#toast").innerText()).toContain("That is too much for one message. Take out about 9 % of it, or send it in parts.");
+    await expect.poll(() => page.locator("#toast").innerText()).toContain("This message has 293 KB of words. Up to 256 KB fit. Send the rest in a second message.");
     expect(await field(page).inputValue()).toBe(long);
     expect(chats.sent.filter(({ path }) => path.endsWith("/turn"))).toEqual([]);
+  }));
+
+  test("200 KB of pasted words go out as they are, and fold so that the answer stays in reach", () => withChat(browser, async ({ page, chats }) => {
+    const long = "A line of the log.\n".repeat(10_779).trim();
+    // `fill` types line by line and takes minutes for this many. A paste puts the whole text there at once.
+    await field(page).evaluate((box, text) => { (box as HTMLTextAreaElement).value = text; box.dispatchEvent(new Event("input", { bubbles: true })); }, long);
+    await field(page).press("Enter");
+    await expect.poll(() => chats.sent.filter(({ path }) => path.endsWith("/turn")).map(({ body }) => body.prompt === long)).toEqual([true]);
+    const you = last(page).locator(".c-you"), rest = you.getByText("Show the rest of this message (200 KB)");
+    await rest.waitFor();
+    expect((await you.boundingBox())!.height).toBeLessThan(600);
+    await rest.click();
+    expect((await you.locator("p").allTextContents()).join("").replace("You wrote: ", "")).toBe(long);
   }));
 
   test("a first question makes a chat: it stands in the list and in the address, and a reload shows it again", () => {

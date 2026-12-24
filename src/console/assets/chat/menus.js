@@ -12,7 +12,7 @@ import { again, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { helperGroup, scope } from "./programView.js";
-import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
+import { audio, checkWeb, folderOptions, inKB, webAccess, workingRules } from "./setup.js";
 import { fitTo } from "./tune.js";
 import { wordsOnly } from "./turns.js";
 
@@ -259,7 +259,7 @@ async function add(_, button, api) {
     return undefined;
   }
   menu(api, button, "Add to your message", html`
-    ${line("file", "A file", { act: "pick", val: "file", text: "A text, a table or code, up to 16 KB" })}
+    ${line("file", "A file", { act: "pick", val: "file", text: `A text, a table or code, up to ${inKB(api.state.can.limits.maxPromptBytes)}` })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
     ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}`);
@@ -286,8 +286,10 @@ export async function takeFiles(api, files) {
   if (bad.length > 0) {
     const [{ name, type }] = bad, picture = type.startsWith("image/");
     const blind = picture && pictures(api.state).length === 0;
+    const most = picture || /^audio/.test(type) ? input?.maxFileBytes : can.limits.maxPromptBytes;
     api.toast(blind ? `${ai ? `${nameOf(ai)} cannot see pictures.` : "Choose an AI first."} “${name}” does not go along.`
-      : `AMC could not take “${name}”. ${picture ? "A picture may have about 700 KB." : "Take a text file of up to 16 KB."}`,
+      : bad[0].size > most ? `“${name}” has ${inKB(bad[0].size)}. Up to ${inKB(most)} fit.`
+        : `AMC could not take “${name}”. ${picture ? "Take a picture as PNG, JPEG, GIF or WebP." : "Take a file with plain text."}`,
     { stay: true });
   }
   field()?.focus();

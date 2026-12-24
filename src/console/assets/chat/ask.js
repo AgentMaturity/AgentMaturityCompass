@@ -1,8 +1,8 @@
 // How a question goes out. Nothing that a person typed is ever lost: a question that did not arrive stays in the chat with
 // the words that help, and it is kept for a reload and for a sign-in.
-import { composeNativeTaskInput } from "../nativeTaskSubmission.js";
+import { ALONE_TEXT_BYTES, composeNativeTaskInput, NATIVE_TEXT_ATTACHMENT_LIMIT } from "../nativeTaskSubmission.js";
 import { admit, capture, reconcile } from "./admission.js";
-import { RESTS, setupProblem, withWork } from "./setup.js";
+import { inKB, RESTS, roomFor, setupProblem, withWork } from "./setup.js";
 import { madeUp, nameOf, offerOf, remember, same, sees } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
@@ -24,15 +24,25 @@ export const newNumber = () => crypto.randomUUID?.() ?? "10000000-1000-4000-8000
 const clean = (text) => (text.toWellFormed?.() ?? text).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").trim();
 const bytesOf = (text) => new TextEncoder().encode(text).length;
 
+/** Why these words are too many for one message, or "". In a folder there is a better way: the AI reads a file in parts. */
+function tooMany(state, size) {
+  const most = roomFor(state);
+  return size <= most ? "" : `This message has ${inKB(size)} of words. Up to ${inKB(most)} fit${
+    most === ALONE_TEXT_BYTES ? " when AMC keeps working after you leave" : ""}. ${state.chat?.task?.tools === "workspace" || state.folder
+    ? "Put the text as a file into the folder of this chat and name it here. The AI then reads it in parts." : "Send the rest in a second message."}`;
+}
+
 /** The body for the server, or why it cannot go. The words and the files that go out are the ones that stand in the chat. */
-export function pack({ can }, text, files, ai) {
+export function pack(state, text, files, ai) {
+  const { can } = state, texts = files.filter(({ type }) => !type);
+  if (texts.length > NATIVE_TEXT_ATTACHMENT_LIMIT) return { no: `Up to ${NATIVE_TEXT_ATTACHMENT_LIMIT} files fit into one message. Take some out.` };
   if (files.some(({ type }) => type === "image") && sees(can, ai).length === 0) {
     return { no: `${nameOf(ai)} cannot see pictures. Take the picture out, or choose another AI.` };
   }
   try {
-    return { body: composeNativeTaskInput(text, files, offerOf(can, ai)?.input ?? null, can.limits.maxPromptBytes) };
+    return { body: composeNativeTaskInput(text, files, offerOf(can, ai)?.input ?? null, roomFor(state)) };
   } catch {
-    return { no: "The files are too large for one message. Take one out, or send a smaller part." };
+    return { no: tooMany(state, texts.reduce((sum, { bytes }) => sum + bytes, bytesOf(text))) || "The files are too large for one message. Take one out, or send a smaller part." };
   }
 }
 
@@ -51,12 +61,10 @@ export function refuse(api, why) {
 }
 
 /** Why these words cannot go out now, or "". */
-function hindrance({ can }, text, { busy, writer }) {
-  const most = can.limits.maxPromptBytes, size = bytesOf(text);
+function hindrance(state, text, { busy, writer }) {
   if (!text) return "Write something first.";
   if (busy) return `${nameOf(writer)} is still writing. Your words wait in the field.`;
-  return size <= most ? ""
-    : `That is too much for one message. Take out about ${Math.ceil((1 - most / size) * 100)} % of it, or send it in parts.`;
+  return tooMany(state, bytesOf(text));
 }
 
 let last = null; // the question of this window that went out last: AMC gives its files back by name only
