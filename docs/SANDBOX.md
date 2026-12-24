@@ -127,10 +127,10 @@ started with `job_start` has a folder of its own and runs on.
 macOS hides the environment of its own programs, such as `/bin/sh` and
 `/usr/bin/perl`. When one of those may come from the command, AMC leaves it
 running, names it with its number, and records that it did not see everything
-end. The same goes for a program without `TMPDIR` in its environment. The result
+end. The same goes for a program that got another environment. The result
 of the step is then unknown until a person settles it with `amc action resolve`.
-AMC does not see a program that got another `TMPDIR`, or one without it that
-works outside the folders of the command and is not from `/bin` or `/usr/bin`.
+AMC does not see a program that got another environment, works outside the
+folders of the command and is not from `/bin` or `/usr/bin`.
 When the list of processes cannot be read in time, the record says so. An
 explicitly unconfined call has only the check of the group.
 

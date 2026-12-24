@@ -6,7 +6,7 @@
  * AMC ends only what certainly came from this command: a program whose environment names the private folder of this one
  * call, and everything that such a program started. macOS shows the environment of most programs, and hides it for its own,
  * such as /bin/sh and /usr/bin/perl. One of those may be a program of the person, so AMC names it and leaves it alone.
- * The same goes for a program without TMPDIR: every ordinary program of the person has one, and it names another folder.
+ * The same goes for a program that got another environment, except one that names the private folder of another call.
  */
 import { basename } from "node:path";
 import { runProcess } from "../exec/runProcess.js";
@@ -19,10 +19,12 @@ const END_MS = 400;
 const NAMED = 5;
 /** launchd. It takes in every program whose parent is gone. */
 const ORPHAN = 1;
+/** The private folder of any call, as seatbeltNativeShell.ts names it. */
+const OTHER_CALL = / TMPDIR=[^=]*\/amc-sb-/;
 /** Asks macOS which of these programs run in no fence at all. What a command starts can never leave its fence. */
 const OUTSIDE = 'function run(pids) { ObjC.bindFunction("sandbox_check", ["int", ["int", "void *", "int"]]); return pids.filter(pid => $.sandbox_check(Number(pid), null, 0) === 0).join(" "); }';
 
-export const LEFTOVERS_LIMITATION = "After a command AMC looks for programs that left its process group. It ends those whose environment names the private folder of this command, and what they started. macOS hides the environment of its own programs, such as /bin/sh and /usr/bin/perl: such a program, or one without TMPDIR in its environment, is named and left running when it runs in a fence and works in the folders of the command or comes from /bin or /usr/bin. AMC does not see a program that got another TMPDIR, or one without TMPDIR that works somewhere else and does not come from /bin or /usr/bin.";
+export const LEFTOVERS_LIMITATION = "After a command AMC looks for programs that left its process group. It ends those whose environment names the private folder of this command, and what they started. macOS hides the environment of its own programs, such as /bin/sh and /usr/bin/perl: such a program, or one that got another environment, is named and left running when it runs in a fence and works in the folders of the command or comes from /bin or /usr/bin. AMC does not see a program that got another environment, works somewhere else and does not come from /bin or /usr/bin.";
 export const LEFTOVERS_NOT_LOOKED = "AMC could not look at the list of processes after this command, so a program that left its process group may still run.";
 
 interface CommandTraces {
@@ -134,10 +136,12 @@ function fromThisCall(all: readonly Candidate[], privateTmp: string): Candidate[
 
 /** What may have come from the command, and AMC cannot know it. */
 async function undecided(all: readonly Candidate[], folders: readonly string[]): Promise<Candidate[]> {
-  const mayBe = all.filter(({ environment, folder, program }) => !environment.includes(" TMPDIR=") && (/^(\/usr)?\/bin\/[^/]+$/.test(program) || folders.some(path => folder !== "" && within(path, folder))));
+  const mayBe = all.filter(({ environment, folder, program }) => !OTHER_CALL.test(environment) && (/^(\/usr)?\/bin\/[^/]+$/.test(program) || folders.some(path => folder !== "" && within(path, folder))));
   if (mayBe.length === 0) return [];
-  const outside = new Set((await ask("/usr/bin/osascript", ["-l", "JavaScript", "-e", OUTSIDE, ...mayBe.map(({ pid }) => String(pid))])).trim().split(" ").map(Number));
-  const open = mayBe.filter(({ pid }) => !outside.has(pid));
+  const outside = new Set((await ask("/usr/bin/osascript", ["-l", "JavaScript", "-e", OUTSIDE, ...all.map(({ pid }) => String(pid))])).trim().split(" ").map(Number));
+  // What a program outside started, such as another AMC with a command of its own, did not come from this command either.
+  const others = family(all.filter(({ pid }) => outside.has(pid)).map(({ pid }) => pid), all);
+  const open = mayBe.filter(({ pid }) => !others.has(pid));
   await untilGone(open.map(({ pid }) => pid)); // many a program is only about to end
   return open.filter(({ pid }) => runs(pid));
 }
