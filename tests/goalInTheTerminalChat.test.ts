@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.stubEnv("AMC_HOME", at.home);
   initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated", startingRules: true });
   const config = startingToolsConfig();
-  initToolsConfig(at.project, { ...config, tools: { ...config.tools, afterEdits: { checks: [{ id: "tests", title: "All tests", command: "true", timeoutMs: 20_000 }] } } });
+  initToolsConfig(at.project, { ...config, tools: { ...config.tools, allowedTools: [...config.tools.allowedTools, { name: "bash", actionClass: "WRITE_HIGH" }], afterEdits: { checks: [{ id: "tests", title: "All tests", command: "true", timeoutMs: 20_000 }] } } });
   trustFolderForTest(at.project);
 });
 afterEach(() => { rmSync(join(at.project, ".."), { recursive: true, force: true }); vi.unstubAllEnvs(); });

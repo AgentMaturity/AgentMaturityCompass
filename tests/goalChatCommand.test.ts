@@ -32,8 +32,8 @@ beforeEach(() => {
 afterEach(() => { process.chdir(cwd); vi.unstubAllEnvs(); for (const folder of [workspace, home]) rmSync(folder, { recursive: true, force: true }); });
 
 /** The signed tools of the folder: the check that decides, and whether a run may use helpers. */
-function sign(command: string | null, helpers = true): void {
-  const config = loadToolsConfig(workspace), { afterEdits: _, ...tools } = config.tools, others = tools.allowedTools.filter(({ name }) => name !== "delegate");
+function sign(command: string | null, helpers = true, commands = true): void {
+  const config = loadToolsConfig(workspace), { afterEdits: _, ...tools } = config.tools, others = tools.allowedTools.filter(({ name }) => !["delegate", "bash"].includes(name)).concat(commands ? { name: "bash", actionClass: "WRITE_HIGH" } : []);
   initToolsConfig(workspace, { ...config, tools: { ...tools, allowedTools: helpers ? [...others, { name: "delegate", actionClass: "READ_ONLY" }] : others,
     ...(command === null ? {} : { afterEdits: { checks: [{ id: "tests", title: "All tests", command, timeoutMs: 20_000 }] } }) } });
 }
@@ -103,6 +103,8 @@ test("nothing starts without a check, a signed list, the tools or good answers",
   await refused("it works", "is not a plain relative path inside the workspace", ["", "../outside.txt"]);
   sign("true", false);
   await refused("it works", "Helpers are not in the signed tool list of this folder.");
+  sign("true", true, false);
+  await refused("it works", "A check is a command, and commands are not in the signed tool list of this folder.");
   sign(null);
   await refused("it works", "A goal needs a check that says when it is reached.");
   expect((await type("")).said).toBe("No goal yet. Type /goal and what should be true at the end.");

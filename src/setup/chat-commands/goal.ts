@@ -10,11 +10,13 @@ import { isContextSnapshot } from "../../prompt/assembly/interpolate.js";
 import { readEventPayload } from "../../session/eventPayload.js";
 import { loadScopedSessionEventHistory } from "../../session/sessionEventHistory.js";
 import { delegateNotSigned } from "../../studio/helpersOfChat.js";
+import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import { escapeTerminalControls } from "../../tools/builtin/askUserTool.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const USUAL_ROUNDS = 5, MOST_ROUNDS = 50;
 const NO_CHECK = "A goal needs a check that says when it is reached. Start the chat with --validate to choose one, or let an owner sign one in .amc/tools.yaml under tools.afterEdits.checks.";
+const NO_COMMANDS = "A check is a command, and commands are not in the signed tool list of this folder. An owner adds bash with actionClass WRITE_HIGH to .amc/tools.yaml and runs: amc tools sign.";
 
 interface LastGoal {
   readonly sessionId: string;
@@ -118,6 +120,8 @@ export const goal: ChatCommand = {
     if (chat.tools !== "workspace") throw new Error("A goal needs the tools of the folder. Start the chat with --tools workspace.");
     if (chat.planMode) throw new Error("Leave plan mode first with /plan.");
     if (chat.checks() === null) throw new Error(NO_CHECK);
+    // Without this a goal would pay for a round first and then hear that no check can run.
+    if (!loadVerifiedToolsConfigSnapshot(workspace).config?.tools.allowedTools.some(({ name }) => name === "bash")) throw new Error(NO_COMMANDS);
     const unsigned = delegateNotSigned(workspace);
     if (unsigned !== null) throw new Error(unsigned);
     if (text !== "again") return work(chat, text, null);

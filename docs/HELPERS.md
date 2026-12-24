@@ -131,7 +131,7 @@ tools:
         command: npm test
 ```
 
-`delegate` must be in the signed list too, as for helpers. The chat must have the tools of the folder (`--tools workspace`), and plan mode must be off.
+`bash` (`actionClass: WRITE_HIGH`) and `delegate` must be in the signed list too: a check is a command, and each round is a helper. The chat must have the tools of the folder (`--tools workspace`), and plan mode must be off.
 
 Unlike a helper in a chat on the page, a round can change files. The rules of the chat hold in every round, and AMC asks you wherever the chat would ask. A goal has a signed record of its own, and the chat shows its number. The AI of the chat sees the changed files, and not the talk of the rounds.
 
