@@ -32,6 +32,8 @@ import { assertPrivateInput, checkedPrivate } from "./nativeTaskPrivate.js";
 import { settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
+import { proxyHere, proxyProblem } from "./firmProxy.js";
+import { chatStart } from "./chatStart.js";
 import { folderChatMode } from "./folderChatApproval.js";
 import { asksHere, namesForNewChat, pinnable } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
@@ -231,7 +233,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       recheckFailures: entry.receipts?.recheckFailures ?? [],
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
-    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
+    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
@@ -266,8 +268,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
       if (ready && !actor.demo) folder = { ways: waysHere(workspace, actor.agentId), chatTools: namesForNewChat(workspace, { ...actor, pageChat: true }, supportedTools.map(t => t.name), selectSupportedNativeTools(tools), false), ...(asksHere(workspace, actor, selectSupportedNativeTools(tools)) ? { questions: true } : {}) };
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
-    const providers = webOptions(workspace, actor, await describeProviders(actor.demo, actor.plan));
-    return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: LIMITS,
+    const providers = webOptions(workspace, actor, await describeProviders(actor.demo, actor.plan)), { through, words } = proxyHere(workspace, environment);
+    return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: LIMITS, ...chatStart(actor), ...(words === null || actor.demo ? {} : { proxy: { through, words } }),
       scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true, ...folder,
         tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
           paths: t.allow?.paths ?? [], deniedPaths: t.deny?.paths ?? [], hosts: t.allow?.hostAllowlist ?? [], binaries: t.allow?.binariesAllowlist ?? [],
@@ -284,6 +286,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   /** Refuse a provider Studio does not offer, or one whose operator reference is unset; a local server is offered with none. */
   async function assertOffered(actor: NativeTaskActor, d: Pick<NativeTaskDescriptor, "provider" | "model" | "tools" | "detached">, trial?: TrialLaunch, reviewed = false): Promise<NativeTaskConfiguration> {
     requireWeb(workspace, actor, d);
+    const unusable = proxyProblem(workspace, environment, d.provider);
+    if (unusable) throw new NativeTaskServiceError("PROXY_UNUSABLE", 409, unusable);
     const config = await configuration(actor);
     if (d.tools === "workspace" && !config.scope.ready) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, config.scope.message);
     const offered = config.providers.find(p => p.id === d.provider);

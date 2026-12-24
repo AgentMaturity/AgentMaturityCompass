@@ -3,6 +3,7 @@
 import { windowKey } from "./bar.js";
 import { same } from "./ais.js";
 import { startWith } from "./start.js";
+import { usualWeb } from "./setup.js";
 
 const key = () => windowKey("amc-chat-choices", "new");
 const filled = (part) => Object.keys(part ?? {}).length > 0 && part;
@@ -19,8 +20,10 @@ export function keepChoices({ open, chat, can, ai, web, folder, way, without, se
   const id = key();
   if (!id || open !== "new" || chat || can?.demo || ai?.helperId) return;
   const begins = startWith({ can }, ai);
+  // web: null stands for "wanted, and this AI cannot search". It is a choice only when it is not what this person usually wants.
+  const wanted = web !== false, choseWeb = !folder && wanted !== (usualWeb(can, ai) !== false);
   const kept = {
-    ...(ai && (filled(tune) || !usual || !same(ai, usual)) && { ai }), ...(web && { web }), ...(folder && folder !== begins.folder && { folder }),
+    ...(ai && (filled(tune) || !usual || !same(ai, usual)) && { ai }), ...(choseWeb && { web: wanted }), ...(folder && folder !== begins.folder && { folder }),
     ...(!folder && !without && (begins.folder || begins.without) && { plain: true }), ...(way !== begins.way && { way: way ?? "usual" }),
     ...(filled(staying(settings)) && { settings: staying(settings) }), ...(filled(tune) && { tune })
   };

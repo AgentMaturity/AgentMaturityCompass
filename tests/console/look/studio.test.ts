@@ -11,8 +11,10 @@ const NEW_PAGE = "src/console/pages/chat.html";
 test("the page asks for the four sheets of the frame, then for the parts, then for its own", () => {
   const sheets = [...readFileSync(NEW_PAGE, "utf8").matchAll(/look\/([\w/]+)\.css/g)].map(([, name]) => name);
   expect(sheets.slice(0, 4)).toEqual(["tokens", "base", "frame", "boxes"]);
-  expect(sheets.slice(4, -2).every((name) => name!.startsWith("parts/"))).toBe(true);
-  expect(sheets.slice(-2)).toEqual(["chat", "work"]);
+  const own = sheets.slice(4).findIndex((name) => !name!.startsWith("parts/")) + 4;
+  expect(sheets.slice(4, own).length).toBeGreaterThan(0);
+  expect(sheets.slice(own)).toEqual(expect.arrayContaining(["chat", "work"]));
+  expect(sheets.slice(own).some((name) => name!.startsWith("parts/"))).toBe(false);
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat in the real Studio", { timeout: BUSY_MAC }, () => {

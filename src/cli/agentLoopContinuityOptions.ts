@@ -3,7 +3,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import type { SteeringOwner } from "../agent/steering.js";
 import chalk from "chalk";
-import type { Command } from "commander";
+import { Option, type Command } from "commander";
 import { parseRunLimits, type RunLimits } from "../agent/runLimits.js";
 import { listenForChatSteerFrames, listenForSteerFrames, type SteerTarget } from "../agent/steerIpc.js";
 import { newerInBrowserText, resolveLatestSession } from "../session/latestSession.js";
@@ -55,6 +55,11 @@ export function withContinuityRunOptions(command: Command): Command {
 
 export function withContinuityChatOptions(command: Command): Command {
   return command.option("--continue", CONTINUE_HELP).option("--only-tools <names>", ONLY_TOOLS_HELP)
+    .addOption(new Option("--ai <company/model>", "the AI to chat with, for example ollama/llama3.2").conflicts(["provider", "model"]))
+    .hook("preAction", async chat => { // one word for --provider and --model
+      const { ai } = chat.opts<{ ai?: string }>();
+      if (ai !== undefined) Object.entries((await import("./ask/askAi.js")).splitAi(ai)).forEach(([name, value]) => { chat.setOptionValue(name, value); });
+    })
     .option("--set <name=value>", "a chat setting for this chat only, for example chat.effort=high; repeat it for more (docs/SETTINGS_LIST.md)", collect)
     .option("--plan", "start in plan mode (HP-08): each task runs with --plan, so the agent can only read; /plan turns it off or on")
     .option("--no-plan", "start in write mode even when the resumed session's last turn ran in plan mode");

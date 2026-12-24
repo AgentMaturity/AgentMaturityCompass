@@ -2,9 +2,9 @@ import { html } from "../look/html.js";
 import { chatRole, connectionNote, owner } from "../self/facts.js";
 import { btn } from "../look/kit.js";
 import { accountView, macApp } from "../look/parts/account.js";
-import { ais, hooks, tools, when } from "./facts.js";
+import { ais, hooks, pick, tools, when } from "./facts.js";
 import { again, back, lede, seat } from "./parts.js";
-import { canManage, ends, problem, reviewPage } from "./review.js";
+import { canManage, problem, reviewPage } from "./review.js";
 import { board } from "./board.js";
 import { aiDetails, chooser, shelf } from "./ai.js";
 import { channelDetails, channels, messages } from "./messages.js";
@@ -32,7 +32,7 @@ function facts(s) {
 }
 
 function one(s,data) {
-  const c = [...data.ai,...data.watched,...data.places,...data.channels].find(item => item.id === s.open);
+  const c = [...data.ai,...data.watched,...data.places,...data.channels].find(item => item.id === s.open) ?? pick(data.ai, s.open);
   if (s.removed) return html`${back}${lede(s.removed, "AMC keeps the old records.")}
     ${btn("Connect another AI", { to:"./connect?what=ai", go:true })}`;
   if (!c || (c.kind === "hook" && !c.h)) {

@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
 import { resolveAgentId } from "../fleet/paths.js";
 import { STUB_PROVIDER_ID } from "../agent/stubProvider.js";
-import { aiAsTyped, aiInWords, findAi, splitAi, type AskAi } from "../cli/ask/askAi.js";
+import { aiAsTyped, aiInWords, assertWayOut, findAi, splitAi, type AskAi } from "../cli/ask/askAi.js";
 import { goToFolder, openKey } from "../cli/ask/askRun.js";
 import { setupDeps } from "../cli/ask/askSetup.js";
 import { AskRefusal, FAULT, NEW_FOLDER, SET_UP } from "../cli/ask/askWords.js";
@@ -119,6 +119,7 @@ export async function runReview(paths: readonly string[], opts: ReviewOptions, h
     await openKey(folder, person(), () => { throw new words.ReviewRefusal(pipe ? words.LOCKED_PIPE : words.LOCKED_ALONE); });
     const route = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
     ai = await findAi({ workspace: folder, agentId: resolveAgentId(folder), ...(opts.ai === undefined ? {} : splitAi(opts.ai)), ...route }, setupDeps(host.error, person()), one => `amc review --ai ${one}`);
+    assertWayOut(folder, ai);
     if (ai.provider === STUB_PROVIDER_ID) throw new words.ReviewRefusal(words.NO_STAND_IN);
     beside.forEach(say);
     say(words.BEGINS(aiInWords(ai), files.length, parts.length));

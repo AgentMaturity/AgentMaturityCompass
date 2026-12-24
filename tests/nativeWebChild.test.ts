@@ -8,6 +8,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
 import { budgetsPath, budgetUsageSnapshot, loadBudgetsConfig, signBudgetsConfig } from "../src/budgets/budgets.js";
 import { deriveSessionRequests } from "../src/llm/request/deriveRequest.js";
+import * as plan from "../src/catalog/compiler/activate.js";
 import { initWorkspace } from "../src/workspace.js";
 import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
 import { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
@@ -121,6 +122,40 @@ test("Claude sees only basic search, continues a pause and never gets a tool or 
     expect(JSON.stringify(f.seen[2])).not.toMatch(/opaque|Ignore the rules/);
   } finally { await f.close(); }
 }, 90_000);
+
+/** An answer without a search. */
+const plain = (): Frame[] => claude().filter(({ index }) => index === undefined || index === 2).filter(frame => !JSON.stringify(frame).includes("citations_delta"))
+  .map(frame => frame.index === undefined ? frame : { ...frame, index: 0 });
+
+test("the web goes off and on again in a chat that runs, the words go along, and a rule still refuses it", async () => {
+  const f = await fixture("anthropic", [claude(), plain(), claude()]);
+  try {
+    const first = (await f.done()).task, id = randomUUID();
+    const move = (from: { taskId: string; revision: number }, tools: "none" | "web", clientRequestId: string = randomUUID()) =>
+      f.service.fork(actor, from.taskId, { clientRequestId, expectedRevision: from.revision, words: true, replaces: true, tools });
+    const say = async (taskId: string, prompt: string) => {
+      await f.service.turn(actor, taskId, { expectedRevision: 1, clientRequestId: randomUUID(), prompt });
+      await vi.waitFor(() => expect(f.service.poll(actor, taskId).task.state).toBe("idle"), { timeout: 25_000, interval: 150 });
+      return f.service.poll(actor, taskId);
+    };
+    const off = await move(first, "none", id);
+    expect(off).toMatchObject({ provider: "anthropic", tools: "none", state: "idle", error: null, forkedFrom: first.taskId });
+    expect((await move(first, "none", id)).taskId).toBe(off.taskId);
+    expect(f.service.poll(actor, first.taskId).task.continuedBy).toBe(off.taskId);
+    const still = await say(off.taskId, "Without the web now.");
+    expect(f.seen[1]?.tools).toBeUndefined();
+    expect(JSON.stringify(f.seen[1]?.messages)).toContain(question);
+    expect(still.events.at(-1)?.web).toBeUndefined();
+    const rules = vi.spyOn(plan, "loadActiveCompiledPolicy").mockReturnValue({ runtimePolicy: { toolPipeline: { approvalRequiredFor: ["NETWORK_EXTERNAL"] } } } as NonNullable<ReturnType<typeof plan.loadActiveCompiledPolicy>>);
+    await expect(move(still.task, "web")).rejects.toMatchObject({ code: "NATIVE_WEB_BLOCKED" });
+    rules.mockRestore();
+    const on = await move(still.task, "web");
+    expect(on).toMatchObject({ tools: "web", state: "idle", error: null });
+    expect((await say(on.taskId, "And with it again.")).events.at(-1)?.web).toMatchObject({ status: "searched" });
+    expect(f.seen[2]?.tools).toMatchObject([{ name: "web_search" }]);
+    expect(JSON.stringify(f.seen[2]?.messages)).toContain("Without the web now.");
+  } finally { await f.close(); }
+}, 120_000);
 
 const said = "🌍 A fact";
 function responses(status = "completed", requests?: number): Frame[] {

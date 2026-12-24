@@ -48,7 +48,8 @@ import type { StreamChunk, StreamTokenUsage } from "../streamChunk.js";
 import type { LlmFailure } from "../llmFailure.js";
 import { isRetryableFailure } from "../retryPolicy.js";
 import type { PinnedRoute } from "./adapterRegistry.js";
-import { scrubCredential } from "./credentialGuard.js";
+import { containsCredential, scrubCredential } from "./credentialGuard.js";
+import { ReportedModel } from "../../session/reportedModel.js";
 
 /** Thrown when a stream produced a block this seam cannot honestly record. */
 export class LlmRecordingError extends Error {
@@ -132,12 +133,18 @@ export class StreamRecorder {
 
   private settled = false;
 
+  private readonly reported: ReportedModel;
+
   private settlementObserver: ((settlement: RecordedSettlement) => void) | null = null;
 
   constructor(init: StreamRecorderInit) {
     this.init = init;
     this.startedAtMs = init.now();
+    this.reported = new ReportedModel((name) => containsCredential(name, init.secret));
   }
+
+  /** Each name of a model that the provider gives with this answer. */
+  readonly hearModel = (name: unknown): void => { this.reported.hear(name); };
 
   /** Called once, after the settlement rows are written (HP-27: the live preview closes its commitments here). */
   observeSettlement(observer: (settlement: RecordedSettlement) => void): void {
@@ -203,6 +210,7 @@ export class StreamRecorder {
     this.settled = true;
     const finishLabel = failed?.kind ?? assembly.finishReason?.kind ?? "unknown";
     const blocks = this.recordBlocks(assembly, finishLabel);
+    const reportedModel = this.reported.value;
     const base = {
       headerEventId: this.init.headerEventId,
       requestDigest: this.init.requestDigest,
@@ -211,7 +219,9 @@ export class StreamRecorder {
       adapterVersion: this.init.pinned.adapterVersion,
       durationMs: this.init.now() - this.startedAtMs,
       blocks,
-      ...(this.init.dispatchAttempted === undefined ? {} : { dispatchAttempted: this.init.dispatchAttempted() })
+      ...(this.init.dispatchAttempted === undefined ? {} : { dispatchAttempted: this.init.dispatchAttempted() }),
+      // "It gave no name" is only known about an answer that came to its end.
+      ...(reportedModel === undefined || (reportedModel === null && failed !== null) ? {} : { reportedModel })
     };
 
     const params: RequestOutcomeParams =

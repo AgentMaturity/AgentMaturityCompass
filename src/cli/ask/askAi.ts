@@ -6,6 +6,7 @@ import { assertSessionContinuationControls } from "../../session/sessionContinua
 import { loadSessionEventHistory, type SessionEventHistory } from "../../session/sessionEventHistory.js";
 import { resolveChatSetup, type ChatSetupDeps } from "../../setup/nativeChatSetup.js";
 import { NATIVE_FIRST_USE_PROVIDERS } from "../../setup/nativeFirstUseGuide.js";
+import { studioProxyProblem } from "../../studio/firmProxy.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
 import { aiName } from "../../you/aboutYouCompanies.js";
 import { ASK_WITH, AskRefusal, NO_AI, NO_KEY, NO_MODEL, NO_RECORD, NOTHING_EARLIER, UNKNOWN_AI } from "./askWords.js";
@@ -44,6 +45,12 @@ export function earlierRecord(workspace: string, agentId: string, named: string 
 export interface AiChoice {
   readonly workspace: string; readonly agentId: string;
   readonly provider?: string; readonly model?: string; readonly baseUrl?: string; readonly credential?: string;
+}
+
+/** Refuses before anything leaves this computer when a proxy is named that AMC cannot use. */
+export function assertWayOut(folder: string, { provider }: AskAi): void {
+  const around = studioProxyProblem(folder, process.env, provider);
+  if (around !== null) throw new AskRefusal(around);
 }
 
 /** Asks a person for what is missing; without a person every question is answered with nothing, so nobody is waited for. */

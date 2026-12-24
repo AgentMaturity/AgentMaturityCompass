@@ -53,6 +53,8 @@ export const taskDescriptorSchema = z.object({
   // P2-13: the parent task and session a forked task's lineage names; omitted likewise. `toolsDigest`: the parent's list
   // of tools, when the person let the copy begin with the list of today (this record's own `toolsDigest`).
   forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict().optional(),
+  // Another AI answered this message without a question, because the person allowed it in the settings; omitted likewise.
+  tookOver: z.strictObject({ provider: z.enum(STUDIO_TRIAL_PROVIDERS), message: revision }).optional(),
   // The chat that goes on in place of this one (src/studio/nativeTaskFork.ts); omitted likewise.
   continuedBy: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   // Why the turn of a revision was refused (fixed codes, so its words survive a Studio restart); omitted likewise.
