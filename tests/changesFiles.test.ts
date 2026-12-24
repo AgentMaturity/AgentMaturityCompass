@@ -52,6 +52,8 @@ test("the search finds a file by words of its name, in any case, and leaves hidd
   expect(names(await findFiles(f.workspace, "made.js", false, none))).toEqual([]);
   expect(names(await findFiles(f.workspace, "made.js", true, none))).toEqual(["workspace/build/made.js"]);
   expect(names(await findFiles(f.workspace, ".env", false, none))).toEqual([]);
+  const all = names(await findFiles(f.workspace, "", true, none));
+  expect(all.filter((path) => !path.startsWith("workspace/") && !["root.txt", ".gitignore"].includes(path)), "no folder that only AMC uses, and no notice of the walk").toEqual([]);
   expect(names(await findFiles(f.workspace, "hosts", true, none)), "a link is no file of this folder").toEqual([]);
 }, 30_000);
 

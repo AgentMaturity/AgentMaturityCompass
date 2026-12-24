@@ -51,7 +51,7 @@ export async function findFiles(workspace: string, words: string, hidden: boolea
   const all = output.split("\n"), said = all.filter((line) => line.startsWith("[amc: ")), wanted = words.toLowerCase().split(/\s+/).filter(Boolean);
   const found = all.filter((path) => path !== "" && !said.includes(path) && (hidden || !isHidden(path)) && wanted.every((word) => path.toLowerCase().includes(word)));
   return { in: "", entries: found.slice(0, MOST_FOUND).map((path) => ({ path, name: basename(path), kind: "file", size: null, changed: changed.has(path) })),
-    more: found.length > MOST_FOUND || said.some((line) => line.includes("the walk stopped")), left: 0 };
+    more: found.length > MOST_FOUND || said.some((line) => line.includes("incomplete")), left: 0 };
 }
 
 export function folderFile(workspace: string, path: string): FolderFile {
