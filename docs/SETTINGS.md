@@ -47,6 +47,8 @@ A few things need more than one owner, or have a page that explains them better.
 
 ## In a chat
 
+**New chats begin with my folder** and **Way of working in new chats** press the two buttons of the message box for you when a chat begins. You can take both back in the chat. When the folder is not ready, or the AI cannot use one, the chat begins without it and says why. The rules of the folder stay as they are. In a terminal: `amc settings set start.way plan`.
+
 The button with the sliders in the message bar shows the settings of this chat. A change there counts for this chat only. **Use for all new chats** makes it your usual choice.
 
 Not every AI takes every value. The box shows what the AI of this chat takes. When your usual choice does not work with an AI, AMC leaves it out for that chat and says so. It never puts another value in its place. When you chose a value for this one chat and the AI does not take it, AMC refuses and says why.

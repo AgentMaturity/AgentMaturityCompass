@@ -7,6 +7,8 @@
 
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
+import { settingsOf } from "../settings/settingsStore.js";
+import { terminalPerson } from "../you/aboutYouPerson.js";
 
 /** Why this chat cannot plan, in words, or null. The same rules `agent-loop run --plan` applies. */
 export function chatPlanRefusal(input: { readonly tools: string; readonly delegate: boolean; readonly validating: boolean }): string | null {
@@ -43,10 +45,12 @@ function lastTurnPlanned(cwd: string, sessionId: string): boolean {
 
 /**
  * Plan mode at chat start: --plan turns it on, --no-plan off; otherwise a resumed session whose last turn ran in plan mode
- * stays in it (so a resume line never silently switches to write mode). Never restored where plan mode is refused.
+ * stays in it (so a resume line never silently switches to write mode), and a new chat takes the person's usual way
+ * (`start.way`). Never on without a flag where plan mode is refused.
  */
-export function initialPlanMode(cwd: string, options: { readonly plan?: boolean; readonly session?: string }, refusal: string | null): { readonly on: boolean; readonly restored: boolean } {
+export function initialPlanMode(cwd: string, options: { readonly plan?: boolean; readonly session?: string; readonly forkFrom?: string }, refusal: string | null): { readonly on: boolean; readonly restored: boolean } {
   if (options.plan !== undefined) return { on: options.plan, restored: false };
   const restored = options.session !== undefined && refusal === null && lastTurnPlanned(cwd, options.session);
-  return { on: restored, restored };
+  const usual = options.session === undefined && options.forkFrom === undefined && refusal === null && settingsOf(terminalPerson(cwd), { workspace: cwd }).get("start.way") === "plan";
+  return { on: restored || usual, restored };
 }
