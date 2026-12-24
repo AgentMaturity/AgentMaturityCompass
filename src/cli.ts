@@ -259,6 +259,7 @@ import { registerMemoryCommands } from "./cli-memory-commands.js";
 import { registerAboutYouCommands } from "./cli-about-you-commands.js";
 import { registerAutomationCommands } from "./cli-automation-commands.js";
 import { registerSettingsCommands } from "./cli-settings-commands.js";
+import { registerComputerCommands } from "./cli-computer-commands.js";
 import { registerSpillCommands } from "./cli-spill-commands.js";
 import { registerWireCommands } from "./wire/wireCli.js";
 import { registerAcpCommands } from "./acp/acpCli.js";
@@ -23762,6 +23763,7 @@ registerLoginCommands(program);
 registerA4Commands(program);
 registerAboutYouCommands(program);
 registerSettingsCommands(program);
+registerComputerCommands(program);
 registerAutomationCommands(program, ensureInstantWorkspace);
 guideTerminalCommands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {

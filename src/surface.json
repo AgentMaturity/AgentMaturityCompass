@@ -482,6 +482,7 @@
       "trace view open",
       "trace view save",
       "up",
+      "update",
       "user",
       "user add",
       "user init",
