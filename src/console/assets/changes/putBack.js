@@ -6,7 +6,7 @@ import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { plainErrorText } from "../plainError.js";
 
-const PATH = "/api/v1/changes/put-back", MOMENT = 120_000; // milliseconds: many files take a while
+const PATH = "/api/v1/changes/put-back", MOMENT = 120_000, MOST = 300; // milliseconds: many files take a while; and what the address takes at once
 const WHAT = { back: "The text from before comes back.", again: "It is not there now. It comes back.", gone: "The AI made it. It goes away.", already: "It is back already." };
 const listed = (words) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 export const sentence = (answer, paths) => `I put ${paths.length === 1 ? "this file" : "these files"} back to the state before ${answer ? `your answer ${answer}` : "this chat"}: ${paths.join(", ")}.`;
@@ -60,6 +60,7 @@ export function putBackActs({ chat, agent, reload }) {
         if (error.status === 401 || error.code === "ACCOUNT_NEEDED") throw error;
         return api.toast(wordsOf(error), { stay: true });
       }
+      if (asked.files.length > MOST) return api.toast(`AMC puts at most ${MOST} files back at a time. Open one answer after the other and put its files back.`, { stay: true });
       api.show(putBackView(asked), { label: "Put files back", look: "ask" });
     },
     // For a person who is no owner: the command works only while no chat of this folder is open.

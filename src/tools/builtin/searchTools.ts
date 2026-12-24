@@ -77,8 +77,9 @@ function searchRules(workspace: string): readonly PathRules[] | null {
   if (!existsSync(join(workspace, ".amc"))) return [];
   try {
     const { config } = loadVerifiedToolsConfigSnapshot(workspace); // null unless the signature is valid
-    return config === null ? null : config.tools.allowedTools.filter(({ name }) => name === "fs.read" || name === "grep")
-      .map(({ allow, deny }) => ({ allow: allow?.paths ?? [], deny: deny?.paths ?? [] }));
+    if (config === null) return null;
+    const rows = config.tools.allowedTools.filter(({ name }) => name === "fs.read" || name === "grep").map(({ allow, deny }) => ({ allow: allow?.paths ?? [], deny: deny?.paths ?? [] }));
+    return [...new Map(rows.map((row) => [JSON.stringify(row), row])).values()]; // every file is asked about each row, so two equal ones count once
   } catch { return null; }
 }
 
