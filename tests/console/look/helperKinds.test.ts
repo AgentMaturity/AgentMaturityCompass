@@ -1,9 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page, Route } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { listHelperKinds, planHelperKind, planHelperSwitch, type HelperKindWords } from "../../../src/agent/agentDefinitionWriter.js";
+import { claudeHelpers } from "../../../src/agent/agentDefinitionImport.js";
 import { READING_TOOLS, READY_HELPERS } from "../../../src/agent/readyHelpers.js";
 import { APPROVAL_MODES } from "../../../src/approvals/approvalModes.js";
 import { StepRefusal } from "../../../src/studio/localOwner.js";
@@ -27,7 +28,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("kinds of helper in th
       const request = route.request(), body = request.postDataJSON() as { seen: string; kind: HelperKindWords; name: string; on: boolean } | null;
       const give = (status: number, json: object) => route.fulfill({ status, json });
       try {
-        const data = body === null ? { kinds: listHelperKinds(folder), ready: READY_HELPERS, tools: READING_TOOLS, modes: APPROVAL_MODES, used }
+        const data = request.url().endsWith("/claude-code") ? { found: claudeHelpers(folder, { claude: join(folder, "nobody", ".claude") }) } : body === null ? { kinds: listHelperKinds(folder), ready: READY_HELPERS, tools: READING_TOOLS, modes: APPROVAL_MODES, used }
           : request.url().endsWith("/switch") ? planHelperSwitch(folder, body.name, body.on, body.seen).run() : planHelperKind(folder, body.kind, body.seen).run();
         await give(200, { ok: true, data });
       } catch (error) { if (!(error instanceof StepRefusal)) throw error; await give(error.status, { ok: false, code: error.code, error: error.message }); }
@@ -88,6 +89,27 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("kinds of helper in th
     await box(page).getByRole("button", { name: "Save the helper" }).click();
     await page.locator("#toast").getByText("Saved check-my-work. New chats use it.").waitFor();
     expect(listHelperKinds(folder)[0]).toMatchObject({ tools: ["ls", "glob", "fs.read"], maxSteps: 20, minutes: 1.5, permissionMode: "untrusted", skills: ["house-style", "letters"] });
+  }, { width: 390 }));
+
+  test("a helper of Claude Code: what stays behind stands above the words, before anything is saved", () => open(async ({ page, folder }) => {
+    await press(page, "From Claude Code");
+    await box(page).getByText("AMC found no helpers in .claude/agents").waitFor();
+    await box(page).getByRole("button", { name: "Close" }).first().click();
+    mkdirSync(join(folder, ".claude", "agents"), { recursive: true });
+    writeFileSync(join(folder, ".claude", "agents", "critic.md"), "---\nname: critic\ndescription: Looks for weak points.\ntools: Read, Task\npermissionMode: bypassPermissions\nmaxTurns: 9\n---\nName each weak point.\n");
+    writeFileSync(join(folder, ".claude", "agents", "broken.md"), "No lines at the top.");
+    await press(page, "From Claude Code");
+    await box(page).getByText("AMC could not read the lines at its top.").waitFor();
+    await fits(page);
+    await box(page).getByRole("button", { name: "Look at it critic" }).click();
+    await box(page).getByText("This helper wanted to work without asking. AMC leaves that out.").waitFor();
+    await box(page).getByText("A helper in AMC sends out no helpers.").waitFor();
+    expect(listHelperKinds(folder)).toEqual([]);
+    await fits(page);
+    await picture(page, "helper-claude-390-light");
+    await box(page).getByRole("button", { name: "Save the helper" }).click();
+    await line(page, "critic").getByText("Looks for weak points.").waitFor();
+    expect(listHelperKinds(folder)).toMatchObject([{ name: "critic", tools: ["fs.read"], maxSteps: 9, permissionMode: null, body: "Name each weak point." }]);
   }, { width: 390 }));
 
   test("another window changed it meanwhile: the box says so and nothing is overwritten", () => open(async ({ page, folder }) => {

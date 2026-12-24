@@ -85,6 +85,25 @@ AMC shows the reason beside the switch:
 
 New folders have these lines from the start. In a folder with an older list that nobody changed, an owner opens **Agents**, then the rules of the agent, and switches the working rules on. AMC shows what changes before the owner signs. Without the switch in the chat, no AI gets helpers from this list alone.
 
+## Bring your helpers over from Claude Code
+
+An owner opens **Settings**, **Helpers and schedules**, **Kinds of helper** and presses **From Claude Code**. AMC then looks into `.claude/agents` of the folder and of the person who runs AMC. Before that press it reads none of these files.
+
+Press **Look at it** to see one helper as AMC would save it. Above its words stands what stays behind. Change what you like, then save. The file in Claude Code stays as it is.
+
+| In Claude Code | In AMC |
+| --- | --- |
+| `name`, `description` and the words | The same. A name that is taken gets a number, for example `critic-2`. |
+| `Read`, `LS`, `Glob`, `Grep`, `Edit`, `Write`, `Bash`, `WebFetch`, `WebSearch`, `TodoWrite`, `Skill` | The tool of AMC that does the same. |
+| `Bash(git log:*)` and other tools with a limit | Left out. AMC cannot keep the limit, so it does not give the whole tool. |
+| `disallowedTools` | These tools are taken off the list. |
+| `maxTurns` | The most steps, 256 at most. |
+| `skills` | The same names. AMC needs a skill of that name. |
+| A mode that never asks | Left out. The helper asks as the chat does. |
+| `model`, `hooks`, `mcpServers`, `memory` | Left out. |
+
+AMC does not copy a file that holds what looks like a key, and it follows no links. The audit log keeps the fingerprint of the old file and of the new one.
+
 ## Work towards a goal in the terminal
 
 In `amc chat`, type `/goal` and what should be true at the end:

@@ -1,5 +1,5 @@
 /** /api/v1/helper-kinds in Studio's API description. src/api/helperKindsRouter.ts answers it and docs/HELPERS.md explains it. */
-import { flag, full, list, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
+import { flag, full, list, object, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
 const orNull = (type: string, description: string) => ({ type: [type, "null"], description });
 const listOrNull = (description: string) => ({ oneOf: [stringList, { type: "null" }], description });
@@ -26,7 +26,10 @@ export function helperKindsOperations(): Paths {
       data: full({ kinds: list(kind), ready: list(full({ name: text, description: text, body: text, tools: stringList })), tools: { ...stringList, description: "The tools of a helper that only reads." }, modes: stringList,
         used: { ...flag, description: "Whether chats and runs use the files of this folder. AMC uses them only in a folder that a person trusts." } }) },
     { ...write, path: "/helper-kinds", summary: "Save a new or changed kind of helper", description: "It is written to .amc/agents of the workspace and nowhere else. A kind of helper only takes rights away.",
-      body: only({ kind: only(words), seen: { ...seen, type: ["string", "null"], description: "The fingerprint of the file that the person saw, or null for a new one." } }) },
+      body: object({ from: { ...seen, description: "For a copy: the fingerprint of the file of Claude Code that the person saw. AMC looks at the file again and writes this into the audit log." }, kind: only(words), seen: { ...seen, type: ["string", "null"], description: "The fingerprint of the file that the person saw, or null for a new one." } }, ["kind", "seen"]) },
+    { method: "GET", path: "/helper-kinds/claude-code", sessionOnly: true, summary: "Look at the helpers of Claude Code before they are copied", description: "AMC reads .claude/agents of the folder and of the person who runs AMC. It saves nothing.",
+      data: full({ found: list(full({ from: { ...text, description: "Where the file stands." }, sha256: text, kind: { oneOf: [full(words), { type: "null" }] }, problem: orNull("string", "Why it cannot be copied."),
+        leftOut: { ...list(full({ what: text, why: text })), description: "What does not come along, each with the reason." } })) }) },
     { ...write, path: "/helper-kinds/switch", summary: "Switch a kind of helper off, or on again", description: "Switching off renames its file. Nothing is deleted.", body: only({ name: words.name, on: flag, seen }) }
   ]);
 }

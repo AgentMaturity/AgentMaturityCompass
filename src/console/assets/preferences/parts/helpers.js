@@ -33,15 +33,17 @@ function lines(data, { me }) {
   const left = data.ready.filter(({ name }) => !data.kinds.some(kind => kind.name === name));
   return [{ title, find, text: "Each one has its own words and its own limits. The AI of a chat with helpers picks one, or you name it.",
     result: !data.used && "AMC does not use the files of this folder yet. If you trust the folder, run amc trust workspace in a terminal there.",
-    control: html`<div class="actions">${left.length > 0 && btn("Add a ready one", { act: "helpers-ready" })}${btn("New", { act: "helpers-new", icon: "plus" })}</div>` }, ...data.kinds.map(row)];
+    control: html`<div class="actions">${left.length > 0 && btn("Add a ready one", { act: "helpers-ready" })}${btn("From Claude Code", { act: "helpers-claude" })}${btn("New", { act: "helpers-new", icon: "plus" })}</div>` }, ...data.kinds.map(row)];
 }
 
 const field = (id, label, help, control) => html`<label for="${id}">${label}</label><small id="${id}-help">${help}</small>${control}`;
+const stays = (leftOut) => leftOut?.length > 0 && html`<h3>Stays behind</h3><ul>${leftOut.map(({ what, why }) => html`<li><strong>${what}</strong> ${why}</li>`)}</ul>`;
 /** Simple asks for three things. The limits stand in Pro, and Simple keeps them as they are. */
 function form(kind, isNew, data) {
   const all = [...new Set([...Object.keys(TOOLS), ...(kind.tools ?? [])])], has = kind.tools ?? all;
-  return html`<form class="y-invite s-helper" data-act="helpers-save" data-val="${kind.sha256 ?? ""}" autocomplete="off">
+  return html`<form class="y-invite s-helper" data-act="helpers-save" data-val="${isNew ? "" : kind.sha256}"${isNew && kind.sha256 && html` data-from="${kind.sha256}"`}${kind.tools === null && html` data-any="yes"`} autocomplete="off">
     <h2 tabindex="-1">${isNew ? "New kind of helper" : kind.name}</h2>
+    ${stays(kind.leftOut)}
     ${isNew ? field("helper-name", "Name", "Small letters, numbers and dashes, for example price-reader.", html`<input id="helper-name" name="name" value="${kind.name}" required maxlength="64" spellcheck="false" autocapitalize="none" aria-describedby="helper-name-help">`)
       : html`<input type="hidden" name="name" value="${kind.name}">`}
     ${field("helper-when", "When to use it", "The AI reads this to choose a helper.", html`<textarea id="helper-when" name="description" rows="2" required maxlength="512" aria-describedby="helper-when-help">${kind.description}</textarea>`)}
@@ -59,12 +61,12 @@ function form(kind, isNew, data) {
 const open = (api, kind, isNew = false) => api.show(form(kind, isNew, api.state.data.helpers), { label: isNew ? "New kind of helper" : kind.name, look: "ask" });
 
 const number = text => text === "" ? null : Number(text);
-function typed(control, before) {
+function typed(control) {
   const data = new FormData(control), tools = data.getAll("tools"), all = [...control.querySelectorAll("[name=tools]")];
   const skills = data.get("skills").split(",").map(one => one.trim()).filter(Boolean);
   return { name: data.get("name"), description: data.get("description"), body: data.get("body"), maxSteps: number(data.get("maxSteps")), minutes: number(data.get("minutes")),
     // A file that names no tools keeps it so, as long as nobody took one away.
-    tools: before?.tools === null && tools.length === all.length ? null : tools,
+    tools: control.dataset.any && tools.length === all.length ? null : tools,
     permissionMode: data.get("permissionMode") || null, skills: skills.length > 0 ? skills : null };
 }
 
@@ -84,12 +86,24 @@ export const helpers = {
         html`${ready.filter(({ name }) => !kinds.some(kind => kind.name === name)).map(({ name, description }) => html`<section><h3>${name}</h3><p>${description}</p>${btn(html`Look at it<span class="sr"> ${name}</span>`, { act: "helpers-take", val: name })}</section>`)}`);
     },
     "helpers-take": (name, _, api) => open(api, { ...EMPTY, ...api.state.data.helpers.ready.find(one => one.name === name) }, true),
+    async "helpers-claude"(_, __, api) {
+      api.say("Looking for the helpers of Claude Code…");
+      const { found } = await apiNativeRequest(`/api/v1/${KINDS}/claude-code`);
+      note(api, "helpers", { found });
+      if (found.length === 0) return api.ask("From Claude Code", "AMC found no helpers in .claude/agents, in this folder or in yours.");
+      api.ask("From Claude Code", "AMC copies one at a time, and you see it first. The file in Claude Code stays as it is.",
+        html`${found.map(({ from, kind, problem }, at) => html`<section><h3>${kind?.name ?? from}</h3>${kind ? html`<p>${kind.description}</p><small>${from}</small>${btn(html`Look at it<span class="sr"> ${kind.name}</span>`, { act: "helpers-copy", val: at })}` : html`<p>${problem}</p>`}</section>`)}`);
+    },
+    "helpers-copy"(at, _, api) {
+      const { kind, sha256, leftOut } = api.state.data.helpers.found[at];
+      open(api, { ...kind, sha256, leftOut }, true);
+    },
     async "helpers-save"(seen, control, api) {
       const before = api.state.data.helpers.kinds.find(({ sha256 }) => seen && sha256 === seen), problem = control.querySelector("#helper-problem");
       fill(problem, html``);
       let saved;
       // The words stay in the box, so the person can mend them.
-      try { saved = await change(api, KINDS, { seen: seen || null, kind: typed(control, before) }); }
+      try { saved = await change(api, KINDS, { seen: seen || null, kind: typed(control), ...(control.dataset.from && { from: control.dataset.from }) }); }
       catch (error) { if (error.status === 400 || error.status === 409) return fill(problem, html`${error.message}`); throw error; }
       api.shut();
       await again(api);
