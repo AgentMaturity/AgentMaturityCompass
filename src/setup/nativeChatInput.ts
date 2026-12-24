@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { askedLines, takeLines } from "../cli/ask/fileLines.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { canonicalImportRefusal } from "../prompt/context/instructionImports.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 
 const MAX_FILE_BYTES = 100 * 1024;
 const MAX_TOTAL_BYTES = 256 * 1024;
+/** So much of a file is read to find the lines that somebody asked for. */
+const MAX_SEARCHED_BYTES = 32 * 1024 * 1024;
 
 export interface AttachedPrompt {
   readonly prompt: string;
@@ -20,7 +23,7 @@ export interface AttachedPrompt {
  * `@path` in a task attaches that file's text to the prompt, as if pasted. Only regular text files inside this
  * workspace; AMC state, version control, dependencies, credential and environment files are refused, like instruction
  * imports. An `@word` that names no file (a mention, an e-mail handle) stays plain text. `named` files (--file) go along
- * under the same rules, and their names may hold blanks.
+ * under the same rules, and their names may hold blanks. `path:10-24` attaches only these lines.
  */
 export function attachMentionedFiles(workspace: string, text: string, named: readonly string[] = []): AttachedPrompt {
   const blocks: string[] = [];
@@ -33,7 +36,7 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     seen.add(written);
     const asked = index < named.length, shown = `${asked ? "" : "@"}${escapeTerminalControls(written)}`;
     const leaveOut = (why: string): void => { notes.push(why); if (asked) refused.push(why); };
-    const path = resolve(workspace, written);
+    const lines = askedLines(workspace, written), path = resolve(workspace, lines?.file ?? written);
     let size: number;
     try {
       const stats = statSync(path);
@@ -42,18 +45,21 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     } catch { if (asked || /[./]/.test(written)) leaveOut(`Not attached: ${shown} (no such file in this folder).`); continue; }
     const refusal = canonicalImportRefusal(workspace, path);
     if (refusal !== null) { leaveOut(`Not attached: ${shown}: ${refusal.replace(/^the import/, "the file")}.`); continue; }
+    const taken = lines === null || size > MAX_SEARCHED_BYTES ? null : takeLines(readBounded(path, size), lines);
+    if (taken !== null && "why" in taken) { leaveOut(`Not attached: ${shown} (${taken.why}).`); continue; }
+    size = taken?.bytes.length ?? size;
     if (size > MAX_FILE_BYTES || total + size > MAX_TOTAL_BYTES) {
       leaveOut(`Not attached: ${shown} is too large (${Math.ceil(size / 1024)} KB; up to ${MAX_FILE_BYTES / 1024} KB per file, ${MAX_TOTAL_BYTES / 1024} KB per task). Ask the agent to read it instead.`);
       continue;
     }
-    const bytes = readBounded(path, size);
+    const bytes = taken?.bytes ?? readBounded(path, size);
     if (bytes.includes(0)) { leaveOut(`Not attached: ${shown} is not a text file.`); continue; }
     const content = bytes.toString("utf8");
     total += size;
     const fence = "`".repeat(Math.max(3, ...[...content.matchAll(/`+/g)].map(run => run[0].length + 1)));
-    blocks.push(`Attached file ${written}:\n${fence}\n${content}${content.endsWith("\n") ? "" : "\n"}${fence}`);
-    const lines = content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
-    notes.push(`Attached ${shown} (${lines} line${lines === 1 ? "" : "s"}).`);
+    blocks.push(`Attached file ${taken?.name ?? written}:\n${fence}\n${content}${content.endsWith("\n") ? "" : "\n"}${fence}`);
+    const count = content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
+    notes.push(`Attached ${shown} (${count} line${count === 1 ? "" : "s"}).`);
   }
   return { prompt: blocks.length === 0 ? text : `${text}\n\n${blocks.join("\n\n")}`, notes, refused };
 }
