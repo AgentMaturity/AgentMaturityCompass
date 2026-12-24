@@ -1,4 +1,5 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { z } from "zod";
 import { defineTool } from "../toolRegistry.js";
@@ -6,6 +7,8 @@ import type { ToolDefinition, ToolExecution } from "../toolTypes.js";
 import type { SearchWorkerInput, SearchResult } from "./grepWorker.js";
 import { insideWorkspace } from "./fsTools.js";
 import { runPinnedSearch } from "../../toolhub/toolhubExecutors/pinnedRead.js";
+import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
+import type { PathRules } from "./grepScan.js";
 import type { HeldSearchJob } from "./heldSearch.js";
 import { confinedRoot } from "./workspacePath.js";
 
@@ -63,6 +66,21 @@ function confinedSearch(workspace: string, boundary: NonNullable<ToolExecution["
   // A failure is a refusal, never a widened search.
   try { return JSON.parse(runPinnedSearch(root, job, maxAnswer, args.timeoutMs + 2_000).toString("utf8")) as SearchResult; }
   catch (error) { return { ok: false, output: `[amc: the confined search did not complete (${error instanceof Error ? error.message : String(error)}); no results]` }; }
+}
+
+/**
+ * What the signed tool list closes to a text search: the paths of `fs.read`, because a search shows what a file holds, and
+ * those of `grep` itself. Null when the list does not verify. A folder without `.amc` has no list; there only the files that
+ * AMC always keeps closed stay closed.
+ */
+function searchRules(workspace: string): readonly PathRules[] | null {
+  if (!existsSync(join(workspace, ".amc"))) return [];
+  try {
+    const { config } = loadVerifiedToolsConfigSnapshot(workspace); // null unless the signature is valid
+    if (config === null) return null;
+    const rows = config.tools.allowedTools.filter(({ name }) => name === "fs.read" || name === "grep").map(({ allow, deny }) => ({ allow: allow?.paths ?? [], deny: deny?.paths ?? [] }));
+    return [...new Map(rows.map((row) => [JSON.stringify(row), row])).values()]; // every file is asked about each row, so two equal ones count once
+  } catch { return null; }
 }
 
 /** Every search runs here: in a worker with no environment, under a memory cap and the caller's deadline. */
@@ -133,12 +151,12 @@ export function searchTools(): readonly ToolDefinition[] {
       actionClass: "READ_ONLY",
       description: "Search workspace file contents for a regular expression. Output modes content (path:line:text, with optional " +
         "context lines as path-line-text and -- between groups), files (paths only) or count (path:count). Results are capped, " +
-        "paged with offset, and say so.",
+        "paged with offset, and say so. Name path; . is the whole folder. Files that usually hold keys, and files this chat may not read, are left out and counted.",
       parameters: {
         type: "object",
         properties: {
           pattern: { type: "string", description: "JavaScript (ECMAScript) regular expression, not ripgrep syntax; a literal string with fixedStrings" },
-          path: { type: "string", description: "workspace-relative directory to search (default workspace root); results remain workspace-relative" },
+          path: { type: "string", description: "workspace-relative directory to search, . for the whole folder; results remain workspace-relative" },
           include: { type: "string", description: "glob narrowing which files are searched" },
           includeIgnored: { type: "boolean", description: "include files excluded by repository ignore rules" },
           caseInsensitive: { type: "boolean" },
@@ -155,7 +173,9 @@ export function searchTools(): readonly ToolDefinition[] {
         required: ["pattern"]
       },
       body: (execution) => {
-        const args = grepArgs.parse(execution.arguments);
+        const parsed = grepArgs.parse(execution.arguments), rules = searchRules(execution.workspace);
+        if (rules === null) return Promise.resolve({ ok: false, output: "[amc: The rules of this folder could not be checked. Nothing was searched.]" });
+        const args = { ...parsed, rules };
         if (args.path === undefined && execution.fileBoundary !== undefined) throw new Error("a confined call names a path inside its folder");
         if (args.path !== undefined) args.path = insideWorkspace(execution.workspace, args.path, execution.fileBoundary).rel;
         // HP-36 fifth review: a confined search walks inside the held attempt folder, in its own child.

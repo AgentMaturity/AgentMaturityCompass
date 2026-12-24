@@ -36,12 +36,13 @@ import { actionPolicySchema } from "../governor/actionPolicySchema.js";
 import { keysetAnchoring } from "../keys/keyset.js";
 import { loadVerifiedToolsConfigSnapshot, toolsConfigPath, verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
 import { defaultToolsConfig, toolsConfigSchema } from "../toolhub/toolsSchema.js";
+import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { localVaultPassphrasePath } from "../vault/localPassphrase.js";
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { vaultOpensWith } from "../vault/vault.js";
 import { loadAMCConfig } from "../workspace.js";
-import { startingToolsConfig, withWorkingYes } from "./startingRules.js";
+import { isDefaultToolList, startingToolsConfig, withWorkingYes } from "./startingRules.js";
 
 /** What the person types to say yes: shown on screen; anything else, an empty line or the end of input is a no. */
 export const CODING_MOVE_PHRASE = "move this folder";
@@ -89,7 +90,8 @@ export function codingAdoptionBlockers(workspace: string): string[] {
     }
   }
   // As this version starts a workspace, or as earlier ones did.
-  asWritten(toolsConfigPath(workspace), (v) => toolsConfigSchema.parse(v), [startingToolsConfig(), defaultToolsConfig()], "its tool list", blockers);
+  const list = toolsConfigPath(workspace);
+  if (!existsSync(list) || !isDefaultToolList(sha256Hex(readFileSync(list)))) asWritten(list, (v) => toolsConfigSchema.parse(v), [startingToolsConfig(), defaultToolsConfig()], "its tool list", blockers);
   asWritten(actionPolicyPath(workspace), (v) => actionPolicySchema.parse(v), [withWorkingYes(defaultActionPolicy()), defaultActionPolicy()], "its Action Policy", blockers);
   try { if (loadAMCConfig(workspace).profile !== "dev") blockers.push("its settings use another profile (.amc/amc.config.yaml)"); }
   catch { blockers.push("its settings cannot be read (.amc/amc.config.yaml)"); }

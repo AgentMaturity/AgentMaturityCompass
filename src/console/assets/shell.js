@@ -75,6 +75,7 @@ export const CANONICAL_NAV = [
     ["./about-you", "About you", "Choose what AIs may read about you."],
     ["./skills", "Skills", "Write and review instructions for chats."],
     ["./bring", "Bring your things", "Choose what to copy from other assistants."],
+    ["./folders", "Folders", "Which folders AMC trusts on this computer."],
     ["./house-rules", "House rules", "Daily limits and tools for agents."],
     ["./toolbox", "All tools", "Find any page by its name or what it does."],
     ["./users", "Users", "Who can sign in, and their roles."],
