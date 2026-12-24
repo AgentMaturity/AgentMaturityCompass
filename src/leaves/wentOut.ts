@@ -8,7 +8,7 @@ import { aiName } from "../you/aboutYouCompanies.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { companyOf, hostOf, isHere } from "./leaves.js";
 
-export interface WentTo {
+interface WentTo {
   readonly kind: "ai" | "site" | "message";
   readonly place: string;
   readonly times: number;

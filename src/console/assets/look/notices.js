@@ -44,20 +44,20 @@ export function tabWaits(count) {
 /* ---- what is new, and its words ---- */
 
 /** Requests that nobody was told about. The first reading only remembers what is there. */
-export const news = (before, now, told) => before ? now.filter(({ id }) => !before.includes(id) && !told.includes(id)) : [];
+const news = (before, now, told) => before ? now.filter(({ id }) => !before.includes(id) && !told.includes(id)) : [];
 
-export function requestWords(items, at = Date.now()) {
+function requestWords(items, at = Date.now()) {
   if (items.length > 1) return `${items.length} things need you.`;
   const left = Math.floor((items[0].expiresTs - at) / 60_000);
   return `An agent asks you something.${left > 0 && left < 120 ? ` ${left} ${left === 1 ? "minute" : "minutes"} left.` : ""}`;
 }
 
-export function answerWords({ ok, needs, name }, withName) {
+function answerWords({ ok, needs, name }, withName) {
   const words = needs ? "An AI asks you something" : ok ? "Your answer is ready" : "An answer ended without a result";
   return withName ? `${words}: ${name?.replace(/\s+/g, " ").trim().slice(0, 60) || "A chat"}.` : `${words}.`;
 }
 
-export const workWords = (minutes, steps, name) =>
+const workWords = (minutes, steps, name) =>
   `${name ? `${name.replace(/\s+/g, " ").trim().slice(0, 60)}: still` : "Still"} working after ${minutes} minutes${steps ? `, ${steps}` : ""}.`;
 
 /** A notice stands on the screen of the computer, where the page cannot cover a name. */

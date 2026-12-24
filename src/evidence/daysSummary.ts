@@ -14,7 +14,7 @@ import { settingHistory, type SettingChange } from "./settingChanges.js";
 
 const DAY = 86_400_000, MOST_DAYS = 92, MOST = 300, READER = new Set(["AUDITOR"]);
 
-export interface SummaryLine extends Pick<RecordDescription, "id" | "at" | "sentence" | "who" | "agentName" | "strength" | "fingerprint"> { readonly fits: boolean }
+interface SummaryLine extends Pick<RecordDescription, "id" | "at" | "sentence" | "who" | "agentName" | "strength" | "fingerprint"> { readonly fits: boolean }
 export interface SummaryPart { readonly lines: readonly SummaryLine[]; readonly more: number }
 export interface DaysSummary {
   readonly from: string; readonly to: string; readonly since: number; readonly until: number; readonly madeAt: number;

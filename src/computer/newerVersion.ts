@@ -12,7 +12,7 @@ import { amcVersion } from "../version.js";
  * says nothing about this computer. The only thing used of the answer is a number with three parts, so a changed answer can
  * at worst name a number that does not exist. AMC installs nothing: it names the way in which this AMC came here.
  */
-export const RELEASES = "https://github.com/AgentMaturity/AgentMaturityCompass/releases/latest";
+const RELEASES = "https://github.com/AgentMaturity/AgentMaturityCompass/releases/latest";
 const NEWEST = /^https:\/\/github\.com\/AgentMaturity\/AgentMaturityCompass\/releases\/tag\/v(\d{1,5}\.\d{1,5}\.\d{1,5})$/;
 
 export interface NewerVersion {
@@ -40,7 +40,7 @@ async function newestRelease(workspace: string): Promise<string> {
 }
 
 /** Three plain numbers. A trial version such as 2.1.0-beta.1 counts as older than 2.1.0. */
-export function isNewer(there: string, here: string): boolean {
+function isNewer(there: string, here: string): boolean {
   const [plain = "", trial] = here.split("-", 2), a = there.split(".").map(Number), b = plain.split(".").map(Number);
   if (b.length !== 3 || b.some((part) => !Number.isInteger(part))) return false;
   for (let at = 0; at < 3; at += 1) if (a[at] !== b[at]) return a[at]! > b[at]!;
@@ -59,7 +59,7 @@ export function cameFrom(folder: string): CameFrom {
   return existsSync(join(folder, ".git")) ? "clone" : "npm";
 }
 
-export function howToGet(folder = packageFolder(), windows = process.platform === "win32"): NewerVersion["get"] {
+function howToGet(folder = packageFolder(), windows = process.platform === "win32"): NewerVersion["get"] {
   switch (cameFrom(folder)) {
     case "app": return { says: "Get the new app from agentmaturity.co and put it in place of the old one.", run: null };
     case "container": return { says: "AMC runs in a container here. Whoever runs it starts it from the new image.", run: null };

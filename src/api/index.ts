@@ -245,22 +245,12 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleProgramPassRoute
   },
   {
-    id: 'computer',
-    description: 'The AMC on this computer, for its owner: what AMC can put right by itself (docs/DOCTOR.md)',
-    prefixes: ['/api/v1/computer'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
-    handler: handleComputerRoute
+    id: 'computer', description: 'The AMC on this computer, for its owner: what AMC can put right by itself (docs/DOCTOR.md)',
+    prefixes: ['/api/v1/computer'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated', handler: handleComputerRoute
   },
   {
-    id: 'about-you',
-    description: "The signed-in person's own file: what they told AMC about themselves, and which AI gets it (docs/ABOUT_YOU.md)",
-    prefixes: ['/api/v1/about-you'],
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
-    handler: handleAboutYouRoute
+    id: 'about-you', description: "The signed-in person's own file: what they told AMC about themselves, and which AI gets it (docs/ABOUT_YOU.md)",
+    prefixes: ['/api/v1/about-you'], methods: ['GET', 'POST', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated', handler: handleAboutYouRoute
   },
   {
     id: 'leaves', description: 'Which ways out of this computer are open, and what went out (docs/WHAT_LEAVES.md)',
@@ -279,13 +269,8 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     prefixes: ['/api/v1/setting-changes'], methods: ['GET'], auth: 'protected', validationPolicy: 'router-local', handler: handleSettingChangesRoute
   },
   {
-    id: 'settings',
-    description: "The signed-in person's own settings of AMC (docs/SETTINGS.md)",
-    prefixes: ['/api/v1/settings'],
-    methods: ['GET', 'PATCH', 'DELETE'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
-    handler: handleSettingsRoute
+    id: 'settings', description: "The signed-in person's own settings of AMC (docs/SETTINGS.md)",
+    prefixes: ['/api/v1/settings'], methods: ['GET', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated', handler: handleSettingsRoute
   },
   {
     id: 'fence',

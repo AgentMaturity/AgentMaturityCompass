@@ -282,6 +282,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc cgx verify` | Verify CGX policy/graph/pack signatures | - | - |
 | `amc cgx-integrity` | Run graph integrity check on CGX with semantic overlay | `--max-contradictions <n>` | - |
 | `amc cgx-propagation` | Simulate risk propagation from a source node | `--max-depth <n>` | - |
+| `amc changelog` | What is new in this AMC, in plain words. Works without a connection. | - | - |
 | `amc chat` | Ask an AI a question and continue the chat here. | `--agent <id>`<br>`--validation-config <path>`<br>`--validation-config-sha256 <digest>`<br>`--validation-repair <json>`<br>`--validate <id>`<br>`--extension <manifest>`<br>`--extension-pin <sha256>`<br>`--preset <id>`<br>`--no-verify-on-stop`<br>`--persona <text>`<br>`--delegate`<br>`--no-delegate`<br>`--max-delegation-depth <n>`<br>`--max-active-children <n>`<br>`--delegate-scope <classes>`<br>`--delegate-stop <condition>`<br>`--no-delegate-stop`<br>`--provider <id>`<br>`--model <model>`<br>`--base-url <origin>`<br>`--credential <ref>`<br>`--credentials-home <dir>`<br>`--credentials-file <path>`<br>`--mcp-config <path>`<br>`--mcp-config-sha256 <digest>`<br>`--mcp <id>`<br>`--approve-tools <actionClass>`<br>`--approve-risk <tier>`<br>`--approval-mode <mode>`<br>`--tools <mode>`<br>`--unsafe-unconfined-shell`<br>`--trust-workspace`<br>`--web-search-searxng <origin>`<br>`--max-tokens <n>`<br>`--effort <level>`<br>`--thinking <mode>`<br>`--reasoning-effort <effort>`<br>`--thinking-budget <tokens>`<br>`--command-minutes <n>`<br>`--command-output-kb <n>`<br>`--cache-retention <mode>`<br>`--max-retries <n>`<br>`--retry-max-delay <ms>`<br>`--retry-max-provider-delay <ms>`<br>`--max-steps <n>`<br>`--context-window <tokens>`<br>`--compact-threshold <fraction>`<br>`--keep-recent-steps <n>`<br>`--no-auto-summary`<br>`--no-auto-compact`<br>`--session <id>`<br>`--fork-from <id>`<br>`--continue`<br>`--stop <condition>`<br>`--ai <company/model>`<br>`--set <name=value>`<br>`--plan`<br>`--no-plan`<br>`--lease-file <path>` | - |
 | `amc ci` | CI/CD release gate helpers | - | - |
 | `amc ci check` | One-liner CI gate: quickscore + threshold check (exit 1 if below) | `--min-score <n>`<br>`--min-level <level>`<br>`--agent <agentId>`<br>`--json` | `gate` |
@@ -392,7 +393,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc diagnostic render` | Render the contextualized default diagnostic question bank for an agent | `--agent <agentId>`<br>`--format <format>`<br>`--out <file>` | - |
 | `amc dlp` | DLP scanner for PII and secrets | - | - |
 | `amc dlp scan` | Scan text for PII and secrets | `--json`<br>`--redact` | - |
-| `amc doctor` | Check this folder and see what needs fixing. | `--json`<br>`--strict`<br>`--live-probes` | - |
+| `amc doctor` | Check this folder and see what needs fixing. | `--json`<br>`--strict`<br>`--live-probes`<br>`--report` | - |
 | `amc doctor-fix` | Auto-repair common setup issues | `--dry-run`<br>`--json` | - |
 | `amc domain` | Domain-specific architecture and compliance operations | - | `sector` |
 | `amc domain apply` | Apply domain-specific guardrails and industry pack rules to an agent | `--agent <id>`<br>`--domain <domain>`<br>`--pack <packId>`<br>`--dry-run`<br>`--compliance <frameworks>`<br>`--file <path>`<br>`--profile-out <path>`<br>`--sign-profile <path>`<br>`--activate-profile <path>`<br>`--allow-widening`<br>`--audit`<br>`--responses <path>`<br>`--framework <id>`<br>`--audit-bundle <path>`<br>`--no-sign`<br>`--json` | `sector apply` |
@@ -522,6 +523,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc evidence observability` | List and inspect component, experience, and decision observability records | - | - |
 | `amc evidence observability inspect` | Inspect one observability lane record by observability id, lifecycle id, or run id | `--agent <agentId>`<br>`--json` | - |
 | `amc evidence observability list` | List persisted observability lane records | `--agent <agentId>`<br>`--limit <n>`<br>`--json` | - |
+| `amc evidence summary` | Save one readable page about what happened on some days | `--from <day>`<br>`--to <day>`<br>`--out <file>`<br>`--json` | - |
 | `amc evidence verify` | Run full workspace verification suite | `--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--accept-quarantined`<br>`--accept-unanchored-quarantine`<br>`--require-seal-check`<br>`--require-head-anchor` | - |
 | `amc evidence-stores` | Inspect the staged consolidation of databases outside evidence.sqlite | - | - |
 | `amc evidence-stores backfill` | Copy guard events written before dual-write into evidence.sqlite | - | - |
@@ -777,6 +779,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc lease resign-revocations` | Re-sign the lease revocation store as owner, only if its sha256 is the reviewed digest | `--expect-digest <sha256>` | - |
 | `amc lease revoke` | - | `--lease-id <id>`<br>`--reason <reason>`<br>`--token <lease>`<br>`--token-file <path>` | - |
 | `amc lease verify` | - | - | - |
+| `amc leaves` | Show what AMC sends out of this computer, and to whom | `--json` | - |
 | `amc legal-hold` | Issue or manage legal holds | `--issue`<br>`--release <holdId>`<br>`--list`<br>`--init`<br>`--rebind`<br>`--accept-unverified-legacy`<br>`--tenant <id>`<br>`--reason <text>`<br>`--issued-by <name>` | - |
 | `amc lessons-list` | List lessons learned from corrections | `--scope <scope>`<br>`--agent <agentId>` | - |
 | `amc lessons-promote` | Promote a correction to a reusable lesson | - | - |
@@ -835,6 +838,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc me add` | Keep one sentence about you, for every AI you chat with | `--kind <kind>` | - |
 | `amc me forget` | Delete one line, or everything | `--all` | - |
 | `amc me off` | Switch one line off. amc me shows the numbers | - | - |
+| `amc me save` | Save your chats, the sentences about you and your settings as one zip | - | - |
 | `amc mechanic` | Mechanic Workbench (targets, plans, simulation) | - | - |
 | `amc mechanic export` | Export latest gap analysis as reward functions, DSPy targets, or fine-tune recipes | `--gap-file <path>`<br>`--format <format>`<br>`--out <path>`<br>`--json` | - |
 | `amc mechanic gap` | - | `--scope <scope>`<br>`--id <id>`<br>`--out <path>` | - |
@@ -1300,7 +1304,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc sessions list` | List your chats by name, and activity reported by other programs. Add words to find a chat by its name. | `--agent <agentId>`<br>`--limit <n>`<br>`--away`<br>`--full`<br>`--chats`<br>`--sort <by>`<br>`--json` | - |
 | `amc settings` | Show and change how AMC looks and works for you | `--json` | - |
 | `amc settings get` | Show one setting with everything it can be | `--json` | - |
-| `amc settings list` | Show all settings, or the ones with these words | `--json` | - |
+| `amc settings history` | Show who changed the settings of this workspace | `--json` | - |
+| `amc settings list` | Show all settings, or the ones with these words | `--json`<br>`--weaker`<br>`--at <day>` | - |
 | `amc settings reset` | Put one setting back, or all of your own | `--all`<br>`--yes` | - |
 | `amc settings set` | Change one setting | `--yes` | - |
 | `amc setup` | Setup wizard for the full-score path and Studio gateway | `--provider <name>`<br>`--auto`<br>`--non-interactive`<br>`--demo` | - |
@@ -1482,8 +1487,10 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc truthguard` | Deterministic output truth-constraint validator | - | - |
 | `amc truthguard validate` | Validate structured agent output claims against deterministic truth constraints | `--file <json>` | - |
 | `amc tune` | Mechanic mode tuning wizard | `--target <name>` | - |
+| `amc uninstall` | Say how to take AMC off this computer, and what stays behind. Removes nothing. | - | - |
 | `amc unknowns` | List known unknowns for an agent's latest diagnostic run | `--agent <id>` | - |
 | `amc up` | Start AMC on this computer and show where to open it. | `--demo`<br>`--read-only`<br>`--dry-run`<br>`--no-open`<br>`--no-remember`<br>`--no-baseline` | `start` |
+| `amc update` | Ask whether there is a newer AMC, and say how to get it. Installs nothing. | `--json` | - |
 | `amc upgrade` | Generate upgrade plan | `--to <destination>` | - |
 | `amc usage` | Usage and cost across native sessions from verified signed rows (tokens, cost, latency; unknowns stay unknown) | `--since <when>`<br>`--until <iso>`<br>`--by <key>`<br>`--agent <agentId>`<br>`--utc`<br>`--expect-monitor <sha256>`<br>`--include-eval`<br>`--left`<br>`--json` | - |
 | `amc user` | Multi-user RBAC account management | - | - |

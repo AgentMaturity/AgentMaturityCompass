@@ -15,7 +15,7 @@ const CHATS = 20, SCORES = 3; // so many are read one by one. With more chats AM
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** "today at 08:10", "yesterday at 18:40", "on 21 December at 18:40" */
-export function when(ts, now) {
+function when(ts, now) {
   const midnight = new Date(now).setHours(0, 0, 0, 0);
   const day = ts >= midnight ? "today" : ts >= new Date(midnight).setDate(new Date(midnight).getDate() - 1) ? "yesterday"
     : `on ${dayOf(ts, { year: false })}`;
@@ -40,7 +40,7 @@ function counted(groups, one, many, to) {
 }
 
 /** @param {{ from: number, answers: object[], ended: object[], changes: number, refused: number, scores: object[] }} data */
-export function sinceLines({ from, answers, ended, changes, refused, scores }) {
+function sinceLines({ from, answers, ended, changes, refused, scores }) {
   const work = [changes > 0 && `Agents changed ${some(changes, "thing")}.`, refused > 0 && `${some(refused, "step was", "steps were")} refused.`].filter(Boolean);
   return [
     ...counted(answers, "answer is ready", "answers are ready", chatsOf),

@@ -13,7 +13,7 @@ const SIGNS: Readonly<Record<Purpose, string>> = {
 };
 const HOLDERS: Readonly<Record<string, string>> = { file: "This computer" };
 
-export interface SigningKey {
+interface SigningKey {
   readonly fingerprint: string;
   readonly signs: readonly string[];
   readonly purposes: readonly string[];

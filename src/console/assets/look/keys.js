@@ -148,7 +148,7 @@ const NAMES = { mod: APPLE ? "Cmd" : "Ctrl", other: APPLE ? "Ctrl" : "Windows", 
 const SPOKEN = { mod: APPLE ? "Meta" : "Control", other: APPLE ? "Control" : "Meta", alt: "Alt", shift: "Shift", escape: "Escape" };
 const named = (keys, names) => keys.split("+").map((key) => names[key] ?? key.toUpperCase());
 /** The keys to show, or "" when the action has none. */
-export const shownKeys = (entry) => ownKeys()[entry.id] || (macApp() && entry.app) || keysOf(entry)[0] || "";
+const shownKeys = (entry) => ownKeys()[entry.id] || (macApp() && entry.app) || keysOf(entry)[0] || "";
 const nameKeys = (keys) => keys ? named(keys, NAMES) : [];
 export const entryOf = (id) => KEYS.find((some) => some.id === id);
 export const inKeyWords = (keys) => nameKeys(keys).join("+");
@@ -159,7 +159,7 @@ export const sendWords = () => ["short", "mod"].includes(chosen("keys.send")) ? 
 /** The keys that send, and the ones for the other way while the AI works (chat/waiting.js). */
 export const sendNames = () => ["short", "mod"].includes(chosen("keys.send")) ? [`${NAMES.mod}+Enter`, `${NAMES.mod}+Shift+Enter`] : ["Enter", `${NAMES.mod}+Enter`];
 /** For aria-keyshortcuts. */
-export const spokenKeys = (id) => keysOf(entryOf(id)).map((keys) => named(keys, SPOKEN).join("+")).join(" ");
+const spokenKeys = (id) => keysOf(entryOf(id)).map((keys) => named(keys, SPOKEN).join("+")).join(" ");
 const caps = (names) => html`<span class="k-caps">${names.map((name) => html`<kbd>${name}</kbd>`)}</span>`;
 export const keyCaps = (id) => { const names = nameKeys(shownKeys(entryOf(id))); return names.length > 0 && caps(names); };
 /** The button Find in the bar names its key, as short as it can. */

@@ -7,7 +7,7 @@ import { cameFrom, packageFolder, type CameFrom } from "./newerVersion.js";
  * How a person takes AMC off this computer: the steps in their order, and every folder that stays behind with its size.
  * AMC removes nothing here. What a person worked on goes only when they throw the folder away themselves.
  */
-export interface LeavingStep { readonly title: string; readonly text: string; readonly run: string | null }
+interface LeavingStep { readonly title: string; readonly text: string; readonly run: string | null }
 export interface LeavingFolder { readonly what: string; readonly path: string; readonly bytes: number; readonly atLeast: boolean }
 export interface Leaving { readonly steps: readonly LeavingStep[]; readonly folders: readonly LeavingFolder[] }
 

@@ -44,8 +44,10 @@ export declare class AMCNativeClient {
     get state(): "open" | "closing" | "closed" | "failed";
     static start(options: AMCNativeClientOptions): Promise<AMCNativeClient>;
     newSession(): Promise<AMCNativeSession>;
-    forkSession(parentSessionId: string): Promise<AMCNativeSession>;
-    resumeSession(sessionId: string): Promise<AMCNativeSession>;
+    forkSession(parentSessionId: string, whole?: boolean): Promise<AMCNativeSession>;
+    resumeSession(sessionId: string, options?: {
+        readonly withoutHistory?: boolean;
+    }): Promise<AMCNativeSession>;
     readSessionPage(sessionId: string, options?: AMCNativeReadPageOptions): Promise<AMCNativeSessionPage>;
     readSessionPages(sessionId: string, options?: AMCNativeReadPageOptions): AsyncIterableIterator<AMCNativeSessionPage>;
     withdrawSubmission(sessionId: string, messageId: string): Promise<boolean>;
@@ -89,11 +91,19 @@ export interface AMCNativeClientOptions {
     readonly thinking?: "enabled" | "disabled";
     readonly reasoningEffort?: string;
     readonly thinkingBudget?: number;
+    readonly contextWindow?: number;
+    readonly compactThreshold?: number;
+    readonly keepRecentSteps?: number;
+    readonly autoCompact?: boolean;
+    readonly commandMinutes?: number;
+    readonly commandOutputKb?: number;
     readonly cacheRetention?: "short" | "long";
     readonly maxRetries?: number;
     readonly retryMaxDelayMs?: number;
     readonly retryMaxProviderDelayMs?: number;
     readonly maxSteps?: number;
+    readonly inputBytes?: number;
+    readonly stop?: readonly string[];
     readonly command?: readonly [
         string,
         ...string[]
@@ -433,6 +443,7 @@ export interface AgentSessionInit {
     readonly toolNames?: readonly string[];
     readonly journalAllCalls?: true;
     readonly unconfinedShell?: ExplicitShellOptIn;
+    readonly commandLimits?: CommandLimits | undefined;
     readonly trustWorkspace?: boolean | TrustConsentSource;
     readonly leaseToken?: string;
     readonly additionalCapabilities?: readonly NativeToolCapability[];
@@ -440,6 +451,7 @@ export interface AgentSessionInit {
     readonly webSearchProvider?: AgentToolsetOptions["webSearchProvider"];
     readonly nativeTerminal?: AgentToolsetOptions["nativeTerminal"];
     readonly maxSteps?: number;
+    readonly runLimits?: import("./agentDriver.js").AgentDriverInit["runLimits"];
     readonly compaction?: Partial<CompactionConfig>;
     readonly validation?: NativeValidationPlan;
     readonly verifyOnStop?: false;
@@ -609,7 +621,7 @@ export interface NativeImageInput {
 ## NativeImageMediaType (experimental)
 
 ```ts
-export type NativeImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+export type NativeImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp" | typeof PDF_MEDIA_TYPE;
 ```
 
 ## NativeInputPart (experimental)

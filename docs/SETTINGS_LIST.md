@@ -15,6 +15,24 @@ Choose the colours of AMC.
 - Without your choice: auto (Like your computer)
 - Counts: at once
 
+### Text size
+
+Makes all of AMC larger or smaller. In a narrow window the text grows less, so that nothing is cut.
+
+- Name: `look.text-size`
+- Can be: `90` (90 per cent), `100` (100 per cent, the usual size), `110` (110 per cent), `125` (125 per cent), `150` (150 per cent)
+- Without your choice: 100 (100 per cent, the usual size)
+- Counts: at once
+
+### Colour of AMC
+
+Changes the green of buttons, light and marks. Amber still means wait, and red still means stop. Easy to tell apart uses blue for good, yellow for wait, and orange or brown for stop.
+
+- Name: `look.accent`
+- Can be: `green` (Green), `teal` (Teal), `blue` (Blue), `violet` (Violet), `pink` (Pink), `grey` (Grey), `tell-apart` (Easy to tell apart)
+- Without your choice: green (Green)
+- Counts: at once
+
 ### How much you see
 
 Simple shows what you need now. Pro adds tables, files, commands and more settings.
@@ -22,6 +40,78 @@ Simple shows what you need now. Pro adds tables, files, commands and more settin
 - Name: `look.depth`
 - Can be: `simple` (Simple), `pro` (Pro)
 - Without your choice: simple (Simple)
+- Counts: at once
+
+### Letters
+
+Letters with serifs have small feet, as in a printed book. Code keeps its own letters.
+
+- Name: `look.letters`
+- Can be: `auto` (Like your computer), `serif` (With serifs)
+- Without your choice: auto (Like your computer)
+- Counts: at once
+
+### A font of your own
+
+The name of a font on your computer, for example OpenDyslexic. AMC never loads a font from the web.
+
+- Name: `look.own-letters`
+- Can be: up to 60 characters
+- Without your choice: nothing set
+- Counts: at once
+
+### Stronger contrast
+
+Darker words on light, lighter words on dark, full lines and solid panels, in AMC alone.
+
+- Name: `look.contrast`
+- Can be: `auto` (Like your computer), `always` (Always)
+- Without your choice: auto (Like your computer)
+- Counts: at once
+
+### Order of a date
+
+How the pages write a day. The month is always a word, or the year stands first. Signed records keep their exact world time.
+
+- Name: `look.date-order`
+- Can be: `auto` (As on this computer), `day` (24 December 2026), `month` (December 24, 2026), `year` (2026-12-24)
+- Without your choice: auto (As on this computer)
+- Counts: at once
+
+### Clock
+
+How the pages write a time. They use the time zone of this computer.
+
+- Name: `look.clock`
+- Can be: `auto` (As on this computer), `24h` (24 hours, 18:13), `12h` (12 hours, 6:13 PM)
+- Without your choice: auto (As on this computer)
+- Counts: at once
+
+### Width of an answer
+
+How wide a chat is. Wide shows more of a table or of code at once. Narrow keeps lines short for the eye.
+
+- Name: `look.line-width`
+- Can be: `normal` (Normal), `narrow` (Narrow), `wide` (Wide)
+- Without your choice: normal (Normal)
+- Counts: at once
+
+### Lists and tables
+
+Tight shows more lines at once: records, runs, agents and every table. Buttons keep their size.
+
+- Name: `look.density`
+- Can be: `roomy` (Roomy), `tight` (Tight)
+- Without your choice: roomy (Roomy)
+- Counts: at once
+
+### What a screen reader says of an answer
+
+The whole answer when it is complete, each part as it comes, or one short sentence. Code is named and not spelled when you hear parts. A stop and a mistake are always said.
+
+- Name: `look.read-out`
+- Can be: `whole` (The whole answer), `parts` (Each part as it comes), `there` (Only that it is there)
+- Without your choice: whole (The whole answer)
 - Counts: at once
 
 ### See-through panels
@@ -35,9 +125,18 @@ Off makes the panels solid. Some people read that more easily.
 
 ### Pictures may move
 
-Off stops movement in AMC. Your computer can also turn movement off.
+On follows your computer. Off stops all movement in AMC.
 
 - Name: `look.motion`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+
+### Tips on Home
+
+One small tip a day at the end of Home, when nothing needs you.
+
+- Name: `start.tips`
 - Can be: on or off
 - Without your choice: on
 - Counts: at once
@@ -328,18 +427,121 @@ The company gets a small question with your key each time. It costs nothing.
 
 What the keys do.
 
+### What Enter does
+
+In the message field of a chat. When Enter sends only one line, longer text needs Cmd or Ctrl with Enter. Shift and Enter always starts a new line.
+
+- Name: `keys.send`
+- Can be: `enter` (Sends), `short` (Sends one line), `mod` (Starts a new line)
+- Without your choice: enter (Sends)
+- Counts: at once
+
 ### What Enter does while the AI works
 
-Your message can wait for the answer, or go into the running work of a chat with a folder. Cmd or Ctrl with Enter does the other one once.
+Your message can wait for the answer, or go into the running work of a chat with a folder. Cmd or Ctrl with Enter does the other one once, with Shift too when that sends already.
 
 - Name: `keys.while-busy`
 - Can be: `after` (After this answer), `now` (Into the running work)
 - Without your choice: after (After this answer)
 - Counts: at once
 
+### Mark spelling mistakes
+
+In the message field of a chat. Your browser makes the marks. Some browsers can send text away to check it. That is a choice in the browser.
+
+- Name: `keys.spelling`
+- Can be: `computer` (Like your browser), `on` (On), `off` (Off)
+- Without your choice: computer (Like your browser)
+- Counts: at once
+
+### Shortcuts
+
+Give an action other keys, or none. A terminal writes all your own keys at once, for example with: amc settings set keys.own new-chat=mod+shift+y
+
+- Name: `keys.own`
+- Can be: up to 40 entries with a name
+- Without your choice: nothing set
+- Counts: at once
+
+### Vim keys in the terminal
+
+In the message box of amc chat. Esc leaves the writing and i writes again. In the chat itself: /keys vim
+
+- Name: `terminal.vim`
+- Can be: on or off
+- Without your choice: off
+- Counts: at once
+
+### Keys in the terminal
+
+Other keys for amc chat, when your terminal needs the first ones itself. The names are line, search and editor, one on each line, for example search=ctrl+f. In the chat itself: /keys
+
+- Name: `terminal.keys`
+- Can be: up to 10 entries with a name
+- Without your choice: nothing set
+- Counts: at once
+
 ## Sounds and messages
 
 When and how AMC calls you.
+
+### Tell me when an answer is ready
+
+Your browser or the Mac app shows a notice. AMC must stay open there.
+
+- Name: `messages.answer-ready`
+- Can be: `never` (Never), `away` (When I am away), `always` (Always)
+- Without your choice: away (When I am away)
+- Counts: at once
+
+### Tell me when an agent needs me
+
+Your browser or the Mac app shows a notice when an agent waits for your yes or no and AMC is not in front.
+
+- Name: `messages.needs-me`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+
+### Show the name of the chat
+
+Only a name that you gave the chat. What you wrote and what the AI answered never stands in a notice.
+
+Your computer keeps notices in a list. Others can read them there.
+
+- Name: `messages.show-names`
+- Can be: on or off
+- Without your choice: off
+- Counts: at once
+
+### News during long work
+
+While an answer takes long and you are away, a notice says how long the AI works and how many steps it took. It names no file and no command, and no AI is asked for it. In quiet hours it does not come.
+
+- Name: `messages.progress`
+- Can be: `never` (Never), `10m` (Every 10 minutes), `30m` (Every 30 minutes), `60m` (Every hour)
+- Without your choice: never (Never)
+- Counts: at once
+
+### A sound with each notice
+
+Your computer makes the sound. So its volume counts, and its silent mode.
+
+- Name: `messages.sound`
+- Can be: on or off
+- Without your choice: off
+- Counts: at once
+
+### Quiet hours
+
+Notices wait until this time is over. Then one notice says how many there were. When somebody stops every agent, AMC still tells you.
+
+A request that nobody answers in time ends without a yes.
+
+- Name: `messages.quiet`
+- Can be: up to 11 characters
+- Without your choice: nothing set
+- Counts: at once
 
 ### Tell me before a limit
 
@@ -362,6 +564,18 @@ A chat without a new message for so long leaves the list on the page and stands 
 - Can be: `30` (After 30 days), `90` (After 90 days), `365` (After a year), `never` (Never)
 - Without your choice: never (Never)
 - Counts: at once
+
+### Reach only the AIs
+
+AMC refuses sites, tool servers on other computers, messages, traces, add-ons from an address and the look for a newer version.
+
+Agents cannot search or open the web then. Programs that run on this computer, such as a tool server or Claude Code, can still go out on their own. A second signer and your own database for records also stay open.
+
+- Name: `privacy.only-ais`
+- Can be: on or off
+- Without your choice: off
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.onlyAis`. Only an owner changes it.
 
 ## What an AI may do
 
@@ -537,7 +751,16 @@ When you tidy up, AMC also removes logs about itself that are bigger.
 
 ## This computer
 
-The version of AMC, and a check of its set-up.
+The version of AMC, a check of its set-up, and the chat in a terminal.
+
+### The page AMC opens with
+
+When you start AMC or sign in. A page that needs an account opens Home until you have one. The link in the terminal opens Chat until you choose another page here.
+
+- Name: `start.page`
+- Can be: `home` (Home), `last-chat` (The last chat), `new-chat` (A new chat), `approvals` (Approvals), `left` (The page I left)
+- Without your choice: home (Home)
+- Counts: at once
 
 ### Tell me when an answer is done
 

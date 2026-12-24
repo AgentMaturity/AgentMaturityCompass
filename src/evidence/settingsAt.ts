@@ -8,7 +8,7 @@ import type { SettingValue } from "../settings/settingTypes.js";
 import { daysBetween, SummaryDaysError } from "./daysSummary.js";
 import { settingHistory, type SettingHistory } from "./settingChanges.js";
 
-export interface SettingThen extends Pick<KeptSettingView, "id" | "title" | "control" | "file"> {
+interface SettingThen extends Pick<KeptSettingView, "id" | "title" | "control" | "file"> {
   readonly value: SettingValue | null;
   readonly known: boolean;
 }
