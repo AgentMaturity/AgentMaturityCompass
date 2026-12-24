@@ -1,7 +1,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { ChatStandIn } from "./chatStandIn.js";
-import { clinic, withChat, type Chatting } from "./clinic.js";
+import { CLAUDE, GPT, clinic, withChat, type Chatting } from "./clinic.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser, withLook } from "./standIn.js";
 
 /** Pictures in a message: dropped, made small enough, and seen again in the question. */
@@ -65,7 +65,20 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("pictures in a message
   let browser: Browser;
   beforeAll(async () => { browser = await startBrowser(); });
   afterAll(() => browser.close());
-  const chat = (run: (look: Chatting) => Promise<void>, more: Parameters<typeof withChat>[2] = {}) => withChat(browser, run, { at: "?chat=new", ...more });
+  /** Room for about 130 KB of pictures in one message, unless a test says otherwise. */
+  const tight = () => {
+    const chats = clinic();
+    chats.input = { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
+      maxTextBytes: 16_384, maxSerializedPartsBytes: 180_000, maxPromptFrameBytes: 262_144, modelSupport: "not-probed" };
+    return chats;
+  };
+  const chat = (run: (look: Chatting) => Promise<void>, more: Parameters<typeof withChat>[2] = {}) => withChat(browser, run, { at: "?chat=new", chats: tight(), ...more });
+  /** From now on the page reads a picture only when the test lets it. */
+  const slow = (page: Page) => page.evaluate(() => {
+    const real = createImageBitmap.bind(window), wait = new Promise<void>((go) => { Object.assign(window, { go }); });
+    window.createImageBitmap = (async (...given: Parameters<typeof real>) => { await wait; return real(...given); }) as typeof createImageBitmap;
+  });
+  const go = (page: Page) => page.evaluate(() => { (window as unknown as { go: () => void }).go(); });
 
   for (const [width, colorScheme] of [[1440, "dark"], [390, "light"]] as const) test(`a large photo is dropped, gets smaller, goes out and stands in the question: ${width}`, () => chat(async ({ page, chats, trouble }) => {
     await drop(page, [{ name: "door.jpg", width: 4000, height: 3000 }], "over");
@@ -125,6 +138,37 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("pictures in a message
     expect(sentPictures(chats)).toHaveLength(3);
     expect(await chips(page).count()).toBe(0);
   }));
+
+  test("two presses while a picture is read send one message", () => chat(async ({ page, chats }) => {
+    await slow(page);
+    await field(page).fill("What is on it?");
+    await drop(page, [{ name: "door.jpg", width: 2400, height: 1800 }]);
+    await field(page).press("Enter");
+    await field(page).press("Enter");
+    await go(page);
+    await page.locator(".c-text").getByText("This is a made-up answer.").first().waitFor();
+    await page.waitForTimeout(300);
+    expect(chats.sent).toHaveLength(1);
+    expect(sentPictures(chats)).toHaveLength(1);
+  }));
+
+  for (const [what, change] of [
+    ["another AI", async (page: Page) => { await page.locator(".c-pill.who").click(); await page.locator("#pop").getByRole("button", { name: /^GPT-5\.5/ }).click(); }],
+    ["other words", (page: Page) => page.keyboard.type(" And who")],
+    ["another chat", (page: Page) => page.locator(".c-open").first().click()]
+  ] as const) test(`a message that waits for its picture does not go out after a change: ${what}`, () => chat(async ({ page, chats }) => {
+    await slow(page);
+    await field(page).fill("What is on it?");
+    await drop(page, [{ name: "door.jpg", width: 2400, height: 1800 }]);
+    await field(page).press("Enter");
+    await change(page);
+    await page.waitForTimeout(300);
+    await go(page);
+    await page.locator("#toast").getByText("AMC did not send your message.").waitFor();
+    expect(chats.sent).toHaveLength(0);
+    if (what === "another chat") await page.getByRole("button", { name: "New chat" }).click();
+    await expect.poll(() => field(page).inputValue()).toMatch(/^What is on it\?/);
+  }, { knows: [CLAUDE, GPT] }));
 
   test("with room for 5 MB nothing is made smaller", () => {
     const chats = clinic(), wide = { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
