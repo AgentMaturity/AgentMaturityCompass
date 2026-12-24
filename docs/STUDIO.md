@@ -41,7 +41,7 @@ Set them before `amc up`. When AMC runs already, type `amc down` first. Chats in
 
 A chat never goes around a proxy that is set. When AMC cannot use it, nothing is sent and the chat says why. AMC takes proxies that begin with `http://` or `https://`, and needs Node 22.21 or Node 24. There is no switch that ignores certificates.
 
-A chat in the terminal runs in your own shell. Set `NODE_USE_ENV_PROXY=1` there too, so that Node uses these names. Tools that open web pages do not use the proxy yet.
+`amc studio start` and commands in the terminal, such as `amc chat` and `amc models list`, run in your own shell. Set `NODE_USE_ENV_PROXY=1` there too, so that Node uses these names. Without it, these commands ask directly. Tools that open web pages do not use the proxy yet.
 
 ## Local API
 

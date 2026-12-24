@@ -171,7 +171,8 @@ export function failCard(fail) {
   const next = fail.kind !== "aiRules" && fail.next;
   if (next) return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2>
     <div class="actions">${btn("Ask " + next.name + " instead" + (next.online ? ", online" : ""), { act: "ask-next", go: true })}
-      ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${fail.kind === "away" && fail.through ? `AMC asks through the proxy ${fail.through}. ` : ""}${next.sentence}</p></div></div>`;
+      ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p>
+      ${fail.kind === "away" && fail.through && html`<p>AMC asked ${companyOf(fail.ai)} through the proxy ${fail.through}.</p>`}</div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
     <div class="actions">${btn(help[0], { ...help[1], go: true })}</div></div></div>`;
 }

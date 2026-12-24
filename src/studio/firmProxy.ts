@@ -9,7 +9,7 @@ import { STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { readStudioState } from "./studioState.js";
 
-export interface FirmProxy {
+interface FirmProxy {
   /** For a program that asks an AI company: the four names, and what makes Node use them. */
   readonly env: NodeJS.ProcessEnv;
   /** The proxy as a person may read it, without a user name or a password. Null: none is used. */
@@ -82,3 +82,11 @@ export const chatProxyEnv = (workspace: string, environment: NodeJS.ProcessEnv, 
 /** Why nothing may go to this AI: a proxy is named that AMC cannot use. Asked before anything leaves this computer. */
 export const proxyProblem = (workspace: string, environment: NodeJS.ProcessEnv, provider: string): string | null =>
   here(provider) ? null : proxyHere(workspace, environment).problem;
+
+/** The same for a question that Studio asks itself. Node takes the proxy only when it starts, so a Studio that began without it would go around it. */
+export function studioProxyProblem(workspace: string, environment: NodeJS.ProcessEnv, provider: string): string | null {
+  if (here(provider)) return null;
+  const { problem, through } = proxyHere(workspace, environment);
+  return problem ?? (through !== null && environment.NODE_USE_ENV_PROXY !== "1"
+    ? `AMC runs without the proxy ${through} that this computer names. Stop AMC, set NODE_USE_ENV_PROXY=1 and start it again. Nothing was sent.` : null);
+}

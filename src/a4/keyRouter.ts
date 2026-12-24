@@ -15,7 +15,7 @@ import { beginOpenRouterSignIn, KEY_DAYS, KEY_LIMITS_USD, openRouterSignIn } fro
 import { AI_COMPANIES, AI_COMPANY_IDS, aiCompany, companyKeyName, type AiCompanyId } from "../llm/aiCompanies.js";
 import { assertKeyCanBeKept, CompanyKeyRefused, keepCompanyKey, notAllowed, testCompanyKey } from "../llm/companyKeys.js";
 import { companyListFor } from "../llm/companyModels.js";
-import { proxyProblem } from "../studio/firmProxy.js";
+import { studioProxyProblem } from "../studio/firmProxy.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
 import { A4StoreError } from "./a4Store.js";
@@ -138,7 +138,7 @@ export async function handleKeys(asked: A4Route): Promise<void> {
   const { body } = await readJson(route, keyBody, wipeKey);
   const person = body.action === "models" ? localChatPerson : localPerson;
   person(route);
-  const unusable = "provider" in body && body.action !== "remove" ? proxyProblem(route.workspace, process.env, body.provider) : null;
+  const unusable = "provider" in body && body.action !== "remove" ? studioProxyProblem(route.workspace, process.env, body.provider) : null;
   if (unusable !== null) throw a4Fail(409, "PROXY_UNUSABLE", unusable);
   const result = await answer(route, body);
   person(route);

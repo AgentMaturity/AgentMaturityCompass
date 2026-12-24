@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { endedBadly, failCard } from "../src/console/assets/chat/fails.js";
 import { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
-import { chatProxyEnv, firmProxy, nodeTakesProxy, proxyProblem, withFirmProxy } from "../src/studio/firmProxy.js";
+import { chatProxyEnv, firmProxy, nodeTakesProxy, proxyProblem, studioProxyProblem, withFirmProxy } from "../src/studio/firmProxy.js";
 import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
 import { initWorkspace } from "../src/workspace.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
@@ -58,6 +58,13 @@ test("AMC never asks its own gateway for other programs, and says so", () => {
   const root = mkdtempSync(join(tmpdir(), "firm-proxy-")), environment = { HTTPS_PROXY: "http://localhost:4555", AMC_PROXY_PORT: "4555", NODE_USE_ENV_PROXY: "1" };
   expect(withFirmProxy(root, environment).NODE_USE_ENV_PROXY).toBeUndefined();
   expect(withFirmProxy(root, { HTTPS_PROXY: "http://proxy.example.org" })).toMatchObject({ NODE_USE_ENV_PROXY: "1" });
+});
+
+test("Studio asks no company itself when it began without the proxy", () => {
+  const root = mkdtempSync(join(tmpdir(), "firm-proxy-")), named = { HTTPS_PROXY: "http://ann:secret@proxy.example.org:8080" };
+  const problem = studioProxyProblem(root, named, "anthropic");
+  expect(problem).toMatch(/^AMC runs without the proxy proxy\.example\.org:8080 .* Nothing was sent\.$/);
+  expect([studioProxyProblem(root, { ...named, NODE_USE_ENV_PROXY: "1" }, "anthropic"), studioProxyProblem(root, named, "ollama"), studioProxyProblem(root, {}, "anthropic")]).toEqual([null, null, null]);
 });
 
 test("only an AI that is asked over the internet meets the proxy", () => {
@@ -121,6 +128,6 @@ test("a chat asks through the proxy, a program on this computer does not, and no
   const ai = { provider: "anthropic", model: "made-up" }, card = (fail: object) => text(failCard({ ai, ...fail } as Parameters<typeof failCard>[0]));
   expect(card({ kind: "proxy", why: refused.error })).toContain("AMC cannot use this kind of proxy.");
   expect(card({ kind: "away", through: "proxy.example.org" })).toContain("AMC asks through the proxy proxy.example.org.");
-  expect(card({ kind: "away", through: "proxy.example.org", next: { name: "Ollama", online: false, sentence: "It gets your messages." } })).toContain("AMC asks through the proxy proxy.example.org. It gets your messages.");
+  expect(card({ kind: "away", through: "proxy.example.org", next: { name: "Ollama", online: false, sentence: "It gets your messages." } })).toMatch(/It gets your messages\..*AMC asked Anthropic through the proxy proxy\.example\.org\./su);
   expect(card({ kind: "away" })).toContain("Check the internet connection of this computer.");
 }, 180_000);

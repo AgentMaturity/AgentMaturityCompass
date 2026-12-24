@@ -121,6 +121,22 @@ test("a key its company accepts is kept, encrypted, and counts for chats at once
   expect(await connected()).toEqual({ ref: "ANTHROPIC_API_KEY", configured: true, source: "file" });
 });
 
+test("behind a proxy that AMC cannot use, no company is asked and no key is kept", async () => {
+  const f = a4Workspace();
+  for (const [address, words] of [["socks5://ann:secret-word@proxy.example.org:1080", "AMC cannot use this kind of proxy."], ["http://ann:secret-word@proxy.example.org:8080", "AMC runs without the proxy proxy.example.org:8080"]]) {
+    for (const name of ["https_proxy", "no_proxy", "NO_PROXY", "NODE_USE_ENV_PROXY"]) vi.stubEnv(name, undefined);
+    vi.stubEnv("HTTPS_PROXY", address);
+    for (const body of [{ action: "save", provider: "anthropic", key: madeUp("sk-ant-") }, { action: "test", provider: "anthropic" }, { action: "models", provider: "anthropic" }, { action: "begin", provider: "openrouter" }]) {
+      const reply = await ask(f, body);
+      expect([reply.status, reply.body.code]).toEqual([409, "PROXY_UNUSABLE"]);
+      expect(sentence(reply)).toContain(words);
+      expect(JSON.stringify(reply.body)).not.toContain("secret-word");
+    }
+  }
+  expect(companies.asked).toEqual([]);
+  expect(await stored("anthropic")).toBeNull();
+});
+
 test("a refused key is not kept, and the key saved before it stays", async () => {
   const f = a4Workspace({ solo: true }), first = madeUp(), second = madeUp();
   const refused = await save(f, "mistral", second); // the stand-in answers 401 to everything it was not told
