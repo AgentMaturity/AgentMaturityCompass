@@ -9,6 +9,7 @@ import { reviewAndAllowMcpServer } from "./mcpAddReviewCli.js";
 import { mcpConfigForEveryFolder } from "./mcpReviewSteps.js";
 import { McpScopeError, scopedMcpDirs, writeScopedMcpConfig, type McpScope } from "./mcpScopes.js";
 import { fail, scopeOf } from "./mcpScopesCli.js";
+import { READY_SERVERS } from "./readyServers.js";
 
 /**
  * `amc mcp add`. At a terminal, or with `--yes`, it is one confirmed step (mcpAddReviewCli.ts): it starts the server, shows
@@ -67,7 +68,7 @@ export function registerMcpAddCommand(mcp: Command): void {
       try {
         // The id becomes the server's name in the signed tool policy, which takes only lowercase ids.
         if (id !== undefined && !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id)) throw new McpScopeError(`${JSON.stringify(id)} cannot be a server id: use a lowercase id (1 to 32 lowercase letters, digits, _ or -, starting with a letter or digit).`);
-        if (id === undefined && opts.from === undefined) throw new McpScopeError("Give it a name and its address or its start command: amc mcp add notion https://… or amc mcp add notes -- node server.mjs");
+        if (id === undefined && opts.from === undefined) throw new McpScopeError(`Give it a name and its address or its start command: amc mcp add wiki https://… or amc mcp add notes -- node server.mjs. These need only their name: ${READY_SERVERS.map(one => one.id).join(", ")}.`);
         if (opts.from !== undefined && (command.length > 0 || opts.url !== undefined)) throw new McpScopeError("--from holds the address or the start command already. Leave the other one out.");
         const dirs = scopedMcpDirs(process.cwd(), opts.credentialsHome);
         const { wanted, left } = opts.from === undefined ? { wanted: [mcpFromLine(id!, command, opts)], left: [] } : mcpFromText(opts.from, id, opts.force === true ? new Set() : toolNamesTaken(dirs));

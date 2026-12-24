@@ -9,6 +9,7 @@ import { KEY_HERE, planTool, toolId } from "../importers/bringMcp.js";
 import type { Planned } from "../importers/bringTypes.js";
 import type { NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { McpScopeError } from "./mcpScopes.js";
+import { READY_SERVERS, readyServer, READY_WORDS } from "./readyServers.js";
 
 export interface McpTyped { transport?: string; url?: string; origin?: string; envRef?: string[]; headerRef?: string[]; header?: string[]; env?: string[];
   timeoutMs?: string; clientId?: string; notAKey?: boolean }
@@ -41,8 +42,19 @@ function refs(pairs: readonly string[] | undefined): Record<string, string> | un
   }));
 }
 
-/** `amc mcp add <id> …`: an address, or a program after `--`. */
+/** `amc mcp add notion`: a service that AMC knows the address of, when nothing else says what to add. */
+function readyFromLine(id: string, typed: McpTyped): McpWanted | undefined {
+  const ready = readyServer(id);
+  if (!ready || typed.url !== undefined || typed.transport === "stdio" || typed.envRef !== undefined || typed.env !== undefined) return undefined;
+  if (ready.keys.length > 0 && typed.headerRef === undefined && typed.header === undefined) return refuse(`${ready.wants} ${keyApart(id, true, ready.keys[0])}`);
+  const { server, notes } = mcpFromLine(id, [ready.url], typed);
+  return { id, server, notes: [`The address of ${ready.name}: ${ready.url}`, READY_WORDS, ...notes] };
+}
+
+/** `amc mcp add <id> …`: an address, a program after `--`, or the name of a ready service alone. */
 export function mcpFromLine(id: string, command: readonly string[], typed: McpTyped): McpWanted {
+  const ready = command.length === 0 ? readyFromLine(id, typed) : undefined;
+  if (ready) return ready;
   const timeout = typed.timeoutMs === undefined ? {} : { timeoutMs: Number(typed.timeoutMs) };
   const short = /^https?:/i.test(command[0] ?? "") && typed.transport !== "stdio", http = typed.transport === "http" || typed.transport === "streamable-http";
   if (typed.transport !== undefined && !http && typed.transport !== "stdio") return refuse(`--transport must be stdio or http. ${typed.transport === "sse" ? OLD_WAY : ""}`.trim());
@@ -60,7 +72,8 @@ export function mcpFromLine(id: string, command: readonly string[], typed: McpTy
     return { id, notes: plan.shown.changed, server: { ...server, ...(typed.origin === undefined ? {} : { origin: typed.origin }), ...(headerRefs ? { headerRefs } : {}),
       ...(typed.clientId === undefined ? {} : { auth: { kind: "oauth2" as const, clientId: typed.clientId } }), ...timeout } };
   }
-  if (command.length === 0) return refuse("stdio needs the server command after --, for example: amc mcp add notes -- node server.mjs. A service on the web needs its address: amc mcp add notion https://…");
+  if (command.length === 0) return refuse("stdio needs the server command after --, for example: amc mcp add notes -- node server.mjs. A service on the web needs its address: amc mcp add wiki https://… "
+    + `Without an address AMC knows: ${READY_SERVERS.map(one => one.id).join(", ")}.`);
   if (typed.url !== undefined || typed.origin !== undefined || typed.headerRef !== undefined || typed.clientId !== undefined) return refuse("stdio takes no --url, --origin or --header-ref.");
   const [program, ...args] = command, envRefs = refs(typed.envRef);
   if (typed.notAKey !== true && planned(id, { command: program, args }).shown.why === KEY_HERE) {

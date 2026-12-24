@@ -42,13 +42,15 @@ Resource calls revalidate the catalog before dispatch. Reads also check catalog 
 ## Add a server in one step
 
 ```sh
-amc mcp add notion https://mcp.notion.com/mcp          # a service on the web
+amc mcp add notion                                     # a service that AMC knows the address of
+amc mcp add wiki https://mcp.example.com/mcp           # another service on the web
 amc mcp add notes -- node server.mjs                   # a program on this computer
 amc mcp add --from '{"mcpServers": {…}}'               # the text from the web page of a service, or a file with it
 ```
 
 At a terminal this is the whole job. AMC starts the server once, lists its tools and asks `Allow 3 tools as WRITE_HIGH? Type yes to sign, anything else to stop`. On `yes` it pins the catalog digest and one grant per tool in `<AMC home>/mcp/notion.json` (with `--scope project` in `.amc/mcp/notion.json`), adds each tool's AMC name and `tool_search` to the signed tool policy (`.amc/tools.yaml`), and signs the file. From then on each new chat in this folder starts the server: `amc chat`. To stop that: `amc mcp off notion`.
 
+- AMC knows the addresses of Notion, Linear, GitHub, Sentry, Stripe, Microsoft Learn and DeepWiki, so their name is enough: `notion`, `linear`, `github`, `sentry`, `stripe`, `microsoft-learn`, `deepwiki`. Microsoft Learn and DeepWiki need no account. GitHub wants a key, and AMC says how to save it. Each address was read on the service's own page. These services belong to other companies, and AMC calls none of them before you add one. Slack and Figma let in only programs that are registered with them, so they are not in the list.
 - Without `--scope` a server is saved only for you. `--scope project` puts it into this folder, for everybody who works there. A line for Claude Code fits too: `--transport http`, `-t` and `-s user` mean the same here.
 - A key never goes into the line or the text. AMC refuses it without showing it again, and says how to save it: `amc credentials set NOTION_TOKEN`, then `--header-ref Authorization=NOTION_TOKEN` for an address or `--env-ref NOTION_TOKEN=NOTION_TOKEN` for a program. The saved value is the whole header, so for most services it begins with the word Bearer. When a long file name only looks like a key, add `--not-a-key`.
 - With `--from`, several servers come one after the other, each with its own question. What does not come along is named, with the reason. Values of `env` and `headers` are never taken from the text; AMC names the key to save.
@@ -95,7 +97,7 @@ amc chat --no-mcp         # one chat without any of them
 
 **Connections**, **Tool programs**, **Add a tool program**. It is for the owner at the computer where AMC runs, as the list below is.
 
-1. Fill in the form: an address, a program on this computer, or the text from the web page of a service. A line that starts a program is read as one program with its arguments. AMC starts it without a shell, so signs such as `$` or `|` do nothing. For a key you write only its name.
+1. Choose a service under **Ready to use**, or fill in the form: an address, a program on this computer, or the text from the web page of a service. A line that starts a program is read as one program with its arguments. AMC starts it without a shell, so signs such as `$` or `|` do nothing. For a key you write only its name.
 2. Check what starts. The page shows the whole place of the program and each argument, or the address. You write each key in a field of its own, and AMC keeps it in its key store. Then you write your password and press **Look at its tools**. AMC starts the program, or calls the address, once.
 3. Tick the tools that your AIs may use. Nothing is ticked at the start. Each tool stands there with the program's own words, a warning when AMC's scan found something in them, and what the program says about it: only reads, changes things, or can delete things.
 4. Choose how AMC treats each tool. Beside each kind stands what follows in this folder: it asks you first, it asks more than one person, it runs without asking, or it is only tried out and the program is not called. Each tool begins with **Bigger changes**. A kind that is lighter than what the program says itself needs one more tick.

@@ -49,10 +49,20 @@ function pasted({ programs = [] }) {
       ${why && html`<p>${why}</p>`}</div>${(url || command) && btn("Use this one", { act: "addUse", val: i })}</li>`)}</ul></section>`}`;
 }
 
-function form(add) {
+/** Services whose address AMC knows. One of them fills in the form; nobody is called before the password. */
+function ready(services, saved) {
+  const open = services.filter(({ id }) => !saved.some((one) => one.id === id));
+  return open.length > 0 && html`<section class="block"><h2>Ready to use</h2><ul class="s-rows">${open.map(({ id, name, what, wants }) => html`<li class="s-row"><div><h3>${name}</h3><p>${what} ${wants}</p></div>
+    ${btn(`Choose ${name}`, { act: "addReady", val: id })}</li>`)}</ul>
+    <p>These services belong to other companies. AMC only knows their address. What you allow here goes to them.</p></section>
+    <section class="block"><h2>Something else</h2></section>`;
+}
+
+function form(add, { ready: services = [], servers }) {
   const program = add.way === "program";
   return html`<a class="l-back" href="${LIST}">${ico("back")} Tool programs</a>
     ${lede("Add a tool program.", "", "It gives your AIs more tools. You see each tool before you allow it.")}
+    ${!add.filled && ready(services, servers)}
     ${seg("addWay", add.way, WAYS, "How do you add it?")}
     ${add.note && html`<p class="l-result" data-result>${add.note}</p>`}
     ${add.way === "text" ? pasted(add) : html`<form class="l-add" data-act="addPlan">
@@ -96,7 +106,7 @@ const steps = { form, start, sign: signInScreen, tools: toolsScreen };
 export function addServer(s) {
   if (!canManage(s)) return html`${lede("Add a tool program.", "", "Open AMC on the computer where it runs, as its owner. Tool programs start there.")}${btn("Go to Connections", { to: "./integrations", go: true })}`;
   const add = s.add ?? empty;
-  return steps[add.step](add);
+  return steps[add.step](add, s.mcp);
 }
 
 /** Ticks and lists live in the state, because a redraw would forget them. Written words stay by themselves. */
@@ -147,7 +157,7 @@ export async function lookAgain(api, { sha256 }, name, signIn = false) {
   } catch (error) { api.draw({ view: "servers", add: undefined }); throw error; }
 }
 
-const fromText = ({ name, url, command, args }) => ({ ...empty, name, ...(url ? { way: "address", address: url } : { way: "program", line: lineOf([command, ...args]) }) });
+const fromText = ({ name, url, command, args }) => ({ ...empty, filled: true, name, ...(url ? { way: "address", address: url } : { way: "program", line: lineOf([command, ...args]) }) });
 const use = (api, one) => api.draw({ add: { ...fromText(one), keys: one.keys, note: `AMC filled in the form. Check it, then go on.${one.why ? ` ${one.why}` : ""}` } });
 
 export const addActs = {
@@ -160,6 +170,11 @@ export const addActs = {
   addUse: (at, _, api) => use(api, api.state.add.programs[at]),
   ...toolActs(fresh), ...signing.acts,
   ...writes({
+    addReady: async (id, _, api) => {
+      const { url, keys, page, wants } = api.state.mcp.ready.find((one) => one.id === id);
+      api.set({ add: { ...fromText({ name: id, url }), keys } });
+      await plan(api, { name: id, scope: "user", keys, url }, { unpinned: false, marks: {}, notes: [`The address stands on ${page}`, wants] });
+    },
     addText: async (_, box, api) => {
       const area = box.querySelector("textarea"), { programs } = await change(api, "mcp/servers/text", { text: area.value });
       area.value = "";

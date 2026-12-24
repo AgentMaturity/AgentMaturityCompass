@@ -4,6 +4,7 @@ import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
 import { shownServerText } from "../mcp/mcpAddReview.js";
 import { mcpKeysOf } from "../mcp/mcpRemove.js";
 import { mcpInUse } from "../mcp/mcpUse.js";
+import { READY_SERVERS } from "../mcp/readyServers.js";
 import { nativeMcpHttpEndpoint } from "../mcp/nativeMcpHttpTransport.js";
 import { admitFolderContent } from "../security/workspaceTrust.js";
 import { isDirectPerson } from "../studio/directPerson.js";
@@ -36,6 +37,7 @@ async function signedIn(workspace: string, { server }: NativeMcpConfiguration): 
 async function savedServers(workspace: string) {
   const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace)), use = mcpInUse(workspace), trusted = admitFolderContent(workspace).loaded;
   return {
+    ready: READY_SERVERS,
     servers: await Promise.all(entries.map(async ({id,scope,transport,reviewed,signatureValid,rollbackStatus,here,config,path,sha256}) => {
       const state = here === "changed" ? "changed" : reviewed && scope === "project" && !trusted ? "not-trusted" : reviewed && here === "not-yet" ? "not-here" : reviewed && rollbackStatus !== "not-checkable" ? "reviewed" : "unreviewed";
       const tools = config.grants?.map(({ name, actionClass }) => ({ name: /^[a-zA-Z0-9_./-]{1,128}$/.test(name) ? name : "Unrecognized tool name", kind: actionClass })) ?? [];

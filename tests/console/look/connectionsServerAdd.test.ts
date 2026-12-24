@@ -40,6 +40,15 @@ test("the form has three ways, names of keys and no field for a key", () => {
   for (const more of [{ me: { userId: "b", roles: ["OPERATOR"] } }, { remote: true }, { mcp: null, direct: false }, { can: { providers: [], demo: true } }]) expect(String(view({ ...base, ...more }))).not.toMatch(/data-act="add/);
 });
 
+test("the ready services stand first, without the ones that are there already, and leave when the form is filled", () => {
+  const services = [{ id: "notion", name: "Notion", what: "Finds pages.", wants: "You sign in." }, { id: "github", name: "GitHub", what: "Works with code.", wants: "It wants a key." }];
+  const page = (saved: object[], add?: object) => String(view({ ...base, mcp: { servers: saved, problems: [], ready: services }, add }));
+  expect(page([])).toMatch(/Ready to use[\s\S]*Notion[\s\S]*data-act="addReady" data-val="github"[\s\S]*These services belong to other companies\.[\s\S]*An address/);
+  expect(page([{ id: "notion" }])).not.toContain("Choose Notion");
+  expect(page([{ id: "notion" }, { id: "github" }])).not.toContain("Ready to use");
+  expect(page([], { step: "form", way: "address", filled: true, name: "notion", address: "", keys: [], scope: "user", marks: {} })).not.toContain("Ready to use");
+});
+
 test("the whole start stands above the password, and a key that is missing comes first", () => {
   const program = check(start);
   for (const words of ["/usr/bin/node", "/home/notes.js", "(empty)", "outside the fence", "Your password"]) expect(program).toContain(words);
