@@ -140,9 +140,10 @@ describe("desktop app packaging and visual identity", () => {
     }
     expect(script).toContain("NSApp.mainMenu = [self mainMenu];");
     for (const item of ["reload:", "openInBrowser:", "switchWorkspace:", "stopStudio:", "showLogs:", "showAbout:", "openPage:", "pageBack:", "pageForward:", "resizePage:",
-      "toggleFullScreen:", "hide:", "hideOtherApplications:", "unhideAllApplications:", "keepOnTop:"]) {
+      "toggleFullScreen:", "hide:", "hideOtherApplications:", "unhideAllApplications:"]) {
       expect(script).toContain(`@selector(${item})`);
     }
+    expect(script).toContain('[self addChoice:@"Keep on Top" name:@"window.on-top" value:@"on" to:windowMenu]');
     expect(script).toContain('[self addItem:@"Reload" action:@selector(reload:) key:@"r" to:viewMenu];');
     expect(script).toContain('[self addPage:@"chat?chat=new" title:@"New Chat" key:@"n" to:fileMenu];');
     expect(script).toContain('[self addPage:@"settings" title:@"Settings…" key:@"," to:appMenu];');
