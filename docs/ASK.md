@@ -168,6 +168,10 @@ nothing and ends with 1. The check is about the shape: whether the values are ri
 
 `--stop` sets a limit, for example `--stop timeout-ms:60000` or `--stop max-cost-usd:0.50`.
 
+Your settings count here too: the steps for one answer, the price at which a chat stops, and your limit for a month
+(`amc settings set limit.month-usd 20`). At the limit for a month AMC sends nothing and names the day on which it starts
+again. An AI on this computer still answers.
+
 | End code | Meaning |
 |---|---|
 | 0 | The answer is complete |
