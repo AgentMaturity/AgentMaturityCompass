@@ -155,3 +155,6 @@ the step and its risk, not the tool or its files. So let your program say where 
 with `amc approvals show <id> --agent <agent>`. `question.step` is empty when AMC
 could not read its list of open questions; the question waits all the same. In Python the function runs in a thread of its own, and `timeout`
 also counts the time that a person needs.
+
+A question waits only when a passphrase opened the folder. A folder that AMC set up by itself opens without one, and there AMC refuses the step
+at once and your function is not called. So start your program with `AMC_VAULT_PASSPHRASE_FILE`, the full path of a private file with the passphrase.
