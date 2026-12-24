@@ -68,6 +68,11 @@ The title of the tab says what waits: **(2) Chat · AMC** means that two things 
 
 AMC can also show a notice of your browser. Open **Settings**, **Sounds and messages** and press **Allow**. AMC asks once in Chat too, after a long answer that came while you were away. Choose there whether AMC tells you that an answer is ready (never, when you are away, or always) and that an agent needs you. A press on a notice opens the chat or the requests. No notice can say yes.
 
+You can leave the chat while the AI answers. Every page of AMC looks after your last 20 running chats in that browser. When you work on another page of AMC, a short note there says that the answer is ready. When you are away, the notice comes. This counts for chats that you began in this browser, also with Codex. AMC looks every 30 seconds.
+
+- **A sound with each notice** is off at first. Your computer makes the sound, so its volume and its silent mode count.
+- **Quiet hours** hold notices back, for example from 22:00 to 07:00. The number in the title of the tab goes on. Afterwards one notice says how many there were: "While it was quiet: 3 things." When somebody stops every agent, AMC tells you at once, as long as **Tell me when an agent needs me** is on. A request that nobody answers in time ends without a yes. In a terminal: `amc settings set messages.quiet 22:00-07:00`.
+
 A page of AMC must stay open in that browser. With no page open, no notice comes. A window in the back looks every 30 seconds, and a browser can stretch that to a minute. Your own browser makes the notice, so it goes through no other service. Browsers allow notices only on this computer or over https.
 
 A notice never holds what you wrote or what the AI answered. With **Show the name of the chat** it has the name that you gave the chat. A chat without such a name is called "A chat".
