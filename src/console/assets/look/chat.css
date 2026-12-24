@@ -456,6 +456,12 @@
   min-height: 44px;
 }
 
+/* The first line of a long chat. */
+.c-earlier {
+  display: flex;
+  justify-content: center;
+}
+
 /* A line between two answers: another AI goes on. */
 .c-mark {
   display: flex;

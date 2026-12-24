@@ -12,6 +12,7 @@ import { steer } from "./chat/steer.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
+import { earlierActs } from "./chat/earlier.js";
 import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
@@ -255,6 +256,7 @@ const acts = {
   ...programActs,
   ...menuActs,
   ...tuneActs,
+  ...earlierActs,
   ...helpActs,
   ...twoActs,
   ...wayActs,

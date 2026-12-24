@@ -10,7 +10,7 @@ import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
 import { withWork, workingRules } from "./setup.js";
 import { chatLocation } from "./taskAddress.js";
-import { alive, timesOf, turnsOf } from "./turns.js";
+import { alive, joined, timesOf, turnsOf } from "./turns.js";
 
 /* ---- the state, and what is drawn of it ---- */
 
@@ -145,7 +145,7 @@ export async function openChat(api, id, how = "pushState") {
   if (api.state.pending || api.state.changing || api.state.steering || api.state.sent && !api.state.sent.there && !api.state.fail)
     return api.toast("Wait for AMC to confirm the message or refresh status.");
   const request = ++opening, original = api.state.sent;
-  const chat = id === "new" ? null : await read(id);
+  const chat = id === "new" ? null : await read(id, 0, api.state.chat);
   if (api.state.signedOut || request !== opening || api.state.sent && api.state.sent !== original || api.state.changing || api.state.pending) return;
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
   const next = stateFor(api.state, chat);
@@ -189,6 +189,7 @@ export function followOpen(api) {
     words: (text) => poured.to(text),
     waiting: (yes) => { following.waiting = yes; showNote("c-complete", yes); },
     held: (yes) => showNote("c-held", yes),
+    have: () => api.state.open === open ? api.state.chat : null,
     seen: (next) => { showNote("c-lost", false); void seen(api, next); },
     broke: () => { following.broke = true; },
     mismatch: () => api.toast("AMC could not match the live words to the record. Check the finished answer.", { stay: true }),
@@ -213,8 +214,8 @@ export function followOpen(api) {
   }, chat.task.revision) };
 }
 
-async function seen(api, chat) {
-  const { state } = api, before = state.chat;
+async function seen(api, next) {
+  const { state } = api, before = state.chat, chat = joined(before, next);
   if (state.open !== chat.task.taskId || !before || chat.task.revision < before.task.revision
     || (chat.task.revision === before.task.revision && (chat.task.helperId
       // A helper's admission carries a local time. Only the server event order is comparable here.

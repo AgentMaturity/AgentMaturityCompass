@@ -14,7 +14,7 @@ import { hasCompleteJsonlRecords } from "../session/jsonlAppendBoundary.js";
 import { liveSessionSealCutover, verifyLiveSessionSeal } from "../session/liveSessionSealVerification.js";
 import { openHistoryReader } from "../session/sessionHistoryReader.js";
 import { resolveSessionOrphanDispositions } from "../session/sessionOrphanDisposition.js";
-import { extractEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS } from "../session/sessionTypes.js";
+import { isSessionEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS, type SessionEnvelope } from "../session/sessionTypes.js";
 import type { ActionClass, EvidenceEvent, SessionRecord } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { operationalEvidenceProblems, type OperationalEvidenceOptions } from "../keys/operationalLedgerReader.js";
@@ -28,10 +28,19 @@ export const AGENT_ACTION_COUNTED = "AGENT_ACTION_COUNTED";
 export const LOCAL_STUB_USD_EXPOSURE = "none-local-stub";
 export const actionClasses: readonly ActionClass[] = ["READ_ONLY", "WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"];
 export const toolCounts = (): Record<ActionClass, number> => Object.fromEntries(actionClasses.map(key => [key, 0])) as Record<ActionClass, number>;
+/** One look asks for the metadata of each row many times. It is parsed once for each row that was read, and nobody may change it. */
+const metadata = new WeakMap<EvidenceEvent, { readonly json: string; readonly meta: Record<string, unknown> }>();
 export function budgetMeta(event: EvidenceEvent): Record<string, unknown> {
+  const known = metadata.get(event);
+  if (known?.json === event.meta_json) return known.meta;
   const parsed: unknown = JSON.parse(event.meta_json);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Budget evidence metadata is malformed");
-  return parsed as Record<string, unknown>;
+  const meta = Object.freeze(parsed as Record<string, unknown>);
+  metadata.set(event, { json: event.meta_json, meta });
+  return meta;
+}
+function envelopeOf(row: EvidenceEvent): SessionEnvelope | null {
+  try { const value = budgetMeta(row)[SESSION_ENVELOPE_META_KEY]; return isSessionEnvelope(value) ? value : null; } catch { return null; }
 }
 
 /**
@@ -101,7 +110,7 @@ export function readBudgetEvents(workspace: string, existing?: Ledger, options: 
         let row: EvidenceEvent;
         try { row = evidenceWithOpenedMetadata(workspace, stored); }
         catch { throw new BudgetEvidenceIntegrityError("Budget evidence metadata did not authenticate", `row ${stored.id}`); }
-        const envelope = extractEnvelope(row.meta_json);
+        const envelope = envelopeOf(row);
         const head = sessionHeads.get(row.session_id);
         if (!envelope && (head || SESSION_ENVELOPE_META_KEY in budgetMeta(row))) throw new BudgetEvidenceIntegrityError("Budget evidence session envelope is missing or unsupported", `row ${row.id}`);
         if (envelope) {

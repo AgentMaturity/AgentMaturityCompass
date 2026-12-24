@@ -9,6 +9,7 @@ import { ico, needle } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { words } from "../look/words.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
+import { beginning } from "./earlier.js";
 import { failCard } from "./fails.js";
 import { clock, costOf, over } from "./turns.js";
 
@@ -181,5 +182,5 @@ function turnOf(turn, index, now) {
  * @param {object} now what flow.js makes of the state: { turns, task, writer, busy, stopping, fail, used, ask, fresh, next, … }
  */
 export const talk = (now) => html`<ol class="c-turns" id="nativeTaskTranscript">${
-  now.task?.droppedEvents > 0 && mark("The beginning of this chat is too long for this page. It stands in the record.")}${
+  beginning(now)}${
   now.turns.map((turn, index) => turnOf(turn, index, now))}${now.next && mark(now.next)}</ol>`;

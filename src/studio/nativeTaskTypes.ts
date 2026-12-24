@@ -207,7 +207,8 @@ export interface NativeTaskView {
   /** The signed delegation chain this process's runtime lease binds (P2-25); null when its lease is v1 or none was minted. */
   readonly delegation: DelegationChainView | null;
 }
-interface NativeTaskPageOptions { readonly cursor?: string; readonly limit?: number }
+/** `before`: the newest parts that stand before this position of the usual reading, for a page that shows a long chat. */
+interface NativeTaskPageOptions { readonly cursor?: string; readonly limit?: number; readonly before?: number }
 type NativeTaskPage = Omit<AcpSessionUpdatePage, "updates">;
 export interface NativeTaskPoll {
   readonly task: NativeTaskView; readonly events: readonly NativeTaskEvent[]; readonly truncated: boolean;

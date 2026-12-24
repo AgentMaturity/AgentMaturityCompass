@@ -5,6 +5,7 @@ import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
 import { NATIVE_TASK_MAX_MESSAGES, STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
 import { NATIVE_TASK_MAX_FILE_BYTES } from "./nativeTaskInput.js";
+import { MOST_EVENTS } from "./nativeTaskProjection.js";
 import { CHAT_MAX_TEXT_BYTES } from "../utils/nativeTaskText.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
@@ -114,7 +115,9 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
       { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 256, default: 64 },
         description: "Negotiate verified native history pages on this route. Bounds delivered source rows, not total verification work." },
       { name: "pageCursor", in: "query", required: false, schema: { type: "string", minLength: 1, maxLength: 2048 },
-        description: "Opaque verified-store position bound to session, agent and authenticated owner. nextCursor continues the fixed snapshot; resumeCursor follows after delivered rows. Omit for the first page. Cursor forgery, a chain gap or tampering fails the whole page. No control or tool is replayed." }
+        description: "Opaque verified-store position bound to session, agent and authenticated owner. nextCursor continues the fixed snapshot; resumeCursor follows after delivered rows. Omit for the first page. Cursor forgery, a chain gap or tampering fails the whole page. No control or tool is replayed." },
+      { name: "before", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 999999999999999 },
+        description: "Return the newest parts that stand before this position of the usual reading. truncated says that older parts remain. Do not combine with the other three." }
     ]) },
     [`${prefix}/{taskId}/turn`]: { post: operation("Send the next message of a chat, with the revision you have read and a new request ID. A chat that is not running starts again first.", "NativeTaskResponse", true, "NativeTaskTurn", "202", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/title`]: { post: operation("Give a chat a name, or its first words back", "NativeTaskResponse", true, "NativeTaskTitle", "200", [taskParameter, agentParameter]) },
@@ -325,7 +328,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       events: { type: "array", maxItems: 256, items: object({ index: integer, type: string, ts: integer, eventHash: digest }) } })),
     NativeTaskOptionsResponse: envelope(ref("NativeTaskOptions")),
     NativeTaskListResponse: envelope(object({ tasks: { type: "array", items: ref("NativeTask") } })),
-    NativeTaskPollResponse: envelope(object({ task: ref("NativeTask"), events: { type: "array", maxItems: 512, items: ref("NativeTaskEvent") }, truncated: bool,
+    NativeTaskPollResponse: envelope(object({ task: ref("NativeTask"), events: { type: "array", maxItems: MOST_EVENTS, items: ref("NativeTaskEvent") }, truncated: bool,
       page: ref("NativeTaskPage") }, ["task", "events", "truncated"]))
   };
 }

@@ -39,7 +39,7 @@ import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { nativeTaskNames } from "./nativeTaskNames.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
-import { completionForTask, NOT_READ, readNativeTaskProjection, TOO_LONG, unavailableTaskHistory, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
+import { completionForTask, MOST_EVENT_BYTES, MOST_EVENTS, NOT_READ, readNativeTaskProjection, TOO_LONG, unavailableTaskHistory, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
 import { inspectJsonlSessionRecovery } from "../session/jsonlContinuation.js";
 import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
@@ -50,7 +50,7 @@ import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdraw
 import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, ...LONGEST_TIMES,
-  idleTimeoutMs: 15 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: CHAT_MAX_TEXT_BYTES });
+  idleTimeoutMs: 15 * 60_000, maxEvents: MOST_EVENTS, maxEventBytes: MOST_EVENT_BYTES, maxPromptBytes: CHAT_MAX_TEXT_BYTES });
 /** A runtime's start, load or release that takes longer is given up. A reviewed example's one answer has no more time either. */
 const REQUEST_TIMEOUT_MS = 120_000;
 const SWEEP_MS = 10_000;
@@ -182,7 +182,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       entry.descriptor = descriptor;
     });
   }
-  const reads = nativeTaskReads(workspace), { refresh, settledRefresh, observedTrialClose } = reads;
+  const reads = nativeTaskReads(workspace), { refresh, earlier, settledRefresh, observedTrialClose } = reads;
   const { seal, endFor, verifyEntry } = nativeTaskSealing({ ...reads, workspace, operatorTrust, persist, retireLease, view });
   function reconcileClosedClient(entry: Entry): void {
     // Never infer process death from elapsed time or an RPC failure. Preparation,
@@ -557,6 +557,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       // A cursor is a position reference only. Re-authenticate the descriptor's owner for every page/reconnect.
       const entry = owned(actor, taskId);
       if (typeof cursor === "object" && cursor !== null && !Array.isArray(cursor)) {
+        if (cursor.before !== undefined) {
+          const task = view(entry), at = cursor.before;
+          if (!Number.isSafeInteger(at) || at < 1 || at > task.nextCursor + 1) throw new NativeTaskServiceError("CURSOR_INVALID", 400, "Load the page again to see the earlier answers.");
+          const parts = task.history.status === "authenticated" ? earlier(entry, at) : [];
+          return { task, events: parts, truncated: (parts[0]?.cursor ?? 1) > 1 };
+        }
         const task = view(entry, true), sessionId = entry.descriptor.sessionId;
         if (!sessionId) return { task, events: [], truncated: false };
         // Evidence that did not authenticate while nothing was writing stays so until it is restored: say that with the task

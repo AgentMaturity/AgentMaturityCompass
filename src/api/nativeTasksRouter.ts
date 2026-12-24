@@ -133,7 +133,7 @@ export async function handleNativeTasksRoute(
     if (!match) { apiError(res, 404, "AMC could not find this chat. Open the chat list again."); return true; }
     const taskId = match[1]!;
     const action = match[2];
-    assertQuery(params, action === undefined && method === "GET" ? ["agentId", "cursor", "pageCursor", "limit"] : ["agentId"]);
+    assertQuery(params, action === undefined && method === "GET" ? ["agentId", "cursor", "pageCursor", "limit", "before"] : ["agentId"]);
     const actor = actorFor(context.workspace, native, params.get("agentId"));
     const readChat = async (offerNext: boolean): Promise<boolean> => {
       const { directChatPerson, personalChat, chatDraft } = await import("../studio/chatDraft.js");
@@ -185,6 +185,13 @@ export async function handleNativeTasksRoute(
       return true;
     }
     if (action === undefined && method === "GET") {
+      const before = params.get("before");
+      if (before !== null) {
+        if (["cursor", "pageCursor", "limit"].some(name => params.has(name)) || !/^[1-9][0-9]{0,14}$/.test(before))
+          throw new NativeTaskServiceError("CURSOR_INVALID", 400, "Load the page again to see the earlier answers.");
+        apiSuccess(res, native.service.poll(actor, taskId, { before: Number(before) }));
+        return true;
+      }
       if (params.has("pageCursor") || params.has("limit")) {
         const pageCursor = params.get("pageCursor"), rawLimit = params.get("limit");
         if (params.has("cursor") || (pageCursor !== null && (pageCursor.length < 1 || pageCursor.length > 2048))
