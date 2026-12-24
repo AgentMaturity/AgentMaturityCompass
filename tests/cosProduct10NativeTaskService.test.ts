@@ -463,7 +463,7 @@ describe("P10 native task media lifecycle", () => {
     const s = service();
     const ask = (provider: NativeTaskStartRequest["provider"], extra: { model?: string; maxTokens?: number } = {}): NativeTaskStartRequest =>
       ({ clientRequestId: randomUUID(), agentId: "default", provider, tools: "none", prompt: "hello", ...extra });
-    expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000 });
+    expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 256, steps: 64, maxTokens: 16_384, turnTimeoutMs: 600_000 });
     await expect(s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 16_385 }))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
     expect((await s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 16_384 }))).maxTokens).toBe(16_384);
     for (const [provider, model] of [["openai", "gpt-4o-mini"], ["openai", "a-model-the-catalog-does-not-know"], ["stub", undefined]] as const) {

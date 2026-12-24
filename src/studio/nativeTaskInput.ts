@@ -15,6 +15,7 @@ import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS,
   type NativeTaskStartRequest, type NativeTaskTurn } from "./nativeTaskTypes.js";
 
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
+import { MOST_STEPS } from "../agent/answerSteps.js";
 import { chosenForChat } from "../settings/settingTypes.js";
 import { forkWordsSchema } from "../session/forkWords.js";
 import { NATIVE_TASK_MAX_TEXT_BYTES, nativeTaskText as text } from "../utils/nativeTaskText.js";
@@ -51,7 +52,7 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   toolNames: toolNamesSchema.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
   detached: z.literal(true).optional(), ...payload,
-  maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional()
+  maxSteps: z.number().int().min(1).max(MOST_STEPS).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional()
 }).strict().superRefine((value, context) => {
   exactlyOne(value, context);
   if (value.tools === "web" && value.detached) context.addIssue({ code: "custom", message: "Only a chat can use the web." });

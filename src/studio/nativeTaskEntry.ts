@@ -25,7 +25,7 @@ export interface Entry {
   delegationChainDigest?: string;
   startupCancelled: boolean; startupAbort: AbortController;
   validationPriorTurn?: number | null;
-  projection?: NativeTaskProjection; projectionError?: string; projectionAt: number; touchedAt: number; withdrawal?: Withdrawal;
+  projection?: NativeTaskProjection; projectionError?: string; tooLong?: boolean; projectionAt: number; touchedAt: number; withdrawal?: Withdrawal;
   /** P0-62: when reads began to be refused because another writer moved the store during the read (CHANGED). */
   changedSince?: number;
   verificationStoreHead?: string;

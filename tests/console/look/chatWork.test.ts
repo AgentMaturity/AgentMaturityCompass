@@ -257,10 +257,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
       await page.getByRole("button", { name: "What is in this folder?" }).click();
       expect(await page.locator("#c-in").inputValue()).toContain("List the files");
       await page.locator('[data-act="may"]').click();
-      await page.locator("#c-maxSteps").fill("2");
       expect(await page.locator("#c-maxTokens").isVisible()).toBe(false);
-      await page.getByRole("button", { name: "Use these settings" }).click();
-      expect(await page.locator("#nativeTaskSettingsMore").textContent()).toContain("Up to 2 steps");
+      expect(await page.getByRole("button", { name: "Use these settings" }).isVisible()).toBe(false);
     }, { colorScheme: "light" }));
 
   for (const [width, height] of [[1440, 900], [1366, 768], [1024, 768], [1920, 1080], [720, 768]] as const)

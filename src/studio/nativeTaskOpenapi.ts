@@ -1,4 +1,5 @@
 import { aiCodes } from "../llm/aiFailures.js";
+import { MOST_STEPS } from "../agent/answerSteps.js";
 import { completionStatuses, completionReasons } from "../agent/taskCompletion.js";
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
@@ -144,7 +145,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       tools, toolsDigest: digest, toolNames, validation: ref("NativeTaskValidationSelection"),
       detached: { type: "boolean", const: true, description: "Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a committed prompt, automatic recovery can only summarize with tools disabled." },
       acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
-      prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: 8 },
+      prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: MOST_STEPS, description: "The most steps for one answer. Without it a chat of the page has the ones its person keeps, or 64, and every other task has 8." },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS, description: "The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model." },
       settings: { ...chatSettings, description: "Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones the person keeps." }
     }, ["clientRequestId", "agentId", "provider", "tools"]), oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }],
@@ -246,7 +247,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     NativeTaskHistory: { ...object({ status: { type: "string", enum: ["not-started", "authenticated", "unavailable", "not-read"], description: "not-read: a row of the list, whose record was not checked. Read the task to check it." },
       backend: { type: ["string", "null"], enum: ["sqlite", "jsonl", "postgres", null] },
       headEventHash: { ...digest, type: ["string", "null"] }, eventCount: integer, message: string,
-      retryable: { ...bool, description: "The record changed during this read. Retry the read only." } }, undefined, ["retryable"]),
+      retryable: { ...bool, description: "The record changed during this read. Retry the read only." },
+      tooLong: { ...bool, description: "The record is whole, and it is longer than AMC can open." } }, undefined, ["retryable", "tooLong"]),
       description: "Actual selected-backend session metadata status; never a private payload access grant or JSONL writer-resume capability. When unavailable, withhold previous transcript/validation/verifier displays. eventCount zero then means unknown, not verified empty history." },
     NativeTaskApproval: object({ approvalRequestId: string, requestDigestSha256: digest, toolName: string,
       actionClass: string, riskTier: string, status: string, required: integer, received: integer, expiresTs: integer,
@@ -307,7 +309,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         models: { type: "array", items: object({ id: string, name: string }) }, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [
         { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] } })
       ] }, input: ref("NativeTaskInputCapabilities") }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
-      limits: object(Object.fromEntries(["maxActive", "maxMessages", "maxSteps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),
+      limits: object(Object.fromEntries(["maxActive", "maxMessages", "maxSteps", "steps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),
       boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell"), detachedAvailable: bool
     }, undefined, ["detachedAvailable"]),
     NativeTaskShell: { ...object({ offered: bool, decision: { type: "string", enum: ["confined", "unconfined-opt-in", "refused"] },

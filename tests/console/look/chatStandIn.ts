@@ -129,7 +129,7 @@ export class ChatStandIn {
     const provider = patch.provider ?? "stub";
     return {
       taskId: id(), sessionId: id(), agentId: this.agent, title: "New chat", provider, model: FIRST_MODEL[provider] ?? null, tools: "none", toolsDigest: null,
-      maxSteps: 8, maxTokens: 8192, revision: 1, clientRequestId: "", lastClientRequestId: "", state: "idle", createdAt: Date.now(), updatedAt: Date.now(),
+      maxSteps: (patch.settings?.["chat.steps"] as number | undefined) ?? 64, maxTokens: 8192, revision: 1, clientRequestId: "", lastClientRequestId: "", state: "idle", createdAt: Date.now(), updatedAt: Date.now(),
       archived: false, turnEndReason: null, error: null, completion: { status: "not-checkable", reason: "no-checks", turn: 1 } as ChatView["completion"],
       validationSelection: null, validation: { status: "not-requested", turn: null, configSha256: null, checks: [] } as unknown as ChatView["validation"],
       validationOutputs: [], plans: [], verification: "not-verified", verificationScope: null, approvals: [], approvalError: null,
@@ -292,7 +292,7 @@ export class ChatStandIn {
     return {
       schemaVersion: "2026-09-08", agentId: this.agent, demo: this.demo, providers: this.demo ? [provider("stub")] : [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in",
       scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
-      limits: { maxActive: 4, maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000, idleTimeoutMs: 900_000, lifetimeMs: 3_600_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
+      limits: { maxActive: 4, maxSteps: 256, steps: 64, maxTokens: 16_384, turnTimeoutMs: 600_000, idleTimeoutMs: 900_000, lifetimeMs: 3_600_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
       validation: { ready: this.folder, configSha256: "c".repeat(64), message: "Check a file",
         checks: [{ id: "report", title: "Check report", requiredTool: "fs.read" }] }, boundary: "", executionBlocked: false, shell: { unconfined: false }, ...(this.later && this.forget && { forget: true })
     };

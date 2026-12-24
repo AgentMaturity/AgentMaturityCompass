@@ -21,6 +21,7 @@ import { CHAT_MAX_TOKENS, chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
+import { CAREFUL_STEPS, MOST_STEPS, USUAL_STEPS } from "../agent/answerSteps.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
 import { eligibleStudioTools } from "../agent/nativeToolSelection.js";
@@ -29,7 +30,7 @@ import { verificationNotice } from "./nativeTaskVerdict.js";
 import { nativeTaskSealing } from "./nativeTaskSealing.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { chatProgram } from "./nativeTaskLaunch.js";
-import { settingsForChat } from "./nativeTaskSettings.js";
+import { chosenSteps, settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
 import { folderChatMode } from "./folderChatApproval.js";
@@ -37,7 +38,7 @@ import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { nativeTaskNames } from "./nativeTaskNames.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
-import { completionForTask, NOT_READ, readNativeTaskProjection, unavailableTaskHistory, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
+import { completionForTask, NOT_READ, readNativeTaskProjection, TOO_LONG, unavailableTaskHistory, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
 import { inspectJsonlSessionRecovery } from "../session/jsonlContinuation.js";
 import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { deriveExecutionStatus } from "../execution/executionContract.js";
@@ -47,7 +48,7 @@ import { assertNextMessage, checkStart, startProgram, inUse, nativeTaskWake, nat
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
 import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
-const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: 8, maxTokens: CHAT_MAX_TOKENS, turnTimeoutMs: 10 * 60_000,
+const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, turnTimeoutMs: 10 * 60_000,
   idleTimeoutMs: 15 * 60_000, lifetimeMs: 60 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
 /** A runtime's start, load or release that takes longer is given up. A reviewed example's one answer has no more time either. */
 const REQUEST_TIMEOUT_MS = 120_000;
@@ -207,11 +208,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (!unread) refresh(entry);
     const p = unread ? undefined : entry.projection;
     const history = unread ? NOT_READ : p?.history ?? unavailableTaskHistory(!!d.sessionId, entry.projectionError,
-      entry.changedSince !== undefined && Date.now() - entry.changedSince < SETTLE_MS);
+      entry.changedSince !== undefined && Date.now() - entry.changedSince < SETTLE_MS, entry.tooLong);
     const recovery = !entry.client && d.sessionId && !d.closed && !p?.closed && p?.history.backend === "jsonl"
       ? inspectJsonlSessionRecovery({ workspace, sessionId: d.sessionId, agentId: d.agentId }) : null;
     const resumeBlockedReason = d.trial ? "Review a new example in A4 Forge. This run allows one turn." : !unread && !entry.client && d.sessionId && !d.closed && !p?.closed
-      ? !p ? "Authenticate the original persisted history before requesting resume."
+      ? !p ? entry.tooLong ? TOO_LONG : "Authenticate the original persisted history before requesting resume."
         : recovery && !recovery.eligible ? recovery.message : null : null;
     const validation = nativeTaskValidationView(d.validation, p?.validation,
         !!d.validation && d.pendingTurn && (entry.state === "starting" || (["running", "cancel-requested"].includes(entry.state) && (p?.validation.turn ?? null) === entry.validationPriorTurn)),
@@ -520,15 +521,16 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           throw new NativeTaskServiceError("APPROVED_EXAMPLE_BUSY", 409, "This project is already running an example. Wait for it to finish.");
         if (tasks.length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
         const now = Date.now();
+        const chosen = actor.pageChat ? settingsForChat(actor.principalId, { provider: input.provider, model: input.model ?? null, tools: input.tools }, input.settings) : {};
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
           ...(!trial && !source && !input.detached && input.tools === "workspace" ? folderChatMode(workspace, actor) : {}),
           ...(admittedNames ? { toolNames: admittedNames } : {}),
-          ...(actor.pageChat ? settingsForChat(actor.principalId, { provider: input.provider, model: input.model ?? null, tools: input.tools }, input.settings) : {}),
+          ...chosen,
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
-          maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.provider === "ondevice" ? 1024 : input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null),
+          maxSteps: input.maxSteps ?? chosenSteps(chosen.settings) ?? (actor.pageChat ? LIMITS.steps : CAREFUL_STEPS), maxTokens: input.provider === "ondevice" ? 1024 : input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null),
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: true, closed: false,
           submissions: [{ clientRequestId: input.clientRequestId, bodyHash, revision: 1 }] };
         if (input.detached) supervisor.accept(actor.principalId, input, source);

@@ -11,6 +11,7 @@ import { AMCNativeRefusedError } from "../sdk/nativeAgentErrors.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import type { NativeTaskDescriptor, NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
+import { TOO_LONG } from "./nativeTaskProjection.js";
 import { NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskState } from "./nativeTaskTypes.js";
 
 /** The chat holds one of the places: its process runs, or is being started. */
@@ -171,6 +172,7 @@ export function nativeTaskWake(hooks: WakeHooks): {
       hooks.capacity(0, true);
       const fresh = await hooks.settledRefresh(entry);
       checkStart(entry);
+      if (entry.tooLong) throw new NativeTaskServiceError("CHAT_TOO_LONG", 409, TOO_LONG);
       if (!fresh || !entry.projection) throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, entry.changedSince === undefined
         ? "AMC could not check the record of this chat, so it did not go on with it. Run amc verify to see what is wrong, or start a new chat."
         : "AMC could not read the record of this chat, because other work was written to it all the time. Try again in a moment.");

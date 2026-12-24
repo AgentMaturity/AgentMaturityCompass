@@ -52,7 +52,7 @@ test("Chat keeps the composer first, setup folded and the exact text file previe
   const { taskSetup, fileReview, folderOptions } = await import("../src/console/assets/chat/setup.js");
   const { bar } = await import("../src/console/assets/chat/bar.js");
   const can = { providers: [{ id: "stub", model: "fixed" }], scope: { tools: [] }, boundary: "Signed rules",
-    limits: { maxPromptBytes: 16384, maxSteps: 4, maxTokens: 2048 } };
+    limits: { maxPromptBytes: 16384, maxSteps: 256, steps: 64, maxTokens: 2048 } };
   const ai = { provider: "stub", model: null };
   const view = { can, ai, agent: "clinic", typed: "Hello", files: [], work: true };
   const form = String(bar(view, true));
@@ -62,7 +62,7 @@ test("Chat keeps the composer first, setup folded and the exact text file previe
   expect(setup).toContain('value="clinic"');
   expect(setup).toContain('id="nativeTaskProvider"');
   const rules = String(folderOptions({ ...view, task: null }));
-  for (const text of ["Signed rules", "Check the work with", "Maximum steps", "Maximum output tokens"]) expect(rules).toContain(text);
+  for (const text of ["Signed rules", "Check the work with", "Maximum output tokens"]) expect(rules).toContain(text);
   const preview = String(fileReview({ ...view, files: [{ name: "memo.txt", text: "Notes", bytes: 5 }] }));
   for (const text of ["Up to four text files.", "nativeTaskDraftBytes", "nativeTaskSubmittedText", "Notes", "Hello"]) expect(preview).toContain(text);
   expect(setup + rules + preview).not.toMatch(/<details[^>]*\\sopen/);

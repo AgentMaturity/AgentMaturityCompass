@@ -82,7 +82,9 @@ export interface NativeTaskValidationOutput {
   readonly truncated: boolean; readonly redacted: boolean; readonly bytes: number | null;
 }
 export interface NativeTaskLimits {
-  readonly maxMessages: number; readonly maxActive: number; readonly maxSteps: number; readonly maxTokens: number;
+  readonly maxMessages: number; readonly maxActive: number; readonly maxTokens: number;
+  /** `maxSteps` is the most that a request may name, `steps` what a chat of the page has when nobody chose. */
+  readonly maxSteps: number; readonly steps: number;
   readonly turnTimeoutMs: number; readonly idleTimeoutMs: number; readonly lifetimeMs: number;
   readonly maxEvents: number; readonly maxEventBytes: number; readonly maxPromptBytes: number;
 }
@@ -140,6 +142,8 @@ export interface NativeTaskPlan {
 export interface NativeTaskHistory {
   /** A writer moved the head during this read. Retry only the read, never the submission. */
   readonly retryable?: boolean;
+  /** The record is whole, and it is longer than AMC can open. */
+  readonly tooLong?: true;
   /** "not-read" only in a row of the list: open the chat to have its record checked. */
   readonly status: "not-started" | "authenticated" | "unavailable" | "not-read";
   readonly backend: "sqlite" | "jsonl" | "postgres" | null;

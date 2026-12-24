@@ -37,7 +37,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
 
   test("the box shows what the chosen AI takes, and says why something is missing", () => withChat(browser, async ({ page, trouble }) => {
     await openBox(page);
-    expect(await box(page).getByRole("heading").allInnerTexts()).toEqual(["How Claude works here", EFFORT]);
+    expect(await box(page).getByRole("heading").allInnerTexts()).toEqual(["How Claude works here", EFFORT, "Steps for one answer"]);
     expect(await box(page).getByRole("group", { name: EFFORT }).getByRole("button").allInnerTexts()).toEqual(["The AI decides", "No thinking"]);
     expect([await pressed(page), await box(page).getByText("A change counts for this chat.").count()]).toEqual(["The AI decides", 1]);
     expect(await box(page).getByRole("link", { name: "All settings" }).getAttribute("href")).toBe("./settings#chat");
@@ -87,6 +87,27 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
       expect(took(chats)[1]).toEqual(["turn", undefined]);
       expect(trouble).toEqual([]);
     }, { chats, knows: [QWEN, GPT], at: "?chat=new" });
+  });
+
+  test("the box holds the steps for one answer, also those of a chat that began with fewer", () => {
+    const chats = saying(), steps = (page: Page) => box(page).getByRole("spinbutton", { name: "Steps for one answer" });
+    return withChat(browser, async ({ page, trouble }) => {
+      await openBox(page);
+      expect(await steps(page).inputValue()).toBe("64");
+      await steps(page).fill("128");
+      await steps(page).press("Enter");
+      await expect.poll(() => page.locator("#live").textContent()).toBe("Steps for one answer: 128.");
+      await shut(page);
+      await ask(page, "How many boxes do we need?");
+      await answered(page);
+      expect(took(chats)).toEqual([["native-tasks", { "chat.steps": 128 }]]);
+      Object.assign(newest(chats), { settings: {}, maxSteps: 8 }); // a chat from before: its record names the number, and nobody chose one
+      await page.reload();
+      await answered(page);
+      await openBox(page);
+      expect(await steps(page).inputValue()).toBe("8");
+      expect(trouble).toEqual([]);
+    }, { chats, at: "?chat=new" });
   });
 
   test("nothing goes out when the person chose nothing", () => {
@@ -242,7 +263,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
     return withChat(browser, async ({ page }) => {
       await openBox(page);
       const why = 'Your usual choice "Hard" does not count here.';
-      expect([await levels(page).inputValue(), await box(page).locator(".s-note").innerText()]).toEqual(["auto", `${why} AMC does not know which levels this model has. Choose one for this chat to try it.`]);
+      expect([await levels(page).inputValue(), await box(page).locator("#set-chat-effort-row .s-note").innerText()]).toEqual(["auto", `${why} AMC does not know which levels this model has. Choose one for this chat to try it.`]);
       await levels(page).selectOption("Hard");
       await expect.poll(() => marked(page)).toBe(1);
       expect(await box(page).innerText()).not.toContain(why); // now it does
@@ -427,7 +448,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
 
   /* ---- everybody can use it ---- */
 
-  test("in a low window the box finds a place where all of it is in sight", () => {
+  test("in a low window the box finds a place, and its last line can be reached", () => {
     const chats = saying();
     chats.settings.values = { "chat.effort": "high", "look.depth": "pro" }; // the most words: why the usual choice does not count
     return withChat(browser, async ({ page }) => {
@@ -436,9 +457,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
         await openBox(page);
         const seen = await box(page).evaluate((element) => {
           const { top, bottom } = element.getBoundingClientRect();
-          return { inTheWindow: top >= 0 && bottom <= innerHeight, whole: element.querySelector(".c-tuned")!.getBoundingClientRect().bottom <= bottom };
+          element.querySelector(".pop-in")!.scrollTop = 10_000; // what is inside scrolls
+          return { inTheWindow: top >= 0 && bottom <= innerHeight, lastLine: element.querySelector(".c-tuned")!.getBoundingClientRect().bottom <= bottom };
         });
-        expect([width, height, seen]).toEqual([width, height, { inTheWindow: true, whole: true }]);
+        expect([width, height, seen]).toEqual([width, height, { inTheWindow: true, lastLine: true }]);
+        if (height >= 900) expect(await box(page).evaluate((element) => { const inside = element.querySelector(".pop-in")!; return inside.scrollHeight - inside.clientHeight; })).toBe(0);
         await shut(page);
       }
     }, { chats, knows: [QWEN], at: "?chat=new" });

@@ -109,7 +109,7 @@ function workflowVisibility(policy: ActiveCompiledPolicy) {
 }
 
 /** A build turn stays this short on purpose (the "limits" explanation), however long an answer a chat may ask for. */
-const BUILD_TURN_TOKENS = 1024;
+const BUILD_TURN_TOKENS = 1024, BUILD_TURN_STEPS = 8;
 /** Understand's facts: compact values for the spec (read by readiness and Propose) and one self_reported output each. */
 async function understandFacts(ctx: A4ProducerContext) {
   const { workspace } = ctx;
@@ -133,7 +133,7 @@ async function understandFacts(ctx: A4ProducerContext) {
       configured: provider.credential === null || provider.credential.configured, credentialRef: provider.credential?.ref ?? null })),
     scope: { ready: configuration.scope.ready, digest: configuration.scope.digest, message: configuration.scope.message.slice(0, 300),
       tools: configuration.scope.tools.map((tool) => ({ name: tool.name, actionClass: tool.actionClass })) },
-    limits: { ...configuration.limits, maxTokens: Math.min(configuration.limits.maxTokens, BUILD_TURN_TOKENS) },
+    limits: { ...configuration.limits, maxSteps: Math.min(configuration.limits.maxSteps, BUILD_TURN_STEPS), maxTokens: Math.min(configuration.limits.maxTokens, BUILD_TURN_TOKENS) },
     validation: { ready: configuration.validation.ready, configSha256: configuration.validation.configSha256, checks: configuration.validation.checks.map(check => check.id) },
     shellOptIn: ctx.native?.service.shellOptIn ?? null
   };
@@ -384,9 +384,9 @@ async function propose(ctx: A4ProducerContext): Promise<A4ProducerResult> {
   const next = { ...carried, answers, schema: ASSEMBLE_SPEC_SCHEMA, answersDigest: answersDigestOf(answers), path: claim.path, claim,
     graph: revisedGraph(ctx, tools, scopeTools, capabilities, restricted ? digest ?? undefined : undefined),
     preset: native ? { id: presetIdOf(agentId), description: `A4 Assemble preset for agent ${agentId}`, model: provider.model ?? "stub", providerId: provider.provider,
-      maxSteps: limits?.maxSteps ?? 8, maxTokens: limits?.maxTokens ?? 1024, tools, toolMode: "native", ...selection } : null,
+      maxSteps: limits?.maxSteps ?? BUILD_TURN_STEPS, maxTokens: limits?.maxTokens ?? 1024, tools, toolMode: "native", ...selection } : null,
     session: native ? { provider: provider.provider, model: provider.model, tools, toolsDigest: restricted ? digest : null, ...(restricted ? { toolNames } : {}),
-      maxSteps: limits?.maxSteps ?? 8, maxTokens: limits?.maxTokens ?? 1024 } : null,
+      maxSteps: limits?.maxSteps ?? BUILD_TURN_STEPS, maxTokens: limits?.maxTokens ?? 1024 } : null,
     plan, unsupported,
     resourcePlan: { kinds: ["graph"], note: restricted ? "This session can use only the listed tools within the signed policy. Review the changes before approval." : "Check the proposed graph and changes before approval." },
     validationPlan: { checkIds, configSha256: checkIds.length > 0 ? config?.validation.configSha256 ?? null : null },

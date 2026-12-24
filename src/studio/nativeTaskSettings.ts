@@ -17,6 +17,12 @@ function recorded(ai: ChatAi, kept: Pick<Settings, "get" | "source">, asked: Cho
   }
 }
 
+/** The number of steps among checked choices, or undefined when nobody chose one. */
+export const chosenSteps = (choices: Choices | undefined): number | undefined => {
+  const steps = choices?.["chat.steps"];
+  return typeof steps === "number" ? steps : undefined;
+};
+
 /** A new chat of a person: the choices for this chat over the ones that they keep. */
 export const settingsForChat = (principal: string, ai: ChatAi, asked: Choices | undefined): Recorded => recorded(ai, settingsOf(browserPerson(principal)), asked);
 

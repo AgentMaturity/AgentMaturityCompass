@@ -85,10 +85,10 @@ function standingPlan(update: AcpSessionUpdate): NativeTaskPlan | null {
   const text = [typeof meta.summary === "string" ? meta.summary : "", ...entries.map((entry, index) => `[${statuses[index] ?? entry.status}] ${entry.content}`)].filter(Boolean).join("\n");
   return { kind: meta.listKind, revision: Number(meta.revision), recordSha256: meta.recordSha256, text: redactSdkText(text), evidence: "committed", scope: "current-record" };
 }
-export function unavailableTaskHistory(hasSession: boolean, error: string | undefined, retryable: boolean): NativeTaskHistory {
+export function unavailableTaskHistory(hasSession: boolean, error: string | undefined, retryable: boolean, tooLong = false): NativeTaskHistory {
   return {
     status: hasSession ? "unavailable" : "not-started", backend: null, headEventHash: null, eventCount: 0,
-    ...(hasSession && retryable ? { retryable: true } : {}),
+    ...(hasSession && retryable ? { retryable: true } : {}), ...(hasSession && tooLong ? { tooLong } : {}),
     message: hasSession ? error ?? "Persisted history is unavailable. Refresh after restoring the original evidence."
       : "No native session has been recorded yet. Admission is not task completion."
   };
@@ -120,13 +120,16 @@ export interface NativeTaskProjection {
   readonly approvals: readonly NativeTaskApproval[]; readonly approvalError: string | null;
 }
 
+/** About 480 steps that each read a page. One look at 18 MiB took a second and 600 MB of memory, so more is too slow today. */
+const MOST_CHAT_BYTES = 32 * 1024 * 1024;
+export const TOO_LONG = "This chat has grown too long for AMC to open. Its record is whole. Go on in a new chat.";
+export class ChatTooLongError extends Error { constructor() { super(TOO_LONG); } }
+
 /** Authenticate before rendering. No summary or ACP stop code is promoted to a whole-ledger verdict. */
 export function authenticatedHistory(workspace: string, sessionId: string, agentId: string) {
   const history = loadSessionEventHistory({ workspace, sessionId, agentId });
   const rows = history.events;
-  if (rows.length > 100_000 || rows.reduce((bytes, row) => bytes + Buffer.byteLength(row.meta_json), 0) > 16 * 1024 * 1024) {
-    throw new Error("Native session projection exceeded its bound.");
-  }
+  if (rows.length > 100_000 || rows.reduce((bytes, row) => bytes + Buffer.byteLength(row.meta_json), 0) > MOST_CHAT_BYTES) throw new ChatTooLongError();
   if (rows.length === 0) throw new Error("Native session has no committed opening.");
   validateAcpCommittedTail(workspace, sessionId, rows, 0, null);
   const opened = rows.map(row => evidenceWithOpenedMetadata(workspace, row));

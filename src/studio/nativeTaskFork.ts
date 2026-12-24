@@ -13,8 +13,8 @@ import { assertChosenAi } from "./nativeTaskConnections.js";
 import { nativeTaskId, taskBodyHash, type NativeTaskDescriptor, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { assertNativeTaskData, nativeTaskForkSchema } from "./nativeTaskInput.js";
-import { settingsForNext } from "./nativeTaskSettings.js";
-import { authenticatedHistory } from "./nativeTaskProjection.js";
+import { chosenSteps, settingsForNext } from "./nativeTaskSettings.js";
+import { authenticatedHistory, ChatTooLongError } from "./nativeTaskProjection.js";
 import { SETTLE_MS } from "./nativeTaskReads.js";
 import { assertNativeStorageAdmission } from "./nativeResidency.js";
 import { assertPersonal } from "./nativePlanChat.js";
@@ -53,6 +53,7 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
     for (const deadline = Date.now() + SETTLE_MS; ; await new Promise(done => { setTimeout(done, 250); })) {
       try { return authenticatedHistory(workspace, sessionId, agentId).events; }
       catch (error) {
+        if (error instanceof ChatTooLongError) throw new NativeTaskServiceError("CHAT_TOO_LONG", 409, error.message);
         if (!(error instanceof SessionHistoryRefused && error.code === "CHANGED"))
           throw new NativeTaskServiceError("FORK_TAMPERED", 409, "The record of this chat does not check out, so AMC copied nothing. Run amc verify to see what is wrong.");
         if (Date.now() > deadline)
@@ -138,7 +139,7 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}),
         ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...settingsForNext(parent, ai, parsed.data.settings),
-        ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: parent.maxSteps,
+        ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: chosenSteps(parsed.data.settings) ?? parent.maxSteps,
         maxTokens: maxTokens ?? (sameAi ? parent.maxTokens : chatMaxTokens(ai.provider, ai.model)),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId },
         submissions: [{ clientRequestId, bodyHash, revision: 1 }] };

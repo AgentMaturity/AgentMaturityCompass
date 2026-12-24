@@ -1,7 +1,7 @@
 import { sessionReceipts } from "../execution/executionStatus.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import type { Entry } from "./nativeTaskEntry.js";
-import { readNativeTaskProjection } from "./nativeTaskProjection.js";
+import { ChatTooLongError, readNativeTaskProjection, TOO_LONG } from "./nativeTaskProjection.js";
 
 /** P0-62: how long reads may keep meeting a moving store (CHANGED) before Studio fails closed and names that cause. */
 export const SETTLE_MS = 30_000;
@@ -23,7 +23,7 @@ export function nativeTaskReads(workspace: string) {
     try {
       entry.projection = readNativeTaskProjection(workspace, entry.descriptor.sessionId, entry.descriptor.agentId);
       entry.receipts = sessionReceipts(workspace, entry.descriptor.sessionId);
-      entry.projectionError = undefined; entry.changedSince = undefined;
+      entry.projectionError = undefined; entry.tooLong = undefined; entry.changedSince = undefined;
       // A later read never softens a failed verdict; it only withdraws a positive one whose head moved.
       if (entry.verification !== "failed" && entry.verificationStoreHead !== entry.projection.storeHeadEventHash) entry.verification = "not-verified";
       entry.projectionAt = Date.now();
@@ -38,7 +38,8 @@ export function nativeTaskReads(workspace: string) {
         return false;
       }
       entry.projection = undefined; entry.receipts = undefined;
-      entry.projectionError = moving ? UNSETTLED : "Committed native evidence could not be authenticated or exceeded the display bound. No transcript or approval is shown. Restore the original evidence and refresh; no alternate history was substituted.";
+      entry.tooLong = error instanceof ChatTooLongError;
+      entry.projectionError = entry.tooLong ? TOO_LONG : moving ? UNSETTLED : "Committed native evidence could not be authenticated or exceeded the display bound. No transcript or approval is shown. Restore the original evidence and refresh; no alternate history was substituted.";
       return false;
     }
   }
