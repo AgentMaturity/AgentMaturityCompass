@@ -97,7 +97,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (entry) reconcileClosedClient(entry);
     if (!entry) {
       entry = { descriptor: d, state: d.closed ? "closed" : d.sessionId ? "released" : "failed",
-        error: restingError(d),
+        error: restingError(d, workspace),
         projectionAt: 0, touchedAt: Date.now(), runtimeStartedAt: Date.now(), startupCancelled: false, startupAbort: new AbortController(), verification: "not-verified", live: new LiveWords() };
       entries.set(d.taskId, entry);
     } else if (taskBodyHash(withName(entry.descriptor, d.name)) === taskBodyHash(d)) {
@@ -110,7 +110,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       // N+1. Refresh authenticated control state without resuming or replaying
       // any prompt, so the original lost-ack retry can reach deduplication.
       entry.descriptor = d; entry.state = d.closed ? "closed" : d.sessionId ? "released" : "failed";
-      entry.error = restingError(d);
+      entry.error = restingError(d, workspace);
       entry.verification = "not-verified"; entry.projection = undefined; entry.projectionAt = 0;
     }
     return entry;
@@ -189,7 +189,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     entry.processCleanupConfirmed = true;
     entry.state = entry.descriptor.closed ? "closed" : "failed";
     // A runtime the client stopped as unresponsive keeps that reason (kept on the descriptor for this revision).
-    entry.error = entry.silence ?? keptFailureWords(entry.descriptor) ?? "The program behind this chat ended by itself. If an action was running, check whether it was finished. Your next message starts the program again.";
+    entry.error = entry.silence ?? keptFailureWords(entry.descriptor, workspace) ?? "The program behind this chat ended by itself. If an action was running, check whether it was finished. Your next message starts the program again.";
     entry.projection = undefined; entry.projectionAt = 0;
     entry.verification = "not-verified"; entry.verificationStoreHead = undefined;
     retireLease(entry); // P1-67: a runtime that exited also stops holding a live lease.
@@ -467,7 +467,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         Object.assign(entry, endedTurnState({ workspace, ...entry.descriptor }, reason));
         if (stopped) entry.error = stopped;
         persist(entry, { pendingTurn: false, ...(failure ? { lastFailure: { ...failure, ...entry.withdrawal } } : {}) });
-        if (failure) entry.error = entry.silence ?? keptFailureWords(entry.descriptor);
+        if (failure) entry.error = entry.silence ?? keptFailureWords(entry.descriptor, workspace);
       } catch (error) {
         entry.state = "failed";
         // Review M1-4: every failed turn (a crash, a protocol failure, a refusal, a forced close) withdraws from a fresh read.
@@ -475,7 +475,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const failure = known && known.kind !== "budget" ? known : lastAiFailure(workspace, entry, precedingEndingId, revision) ?? known;
         Object.assign(entry, outcome);
         // Kept on the descriptor so a restarted Studio says the same; if the task changed meanwhile (TASK_CHANGED), in memory only.
-        if (failure) try { persist(entry, { lastFailure: { ...failure, ...outcome.withdrawal } }); entry.error = entry.silence ?? keptFailureWords(entry.descriptor); } catch (kept) {
+        if (failure) try { persist(entry, { lastFailure: { ...failure, ...outcome.withdrawal } }); entry.error = entry.silence ?? keptFailureWords(entry.descriptor, workspace); } catch (kept) {
           if (!(kept instanceof NativeTaskServiceError && kept.code === "NATIVE_TASK_CHANGED")) entry.error += " These words could not be kept for after a Studio restart."; }
       }
       finally {
@@ -710,7 +710,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       const d = entry.descriptor;
       if (pendingExampleStart(d)) {
         persist(entry, { pendingTurn: false }); // Also checks that no session was attached since control().
-        entry.error = restingError(entry.descriptor);
+        entry.error = restingError(entry.descriptor, workspace);
       }
       if (entry.preparation || entry.state === "starting" || (entry.state === "running" && !entry.turn)) { entry.startupCancelled = true; void stop(entry); }
       else if (entry.turn) { entry.state = "cancel-requested"; if (entry.descriptor.trial?.checksDigest) entry.startupAbort.abort(); entry.turn.cancel(); }
@@ -722,7 +722,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (entry.state === "verifying") throw new NativeTaskServiceError("OPERATION_BUSY", 409, "Wait for native verification to finish.");
       if (pendingRetirement(entry)) {
         endProvisionalLease(entry, () => persist(entry, { retiringLeaseIds: [] }));
-        entry.error = restingError(entry.descriptor);
+        entry.error = restingError(entry.descriptor, workspace);
         return view(entry);
       }
       await stop(entry); return view(entry); },

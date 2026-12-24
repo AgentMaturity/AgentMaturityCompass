@@ -1,4 +1,5 @@
 import { assertNativeTaskData, messageNumber, nativeTaskForkSchema as forkSchema, nativeTaskStartSchema as startSchema, nativeTaskTurnSchema as turnSchema } from "../studio/nativeTaskInput.js";
+import { chatRouteAllowed } from "../studio/chatNext.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
@@ -101,7 +102,8 @@ export async function handleNativeTasksRoute(
       assertQuery(params, ["agentId"]);
       const configuration = await native.service.configuration(actorFor(context.workspace, native, params.get("agentId")));
       // Studio's only opt-in is the service's, from its operator environment at start; `shell.reason` is the banner text (P0-06).
-      apiSuccess(res, { ...configuration, nativeCsrfToken: native.nativeCsrfToken, executionBlocked: !native.executionAllowed(),
+      const providers = configuration.providers.map(row => chatRouteAllowed(context.workspace, row.id) ? row : { ...row, refused: "rules" });
+      apiSuccess(res, { ...configuration, providers, nativeCsrfToken: native.nativeCsrfToken, executionBlocked: !native.executionAllowed(),
         shell: nativeShellReadiness(context.workspace, native.service.shellOptIn ?? undefined) });
       return true;
     }

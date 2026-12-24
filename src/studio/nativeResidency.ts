@@ -5,7 +5,7 @@ import { ACP_ERROR } from "../acp/acpErrors.js";
 import { UPDATE_POLICY_REFUSED } from "../lifecycle/updatePolicyEvidence.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { nativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
-import { residencyRouteWords, ROUTE_REFUSAL_START, storageAdmissionRefusal } from "../residency/admissionWords.js";
+import { AI_RULE_WORDS, residencyRouteWords, ROUTE_REFUSAL_START, storageAdmissionRefusal } from "../residency/admissionWords.js";
 import { EGRESS_CHANNELS, type EgressChannel } from "../residency/types.js";
 import { AMCNativeRefusedError, AMCNativeUnresponsiveError } from "../sdk/nativeAgentErrors.js";
 import { NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError } from "./nativeTaskTypes.js";
@@ -96,7 +96,7 @@ export function nativeTurnFailure(error: unknown, revision: number): TurnFailure
 }
 
 /** A kept turn failure in words: which limit or which kind of destination, why and the next step. */
-export function turnFailureWords(failure: TurnFailure, plan = false): string {
+export function turnFailureWords(failure: TurnFailure, plan = false, workspace?: string): string {
   if (failure.kind === "ai") return withWithdrawal(aiWords(failure, plan), failure);
   if (failure.kind === "hook") { const guidance = nativeFailureGuidance(failure.code); return withWithdrawal(`${guidance.summary} ${guidance.nextAction}`, failure); }
   if (failure.kind === "unresponsive") {
@@ -104,7 +104,7 @@ export function turnFailureWords(failure: TurnFailure, plan = false): string {
     return `${new AMCNativeUnresponsiveError(failure.during, failure.limitMs).message} ${withdrawn} Refresh status, then resume the task to continue; nothing was retried.`;
   }
   return withWithdrawal(failure.kind === "budget" ? `${BUDGET_GUIDANCE.summary} No provider request was sent for it. ${BUDGET_GUIDANCE.nextAction}`
-    : `${residencyRouteWords(failure.channel, failure.reason, failure.detail)} No automatic retry was sent.`, failure);
+    : `${residencyRouteWords(failure.channel, failure.reason, failure.detail, workspace)} No automatic retry was sent.`, failure);
 }
 
 /**
@@ -118,4 +118,4 @@ export function nativeTurnFailureWords(error: unknown): string {
 }
 
 /** Whether a task's error is nativeTurnFailureWords' residency sentence (Studio writes it; A4 shows it on the project page). */
-export const isResidencyTurnWords = (error: string | null): error is string => error?.startsWith(ROUTE_REFUSAL_START) === true;
+export const isResidencyTurnWords = (error: string | null): error is string => error?.startsWith(ROUTE_REFUSAL_START) === true || error?.startsWith(AI_RULE_WORDS) === true;

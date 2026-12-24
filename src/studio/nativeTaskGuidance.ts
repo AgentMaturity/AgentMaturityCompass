@@ -48,9 +48,9 @@ export function workspaceToolBlockers(workspace: string, readinessBlockers: read
 }
 
 /** The kept failure of the descriptor's current revision in words (a refusal, or a runtime stopped as unresponsive), or null. */
-export const keptFailureWords = (d: NativeTaskDescriptor): string | null => d.lastFailure?.revision === d.revision ? turnFailureWords(d.lastFailure, d.provider === "chatgpt") : null;
+export const keptFailureWords = (d: NativeTaskDescriptor, workspace?: string): string | null => d.lastFailure?.revision === d.revision ? turnFailureWords(d.lastFailure, d.provider === "chatgpt", workspace) : null;
 /** A task's error when no runtime of this process holds it: the kept failure of its latest turn, else a possibly started one. */
-export const restingError = (d: NativeTaskDescriptor): string | null => keptFailureWords(d)
+export const restingError = (d: NativeTaskDescriptor, workspace?: string): string | null => keptFailureWords(d, workspace)
   ?? (!d.sessionId && d.retiringLeaseIds?.length
     ? "No session is attached. If the start was interrupted, choose End temporary permission. Studio will not resend the prompt." : null)
   ?? (d.trial?.approvedPlan && !d.sessionId ? d.pendingTurn
@@ -114,7 +114,7 @@ interface TaskRef { readonly workspace: string; readonly sessionId: string | nul
 export function failedTurnOutcome(task: TaskRef, error: unknown, revision: number): { readonly withdrawal: Withdrawal; readonly failure: TurnFailure | null; readonly error: string } {
   const withdrawal = withdrawStrandedApprovals(task.workspace, task.sessionId, task.agentId);
   const turnFailure = nativeTurnFailure(error, revision), failure = turnFailure && { ...turnFailure, ...withdrawal };
-  const words = failure ? turnFailureWords(failure)
+  const words = failure ? turnFailureWords(failure, false, task.workspace)
     : `${error instanceof NativeTaskServiceError ? error.message : nativeTurnFailureWords(error)} ${withdrawalWords(withdrawal)}`.trim();
   return { withdrawal, failure, error: words };
 }
