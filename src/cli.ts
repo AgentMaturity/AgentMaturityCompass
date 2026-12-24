@@ -4879,9 +4879,11 @@ pluginRegistry
   .requiredOption("--dir <dir>", "registry directory")
   .requiredOption("--file <plugin>", "plugin package (.amcplug)")
   .requiredOption("--registry-key <key>", "registry private key")
-  .action((opts: { dir: string; file: string; registryKey: string }) => {
+  .option("--words", "also write its name and description into the list. An older AMC cannot read such a list")
+  .action((opts: { dir: string; file: string; registryKey: string; words?: boolean }) => {
     const out = pluginRegistryPublishCli({
       dir: opts.dir,
+      words: opts.words,
       pluginFile: opts.file,
       registryKeyPath: opts.registryKey
     });
