@@ -19,8 +19,7 @@ import { assertOwnerMode } from "../mode/mode.js";
 import type { ActionClass } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import {
-  A4_RUNTIME, assertAllowed, autoHold, consumeGate, driftedSlots, effectOwnerLost, engineRiskTier, evaluateFor, gateRowOf, governed, livePrincipal, loadA4State,
+import { A4_RUNTIME, assertAllowed, autoHold, consumeGate, driftedSlots, effectOwnerLost, engineRiskTier, evaluateFor, gateRowOf, governed, livePrincipal, loadA4State,
   signedA4Floor, withFullIntegrity, type A4Call } from "./a4Gates.js";
 import { assertMember, liveRolesFor, memberCandidates } from "./a4Identity.js";
 import { gateStatus, isRegulated, redoneStages, roleRefusals, type A4GateRow, type A4ReadinessState } from "./a4Readiness.js";
