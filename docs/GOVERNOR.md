@@ -122,18 +122,48 @@ that only a pattern by hand closes. Where the fence cannot close names, the page
 
 ## Never this command, and only these commands
 
-Open **Which commands** in the row about commands. An owner writes a command, for example `git push`, chooses **Add**, reads
+Open **Which commands** in the row about commands. An owner writes a command, for example `git push`, leaves **Never runs**, chooses **Add**, reads
 the change and signs it. From then on no command that begins with these words runs, and nobody is asked. The rule also
 catches `sudo git push`, `/usr/bin/git push`, `cd x && git push` and `bash -c "git push"`. It does not catch every way to
 write a command: `git -C . push` still asks first. The refused step in a chat names the rule.
 
-With **Pro** on, an owner can also name the only commands that may run: "Only commands that begin with this" and "Only
-exactly this command". The first entry of these two lists makes AMC stricter. When the last one goes, every command may run
+With **Pro** on, an owner can also name the only commands that may run: "Only what begins with this may run" and "Only
+exactly this may run". The first entry of these two lists makes AMC stricter. When the last one goes, every command may run
 again, except those under Never, and AMC asks the owner to confirm that. A command that stands under Never and in one of the
 two lists does not run. These rules do not hold in an open terminal.
 
 In `.amc/tools.yaml` these are `deny.argvRegexDenylist`, `allow.commands` and `allow.exactCommands` of the tool `bash`. A
 pattern that somebody wrote by hand stays as it is, and the page shows it with Pro. AMC refuses text that looks like a key.
+
+## Commands that run without a question, and commands that always ask
+
+In the same place an owner chooses what happens before a command. **Never runs** wins, then **Always asks**, then **Runs
+without a question**. Every other command asks, as before.
+
+- **Always asks** holds for every command that begins with these words, also when somebody said yes for a whole chat.
+- **Runs without a question** holds for one whole command. `npm test` covers `npm test`, and not `npm test -- --watch` or
+  `npm test && rm x`. AMC says before the signature what this means: an agent can change what `npm test` does.
+- **Let agents look around** adds `ls`, `ls -la` and `pwd` in one step.
+
+AMC asks in any case when a command deletes or sends, names a place outside the folder, starts another command, runs in
+another folder, begins with `git`, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with
+the reason, and `node` or `npm` alone, because that would be a yes to everything.
+
+These rules count only in a chat of AMC: on the page of a folder, in the terminal and in an editor. A chat that asks before
+everything still asks. So do hooks of other programs, schedules, helpers and tool programs. A command runs without a question
+only while all of this is true, and the page says what is missing:
+
+- It runs inside the fence of this computer.
+- The secret files are closed for commands ("Files that stay closed"). The fence of this version cannot do that yet, so for
+  now every command asks.
+- One yes is enough for a command. Where two people have to say yes, a rule cannot take the question away.
+- Neither the organisation nor the house rules want a person for each command.
+
+Limits, freezes and stricter rules for one agent count as before. The step in the chat says "Ran without a question. Rule:
+npm test.", and the signed record holds the rule and the fingerprint of the list. AMC reads the signed list again just before
+the command starts, so a change in between stops it.
+
+In `.amc/tools.yaml` these are `questions.skip` and `questions.always` of the tool `bash`, with `version: 4`.
 
 ## Stricter rules for one agent
 

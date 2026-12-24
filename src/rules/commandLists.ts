@@ -15,8 +15,9 @@ export function commandListWeakenings(before: ToolsConfig, after: ToolsConfig): 
     .map((key) => `tools: allowedTools[bash].allow.${key} ${shown(was[key])} -> ${shown(is?.[key])}`);
 }
 
-/** One line without these two lists, for a comparison that judges every list by itself. */
-export function withoutCommandLists(tool: ToolDefinition): ToolDefinition {
+/** One line without these two lists, for a comparison that judges every list by itself. No list about questions says the same as an empty one. */
+export function withoutCommandLists(line: ToolDefinition): ToolDefinition {
+  const tool = line.name === "bash" && line.context?.kind !== "mcp" ? { ...line, questions: { skip: line.questions?.skip ?? [], always: line.questions?.always ?? [] } } : line;
   if (tool.allow?.commands === undefined && tool.allow?.exactCommands === undefined) return tool;
   const { commands: _commands, exactCommands: _exact, ...allow } = tool.allow;
   return { ...tool, allow };

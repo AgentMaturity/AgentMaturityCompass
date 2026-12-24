@@ -1,32 +1,43 @@
-/** "Never this command" and "only these commands": what an owner writes in a field becomes an entry of the signed line for commands, and comes back as the same words. */
+/** Which commands never run, always ask, run without a question, or are the only ones: what an owner writes in a field becomes an entry of the signed line for commands, and comes back as the same words. */
 import { commandRuleWords } from "../enforce/shellCommandJudge.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
+import { askRefusal, keepsQuestion } from "./commandQuestions.js";
+import { LOOKING } from "./keptNames.js";
 import { ListRefusal, type ListEdit } from "./listChange.js";
 import { proposedDenyPattern } from "./ruleProposal.js";
 import { byName, patternWords } from "./ruleWords.js";
 
-/** "never": no command that begins with these words. "starts" and "exact": the two lists of commands that may run at all. */
-export type CommandList = "never" | "starts" | "exact";
-const PLACE = { never: ["deny", "argvRegexDenylist"], starts: ["allow", "commands"], exact: ["allow", "exactCommands"] } as const;
+/** "never" and "always": no command that begins with these words, or none without a question. "skip": exactly this command runs without one. "starts" and "exact": the two lists of commands that may run at all. */
+export type CommandList = "never" | "always" | "skip" | "starts" | "exact";
+const PLACE = { never: ["deny", "argvRegexDenylist"], always: ["questions", "always"], skip: ["questions", "skip"], starts: ["allow", "commands"], exact: ["allow", "exactCommands"] } as const;
+/** The version of the list that an entry needs, so that an AMC which would drop it refuses the list instead. */
+const NEEDS = { never: 1, always: 4, skip: 4, starts: 2, exact: 2 } as const;
 const LONGEST = 256;
 
 const entries = (tool: ToolDefinition | undefined, list: CommandList): readonly string[] =>
-  (list === "never" ? tool?.deny?.argvRegexDenylist : list === "starts" ? tool?.allow?.commands : tool?.allow?.exactCommands) ?? [];
+  (tool?.[PLACE[list][0]] as Readonly<Record<string, readonly string[] | undefined>> | undefined)?.[PLACE[list][1]] ?? [];
 
 export interface CommandRulesView {
   /** The entry as the list holds it, which goes back to take it out, and its words. */
   readonly never: readonly { readonly entry: string; readonly words: string }[];
   /** Patterns that somebody wrote by hand. AMC shows them as they are. */
   readonly byHand: readonly string[];
+  readonly always: readonly string[];
+  /** These run without a question while `asks` is null. Else it says why each command asks here. */
+  readonly skip: readonly string[];
+  readonly asks: string | null;
+  /** The commands that "Let agents look around without a question" would add. */
+  readonly looking: readonly string[];
   readonly starts: readonly string[];
   readonly exact: readonly string[];
   readonly notes: readonly string[];
 }
-export function commandRulesView(list: ToolsConfig): CommandRulesView {
+export function commandRulesView(workspace: string, list: ToolsConfig): CommandRulesView {
   const tool = byName(list).get("bash"), all = entries(tool, "never").map((entry) => ({ entry, words: patternWords(entry) })), plain = all.filter(({ entry, words }) => entry !== words);
-  const [starts, exact] = [entries(tool, "starts"), entries(tool, "exact")];
-  return { never: plain, byHand: all.filter(({ entry, words }) => entry === words).map(({ entry }) => entry), starts, exact,
-    notes: [...(plain.some(({ words }) => [...starts, ...exact].includes(words)) ? ["A command that stands in both lists does not run. Never wins."] : []),
+  const [starts, exact, always, skip] = [entries(tool, "starts"), entries(tool, "exact"), entries(tool, "always"), entries(tool, "skip")], asks = askRefusal(workspace, list);
+  return { never: plain, byHand: all.filter(({ entry, words }) => entry === words).map(({ entry }) => entry), always, skip, asks, looking: asks === null ? LOOKING.filter((one) => !skip.includes(one)) : [], starts, exact,
+    notes: [...(plain.some(({ words }) => [...starts, ...exact, ...always, ...skip].includes(words)) ? ["A command that stands in both lists does not run. Never wins."] : []),
+      ...(skip.some((one) => always.includes(one)) ? ["A command that stands under Always asks and under Runs without a question asks."] : []),
       ...(byName(list).has("terminal_open") ? ["These rules do not hold in an open terminal."] : [])] };
 }
 
@@ -40,13 +51,17 @@ function entryFor(list: CommandList, text: string): string {
   if (!/^[\x20-\x7e]+$/.test(command)) refuse("Use plain letters without accents.");
   const pattern = proposedDenyPattern(words.join(" "));
   if (pattern === null) return refuse("This looks like a key or a password. AMC does not write it into a rule.");
-  return list === "never" ? pattern : command.replace(/\s+/g, " ");
+  const plain = command.replace(/\s+/g, " "), why = list === "skip" ? keepsQuestion(plain) : null;
+  if (why !== null) refuse(why);
+  return list === "never" ? pattern : plain;
 }
 
 /** The change for `changeList`: adds these words, or takes an entry out as the list holds it. */
-export const editCommandRule = ({ list, text, on }: { readonly list: CommandList; readonly text: string; readonly on: boolean }): ListEdit => (document, now) => {
+export const editCommandRule = (workspace: string, { list, text, on }: { readonly list: CommandList; readonly text: string; readonly on: boolean }): ListEdit => (document, now): ToolsConfig => {
   const at = now.tools.allowedTools.findIndex(({ name }) => name === "bash"), tool = now.tools.allowedTools[at], [side, key] = PLACE[list], old = entries(tool, list);
   if (tool === undefined) throw new ListRefusal("NOT_POSSIBLE", "Commands are off in this folder. Let agents run commands first.");
+  const asks = on && list === "skip" ? askRefusal(workspace, now) : null;
+  if (asks !== null) throw new ListRefusal("NOT_POSSIBLE", asks);
   const entry = on ? entryFor(list, text) : text, words = list === "never" ? patternWords : (one: string) => one;
   if (on ? old.some((one) => words(one) === words(entry)) : !old.includes(entry)) return now; // nothing to change
   const next = on ? [...old, entry] : old.filter((one) => one !== entry), path = ["tools", "allowedTools", at];
@@ -57,7 +72,7 @@ export const editCommandRule = ({ list, text, on }: { readonly list: CommandList
   else if (on) document.addIn([...path, side, key], entry);
   else for (let index = old.length - 1; index >= 0; index -= 1) if (old[index] === entry) document.deleteIn([...path, side, key, index]);
   // An example names its rule. Without the rule the file would not check out any more.
-  const examples = tool.ruleExamples?.filter(({ rule }) => on || rule !== entry), version = on && list !== "never" ? Math.max(now.tools.version, 2) as typeof now.tools.version : now.tools.version;
+  const examples = tool.ruleExamples?.filter(({ rule }) => on || rule !== entry), version = on ? Math.max(now.tools.version, NEEDS[list]) as typeof now.tools.version : now.tools.version;
   if (examples !== undefined && examples.length !== tool.ruleExamples?.length) {
     if (examples.length > 0) document.setIn([...path, "ruleExamples"], examples); else document.deleteIn([...path, "ruleExamples"]);
   }
@@ -66,3 +81,7 @@ export const editCommandRule = ({ list, text, on }: { readonly list: CommandList
   const changed = { ...line, [side]: { ...others, ...(next.length > 0 ? { [key]: next } : {}) }, ...(examples?.length ? { ruleExamples: examples } : {}) } as ToolDefinition;
   return { tools: { ...now.tools, version, allowedTools: now.tools.allowedTools.map((one, index) => index === at ? changed : one) } };
 };
+
+/** "Let agents look around without a question": a short fixed list, and the owner signs all of it at once. */
+export const letLookAround = (workspace: string): ListEdit => (document, now) =>
+  LOOKING.reduce((list, text) => editCommandRule(workspace, { list: "skip", text, on: true })(document, list) as ToolsConfig, now);

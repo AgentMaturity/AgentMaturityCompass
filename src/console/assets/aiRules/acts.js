@@ -32,8 +32,9 @@ export const acts = {
   commands: write((_value, _button, api) => { api.show(commandsForm(api.state.rules.commands), { label: "Let agents run commands", look: "ask" }); }),
   askCommands: write((_value, form, api) => read({ commands: true, ownYes: new FormData(form).has("ownYes") }, api)),
   addRule: write((_value, form, api) => {
-    const fields = new FormData(form);
-    return read({ rule: { list: fields.get("list") || "never", text: String(fields.get("text")), on: true } }, api);
+    const fields = new FormData(form), list = fields.get("list") || "never";
+    api.set({ list }); // after a refusal the choice still stands beside the words
+    return read({ rule: { list, text: String(fields.get("text")), on: true } }, api);
   }),
   closeName: write((_value, form, api) => read({ closed: { name: String(new FormData(form).get("name")), on: true } }, api)),
   sign: write(async (_value, form, api) => {
@@ -41,6 +42,6 @@ export const acts = {
     if (!seen.weaker.every((_, i) => ticked.includes(String(i)))) return api.toast("Confirm each point first.");
     await ask(api, { change, approve: seen.digest, confirmed: seen.weaker });
     api.shut();
-    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule ? "commands" : change.closed ? "closed" : "" });
+    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking ? "commands" : change.closed ? "closed" : "" });
   })
 };

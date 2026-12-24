@@ -16,7 +16,7 @@ import { commandRulesView, type CommandRulesView } from "./commandRules.js";
 import { changeList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
 import { asksForTwoAgain, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes } from "./ownYes.js";
 import { namesOfToday } from "./closedNames.js";
-import { byName, patternWords } from "./ruleWords.js";
+import { byName, patternWords, readsOutside } from "./ruleWords.js";
 import { closedByCompany, earlierLists, type Earlier } from "./toolSwitch.js";
 
 const FENCE = fencedCommandTool().nativeSandbox!;
@@ -31,13 +31,14 @@ export function commandsRefusal(workspace: string): string | null {
 }
 
 interface CommandLine { readonly tool: ToolDefinition; readonly version: ToolsConfig["tools"]["version"] }
-/** The line that commands get: the one that stands here or stood here last, with all its limits, and the fence around this folder without the internet and without the closed files. */
+/** The line that commands get: the one that stands here or stood here last, with all its limits, and the fence around this folder without the internet and without the closed files. What ran without a question asks again. */
 export function commandLine(now: ToolsConfig, earlier: Earlier): CommandLine {
   const here = byName(now).get("bash"), before = here === undefined ? earlier().find((list) => byName(list).has("bash")) : undefined;
   const last = here ?? before?.tools.allowedTools.find(({ name }) => name === "bash") ?? fencedCommandTool();
+  const { questions, ...line } = last, always = questions?.always === undefined ? {} : { questions: { always: questions.always } };
   const { remote: _remote, egress: _egress, ...fence } = last.nativeSandbox ?? FENCE, then = before?.tools.version ?? now.tools.version;
   const hidden = FENCE_HIDES_NAMES ? { hiddenNames: [...new Set([...SECRET_PATHS, ...namesOfToday(now)])] } : {};
-  return { tool: { ...last, nativeSandbox: { ...fence, ...hidden } }, version: FENCE_HIDES_NAMES ? 4 : then > now.tools.version ? then : now.tools.version };
+  return { tool: { ...line, ...always, nativeSandbox: { ...fence, ...hidden } }, version: FENCE_HIDES_NAMES ? 4 : then > now.tools.version ? then : now.tools.version };
 }
 
 const edit = (workspace: string): ListEdit => (document, now) => {
@@ -46,6 +47,7 @@ const edit = (workspace: string): ListEdit => (document, now) => {
   const { tool, version } = commandLine(now, earlierLists(workspace));
   if (at < 0) document.addIn(list, document.createNode(JSON.parse(JSON.stringify(tool))));
   else document.setIn([...list, at, "nativeSandbox"], document.createNode(JSON.parse(JSON.stringify(tool.nativeSandbox))));
+  if (now.tools.allowedTools[at]?.questions?.skip !== undefined) document.deleteIn([...list, at, "questions", ...(tool.questions === undefined ? [] : ["skip"])]);
   if (version !== now.tools.version) document.setIn(["tools", "version"], version);
   const tools = now.tools.allowedTools;
   return { tools: { ...now.tools, version, allowedTools: at < 0 ? [...tools, tool] : tools.map((one, index) => index === at ? tool : one) } };
@@ -68,12 +70,11 @@ export function commandsView(rules: RulesInForce & { readonly tools: ToolsConfig
   const { workspace, tools, approvals } = rules, here = byName(tools).get("bash");
   const state = here === undefined ? "off" : here.nativeSandbox === undefined ? "folder" : "on", refusal = commandsRefusal(workspace);
   const alone = oneIsEnough(approvals);
-  return { state, refusal, about: state === "on" || refusal !== null ? [] : aboutCommands(rules, commandLine(tools, earlier).tool), rules: here === undefined ? null : commandRulesView(tools),
+  return { state, refusal, about: state === "on" || refusal !== null ? [] : aboutCommands(rules, commandLine(tools, earlier).tool), rules: here === undefined ? null : commandRulesView(workspace, tools),
     ownYes: { on: ownYesOn(approvals), ask: asksForTwoAgain(rules),
       refusal: alone ? "One yes is enough here, also for deleting and moving files." : ownYesRefusal(rules, state === "on" ? commandsFenced(workspace) : refusal === null) } };
 }
 
-const OUTSIDE = process.platform === "darwin" ? " On a Mac it can also read files outside this folder, except the places where programs keep keys." : "";
 const CLOSED_FOR_COMMANDS = "A command cannot open secret files such as .env. Programs that read .env when they start, for example tests, then fail.";
 /** `git show` reads an old .env out of Git's own store, and no name closes that. */
 export const KEPT_IN_GIT = "What Git has kept can still be read, for example an older .env.";
@@ -83,8 +84,8 @@ function aboutCommands({ workspace }: RulesInForce, tool: ToolDefinition): strin
   let perDay: number | undefined;
   try { perDay = budgetForAgent(loadVerifiedBudgetsConfig(workspace), "default")?.daily.maxToolExecutes.WRITE_HIGH; } catch { perDay = 0; }
   return ["Commands run inside a fence. They can change files in this folder, and they cannot reach the network. AMC asks before each one.",
-    ...(tool.nativeSandbox?.hiddenNames === undefined ? [`A command can read every file in this folder, also secret ones such as .env.${OUTSIDE} So look at it before you say yes.`]
-      : [`${CLOSED_FOR_COMMANDS} ${KEPT_IN_GIT}${OUTSIDE}`]),
+    ...(tool.nativeSandbox?.hiddenNames === undefined ? [`A command can read every file in this folder, also secret ones such as .env.${readsOutside("it")} So look at it before you say yes.`]
+      : [`${CLOSED_FOR_COMMANDS} ${KEPT_IN_GIT}${readsOutside("it")}`]),
     ...(never.length > 0 ? [`These never run: ${never.join(", ")}.`] : []),
     "When this folder holds more than 20,000 files, a file that another folder shares, or a socket, no command starts.",
     ...(perDay === undefined ? [] : [perDay === 1 ? "1 command may run here in a day." : `${perDay} commands may run here in a day.`])];

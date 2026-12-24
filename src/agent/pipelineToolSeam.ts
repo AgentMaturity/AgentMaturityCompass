@@ -137,6 +137,11 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
       init.pipeline.bindApprovalGate(gate);
     },
 
+    signedRule(request: ToolCallRequest) {
+      try { return init.pipeline.signedRule({ name: request.toolName, agentId: init.agentId, arguments: parseArguments(request.rawArguments), parentToken: request.parentToken }); }
+      catch { return null; }
+    },
+
     needsPerson(toolName: string) {
       return init.pipeline.needsPerson(toolName, init.agentId);
     },

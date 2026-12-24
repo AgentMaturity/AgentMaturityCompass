@@ -38,24 +38,30 @@ function earlierLists(s) {
         ${!why && !s.rules.problem && mayChange(s) && html`<button type="button" class="btn" data-act="switch" data-val="${JSON.stringify({ back: digest })}" aria-label="Put this one back: ${at === null ? words[0] : time(at)}">Put this one back</button>`}</li>`)}</ul>`}</section>`;
 }
 
-const LISTS = { never: "Never", starts: "Only commands that begin with this", exact: "Only exactly this command" };
+const LISTS = { never: "Never runs", always: "Always asks", skip: "Runs without a question" }, ONLY = { starts: "Only what begins with this may run", exact: "Only exactly this may run" };
+const option = chosen => ([value, words]) => html`<option value="${value}"${value === chosen && html` selected`}>${words}</option>`;
 const ruleLine = (s, list, entry, words) => html`<li><code dir="auto">${words}</code>${mayChange(s) && html`<button type="button" class="btn quiet" data-act="switch"
   data-val="${JSON.stringify({ rule: { list, text: entry, on: false } })}" aria-label="Remove: ${words}">Remove</button>`}</li>`;
 
-/** Which commands. The simple view knows "Never"; the lists of the only commands that may run are for Pro. */
+const rulesOf = (s, list, title, entries) => entries.length > 0 && html`<h3>${title}</h3><ul class="i-list">${entries.map(text => ruleLine(s, list, text, text))}</ul>`;
+
+/** Which commands. The lists of the only commands that may run at all are for Pro. */
 function which(s, one) {
   const rules = s.rules.commands?.rules;
   if (one.id !== "commands" || !rules) return "";
-  const { never, byHand, starts, exact, notes } = rules, only = [...starts.map(text => ["starts", text]), ...exact.map(text => ["exact", text])];
+  const { never, byHand, always, skip, asks, looking, starts, exact, notes } = rules, only = [...starts.map(text => ["starts", text]), ...exact.map(text => ["exact", text])];
   return html`<details class="i-which" id="which-commands"${s.which === "commands" && html` open`}><summary>Which commands</summary>
-    ${mayChange(s) && html`<form data-act="addRule" class="i-add"><label for="rule-text"><span class="simple-only">Never run this command</span><span class="pro">Command</span></label>
+    ${mayChange(s) && html`<form data-act="addRule" class="i-add"><label for="rule-text">Command</label>
       <input id="rule-text" name="text" required maxlength="300" autocomplete="off" spellcheck="false" dir="auto" placeholder="git push" aria-describedby="rule-hint">
-      <label class="pro" for="rule-list">Kind of rule<br><select id="rule-list" name="list">${Object.entries(LISTS).map(([value, words]) => html`<option value="${value}">${words}</option>`)}</select></label>
+      <label for="rule-list">What happens<br><select id="rule-list" name="list">${Object.entries(LISTS).filter(([list]) => list !== "skip" || asks === null).map(option(s.list))}<optgroup class="pro" label="Nothing else may run">${Object.entries(ONLY).map(option(s.list))}</optgroup></select></label>
       <button class="btn" type="submit">Add</button>
-      <p id="rule-hint">The rule git push also catches <code>sudo git push</code>, <code>/usr/bin/git push</code> and <code>bash -c "git push"</code>. It does not catch every way to write it, for example <code>git -C . push</code>.</p></form>`}
+      <p id="rule-hint">Never and Always asks hold for all commands that begin with these words. The rule git push also catches <code>sudo git push</code>, <code>/usr/bin/git push</code> and <code>bash -c "git push"</code>. It does not catch every way to write it, for example <code>git -C . push</code>.</p></form>`}
+    ${mayChange(s) && looking.length > 0 && html`<p>Agents may look around without a question: ${looking.join(", ")}.</p><button type="button" class="btn" data-act="switch" data-val='{"looking":true}'>Let agents look around</button>`}
+    ${asks !== null && html`<p>${asks}</p>${asks.startsWith("First close") && mayChange(s) && filesButton({ commands: true }, "Close them for commands")}`}
     ${notes.map(text => html`<p>${text}</p>`)}
     ${only.length > 0 && html`<p>Only ${only.length === 1 ? "1 command" : `${only.length} kinds of commands`} may run here.</p>`}
     ${never.length > 0 && html`<h3>Never</h3><ul class="i-list">${never.map(({ entry, words }) => ruleLine(s, "never", entry, words))}</ul>`}
+    ${rulesOf(s, "always", "Always asks", always)}${rulesOf(s, "skip", asks === null ? "Runs without a question" : "Would run without a question, and asks for now", skip)}
     ${byHand.length > 0 && html`<p>${byHand.length === 1 ? "1 more rule was" : `${byHand.length} more rules were`} written by hand.</p>`}
     <div class="pro">${byHand.length > 0 && html`<h3>Written by hand</h3><ul class="i-list">${byHand.map(entry => ruleLine(s, "never", entry, entry))}</ul>`}
       ${only.length > 0 && html`<h3>Only these commands</h3><ul class="i-list">${only.map(([list, text]) => ruleLine(s, list, text, list === "exact" ? `${text} (exactly)` : text))}</ul>`}</div></details>`;
@@ -114,7 +120,7 @@ export const commandsForm = ({ about, ownYes: { on, refusal } }) => html`<form c
   ${!on && (refusal === null ? html`<fieldset><label class="y-pick"><input type="checkbox" id="ownYes" name="ownYes" value="1">My own yes is enough to run a command</label></fieldset>` : html`<p>${refusal}</p>`)}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
 
-const question = ({ on, commands, rule, back, closed: files, ownYes: own }) => files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
+const question = ({ on, commands, rule, looking, back, closed: files, ownYes: own }) => looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
 /** What the owner reads before signing. Every point that is less strict has its own tick. */
 export const review = ({ words, weaker, also }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
   ${words.map(text => html`<p dir="auto">${text}</p>`)}

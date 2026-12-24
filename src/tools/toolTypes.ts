@@ -62,6 +62,8 @@ export interface ToolExecution {
   readonly actionClass: ActionClass;
   readonly requestedMode: ToolMode;
   readonly effectiveMode: ToolMode;
+  /** The signed rule in whose place nobody was asked (src/rules/commandQuestions.ts). The pipeline sets it, never a caller. */
+  readonly signedRule?: string;
   readonly arguments: Readonly<Record<string, unknown>>;
   /** Token of the enclosing call, or null at the top of a chain. */
   readonly parentToken: string | null;

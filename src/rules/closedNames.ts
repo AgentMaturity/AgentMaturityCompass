@@ -10,28 +10,20 @@ import { PROTECTED_DENY_GLOBS, SECRET_PATHS } from "../toolhub/closedPaths.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { ListRefusal, type ListEdit } from "./listChange.js";
 import { redacted } from "./ruleControls.js";
-import { byName, closedName, closesFiles } from "./ruleWords.js";
+import { closedIn, closesFiles, fileTools as rows } from "./keptNames.js";
+import { byName, closedName } from "./ruleWords.js";
 
 const LONGEST = 128;
 const paths = (tool: ToolDefinition): readonly string[] => tool.deny?.paths ?? [];
-const rows = (list: ToolsConfig): readonly ToolDefinition[] => list.tools.allowedTools.filter(closesFiles);
 const isName = (glob: string): boolean => closedName(glob) !== glob && !PROTECTED_DENY_GLOBS.includes(glob);
 const usual = (glob: string): boolean => SECRET_PATHS.includes(glob);
 
-/** Every pattern that closes files for one of the file tools, without the places that AMC closes in any case. */
-const closedIn = (list: ToolsConfig): string[] => [...new Set(rows(list).flatMap(paths))].filter((glob) => !PROTECTED_DENY_GLOBS.includes(glob));
 /** The names that a new line has to have: those of the file tools here, or else AMC's usual ones. */
 export const namesOfToday = (list: ToolsConfig): string[] =>
   rows(list).length > 0 ? closedIn(list).filter(isName) : [...byName(list).get("bash")?.nativeSandbox?.hiddenNames ?? SECRET_PATHS];
 /** A file tool that comes back closes what the others close today, besides what it closed itself. */
 export const withNamesOfToday = (tool: ToolDefinition, list: ToolsConfig): ToolDefinition => !closesFiles(tool) || rows(list).length === 0 ? tool
   : { ...tool, deny: { ...tool.deny, paths: [...new Set([...paths(tool), ...closedIn(list)])] } };
-
-/** Whether a command can open none of the files that are closed for the file tools. */
-export function commandsKeepNames(list: ToolsConfig): boolean {
-  const fence = byName(list).get("bash")?.nativeSandbox, hidden = fence?.hiddenNames;
-  return FENCE_HIDES_NAMES && hidden !== undefined && fence?.remote === undefined && [...SECRET_PATHS, ...closedIn(list)].every((glob) => hidden.includes(glob));
-}
 
 export interface ClosedNames {
   /** AMC's usual names that every file tool closes, and how many are open in one of them. */

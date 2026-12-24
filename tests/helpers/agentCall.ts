@@ -8,6 +8,7 @@ import { approvalModeGatedClasses, type ApprovalMode } from "../../src/approvals
 import { runComposedTurn, type ComposedToolSession, type ComposedTurnOptions } from "../../src/kernel/agentLoopRunner.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import type { UserRole } from "../../src/auth/roles.js";
+import { signedRuleFor } from "../../src/rules/commandQuestions.js";
 import { readEventPayload } from "../../src/session/eventPayload.js";
 import { initToolsConfig, loadVerifiedToolsConfigSnapshot } from "../../src/toolhub/toolhubValidators.js";
 import type { ToolDefinition } from "../../src/tools/toolTypes.js";
@@ -75,6 +76,8 @@ export async function agentCall(input: {
   /** Answers in place of `voters`, for instance through the routes of Studio. */
   readonly answerWith?: (approvalRequestId: string) => Promise<void>;
   readonly approvalMode?: ApprovalMode;
+  /** What a chat of AMC composes (src/acp/acpNativeSession.ts): the signed list may take the question away before a command. */
+  readonly signedRules?: true;
   readonly readFirst?: string;
   /** Runs when the chat is open and its tools are put together, before the agent calls one. */
   readonly onceOpen?: () => Promise<void>;
@@ -116,6 +119,7 @@ export async function agentCall(input: {
       routes: [stubProviderRoute()], transport: stubProviderTransport(), tools: toolset.seam, bindToolSession: (selected) => { writer = selected; },
       credentials: { homeDir: credentials, env: {}, watch: false, projectDir: null }, approvalMode,
       approvalGate: { actionClass: "WRITE_HIGH" as ActionClass, riskTier: "high", gatesClasses: approvalModeGatedClasses(approvalMode)!,
+        ...(input.signedRules ? { signedRule: (call) => signedRuleFor(workspace, call) } : {}),
         onRaised: (event) => { asked.push(event.toolName); requestIds.push(event.approvalRequestId); setTimeout(() => void answer(event.approvalRequestId), 5); } },
     };
     if (input.readFirst) await runComposedTurn({ ...options, keepOpen: true,

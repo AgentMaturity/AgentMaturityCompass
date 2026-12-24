@@ -7,6 +7,12 @@ import { z } from "zod";
  */
 export const FENCE_HIDES_NAMES: boolean = false;
 
+/**
+ * Whether the fence of this build keeps commands away from the settings of Git (src/sandbox/closedPlaces.ts). While it
+ * does not, a rule never takes the question away before a git command.
+ */
+export const FENCE_CLOSES_GIT: boolean = false;
+
 export const fenceFields = {
   /** Files that a command may neither read nor change, wherever they lie here, written as in `deny.paths` of the file tools. */
   hiddenNames: z.array(z.string().min(1).max(256)).min(1).max(512).optional()

@@ -8,7 +8,7 @@ import { agentCall, OWNER_ONE } from "./helpers/agentCall.js";
 import { everything, folder, listText, press, refused, removeFolders, sign, view } from "./helpers/aiRules.js";
 import { HOOK_PROGRAMS } from "./helpers/hookPrograms.js";
 import { clearPiDigestCache } from "../src/adapters/pi/piInstall.js";
-import { commandsKeepNames } from "../src/rules/closedNames.js";
+import { commandsKeepNames } from "../src/rules/keptNames.js";
 import { nativeShellSandboxPolicy } from "../src/sandbox/nativeSandboxPolicy.js";
 import { fencedCommandTool } from "../src/setup/starterProfiles.js";
 import { fileToolRows, startingToolsConfig } from "../src/setup/startingRules.js";

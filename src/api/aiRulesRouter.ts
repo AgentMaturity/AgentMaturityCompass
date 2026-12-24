@@ -2,7 +2,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { editClosedNames } from "../rules/closedNames.js";
-import { editCommandRule } from "../rules/commandRules.js";
+import { editCommandRule, letLookAround } from "../rules/commandRules.js";
 import { changeOwnYes, letCommandsRun, rulesNow } from "../rules/commandsOn.js";
 import { earlierRules, putBack } from "../rules/earlierRules.js";
 import { changeList, ListRefusal } from "../rules/listChange.js";
@@ -15,7 +15,7 @@ import { signedInOwner } from "./rulesRouter.js";
 
 const change = z.union([z.strictObject({ names: z.array(z.string().min(1).max(128)).min(1).max(16), on: z.boolean() }),
   z.strictObject({ commands: z.literal(true), ownYes: z.boolean() }), z.strictObject({ ownYes: z.enum(["on", "two", "keep"]) }),
-  z.strictObject({ rule: z.strictObject({ list: z.enum(["never", "starts", "exact"]), text: z.string().max(4096), on: z.boolean() }) }),
+  z.strictObject({ rule: z.strictObject({ list: z.enum(["never", "always", "skip", "starts", "exact"]), text: z.string().max(4096), on: z.boolean() }) }), z.strictObject({ looking: z.literal(true) }),
   z.strictObject({ closed: z.union([z.strictObject({ name: z.string().max(4096), on: z.boolean() }), z.strictObject({ all: z.enum(["usual", "same"]) }), z.strictObject({ commands: z.boolean() })]) }),
   z.strictObject({ back: z.string().regex(/^[a-f0-9]{64}$/) })]);
 const body = z.strictObject({ change, approve: z.string().regex(/^[a-f0-9]{64}$/).optional(), confirmed: z.array(z.string().max(4096)).max(256).optional() });
@@ -40,7 +40,8 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
     try {
       const { change: asked, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer };
       const result = "names" in asked ? await changeList({ ...input, edit: switchTools(workspace, asked.names, asked.on) })
-        : "rule" in asked ? await changeList({ ...input, edit: editCommandRule(asked.rule) })
+        : "rule" in asked ? await changeList({ ...input, edit: editCommandRule(workspace, asked.rule) })
+        : "looking" in asked ? await changeList({ ...input, edit: letLookAround(workspace) })
         : "closed" in asked ? await changeList({ ...input, edit: editClosedNames(workspace, asked.closed) })
         : "back" in asked ? await changeList({ ...input, edit: putBack(workspace, asked.back) })
         : "commands" in asked ? await letCommandsRun(input, asked.ownYes)
