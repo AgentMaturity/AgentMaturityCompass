@@ -72,7 +72,7 @@ const FAILS = {
   closed: () => ["This chat cannot go on.", `${KEPT} A new chat can take them. What was said here stays.`, NEW],
   nocopy: ({ why }) => ["AMC could not copy this chat for the other AI.", `${KEPT} ${why}`, NEW],
   many: () => ["AMC has no room for another chat.",
-    `${KEPT} Take a chat that you do not need out of the list. Then try again.`, AGAIN],
+    `${KEPT} Close a chat for good that you do not need. Then try again.`, AGAIN],
   long: () => ["That is too much for one message.", `${KEPT} Make them shorter, or send a part of them.`, CHANGE],
   four: () => ["Four chats are being answered right now.", `${KEPT} They can go when one of the four is done.`, AGAIN],
   restarted: ({ closed }) => ["AMC stopped before the answer was complete.", `${KEPT} ${closed

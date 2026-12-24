@@ -93,6 +93,10 @@ const belongs = task => task?.agentId === agent() && /^[a-zA-Z0-9_-]{8,128}$/.te
 export const chats = async (archived = false) =>
   (await apiNativeRequest(`${CHATS}?${AGENT}${archived ? "&includeArchived=true" : ""}`)).tasks.filter(belongs);
 
+/** How the person sorts the list (marks.js). */
+export const chatMarks = () => apiNativeRequest(`/api/v1/chats/marks?${AGENT}`, { signal: AbortSignal.timeout(10000) });
+export const keepMarks = (changes) => change("/api/v1/chats/marks", { chats: changes });
+
 export const nextAi = id => apiNativeRequest(`${CHATS}/${id}/next?${AGENT}`, { signal: AbortSignal.timeout(15000) });
 
 export function chatDraft(id, agentId = agent()) {

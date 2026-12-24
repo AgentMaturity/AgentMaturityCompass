@@ -9,6 +9,7 @@ import { known, modelOf } from "./ais.js";
 import { ask, newNumber } from "./ask.js";
 import { now, openChat, refresh } from "./flow.js";
 import { nameOfChat } from "./list.js";
+import { isAway, keep, nextOpen } from "./marks.js";
 import { menu } from "./menus.js";
 import { canAskBoth } from "./two.js";
 import { archive } from "./send.js";
@@ -82,15 +83,19 @@ function saveText(name, text) {
 const save = (index, _, api) => saveText(nameNow(api), `${turnAt(api, index).say}\n`);
 
 /** A copy of the chat up to one answer. The old chat stays as it is. */
-async function branch(index, _, api) {
+const branch = (index, _, api) => copyOn(api, "AMC copies the chat up to here. This takes some seconds.", { upTo: turnAt(api, index).n });
+async function copyOn(api, words, upTo) {
   api.shut();
-  api.toast("AMC copies the chat up to here. This takes some seconds.");
+  api.toast(words);
   const { task } = api.state.chat;
-  const next = await act(task, "fork", { clientRequestId: newNumber(), words: true, upTo: turnAt(api, index).n });
+  const next = await act(task, "fork", { clientRequestId: newNumber(), words: true, ...upTo });
   await openChat(api, next.taskId);
   api.draw({ next: "A new chat from here. The old one stays as it is." });
   await refresh(api);
 }
+/** A finished chat can go on in a new one when AMC can copy all of it. */
+export const canGoOn = ({ task, turns, readOnly }) => !readOnly && canMove(task) && !task.trial && !task.queue && !task.continuedBy
+  && turns.length > 0 && wordsOnly(turns);
 
 /* ---- what AMC knew about the person, and the one question ---- */
 
@@ -127,20 +132,24 @@ const GONE = {
       + "without the words.", button: "Delete it", done: "The chat is deleted."
   },
   archive: {
-    line: "Take it out of the list", small: "It ends. Its words stay in the record", title: "Take this chat out of the list?",
-    text: "The chat ends, and you do not see it here any more. AMC keeps its words in the record on this computer.",
-    button: "Take it out", done: "The chat is out of the list."
+    line: "Close for good", small: "It ends. You can still read it", title: "Close this chat for good?",
+    text: "Nobody can write in this chat again. You can still read it under Put away. AMC keeps its words in the record on this computer.",
+    button: "Close it for good", done: "The chat is closed for good. It stands under Put away."
   }
 };
 /** A chat that used a folder has a record of real work. Its words cannot go. */
-const wayOut = ({ can, chat: { task } }) => (canForget(can) && task.tools === "none" ? "forget" : "archive");
+const canDelete = ({ can, chat: { task } }) => canForget(can) && task.tools === "none";
+/** "Put it away" and the way back. The box closes nothing: a new message brings the chat back. */
+const awayLine = ({ sorted }, task) => (isAway(task, sorted) ? line("back", "Bring it back", { act: "bring-back", val: task.taskId, text: "Into the list" })
+  : line("folder", "Put it away", { act: "put-away", val: task.taskId, text: "A new message brings it back" }));
 
 function chatMenu(_, button, api) {
-  const { task } = api.state.chat, out = GONE[wayOut(api.state)];
+  const { task } = api.state.chat, away = !task.trial && !task.archived && awayLine(api.state, task);
+  const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
   menu(api, button, nameNow(api), html`${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
     ${line("save", "Save it as a file", { act: "save-chat" })}${
-      task.trial ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
-        : !task.helperId && line("close", out.line, { act: "gone", text: out.small })}`, "c-right");
+      away}${task.trial ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
+        : !task.helperId && html`${!task.archived && out("archive")}${canDelete(api.state) && out("forget")}`}`, "c-right");
 }
 
 const nameBox = (_, __, api) => api.show(html`<h2 tabindex="-1">Another name for this chat</h2><form class="c-name" data-act="rename">
@@ -163,9 +172,9 @@ function saveChat(_, __, api) {
   saveText(nameNow(api), `# ${nameNow(api)}\n\n${parts.join("\n\n---\n\n")}\n`);
 }
 
-function gone(_, __, api) {
-  const { title, text, button } = GONE[wayOut(api.state)];
-  api.ask(title, text, html`${btn("Keep it", { act: "amc-shut" })}${btn(button, { act: "gone-yes", cls: "stop" })}`);
+function gone(way, _, api) {
+  const { title, text, button } = GONE[way];
+  api.ask(title, text, html`${btn("Keep it", { act: "amc-shut" })}${btn(button, { act: "gone-yes", val: way, cls: "stop" })}`);
 }
 
 /** Why AMC keeps a chat in the list. */
@@ -173,8 +182,8 @@ const NEVER_ENDED = "Its last question never came to an end, and AMC keeps such 
 const STAYS = { NATIVE_ARCHIVE_UNCERTAIN: NEVER_ENDED, NATIVE_NO_SESSION: NEVER_ENDED,
   NATIVE_ARCHIVE_NOT_CLOSED: "AMC could not close it. Try again in a moment." };
 
-async function goneYes(_, __, api) {
-  const { task } = api.state.chat, way = wayOut(api.state);
+async function goneYes(way, _, api) {
+  const { task } = api.state.chat;
   api.ask(GONE[way].title, "One moment. This can take some seconds.", "");
   try {
     if (way === "forget") await act(task, "forget", { confirmed: true }); else await archive(task);
@@ -184,15 +193,16 @@ async function goneYes(_, __, api) {
     api.toast(`This chat stays in the list. ${STAYS[error.code]}`, { stay: true });
     return;
   }
-  await afterGone(api, task, GONE[way].done);
+  await afterGone(api, task, GONE[way].done, way === "archive" ? 1 : 0);
 }
 
-async function afterGone(api, { taskId }, words) {
-  const chats = api.state.chats.filter((one) => one.taskId !== taskId);
+async function afterGone(api, { taskId }, words, closed) {
+  const { sorted } = api.state;
   api.shut();
-  api.set({ chats });
+  api.set({ archived: false, chats: api.state.chats.filter((one) => one.taskId !== taskId && !one.archived), sorted: { ...sorted, closed: sorted.closed + closed } });
+  if (sorted.marks[taskId]) await keep(api, { [taskId]: { away: null } });
   // The person can have closed the box and opened another chat while AMC was at work.
-  if (api.state.chat.task?.taskId === taskId) await openChat(api, chats[0]?.taskId ?? "new", "replaceState"); else api.draw({});
+  if (api.state.chat.task?.taskId === taskId) await openChat(api, nextOpen(api.state), "replaceState"); else api.draw({});
   api.toast(words);
 }
 
@@ -200,6 +210,7 @@ export const acts = {
   wish: (name, _, api) => wish(api, WISHES[name], name === "again" ? null : `answers.${name}`),
   "say-in": (code, _, api) => wish(api, `Say it in ${LANGUAGES[code]}.`, `language.${code}`),
   "go-on": (_, __, api) => ask(api, GO_ON),
+  "go-on-new": (_, __, api) => copyOn(api, "AMC copies the chat. This takes some seconds."),
   copy: copyAnswer, more, language, page, save, branch, print: () => print(),
   used: usedBox, forget, yes, no,
   "chat-menu": chatMenu, name: nameBox, rename: keepName, "save-chat": saveChat, gone, "gone-yes": goneYes

@@ -6,7 +6,7 @@
 import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
-import { acts as answerActs } from "./chat/answers.js";
+import { acts as answerActs, canGoOn } from "./chat/answers.js";
 import { retryBox } from "./chat/admission.js";
 import { steer } from "./chat/steer.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
@@ -14,7 +14,8 @@ import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/b
 import { connect, firstSend } from "./chat/connect.js";
 import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
-import { find, firstWords, list, nameOfChat } from "./chat/list.js";
+import { find, firstWords, list, listBox, nameOfChat } from "./chat/list.js";
+import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
@@ -41,10 +42,10 @@ const NAMES_READ = 20; // chats whose first words are read for a name, where the
 /* ---- loading ---- */
 
 /** The chat of the address, else the last one, else a new one. */
-function requested(chats) {
+function requested(chats, sorted) {
   const query = new URLSearchParams(location.search), id = query.get("chat");
   if (query.get("ai") === "codex") return "codex";
-  if (!id) return chats[0]?.taskId ?? "new";
+  if (!id) return shown({ chats, sorted })[0]?.taskId ?? "new";
   const matches = chats.filter(task => rawId(task.taskId) === id);
   return (matches.find(task => task.taskId === history.state?.chat) ?? matches[0])?.taskId ?? id;
 }
@@ -52,14 +53,14 @@ function requested(chats) {
 async function load() {
   const params = new URLSearchParams(location.search);
   if (params.get("sample") === "1" && !params.has("chat")) return { example: true, agent: agent() };
-  const [can, { tasks, error }, programs, agents] = await Promise.all([options(), allChats(person), discover(person),
-    agent() === "default" ? undefined : readAgents(person)]);
+  const [can, { tasks, error }, programs, agents, sorted] = await Promise.all([options(), allChats(person), discover(person),
+    agent() === "default" ? undefined : readAgents(person), loadMarks()]);
   const chats = tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
-  const id = requested(chats), open = chats.find(task => task.taskId === id);
+  const id = requested(chats, sorted), open = chats.find(task => task.taskId === id);
   const role = !can.demo && chatRole(person);
   const personal = account(person) && !person.isAdmin && !can.demo && !role;
   const state = { agent: agent(), ...(agents && { agents }), project: params.get("project"), score: params.get("tool") === "score",
-    canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
+    canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, sorted, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
     ? programProblem(error) : error && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "" };
   if (!open && !["codex", "new"].includes(id) && !/^[a-zA-Z0-9_-]{8,128}$/.test(id)) {
     return { ...state, ...stateFor(state, null), notice: programProblem(error ?? { code: "CHAT_NOT_FOUND" }) };
@@ -128,7 +129,7 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
     ${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
-      ${btn("New chat", { act: "new", go: true, icon: "plus" })}</div>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}`}</div>`;
+      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}`}</div>`;
 
 let person = null;
 function render(state) {
@@ -198,12 +199,12 @@ function mount(main, api) {
   addEventListener("pageshow", event => { if (event.persisted) location.reload(); }, { signal });
   addEventListener("popstate", () => {
     api.shut();
-    const id = requested(api.state.chats);
+    const id = requested(api.state.chats, api.state.sorted);
     if (id === "codex" || agent() !== api.state.agent || id === "new" && location.search.includes("folder=1")) location.reload();
     else void openChat(api, id, "replaceState").catch(error => problem(api, error));
   }, { signal });
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) void checkVisit().then(() => refresh(api)).catch(() => undefined);
+    if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).catch(() => undefined);
   }, { signal });
   document.addEventListener("input", ({ target }) => seek(target, api), { signal });
   document.addEventListener("keydown", (event) => {
@@ -249,6 +250,7 @@ const acts = {
   },
   practice(answer, _, api) { if (api.state.example) api.draw({ agreed: answer }); },
   ...recordActs,
+  ...markActs,
   ...admissionActs,
   ...setupActs,
   ...answerActs,
@@ -290,8 +292,7 @@ const acts = {
     await openChat(api, "new");
     field()?.focus();
   },
-  chats: (_, __, api) => api.show(html`<div class="c-listpop">${list(api.state, "c-find-box")}</div>`,
-    { label: "Your chats", look: "menu c-pop" })
+  chats: (_, __, api) => api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" })
 };
 
 void start({
