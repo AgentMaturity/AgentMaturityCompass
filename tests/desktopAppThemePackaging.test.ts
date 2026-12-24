@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -9,12 +10,26 @@ function read(path: string): string {
 /** The packager and the launcher files it fills (scripts/desktop). */
 function desktopSources(): string {
   return ["scripts/package-desktop-installers.mjs", "scripts/desktop/StudioApp.m", "scripts/desktop/StudioFiles.h", "scripts/desktop/StudioMainMenu.h", "scripts/desktop/StudioFolders.h", "scripts/desktop/StudioPageDialogs.h",
-    "scripts/desktop/StudioChoices.h", "scripts/desktop/StudioNotices.h",
+    "scripts/desktop/StudioChoices.h", "scripts/desktop/StudioNotices.h", "scripts/desktop/StudioQuickAsk.h",
     "scripts/desktop/launch-studio.sh",
     "scripts/desktop/studio-windows.ps1", "scripts/desktop/amc-studio-linux.sh"].map(read).join("\n");
 }
 
+/** What the Info.plist of the app says to macOS. */
+function macInfo(name: string): Record<string, unknown> {
+  const text = /"Info\.plist"\), `([^`]+)`/.exec(read("scripts/package-desktop-installers.mjs"))![1]!;
+  const filled = text.replaceAll("${studioAppName}", name).replaceAll(/\$\{\w+(?:\.\w+)?\}/g, "x");
+  return JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", "-"], { input: filled, encoding: "utf8" })) as Record<string, unknown>;
+}
+
 describe("desktop app packaging and visual identity", () => {
+  test.skipIf(process.platform !== "darwin")("the Services menu offers marked text to the app by its own name", () => {
+    for (const name of ["AMC", "AMC Preview"]) expect(macInfo(name).NSServices).toEqual([
+      { NSMenuItem: { default: `Ask ${name}` }, NSMessage: "askAMC", NSPortName: name, NSSendTypes: ["NSStringPboardType", "public.utf8-plain-text"] }
+    ]);
+    expect(read("scripts/desktop/StudioQuickAsk.h")).toContain("- (void)askAMC:(NSPasteboard *)board userData:(NSString *)data error:(NSString **)error {");
+  });
+
   test("desktop package script creates macOS and Windows Studio app launchers", () => {
     const script = desktopSources();
 

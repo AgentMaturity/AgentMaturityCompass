@@ -6,6 +6,7 @@ static NSString * const AMCChoiceMessage = @"amcMac"; // how the settings page a
 static NSDictionary<NSString *, NSArray<NSString *> *> *AMCChoiceValues(void) {
   return @{@"start.at-login": @[@"off", @"on"], @"start.on-quit": @[@"ask", @"stop", @"keep"], @"computer.keep-awake": @[@"off", @"on"],
     @"window.menu-bar": @[@"on", @"off"], @"window.on-top": @[@"off", @"on"],
+    @"window.quick-key": @[@"off", @"option-space", @"control-option-space", @"shift-option-space"],
     @"messages.answer-ready": @[@"never", @"away", @"always"], @"messages.needs-me": @[@"off", @"on"], @"messages.show-names": @[@"off", @"on"]};
 }
 
@@ -38,6 +39,7 @@ static NSArray<NSString *> *AMCPageChoices(void) {
 - (NSString *)chosen:(NSString *)name {
   NSArray<NSString *> *values = AMCChoiceValues()[name];
   if ([name isEqual:@"start.at-login"]) return self.loginItem.status == SMAppServiceStatusEnabled ? @"on" : @"off";
+  if ([name isEqual:@"window.quick-key"]) return AMCHeldKey ?: values[0];
   if ([name isEqual:@"window.on-top"]) return [self.choices boolForKey:AMCKeepOnTopKey] ? @"on" : @"off";
   if ([name isEqual:@"start.on-quit"]) {
     NSInteger kept = [self.choices integerForKey:AMCQuitChoiceKey];
@@ -51,6 +53,8 @@ static NSArray<NSString *> *AMCPageChoices(void) {
 - (void)choose:(NSString *)value for:(NSString *)name done:(void (^)(NSString *problem))done {
   if (![AMCChoiceValues()[name] containsObject:value]) { done(@"AMC does not know this choice."); return; }
   if ([name isEqual:@"start.at-login"]) { done([self startWithMac:[value isEqual:@"on"]]); return; }
+  NSString *taken = [name isEqual:@"window.quick-key"] ? [self holdKey:value] : nil;
+  if (taken) { done(taken); return; }
   void (^keep)(void) = ^{
     if ([name isEqual:@"window.on-top"]) [self.choices setBool:[value isEqual:@"on"] forKey:AMCKeepOnTopKey];
     else if ([name isEqual:@"start.on-quit"]) [self.choices setInteger:[AMCChoiceValues()[name] indexOfObject:value] forKey:AMCQuitChoiceKey];
@@ -81,21 +85,26 @@ static NSArray<NSString *> *AMCPageChoices(void) {
 }
 
 - (void)addChoicesTo:(NSMenu *)appMenu {
-  NSMenu *(^add)(NSString *) = ^NSMenu *(NSString *title) {
+  NSMenu *(^add)(NSString *, NSMenu *) = ^NSMenu *(NSString *title, NSMenu *parent) {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:title];
-    [appMenu addItemWithTitle:title action:nil keyEquivalent:@""].submenu = menu;
+    [parent addItemWithTitle:title action:nil keyEquivalent:@""].submenu = menu;
     return menu;
   };
-  NSMenu *mac = add(@"This Mac");
+  NSMenu *mac = add(@"This Mac", appMenu);
   [self addChoice:@"Start AMC with This Mac" name:@"start.at-login" value:@"on" to:mac];
   [self addChoice:@"Keep This Mac Awake While an Agent Works" name:@"computer.keep-awake" value:@"on" to:mac].toolTip = @"A closed lid still sleeps.";
   [self addChoice:@"Show AMC in the Menu Bar" name:@"window.menu-bar" value:@"on" to:mac];
+  NSMenu *key = add(@"Quick Question Key", mac);
+  [self addChoice:@"No Key" name:@"window.quick-key" value:@"off" to:key];
+  [self addChoice:@"Option-Space" name:@"window.quick-key" value:@"option-space" to:key];
+  [self addChoice:@"Control-Option-Space" name:@"window.quick-key" value:@"control-option-space" to:key];
+  [self addChoice:@"Shift-Option-Space" name:@"window.quick-key" value:@"shift-option-space" to:key];
   [mac addItem:NSMenuItem.separatorItem];
   [mac addItemWithTitle:@"When I quit" action:nil keyEquivalent:@""];
   [self addChoice:@"Ask Me" name:@"start.on-quit" value:@"ask" to:mac];
   [self addChoice:@"Always Stop AMC" name:@"start.on-quit" value:@"stop" to:mac].toolTip = @"AMC still asks before it stops an agent at work.";
   [self addChoice:@"Always Keep AMC Running" name:@"start.on-quit" value:@"keep" to:mac];
-  NSMenu *notices = add(@"Notices");
+  NSMenu *notices = add(@"Notices", appMenu);
   [notices addItemWithTitle:@"When an answer is ready" action:nil keyEquivalent:@""];
   [self addChoice:@"Do Not Tell Me" name:@"messages.answer-ready" value:@"never" to:notices];
   [self addChoice:@"Tell Me While I Am Away" name:@"messages.answer-ready" value:@"away" to:notices];

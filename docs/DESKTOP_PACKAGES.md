@@ -171,6 +171,13 @@ Start a long task, go to another program, and let the Mac tell you when AMC has 
 
 Press a notice to open the chat or **Approvals**. Three or more new things come as one notice. While an agent works, AMC looks every 5 seconds, also when the window is closed. It tells you nothing about the demo or about what happened while the app was closed. If macOS refuses, allow AMC in **System Settings**, **Notifications**, and choose it again.
 
+### Ask from any program
+
+- **A key:** choose one in the **AMC** menu, **This Mac**, **Quick Question Key**: Option-Space, Control-Option-Space or Shift-Option-Space. AMC has no key until you choose one. Press it in any program, type your question and press Return. Press the key again or Escape to close the field. Your words stay in it.
+- **Marked text:** mark words in another program, then choose **Ask AMC** in its **Services** menu. If macOS does not show it, turn it on in **System Settings**, **Keyboard**, **Keyboard Shortcuts**, **Services**.
+
+AMC opens a new chat and puts the words into its field, after anything that stands there already. It sends nothing. You see which AI gets the words, and you press Return yourself. AMC takes up to 5,000 characters this way and leaves out signs that you cannot see. If another program uses the key already, AMC says so and keeps the key from before. macOS asks for no permission, because AMC hears only this one key.
+
 ### Ports
 
 The app runs Studio on its own ports so a terminal `amc up` elsewhere keeps the defaults (3210 to 3212, 4173, 9464): the console on 127.0.0.1:3232, the gateway on 3230 and 3231, the dashboard on 4193 and metrics on 9484. The app opens the console on the port Studio actually bound. If one of these ports is taken, the window says by whom: another AMC Studio (told by its `_studio-daemon` process), or another program by its process name, and asks you to stop it, then click Retry. The Windows and Linux launchers use the same ports.

@@ -73,6 +73,24 @@ async function desktopMenu(origin, reason) {
   return result;
 }
 
+// Puts words from another program into the field of a new chat, after what stands there, as if the person had typed them. It never sends them.
+async function desktopFill(origin, words) {
+  for (let beat = 0; beat < 150; beat++) {
+    if (location.origin !== origin || !location.pathname.endsWith("/chat") || location.search !== "?chat=new") return false;
+    const box = document.getElementById("c-in");
+    if (box && !box.disabled && !box.readOnly) {
+      const both = [box.value.trimEnd(),words].filter(Boolean).join("\n\n");
+      box.defaultValue = ""; // so the page takes them for typed words (write in chat/bar.js)
+      box.value = both;
+      box.dispatchEvent(new Event("input",{bubbles:true}));
+      box.focus();
+      return true;
+    }
+    await new Promise(done => setTimeout(done,100));
+  }
+  return false;
+}
+
 // What is new since the last look, for a notice of macOS. The first look only remembers. `status` is what desktopMenu found,
 // `before` is `seen` of the last look, `want` holds the choices of the person and whether AMC is in front.
 async function desktopNews(origin, status, before, want) {

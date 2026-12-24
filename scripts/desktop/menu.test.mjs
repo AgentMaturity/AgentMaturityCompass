@@ -180,3 +180,28 @@ test("the menu reading says which agents of mine work and what waits, for the no
   const blind = (await run({waiting:{...waiting,truncated:true}})).result;
   assert.deepEqual([blind.asked,blind.agents.length],[null,0]);
 });
+
+async function fill({typed = "",from = 0,at = "/console/chat?chat=new",words = "marked words"} = {}) {
+  const events = [], address = new URL(at,origin);
+  let beats = 0;
+  const box = {value:typed,defaultValue:"start",focus:() => events.push("focus"),dispatchEvent:event => events.push([event.type,event.bubbles,box.value])};
+  // Any call of fetch would end the test: the words are only put in, never sent.
+  const result = await runInNewContext(source + "\ndesktopFill(origin,words)", {origin,words,Event,
+    location:{origin:address.origin,pathname:address.pathname,search:address.search},
+    setTimeout:done => { beats++; done(); }, document:{getElementById:id => id === "c-in" && beats >= from ? box : null}});
+  return {result,events,box,beats};
+}
+test("words from another program stand once in the field of a new chat, after what stands there, and nothing is sent",async () => {
+  const empty = await fill({from:3});
+  assert.equal(empty.result,true);
+  assert.equal(empty.beats,3);
+  assert.deepEqual(empty.events,[["input",true,"marked words"],"focus"]);
+  assert.equal(empty.box.defaultValue,"");
+  assert.equal((await fill({typed:"mine \n"})).box.value,"mine\n\nmarked words");
+});
+test("without a field AMC gives up after 15 seconds, and it writes on no other page",async () => {
+  const none = await fill({from:Infinity});
+  assert.deepEqual([none.result,none.beats,none.events],[false,150,[]]);
+  for (const at of ["/console/home?chat=new","/console/chat?chat=chat-one","/console/chat?chat=new&start=1","http://127.0.0.1:1/console/chat?chat=new"])
+    assert.deepEqual([(await fill({at})).result,(await fill({at})).events],[false,[]]);
+});

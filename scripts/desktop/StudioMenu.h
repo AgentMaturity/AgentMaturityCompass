@@ -172,6 +172,7 @@ static BOOL AMCKnownPage(NSString *page) {
   [self renderStatus:nil];
   [self hearNotices];
   [self startClock];
+  [self startQuickAsk];
   [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidWakeNotification
     object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
       [self forgetNews];

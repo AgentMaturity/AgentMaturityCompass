@@ -74,6 +74,12 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (NSString *)chosen:(NSString *)name;
 - (void)addChoicesTo:(NSMenu *)appMenu;
 @end
+@interface AMCStudioDelegate (QuickAsk) <NSTextFieldDelegate>
+- (NSString *)holdKey:(NSString *)key;
+- (void)startQuickAsk;
+- (void)askQuickly:(id)sender;
+- (void)putWaitingWords;
+@end
 @interface AMCStudioDelegate (Notices)
 - (void)hearNotices;
 - (void)startClock;
@@ -82,6 +88,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)noteWork:(NSNumber *)working;
 - (BOOL)keepsAwake;
 - (void)openWaitingPage;
+- (void)goTo:(NSString *)page words:(NSString *)words;
 - (void)mayNotify:(void (^)(BOOL yes))done;
 @end
 @interface AMCStudioDelegate (Files) <WKDownloadDelegate>
@@ -723,8 +730,9 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 #import "StudioMainMenu.h"
 #import "StudioFolders.h"
 #import "StudioPageDialogs.h"
-#import "StudioChoices.h"
 #import "StudioNotices.h"
+#import "StudioQuickAsk.h"
+#import "StudioChoices.h"
 
 int main(int argc, const char * argv[]) {
   @autoreleasepool {

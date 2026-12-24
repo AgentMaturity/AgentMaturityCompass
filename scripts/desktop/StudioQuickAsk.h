@@ -1,0 +1,129 @@
+// A question from any program: a key opens a small field, or the Services menu brings marked text. The words go into the field of a
+// new chat. Nothing is sent: the person sees there which AI gets them, and presses Enter.
+#import <Carbon/Carbon.h>
+
+static NSString * const AMCQuickKeyChoice = @"window.quick-key";
+static NSPanel *AMCQuickPanel;
+static NSTextField *AMCQuickField;
+static NSString *AMCHeldKey;   // the key that macOS gave to AMC, nil: none
+static EventHotKeyRef AMCHotKey;
+
+// Every key is the space bar with these. 0: no key.
+static UInt32 AMCKeyModifiers(NSString *key) {
+  return [@{@"option-space": @(optionKey), @"control-option-space": @(controlKey | optionKey), @"shift-option-space": @(shiftKey | optionKey)}[key ?: @""] unsignedIntValue];
+}
+
+// Without signs that nobody sees: control characters, marks that turn the direction of the text, and hidden letters.
+static NSString *AMCCleanWords(NSString *text) {
+  NSString *(^change)(NSString *, NSString *, NSString *) = ^(NSString *from, NSString *signs, NSString *to) {
+    return [from stringByReplacingOccurrencesOfString:signs withString:to options:NSRegularExpressionSearch range:NSMakeRange(0, from.length)];
+  };
+  NSString *lines = change(text ?: @"", @"\\r\\n|[\\r\\u2028\\u2029]", @"\n");
+  NSString *seen = change(lines, @"(?![\\n\\t])[\\p{Cc}\\u202A-\\u202E\\u2060-\\u206F\\u200B\\uFEFF\\x{E0000}-\\x{E0FFF}]", @"");
+  return [seen stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+static BOOL AMCFitsQuestion(NSString *words) { return words.length <= 5000; }
+
+static OSStatus AMCKeyPressed(EventHandlerCallRef next, EventRef event, void *app) {
+  [(__bridge AMCStudioDelegate *)app askQuickly:nil];
+  return noErr;
+}
+
+@implementation AMCStudioDelegate (QuickAsk)
+// macOS gives the key to one program only. No permission is needed, and AMC hears no other key. Tests never come here.
+- (BOOL)takeKey:(UInt32)modifiers {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    EventTypeSpec pressed = {kEventClassKeyboard, kEventHotKeyPressed};
+    InstallApplicationEventHandler(AMCKeyPressed, 1, &pressed, (__bridge void *)self, NULL);
+  });
+  return RegisterEventHotKey(kVK_Space, modifiers, (EventHotKeyID){'AMCq', 1}, GetApplicationEventTarget(), kEventHotKeyExclusive, &AMCHotKey) == noErr;
+}
+- (void)giveKeyBack {
+  if (AMCHotKey) UnregisterEventHotKey(AMCHotKey);
+  AMCHotKey = NULL;
+}
+
+// Nil when AMC has the key now, or none when none was asked for. Else why not, and the key from before stays.
+- (NSString *)holdKey:(NSString *)key {
+  NSString *before = AMCHeldKey;
+  [self giveKeyBack];
+  AMCHeldKey = nil;
+  if (!AMCKeyModifiers(key)) return nil;
+  if ([self takeKey:AMCKeyModifiers(key)]) { AMCHeldKey = key; return nil; }
+  if (before && [self takeKey:AMCKeyModifiers(before)]) AMCHeldKey = before;
+  return @"Another program uses this key. Choose another one.";
+}
+
+- (void)startQuickAsk {
+  [self holdKey:[self.choices stringForKey:AMCQuickKeyChoice]];
+  NSApp.servicesProvider = self;
+}
+
+- (void)buildQuickPanel {
+  // The program below stays in front until the person presses Enter.
+  AMCQuickPanel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 560, 64)
+    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:YES];
+  AMCQuickPanel.title = @"Ask AMC";
+  AMCQuickPanel.releasedWhenClosed = NO;
+  AMCQuickPanel.level = NSFloatingWindowLevel;
+  AMCQuickPanel.hidesOnDeactivate = NO;
+  AMCQuickPanel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+  AMCQuickField = [[NSTextField alloc] initWithFrame:NSMakeRect(16, 16, 528, 32)];
+  AMCQuickField.font = [NSFont systemFontOfSize:18];
+  AMCQuickField.placeholderString = @"Your question goes into a new chat";
+  AMCQuickField.accessibilityLabel = @"Your question for a new chat";
+  AMCQuickField.cell.scrollable = YES;
+  AMCQuickField.delegate = self;
+  AMCQuickField.target = self;
+  AMCQuickField.action = @selector(takeQuestion:);
+  ((NSTextFieldCell *)AMCQuickField.cell).sendsActionOnEndEditing = NO;
+  [AMCQuickPanel.contentView addSubview:AMCQuickField];
+  [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidResignKeyNotification object:AMCQuickPanel queue:nil
+    usingBlock:^(NSNotification *note) { [AMCQuickPanel orderOut:nil]; }];
+}
+
+// The key opens the field and closes it. The words stay in it until they stand in a chat. Escape closes it too.
+- (void)askQuickly:(id)sender {
+  if (self.terminating) return;
+  if (!AMCQuickPanel) [self buildQuickPanel];
+  if (AMCQuickPanel.visible) { [AMCQuickPanel orderOut:nil]; return; }
+  [AMCQuickPanel center];
+  [AMCQuickPanel makeKeyAndOrderFront:nil];
+  [AMCQuickPanel makeFirstResponder:AMCQuickField];
+}
+- (BOOL)control:(NSControl *)field textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
+  if (field != AMCQuickField || command != @selector(cancelOperation:)) return NO;
+  [AMCQuickPanel orderOut:nil];
+  return YES;
+}
+- (void)takeQuestion:(NSTextField *)field { if ([self putIntoNewChat:field.stringValue]) [AMCQuickPanel orderOut:nil]; }
+
+// "Ask AMC" in the Services menu of another program (NSServices in the Info.plist).
+- (void)askAMC:(NSPasteboard *)board userData:(NSString *)data error:(NSString **)error {
+  NSString *text = [board stringForType:NSPasteboardTypeString];
+  dispatch_async(dispatch_get_main_queue(), ^{ [self putIntoNewChat:text]; }); // the other program does not wait for the start of AMC
+}
+
+- (BOOL)putIntoNewChat:(NSString *)text {
+  NSString *words = AMCCleanWords(text), *problem = nil;
+  if (!words.length) return NO;
+  if (!AMCFitsQuestion(words)) problem = @"That is more than fits into a quick question. Paste it into the chat.";
+  else if ([self.mode isEqual:@"demo"]) problem = @"The demo takes no questions. Choose Studio, Open My Workspace first.";
+  [self openAMC:nil];
+  if (problem) { [self tell:@"Nothing went into a chat" detail:problem]; return NO; }
+  [self goTo:@"chat?chat=new" words:words];
+  return YES;
+}
+
+// The new chat stands there now. desktopFill (menu.js) waits until its field does too.
+- (void)putWaitingWords {
+  NSString *words = AMCWaitingWords;
+  if (!words || ![self.webView.URL.query isEqual:@"chat=new"]) return;
+  AMCWaitingWords = nil;
+  [self runScript:@"return desktopFill(expected,words);" with:@{@"words": words} done:^(id put) {
+    if ([put isEqual:@YES]) AMCQuickField.stringValue = @"";
+    else [self tell:@"AMC could not put the words into a chat" detail:@"Look whether a new chat opens and an AI is connected. Then ask again."];
+  }];
+}
+@end

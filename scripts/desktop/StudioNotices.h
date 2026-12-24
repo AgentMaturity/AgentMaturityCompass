@@ -5,6 +5,7 @@ static NSDictionary *AMCLastLook;    // what desktopNews (menu.js) saw last, not
 static NSUInteger AMCLookNumber;     // an answer that belongs to an earlier workspace has an older number
 static NSDate *AMCLookSince;         // a look is under way
 static NSString *AMCWaitingPage;     // opens as soon as AMC runs and the person is signed in, within ten minutes
+static NSString *AMCWaitingWords;    // go into the field of that page, a new chat (StudioQuickAsk.h)
 static NSDate *AMCWaitingSince;
 static id<NSObject> AMCWork;         // tells macOS not to slow the app down
 static NSActivityOptions AMCWorkKind;
@@ -84,18 +85,22 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL aw
 }
 
 // Opens a page of the list now, or as soon as AMC runs and the person is signed in.
-- (void)goTo:(NSString *)page {
+- (void)goTo:(NSString *)page { [self goTo:page words:nil]; }
+- (void)goTo:(NSString *)page words:(NSString *)words {
   if (!AMCKnownPage(page) || self.terminating || [self.mode isEqual:@"demo"]) return;
   AMCWaitingPage = page;
+  AMCWaitingWords = words;
   AMCWaitingSince = NSDate.date;
   [self refreshStatus];
 }
 // AMC answered with a person, so its pages are open.
 - (void)openWaitingPage {
-  if (!AMCWaitingPage || !self.pageReady) return;
+  if (!self.pageReady) return;
+  if (!AMCWaitingPage) { [self putWaitingWords]; return; }
   NSString *page = AMCWaitingPage;
   AMCWaitingPage = nil;
   if (AMCWaitingSince.timeIntervalSinceNow > -600) [self loadPage:page];
+  else AMCWaitingWords = nil;
 }
 
 // Two readings without an answer count as "nothing works".

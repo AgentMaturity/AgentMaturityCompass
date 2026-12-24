@@ -222,6 +222,7 @@ function writeMacLauncherExecutable(executablePath) {
       "-framework", "UniformTypeIdentifiers",
       "-framework", "UserNotifications",
       "-framework", "ServiceManagement",
+      "-framework", "Carbon",
       `-mmacosx-version-min=${MACOS_MINIMUM}`,
       "-arch", "arm64",
       ...(preview ? ["-DAMC_PREVIEW=1", "-framework", "Security"] : ["-arch", "x86_64"]),
@@ -298,6 +299,25 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   </dict>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSServices</key>
+  <array>
+    <dict>
+      <key>NSMenuItem</key>
+      <dict>
+        <key>default</key>
+        <string>Ask ${studioAppName}</string>
+      </dict>
+      <key>NSMessage</key>
+      <string>askAMC</string>
+      <key>NSPortName</key>
+      <string>${studioAppName}</string>
+      <key>NSSendTypes</key>
+      <array>
+        <string>NSStringPboardType</string>
+        <string>public.utf8-plain-text</string>
+      </array>
+    </dict>
+  </array>
   </dict>
 </plist>
 `);
