@@ -4,13 +4,12 @@ import type { ToolDefinition as SignedToolDefinition } from "../toolhub/toolsSch
 import { selectedToolDefinitionFor } from "../tools/toolPipeline.js";
 import { bashTool, type BashToolDeps } from "../tools/builtin/bashTool.js";
 import type { ToolDefinition, ToolExecution } from "../tools/toolTypes.js";
-import { bwrapBackend } from "./bwrapBackend.js";
 import { sessionEgressNarrowing } from "./egress/sessionEgress.js";
 import { quoteEntries } from "./egress/shellEgressProxy.js";
+import { shellFence } from "./fencedRun.js";
 import { runRemoteShell } from "./remoteExecution.js";
 import { SandboxRunner } from "./sandboxRunner.js";
 import type { SandboxOutcome, ShellEgressRow } from "./sandboxTypes.js";
-import { seatbeltNativeShell } from "./seatbeltNativeShell.js";
 
 declare const permitBrand: unique symbol;
 /** Opaque in-process evidence of the exact confined definition, never a caller flag. */
@@ -120,11 +119,10 @@ export function createNativeSandboxBash(options: {
       const remote = admission.tool.nativeSandbox?.remote;
       if (remote !== undefined) outcome = await runRemoteShell(remote, { script: command, workspace, cwd, policy });
       else {
-        const backend = process.platform === "darwin" ? seatbeltNativeShell() : bwrapBackend();
         // Backends use their cwd as the mount root. Keep that root and change only the command's directory.
         // Exit on a failed cd before any part of the original shell script can run.
         const script = execution.arguments.workdir === undefined ? command : `cd '${cwd.replaceAll("'", "'\\''")}' || exit\n${command}`;
-        outcome = await new SandboxRunner({ backends: [backend] }).run(["/bin/sh", "-c", script], workspace, policy);
+        outcome = await new SandboxRunner({ backends: [shellFence()] }).run(["/bin/sh", "-c", script], workspace, policy);
       }
     } catch (error) {
       outcome = { confined: false, backend: "none", failure: { kind: "runner-failure",

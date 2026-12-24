@@ -194,7 +194,7 @@ net.createServer().listen("here.sock").on("error",e=>console.log("here",e.code))
   macTest("what a command writes into the pipe of another program does not arrive, and it reads nothing from it", async () => {
     execFileSync("mkfifo", [join(ws, "p")]);
     const heard = join(outside, "heard"); writeFileSync(heard, "");
-    programs.push(spawn("/bin/sh", ["-c", `cat '${join(ws, "p")}' >> '${heard}'`], { stdio: "ignore" }));
+    programs.push(spawn("/bin/sh", ["-c", `exec cat '${join(ws, "p")}' >> '${heard}'`], { stdio: "ignore" }));
     const outcome = await run('(echo secret > p) 2>/dev/null || echo closed; mv p "$TMPDIR/p" 2>/dev/null || echo stays; (cat p) 2>/dev/null || echo unread; mkfifo "$TMPDIR/own" && echo own');
     expect(outcome.stdout.trim().split("\n")).toEqual(["closed", "stays", "unread", "own"]);
     expect(readFileSync(heard, "utf8")).toBe("");

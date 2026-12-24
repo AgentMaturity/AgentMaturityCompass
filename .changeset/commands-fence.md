@@ -5,3 +5,7 @@
 Commands that an AI runs inside AMC's fence now work in ordinary projects: with `node_modules`, in a copy made with `git clone`, beside a socket file of another program, and with up to 500,000 files. A command can read a file that shares its content with a file outside the folder, and cannot change it. A command that failed for this reason gets one line that says so. The signed record names closed folders and counts closed files.
 
 On a Mac, tools such as `tsx` can use socket files in the temporary folder of their own command. On Linux, Node can read from a program that it started. Socket files and pipes of other programs stay closed.
+
+In `amc chat`, a line that begins with `!` runs a command of your own inside the same fence, and its output goes along with your next message. With `!!` it stays out of the chat. `amc sandbox try -- npm test` does it from your shell. `amc sandbox try` and the button **Try the fence** under Settings run three harmless commands and show what the fence stopped. New route `POST /api/v1/fence/try`, which takes no command.
+
+freeze-exception: SH-UI - `amc sandbox try` Try the fence around commands: three fixed tries, or a command of your own after --.

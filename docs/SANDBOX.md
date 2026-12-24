@@ -270,6 +270,45 @@ where AMC finds none.
 AMC keeps the answer for one minute, for the same folders and the same signed list.
 What a program outside the fence makes in that minute is not seen.
 
+## A command of your own, and a try of the fence
+
+In the chat of the terminal, a line that begins with `!` is a command of your own:
+
+```text
+you> !npm test
+you> Why does the second test fail?
+```
+
+AMC runs it inside the same fence as the commands of the AI, with the same folders,
+sites and closed places. It asks no question, because you typed the command. Its
+output goes along with your next ordinary message, as text from outside: at most
+32,768 bytes, the middle left out, and keys replaced. A message that begins with `/`
+does not take it along. With `!!` the output stays out of the chat. A command ends
+after ten minutes, or when you press Ctrl-C. A program that asks something gets no
+answer.
+
+`amc sandbox try -- npm test` does the same from your shell, and ends with the exit
+code of the command. `amc sandbox try` without a command shows what the fence stops.
+AMC runs three fixed commands: a list of the files here, a write outside of the
+folder, and a call to a small server that AMC opens on 127.0.0.1 for this. It then
+looks itself whether the file is there and whether the call arrived. **Settings**,
+**What an AI may do** has a button for the same try. The page takes no command.
+
+What AMC refuses:
+
+- a process that an AI started, a script, and a folder in agent mode;
+- a folder that this computer does not trust, or whose signed list does not verify;
+- every command while commands are off, and a command that the signed list never allows;
+- a computer without a fence;
+- a command that AMC could not write down, for example because its keys are locked.
+
+Each run leaves a signed row `PERSON_COMMAND`: who, when, how it ended, and the limits
+that held. It holds the SHA-256 of the command and never its words or its output. Somebody
+who guesses a short command can compare its SHA-256. When the output goes along with a
+message, it is part of the record of that chat, as every message is. A connection to an
+allowed site leaves its own row, `NATIVE_SHELL_EGRESS`. `amc doctor` says whether this
+computer has a fence.
+
 ## Native macOS shell (Seatbelt)
 
 On macOS the native shell runs `/bin/sh` through `/usr/bin/sandbox-exec` with a
