@@ -8,7 +8,7 @@ import { fill, html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { ico } from "../look/icons.js";
 import { macApp } from "../look/parts/account.js";
-import { madeIn, words } from "../look/words.js";
+import { madeIn, withSigns, words } from "../look/words.js";
 import { known, madeUp, modelOf } from "./ais.js";
 import { saveText } from "./answers.js";
 import { field, keepDraft, write } from "./bar.js";
@@ -23,30 +23,37 @@ const RULE = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; fo
 
 /* ---- things and their versions ---- */
 
-const SIGNS = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
-const plain = (text) => text.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => SIGNS[name]).replace(/\s+/g, " ").trim();
+/** The beginning of a wish that "Ask for a change" writes. The name in it says which thing the answer changes. */
+const WISH = /^(?:Change|Take version \d+ of) “(.{1,140}?)”(?: and change it)?, and write all of it again: ?/;
 function titleOf(kind, text) {
-  const found = kind === "document" ? /^ {0,3}#{1,6}[ \t]+(.+)$/m.exec(text)?.[1].replace(/[ \t]#+[ \t]*$|[*_`]/g, "") : /<title[^>]*>([^<]*)</i.exec(text)?.[1];
-  return plain(found ?? "").slice(0, 120);
+  const found = kind === "document" ? /^ {0,3}#{1,6}[ \t]+(.+)$/m.exec(text)?.[1].replace(/[ \t]#+[ \t]*$|[*_`]/g, "") : /<title[^<>]*>([^<]*)</i.exec(text)?.[1];
+  return withSigns(found ?? "").trim().slice(0, 120);
 }
 
 /**
  * The things of a chat, each with its versions from the oldest to the newest. Two blocks are versions of one thing when they
- * have the same kind and the same title. Without a title the place in its answer counts.
+ * have the same kind and the same title. The answer to a wish for a change is the next version too, also with another title or
+ * without one, when it has one block of that kind.
  * @returns {{ key: string, name: string, versions: { kind: string, text: string, turn: object, index: number }[] }[]}
  */
 export function madeOf(turns) {
-  const things = new Map();
+  const things = [], named = new Map(), unnamed = {}, id = (kind, name) => JSON.stringify([kind, name]);
   for (const [index, turn] of turns.entries()) {
-    const unnamed = {};
-    for (const { kind, text } of turn.helperId ? [] : madeIn(turn.say)) {
-      const title = titleOf(kind, text), key = JSON.stringify([kind, title || (unnamed[kind] = (unnamed[kind] ?? 0) + 1)]);
-      const thing = things.get(key) ?? { key, name: title || NAMES[kind], versions: [] };
+    const blocks = turn.helperId ? [] : madeIn(turn.say), wish = WISH.exec(turn.you)?.[1];
+    for (const { kind, text } of blocks) {
+      const title = titleOf(kind, text), alone = blocks.filter((one) => one.kind === kind).length === 1;
+      let thing = (wish && alone && named.get(id(kind, wish))) || (title && named.get(id(kind, title)));
+      if (!thing) {
+        if (!title) unnamed[kind] = (unnamed[kind] ?? 0) + 1;
+        const name = title || (unnamed[kind] > 1 ? `${NAMES[kind].slice(2, 3).toUpperCase()}${NAMES[kind].slice(3)} ${unnamed[kind]}` : NAMES[kind]);
+        thing = { key: id(kind, name), name, versions: [] };
+        things.push(thing);
+      } else if (title) thing.name = title;
       thing.versions.push({ kind, text, turn, index });
-      things.set(key, thing);
+      if (!named.has(id(kind, thing.name))) named.set(id(kind, thing.name), thing);
     }
   }
-  return [...things.values()];
+  return things;
 }
 
 /** One line of history. It says who wrote it and when, and nothing about whether it is right. */
@@ -63,7 +70,7 @@ export function fileOf(thing, at) {
 
 /* ---- a frame without rights ---- */
 
-const WEB = /url\(\s*['"]?\s*(?!['"]?\s*(?:data:|#))|@import/i;
+const WEB = /url\((?!\s*(?:['"]\s*)?(?:data:|#))|@import/i; // written so that no text of an AI makes it slow
 const isWeb = (value) => value && !/^\s*(?:data:|#)/i.test(value);
 
 /** The text as a page for the frame, and what of it cannot be there. DOMParser runs and loads nothing. */
@@ -131,10 +138,11 @@ function drawPanel(api, thing) {
     });
     document.querySelector("main > .page").after(aside);
   }
+  const held = aside.contains(document.activeElement) ? document.activeElement : null, again = bookmark(held);
   aside.setAttribute("aria-label", `Beside the chat: ${thing.name}`);
   const [top, inside, foot] = aside.children;
   fill(top, html`<button type="button" class="btn quiet c-made-back" data-act="made-shut">${ico("back", 20)}<span>Back to the chat</span></button>
-    <h2 tabindex="-1">${thing.name}</h2>${length > 1 && html`<div class="c-made-steps" role="group" aria-label="Versions">
+    <h2 id="c-made-name" tabindex="-1">${thing.name}</h2>${length > 1 && html`<div class="c-made-steps" role="group" aria-label="Versions">
       <button type="button" class="icon-btn" data-act="made-step" data-val="-1" aria-label="Earlier version"${at === 0 && html` disabled`}>${ico("back", 20)}</button>
       <span>Version ${at + 1} of ${length}</span>
       <button type="button" class="icon-btn is-next" data-act="made-step" data-val="1" aria-label="Later version"${at === length - 1 && html` disabled`}>${ico("back", 20)}</button></div>`}
@@ -154,6 +162,8 @@ function drawPanel(api, thing) {
     btn("Save as a file", { act: "made-save", icon: "save" })}${kind === "document" && text.length <= MOST && btn("Print", { act: "made-print", icon: "file" })}</div>
     <p class="tiny">${historyOf(thing, at)}${view.task?.history?.status === "authenticated" && turn.record && html` <a href="${recordOf(turn, view.task.agentId)}">Recorded</a>
       <span class="pro mono">${turn.record}</span>`}</p>`);
+  // The panel stands outside of the page that the frame draws, so it keeps the focus itself. Escape is heard in it only.
+  if (held && !held.isConnected) (again() ?? document.getElementById("c-made-name")).focus({ preventScroll: true });
 }
 
 /** After every drawing of the page: a new version comes in, and another chat closes the panel. */
@@ -205,7 +215,7 @@ function askChange(_, __, api) {
   const { name, versions } = thingNow(api), latest = shown.at === versions.length - 1;
   const start = `${latest ? `Change “${name}”` : `Take version ${shown.at + 1} of “${name}” and change it`}, and write all of it again: `;
   if (matchMedia("(max-width: 980px)").matches) shutMade(); // there it stands over the message
-  const box = field(), typed = box.value.startsWith(start) ? box.value : start + box.value;
+  const box = field(), typed = start + box.value.replace(WISH, "");
   write(typed);
   keepDraft(api.state.open, typed);
   api.set({ typed });

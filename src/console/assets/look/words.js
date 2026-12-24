@@ -237,10 +237,10 @@ function table(lines, from, { live }) {
 
 const copyButton = (text, label) => html`<button type="button" class="icon-btn" data-act="amc-copy" data-val="${text}" aria-label="${label}">${ico("copy", 18)}</button>`;
 
-/** What stands in a cell without its marks. Tabs between the cells and a line for each row: a sheet takes them apart. */
+/** A line of text with its signs in place of their names. What stands in a cell without its marks. Tabs between the cells and a line for each row: a sheet takes them apart. */
 const SIGNS = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
-const cellText = (text) => String(html`${inline(text)}`).replace(/<[^>]+>/g, (tag) => (tag === "<br>" ? " " : ""))
-  .replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => SIGNS[name]).replace(/\s+/g, " ");
+export const withSigns = (text) => text.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => SIGNS[name]).replace(/\s+/g, " ");
+const cellText = (text) => withSigns(String(html`${inline(text)}`).replace(/<[^>]+>/g, (tag) => (tag === "<br>" ? " " : "")));
 const asSheet = (rows, width) => rows.map((cells) => Array.from({ length: width }, (_, at) => cellText(cells[at] ?? "")).join("\t")).join("\n");
 
 /** What a finished block can be beside the chat (chat/made.js): a page, a drawing, a document, or nothing. */
@@ -262,7 +262,7 @@ function fence(lines, from, { live, found }) {
   const whole = !live || end < lines.length; // as long as the words arrive the block is drawn again and again
   const kind = !live && end < lines.length && text.trim() ? madeKind(language, text) : "";
   if (kind) found?.push({ kind, text });
-  return [html`<div class="w-code"><div class="w-head"><span>${language}</span>${kind && html`<button type="button" class="w-show" data-act="made" data-val="${kind}">Show it</button>`}<label class="w-wrap"><input type="checkbox"${
+  return [html`<div class="w-code"><div class="w-head"><span>${language}</span>${kind && html`<button type="button" class="w-show" data-act="made" data-val="${kind}" aria-label="Show it: a ${kind}">Show it</button>`}<label class="w-wrap"><input type="checkbox"${
     chosen("look.code-wrap") === true && html` checked`}>Wrap</label>${copyButton(text, "Copy the code")}</div><pre tabindex="0"><code>${
     whole ? coloured(text, language) : text}</code></pre></div>`, end + 1];
 }

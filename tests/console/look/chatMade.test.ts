@@ -23,7 +23,7 @@ describe("things and versions", () => {
       turn(`1. A letter\n\n   \`\`\`markdown\n   ## Dear patients ##\n   Open again.\n   \`\`\``)
     ]);
     expect(things.map(({ name, versions }) => [name, versions.map(({ index }) => index)])).toEqual([
-      ["Opening hours", [0, 1]], ["Way to us", [1]], ["A drawing", [2]], ["A drawing", [2]], ["Dear patients", [3, 4]]]);
+      ["Opening hours", [0, 1]], ["Way to us", [1]], ["A drawing", [2]], ["Drawing 2", [2]], ["Dear patients", [3, 4]]]);
     expect(madeOf([turn(fenced("js", "let a")), turn("no code"), turn(fenced("html", "<p>x</p>"), { helperId: "codex" })])).toEqual([]);
   });
 
