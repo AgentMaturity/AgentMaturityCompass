@@ -1,6 +1,7 @@
 // The small boxes around the message bar: who answers, what the AI may use, and what goes along with the words.
 import { readNativeMediaAttachment, readNativeTextAttachment } from "../nativeTaskSubmission.js";
 import { bookmark } from "../look/boxes.js";
+import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import {
@@ -56,11 +57,11 @@ const houseOf = (provider) => (provider === PLAN ? "your ChatGPT plan" : company
 export function choices({ can, ai: now }, { without, pick = take } = {}) {
   offered = [];
   picked = pick;
-  const known = usable(can), own = small(can).filter((ai) => !known.some((one) => same(one, ai)));
+  const known = usable(can), own = small(can).filter((ai) => !offerOf(can, ai)?.refused && !known.some((one) => same(one, ai)));
   const ais = [...known.slice(0, 6), ...own].filter((ai) => !without || !same(ai, without));
-  const more = can.providers.filter(({ id, credential }) => id === PLAN || ((Object.hasOwn(COMPANIES, id) || id === "openai-responses") && credential?.configured)
+  const more = can.providers.filter(p => !p.refused).filter(({ id, credential }) => id === PLAN || ((Object.hasOwn(COMPANIES, id) || id === "openai-responses") && credential?.configured)
     || (Object.hasOwn(PROGRAMS, id) && ais.some(({ provider }) => provider === id)));
-  return html`${ais.map((ai) => offer(ai, without ? null : now))}${more.length > 0 && html`<hr>`}${more.map(({ id }) =>
+  return html`${unavailable(can)}${ais.map((ai) => offer(ai, without ? null : now))}${more.length > 0 && html`<hr>`}${more.map(({ id }) =>
     line("list", id === "openai-responses" ? "OpenAI Responses" : `All AIs of ${houseOf(id)}`, { act: "models", val: id }))}`;
 }
 
@@ -78,6 +79,7 @@ function who(_, button, api) {
 
 /** Every AI of one company or one program. A long list gets a field that finds a name. */
 async function models(provider, _, api) {
+  if (offerOf(api.state.can, { provider })?.refused) return api.toast(refused);
   const title = `Which AI of ${houseOf(provider)}?`, head = html`<h2 class="menu-head" tabindex="-1">${title}</h2>`;
   const look = { label: title, look: "menu c-pop c-right" };
   offered = [];
@@ -126,6 +128,7 @@ export function leavesNow({ turns }, ai) {
  * before, and is asked when the chat never went to a company until now.
  */
 export async function take(api, ai) {
+  if (offerOf(api.state.can, ai)?.refused) return api.toast(refused);
   const view = now(api.state), { task, fail } = view, was = task && known(task), bound = view.folder && noFolder(api.state, ai);
   if (view.web && !webAccess(view.can, ai).available && (task || fail)) {
     offered = [ai];

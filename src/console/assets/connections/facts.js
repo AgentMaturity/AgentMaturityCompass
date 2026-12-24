@@ -1,3 +1,4 @@
+import { refused } from "../look/parts/aiRules.js";
 import { companyOf, nameOf, PLAN, PROGRAMS, SMALL } from "../chat/ais.js";
 
 export const count = (n, thing) => `${["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"][n] ?? n} ${thing}${n === 1 ? "" : "s"}`;
@@ -75,8 +76,9 @@ export function ais(s) {
     const rank = order.findIndex(ai => family(ai.provider) === id) + 1;
     const choice = known.find(ai => family(ai.provider) === id && ai.model) ?? {};
     const provider = choice.provider ?? id, model = choice.model ?? p?.models?.[0]?.id ?? null;
+    const blocked = s.can?.providers.find(one => one.id === provider)?.refused === "rules";
     const stop = stopped(s, provider), price = costs.find(row => row.key === id);
-    return { ...c, provider, model, rank, stop, price, ai: nameOf({ provider, model }), text: words(id, c.name),
+    return { ...c, provider, model, rank, stop, price, blocked, ai: nameOf({ provider, model }), text: blocked ? refused : words(id, c.name),
       id: c.kind === PLAN ? PLAN : `${c.kind}:${id}`, icon: c.kind === PLAN ? "person" : c.kind === "local" ? "computer" : "key",
       pay: c.kind === PLAN ? "Your ChatGPT plan" : c.kind === "local" ? "No key needed" : "Pay as you go",
       fig: stop || (id === PLAN ? "Only you" : price ? amount(price) : "") };

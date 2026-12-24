@@ -1,3 +1,4 @@
+import { allow } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { ico } from "../look/icons.js";
@@ -16,7 +17,7 @@ const doors = [
 export const jobs = { write: "texts", research: "research", code: "code", data: "data", plan: "plans" };
 export const editable = s => s.about && !s.about.damaged && s.can && !s.can.demo && !s.offline;
 export const exact = c => ({ provider: c.provider, model: c.model });
-export const canChoose = c => Boolean(c.model && c.model.length <= 200);
+export const canChoose = c => Boolean(!c.blocked && c.model && c.model.length <= 200);
 
 function plate(c, i, list, s) {
   const mover = (name, step) => html`<button type="button" class="btn quiet" data-act="move" data-val="${i} ${step}"
@@ -27,7 +28,7 @@ function plate(c, i, list, s) {
     <ul><li>${c.stop || c.pay}</li><li>${c.text}</li>${c.price && html`<li>${amount(c.price)}</li>`}</ul></div>
     <div class="l-moves">${editable(s) && canChoose(c) && html`${i > 0 && canChoose(list[i-1]) && mover("Earlier",-1)}
       ${i+1 < list.length && canChoose(list[i+1]) && mover("Later",1)}`}
-      ${s.can && !s.can.demo && !canChoose(c) && btn("Choose model", { act: "model", val: c.id })}</div></li>`;
+      ${c.blocked && allow(s.me?.roles?.includes("OWNER"))}${s.can && !s.can.demo && !c.blocked && !canChoose(c) && btn("Choose model", { act: "model", val: c.id })}</div></li>`;
 }
 
 function work(s, list) {
@@ -104,11 +105,11 @@ export function aiDetails(s, c) {
   const buttons = html`${plan && html`<a class="btn" href="https://chatgpt.com/codex/settings/usage" target="_blank"
     rel="noopener noreferrer">Manage usage</a>`}
     ${can && !plan && !local && !env && btn("Use a new key", { act: "choose", val: "key" })}
-    ${can && !plan && c.canList !== false && c.provider !== SMALL && btn("Look for its models", { act: "models", val: c.id })}
+    ${can && !c.blocked && !plan && c.canList !== false && c.provider !== SMALL && btn("Look for its models", { act: "models", val: c.id })}
     ${(local ? editable(s) && c.rank > 0 : can && !env) && btn(plan ? "Sign out of ChatGPT" : local ? "Take out of my order" : "Take out " + c.name,
       { act: "remove", val: c.id, quiet: true })}`;
   return { text, title: plan ? "Your ChatGPT plan." : local ? c.name + "." : c.name + ", your key.",
-    primary: can && c.kind === "key" ? btn("Test the key", { act: "testKey", val: c.id, go: true }) : chat(),
+    primary: c.blocked ? allow(s.me?.roles?.includes("OWNER")) : can && c.kind === "key" ? btn("Test the key", { act: "testKey", val: c.id, go: true }) : chat(),
     lines: html`${plug({ name: "Your own chats", icon: "chat", text: c.model || "Choose an AI in Chat", to: "./chat?chat=new" })}
       ${pairs.map(row => plug({ name: s.names?.[row.agentId]?.agentName || row.agentId, icon: "agents", text: "Used it this month",
         fig: amount(row), to: "./agent?agent=" + encodeURIComponent(row.agentId) }))}`,
@@ -119,7 +120,7 @@ export function aiDetails(s, c) {
       <div class="actions">${buttons}</div></section>
       <section><h2>${c.rank ? `Place ${c.rank} of ${s.about.order.length}` : "Your AIs"}</h2>
       ${btn("Put them in order", { to: "./integrations?view=ais" })}
-      ${can && btn("Use in a new chat", { act: "model", val: c.id })}</section>${notes(s,c)}</div>
+      ${can && !c.blocked && btn("Use in a new chat", { act: "model", val: c.id })}</section>${notes(s,c)}</div>
       <div class="pro block">${info([["Exact model", c.model || "Not chosen"], c.variable && ["Key name", c.variable],
         c.kind === "key" && ["Keys per company","One"]])}</div>` };
 }

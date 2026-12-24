@@ -58,6 +58,7 @@ const choose = (way,_,api) => openWays(api,{ can:api.state.can, way, done:ai => 
 
 async function model(id,_,api) {
   const c = ais(api.state).find(one => one.id === id);
+  if (c.blocked) return api.toast(c.text);
   if (canChoose(c)) return go(api,known(exact(c)));
   return openWays(api,{ can:api.state.can, provider:family(c.provider), done:ai => go(api,ai) });
 }

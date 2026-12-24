@@ -47,7 +47,7 @@ export function now(state) {
 /** The AIs that this browser knows and that can answer now, the last chosen one first. */
 function available(can, ai) {
   const offer = offerOf(can, ai);
-  return offer && (offer.local || offer.credential?.configured !== false)
+  return offer && !offer.refused && (offer.local || offer.credential?.configured !== false)
     && (!ai.model || !offer.models || offer.models.some(model => model.id === ai.model));
 }
 
@@ -56,8 +56,8 @@ export const usable = can => recall().filter(ai => available(can, ai));
 /** This browser's choice first, then the AI of the newest chat, then a configured one. Made-up answers are always a choice. */
 export function aiFor(can, newest) {
   if (can.demo) return known({ provider: "stub" }); // the example has no other AI, so nobody has to choose
-  const company = can.providers.find(({ id, credential }) => credential?.configured && Object.hasOwn(COMPANIES, id));
-  const ready = company?.id ?? offerOf(can, { provider: PLAN })?.id;
+  const company = can.providers.find(({ id, credential, refused }) => !refused && credential?.configured && Object.hasOwn(COMPANIES, id));
+  const ready = company?.id ?? can.providers.find(p => p.id === PLAN && !p.refused)?.id;
   return usable(can)[0] ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? known(newest) : null) ?? (ready ? known({ provider: ready }) : null);
 }
 
@@ -66,7 +66,7 @@ export const put = (all, task, old) => [task, ...all.filter(({ taskId }) => task
   .filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
 
 export const failOf = ({ can }, kind, ai, more) => ({
-  kind, ai, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
+  kind, ai, owner: can.owner, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
 });
 
 /** When AMC restarts, an answer counts as cancelled, and AMC does not say by whom. This page knows: its stream broke, and the

@@ -3,6 +3,7 @@ import { read, readGreeting } from "../home/read.js";
 import { fill, html } from "../look/html.js";
 import { composeNativeTaskInput, nativeTaskMediaCapabilities } from "../nativeTaskSubmission.js";
 import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
+import { refused } from "../look/parts/aiRules.js";
 import { offerOf } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { agent, agentLabel, chatLocation } from "./taskAddress.js";
@@ -42,6 +43,7 @@ export function setupProblem({ can, ai, folder, web = false, work = false, chat,
   if (readOnly) return "Only an operator or owner can send messages.";
   if (pending) return "Refresh status before sending.";
   const task = chat?.task, offer = offerOf(can, ai);
+  if (offer?.refused === "rules") return refused;
   const pin = task?.validationSelection ?? settings?.validation;
   if (stale || changing) return "Refresh the chat before sending.";
   if (task?.trial || task?.queue || task?.archived || task?.continuedBy || task?.state === "closed") return "This chat is read-only.";
@@ -127,7 +129,7 @@ export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: s
     <div class="pro"><form data-act="agent"><label>Agent<input id="nativeTaskAgent" name="agent" value="${id}" required maxlength="128"
       pattern="[a-z0-9][a-z0-9_\\-]*"></label><button class="btn">Check setup</button></form>
     <label>AI<select id="nativeTaskProvider" name="provider"><option value="">Choose an AI</option>
-      ${can.providers.map(p => html`<option value="${p.id}"${offer?.id === p.id && html` selected`}>${providerLabel(p.id)}</option>`)}
+      ${can.providers.map(p => html`<option value="${p.id}"${p.refused && html` disabled`}${offer?.id === p.id && html` selected`}>${providerLabel(p.id)}${p.refused && " · " + refused}</option>`)}
     </select></label><label>Model name<input id="nativeTaskModel" name="model" value="${ai?.model}" maxlength="200"
       ${(!offer || offer.model === "fixed") && html` disabled`}></label>
     <p id="nativeTaskCredential">${offer?.credential?.configured === false && `Configure ${offer.credential.ref} in Connections.`}</p>

@@ -4,6 +4,7 @@
 //
 // A key stands only in its field, never in what this file remembers. It leaves the field when AMC has answered, and the
 // frame empties the box when it closes. waysView.js draws the sheet.
+import { refused } from "./aiRules.js";
 import { PLAN, PROGRAMS, SMALL, known, offerOf } from "../../chat/ais.js";
 import { keys, modelsOf, plan } from "../../chat/server.js";
 import { bookmark } from "../boxes.js";
@@ -111,6 +112,7 @@ function open(api, way) {
 
 /** An AI can answer: the sheet closes, and the page goes on with it. */
 function ready(api, { provider, id = null, name = "", leaves = null, pictures = null }) {
+  if (offerOf(sheet.can, { provider })?.refused) return api.toast(refused);
   const { done } = sheet;
   api.shut();
   sheet = null;
@@ -118,7 +120,7 @@ function ready(api, { provider, id = null, name = "", leaves = null, pictures = 
 }
 
 /** Takes the usual AI of a company. Where there is none, or AMC cannot get the list, the person names one. */
-const choose = (api, provider, said = "") => ask(modelsOf(provider), ({ models, suggested }) => {
+const choose = (api, provider, said = "") => offerOf(sheet.can, { provider })?.refused ? show(api, { step: "" }) : ask(modelsOf(provider), ({ models, suggested }) => {
   const usual = models.find(({ id }) => id === suggested);
   return usual ? ready(api, { provider, ...usual }) : show(api, { step: "name", provider, models, said });
 }, (words, error) => show(api, provider === PLAN ? { step: PLAN, way: PLAN, plan: "disconnected", said: words }
@@ -189,10 +191,10 @@ const testAgain = (provider, _, api) => ask(keys("test", { provider }), ({ test,
 
 /** Asks all programs at the same time. The small AI of the Mac app needs no asking. The first one found stands in the middle. */
 function look(api) {
-  const own = offerOf(sheet.can, { provider: SMALL })?.models ?? [];
+  const own = sheet.can.providers.find(p => p.id === SMALL && !p.refused)?.models ?? [];
   const small = own.slice(0, 1).map(({ id }) =>
     ({ id: SMALL, name: "Small AI", models: [{ id, name: "Small AI", leaves: false, pictures: false }], suggested: id }));
-  const asked = Object.entries(PROGRAMS).filter(([id]) => offerOf(sheet.can, { provider: id })).map(([id, name]) =>
+  const asked = Object.entries(PROGRAMS).filter(([id]) => sheet.can.providers.some(p => p.id === id && !p.refused)).map(([id, name]) =>
     modelsOf(id).then(({ models, suggested }) => ({ id, name, models, suggested }), () => ({ id, name, models: null })));
   return ask(Promise.all(asked), (all) => {
     const [first, second, ...rest] = [...small, ...all].sort((one, two) => rank(one) - rank(two));

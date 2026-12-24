@@ -1,5 +1,6 @@
 // Everything that can go wrong with a question, in plain words, and for each one thing that helps. The question itself is
 // kept: it stands in the chat, and the help sends it again.
+import { rulesNotice } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
@@ -18,6 +19,7 @@ const other = ({ other: ai }) => (ai ? [`Let ${nameOf(ai)} answer`, { act: "ask-
 /** kind: ({ ai, other, text, why, returnsAt, pictures, closed }) => [what happened, what is true now and what to do, the one
  *  press that helps] */
 const FAILS = {
+  aiRules: ({ owner }) => [rulesNotice, KEPT, owner ? HOUSE : CHOOSE],
   amc: () => ["AMC does not answer.", `${KEPT} AMC may have stopped, or it is starting again.`, AGAIN],
   out: () => ["You are signed out.", `${KEPT} Sign in, and send them then.`,
     ["Sign in", { to: `./login?next=${encodeURIComponent(`chat${location.search}`)}` }]],
@@ -133,6 +135,7 @@ const NEVER_BEGAN = [
 
 /** What a refused request means. AMC gave no answer at all when there is no status. */
 export function kindOf(error, ai) {
+  if (error?.message?.startsWith?.(rulesNotice)) return "aiRules";
   if (!error?.status && !error?.code) return "amc";
   if (error.status === 401) return "out";
   if (NO_LIST.includes(error.code) && !onThisComputer(ai)) return "nameless";
@@ -143,6 +146,7 @@ export function kindOf(error, ai) {
 /** How the last answer of a chat ended badly, or null when it did not. */
 export function endedBadly(task, turn) {
   const { state, turnEndReason: end, history, failure, error } = task;
+  if (error?.startsWith?.(rulesNotice)) return "aiRules";
   if (failure) return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
   if (state === "failed" && typeof error === "string" && error.startsWith("AMC could not check the rules of this agent, so nothing runs for it.")) return "agentRules";
   if (end === "blocked") return "rule";
@@ -159,10 +163,10 @@ export function endedBadly(task, turn) {
 export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })[0];
 
 /** @param {{ kind: string, ai: object, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
- *  closed?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail */
+ *  closed?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail */
 export function failCard(fail) {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);
-  const next = fail.next;
+  const next = fail.kind !== "aiRules" && fail.next;
   if (next) return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2>
     <div class="actions">${btn("Ask " + next.name + " instead" + (next.online ? ", online" : ""), { act: "ask-next", go: true })}
       ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p></div></div>`;

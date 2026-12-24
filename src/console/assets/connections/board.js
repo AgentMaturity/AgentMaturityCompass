@@ -1,3 +1,4 @@
+import { allow } from "../look/parts/aiRules.js";
 import { emptyMonth } from "../look/parts/emptyMonth.js";
 import { chatRole } from "../self/facts.js";
 import { html } from "../look/html.js";
@@ -21,7 +22,7 @@ function group(i, list, known, s) {
   const [title, icon, name, to] = groups[i], side = i ? "out" : "in", later = i > 0 && s.me.thisComputer;
   const next = later ? "This needs an account." : !s.connect ? "None connected." : "Connect";
   return html`<section aria-labelledby="l-g-${i}"><h2 id="l-g-${i}">${title}</h2>
-    ${list.map(c => plug(c, side))}
+    ${list.map(c => html`${plug(c, side)}${c.blocked && allow(s.me.roles.includes("OWNER"))}`)}
     ${!list.length && (known || later ? plug({ icon, name, to: s.connect && !later && to, text: next, free: true }, side)
       : html`<p class="soft">${i === 1 && !s.health ? "Checking records…" : "Not known."}</p>`)}</section>`;
 }

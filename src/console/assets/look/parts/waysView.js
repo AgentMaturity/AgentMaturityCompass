@@ -1,6 +1,7 @@
 // How the sheet "Which AI should answer?" looks. First a list of ways. Then, for one way, a box of dark glass: at its top the
 // thing that goes in (a key, the page of a company, an AI on this computer), on its front the words and the next step.
 // `sheet` is what ways.js knows about the open sheet. A key is never part of it.
+import { unavailable } from "./aiRules.js";
 import { COMPANIES, PLAN, SMALL, companyOf, goesTo, nameOf, offerOf, stays } from "../../chat/ais.js";
 import { html } from "../html.js";
 import { ico } from "../icons.js";
@@ -19,7 +20,7 @@ const way = (icon, name, text, val, act = "way") => line(icon, name, { act, val,
 
 function connecting({ can, plan }) {
   const small = offerOf(can, { provider: SMALL }), signedIn = plan === "connected";
-  return html`${plan && way("person", "Continue with ChatGPT", signedIn ? "You are signed in. It uses your ChatGPT plan."
+  return html`${plan && !offerOf(can, { provider: PLAN })?.refused && way("person", "Continue with ChatGPT", signedIn ? "You are signed in. It uses your ChatGPT plan."
     : "Uses your ChatGPT plan. OpenAI shows you what you share.", PLAN)}
     ${way("key", "Paste a key", "Claude, OpenAI, Gemini, Grok, DeepSeek, Mistral and others.", "key")}
     ${here(small)}
@@ -31,7 +32,7 @@ const here = (small) => way("computer", "Use an AI on this computer",
 
 /** Only an owner may save a key. Everybody else can use what an owner has connected, and what runs on this computer. */
 function asking({ can }) {
-  const saved = can.providers.filter(({ id, credential }) => credential?.configured && Object.hasOwn(COMPANIES, id));
+  const saved = can.providers.filter(({ id, credential, refused }) => !refused && credential?.configured && Object.hasOwn(COMPANIES, id));
   return html`${saved.map(({ id: provider }) => way("cloud", `Use ${nameOf({ provider })}`,
     `An owner has connected ${companyOf({ provider })}.`, provider, "way-ready"))}${here(false)}
     <p class="u-tell">${saved.length ? "An owner of this workspace can connect more AIs."
@@ -40,8 +41,8 @@ function asking({ can }) {
 
 const list = (sheet) => html`${
   sheet.waiting && html`<p class="u-kept"><q>${sheet.waiting}</q><small>Your words are kept.</small></p>`}${
-  sheet.helpers && html`<h3 class="c-group">AIs that AMC asks</h3>`}${sheet.mine ? connecting(sheet) : asking(sheet)}${sheet.helpers}${
-  offerOf(sheet.can, { provider: "stub" }) && html`<hr>${
+  sheet.helpers && html`<h3 class="c-group">AIs that AMC asks</h3>`}${unavailable(sheet.can)}${sheet.mine ? connecting(sheet) : asking(sheet)}${sheet.helpers}${
+  sheet.can.providers.some(p => p.id === "stub" && !p.refused) && html`<hr>${
     way("eye", "Look first, with made-up answers", "No AI runs. AMC makes up the answers.", "stub", "way-ready")}`}`;
 
 /* ---- the box ---- */
@@ -179,7 +180,7 @@ function localFront({ programs, pick, model }) {
 }
 
 const local = (sheet) => html`${ALL}${box(html`<div class="u-fan" role="group" aria-label="The AIs on this computer">${
-  sheet.programs.slice(0, 3).map((one) => tile(one, sheet.pick))}</div>`, localFront(sheet))}`;
+  sheet.programs.slice(0, 3).map((one) => tile(one, sheet.pick))}</div>`, localFront(sheet))}${unavailable(sheet.can)}`;
 
 /* ---- a yes on the page of a company ---- */
 
