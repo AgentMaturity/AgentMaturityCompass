@@ -62,6 +62,7 @@ import { renderExitSummary, renderTurnFooter, renderStatusLines, toolsetNotes } 
 import { plainLines } from "./terminalChoices.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
+import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 
 export interface NativeChatOptions extends NativeChatProfileOptions, Partial<Record<"commandMinutes" | "commandOutputKb", string | undefined>> {
   readonly validationConfig?: string;
@@ -400,7 +401,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (guide.credential !== null) say(`Key name: ${guide.credential.ref}. Source: ${guide.credential.source ?? "unavailable"}. AMC has not checked access yet.`);
       if (profile.presetId !== null) say(`Signed native preset: ${profile.presetId}; changes require a new reviewed chat.`);
       if (options.delegate) say("Native in-process delegation enabled under the signed tool grant, configured scope and depth bound.");
-      say(provider === "stub" ? "No AI runs. AMC repeats your words so you can check the record." : "Your words go to the selected AI. The AI company may charge you.");
+      say(provider === "stub" ? "No AI runs. AMC repeats your words so you can check the record." : guide.baseUrl !== null && isLoopbackHttp(new URL(guide.baseUrl)) ? "Your words go to an AI program on this computer. If it uses a cloud model, it sends them on." : "Your words go to the selected AI. The AI company may charge you.");
       say(tools === "workspace"
         ? `Tools for this folder are on${options.tools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${refuses ? "Actions that need a yes are refused." : gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
         : tools === "echo" ? "The agent can repeat text. It cannot edit files here."
