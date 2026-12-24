@@ -323,6 +323,7 @@ function staticAssets() {
     assetPath("assets/look/kit.js"),
     assetPath("assets/look/light.js"),
     assetPath("assets/look/menus.js"),
+    assetPath("assets/look/news.js"),
     assetPath("assets/look/places.js"),
     assetPath("assets/look/words.js"),
     assetPath("assets/look/parts/liveSlot.js"),
