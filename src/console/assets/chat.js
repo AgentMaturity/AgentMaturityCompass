@@ -24,6 +24,7 @@ import { observe, loadReviews, projectLink, record, recordActs } from "./chat/re
 import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { decide, readRequests } from "./chat/requests.js";
 import { planActs, planBefore, planCard, steps } from "./chat/plan.js";
+import { planEditActs } from "./chat/planEdit.js";
 import { questionActs, questionCard } from "./chat/question.js";
 import { talk } from "./chat/talk.js";
 import { tuneActs } from "./chat/tune.js";
@@ -261,6 +262,7 @@ const acts = {
   ...twoActs,
   ...wayActs,
   ...planActs,
+  ...planEditActs,
   ...wayMenuActs,
   ...questionActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */

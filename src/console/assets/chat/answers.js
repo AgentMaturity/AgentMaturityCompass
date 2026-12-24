@@ -73,7 +73,7 @@ function page(index, _, api) {
 
 /** A name that every system takes for a file. */
 const fileName = (name) => `${name.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "chat"}.md`;
-function saveText(name, text) {
+export function saveText(name, text) {
   const href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
   const link = Object.assign(document.createElement("a"), { download: fileName(name), href });
   link.click();
