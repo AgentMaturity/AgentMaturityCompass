@@ -20,4 +20,6 @@ AMC records which model answered. The company can answer with another model than
 
 AMC counts which AI works best for you. "Which AI works best for me?" on Connections, with "Pro", shows for each AI how many answers you got, how many failed, how long you waited, what it cost, and how often you took its answer when two AIs answered. The numbers come from the signed records of your own chats. AMC names no winner. `amc usage --by model` shows the choices of the whole workspace.
 
+When a plan or an AI has nothing left for now and its company named a time, press "Go on when it is free again" in the chat. The question goes out once more at that time, as long as the chat stays open. "Do not wait" ends it.
+
 freeze-exception: SH-UI - `amc models first` Choose the AI that new chats begin with, for example: amc models first anthropic claude-opus-5-6.

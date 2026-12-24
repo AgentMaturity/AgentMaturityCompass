@@ -6,6 +6,7 @@ import { again, ask, askedHere, newNumber, question } from "./ask.js";
 import { known, onThisComputer } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { now, openChat, put } from "./flow.js";
+import { stopWaiting, waitFor, wentOut } from "./later.js";
 import { leavesNow, take } from "./menus.js";
 import { webAccess } from "./setup.js";
 import { takesOver } from "./takeOver.js";
@@ -74,7 +75,26 @@ async function goNext(api, takeOver) {
   } finally { api.set({ changing: false }); }
 }
 
+/** The time has come. Only for the question that the person chose: when the chat went on, or another one is open, nothing goes out. */
+async function goOn(api, { taskId, revision }) {
+  const { state } = api, { chat, open, fail } = state;
+  if (!api.me || open !== taskId || chat?.task.revision !== revision || !fail || state.sent || state.changing || state.stale || state.readOnly) return;
+  wentOut(taskId, now(state).turns.at(-1).n + 1);
+  await again(api, known(chat.task));
+}
+
 export const acts = {
+  wait(_, __, api) {
+    if (question(api).lost) return again(api); // it says which files are missing, now and not later
+    const said = waitFor(now(api.state), (at) => { void goOn(api, at).catch(() => undefined); });
+    api.draw({});
+    return api.say(said ?? "It is free again. Try again now.");
+  },
+  "no-wait"(_, __, api) {
+    stopWaiting();
+    api.draw({});
+    api.say("AMC does not wait.");
+  },
   "ask-next": (_, button, api) => button.isConnected === false ? undefined : goNext(api, false),
   again: (_, __, api) => again(api),
   back,

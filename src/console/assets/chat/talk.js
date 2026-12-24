@@ -11,6 +11,7 @@ import { words } from "../look/words.js";
 import { answeredBy } from "./aiFacts.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
 import { failCard } from "./fails.js";
+import { later } from "./later.js";
 import { tookOver } from "./takeOver.js";
 import { clock, costOf, over } from "./turns.js";
 
@@ -167,7 +168,7 @@ function turnOf(turn, index, now) {
       btn("Go on with Codex", { act: "resume-helper" })}</p>`}${
     last && now.task?.helperId && now.task.state === "closed" && html`<p class="c-cut">This chat is closed. ${
       btn("Start a new chat", { act: "new-helper" })}</p>`}${
-    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail)}</li>`;
+    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail, later(now))}</li>`;
 }
 
 /**

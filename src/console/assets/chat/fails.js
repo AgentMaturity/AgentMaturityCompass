@@ -166,15 +166,16 @@ export function endedBadly(task, turn) {
 export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })[0];
 
 /** @param {{ kind: string, ai: object, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
- *  closed?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail */
-export function failCard(fail) {
+ *  closed?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail
+ *  @param {unknown} [more] what stands at the end of the card (later.js) */
+export function failCard(fail, more = "") {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);
   const next = fail.kind !== "aiRules" && fail.next;
   if (next && fail.goes) return html`<p class="c-note" role="status">${ico("retry", 18)}<span>${takingOver(fail)}</span></p>`;
   if (next) return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2>
     <div class="actions">${btn("Ask " + next.name + " instead" + (next.online ? ", online" : ""), { act: "ask-next", go: true })}
       ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p>
-      ${fail.kind === "away" && fail.through && html`<p>AMC asked ${companyOf(fail.ai)} through the proxy ${fail.through}.</p>`}</div></div>`;
+      ${fail.kind === "away" && fail.through && html`<p>AMC asked ${companyOf(fail.ai)} through the proxy ${fail.through}.</p>`}${more}</div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
-    <div class="actions">${btn(help[0], { ...help[1], go: true })}</div></div></div>`;
+    <div class="actions">${btn(help[0], { ...help[1], go: true })}</div>${more}</div></div>`;
 }
