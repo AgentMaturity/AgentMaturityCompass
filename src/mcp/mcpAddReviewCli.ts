@@ -9,7 +9,7 @@ import { createInterface } from "node:readline/promises";
 import type { LoadedNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import type { ActionClass } from "../types.js";
-import { jsonForTerminal, mcpAddReviewLines, pagesOf, readsPages, selectMcpTools, shownServerText, withPages, type McpAddSelection } from "./mcpAddReview.js";
+import { jsonForTerminal, mcpAddReviewLines, pagesBefore, pagesOf, readsPages, selectMcpTools, shownServerText, withPages, type McpAddSelection } from "./mcpAddReview.js";
 import { whyMcpFailed } from "./mcpCheck.js";
 import { McpReviewStopped, mcpConfigForEveryFolder, prepareMcpYes, readMcpTools, sameMcpReview, saveMcpYes, signInForMcpTools, standingMcpYes, wantsSignIn, type McpReviewTarget, type McpSignInPerson, type McpToolsRead } from "./mcpReviewSteps.js";
 import { mcpInUse, switchMcp } from "./mcpUse.js";
@@ -123,7 +123,8 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   input = discovery.input;
   const { catalog } = discovery, { again } = input, id = input.config.server.id;
   // Nothing changed since the yes that the file holds, so this folder can say yes to the same bytes.
-  const standing = again?.asSaved && sameMcpReview(again.file, input.config, discovery) ? standingMcpYes(again.file) : null;
+  // A file of the folder needs the folder's signature for that: anybody can write one.
+  const standing = again?.asSaved && (input.scope === "user" || again.signatureValid === true) && sameMcpReview(again.file, input.config, discovery) ? standingMcpYes(again.file) : null;
   if (standing && again!.allowed) { say(`${id} is allowed in this folder already, and nothing changed since your yes.`); return; }
   let selection;
   try { selection = standing?.selection ?? chosenTools(input, catalog, say); } catch (error) { return stop(`${(error as Error).message} ${unreviewed(input)}`); }
@@ -135,7 +136,7 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   if (catalog.protocol.serverInfo) say(`Reported server identity: ${shownServerText(catalog.protocol.serverInfo.name)} ${shownServerText(catalog.protocol.serverInfo.version)}.`);
   for (const line of mcpAddReviewLines(catalog, selection, actionClass)) say(line);
   if (!standing && pagesOf(catalog) > 0) {
-    const before = again?.file.config.grants?.some(({ name }) => name === "resources/read") === true, asked = input.pages === undefined && !input.yes && !input.json;
+    const before = pagesBefore(again), asked = input.pages === undefined && !input.yes && !input.json;
     if (input.pages ?? (asked ? await askYes(`May your AI read the pages that this program offers?${before ? " Until now it may." : ""} Type yes to allow it, or press Enter: `) : before)) selection = withPages(selection, catalog);
   }
   if (pagesOf(catalog) > 0) say(readsPages(selection) ? "Your AI may read its pages after your yes." : "Its pages stay out.");
