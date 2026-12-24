@@ -518,6 +518,7 @@ function staticAssets() {
     assetPath("assets/preferences/parts/rules.js"),
     assetPath("assets/preferences/parts/sets.js"),
     assetPath("assets/preferences/several.js"),
+    assetPath("assets/preferences/suggest.js"),
     assetPath("assets/houseRules.js"),
     assetPath("assets/houseRules/acts.js"),
     assetPath("assets/houseRules/facts.js"),
