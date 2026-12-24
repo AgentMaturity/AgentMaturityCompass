@@ -3,7 +3,7 @@ import { readApi } from "../hpKit.js";
 import { stillHere } from "../self/reads.js";
 import { ask, PATH, why } from "./ownYes.js";
 import { owner } from "../self/facts.js";
-import { commandsForm, mayReadEarlier, review, sentencesForm } from "./view.js";
+import { bringForm, broughtForm, commandsForm, mayReadEarlier, review, sentencesForm } from "./view.js";
 
 const SENTENCES = `${PATH}/sentences`;
 export const load = async ({ me }) => ({ me, tried: null, rules: await readApi(PATH).catch(() => null),
@@ -50,6 +50,20 @@ export const acts = {
     const picked = new FormData(form).getAll("said").map(i => api.state.said[Number(i)]);
     if (picked.length === 0) return api.toast("Tick a sentence first.");
     return read({ sentences: picked.map(({ id, sha256 }) => ({ id, sha256 })) }, api);
+  }),
+  bring: write((_value, _button, api) => { api.show(bringForm(), { label: "Bring rules from Claude Code or Codex", look: "ask" }); }),
+  readBring: write(async (_value, form, api) => {
+    const chosen = form.elements.file.files[0];
+    if (!chosen) return;
+    if (chosen.size > 256 * 1024) return api.toast("This file is larger than 256 KB. AMC does not read it.");
+    const file = { file: chosen.name, text: await chosen.text() }, brought = await apiPost(`${PATH}/bring`, file).then(({ data }) => data);
+    api.set({ brought: { file, rules: brought.rules } });
+    api.show(broughtForm(brought), { label: "Rules in this file", look: "ask" });
+  }),
+  askBring: write((_value, form, api) => {
+    const { file, rules } = api.state.brought, picked = new FormData(form).getAll("brought").map(i => rules[Number(i)].id);
+    if (picked.length === 0) return api.toast("Tick a rule first.");
+    return read({ bring: { ...file, rules: picked } }, api);
   }),
   /** Anybody who reads the page may ask. A look changes nothing, so it needs no owner. */
   tryIt: async (_value, form, api) => {

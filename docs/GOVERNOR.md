@@ -82,6 +82,7 @@ The same list counts for Claude Code, Gemini CLI, pi and DeepSeek Harness when A
 | `amc rules ask "npm publish"` | Always asks before a command that begins with these words |
 | `amc rules allow "npm test"` | Runs exactly this command without a question in a chat, under the same conditions as on the page |
 | `amc rules only "npm"` | Runs only commands that begin with these words. With `--exact`, only this command |
+| `amc rules bring ~/.claude/settings.json` | Asks for each rule there that would make AMC stricter |
 | `amc rules remove "git push"` | Takes every rule for this command away |
 
 Each of them first says what changes, asks for every point that makes AMC less strict, and then asks "Sign this change?". Without a
@@ -185,6 +186,25 @@ nothing counts before the owner signs.
 The signed row names the file, the line and the fingerprint of the file, not the sentence. When the file changed in the meantime, AMC
 signs nothing and shows the sentences again. AMC reads them only in a folder that this computer trusts (`amc trust workspace`), and 12
 at a time. It reads a command only from code marks, directly after "never run", "do not run" or "ask before running".
+
+## Rules from Claude Code, Codex or another folder
+
+An owner finds "Bring rules from Claude Code or Codex" below the rows of the page. The owner chooses the file, and AMC looks at no
+other place. In a terminal, `amc rules bring <file or folder>` does the same, also for another folder with AMC.
+
+| There | Here |
+| --- | --- |
+| Claude Code, deny `Bash(git push:*)` or `Bash(git push *)` | Never runs |
+| Claude Code, ask with the same words | Always asks |
+| Claude Code, deny `Read(./customers.csv)` | A closed name |
+| Codex, `prefix_rule(pattern = ["git", "push"], decision = "forbidden")` | Never runs |
+| Codex, the same with `decision = "prompt"` | Always asks |
+| Another folder with AMC: Never, Always asks, closed names | The same |
+
+AMC takes only what makes it stricter. It counts the rules that let commands run without a question there and brings none of them. A
+rule that means something else here stays out, with the reason beside it: a rule for exactly one command, a star in the middle, a line
+of code. AMC runs nothing in the file. It reads files up to 256 KB, and from another folder with AMC only a signed list. The signed row
+names the file, its fingerprint and the number of rules.
 
 ## Which web sites agents may open
 

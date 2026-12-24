@@ -24,6 +24,8 @@ An owner can turn sentences such as "never run `npm publish`" in AGENTS.md and C
 
 The same rules stand in the terminal: `amc rules show`, `try`, `never`, `only`, `ask`, `allow` and `remove`. A change says first what it does and needs a yes from a person at the terminal. In the terminal chat, `/rules` and `/permissions` show the rules and try a command.
 
+An owner can bring rules over from Claude Code, Codex or another folder with AMC: what never runs, what always asks, and files that stay closed. AMC shows each rule with what it becomes here, and the owner ticks and signs. In a terminal: `amc rules bring`.
+
 freeze-exception: SH-UI - `amc rules show` prints what an AI may do in this folder.
 freeze-exception: SH-UI - `amc rules try` says whether a command, a file or a web address would run.
 freeze-exception: SH-UI - `amc rules never` adds a command that never runs.
@@ -31,3 +33,4 @@ freeze-exception: SH-UI - `amc rules only` lets only commands run that begin wit
 freeze-exception: SH-UI - `amc rules ask` adds a command that always asks.
 freeze-exception: SH-UI - `amc rules allow` lets one exact command run without a question.
 freeze-exception: SH-UI - `amc rules remove` takes the rules for a command away.
+freeze-exception: SH-UI - `amc rules bring` brings stricter rules over from Claude Code, Codex or another AMC folder.

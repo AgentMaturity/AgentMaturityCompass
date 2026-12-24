@@ -53,7 +53,7 @@ export interface ListPreview {
 }
 export interface ListSigned extends Omit<ListPreview, "signed"> { readonly signed: true; readonly eventId: string; readonly listDigest: string }
 /** The file that a rule came from. The signed row holds its name and its fingerprint, never what it says. */
-export interface RuleSource { readonly file: string; readonly sha256: string; readonly line?: number }
+export interface RuleSource { readonly file: string; readonly sha256: string; readonly line?: number; readonly rules?: number }
 export interface ListChangeInput {
   readonly workspace: string; readonly ownerId: string;
   /** Throws once the owner is no longer signed in. */
@@ -82,9 +82,9 @@ export const lessStrict = (before: ToolsConfig, after: ToolsConfig): string[] =>
 /** "From AGENTS.md, line 3, line 9." A name with other signs than plain ones is not repeated. */
 function fromWords(from: readonly RuleSource[]): string[] {
   const files = new Map<string, string[]>();
-  for (const { file, line } of from) {
+  for (const { file, line, rules } of from) {
     const name = /^[A-Za-z0-9._/-]{1,120}$/.test(file) ? file : "a file with another name";
-    files.set(name, [...(files.get(name) ?? []), ...(line === undefined ? [] : [`line ${line}`])]);
+    files.set(name, [...(files.get(name) ?? []), ...(line === undefined ? [] : [`line ${line}`]), ...(rules === undefined ? [] : [rules === 1 ? "1 rule" : `${rules} rules`])]);
   }
   return [...files].map(([name, lines]) => `From ${[name, ...new Set(lines)].join(", ")}.`);
 }

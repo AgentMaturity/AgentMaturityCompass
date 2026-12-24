@@ -52,7 +52,7 @@ export function closedNames(list: ToolsConfig): ClosedNames | null {
 }
 
 /** What a person wrote, as the list holds it. A refusal never repeats it, because it may hold a key. */
-function globsFor(workspace: string, text: string): string[] {
+export function globsFor(workspace: string, text: string): string[] {
   const refuse = (message: string): never => { throw new ListRefusal("NOT_POSSIBLE", message); };
   const written = text.trim();
   if (written === "") refuse("Write a name first, for example customers.csv.");

@@ -6,8 +6,9 @@ import { LEGEND, NOT_TRUSTED_LINE, notReadLine } from "./rules/ruleCoverage.js";
 import { PROPOSE_CAP, proposeRuleEntries, type RulesProposal } from "./rules/ruleProposal.js";
 import { cut, redacted, shownSpan } from "./rules/ruleControls.js";
 import { ListRefusal } from "./rules/listChange.js";
+import { broughtChange, rulesAt } from "./rules/ruleImport.js";
 import { rulesView } from "./rules/listView.js";
-import { changeFor, NOT_SIGNED, personRefusal, RULE_WORDS, showLines, signChange, tryLines, type RuleChange } from "./rules/rulesCli.js";
+import { changeFor, type AskPerson, NOT_SIGNED, personRefusal, RULE_WORDS, showLines, signChange, tryLines, type RuleChange } from "./rules/rulesCli.js";
 import { tryCall } from "./rules/tryCall.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
@@ -70,16 +71,21 @@ async function answer(options: Json, work: (workspace: string) => string | Promi
   }
 }
 
-/** One change: what it does, then the questions, then the signature. The words go to stderr, so that --json stays alone on stdout. */
-const change = (options: Json, asked: (workspace: string) => RuleChange): Promise<void> => answer(options, async (workspace) => {
+const BROUGHT = { never: "Never runs", always: "Always asks", closed: "Closes" } as const;
+/** The words go to stderr, so that --json stays alone on stdout. */
+const say = (text: string): void => { process.stderr.write(`${escapeTerminalControls(text)}\n`); };
+
+/** One change: what it does, then the questions, then the signature. Null: the person chose nothing. */
+const sign = (options: Json, asked: (workspace: string, ask: AskPerson) => Promise<Parameters<typeof signChange>[1] | null>): Promise<void> => answer(options, async (workspace) => {
   const refusal = personRefusal(workspace);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal);
   const prompt = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
-  const signed = await signChange(workspace, changeFor(workspace, asked(workspace)), (text) => { process.stderr.write(`${escapeTerminalControls(text)}\n`); },
-    async (message) => (await prompt<{ yes: boolean }>([{ type: "confirm", name: "yes", default: false, message: escapeTerminalControls(message) }])).yes === true);
+  const ask: AskPerson = async (message) => (await prompt<{ yes: boolean }>([{ type: "confirm", name: "yes", default: false, message: escapeTerminalControls(message) }])).yes === true;
+  const chosen = await asked(workspace, ask), signed = chosen === null ? null : await signChange(workspace, chosen, say, ask);
   if (signed === null) { process.exitCode = 1; return options.json ? json({ ok: false, code: "NOT_SIGNED", message: NOT_SIGNED }) : NOT_SIGNED; }
   return options.json ? json({ ok: true, ...signed }) : "AMC signed the change. See the rules: amc rules show";
 });
+const change = (options: Json, asked: () => RuleChange): Promise<void> => sign(options, async (workspace) => changeFor(workspace, asked()));
 
 /** `amc rules show`, `try`, `never`, `only`, `ask`, `allow` and `remove`: the page What an AI may do, in a terminal. */
 function registerRuleChanges(rules: Command): void {
@@ -93,6 +99,22 @@ function registerRuleChanges(rules: Command): void {
   for (const name of ["never", "ask", "allow"] as const) words(name, says[name]).action((text: string[], options: Json) => change(options, () => ({ list: RULE_WORDS[name], text: text.join(" ") })));
   words("only", "Run only commands that begin with these words, and no other").option("--exact", "only exactly this command")
     .action((text: string[], options: Json & { exact?: boolean }) => change(options, () => ({ list: options.exact ? "exact" : RULE_WORDS.only, text: text.join(" ") })));
+  rules.command("bring <path>").description("Bring stricter rules from Claude Code, Codex or another AMC folder").option("--json", "JSON output")
+    .action((path: string, options: Json) => sign(options, async (workspace, ask) => {
+      const brought = rulesAt(workspace, resolve(path)), picked: string[] = [];
+      for (const { file, rules: found, without, had, allowed } of brought) {
+        say(`${file}: ${plural(found.length, "rule can come along.", "rules can come along.")}${had > 0 ? ` ${plural(had, "stands here already.", "stand here already.")}` : ""}`);
+        for (const { from, why } of without) say(`  Not brought: ${from}. ${why}`);
+        if (allowed > 0) say(`  ${plural(allowed, "rule there lets", "rules there let")} commands run without a question. AMC brings none of them.`);
+        for (const { id, from, list, text } of found) {
+          if (picked.includes(id)) continue;
+          say(`  ${from}`);
+          if (await ask(`${BROUGHT[list]}: ${text}. Bring it?`)) picked.push(id);
+        }
+      }
+      if (picked.length === 0) return null;
+      return broughtChange(workspace, brought, picked);
+    }));
   words("remove", "Take the rules for this command away").action((text: string[], options: Json) => change(options, () => ({ remove: text.join(" ") })));
 }
 

@@ -139,6 +139,7 @@ export function view(s) {
     ${!rules && html`<p role="alert">AMC could not read the rules now. Open the page again.</p>`}
     ${rules?.problem && html`<p role="alert">${rules.problem}</p>`}
     ${rules?.rows.length > 0 && html`${tryIt(s)}<ul class="card i-rows">${rules.rows.map(one => row(s, one))}</ul>
+    ${mayChange(s) && !rules.problem && html`<p class="i-bring"><button type="button" class="btn quiet" data-act="bring">Bring rules from Claude Code or Codex</button></p>`}
     <div class="pro"><section class="block"><h2>All tools</h2><div class="card i-tools">${table(["Tool", "Kind", "What happens now", "Switch"], rules.tools.map(one => tool(s, one)))}</div></section>
       <p>These rules also count for Claude Code, Gemini CLI, pi and DeepSeek Harness, when AMC's hooks control them here.</p>
       <p>Private chats: ${rules.privateChats ? "allowed" : "not allowed"}. <a class="link" href="./settings#rules">Change this in Settings</a></p>
@@ -165,7 +166,24 @@ export const sentencesForm = ({ refusal, ready, later, without, more }) => html`
   ${without.length > 0 && html`<details><summary>${without.length + more === 1 ? "1 sentence gives no rule" : `${without.length + more} sentences give no rule`}</summary><ul>${without.map(one => html`<li><span dir="auto">${one.text}</span><br>${where(one)}<br>${one.why}</li>`)}</ul></details>`}
   <div class="actions">${ready.length > 0 && html`<button class="btn go" type="submit">Read what changes</button>`}${close(ready.length > 0 ? "Cancel" : "Close")}</div></form>`;
 
-const question = ({ on, commands, rule, looking, back, closed: files, site, sentences, ownYes: own }) => sentences ? "Add these rules?" : site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
+const BROUGHT = { ...LISTS, closed: "Closes these files" };
+/** The person chooses the file, and AMC looks nowhere by itself. */
+export const bringForm = () => html`<form class="y-invite" data-act="readBring"><h2 tabindex="-1">Bring rules from Claude Code or Codex</h2>
+  <p>AMC takes only what makes it stricter: what never runs, what always asks, and files that stay closed. You tick each rule first.</p>
+  <label class="field-in" for="bring-file">Choose the file</label><input id="bring-file" name="file" type="file" required accept=".json,.rules" aria-describedby="bring-hint">
+  <p id="bring-hint"><small>Claude Code: <code>.claude/settings.json</code>. Codex: a file with the ending <code>.rules</code> in <code>.codex/rules</code>. On a Mac, Command, Shift and the full stop show hidden folders.</small></p>
+  <p><small>From another folder with AMC, in a terminal: <code>amc rules bring ../other-folder</code></small></p>
+  <div class="actions"><button class="btn go" type="submit">Read this file</button>${close("Cancel")}</div></form>`;
+/** Text from the file is text and nothing else. None is ticked. */
+export const broughtForm = ({ file, rules, without, had, allowed }) => html`<form class="y-invite i-said" data-act="askBring"><h2 tabindex="-1">Rules in <bdi>${file}</bdi></h2>
+  ${rules.length === 0 ? html`<p>No rule in this file gives a new rule here.</p>` : html`<p>Tick what you want here too.</p><fieldset>${rules.map((one, i) => html`<label class="y-pick"><input type="checkbox" id="brought-${i}" name="brought" value="${i}">
+    <span><code dir="auto">${one.from}</code><strong>${BROUGHT[one.list]}:</strong><code dir="auto">${one.text}</code></span></label>`)}</fieldset>`}
+  ${had > 0 && html`<p>${had === 1 ? "1 rule stands here already." : `${had} rules stand here already.`}</p>`}
+  ${allowed > 0 && html`<p>${allowed === 1 ? "1 rule there lets commands" : `${allowed} rules there let commands`} run without a question. AMC brings none of them. Decide here which of them may.</p>`}
+  ${without.length > 0 && html`<details><summary>${without.length === 1 ? "1 rule does not come along" : `${without.length} rules do not come along`}</summary><ul>${without.map(one => html`<li><code dir="auto">${one.from}</code><br>${one.why}</li>`)}</ul></details>`}
+  <div class="actions">${rules.length > 0 && html`<button class="btn go" type="submit">Read what changes</button>`}${close(rules.length > 0 ? "Cancel" : "Close")}</div></form>`;
+
+const question = ({ on, commands, rule, looking, back, closed: files, site, sentences, bring, ownYes: own }) => sentences || bring ? "Add these rules?" : site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
 /** What the owner reads before signing. Every point that is less strict has its own tick, and one yes that is enough needs the password.
  * @param {{ words: readonly string[], weaker: readonly string[], also: readonly string[], password?: boolean }} seen @param {any} change */
 export const review = ({ words, weaker, also, password }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
