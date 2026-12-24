@@ -3,11 +3,12 @@
  * accepting, removing and keeping one changes. Made-up homes only; no server.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importSkillFolder } from "../src/importers/configImport.js";
 import { setMode } from "../src/mode/mode.js";
+import { SKILLS_COUNT } from "../src/extensions/whenItCounts.js";
 import { listSkills, showSkill, type SkillCard } from "../src/skills/skillDesk.js";
 import { renderSkillBody } from "../src/skills/skillArguments.js";
 import { planKeptSkill, planSkillDecision } from "../src/skills/skillSteps.js";
@@ -95,17 +96,17 @@ describe("the list", () => {
     skill(join(workspace, ".amc", "skills"), "house");
     symlinkSync(minutes, join(claude, "skills", "linked"));
 
-    expect(listSkills(workspace)).toEqual({ notes: [], skills: [
+    expect(listSkills(workspace)).toEqual({ notes: [], counts: SKILLS_COUNT, byItself: { tool: "unverified", onlyWhenAsked: false, told: 2, leftOut: [] }, skills: [
       { name: "deploy", about: "About deploy.", from: "Claude Code's folder", state: "waiting", why: "Nobody has accepted it on this computer yet. Read it first.",
-        start: null, files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null },
+        start: null, hint: null, files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: true, fromList: false },
       { name: "house", about: "About house.", from: "This project", state: "ready", why: "It belongs to this project, and this folder is trusted.",
-        start: "/house", files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null },
+        start: "/house", hint: null, files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false },
       { name: "letters", about: "About letters.", from: "AMC's own folder", state: "ready", why: "This version was accepted on this computer.",
-        start: "/letters", files: 2, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: "a person in the terminal", acceptedUser: null, acceptedAt: expect.stringMatching(/^\d{4}-/) },
+        start: "/letters", hint: null, files: 2, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: "a person in the terminal", acceptedUser: null, acceptedAt: expect.stringMatching(/^\d{4}-/), onlyWhenAsked: null, fitsTheList: false, fromList: false },
       { name: "linked", about: "", from: "Claude Code's folder", state: "refused", why: "It is a link, and AMC does not follow links.",
-        start: null, files: 0, digest: null, acceptedBy: null, acceptedUser: null, acceptedAt: null },
+        start: null, hint: null, files: 0, digest: null, acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false },
       { name: "minutes", about: "About minutes.", from: "AMC's own folder", state: "changed", why: "Its files changed after it was accepted. Read it again.",
-        start: null, files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null }
+        start: null, hint: null, files: 1, digest: expect.stringMatching(/^[0-9a-f]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false }
     ] });
   });
 
@@ -121,8 +122,29 @@ describe("the list", () => {
       { state: "waiting", start: null, why: "AMC's scan found something in its files. Read those places first." },
       { state: "waiting", start: null, why: "It holds a file that AMC cannot read as text. Look at that file yourself first." },
       { state: "ready", start: null, why: "This version was accepted on this computer. Only the AI can start it, not a person with /quiet." },
-      { state: "ready", start: "/limited", why: "This version was accepted on this computer. It switches tools off: a chat with tools uses it only when AMC has every tool that it names." }
+      { state: "ready", start: "/limited", why: "This version was accepted on this computer." }
     ]);
+  });
+
+  it("says what is different from Claude Code, which copy of a name counts, and that a link hides a skill", () => {
+    const commands = join(claude, "commands"), agents = join(homedir(), ".agents", "skills");
+    mkdirSync(commands, { recursive: true });
+    writeFileSync(join(commands, "look.md"), "---\ndescription: Look.\ndisallowed-tools: Bash(rm *), Wirte\n---\nToday is !`date`.\n");
+    expect(card("look")).toMatchObject({ state: "waiting", from: "Claude Code's folder" });
+    expect(card("look").why).toBe("Nobody has accepted it on this computer yet. Read it first. This text wants to start a program. AMC does not do that. The AI reads the words as they stand. "
+      + "It closes only some uses of a tool. AMC closes the whole tool. It closes Wirte. AMC does not know this name, so a chat with tools uses it only when such a tool is there.");
+    const accept = (): unknown => planSkillDecision(workspace, "look", card("look").digest!, "accept").run(ada);
+    accept();
+    const other = skill(join(amcHome, "skills"), "look");
+    expect(listSkills(workspace).skills.filter(one => one.name === "look").map(one => one.state).sort()).toEqual(["ready", "waiting"]);
+    expect(listSkills(workspace).skills.find(one => one.name === "look" && one.state === "waiting")!.why).toContain(`Another copy with this name counts: ${join(commands, "look.md")}`);
+    acceptSkillForTest(workspace, other);
+    expect(card("look").why).toBe(`This version was accepted on this computer. This one counts, and not the other copy with this name: ${join(commands, "look.md")}`);
+
+    skill(agents, "shared");
+    mkdirSync(join(claude, "skills"), { recursive: true });
+    symlinkSync(skill(join(base, "elsewhere"), "shared"), join(claude, "skills", "shared"));
+    expect(card("shared")).toMatchObject({ state: "refused", why: "It is a link, and AMC does not follow links. A link with this name hides the skill in ~/.agents/skills. Take the link away, and AMC can use that skill." });
   });
 
   it("takes a skill from a home folder that stands behind a link, and none that is a link itself", () => {
@@ -142,6 +164,8 @@ describe("the list", () => {
     recordSkillReview({ name: "old", sourcePath: old, treeSha256: digest, decision: "rejected" }, workspace);
     mkdirSync(claude, { recursive: true });
     symlinkSync(join(base, "other"), join(claude, "skills"));
+    expect(listSkills(workspace).notes.some(note => note.startsWith("Nobody has trusted"))).toBe(false); // the project brings nothing
+    mkdirSync(join(workspace, ".claude", "commands"), { recursive: true });
     expect(card("weekly")).toMatchObject({ from: "Brought from Claude Code", state: "waiting" });
     expect(card("old")).toMatchObject({ state: "refused", why: "A person stopped it. Its files are where they were; accept it to use it.", digest });
     const { notes } = listSkills(workspace);
@@ -180,7 +204,7 @@ describe("one skill", () => {
     skill(join(amcHome, "skills"), "quiet", "user-invocable: false\n");
     skill(join(amcHome, "skills"), "looks-strict", "metadata:\n  disallowed-tools: Bash\n", "disallowed-tools: Bash");
     expect(["strict", "quiet", "looks-strict"].map(name => showSkill(workspace, name)!.limits)).toEqual([
-      { closedTools: ["Bash", "Write", "acp_delegate", "acp_delegate_permission", "delegate", "workflow", "delegate_continue"], onlyAfterFiles: ["src/**/*.ts"], onlyWhenYouAsk: true, notInTheMenu: false }, { ...noLimits, notInTheMenu: true }, noLimits]);
+      { closedTools: ["bash", "fs.write", "apply_patch", "acp_delegate", "acp_delegate_permission", "delegate", "workflow", "delegate_continue", "terminal_open", "terminal_send"], onlyAfterFiles: ["src/**/*.ts"], onlyWhenYouAsk: true, notInTheMenu: false }, { ...noLimits, notInTheMenu: true }, noLimits]);
   });
 
   it("shows the exact text, every file the digest covers and what the scan found, by line", () => {
@@ -351,7 +375,7 @@ describe("a way of working kept from a chat", () => {
     const step = keep();
     expect([step.places, existsSync(amcHome)], "nothing before it runs").toEqual([[place()], false]);
     expect(step.run(ada)).toEqual({ name: "weekly-letter", about: letter.about, from: "Kept from a chat", state: "ready", why: "This version was accepted on this computer.",
-      start: "/weekly-letter", files: 1, digest: step.digest, acceptedBy: "ada", acceptedUser: "u-1", acceptedAt: expect.stringMatching(/^\d{4}-/) });
+      start: "/weekly-letter", hint: null, files: 1, digest: step.digest, acceptedBy: "ada", acceptedUser: "u-1", acceptedAt: expect.stringMatching(/^\d{4}-/), onlyWhenAsked: null, fitsTheList: false, fromList: false });
     expect(loads("weekly-letter")).toBe(true);
     const { text } = showSkill(workspace, "weekly-letter")!;
     expect(text).toBe('---\nname: weekly-letter\ndescription: "Write the \\"weekly\\" letter: short."\n---\nAsk for the month.\nOffer up to \\$50, or $ARGUMENTS.\n');

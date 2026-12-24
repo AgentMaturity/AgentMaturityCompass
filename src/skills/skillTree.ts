@@ -18,7 +18,7 @@ const LIMITS = Object.freeze({ depth: 6, files: 256, bytes: 2 * 1024 * 1024 });
 
 type Entry = { readonly path: string; readonly type: "file" | "dir"; readonly executable?: true; readonly sha256?: string };
 /** A file of a skill folder, by its path in the folder. */
-export interface SkillFolderFile { readonly path: string; readonly bytes: Buffer }
+export interface SkillFolderFile { readonly path: string; readonly bytes: Buffer; readonly executable?: true }
 /** Why a folder cannot be read whole, in words a person can act on. */
 class FolderRefusal extends Error {}
 
@@ -42,7 +42,7 @@ function walk(root: string, rel: string, depth: number, out: Entry[], budget: { 
       if (bytes === null || bytes.length !== stat.size) throw new Error("file changed during the walk");
       // L1: the type and the executable bit are part of what was reviewed, not only the bytes.
       out.push({ path, type: "file", ...((stat.mode & 0o111) !== 0 ? { executable: true as const } : {}), sha256: sha256Hex(bytes) });
-      files?.push({ path, bytes });
+      files?.push({ path, bytes, ...((stat.mode & 0o111) !== 0 ? { executable: true as const } : {}) });
     } else throw new FolderRefusal(`${cleanLabel(path)} is not a normal file`);
   }
 }
@@ -91,10 +91,10 @@ export function inspectSkillTree(skill: SkillSource, files?: SkillFolderFile[], 
 const digestOf = (entries: readonly Entry[]): string => sha256Hex(canonicalize({ type: "amc.skill-tree", version: 2, entries }));
 /** In the order of the walk: the names of one folder sorted, and a folder before what is in it. "\0" is lower than any sign of a name. */
 const inWalkOrder = (path: string): string => path.replaceAll("/", "\0");
-/** The digest that a skill's folder has when it holds these plain files and nothing else. */
-export function skillFilesDigest(files: readonly SkillFolderFile[]): string {
+/** The digest that a skill's folder has when it holds these files and nothing else. A copy from another program is written as plain files; `asRead` keeps which ones may be started. */
+export function skillFilesDigest(files: readonly SkillFolderFile[], asRead = false): string {
   const folders = new Set(files.flatMap(({ path }) => path.split("/").slice(0, -1).map((_, at, parts) => parts.slice(0, at + 1).join("/"))));
-  return digestOf([...[...folders].map((path): Entry => ({ path, type: "dir" })), ...files.map(({ path, bytes }): Entry => ({ path, type: "file", sha256: sha256Hex(bytes) }))]
+  return digestOf([...[...folders].map((path): Entry => ({ path, type: "dir" })), ...files.map(({ path, bytes, executable }): Entry => ({ path, type: "file", ...(asRead && executable ? { executable } : {}), sha256: sha256Hex(bytes) }))]
     .sort((a, b) => inWalkOrder(a.path) < inWalkOrder(b.path) ? -1 : 1));
 }
 

@@ -3,10 +3,21 @@ import { count, when } from "../connections/facts.js";
 const order = ["waiting", "changed", "ready", "refused"];
 export const labels = { ready: "Ready", waiting: "Waits for your reading", changed: "Stopped", refused: "Out of use" };
 export const ordered = list => [...list].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+/** What a word and the filters leave. "Stopped" holds what a person stopped, what changed, and what AMC cannot use. */
+export const among = (list, { find = "", kind = "all", from = "" }) => {
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  return list.filter(k => (kind === "all" || (kind === "stopped" ? ["changed", "refused"].includes(k.state) : k.state === kind)) && (!from || k.from === from)
+    && words.every(word => `${k.name} ${titleOf(k.name)} ${k.about} ${k.from}`.toLowerCase().includes(word)));
+};
 export const tone = card => card.state === "ready" ? "" : card.state === "waiting" ? "wait" : "stop";
 export const titleOf = name => name.replace(/[-_]+/g, " ").trim().replace(/^./, c => c.toUpperCase()) || name;
 export const skillLink = card => "./skills?skill=" + encodeURIComponent(card.name) + (card.digest ? "&digest=" + encodeURIComponent(card.digest) : "");
+export const editLink = card => "./skills?" + new URLSearchParams({ edit: card.name, digest: card.digest });
 export const detailPath = (name, digest) => "skills/" + encodeURIComponent(name) + (digest ? "?digest=" + encodeURIComponent(digest) : "");
+
+const DOES = { follows: "AMC follows this", shows: "AMC shows this and does not follow it", not: "AMC does not do this", unknown: "AMC does not know this line" };
+/** The lines at the top of its file, for the table under Pro. */
+export const topRows = top => top.map(({ name, value, does }) => [name, `${value || "(empty)"} · ${DOES[does]}.`]);
 
 export function heading(list) {
   const total = state => list.filter(k => k.state === state).length;
@@ -26,7 +37,7 @@ export function accepted(card, user, now) {
   if (!card.acceptedBy) return "";
   const who = card.acceptedUser && card.acceptedUser === user ? "You accepted it" :
     card.acceptedBy === "a person in the terminal" ? "Accepted in the terminal" : "Accepted by " + card.acceptedBy;
-  return who + (card.acceptedAt ? " on " + when(card.acceptedAt, now, true) : "") + ".";
+  return who + (card.fromList ? " from the list" : "") + (card.acceptedAt ? " on " + when(card.acceptedAt, now, true) : "") + ".";
 }
 
 export function addresses(info) {
@@ -39,13 +50,14 @@ export function addresses(info) {
   return rows;
 }
 
+export const NOTHING_FOUND = "AMC found nothing to flag in the text it checked.";
 export function findings(paper) {
   const rows = [];
   if (paper.found) rows.push(paper.found);
   for (const file of paper.files.slice(1)) {
     if (file.found || file.kind !== "text") rows.push(file.path + " · " + (file.found || "AMC could not look inside."));
   }
-  if (!rows.length && paper.text != null) rows.push("AMC found nothing to flag in the text it checked.");
+  if (!rows.length && paper.text != null) rows.push(NOTHING_FOUND);
   return rows;
 }
 

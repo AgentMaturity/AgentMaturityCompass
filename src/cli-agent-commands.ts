@@ -547,7 +547,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         // SH-EXT-05: a loaded skill's disallowed-tools narrows this run; an unregistered name is refused, never ignored.
         const restricted = applySkillToolRestriction(toolset.registry, skillTurn, agentId);
         if (restricted !== undefined) { toolset.close(); io.error(chalk.red(restricted)); io.fail(); return; }
-        if (skillTurn.loaded !== undefined) toolset.recordSkillLoad?.(skillTurn.loaded as GovernedSkill); // HP-29 M5: a person's /name load
+        if (skillTurn.loaded !== undefined) toolset.recordSkillLoad?.(skillTurn.loaded as GovernedSkill, undefined, skillTurn.nameAlone); // HP-29 M5: a person's /name load
         bindToolSession = (session) => { boundSession = session; mcpMounts.forEach((mount, index) => recordMountedMcpReview(process.cwd(), mcpServers[index]!.config, mount.receipt.catalogDigest, meta => session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }))); };
         if (wantsDelegation) {
           // Said up front, not discovered mid-run. The capability and the signed
@@ -634,7 +634,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       } else if (toolMode === "echo") {
         toolSeam = echoToolSeam();
       }
-      if (workspaceToolset === null && skillTurn.loaded !== undefined) bindToolSession = session => recordSkillStart(skillTurn.loaded as GovernedSkill, session);
+      if (workspaceToolset === null && skillTurn.loaded !== undefined) bindToolSession = session => recordSkillStart(skillTurn.loaded as GovernedSkill, session, skillTurn.nameAlone);
       const timers: NodeJS.Timeout[] = [];
       let disarmSignals = (): void => undefined, disarmSteer = (): void => undefined;
       const mcpSampling = mcpServers.length ? nativeMcpSamplingRun(opts.interactiveApprovals === true, message => io.error(escapeTerminalControls(message))) : undefined;

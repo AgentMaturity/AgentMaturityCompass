@@ -56,7 +56,8 @@ export function fileReview(call: Call): { reviewFiles?: () => Files } {
   } };
 }
 
-function eachFile(call: Call, add: (path: string, op?: Files[number]["op"]) => void): void {
+/** Each file that a write names, also for the hooks (src/extensions/hookFiles.ts). It throws when it cannot tell them. */
+export function eachFile(call: Call, add: (path: string, op?: Files[number]["op"]) => void): void {
   if (call.name === "apply_patch" && typeof call.arguments.patch === "string") {
     for (const section of parsePatch(call.arguments.patch)) {
       if (section.kind === "update" && section.moveTo !== null) {

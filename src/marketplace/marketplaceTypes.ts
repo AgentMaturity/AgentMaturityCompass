@@ -79,6 +79,8 @@ export const marketplaceCatalogEntrySchema = z.object({
   }).optional(),
   artifactKinds: z.array(pluginArtifactKindSchema).default([]),
   registryId: z.string().optional(),
+  /** The short name that an install and a removal go by. Only an entry of a registry has one; its `name` is words of its maker. */
+  pluginId: z.string().optional(),
   sha256: z.string().length(64).optional(),
   installed: z.boolean().default(false),
   installedVersion: z.string().optional(),

@@ -484,7 +484,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       // Written before the line that carries the skill's text: a chat that stops between the two still knows what is closed.
       if (prepared.loaded !== undefined) {
         const skill = prepared.loaded as GovernedSkill;
-        if (toolset?.recordSkillLoad === undefined) recordSkillStart(skill, session); else toolset.recordSkillLoad(skill, "now");
+        if (toolset?.recordSkillLoad === undefined) recordSkillStart(skill, session, prepared.nameAlone); else toolset.recordSkillLoad(skill, "now", prepared.nameAlone);
       }
       activeSkill = prepared.contextPlugins[0];
       return enqueue(prepared.prompt);

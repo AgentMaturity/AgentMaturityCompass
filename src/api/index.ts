@@ -69,6 +69,8 @@ import { handleA4Route } from '../a4/a4Router.js';
 import { handleSkillsRoute } from './skillsRouter.js';
 import { handleChangesRoute } from './changesRouter.js';
 import { handleFoldersRoute } from './foldersRouter.js';
+import { handleHooksRoute } from '../extensions/hooksRouter.js';
+import { handleAddonsRoute } from './pluginAddons.js';
 import { handleBringRoute } from './bringRouter.js';
 import { handleProgramPassRoute } from './programPassRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
@@ -199,6 +201,24 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'folders', description: 'The folders that this computer trusts: what the open one brings along, and the decision of an owner (docs/WORKSPACE_TRUST.md)',
     prefixes: ['/api/v1/folders'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleFoldersRoute
+  },
+  {
+    id: 'hooks',
+    description: "The hooks of this folder: what runs and when, the programs, the owner's trust in exactly this version, and a try (docs/NATIVE_HOOKS.md)",
+    prefixes: ['/api/v1/hooks'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleHooksRoute
+  },
+  {
+    id: 'addons',
+    description: "The add-ons an owner looks after: which plugins of Claude Code are here, one from an address, off, on and away (docs/PLUGINS.md)",
+    prefixes: ['/api/v1/addons'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleAddonsRoute
   },
   {
     id: 'bring',

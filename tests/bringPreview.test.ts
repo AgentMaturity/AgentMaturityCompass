@@ -140,7 +140,7 @@ describe("a skill or a command", () => {
     expect(warnings).toEqual([expect.stringMatching(/^AMC's scan found .*line 11.*, so no chat in the browser will use it\.$/), "AMC's scan found a destructive command (line 1) in tidy.sh.",
       "AMC cannot read this as text: logo.png. Look at it yourself before you accept the skill.", "It asks to install or load something from the internet.",
       "It holds a command that Claude Code runs before the AI reads the text. AMC does not run it: the AI reads the command itself.", "It names hooks. AMC runs none of them.",
-      "It names tools that may run without a question. AMC does not follow that.", "It switches tools off: Bash. A chat with tools uses it only when AMC has every tool that it names."]);
+      "It names tools that may run without a question. AMC does not follow that.", "It switches tools off: bash."]);
   });
 
   it("leaves sign-in files behind even inside a skill", async () => {

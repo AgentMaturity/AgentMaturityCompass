@@ -234,7 +234,8 @@ function verifiedControls(workspace: string, actionPolicyValid: boolean): NotedC
   read(() => loadVerifiedToolsConfigSnapshot(workspace).config?.tools.allowedTools.map((tool) => ({ ...tool, name: `tools: ${oneLineText(tool.name, 80)}` })) ?? null);
   read(() => {
     const hooks = loadNativeCommandHooks(workspace);
-    return hooks.status === "trusted" ? hooks.handlers.map((handler) => ({ ...handler.controlNote, name: `hooks: ${handler.event} #${handler.index}` })) : null;
+    const all = hooks.status === "trusted" ? [...hooks.handlers, ...(hooks.off ?? [])] : hooks.status === "absent" ? hooks.paused?.off : undefined;
+    return all ? all.map((handler) => ({ ...handler.controlNote, name: `hooks: ${handler.event} #${handler.index}` })) : null;
   });
   return files.length === 0 ? null : files.flat();
 }

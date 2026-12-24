@@ -14,7 +14,7 @@ export function problem(error) {
   if (error.code === "PASTED_TOO_LONG") return "This is too long. Paste less at once, up to 200,000 characters.";
   if (error.status === 413) return "This is too long for AMC. Shorten it and try again.";
   if (error.code === "READ_ONLY") return locked;
-  if (/^(SKILL_|BRING_|LINE_|CHAT_|ASK_|PASSWORD_|TOO_MANY_|TOO_MUCH_|IDENTIFIER_|LIST_CHANGED|NO_ACCESS|DAMAGED|NOT_ALLOWED|BUSY|AGENT_|NO_PERSON|INPUT_INVALID)/.test(error.code)
+  if (/^(SKILL_|HOOKS_|ADDON_|BRING_|LINE_|CHAT_|ASK_|PASSWORD_|TOO_MANY_|TOO_MUCH_|IDENTIFIER_|LIST_CHANGED|NO_ACCESS|DAMAGED|NOT_ALLOWED|BUSY|AGENT_|NO_PERSON|INPUT_INVALID)/.test(error.code)
     && error.message) return error.message;
   return issue(error);
 }
@@ -35,7 +35,7 @@ export async function loadMine(me, page, read) {
 export function unavailable(s, title) {
   if (s.loading || s.signedOut) return html`<h1>${title}</h1><p role="status">${s.loading ? "One moment." : "You are signed out."}</p>`;
   if (s.denied || s.account) return html`${lede(title, s.account ? "Sign in with your own account."
-    : title === "Skills" ? "An owner looks after the skills." : "Only an owner can bring things over.")}
+    : title === "Skills" ? "An owner looks after the skills." : title === "Hooks" ? "An owner looks after the hooks." : title === "Add-ons" ? "An owner looks after the add-ons." : "Only an owner can bring things over.")}
     <div class="actions" data-lamp>${s.account ? btn("Sign in", { to: "./login", go: true }) :
       s.instead ? btn(s.instead.label, { to: s.instead.to, go: true }) : btn("Type / in Chat to use a ready skill", { to: "./chat", go: true })}</div>`;
   if (s.failure) return html`${lede(title, "AMC could not open this.", s.failure)}
@@ -47,20 +47,21 @@ export const notice = s => html`${s.readOnly && html`<p role="alert">${locked}</
   ${s.result && html`<p data-result role="status">${s.result}</p>`}`;
 
 /**
- * A redraw replaces the original control. Keep a pending write exclusive across redraws too.
+ * A redraw replaces the original control. Keep a pending write exclusive across redraws too. `lock`: the word in the state
+ * that keeps it so. A long wait that changes nothing has its own, so that the other buttons still work.
  * @template {string} Name
  * @param {Record<Name, Function>} actions
  * @returns {Record<Name, (value: string, control: unknown, api: unknown) => Promise<void>>}
  */
-export function writes(actions) {
+export function writes(actions, lock = "busy") {
   return Object.fromEntries(Object.entries(actions).map(([name, act]) => [name, async (value, control, api) => {
-    if (api.state.busy || api.state.readOnly || !api.me) return;
-    api.set({ busy: true });
+    if (api.state[lock] || api.state.readOnly || !api.me) return;
+    api.set({ [lock]: true });
     try {
       await act(value, control, api);
     } catch (error) {
       if (error.code === "ACCOUNT_NEEDED") throw error;
       if (error.status !== 401) api.toast(problem(error), { stay: true });
-    } finally { api.set({ busy: false }); }
+    } finally { api.set({ [lock]: false }); }
   }]));
 }
