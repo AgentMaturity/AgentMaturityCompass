@@ -69,6 +69,7 @@ What each setting does:
 
 | Setting | Effect |
 |---|---|
+| `message.text`, `message.contact` | One line of your organisation, and whom to ask (up to 500 and 200 characters). See "What people see" below. |
 | `tools.deny` | These tools never run. |
 | `tools.allowOnly` | Only these tools run. A tool that is not built into AMC runs only when it is named here in full. |
 | `tools.shellEgress: false` | The native shell is refused while this workspace's signed `bash` entry grants any network host, and the unconfined-shell opt-in is refused (an unconfined shell has the network). |
@@ -188,6 +189,25 @@ floor sets `extensions.workspaceMcpServers: false`.
 Model patterns are matched exactly, with capital letters counted: `*` stands for a run of letters, digits and
 `. _ : @ -` only (never `/`, `%`, `?`, `#` or a line break). A pattern with any other character refuses the floor.
 The address is the request's own origin (scheme, host and port), worked out from the route AMC is about to use.
+
+### What people see
+
+With a floor installed, everybody who has an account on this computer finds "Rules of your organisation" in Settings,
+under "What an AI may do": one plain sentence for each setting of the floor, and with Pro the name of the setting, the
+dates and the keys that signed. A personal setting that the floor fixed has a link to it. Without a floor the part does not
+appear. When AMC cannot use the floor, the part says so and names `amc managed show`.
+
+`message` puts a line of your organisation there, on Home and on the sign-in page:
+
+```json
+"message": { "text": "Example Company looks after this computer.", "contact": "help@example.org" }
+```
+
+- Everybody who reaches the sign-in page can read it, also without an account. Put nothing secret in it.
+- It is shown as text. An address in it is not a link. Control characters, line breaks and marks that hide text or turn the
+  direction of writing refuse the floor, and `amc managed sign` refuses to sign them.
+- It comes from the signed floor only. When AMC cannot use the floor, no line is shown.
+- An older AMC does not know `message` and refuses the whole floor, so no AI works there. Update AMC on every computer first.
 
 ## Installing it (a person or MDM)
 

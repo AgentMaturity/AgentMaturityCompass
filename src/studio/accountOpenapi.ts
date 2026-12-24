@@ -25,6 +25,7 @@ const devices = full({
   waits: { ...flag, description: "What is saved counts from the next start." }, shell: { ...stringList, description: "Names in the shell that count instead." },
   app: { ...flag, description: "The AMC app. It opens for its own computer only." }
 });
+const organisationLine = { ...orNull({ type: "object" }, "The line of the organisation and whom to ask. Plain text, never a link."), properties: { text, contact: orNull(text, "Whom to ask.") } };
 const refused = { "400": { description: "VALUE_REFUSED: the error says which value does not fit. Nothing changed." }, "403": { description: "Not an owner who signed in at this computer, or an AI started AMC." } };
 
 export function accountOperations(): Paths {
@@ -42,7 +43,11 @@ export function accountOperations(): Paths {
     { method: "POST", path: "/account/network/devices", sessionOnly: true, nativeIntent: true, summary: "Let the own network in, or shut it out, and choose the port",
       description: "Counts from the next start. The way is not encrypted. A signed row says who decided, which networks, which port, and whether it is on.",
       body: { ...only({ networks: cidrs, port, seen, password: { ...text, description: "The password of the owner who decides." } }), required: ["networks", "port", "seen", "password"] }, data: devices,
-      responses: { ...refused, "409": { description: "SETTINGS_CHANGED: read it again. PORT_IN_USE: another program has this port. Nothing changed." }, "423": { description: "VAULT_LOCKED: AMC cannot sign now. Unlock its key store, then try again." }, "429": { description: "TOO_MANY_TRIES. Nothing changed." } } }
+      responses: { ...refused, "409": { description: "SETTINGS_CHANGED: read it again. PORT_IN_USE: another program has this port. Nothing changed." }, "423": { description: "VAULT_LOCKED: AMC cannot sign now. Unlock its key store, then try again." }, "429": { description: "TOO_MANY_TRIES. Nothing changed." } } },
+    { method: "GET", path: "/account/organisation", sessionOnly: true, summary: "Read the rules of the organisation on this computer in plain sentences",
+      data: full({ state: { ...text, enum: ["none", "active", "refused"] }, problem: orNull(text, "What to do when AMC cannot use the rules."), message: organisationLine,
+        rules: list(full({ setting: text, words: text, note: orNull(text, "What the rule rests on.") })),
+        policy: { ...orNull({ type: "object" }, "Which rules, from when to when, and the keys that signed them."), properties: { label: text, issuedAt: text, expiresAt: orNull(text, "Null: no end."), signers: stringList } } }) }
   ]), ...protectedEndpoints("Your account", [
     { method: "POST", path: "/account/password", sessionOnly: true, nativeIntent: true, summary: "Change your own password",
       description: "Ends every sign-in of the account and gives this window a new one. An owner who linked a phone sends its six numbers too. A signed row says that the password changed, never the password.",

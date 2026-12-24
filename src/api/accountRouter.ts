@@ -1,7 +1,7 @@
 /**
  * This computer and its people. The way out through the network of a company (docs/COMPANY_NETWORK.md), and who gets in
  * from another computer (docs/PAIRING.md): only the owner who signed in at this computer reads and changes them, and "Try it"
- * saves nothing. The own password: everybody changes theirs.
+ * saves nothing. The own password: everybody changes theirs. The rules of the organisation: everybody reads them.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -14,6 +14,7 @@ import { readCompanyNetwork, shownProxy } from "../net/companyNetwork.js";
 import { macNetwork } from "../net/macNetwork.js";
 import { certificateNames, nameSavedCertificate, readSavedNetwork, saveNetwork, shellNetwork, typedCertificates, typedDirect, typedProxy, withSavedNetwork } from "../net/networkFile.js";
 import { tryWayOut } from "../net/tryWayOut.js";
+import { organisationView } from "../managed/organisationView.js";
 import { checkDevices, otherDevices, saveDevices } from "../pairing/otherDevices.js";
 import { aiRoute } from "../residency/allowedAis.js";
 import { SettingsError } from "../settings/settingsStore.js";
@@ -102,6 +103,7 @@ export async function handleAccountRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/account/network/try" && method === "POST") { apiSuccess(res, await tryIt(req, context)); return true; }
     if (pathname === "/api/v1/account/network/devices" && method === "GET") { ownerOf(context); apiSuccess(res, otherDevices(context.workspace)); return true; }
     if (pathname === "/api/v1/account/network/devices" && method === "POST") { await openTo(req, context); apiSuccess(res, otherDevices(context.workspace)); return true; }
+    if (pathname === "/api/v1/account/organisation" && method === "GET") { apiSuccess(res, organisationView()); return true; }
     if (pathname === "/api/v1/account/password" && method === "POST") { await password(req, res, context); return true; }
     return false;
   } catch (error) {

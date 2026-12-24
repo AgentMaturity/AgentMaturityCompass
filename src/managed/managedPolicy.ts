@@ -53,7 +53,13 @@ const originSchema = z.string().max(512).refine(value => {
   try { return new URL(value).origin === value; } catch { return false; }
 }, "must be an origin such as https://api.anthropic.com (scheme, host, optional port; no path)");
 
+/** Words of the organisation for everybody at the page. One line without marks that hide something or turn the direction of writing. */
+const plainLine = (longest: number) => z.string().max(longest).regex(/^(?=.*\S)[^\p{Cc}\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]+$/u,
+  "must be one line of plain words, without control characters and without marks that hide something or turn the direction of writing");
+
 const managedFloorSchema = z.strictObject({
+  // Shown on the sign-in page too, so everybody who reaches it can read it. Always as text, never as a link.
+  message: z.strictObject({ text: plainLine(500), contact: plainLine(200).optional() }).optional(),
   tools: z.strictObject({
     deny: z.array(toolKeySchema).max(512).optional(),
     allowOnly: z.array(toolKeySchema).max(512).optional(),

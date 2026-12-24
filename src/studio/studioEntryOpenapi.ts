@@ -85,6 +85,13 @@ export function studioEntryOperations(): Paths {
           "400": { description: "Check the username and password policy." }, "403": { description: "Setup is closed or the code or origin is invalid." } }
       }
     },
+    "/auth/organisation": { get: {
+      summary: "Read the line of the organisation and whom to ask", tags: ["Sign in"], security: [],
+      description: "Open to everybody who reaches Studio, because whoever cannot sign in needs the contact most. Only these two texts of the organisation floor. Plain text, never a link.",
+      responses: { "200": { description: "Null without an organisation floor, without a line, or when Studio cannot use the file.", content: jsonContent({
+        type: "object", required: ["message"], properties: { message: { type: ["object", "null"], properties: { text, contact: { type: ["string", "null"] } } } }
+      }) }, "429": { description: "Too many requests." } }
+    } },
     "/v1/traces": { post: otlp("traces", "resourceSpans") },
     "/v1/logs": { post: otlp("logs", "resourceLogs") },
     "/v1/metrics": { post: otlp("metrics", "resourceMetrics") }
