@@ -28,7 +28,8 @@ export const STARTING_TEXTS: Readonly<Record<string, readonly string[]>> = {
   ],
   ".amc/budgets.yaml": [
     "eadcd79d9ac72fa608dcbeb5b9ffa2f77430dcd687d0ec96d2f45e87d1cbea52",
-    "f2d8149b6400206b28187b6a5d57c4a41feed61a54981a7cec8face9572287ea"
+    "f2d8149b6400206b28187b6a5d57c4a41feed61a54981a7cec8face9572287ea",
+    "96daafdd14fe68ee43cd487a7deaef92d64774c872536e162aa688b93ea82a43"
   ],
   ".amc/canon/canon.yaml": [
     "4acd470307377395138619450f4a3de282d687250a89bb8142dc53ac7322c4b5",
@@ -157,6 +158,7 @@ export const STARTING_TEXTS: Readonly<Record<string, readonly string[]>> = {
     "5c905e75193056ed990b41424c28c79ae10920f70682141e58d9dad1b7d83549",
     "0555fb03dc081f3a95fa290121ba44c8f71aa800dab1a02afa836c02f491a5ae",
     "5a161408f4bedc309e897277cf5862afdb51e0caa013135da3b7da05f334c95f",
+    "2427c006f2fa75cc9615ecec520f598880981e0570c95aa72c3729900dc22b66",
     "31e1d60e590ed1853bd5509c2e9542541faac4641d1cd8bd7f0a896e22cf79f6"
   ],
   ".amc/transform-map.yaml": [

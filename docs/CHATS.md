@@ -122,6 +122,8 @@ AMC refuses before the chat begins where it could not delete the words:
 
 You need an account on this computer. A private chat is never the usual choice, so you choose it each time.
 
+An owner can switch private chats off for everybody in the workspace: **Settings**, **What an AI may do**, **Private chats** (Pro), or `amc settings set rules.private-chats off`. AMC then refuses to begin one, on the page and through the API. A private chat that is already open stays private and can be ended.
+
 ## Find words that were said
 
 Type in **Search your chats**. The list shows the chats whose name holds these letters. **Look in what was said too**, or Enter, looks in your messages and in the answers: also in chats that you put away or closed for good. You get each chat once, the newest first, with its day and the line around the words. A press opens it.

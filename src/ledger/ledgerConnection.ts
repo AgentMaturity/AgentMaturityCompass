@@ -1,7 +1,8 @@
 import { withUpdateNotice } from "../setup/updateNotice.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import Database from "better-sqlite3";
-import { dirname, join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { ensureSigningKeys } from "../crypto/keys.js";
 import { assertNoRestore, withWriterAdmission } from "../lifecycle/restoreLock.js";
 import { getOrCreateSqlitePool, type SqliteConnectionLease } from "../storage/sqlitePool.js";
@@ -69,6 +70,7 @@ export function openLedgerConnection(
     // Public-only exports must never initialize a vault, replace trust anchors,
     // migrate evidence, or create an empty ledger. SQLite may still create WAL
     // coordination sidecars. Immutable mode would risk omitting live WAL evidence.
+    if (!existsSync(dbPath)) throw new Error(`This folder has no record: ${relative(workspace, dbPath)} is not there. If somebody moved it, put it back and try again.`);
     return {
       db: new Database(dbPath, { readonly: true, fileMustExist: true }),
       lease: null

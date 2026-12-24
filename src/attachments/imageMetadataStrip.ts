@@ -1,6 +1,6 @@
 import { crc32 } from "node:zlib";
 import { sha256Hex } from "../utils/hash.js";
-import { NativeImageInputError, nativeImageMediaType, type NativeImageInput } from "./nativeImageInput.js";
+import { assertNativeFileBytes, NativeImageInputError, nativeImageMediaType, PDF_MEDIA_TYPE, type NativeImageInput } from "./nativeImageInput.js";
 
 /**
  * PXB-42: an input image's EXIF (GPS included), IPTC, XMP and comment metadata never reaches a provider.
@@ -18,6 +18,8 @@ const malformed = (detail: string): never => { throw new ImageMetadataStripError
 
 export function stripNativeImageMetadata(bytes: Buffer, mediaType: unknown): Buffer {
   if (!Buffer.isBuffer(bytes)) return malformed("image bytes are not a buffer");
+  // AMC does not read a PDF, so its author and title go along. The page says so before it is sent.
+  if (mediaType === PDF_MEDIA_TYPE) { assertNativeFileBytes(bytes, mediaType); return bytes; }
   const stripped = mediaType === "image/jpeg" ? stripJpeg(bytes) : mediaType === "image/png" ? stripPng(bytes)
     : mediaType === "image/webp" ? stripWebp(bytes) : mediaType === "image/gif" ? stripGif(bytes)
     : (() => { throw new ImageMetadataStripError("unsupported-format", `no metadata parser for ${String(mediaType)}`); })();

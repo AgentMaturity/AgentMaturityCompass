@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../src/utils/hash.js";
-import { MAX_WIRE_LINE_BYTES, NdjsonFramer } from "../src/wire/ndjsonFraming.js";
+import { inputFrameBytes, MAX_CHAT_LINE_BYTES, MAX_WIRE_LINE_BYTES, NdjsonFramer } from "../src/wire/ndjsonFraming.js";
 import { parseWireObject } from "../src/wire/wireJson.js";
 
 const buf = (s: string) => Buffer.from(s, "utf8");
@@ -53,6 +53,19 @@ describe("NdjsonFramer", () => {
     // No newline will ever arrive; without this the peer buffers without bound.
     const { refusal } = framer.push(Buffer.alloc(MAX_WIRE_LINE_BYTES + 1, 0x78));
     expect(refusal?.code).toBe("line-too-long");
+  });
+
+  it("takes the size that its owner names, to the byte, and keeps the small one for everybody else", () => {
+    const most = Buffer.alloc(MAX_CHAT_LINE_BYTES, 0x78), line = Buffer.concat([most, buf("\n")]);
+    expect(new NdjsonFramer(MAX_CHAT_LINE_BYTES).push(line)).toMatchObject({ lines: [{ ordinal: 1 }], refusal: null });
+    expect(new NdjsonFramer(MAX_CHAT_LINE_BYTES).push(Buffer.concat([buf("x"), line])).refusal?.reason)
+      .toBe(`record 1 is ${MAX_CHAT_LINE_BYTES + 1} bytes, over the ${MAX_CHAT_LINE_BYTES}-byte limit`);
+    expect(new NdjsonFramer().push(line).refusal?.code).toBe("line-too-long");
+  });
+
+  it("believes a runtime about its input only between the two sizes", () => {
+    expect([undefined, {}, { inputFrameBytes: "12" }, { inputFrameBytes: 1.5 }, { inputFrameBytes: 10 }, { inputFrameBytes: 1_000_000 }, { inputFrameBytes: 1e12 }].map(inputFrameBytes))
+      .toEqual([...Array(5).fill(MAX_WIRE_LINE_BYTES), 1_000_000, MAX_CHAT_LINE_BYTES]);
   });
 
   it("discards an unterminated tail rather than emitting it as a record", () => {

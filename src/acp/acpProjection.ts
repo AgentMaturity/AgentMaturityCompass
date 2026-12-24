@@ -1,11 +1,14 @@
+import { isToolContext } from "../agent/agentDriverSupport.js";
 import { UNSIGNED } from "../agent/runReport.js";
 import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
 import { readEventPayload, type EventPayloadRead } from "../session/eventPayload.js";
+import { readPersonWords } from "../session/spill/spillInput.js";
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { projectAcpAttachment } from "./acpImageHistory.js";
 import { acpToolCallView } from "./acpToolCallView.js";
+import { MAX_CHAT_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { ACP_MAX_TURN_UPDATE_BYTES } from "./acpCommittedUpdates.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
@@ -120,13 +123,13 @@ export function projectSessionUpdates(
     const update = currentPlan ?? (options.includeUser && event.event_type === "user/attachment"
       ? projectAcpAttachment(workspace, event, events)
       : options.includeUser && event.event_type === "user/message"
-        ? userUpdate(payloadText(workspace, event, replay)) : updateFor(workspace, event, options.includeThoughts === true, replay));
+        ? userUpdate(personText(workspace, event, events, replay)) : updateFor(workspace, event, options.includeThoughts === true, replay));
     if (update) {
       if (options.includeUser) {
         // The replay array is preflighted before session/load emits ANY prefix.
-        // Local collectors retain their own bounded state; each frame still passes the same check.
+        // Local collectors retain their own bounded state; no frame leaves this program then, so a large picture passes.
         const bytes = Buffer.byteLength(JSON.stringify({ sessionId: event.session_id, update }), "utf8");
-        if (bytes > 900_000 || (!options.collectUpdate && historyBytes + bytes > ACP_MAX_TURN_UPDATE_BYTES)) {
+        if (bytes > (options.collectUpdate ? MAX_CHAT_LINE_BYTES : 900_000) || (!options.collectUpdate && historyBytes + bytes > ACP_MAX_TURN_UPDATE_BYTES)) {
           throw new AcpFailure(ACP_ERROR.internal,
             "Session history exceeds the ACP replay frame or aggregate bound; no partial replay is available.", { reason: "history-output-limit" });
         }
@@ -145,9 +148,17 @@ export function projectSessionUpdates(
   return { updates, unsigned, ...(options.includeEventIdentity ? { entries } : {}) };
 }
 
+/** The whole message, also when it is longer than one signed row holds. */
+function personText(workspace: string, event: EvidenceEvent, events: readonly EvidenceEvent[], payload?: EventPayloadRead): string | null {
+  const words = readPersonWords(workspace, event, events, payload);
+  if (words.status !== "ok") throw new AcpFailure(ACP_ERROR.internal,
+    "Committed ACP text payload is unavailable; the stream cannot faithfully continue.", { reason: `payload-${words.status}` });
+  return words === payload ? payloadText(workspace, event, payload) : words.bytes.toString("utf8");
+}
+
 function userUpdate(text: string | null): AcpSessionUpdate | null {
-  // The runtime-context snapshot the pre-step committed (GAP-WP39) is harness context, not something the client said.
-  return text === null || isContextSnapshot(text) ? null : { sessionUpdate: "user_message_chunk", content: { type: "text", text } };
+  // The runtime-context snapshot the pre-step committed (GAP-WP39) and a tool's context are harness context, not something the client said.
+  return text === null || isContextSnapshot(text) || isToolContext(text) ? null : { sessionUpdate: "user_message_chunk", content: { type: "text", text } };
 }
 
 function updateFor(workspace: string, event: EvidenceEvent, includeThoughts: boolean, replay?: EventPayloadRead): AcpSessionUpdate | null {

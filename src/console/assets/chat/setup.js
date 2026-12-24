@@ -2,7 +2,7 @@ import { chosen } from "../choices.js";
 import { greetingName } from "../home/facts.js";
 import { read, readGreeting } from "../home/read.js";
 import { fill, html } from "../look/html.js";
-import { composeNativeTaskInput, nativeTaskMediaCapabilities } from "../nativeTaskSubmission.js";
+import { ALONE_TEXT_BYTES, composeNativeTaskInput, nativeTaskMediaCapabilities } from "../nativeTaskSubmission.js";
 import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
 import { refused } from "../look/parts/aiRules.js";
 import { offerOf } from "./ais.js";
@@ -87,7 +87,7 @@ export function setupProblem(view) {
 export const folderRule = "Normally the AI can read and list files without asking, but it asks before changes. "
   + "A small change needs one yes, and your yes counts. Deleting and moving files need two other people unless House rules allow one. Who has to say yes to a command stands in ";
 
-function permissions({ scope, limits, shell }, folder, task, settings) {
+function permissions({ scope, limits, shell }, folder, task) {
   if (!folder) return html`<p>Only this chat. The AI cannot open files in the folder.</p>`;
   if (!scope.ready || task && task.toolsDigest !== scope.digest)
     return html`<p>Folder permissions changed. Start a new chat to review them.</p>`;
@@ -97,22 +97,19 @@ function permissions({ scope, limits, shell }, folder, task, settings) {
     ["Write files", ["fs.write"]], ["Change files", ["fs.edit", "apply_patch"]], ["Run commands", ["bash"]],
     ["Use the web", ["web_fetch", "web_search"]]
   ].filter(([, tools]) => tools.some(t => names.has(t)));
-  const steps = task?.maxSteps ?? settings?.maxSteps ?? limits.maxSteps;
   return html`<p>${folderRule}<a class="link" href="./ai-rules">What an AI may do</a>.</p>
     ${actions.length > 0 && html`<ul>${actions.map(([label]) => html`<li>${label}</li>`)}</ul>`}
     ${!scope.tools.some(t => t.name === "bash") && html`<p>Commands are off in this folder. <a class="link" href="./ai-rules">Switch them on</a></p>`}
     ${shell?.unconfined && html`<p>Commands can also reach files outside this folder.</p>`}
-    <p>${steps && `Up to ${steps} ${steps === 1 ? "step" : "steps"} per answer.`}
+    <p>${task && `Up to ${task.maxSteps} ${task.maxSteps === 1 ? "step" : "steps"} per answer.`}
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
 }
 
 export function folderOptions({ can, task, settings = {}, ai, files, web = false, folder = !web }) {
   const { scope, validation: checks, limits } = can, pin = task?.validationSelection ?? settings.validation;
   const tools = scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name));
-  const number = (key, label) => html`<label>${label}<input type="number" id="c-${key}" name="${key}"
-    min="1" max="${limits[key]}" step="1" placeholder="AMC chooses" value="${settings[key] ?? ""}"></label>`;
   return html`<form data-act="settings" data-config="${checks?.configSha256}" class="c-work c-settings">
-    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task, settings)}
+    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task)}
     <div class="pro">${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
     ${checks?.checks.map(c => html`<label><input id="check-${c.id}" name="check" type="checkbox" value="${c.id}"
       ${(task || !allowed(can, task, c)) && html` disabled`}${pin?.checkIds.includes(c.id) && html` checked`}>
@@ -124,9 +121,7 @@ export function folderOptions({ can, task, settings = {}, ai, files, web = false
       <p>Use made-up text only. Leave AMC running. It saves the request, waits for permission and closes when done.
       A rule that your own yes is enough does not count there.
       After a break it may ask the AI for a summary. Each request can cost money.</p>`}</div>
-    ${!task && html`${number("maxSteps", "Maximum steps")}<div class="pro">
-      ${ai?.provider !== "chatgpt" && number("maxTokens", "Maximum output tokens")}</div>
-      <button class="btn" type="submit">Use these settings</button>`}
+    ${!task && (folder || !web && can.detachedAvailable) && html`<div class="pro"><button class="btn" type="submit">Use these settings</button></div>`}
     <div class="pro">${folder && html`<p>${scope.message} ${can.shell?.reason}</p>`}
     <details><summary>Permissions and limits</summary><p>${can.boundary}</p>
       ${web ? "The web." : !folder ? "Only this chat." : task && task.toolsDigest !== scope.digest ? "Permissions changed. Start a new chat to use the new permissions."
@@ -134,14 +129,14 @@ export function folderOptions({ can, task, settings = {}, ai, files, web = false
       <pre>${JSON.stringify(limits, null, 2)}</pre></details></div></form>`;
 }
 
-export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false, settings = {} }) {
+export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false }) {
   const offer = offerOf(can, ai);
   return html`<details id="nativeTaskSettingsMore" class="c-work"><summary>Task settings</summary>
     ${agents.length > 1 && html`<form class="simple-only" data-act="agent"><label>Agent<select name="agent" id="c-agent" required>
       ${!agents.some(a => a.agentId === id) && html`<option value="" selected disabled>Choose an agent</option>`}
       ${agents.map(a => html`<option value="${a.agentId}"${a.agentId === id && html` selected`}>${a.agentName || a.agentId}</option>`)}
     </select></label><button class="btn" type="submit">Start a chat with this agent</button></form>`}
-    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, null, settings)}
+    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, null)}
     <button type="button" class="btn" data-act="folder-settings">Choose folder access and limits</button>
     <div class="pro"><form data-act="agent"><label>Agent<input id="nativeTaskAgent" name="agent" value="${id}" required maxlength="128"
       pattern="[a-z0-9][a-z0-9_\\-]*"></label><button class="btn">Check setup</button></form>
@@ -161,11 +156,15 @@ const folderIdeas = [
 export const suggestions = (folder = false) => (folder ? folderIdeas : RUN_SUGGESTIONS).map(([label, text]) =>
   html`<button type="button" class="pill" data-act="suggest" data-val="${text}">${label}</button>`);
 
-export function fileReview({ can, ai, typed, files }) {
+export const inKB = bytes => bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${Math.ceil(bytes / 1024 / 1024 * 10) / 10} MB`;
+/** The room for the words of one message. A question that goes on after a person leaves stands in one signed row, so it has less. */
+export const roomFor = ({ can, chat, settings }) => settings?.detached && !chat?.task ? ALONE_TEXT_BYTES : can.limits.maxPromptBytes;
+
+export function fileReview({ can, ai, typed, files, chat = /** @type {any} */ (undefined), settings = /** @type {any} */ (undefined) }) {
   if (!files.length) return "";
   let preview, count = 0;
   try {
-    const { input, prompt } = composeNativeTaskInput(typed.trim(), files, offerOf(can, ai)?.input, can.limits.maxPromptBytes);
+    const { input, prompt } = composeNativeTaskInput(typed.trim(), files, offerOf(can, ai)?.input, roomFor({ can, chat, settings }));
     const text = prompt ?? input.parts[0].text;
     const size = s => new TextEncoder().encode(s).length;
     preview = html`<p class="pro" id="nativeTaskDraftBytes">${size(text)} text bytes${input &&
@@ -176,8 +175,8 @@ export function fileReview({ can, ai, typed, files }) {
       <p class="pro" id="nativeTaskDraftBytes">${error.message}</p>`;
   }
   return html`<details class="c-work" id="nativeTaskSubmissionPreview"><summary>Review files and message</summary>
-    <p>Up to four text files. Their text goes first with your words. Original pictures or WAV audio follow in this order.
-    The AI may get the original pictures and audio. Their names stay here. Leave out secrets. AMC has not checked whether the AI can read them.</p>
+    <p>Up to 20 text files. Their text goes first with your words. Original pictures, PDFs or WAV audio follow in this order.
+    The AI may get the original pictures, PDFs and audio. Their names stay here. They stand encrypted on this computer, in the folder of the workspace, until an owner takes old ones away. Leave out secrets. AMC has not checked whether the AI can read them.</p>
     ${files.map((f, i) => html`<p>${f.type && `Media ${++count} · `}${f.name} <span class="pro">· ${f.bytes} bytes ${f.mimeType}</span>
       ${f.type && count > 1 && html`<button type="button" data-act="earlier" data-val="${i}"
         data-native-move-attachment="${i}">Move earlier</button>`}</p>`)}
@@ -242,7 +241,7 @@ export const setupActs = {
   settings(_, form, api) {
     if (api.state.chat || !api.state.folder && !api.state.work) return;
     const data = new FormData(form), checkIds = data.getAll("check");
-    const settings = Object.fromEntries(["maxSteps", "maxTokens"].filter(k => data.get(k)).map(k => [k, Number(data.get(k))]));
+    const settings = {};
     if (checkIds.length) settings.validation = { configSha256: form.dataset.config, checkIds };
     if (data.has("detached")) settings.detached = true;
     api.shut();
