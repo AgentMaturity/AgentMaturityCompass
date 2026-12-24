@@ -1,5 +1,6 @@
 /** Commands for work without a person in front of it: one question from a script, and AMC inside an editor. */
 import { Option, type Command } from "commander";
+import type { EditorOptions } from "./acp/editorSetup.js";
 import type { AskHost, AskOptions } from "./cli/ask/askRun.js";
 
 const collect = (value: string, previous: string[] = []): string[] => [...previous, value];
@@ -35,7 +36,32 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
     });
 }
 
+function registerEditor(program: Command): void {
+  program.command("editor")
+    .description("Show the text that puts AMC into Zed or JetBrains.")
+    .argument("<name>", "zed or jetbrains")
+    .option("--ai <company/model>", "only this AI, for example ollama/llama3.2")
+    .option("--passphrase-file <path>", "the full path of a private file with the passphrase of this folder")
+    .addOption(more("--base-url <address>", "the address of your own AI server"))
+    .addOption(more("--credential <name>", "the name of the key to use, never the key"))
+    .addHelpText("after", "\nThe text goes to the output, the steps go to the error output. AMC writes nothing into the files of the editor.\nGuide: docs/ACP.md")
+    .action(async (name: string, opts: EditorOptions) => {
+      const [{ editorSetup }, { AskRefusal }] = await Promise.all([import("./acp/editorSetup.js"), import("./cli/ask/askWords.js")]);
+      try {
+        const text = await editorSetup(name, opts, line => { console.error(line); });
+        console.error(`${text.where}\n`);
+        console.log(JSON.stringify(text.block, null, 2));
+        console.error(`\n${text.notes.join("\n")}`);
+      } catch (error) {
+        if (!(error instanceof AskRefusal)) throw error;
+        console.error(error.message);
+        process.exitCode = 1;
+      }
+    });
+}
+
 export function registerAutomationCommands(program: Command, setUp: AskHost["setUp"]): void {
   process.argv = withShortForm(process.argv);
   registerAsk(program, setUp);
+  registerEditor(program);
 }

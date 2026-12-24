@@ -84,7 +84,9 @@ export interface PersonWait { readonly kind: "approval"; readonly approvalReques
  * A session as the ACP runtime holds it: an {@link AgentSession} that may also say which signed approval request its
  * running turn waits on now (src/acp/acpPersonWait.ts). Internal to the ACP host, so it is not part of the SDK surface.
  */
-export type AcpAgentSession = AgentSession & { personWait?(): PersonWait | null };
+export type AcpAgentSession = AgentSession & { personWait?(): PersonWait | null;
+  /** Signs the names of the servers that the editor sent and AMC did not start (src/acp/acpClientServers.ts). */
+  noteServersLeftOut?(names: readonly string[]): void };
 
 export function nativeAcpCapabilities(options: {
   readonly route?: AcpPromptRoute;

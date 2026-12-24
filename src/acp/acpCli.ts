@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { startAcpStdio } from "./acpStdioMain.js";
 import { serveAcpStartupRefusal } from "./acpStartupRefusal.js";
+import { openKeyForEditor } from "./editorKey.js";
 import { NATIVE_DETACHED_TASK_ENV, NATIVE_TRIAL_REVIEW_ENV, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV } from "./acpRuntimeContracts.js";
 import { takeNativeTaskLease } from "./nativeTaskLease.js";
 import { takeNativeTaskSteeringId } from "./acpSteering.js";
@@ -116,6 +117,7 @@ export function registerAcpCommands(program: Command): void {
         const leaseToken = takeNativeTaskLease();
         const taskId = takeNativeTaskSteeringId();
         const compaction = compactionFromFlags(opts);
+        openKeyForEditor(process.cwd());
         handle = startAcpStdio({
           ...(taskId === undefined ? {} : { steeringTaskId: taskId }),
           ...(sdk === "sdk" || sdk === "denied" ? { sdkSteering: sdk } : {}),
