@@ -6,4 +6,6 @@ Your usual AI answers first in every new chat: in every browser, in the Mac app 
 
 The lists of AIs say more before you choose. In a chat, "All AIs of ..." shows about what a long answer costs, whether the AI reads pictures, and the day its company switches it off. With "Pro" it also shows the price for a million tokens, how much the AI reads at once, and when AMC checked the price. `amc models list` shows every AI this computer can use, from all your companies and the programs on this computer, and words behind it narrow the list.
 
+The web can go on or off in a chat that already runs. Open the menu that shows what the AI may use, and press "The web" or "Only this chat". The change counts from your next message. Before the web goes on, AMC says who chooses the search words. The setting "New chats may look things up on the web" (`amc settings set ai.web on`) makes it your usual choice.
+
 freeze-exception: SH-UI - `amc models first` Choose the AI that new chats begin with, for example: amc models first anthropic claude-opus-5-6.

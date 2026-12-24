@@ -115,10 +115,12 @@ describe("a chat goes on", () => {
     await refused({ provider: "lmstudio" }, 400, "NATIVE_MODEL_REQUIRED", "Choose a model for this AI, then try again.");
     await refused({ model: "fixture" }, 400, "NATIVE_STUB_MODEL_UNUSED", /has no other models/);
     await refused({ provider: "chatgpt", model: "fixture" }, 409, "NATIVE_CHATGPT_SIGN_IN", "Sign in to ChatGPT again.");
+    await refused({ tools: "web" }, 400, "NATIVE_WEB_UNAVAILABLE", "This AI cannot look things up from AMC yet.");
+    await refused({ tools: "web", provider: "gemini", model: "fixture" }, 400, "NATIVE_WEB_UNAVAILABLE", /^Gemini can search too\./);
     vi.stubEnv("CLAUDECODE", "1"); // an AI that runs AMC never answers with a person's own sign-in
     try { await refused({ provider: "chatgpt", model: "fixture" }, 403, "NATIVE_PERSON_ONLY", /personal chat/); }
     finally { clearAgentMarkersForTest(); }
-    for (const wrong of [{ words: true, provider: "nobody" }, { words: true, upTo: -1 }, { words: true, more: 1 }, { words: false }, { upTo: 0 }, lmStudio, { maxTokens: 64 }])
+    for (const wrong of [{ words: true, provider: "nobody" }, { words: true, upTo: -1 }, { words: true, more: 1 }, { words: false }, { upTo: 0 }, { tools: "none" }, { words: true, tools: "workspace" }, lmStudio, { maxTokens: 64 }])
       expect((await fork(old, 1, wrong)).status, JSON.stringify(wrong)).toBe(400);
     expect((await fork(old, 1, { words: true }, "other")).status).toBe(404);
     expect((await fork(old, 1, { words: true }, "viewer")).status).toBe(403);
@@ -126,6 +128,16 @@ describe("a chat goes on", () => {
     expect(f.history((await task(old)).sessionId!).events).toHaveLength(record);
     await say(old, 1, "Two.");
   }, 180_000);
+
+  test("a chat that works in a folder keeps its folder", async () => {
+    const made = await f.request("/api/v1/native-tasks", { body: { ...f.input("Read."), tools: "workspace", toolsDigest: f.operator.toolsDigest } });
+    expect(made.status, JSON.stringify(made.body)).toBe(202);
+    const id = made.body.data.taskId as string, before = await count();
+    await f.settle(id);
+    for (const tools of ["web", "none"])
+      expect(await fork(id, 1, { words: true, tools })).toMatchObject({ status: 409, body: { code: "NATIVE_FORK_FOLDER", error: "This chat works in a folder. Start a new chat for the web, or for a chat without a folder." } });
+    expect(await count()).toBe(before);
+  }, 60_000);
 
   test("after the answer is finished, not in the middle of it", async () => {
     const asked = model.next(), made = await f.request("/api/v1/native-tasks", { body: { ...f.input("One."), ...lmStudio } }), id = made.body.data.taskId as string;
