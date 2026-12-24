@@ -63,7 +63,7 @@ function toolChange(before: ToolDefinition, after: ToolDefinition): string[] {
   const lines = LISTS.flatMap(([side, key, does]) => {
     const old = listed(before, side, key), now = listed(after, side, key);
     const more = now.filter((item) => !old.includes(item)), less = old.filter((item) => !now.includes(item));
-    return [...(more.length > 0 ? [`${name}: from now on it ${does} ${shown(key, more)}.`] : []), ...(less.length > 0 ? [`${name}: this is taken out of what it ${does}: ${shown(key, less)}.`] : [])];
+    return [...(more.length > 0 ? [`${name}: from now on it ${does} ${shown(key, more)}.`] : []), ...(less.length > 0 ? [key === "argvRegexDenylist" ? `${name}: Never no longer holds for ${shown(key, less)}.` : `${name}: this is taken out of what it ${does}: ${shown(key, less)}.`] : [])];
   });
   return rest(before) === rest(after) ? lines : [...lines, `${name}: its other limits change.`];
 }

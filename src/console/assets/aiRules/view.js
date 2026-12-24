@@ -50,7 +50,7 @@ function which(s, one) {
   return html`<details class="i-which" id="which-commands"${s.which && html` open`}><summary>Which commands</summary>
     ${mayChange(s) && html`<form data-act="addRule" class="i-add"><label for="rule-text"><span class="simple-only">Never run this command</span><span class="pro">Command</span></label>
       <input id="rule-text" name="text" required maxlength="300" autocomplete="off" spellcheck="false" dir="auto" placeholder="git push" aria-describedby="rule-hint">
-      <label class="pro">Kind of rule <select id="rule-list" name="list">${Object.entries(LISTS).map(([value, words]) => html`<option value="${value}">${words}</option>`)}</select></label>
+      <label class="pro" for="rule-list">Kind of rule<br><select id="rule-list" name="list">${Object.entries(LISTS).map(([value, words]) => html`<option value="${value}">${words}</option>`)}</select></label>
       <button class="btn" type="submit">Add</button>
       <p id="rule-hint">The rule git push also catches <code>sudo git push</code>, <code>/usr/bin/git push</code> and <code>bash -c "git push"</code>. It does not catch every way to write it, for example <code>git -C . push</code>.</p></form>`}
     ${notes.map(text => html`<p>${text}</p>`)}
@@ -90,7 +90,7 @@ export function view(s) {
 /** What a command can reach, before the owner decides. The tick is off at first. */
 export const commandsForm = ({ about, ownYes: { on, refusal } }) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
   ${about.map(text => html`<p>${text}</p>`)}
-  ${!on && (refusal === null ? html`<label class="y-pick"><input type="checkbox" id="ownYes" name="ownYes" value="1">My own yes is enough to run a command</label>` : html`<p>${refusal}</p>`)}
+  ${!on && (refusal === null ? html`<fieldset><label class="y-pick"><input type="checkbox" id="ownYes" name="ownYes" value="1">My own yes is enough to run a command</label></fieldset>` : html`<p>${refusal}</p>`)}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
 
 const question = ({ on, commands, rule, back, ownYes: own }) => back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";

@@ -70,7 +70,8 @@ test("a rule goes together with its examples, and what somebody wrote by hand st
   const dir = withCommands({ deny: { argvRegexDenylist: [hand, push] }, ruleExamples: [{ rule: push, match: ["git push"] }, { rule: hand, match: ["git fetch"] }] });
   const { never, byHand } = (await view(dir)).commands!.rules!;
   expect([never, byHand]).toEqual([[{ entry: push, words: "git push" }], [hand]]);
-  expect((await sign(dir, rule("never", push, false))).weaker).toEqual(["Run a command: no longer closed: git push."]);
+  const gone = await sign(dir, rule("never", push, false));
+  expect([gone.words, gone.weaker]).toEqual([["Run a command: Never no longer holds for git push."], ["Run a command: no longer closed: git push."]]);
   expect(line(dir)).toMatchObject({ deny: { argvRegexDenylist: [hand] }, ruleExamples: [{ rule: hand }] });
   expect((await press(dir, rule("never", push, false))).code).toBe("NOTHING_TO_CHANGE");
 }, 60_000);
