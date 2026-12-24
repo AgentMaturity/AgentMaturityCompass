@@ -117,3 +117,36 @@
 .c-page .c-sources .btn {
   display: none;
 }
+
+/* Formulas (look/formula.js). A long one moves under the hand, and the page does not. */
+math {
+  font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math; /* a font that can draw a tall bracket */
+}
+
+.w-formula {
+  overflow-x: auto;
+  margin: 0 0 14px;
+  padding: 4px 0;
+}
+
+.w-formula math {
+  font-size: 1.12em;
+}
+
+.w-lines mtd {
+  padding-inline: 0;
+  text-align: left;
+}
+
+.w-lines mtd:nth-child(odd) {
+  text-align: right;
+}
+
+.w-cases mtd {
+  text-align: left;
+}
+
+.w-boxed {
+  padding: 4px 8px;
+  border: 1px solid currentcolor;
+}
