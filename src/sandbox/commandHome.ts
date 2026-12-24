@@ -8,7 +8,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { chmodSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { sha256Hex } from "../utils/hash.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
@@ -47,7 +47,7 @@ export async function withCommandHome<T>(workspace: string, readDeny: readonly s
   const closed = [...shellSecretPaths(), ...readDeny].map(realOr), home = madeHome(workspace, closed), tools = toolHomes(realOr(workspace), closed);
   if (home === null) return run(tools);
   const running = `${home}.${process.pid}.${randomUUID().slice(0, 8)}.running`;
-  try { writeFileSync(running, hostname(), { mode: 0o600, flag: "wx" }); } catch { return run(tools); }
+  try { writeFileSync(running, "", { mode: 0o600, flag: "wx" }); } catch { return run(tools); }
   try { return await run({ home, ...tools }); }
   finally { rmSync(running, { force: true }); }
 }

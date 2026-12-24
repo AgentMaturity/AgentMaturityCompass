@@ -6,7 +6,7 @@ import { managedShellEgressHosts } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { DEFAULT_MAX_PROCESSES } from "./processCap.js";
 import type { SandboxPolicy } from "./sandboxTypes.js";
-import { within } from "./writeGrant.js";
+import { FenceStop, within } from "./writeGrant.js";
 
 /** Exact relative directories only; path globs keep their separate per-call meaning. */
 function writableDirectory(workspace: string, path: string): string {
@@ -46,7 +46,7 @@ export function nativeShellSandboxPolicy(workspace: string, timeoutMs: number, s
     try {
       real = realpathSync(logical);
       if (logical !== real || !within(root, real) || !statSync(real).isDirectory()) throw new Error("invalid directory");
-    } catch { throw new Error("Native shell write grants must name existing nonsymlink workspace directories."); }
+    } catch { throw new FenceStop("The rules of this folder let commands write in a folder that is not there, or that is a link. Make that folder again, then commands work."); }
     if (within(resolve(root, ".amc"), real)) throw new Error("AMC authority paths cannot be granted to a shell.");
     // Startup files and launch agents there would run the shell's writes outside the sandbox later.
     if (within(real, home)) throw new Error("Native shell write grants cannot contain your home directory.");

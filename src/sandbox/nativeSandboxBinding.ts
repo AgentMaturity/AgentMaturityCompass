@@ -6,7 +6,7 @@ import { bashTool, outputBytes, type BashToolDeps } from "../tools/builtin/bashT
 import type { ToolDefinition, ToolExecution } from "../tools/toolTypes.js";
 import { withCommandHome } from "./commandHome.js";
 import { sessionEgressNarrowing, watchedNetwork } from "./egress/sessionEgress.js";
-import { quoteEntries } from "./egress/shellEgressProxy.js";
+import { allowInSignedRules } from "./egress/shellEgressProxy.js";
 import { shellFence } from "./fencedRun.js";
 import { runRemoteShell } from "./remoteExecution.js";
 import { SandboxRunner } from "./sandboxRunner.js";
@@ -110,7 +110,7 @@ export function createNativeSandboxBash(options: {
         egressScope: { workspace, agentId: execution.agentId }, outputBytes: outputBytes(options.limits),
         // A rule may have narrowed this session's list; it can only remove hosts (sessionEgress.ts).
         egressNarrowing: sessionEgressNarrowing(execution.ownerStep?.sessionId),
-        egressHowToAllow: (entries: readonly string[]) => `add ${quoteEntries(entries)} under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign`,
+        egressHowToAllow: allowInSignedRules,
         // A background job's buffer and the call's full capture (HL-20) both receive the same scrubbed text.
         ...(options.onOutput || capture ? { onOutput: (stream: "stdout" | "stderr", text: string) => { options.onOutput?.(execution, stream, text); capture?.(stream, text); } } : {}),
         ...(recordEgress ? { onEgress: (row: ShellEgressRow) => recordEgress(execution, row) } : {}) };

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { PersonCommandRefused } from "../sandbox/personCommand.js";
+import { FenceStop } from "../sandbox/writeGrant.js";
 import { commandDownloads, emptyCommandDownloads } from "../sandbox/commandDownloads.js";
 import { NoSuchChat, reachedList } from "../sandbox/egress/reachedList.js";
 import { tryFence } from "../sandbox/fenceTry.js";
@@ -53,7 +53,7 @@ export async function handleFenceRoute(pathname: string, method: string, req: In
       else { const { bytes, sentence } = await emptyCommandDownloads(context.workspace, person); apiSuccess(res, { bytes, sentence }); }
     }
     catch (error) {
-      if (!(error instanceof PersonCommandRefused)) throw error;
+      if (!(error instanceof FenceStop)) throw error;
       apiError(res, 409, error.message, "NOT_NOW");
     } finally { busy = false; }
   } catch (error) { answerRefusal(res, error); }

@@ -1,8 +1,9 @@
 import type { Command } from "commander";
-import { assertPersonAtTerminal, PersonCommandRefused, runPersonCommand } from "./sandbox/personCommand.js";
+import { assertPersonAtTerminal, runPersonCommand } from "./sandbox/personCommand.js";
 import { commandDownloads, emptyCommandDownloads } from "./sandbox/commandDownloads.js";
 import { NoSuchChat, reachedList } from "./sandbox/egress/reachedList.js";
 import { tryFence } from "./sandbox/fenceTry.js";
+import { FenceStop } from "./sandbox/writeGrant.js";
 import { SessionHistoryRefused } from "./session/sessionHistoryReader.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { terminalPerson } from "./you/aboutYouPerson.js";
@@ -73,7 +74,7 @@ export function registerFenceCommands(sandbox: Command): void {
 
 /** A refusal is one plain line. Every other error goes on. */
 function refused(error: unknown): void {
-  if (!(error instanceof PersonCommandRefused)) throw error;
+  if (!(error instanceof FenceStop)) throw error;
   console.error(escapeTerminalControls(error.message));
   process.exitCode = 1;
 }

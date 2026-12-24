@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { fencedRun, shellFence } from "./fencedRun.js";
-import { assertCanSign, PERSON_COMMAND, runForRecord, signedCommands } from "./personCommand.js";
+import { assertCanSign, PERSON_COMMAND, PersonCommandRefused, RULES_UNCHECKED, runForRecord, signedCommands } from "./personCommand.js";
 import { DEFAULT_MAX_PROCESSES } from "./processCap.js";
 import { SandboxRunner } from "./sandboxRunner.js";
 import type { SandboxBackend, SandboxOutcome } from "./sandboxTypes.js";
@@ -57,7 +57,9 @@ export async function tryFence({ workspace, person, via, backend = shellFence() 
   if (!fence.ok) return { good: false, sentence: `There is no fence on this computer, so AMC runs no command. ${fence.reason}`, tries: [] };
   assertCanSign(workspace);
   // Where commands are off, the try has the narrowest limits. Where they are on, it has the limits of the signed list.
-  const { config } = loadVerifiedToolsConfigSnapshot(workspace), on = config !== null && findToolDefinition(config, "bash") !== null;
+  const { config, signatureValid } = loadVerifiedToolsConfigSnapshot(workspace);
+  if (!signatureValid || config === null) throw new PersonCommandRefused(RULES_UNCHECKED);
+  const on = findToolDefinition(config, "bash") !== null;
   const signed = on ? signedCommands(workspace) : null;
   const inContainer = signed?.tool.nativeSandbox?.remote !== undefined;
   const run = (command: string): Promise<SandboxOutcome> => signed !== null && !inContainer
@@ -95,5 +97,5 @@ export async function tryFence({ workspace, person, via, backend = shellFence() 
   appendOpsAuditEvent({ workspace, auditType: PERSON_COMMAND, severity: broken ? "HIGH" : "LOW", payload: { via, person, try: Object.fromEntries(tries.map(one => [one.id, one.result])),
     platform: process.platform, commandsOn: on, timeoutMs: TRY_MS, ...runForRecord(look) } });
   return { good, tries, sentence: good ? `The fence holds.${!on ? " Commands are off in this folder, so AMC tried it with the narrowest limits." : inContainer ? " The commands of an AI run in a container here. This was the fence of this computer." : ""}`
-    : broken ? "The fence did not stop everything. Switch commands off here and tell the people who make AMC." : "AMC could not try all of it. Nothing got out." };
+    : broken ? `The fence did not stop everything: ${tries.filter(one => one.result === "not-stopped").map(one => one.title.toLowerCase()).join(", and ")}. Switch commands off here and tell the people who make AMC.` : "AMC could not try all of it. Nothing got out." };
 }

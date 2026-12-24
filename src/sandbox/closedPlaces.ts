@@ -341,7 +341,7 @@ const isGit = (path: string): boolean => path.split(sep).includes(".git");
 export function placesNote({ places, names }: ClosedPlaces, workspace: string, failed: boolean, stderr: string, after: AfterCommand): string {
   const notes = [...after.notes];
   if (failed && refusedByFence(stderr)) {
-    const at = places.filter(path => stderr.includes(shown(workspace, path)) || (!isGit(path) && stderr.includes(basename(path))));
+    const at = places.filter(path => hidesName(isGit(path) ? [shown(workspace, path)] : [shown(workspace, path), basename(path)], stderr));
     if (at.some(isGit) || /\.git\/(hooks|config|commondir)/.test(stderr)) notes.push("commands cannot change Git's hooks and settings here. Do it in your own terminal.");
     const other = at.find(path => !isGit(path));
     if (other !== undefined) notes.push(`commands cannot change ${shown(workspace, other)} here. A file tool can change it after a yes, or you do it in your own terminal.`);

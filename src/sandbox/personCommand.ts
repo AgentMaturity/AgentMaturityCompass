@@ -22,6 +22,7 @@ import { fenceUntrusted } from "../utils/untrustedFence.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { fencedRun, shellFence } from "./fencedRun.js";
 import type { SandboxBackend, SandboxOutcome } from "./sandboxTypes.js";
+import { FenceStop } from "./writeGrant.js";
 
 export const PERSON_COMMAND = "PERSON_COMMAND";
 /** What goes along with a message at most, for all commands before it together. */
@@ -29,10 +30,11 @@ export const OUTPUT_FOR_CHAT_BYTES = 32_768;
 const LONGEST_MS = 10 * 60_000;
 
 /** Its words are for the person. */
-export class PersonCommandRefused extends Error { constructor(message: string) { super(message); this.name = "PersonCommandRefused"; } }
+export class PersonCommandRefused extends FenceStop { constructor(message: string) { super(message); this.name = "PersonCommandRefused"; } }
 
 export const COMMANDS_OFF = "Commands are off in this folder. An owner switches them on under What an AI may do.";
 export const NO_FENCE = "A command of your own runs only inside the fence here, and there is none on this computer. Use your own terminal.";
+export const RULES_UNCHECKED = "AMC cannot check the signed rules of this folder, so no command runs. An owner looks at them with amc tools verify.";
 const NEVER = "The rules of this folder never allow this command. Use your own terminal.";
 const NOT_LISTED = "The rules of this folder allow only some commands, and this is not one of them. Use your own terminal.";
 
@@ -51,7 +53,7 @@ export function assertPersonAtTerminal(workspace: string): void {
 export function signedCommands(workspace: string): { readonly tool: ToolDefinition; readonly policySha256: string } {
   if (workspaceTrustVerdict(workspace).state !== "trusted") throw new PersonCommandRefused("This computer does not trust this folder yet, or its rules changed since. Look at them, then type amc trust workspace.");
   const { signatureValid, config, digestSha256 } = loadVerifiedToolsConfigSnapshot(workspace);
-  if (!signatureValid || !config || !digestSha256) throw new PersonCommandRefused("AMC cannot check the signed rules of this folder, so no command runs. An owner looks at them with amc tools verify.");
+  if (!signatureValid || !config || !digestSha256) throw new PersonCommandRefused(RULES_UNCHECKED);
   const tool = findToolDefinition(config, "bash");
   if (!tool) throw new PersonCommandRefused(COMMANDS_OFF);
   if (managedFloorDenial(loadManagedState(), { name: "bash", definition: tool, declaredClass: tool.actionClass, requestedMode: "EXECUTE" }) !== undefined) {

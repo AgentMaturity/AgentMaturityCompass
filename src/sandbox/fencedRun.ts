@@ -9,7 +9,7 @@ import type { ToolDefinition } from "../toolhub/toolsSchema.js";
 import { bwrapBackend } from "./bwrapBackend.js";
 import { withCommandHome } from "./commandHome.js";
 import { watchedNetwork } from "./egress/sessionEgress.js";
-import { quoteEntries } from "./egress/shellEgressProxy.js";
+import { allowInSignedRules } from "./egress/shellEgressProxy.js";
 import { runRemoteShell } from "./remoteExecution.js";
 import { SandboxRunner } from "./sandboxRunner.js";
 import type { SandboxBackend, SandboxOutcome, SandboxPolicy, ShellEgressRow } from "./sandboxTypes.js";
@@ -41,7 +41,7 @@ export async function fencedRun({ workspace, command, timeoutMs, tool, policySha
   const { nativeShellSandboxPolicy } = await import("./nativeSandboxPolicy.js");
   const root = realpathSync(workspace);
   const policy: SandboxPolicy = { ...nativeShellSandboxPolicy(workspace, timeoutMs, signal, [], policySha256), egressScope: { workspace, agentId }, onEgress,
-    egressHowToAllow: entries => `add ${quoteEntries(entries)} under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign` };
+    egressHowToAllow: allowInSignedRules };
   const remote = tool.nativeSandbox?.remote;
   if (remote !== undefined) return runRemoteShell(remote, { script: command, workspace, cwd: root, policy });
   const run = (extra: Partial<SandboxPolicy>) => new SandboxRunner({ backends: [backend] }).run(["/bin/sh", "-c", command], root, { ...policy, ...extra });
