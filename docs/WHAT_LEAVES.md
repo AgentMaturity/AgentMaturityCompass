@@ -41,7 +41,7 @@ Below stands what went out in the last 30 days: the place, how often, how often 
 
 ## Who sees what
 
-Everybody who may open the console sees which ways are open. Only an owner sees the names of the places. Only owners and auditors see what went out, because it also tells about the chats of others. In a terminal, `amc leaves` answers a person and not an AI.
+Everybody who may open the console sees which ways are open, also before there is an account. Only an owner sees the names of the places. Only owners and auditors see what went out, because it also tells about the chats of others. In a terminal, `amc leaves` answers a person and not an AI.
 
 AMC shows only the name of a computer or a company. It never shows a key, a header or a whole address.
 

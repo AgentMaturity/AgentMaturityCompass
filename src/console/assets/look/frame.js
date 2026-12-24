@@ -43,7 +43,7 @@ import { PLACES, workspaceName } from "./places.js";
 /** When a session ends, the frame empties every page. Decision pages handle their own cleanup. */
 const EMPTY_THEMSELVES = ["approvals", "memory"];
 /** What a person without an account may use. Every other page says what will stand there and how to get it. */
-const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations", "connect", "example"];
+const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations", "connect", "example", "leaves"];
 /** What the example cannot show, because it has no account and no owner. */
 const NOT_IN_PRACTICE = ["about-you", "skills", "bring", "users", "profile", "house-rules", "example"];
 

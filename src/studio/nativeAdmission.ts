@@ -191,6 +191,8 @@ const THIS_COMPUTER_ROUTES = [
   /^GET \/(?:agents|status|benchmarks\/stats|industry-packs\/list|onboarding\/status|api\/v1\/a4\/(?:projects|options))$/,
   // The settings with what AMC came with, and what an AI takes of them. This browser keeps the changes until there is an account.
   /^GET \/api\/v1\/settings(?:\/chat)?$/,
+  // Which ways out of this computer are open, without the names of the places. What went out stays closed.
+  /^GET \/api\/v1\/leaves$/,
   // The chat list, choices, words and recorded history.
   /^GET \/api\/v1\/native-tasks(?:\/(?:options|[a-f0-9]{64}(?:\/(?:timeline|live))?))?$/,
   // Chat actions only. The body and stored task get their own execution checks.
