@@ -25,7 +25,8 @@ import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
 import { eligibleStudioTools } from "../agent/nativeToolSelection.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
-import { verificationNotice, verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
+import { verificationNotice } from "./nativeTaskVerdict.js";
+import { nativeTaskSealing } from "./nativeTaskSealing.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { chatProgram } from "./nativeTaskLaunch.js";
 import { settingsForChat } from "./nativeTaskSettings.js";
@@ -179,7 +180,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       entry.descriptor = descriptor;
     });
   }
-  const { refresh, settledRefresh, observedTrialClose } = nativeTaskReads(workspace);
+  const reads = nativeTaskReads(workspace), { refresh, settledRefresh, observedTrialClose } = reads;
+  const { seal, endFor, verifyEntry } = nativeTaskSealing({ ...reads, workspace, operatorTrust, persist, retireLease, view });
   function reconcileClosedClient(entry: Entry): void {
     // Never infer process death from elapsed time or an RPC failure. Preparation,
     // turn settlement and explicit cleanup retain their own handles until done.
@@ -368,50 +370,6 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           if (why !== undefined) entry.error = stopOutcomeWords({ workspace, ...entry.descriptor }, entry.withdrawal, entry.state === "failed" ? entry.error : null, why); } }
     })();
     return entry.finishing;
-  }
-  /** Ends the chat's process the regular way, which seals its record. */
-  async function seal(entry: Entry): Promise<void> {
-    if (!entry.client) return;
-    await entry.client.close(); entry.client = undefined; entry.session = undefined; entry.processCleanupConfirmed = true;
-    if (await settledRefresh(entry) && entry.projection?.closed) persist(entry, { closed: true });
-  }
-  /** Another chat goes on in place of this one. Without a process it only stays released: resume, then verify, closes its record. */
-  async function endFor(entry: Entry, continuedBy: string): Promise<void> {
-    persist(entry, { continuedBy });
-    if (!entry.client || entry.finishing || entry.state === "verifying") return;
-    entry.state = "verifying";
-    try { await seal(entry); } finally { entry.state = entry.descriptor.closed ? "closed" : "released"; entry.projectionAt = 0; retireLease(entry); }
-  }
-  async function verifyEntry(entry: Entry): Promise<NativeTaskView> {
-    if (entry.state === "verifying") return view(entry);
-    if (entry.turn || entry.finishing || entry.state === "starting") throw new NativeTaskServiceError("VERIFY_BUSY", 409, "Wait for the active operation before verifying.");
-    if (!entry.descriptor.sessionId) throw new NativeTaskServiceError("NO_SESSION", 409, "No native session was recorded to verify.");
-    entry.state = "verifying";
-    entry.pinOnlyMessage = undefined;
-    try {
-      await seal(entry);
-      if (await observedTrialClose(entry)) persist(entry, { closed: true });
-      const d = entry.descriptor, trust = operatorTrust();
-      if ((d.trial?.practice || d.trial?.checksDigest) && d.closed && d.sessionId && !d.lastFailure)
-        await (await import("./nativeTrialManifest.js")).finalizeReviewedTrial(workspace, d, trust);
-      entry.projectionAt = 0; const verificationHead = refresh(entry) ? entry.projection?.storeHeadEventHash : undefined;
-      // P0-51/P0-14: use the operator's trust, even for the anchored prefix of Studio's open gateway (nativeTaskVerdict.ts).
-      const verdict = await verifyNativeTaskEvidence(workspace, entry.descriptor.sessionId, trust);
-      entry.projectionAt = 0;
-      const sameHead = refresh(entry) && verificationHead !== undefined && verificationHead === entry.projection?.storeHeadEventHash;
-      const passed = verdict.verification !== "failed";
-      // The verdict and finalization come from the verifier's one read; it counts only if the authenticated store head
-      // was the same before and after that read. A writer appending meanwhile makes it fail, never pass, and says so beside any verdict (P0-62).
-      entry.verification = !passed || !sameHead ? "failed" : verdict.verification;
-      entry.verificationStoreHead = sameHead ? verificationHead : undefined;
-      entry.verificationScope = verdict.scope;
-      const missingPin = verdict.verificationReason === "MONITOR_PIN_REQUIRED" && verdict.error;
-      if (sameHead && missingPin) entry.pinOnlyMessage = missingPin;
-      // Keep pin instructions apart from cleanup failures. A later read may withdraw the instruction.
-      entry.error = sameHead ? (missingPin ? null : verdict.error) : [missingPin ? "The signer could not be confirmed." : verdict.error, "Recorded history changed during verification. Refresh and explicitly verify the current snapshot; the earlier verdict is not current."].filter(Boolean).join(" ");
-    } catch { entry.verification = "failed"; entry.error = "Cold native verification did not complete. No verified result is claimed."; }
-    finally { entry.state = entry.descriptor.closed ? "closed" : "released"; entry.projectionAt = 0; retireLease(entry); }
-    return view(entry);
   }
   async function dispatch(entry: Entry, input: PreparedNativeTaskInput, assertCurrent?: () => void): Promise<void> {
     if (!entry.session) throw new NativeTaskServiceError("NOT_ACTIVE", 409, "This chat is not running, so your message was not sent. Send it again.");
