@@ -4,6 +4,7 @@ import { interactiveOperator, operatorRefusalText } from "./vault/operatorContex
 import { registerManagedCommands } from "./cli-managed-commands.js";
 import { registerSkillsCommands } from "./cli-skills-commands.js";
 import { registerHarnessCommands } from "./cli-harness-commands.js";
+import { registerFoldersCommand } from "./cli-folders-command.js";
 import { registerRulesCommands } from "./cli-rules-commands.js";
 
 /**
@@ -19,6 +20,7 @@ export function registerSandboxCommands(program: Command): void {
   registerSkillsCommands(program);
   registerHarnessCommands(program); // HP-35
   registerRulesCommands(program); // HL-03
+  registerFoldersCommand(program);
   const trust = program.commands.find(command => command.name() === "trust");
   if (trust === undefined) throw new Error("amc trust workspace needs the trust command group registered first");
   trust.command("workspace")

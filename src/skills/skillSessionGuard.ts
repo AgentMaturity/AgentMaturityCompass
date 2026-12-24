@@ -6,6 +6,7 @@ import { cleanLabel } from "../utils/untrustedFence.js";
 import { ensureContainedDir, readContainedOrNull, removeContained, writeContained } from "../utils/containedFs.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 import type { Skill } from "./skillCatalog.js";
+import { readyAsWritten } from "./readyTasks.js";
 import { snapshotSkills, watchedDigest, type SkillSnapshot } from "./skillRootWalk.js";
 import { markSkills, realSkillPath } from "./skillTrustStore.js";
 
@@ -96,6 +97,8 @@ export class SkillSessionGuard {
   /** Null when this skill may load now; otherwise AMC's reason, and the skill is marked. */
   check(skill: Skill): string | null {
     if (this.broken !== null) return `no skill loads for the rest of this session: ${this.broken}`;
+    const ready = readyAsWritten(skill);
+    if (ready !== null) return ready ? null : `skill "${cleanLabel(skill.name)}" is not the one that comes with AMC, so it does not load`;
     const path = realSkillPath(skill.directory ?? skill.sourcePath), now = watchedDigest(skill);
     if (this.baseline[path] === now) return null;
     this.mark(path, skill.name, now, "check-at-use");
