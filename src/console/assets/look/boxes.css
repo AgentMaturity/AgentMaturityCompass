@@ -93,6 +93,7 @@ dialog::backdrop {
 .k-cols li { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--line-2); }
 .k-cols li.off { color: var(--ink-3); }
 .k-cols small { display: block; font-size: 14px; }
+.k-none { color: var(--ink-3); font-size: 14px; }
 .k-caps { display: flex; flex: none; gap: 5px; }
 .k-caps kbd { min-width: 26px; padding: 5px 8px; color: inherit; font-size: 13px; text-align: center; }
 
