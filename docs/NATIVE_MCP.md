@@ -170,7 +170,7 @@ When the service wants a sign-in, **Look at its tools** leads to that first, and
 
 A service that wants a sign-in has **Sign in** or **Sign out** on its page under **Tool programs**.
 
-1. A service may want to know which program asks. The page says that AMC sends its name and this computer's return address, and nothing about you, and it names the host that gets them. Nothing goes there before you tick **Allow it**. When that host belongs to an AI company, AMC sends nothing, and you need a key or a client ID of the service.
+1. A service may want to know which program asks. The page says that AMC sends its name and this computer's return address, and nothing about you, and it names the host that gets them. Nothing goes there before you tick **Allow it**. When that host belongs to an AI company that AMC knows, AMC sends nothing, and you need a key or a client ID of the service.
 2. The page shows the rights that the service asks for, and a link to its sign-in page. AMC opens nothing itself. You sign in there, and AMC does not see your password.
 3. AMC waits for up to five minutes and goes on by itself. The window of the service says at the end whether it worked. When nobody finishes, or the answer does not belong to this sign-in, nothing changes and the page says so.
 
@@ -240,7 +240,7 @@ amc mcp logout notion    # forget the sign-in on this computer
 amc mcp test             # every server that this folder allows; amc mcp test notion for one
 ```
 
-- A service may want to know which program asks. AMC sends its name and this computer's return address only after you type `yes`, once for each service, and never without a person. The question names the host that gets them. AMC never sends them to an AI company, also not after a yes. If the service signs in only programs that it knows, ask it for a client ID and add `--client-id <id>`.
+- A service may want to know which program asks. AMC sends its name and this computer's return address only after you type `yes`, once for each service, and never without a person. The question names the host that gets them. AMC does not send them to an AI company that it knows, also not after a yes. If the service signs in only programs that it knows, ask it for a client ID and add `--client-id <id>`.
 - `logout` calls nobody, so it works without a network. Two servers at one service share a sign-in; AMC names the other one first. The service may still list AMC in your account there.
 - The signed record gets a row for each sign-in and sign-out, with the address of the service and the rights that it gave. The token is in neither the record nor the settings.
 - `test` starts no server without a yes of this folder, and changes nothing. It says “works”, “wants a sign-in”, “changed since your yes” with the names of the tools, or “did not start” with the program's last words. Those words are shown to you, with hidden characters made visible. They are left out of `--json` and of the record.
