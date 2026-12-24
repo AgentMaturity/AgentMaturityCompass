@@ -106,6 +106,9 @@ export function assertDeletable(workspace: string, chat: ChatToDelete): void {
     refuse("DELETE_LARGE_FILE", "This chat holds a very large file. AMC cannot take it out yet. You can close the chat for good.");
   if (rows.some(row => row.event_type.startsWith("tool/")) || chat.earlier.some(part => part.tools !== "none"))
     refuse("DELETE_WORKED", "This chat worked in a folder or on the web. Its words are part of the record of that work, so AMC keeps them.");
+  // Two chats with the same message share one such file, and the clean-up finds a file only by its blob_ref.
+  if (rows.some(row => !row.blob_ref && (row.payload_path ?? row.canonical_payload_path)))
+    refuse("DELETE_NOT_LOCKED", "This folder kept words of this chat in files without a lock, and AMC cannot take those out yet. You can close the chat for good.");
   assertNoWordsInRows(rows);
   assertKeptLongEnough(workspace, rows);
   assertNotHeld(workspace, sessionIds);
