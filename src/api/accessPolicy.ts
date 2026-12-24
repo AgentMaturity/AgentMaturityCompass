@@ -188,6 +188,8 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     if (pathname === "/api/v1/config/logs") {
       return { access: "verify", roles: [...VERIFIER_ROLES] };
     }
+    // Who changed the rules when: personal data, so it goes to owners and auditors.
+    if (pathname === "/api/v1/policy/ai-rules/earlier") return { access: "attest", roles: [...ATTESTER_ROLES] };
     // P2-22: reviewer timing is personal data (owner only); a review packet goes to auditors and owners.
     if (pathname === "/api/v1/operator/review-timing/export") {
       return { access: "owner", roles: [...OWNER_ROLES] };
