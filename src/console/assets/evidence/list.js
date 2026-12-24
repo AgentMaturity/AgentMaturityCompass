@@ -29,8 +29,8 @@ const top = ({ firstAt, records, owner, operator, agent }) => {
     <a class="btn" href="./assets/desktop-check.html">Check a file</a></div></div>`;
 };
 
-const row = (record) => html`<li><a class="e-row" href="${recordLink(record.id)}"><time datetime="${new Date(record.at).toJSON()}">${clock(record.at)}<span
-  class="pro">${exactClock(record.at).slice(5)}</span></time><span class="e-mark">${mark(record.strength, 30)}</span><strong>${bare(record.sentence)}</strong>
+const row = (record) => html`<li><a class="e-row" href="${recordLink(record.id)}"><time datetime="${new Date(record.at).toJSON()}"><span class="simple-only">${clock(record.at)}</span><span
+  class="pro">${exactClock(record.at)}</span></time><span class="e-mark">${mark(record.strength, 30)}</span><strong>${bare(record.sentence)}</strong>
   <span class="e-how">${record.agentName && html`<span>${record.agentName}</span>`}<span>${strengthName(record.strength)}</span></span>
   <code class="pro e-print">${record.fingerprint.slice(0, 16)}</code>${sign("open")}</a></li>`;
 
