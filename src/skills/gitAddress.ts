@@ -1,4 +1,5 @@
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
+import { isEgressRefusal } from "../residency/checkEgress.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import { checkGitPluginSource, withFetchedPlugin, type FetchedPlugin, type GitPluginSource, type PickedFiles } from "./pluginGitFetch.js";
 
@@ -60,6 +61,7 @@ export async function fetchFrom<T>(source: GitPluginSource, workspace: string, u
   try { return await withFetchedPlugin(source, resolveAmcHome(), workspace, use, { inServer: true, ...(pick && { pick }) }); }
   catch (error) {
     if (error instanceof StepRefusal) throw error;
+    if (isEgressRefusal(error)) throw refuse("ADDON_NOT_FETCHED", "The rules of this workspace do not let AMC ask this address. An owner sees which ways are open under What leaves this computer.");
     const said = error instanceof Error ? error.message : "";
     throw refuse("ADDON_NOT_FETCHED", REASONS.find(([pattern]) => pattern.test(said))?.[1] ?? "AMC could not take this.");
   } finally { fetching = false; }

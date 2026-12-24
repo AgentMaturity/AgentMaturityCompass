@@ -15,6 +15,7 @@ import { chatFile } from "../studio/nativeTaskExport.js";
 import { LONGEST_SEARCH, searchChats } from "../studio/nativeTaskSearch.js";
 import { NativeTaskServiceError, type NativeTaskActor } from "../studio/nativeTaskTypes.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
+import { takeOut } from "../you/takeOut.js";
 import { listChats, type ChatList, type ChatRow } from "../session/chatRows.js";
 import { assertNativeExecutionIdentity } from "../studio/nativeAdmission.js";
 import { readNativeTaskProjection } from "../studio/nativeTaskProjection.js";
@@ -106,6 +107,15 @@ export async function handleChatsRoute(
       const session = own ? own.sessionId : oneOfTerminal(me, number).sessionId;
       if (session === null) throw new NativeTaskServiceError("NO_SESSION", 409, "Nothing was said in this chat yet, so there is nothing to save.");
       apiSuccess(res, chatFile(workspace, session, as));
+    } else if (pathname === `${PREFIX}/take-out` && method === "GET") {
+      // The session of this computer sees plain chats only, and no lines and settings of an account.
+      if (native.admissionActor?.thisComputer) throw new NativeTaskServiceError("CHAT_PRIVATE", 403, "Sign in with your account to save everything of yours.");
+      let left = false;
+      const still = (): void => { left ||= context.revalidateAuthority?.() === false; if (left) throw new Error("the person signed out"); };
+      try {
+        const { zip } = await takeOut({ workspace, person, signedIn: person, still });
+        res.writeHead(200, { "content-type": "application/zip", "content-disposition": 'attachment; filename="amc-my-things.zip"' }).end(zip);
+      } catch (error) { if (!left) throw error; } // the check has answered the request
     } else if (DELETE.test(pathname) && (method === "GET" || method === "POST")) {
       const me = actor(), number = DELETE.exec(pathname)![1]!, descriptors = new NativeTaskDescriptors(workspace), all = descriptors.list(true);
       const mine = all.filter(chat => visible(me, chat)), task = mine.find(chat => chat.taskId === number);

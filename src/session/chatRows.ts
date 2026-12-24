@@ -12,6 +12,7 @@ import { getMode } from "../mode/mode.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { chatMarks, markChats, type ChatMark } from "../studio/nativeTaskLocalData.js";
 import { firstWordsIn, nameOf, nativeTaskNames, noWordsLeft, REMOVED, UNREADABLE, WORDS_DELETED, WORDS_REMOVED } from "../studio/nativeTaskNames.js";
+import { isPrivate } from "../studio/nativeTaskPrivate.js";
 import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
 import type { EvidenceEvent } from "../types.js";
 import { pathExists } from "../utils/fs.js";
@@ -39,6 +40,8 @@ export interface ChatRow {
   readonly away: boolean;
   /** The project that the person gave it. */
   readonly project?: string;
+  /** Its words go when the person ends it. */
+  readonly private?: true;
 }
 export interface ChatList {
   /** Newest first, the put-away ones among them. */
@@ -133,7 +136,7 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
     const { taskId, sessionId, provider, model, revision, updatedAt, closed, pendingTurn } = chat.descriptor, session = sessions.get(sessionId ?? "");
     return { number: taskId, sessionId, name: names.title(chat), begun: "browser", ai: { provider, model }, at: Math.max(updatedAt, session?.updatedAt ?? 0),
       // The page keeps the record open for a while after an answer. Only an answer that is being written stands in the way.
-      messages: revision, state: closed ? "closed" : session && (pendingTurn || session.state !== "active") ? stateOf(session) : "open", away: put(taskId, revision), ...project(taskId) } satisfies ChatRow;
+      messages: revision, state: closed ? "closed" : session && (pendingTurn || session.state !== "active") ? stateOf(session) : "open", away: put(taskId, revision), ...project(taskId), ...(isPrivate(chat.descriptor) && { private: true as const }) } satisfies ChatRow;
   });
 
   // Without the records of the browser chats AMC cannot leave them out here, and one of them can be somebody else's.

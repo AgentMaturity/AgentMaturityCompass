@@ -152,7 +152,7 @@ const OPS_RULES: Rules = [
   [/^retention\.(prunePayloadsAfterDays|keepArchiveSegmentsDays)$/, FLOOR],
   [/^retention\.privateChats$/, TRUE_WEAKER], // it only closes private chats, so false is the stricter value
   [/^retention\.pruneGuardEventsAfterDays$/, { kind: "floor", absent: Infinity }], // absent: never pruned
-  [/^(encryption\.(blobEncryptionEnabled|reencryptOnRotate)|backups\.requireEncryptedBackups)$/, FALSE_WEAKER],
+  [/^(onlyAis|encryption\.(blobEncryptionEnabled|reencryptOnRotate)|backups\.requireEncryptedBackups)$/, FALSE_WEAKER],
   [/^(encryption\.keyRotationDays|backups\.maxBackupAgeDaysWarning)$/, CEILING],
   [/^backups\.excludePaths$/, ADDED_WEAKER],
   [/^backups\.includePaths$/, REMOVED_WEAKER],

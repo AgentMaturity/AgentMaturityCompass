@@ -198,6 +198,8 @@ const THIS_COMPUTER_ROUTES = [
   /^GET \/api\/v1\/settings(?:\/chat)?$/,
   // What the open folder brings along: names only. The yes needs an account.
   /^GET \/api\/v1\/folders\/here$/,
+  // Which ways out of this computer are open, without the names of the places. What went out stays closed.
+  /^GET \/api\/v1\/leaves$/,
   // The chat list, choices, words and recorded history.
   /^GET \/api\/v1\/native-tasks(?:\/(?:options|[a-f0-9]{64}(?:\/(?:timeline|live|memory))?))?$/,
   // Chat actions only. The body and stored task get their own execution checks.

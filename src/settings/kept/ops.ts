@@ -1,10 +1,16 @@
-/** `.amc/ops-policy.yaml`: copies of the workspace, how long things stay, and tidying up. */
+/** `.amc/ops-policy.yaml`: which ways out are open, copies of the workspace, how long things stay, and tidying up. */
+import { readFileSync } from "node:fs";
 import YAML from "yaml";
+import { z } from "zod";
 import { configWeakenings } from "../../domains/operatingProfiles/operatingProfileActivation.js";
-import { opsPolicyPath, opsPolicySchema, readVerifiedOpsPolicy, replaceOpsPolicyAsync, type OpsPolicy } from "../../ops/policy.js";
+import { opsPolicyPath, opsPolicySchema, opsPolicySigPath, readVerifiedOpsPolicy, replaceOpsPolicyAsync, type OpsPolicy } from "../../ops/policy.js";
 import { RegimeRetentionRefused } from "../../ops/retention/regimeRetention.js";
 import { pathExists } from "../../utils/fs.js";
 import { keeper } from "./keeper.js";
+
+/** The signature itself was checked right before. */
+const signedTime = (workspace: string): number | null =>
+  z.object({ signedTs: z.number() }).safeParse(JSON.parse(readFileSync(opsPolicySigPath(workspace), "utf8"))).data?.signedTs ?? null;
 
 export const opsKeeper = keeper<OpsPolicy>({
   file: ".amc/ops-policy.yaml", make: "amc ops init",
@@ -12,6 +18,12 @@ export const opsKeeper = keeper<OpsPolicy>({
     "rules.private-chats": {
       at: "opsPolicy.retention.privateChats", group: "rules", title: "Private chats", pro: true, help: "Whether people may open a chat whose words AMC deletes when they end it.",
       find: "private incognito temporary chat delete history", takesEffect: "now", control: { kind: "switch", default: true }
+    },
+    "privacy.only-ais": {
+      at: "opsPolicy.onlyAis", group: "privacy", title: "Reach only the AIs",
+      help: "AMC refuses sites, tool servers on other computers, messages, traces, add-ons from an address and the look for a newer version.",
+      careful: "Agents cannot search or open the web then. Programs that run on this computer, such as a tool server or Claude Code, can still go out on their own. A second signer and your own database for records also stay open.",
+      find: "quiet offline internet web network block close leaves egress private", takesEffect: "now", control: { kind: "switch", default: false }
     },
     "records.copy-warning": {
       at: "opsPolicy.backups.maxBackupAgeDaysWarning", group: "records", title: "When a copy is too old",
@@ -37,7 +49,7 @@ export const opsKeeper = keeper<OpsPolicy>({
   read: workspace => {
     if (!pathExists(opsPolicyPath(workspace))) return null;
     const { bytes, sha256 } = readVerifiedOpsPolicy(workspace);
-    return { bytes, digest: sha256 };
+    return { bytes, digest: sha256, signedAt: signedTime(workspace) };
   },
   parse: bytes => {
     const { opsPolicy } = opsPolicySchema.parse(YAML.parse(bytes.toString("utf8")));

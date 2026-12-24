@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { copyTree, IMPORT_LIMITS } from "../importers/configImport.js";
+import { checkScopedEgress } from "../residency/checkEgress.js";
 import { ensureContainedDir } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -121,7 +122,7 @@ function markOf(tree: string): string {
 /**
  * Fetch, check and copy the plugin, hand it to `use`, then remove the temporary folder whatever happened (only the one
  * this call created). The exact git argv: see the module comment and gitConfig / gitEnv above. The URL and commit are
- * checked again here, so no caller can skip that. `internal.localRemoteForTests` lets a test fetch from a local
+ * checked again here, so no caller can skip that, and so are the rules about where AMC may go. `internal.localRemoteForTests` lets a test fetch from a local
  * repository folder (git's file protocol, and no other); the command line and the environment cannot set it.
  * `internal.pick`: only these files, and `tree` is then the checkout itself: the caller reads it with readSkillFolder, which
  * refuses links and special files once more. `internal.inServer`: Studio ends in its own way on Ctrl-C, so only the folder is removed then.
@@ -129,7 +130,10 @@ function markOf(tree: string): string {
 export async function withFetchedPlugin<T>(source: GitPluginSource, home: string, workspace: string,
   use: (fetched: FetchedPlugin) => Promise<T>, internal: { readonly localRemoteForTests?: true; readonly inServer?: true; readonly pick?: PickedFiles } = {}): Promise<T> {
   const protocol: Protocol = internal.localRemoteForTests === true ? "file" : "https";
-  if (protocol === "https") checkGitPluginSource(source.url, source.commit);
+  if (protocol === "https") {
+    checkGitPluginSource(source.url, source.commit);
+    checkScopedEgress(workspace, "network-tool", source.url, { dataClasses: null, purpose: null });
+  }
   else if (!isAbsolute(source.url) || /[^\x21-\x7e]/.test(source.url) || !COMMIT.test(source.commit)) throw new Error("the local repository must be an absolute path and the commit a 40-character commit id");
   mkdirSync(home, { recursive: true, mode: 0o700 });
   assertOutside(home, workspace);

@@ -20,6 +20,10 @@ export const NEWS = [
       { title: "Skills", text: "Keep a way of working and use it again. AMC can turn a finished answer into one.", page: "./skills" },
       { title: "Bring your things", text: "Look through notes and skills from Claude Code or Codex and take what you want. Keys stay behind.", page: "./bring" },
       { title: "You say yes", text: "An agent that wants to change or send something waits for a person. You read the whole request first.", page: "./approvals" },
+      { title: "Rules for your AIs", text: "Say in plain words what an AI may do alone, what it asks first and what it may never do. Set limits for its work.", page: "./ai-rules" },
+      { title: "Notices and shortcuts", text: "AMC can tell you when an answer is ready or a decision waits. The Help box shows the keys.", page: "./settings" },
+      { title: "What leaves this computer", text: "See every way out and what went out. One switch lets AMC reach only the AIs.", page: "./leaves" },
+      { title: "Take your things with you", text: "Save your chats, your settings and what AMC keeps about you as one file.", page: "./settings#privacy" },
       { title: "Look after AMC", text: "AMC says in plain words what is wrong, repairs what it can, and makes a report for somebody who helps.", page: "./settings#computer" }
     ],
     before: [

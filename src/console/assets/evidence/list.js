@@ -11,6 +11,7 @@ import { group, lede } from "../look/parts/facts.js";
 import { askAgents, askFiles, askNames, askRecords, merge, nextStep, today } from "./ask.js";
 import { drawer } from "./folders.js";
 import { GROUPS, moreActs, openGroup } from "./more.js";
+import { maySave, summaryActs } from "./summary.js";
 import { KINDS, bare, chainWords, clock, count, day, exactClock, found, important, midnight } from "./words.js";
 
 const POLL = 30_000;
@@ -18,7 +19,7 @@ const recordLink = (id) => `./evidence?record=${encodeURIComponent(id)}`;
 
 /* ---- what stands on the page ---- */
 
-const top = ({ firstAt, records, owner, operator, agent }) => {
+const top = ({ firstAt, records, owner, operator, agent, roles }) => {
   const words = firstAt !== null ? lede("AMC wrote down what it saw.", "What do you want to show?", "A case file puts the results for one reader in one sealed file.")
     : lede(records.length ? "AMC wrote down what you did." : "Nothing is recorded yet.", "The example makes your first record of an agent.",
       "It takes about three minutes. The data is made up, and no AI runs.");
@@ -26,6 +27,7 @@ const top = ({ firstAt, records, owner, operator, agent }) => {
   return html`<div class="e-top">${words}<div class="actions">
     ${example && btn("Go on with the example", { to: "./a4?try=1", go: true })}
     ${owner ? btn("Make a case file", { to: agent ? `./auditBinder?agent=${encodeURIComponent(agent)}` : "./auditBinder", go: !example, icon: "plus" }) : html`<p class="soft">An owner can make a case file.</p>`}
+    ${maySave(roles) && firstAt !== null && btn("Save a summary", { act: "summary" })}
     <a class="btn" href="./assets/desktop-check.html">Check a file</a></div></div>`;
 };
 
@@ -222,7 +224,7 @@ async function saving(work) {
 }
 
 export const acts = {
-  ...moreActs,
+  ...moreActs, ...summaryActs,
   kind: (kind, _, api) => search(api, { kind }),
   retry: (_, __, api) => search(api, {}),
   all(_, __, api) {

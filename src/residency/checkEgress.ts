@@ -12,6 +12,7 @@ import type { DeploymentProfile } from "../catalog/compiler/types.js";
 import { isReviewedDeviceTransport, ON_DEVICE_ORIGIN, ON_DEVICE_PATH } from "../llm/providers/onDevice.js";
 import { aiRoute, declaredAiMatches, ownerAi } from "./allowedAis.js";
 import { isDeviceDestination } from "./deviceDestination.js";
+import { onlyAisRefusal } from "./onlyAis.js";
 import { stubProviderTransport, isBuiltInRehearsal, STUB_DISPATCH_URL, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { OFFLINE_REHEARSAL, EGRESS_CHANNELS, type CheckEgressInput, type DestinationRecordV1, type DestinationRegistryV1, type EgressChannel,
@@ -177,7 +178,12 @@ function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTrans
 export function checkEgress(input: CheckEgressInput, transport?: HttpTransport): Accepted {
   if (typeof input.workspace !== "string" || !input.workspace.trim()) return block(input, "registry_unverifiable", "workspace_scope_required");
   const call = { ...input, workspace: resolve(input.workspace) };
-  return evaluate(call, context(call, false), transport);
+  return outside(call, evaluate(call, context(call, false), transport));
+}
+/** A call that every other rule lets out still stays in where an owner lets AMC reach only the AIs. */
+function outside(input: CheckEgressInput, accepted: Accepted): Accepted {
+  const refusal = onlyAisRefusal(input);
+  return refusal === null ? accepted : block(input, "destination_unregistered", refusal.detail, [], undefined, refusal.cause);
 }
 /** Read-only comparison for the AI list. No transport runs and no guard event is created. */
 export function compareProvider(workspace: string, providerId: string, chatUrl?: string): boolean {
@@ -187,7 +193,7 @@ export function compareProvider(workspace: string, providerId: string, chatUrl?:
 /** Whether a page may not be opened, for "Would this run?". Read-only as well. */
 export function networkToolRefused(workspace: string, url: string): boolean {
   const input: CheckEgressInput = { workspace: resolve(workspace), channel: "network-tool", url, ...{ [heldComparison]: true } };
-  try { evaluate(input, context(input, false)); return false; } catch { return true; }
+  try { outside(input, evaluate(input, context(input, false))); return false; } catch { return true; }
 }
 
 /** One verified context per answer. An actual send always opens its own current context. */
@@ -216,7 +222,7 @@ export function checkScopedEgress(workspace: string | undefined, channel: Egress
   if (workspace !== undefined && (typeof workspace !== "string" || !workspace.trim())) return block({ workspace, channel, url }, "registry_unverifiable", "workspace_scope_required");
   const scoped = workspace ?? getWorkspaceScope();
   const input: CheckEgressInput = { ...details, workspace: resolve(scoped ?? process.cwd()), channel, url };
-  return evaluate(input, context(input, scoped === undefined));
+  return outside(input, evaluate(input, context(input, scoped === undefined)));
 }
 /** Preflight only. A 3xx response is returned without following, never reported as an undispatched residency denial. */
 export async function residencyFetch(workspace: string | undefined, channel: EgressChannel, url: string, init: RequestInit = {},

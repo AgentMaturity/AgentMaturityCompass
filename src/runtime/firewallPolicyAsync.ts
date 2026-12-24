@@ -20,8 +20,10 @@ type WriteInput = RuntimeFirewallChange & { workspace: string;
   seen?: string;
   /** Runs once everything is checked and signed, right before the policy changes. */
   beforePublish?: () => void };
-/** The policy as one text, the same for its file and for the digest of what an owner looked at. */
+/** The policy as the text of its file. */
 export const firewallPolicyBytes = (policy: RuntimeFirewallPolicy): Buffer => Buffer.from(JSON.stringify(policy, null, 2) + "\n");
+/** What an owner looked at. The time of the change is left out, so that the note of a change can name the policy that comes out of it. */
+export const firewallPolicyDigest = ({ updatedAt: _, ...policy }: RuntimeFirewallPolicy): string => sha256Hex(canonicalize(policy));
 export class FirewallPolicyChanged extends Error { constructor() { super("Somebody changed the filter meanwhile. Look at it again."); this.name = "FirewallPolicyChanged"; } }
 type MigrateInput = { workspace: string; approveLegacyArtifactKind: boolean; beforeLegacyCommit?: () => void;
   afterPendingCommit?: () => void; beforeCheckpointCommit?: () => void;
@@ -76,7 +78,7 @@ async function writeOnce(input: WriteInput, currentActor?: () => boolean) {
         + " Run 'amc firewall migrate-signature --approve-legacy-kind' for a verified legacy policy.");
       current = inspected.policy;
     }
-    if (fixed.seen !== undefined && (current === null || sha256Hex(firewallPolicyBytes(current)) !== fixed.seen)) throw new FirewallPolicyChanged();
+    if (fixed.seen !== undefined && (current === null || firewallPolicyDigest(current) !== fixed.seen)) throw new FirewallPolicyChanged();
     const policy = nextRuntimeFirewallPolicy(current, fixed);
     return { policy, plan: captureSignedControlJournalAppend({ workspace: fixed.workspace, controlKind: "runtime-firewall-policy",
       journalDir: runtimeFirewallPolicyJournalDir(fixed.workspace), previous, payload: policy, parsePayload: validateRuntimeFirewallPolicy }) };

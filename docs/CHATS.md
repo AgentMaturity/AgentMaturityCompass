@@ -171,6 +171,16 @@ AMC shows you the browser chats of the account that has the same name as your ac
 
 `--full` shows whole numbers for the other `amc session` commands. `--chats --json` gives the list to a program. `--json` alone gives the activity of other programs, as before.
 
+## Take everything of yours with you
+
+Open **Settings**, choose **Privacy and history**, then **Save my things**. AMC shows it to owners and operators, because only they can chat. In a terminal, type `amc me save` in the folder of the workspace. You get one zip with:
+
+- each of your chats with every word, as a page that opens in a browser
+- the list of your chats, with their names, AIs and projects
+- the sentences that AMC keeps [about you](ABOUT_YOU.md), and the settings that you chose
+
+The file is not locked, so whoever gets it can read it. AMC puts no key and no password in it. When you typed one into a chat, AMC hid it where it recognized it. What agents recorded belongs to the workspace and stays there. `read-me.txt` in the zip names what is not in it, for example a chat whose record did not pass its checks. A private chat is left out, because a copy would stay when you end it. In a folder with several accounts the chats of the terminal are left out, because their records do not say who wrote them. A folder whose rules keep the record encrypted gives no words.
+
 ## Where AMC keeps your order
 
 One file for each account, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`): `state/chats/<account number>.json`. It holds the number of each chat that you put away and how many messages it had then, and which chats are pinned. While an answer waits to be read, the number of messages before it stands there too, and so does the number of messages of an old chat that you brought back. The name that you give a chat of the terminal stands there too, with secrets hidden. So do your project names. The name of a browser chat is locked in its own signed record, like its messages. No other words are in the file. It is not signed, because your order says nothing about the work. A signed record of a chat never changes when you sort your list.
@@ -189,6 +199,7 @@ The file holds 2,000 marks at most. Without an account on this computer, or when
 | `GET /api/v1/chats/terminal/<number>?agentId=` | One of them, with its words and steps |
 | `POST /api/v1/chats/terminal/<number>/go-on?agentId=` | Copies it into a new chat: `{"clientRequestId":"<uuid>"}`. The same number gives the same copy |
 | `GET /api/v1/chats/<number>/page?agentId=&as=html` | The whole chat with every word, as a page or with `as=json` as JSON, and the fingerprint for the check |
+| `GET /api/v1/chats/take-out` | Everything of yours as one zip |
 | `GET /api/v1/chats/<number>/delete-words?agentId=` | Says whether AMC can delete the words of the chat, and what you should know first. Changes nothing |
 | `POST /api/v1/chats/<number>/delete-words?agentId=` | Deletes the words of a chat that is closed for good: `{"confirmed":true}` |
 

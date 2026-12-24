@@ -232,27 +232,16 @@
   font-size: 28px;
 }
 
-/* A word in the empty drawer: nothing here yet, or it did not load. */
+/* Instead of the drawer: nothing here yet, or it did not load. */
 .e-tag {
-  position: absolute;
-  top: 150px;
-  left: 50%;
-  z-index: 45;
-  display: grid;
-  justify-items: start;
-  gap: 6px;
-  width: min(360px, calc(100% - 32px));
-  margin-left: calc(min(360px, 100% - 32px) / -2);
-  padding: 22px 24px;
+  min-height: 24px;
+  margin: 28px 0 0;
+  color: var(--ink-2);
 }
 
 .e-tag strong {
-  font-size: 20px;
+  color: var(--ink);
   font-weight: 600;
-}
-
-.e-tag .btn {
-  margin-top: 8px;
 }
 
 .e-lost {
@@ -729,11 +718,6 @@
     content: none;
   }
 
-  .e-tag {
-    position: static;
-    margin: 16px;
-  }
-
   .e-list::before {
     left: 17px;
   }
@@ -805,3 +789,15 @@
 
 .e-front .e-reader { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .e-front:has(.e-reader) strong { -webkit-line-clamp: 2; }
+
+/* The box Save a summary. */
+#e-days {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  width: 100%;
+}
+
+#e-days .actions {
+  grid-column: 1 / -1;
+}
