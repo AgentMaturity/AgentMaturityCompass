@@ -10,7 +10,7 @@ const printedName = z.string().max(256).refine(name => /\p{L}/u.test(name) &&
 
 export const nameRequest = z.strictObject({ fullName: printedName });
 export const accountRequest = z.strictObject({ username: z.string().min(1), password: z.string().min(1),
-  roles: z.array(z.string()).min(1), fullName: z.string().optional() });
+  roles: z.array(z.string()).min(1), fullName: z.string().optional(), endsTs: z.number().int().optional() });
 
 export class NameConflict extends Error {
   constructor(message = "Someone already uses this name. Choose another one.") { super(message); }

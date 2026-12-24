@@ -14,7 +14,7 @@ import { currentRequestSession } from "./sessionAuthority.js";
 import { ofThisFolder, OLD_SESSION_COOKIE, parseCookieHeader, sessionCookie, issueSessionToken, issueSessionTokenAsync, verifySessionToken, type SessionPayload } from "./sessionTokens.js";
 import { hashPassword, padFailedVerify, passwordHashNeedsUpgrade, PasswordPolicyError, rehashPassword, verifyPassword } from "./passwordHash.js";
 import { vaultStatus } from "../vault/vault.js";
-import { createUserRecord, normalizeUsername, UsernamePolicyError, needsSecondStep, usersFileSchema, type SignInRule, type UserRecord, type UsersFile } from "./userSchema.js";
+import { asItCounts, createUserRecord, EndDayError, normalizeUsername, remainingOwner, UsernamePolicyError, needsSecondStep, usersFileSchema, type CountedUser, type SignInRule, type UserRecord, type UsersFile } from "./userSchema.js";
 import type { UserRole } from "./roles.js";
 import { enforceRoleOrAdmin, type AccessContext } from "./rbac.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
@@ -162,17 +162,18 @@ export function initUsersConfig(params: {
   return created;
 }
 
-export function listUsers(workspace: string): UserRecord[] {
+export function listUsers(workspace: string): CountedUser[] {
   return listVerifiedUsers(workspace).users;
 }
 
 /**
  * The users of a users.yaml whose signature verifies, parsed from the verified bytes, with the sha256 of the auditor
- * public key PEM that verified them. Throws when the file is missing or its signature does not verify.
+ * public key PEM that verified them. Throws when the file is missing or its signature does not verify. Each account as
+ * it counts now (asItCounts), so never save one of these.
  */
-export function listVerifiedUsers(workspace: string): { users: UserRecord[]; signerFingerprint: string } {
+export function listVerifiedUsers(workspace: string): { users: CountedUser[]; signerFingerprint: string } {
   const { config, signerPem } = loadSignedUsersConfig(workspace);
-  return { users: config.users.slice().sort((a, b) => a.username.localeCompare(b.username)), signerFingerprint: sha256Hex(Buffer.from(signerPem!, "utf8")) };
+  return { users: config.users.map(user => asItCounts(user)).sort((a, b) => a.username.localeCompare(b.username)), signerFingerprint: sha256Hex(Buffer.from(signerPem!, "utf8")) };
 }
 
 /**
@@ -189,7 +190,7 @@ export function addUser(params: {
   username: string;
   roles: UserRole[];
   password: string;
-  fullName?: string;
+  fullName?: string; endsTs?: number;
 }): UserRecord {
   return withUsersConfigLock(params.workspace, () => {
   const config = loadUsersConfig(params.workspace);
@@ -198,7 +199,7 @@ export function addUser(params: {
     username: params.username,
     roles: params.roles,
     passwordHash: hashPassword(params.password, { username: params.username }),
-    fullName: checkNames(config.users, params.username, params.fullName)
+    fullName: checkNames(config.users, params.username, params.fullName), endsTs: params.endsTs
   });
   const next: UsersFile = {
     ...config,
@@ -279,7 +280,7 @@ export interface UsersMutationOptions { onAudit?: (id: string | null) => void; a
 async function recorded<T extends UserRecord>(workspace: string, action: UserChange["action"], opts: UsersMutationOptions, record: T): Promise<T> {
   if (opts.actor) {
     const id = await recordUserChange(workspace, { action, username: record.username, userId: record.userId, roles: record.roles,
-      ...(action === "full-name" && { fullName: record.fullName }), actor: opts.actor });
+      ...(action === "full-name" && { fullName: record.fullName }), ...(action === "add" && record.endsTs !== undefined && { endsTs: record.endsTs }), actor: opts.actor });
     opts.onAudit?.(id);
   }
   return record;
@@ -292,7 +293,7 @@ class UsersLastOwnerError extends Error {
   constructor() { super("refused: this would leave no active OWNER"); this.name = "UsersLastOwnerError"; }
 }
 function assertOwnerRemains(users: readonly UserRecord[]): void {
-  if (!users.some((user) => user.status === "ACTIVE" && user.roles.includes("OWNER"))) throw new UsersLastOwnerError();
+  if (!users.some(remainingOwner)) throw new UsersLastOwnerError();
 }
 /** Another change of the accounts was saved in between, so this one was not. */
 export class UsersChangedError extends Error {
@@ -321,7 +322,7 @@ export function respondUsersMutationError(request: Pick<IncomingMessage, "method
   if (error instanceof UsersChangedError) {
     send(409, { error: "The accounts changed while AMC was saving. Nothing was saved. Try again." }); return true;
   }
-  if (error instanceof InvalidName || error instanceof PasswordPolicyError || error instanceof UsernamePolicyError) {
+  if (error instanceof InvalidName || error instanceof PasswordPolicyError || error instanceof UsernamePolicyError || error instanceof EndDayError) {
     send(400, { error: error.message }); return true;
   }
   if (error instanceof KeyProviderError && Object.hasOwn(KEY_PROVIDER_ERRORS, error.code)) {
@@ -417,7 +418,7 @@ export async function addUserAsync(input: Parameters<typeof addUser>[0], opts: U
   const added = await mutateUsersConfigAsync(params.workspace, current => {
     const config = current!;
     assertAccountMade(config.users);
-    const record = createUserRecord({ username: params.username, roles: params.roles, passwordHash: hashPassword(params.password, { username: params.username }), fullName: checkNames(config.users, params.username, params.fullName) });
+    const record = createUserRecord({ username: params.username, roles: params.roles, passwordHash: hashPassword(params.password, { username: params.username }), fullName: checkNames(config.users, params.username, params.fullName), endsTs: params.endsTs });
     return { config: { ...config, updatedTs: Date.now(), users: [...config.users, record] }, result: record };
   }, opts);
   endThisComputerSessions(params.workspace);
@@ -512,7 +513,7 @@ export function authenticateUser(params: {
       error: String(error)
     };
   }
-  const user = config.users.find((row) => row.username === params.username.normalize("NFC"));
+  const stored = config.users.find((row) => row.username === params.username.normalize("NFC")), user = stored && asItCounts(stored);
   // LIVE-VAULT-05: these paths take the wrong-password time, so response time does not reveal which accounts exist.
   if (!user || user.status !== "ACTIVE") verifyPassword(params.password, dummyHash());
   if (!user) {
@@ -733,9 +734,9 @@ function verifyStoredSession(params: {
     } catch {
       return { ok: false, payload: null, error: "users config invalid" };
     }
-    const user = users.users.find((row) =>
+    const stored = users.users.find((row) =>
       row.userId === verified.payload!.userId && row.username === verified.payload!.username
-    );
+    ), user = stored && asItCounts(stored);
     if (!user || user.status !== "ACTIVE") {
       return { ok: false, payload: null, error: "user revoked" };
     }

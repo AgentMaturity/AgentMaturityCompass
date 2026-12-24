@@ -6,20 +6,24 @@
 import { houseChanged } from "../org/houseEvents.js";
 import { userInfo } from "node:os";
 import type { UserRole } from "./roles.js";
-import type { SignInRule } from "./userSchema.js";
+import type { SignInRule, UserRecord } from "./userSchema.js";
 
 /** `by` in a terminal: the account whose session or password proved the right to this change, when the command asks for one. */
 export type UserChangeActor = { kind: "cli"; osUser: string; by?: { userId: string; username: string } } | { kind: "session"; userId: string; username: string } | { kind: "terminal-code" }
   /** The person typed a spare code of the account in a terminal (`amc user password --spare-code`). */
   | { kind: "spare-code"; osUser: string; codesLeft: number };
 export interface UserChange {
-  action: "first-person" | "named" | "init" | "add" | "revoke" | "roles" | "password" | "full-name" | "signed-out" | "sign-in-rules" | "second-step-on" | "second-step-off";
+  action: "first-person" | "named" | "init" | "add" | "revoke" | "roles" | "password" | "full-name" | "signed-out" | "sign-in-rules" | "second-step-on" | "second-step-off"
+    | "ends" | "ends-never" | "lent" | "lent-end";
   fullName?: string;
   username: string;
   userId: string;
   roles?: UserRole[];
   /** The rules for signing in, as they count from now on. */
   signIn?: SignInRule;
+  /** When the account ends, and which rights it has beside its own until when. */
+  endsTs?: number;
+  lent?: UserRecord["lent"];
   actor: UserChangeActor;
 }
 

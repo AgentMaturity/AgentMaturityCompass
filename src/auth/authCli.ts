@@ -2,6 +2,7 @@ import { initUsersConfig, addUser, listUsers, revokeUser, setUserRoles, verifyUs
 import { assertNoOwner } from "./firstPerson.js";
 import { initUsersConfigAsync, addUserAsync, revokeUserAsync, setUserPasswordAsync, setUserRolesAsync } from "./authApi.js";
 import { parseUserRoles, type UserRole } from "./roles.js";
+import type { UserRecord } from "./userSchema.js";
 import { withPasswordSession, type PasswordProof } from "./passwordSession.js";
 import { cliActor } from "./userAudit.js";
 
@@ -37,6 +38,7 @@ export function userAddCli(params: {
   roles: UserRole[];
   password: string;
   fullName?: string;
+  endsTs?: number;
 }): { username: string; roles: UserRole[] } {
   const user = addUser(params);
   return {
@@ -50,12 +52,18 @@ export function userListCli(workspace: string): Array<{
   roles: UserRole[];
   status: "ACTIVE" | "REVOKED";
   createdTs: number;
+  endsTs?: number;
+  ended?: true;
+  lent?: UserRecord["lent"];
 }> {
   return listUsers(workspace).map((user) => ({
     username: user.username,
-    roles: user.roles,
+    roles: user.ownRoles ?? user.roles,
     status: user.status,
-    createdTs: user.createdTs
+    createdTs: user.createdTs,
+    ...(user.endsTs !== undefined && { endsTs: user.endsTs }),
+    ...(user.ended && { ended: user.ended }),
+    ...(user.lent && { lent: user.lent })
   }));
 }
 

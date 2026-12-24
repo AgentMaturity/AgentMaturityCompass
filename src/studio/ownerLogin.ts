@@ -47,6 +47,8 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
     try { previous = previousBrowserSignIn(workspace, req.headers.cookie); }
     catch {
       clearSignIn(workspace, req, res, secure);
+      // The page only looks whether a check is open. Without the old sign-in it can show the fields at once, for example after a new role.
+      if (check && req.method === "GET") return send(200, {});
       return send(400, { error: "The previous sign-in could not be verified. Sign in again." });
     }
     const previousDigest = previous === null ? null : sha256Hex(previous);

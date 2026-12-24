@@ -5,7 +5,7 @@ import { account, owner, rolesOf } from "../self/facts.js";
 import { duration, who } from "../self/policy.js";
 import { lead, waiting } from "../self/parts.js";
 import { locked } from "../self/reads.js";
-import { biggerChanges, lasting, population, tables } from "./facts.js";
+import { biggerChanges, counting, dayWords, lasting, population, tables } from "./facts.js";
 
 function chairs(active, selected, invite, votes = 0, project = false) {
   const chosen = active.findIndex(row => row.username === selected);
@@ -39,11 +39,14 @@ function room(groups, selected, invite) {
 
 function actions(p, s, bar) {
   const name = p.username;
-  if (bar && name === s.me.username) return btn("Your profile", { to: "./profile" });
-  if (s.readOnly || !owner(s.me) || p.status !== "ACTIVE") return "";
+  const more = !s.shared && btn("More", { act: "more", val: name });
+  const write = !s.readOnly && owner(s.me);
+  if (bar && name === s.me.username) return html`${btn("Your profile", { to: "./profile" })}${write && more}`;
+  if (write && p.ended) return more;
+  if (!write || p.status !== "ACTIVE") return "";
   return html`${!bar && btn("Change role", { act: "roles", val: name })}
     ${name !== s.me.username && !s.shared && btn("New password", { act: "reset", val: name })}
-    ${p.secondStep && !p.roles.includes("OWNER") && !s.shared && btn("Take the second step off", { act: "stepOff", val: name })}
+    ${more}
     ${btn(bar ? `Take ${name} out` : "Take out", { act: "revoke", val: name, quiet: true })}`;
 }
 
@@ -51,13 +54,13 @@ function roster(s, active, chosen) {
   return html`${chosen && html`<section class="pane y-bar"><div class="y-who" role="group" aria-label="The people">
     ${active.map(p => html`<button type="button" data-act="who" data-val="${p.username}" aria-pressed="${String(p === chosen)}"
     aria-label="${p.username === s.me.username ? "You, " : ""}${p.username}">${face(p.fullName || p.username, 44)}<span>${p.fullName || p.username}</span></button>`)}</div>
-    <p class="y-tell" data-tell><strong>${chosen.fullName || chosen.username}</strong> · ${rolesOf(chosen.roles)}</p>
+    <p class="y-tell" data-tell><strong>${chosen.fullName || chosen.username}</strong> · ${rolesOf(counting(chosen))}${chosen.endsTs && `. Until ${dayWords(chosen.endsTs)}.`}</p>
     <div class="y-do">${actions(chosen, s, true)}</div></section>`}
     <section class="block"><div class="head"><h2>Users</h2>
     ${!s.readOnly && owner(s.me) && btn("Add", { act: "add" })}</div><div class="card table-wrap">
     <table class="y-users"><thead><tr><th>Name for signing in</th><th>Name for signatures</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
-    <tbody id="userRows">${s.users.map(p => html`<tr><td>${p.username}</td><td>${p.fullName || "Not set"}</td><td>${rolesOf(p.roles)}</td>
-    <td>${p.status !== "ACTIVE" ? "Taken out" : p.secondStep ? "Active, second step" : "Active"}</td><td><div class="y-do">${actions(p, s, false)}</div></td></tr>`)}</tbody></table>
+    <tbody id="userRows">${s.users.map(p => html`<tr><td>${p.username}</td><td>${p.fullName || "Not set"}</td><td>${rolesOf(p.roles)}${p.lent && html`<br><small>Also ${rolesOf(p.lent.roles)}${p.lent.for && ` for ${p.lent.for}`} until ${dayWords(p.lent.untilTs)}</small>`}</td>
+    <td>${p.ended ? `Ended on ${dayWords(p.endsTs)}` : p.status !== "ACTIVE" ? "Taken out" : html`${p.secondStep ? "Active, second step" : "Active"}${p.endsTs && html`<br><small>Until ${dayWords(p.endsTs)}</small>`}`}</td><td><div class="y-do">${actions(p, s, false)}</div></td></tr>`)}</tbody></table>
     </div></section>`;
 }
 
@@ -100,6 +103,7 @@ export function view(s) {
     ${see && html`<p>A second owner needs one step in the terminal. Run <code>amc user protect &lt;name&gt;</code> and give them the setup code.</p>
     ${cmd("amc user list", "Accounts and their roles.")}
     ${cmd("amc user add --username <name> --role OWNER --password-file first.txt --full-name \"<full name>\"", "Add a second owner.")}
+    ${cmd("amc user lend <name> --role approver --until 2027-01-08", "Let somebody answer until a day while another person is away.")}
     ${cmd("amc user role set <name> --roles APPROVER,AUDITOR", "Replace all roles and end this person’s sign-ins.")}
     ${cmd("amc user revoke <name>", "Take this person out for good. The records stay.")}
     ${cmd("amc user password <name> --as-user <your-name>", "Set a password for another person. All their sign-ins end.")}`}`;

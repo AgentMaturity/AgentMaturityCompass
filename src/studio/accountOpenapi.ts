@@ -28,6 +28,9 @@ const devices = full({
 const organisationLine = { ...orNull({ type: "object" }, "The line of the organisation and whom to ask. Plain text, never a link."), properties: { text, contact: orNull(text, "Whom to ask.") } };
 const signInRuleFields = { hours: { type: "integer", enum: [1, 8, 24], description: "Nobody stays signed in longer than so many hours. Without a rule: 8." }, secondStep: { type: "boolean", description: "Everybody needs a second step, not only owners." } };
 const signInRules = full(signInRuleFields);
+const moment = { type: "integer", description: "Milliseconds since 1970." };
+const accountTimes = full({ username: text, roles: { ...stringList, description: "The own roles, without the lent ones." }, endsTs: orNull(moment, "Null: no end."), lent: orNull({ type: "object" }, "The lent roles, until when, and for whom.") });
+const timesRefused = { "400": { description: "The day is not within a year, or the role cannot be lent. Nothing was saved." }, "403": { description: "Not an owner who signed in with a password. Nothing changed." }, "404": { description: "No such account. Nothing was saved." }, "409": { description: "OWNER_REMAINS, RIGHT_THERE, ANSWERS_ALREADY or ACCOUNT_ENDED: the error says it. Nothing was saved." }, "423": { description: "VAULT_LOCKED: AMC cannot sign now. Unlock its key store, then try again." } };
 const refused = { "400": { description: "VALUE_REFUSED: the error says which value does not fit. Nothing changed." }, "403": { description: "Not an owner who signed in at this computer, or an AI started AMC." } };
 
 export function accountOperations(): Paths {
@@ -63,6 +66,13 @@ export function accountOperations(): Paths {
     { method: "POST", path: "/account/sign-in-rules", sessionOnly: true, nativeIntent: true, summary: "Change the rules for signing in",
       description: "They stand in the signed list of accounts and count from the next sign-in with a password. An AMC of an older version drops them when it saves the list. A signed row says who changed them.",
       body: { type: "object", additionalProperties: false, properties: signInRuleFields }, data: signInRules, responses: { "403": { description: "Not an owner who signed in with a password. Nothing changed." }, "409": { description: "The accounts changed meanwhile, or OWN_PHONE_FIRST: this owner has no linked phone. Nothing changed." }, "423": { description: "VAULT_LOCKED: AMC cannot sign now. Unlock its key store, then try again." } } },
+    { method: "POST", path: "/account/ends", sessionOnly: true, nativeIntent: true, summary: "Choose the day an account ends",
+      description: "From that moment the account counts as switched off and its open sign-ins stop. Null takes the end away. An AMC of an older version drops the end when it saves the list of accounts. A signed row says who chose it.",
+      body: full({ username: text, endsTs: orNull(moment, "The last moment, within a year.") }), data: accountTimes, responses: timesRefused },
+    { method: "POST", path: "/account/lent", sessionOnly: true, nativeIntent: true, summary: "Let somebody answer for a person who is away",
+      description: "The person gets the roles until that moment, uses them under their own name and signs in again. Send username and end: true to take them back.",
+      body: { ...only({ username: text, roles: { ...list({ ...text, enum: ["APPROVER", "AUDITOR", "OPERATOR"] }), description: "Never the role of an owner." }, untilTs: moment, for: { ...text, description: "Who is away." }, end: { type: "boolean", enum: [true] } }), required: ["username"] },
+      data: accountTimes, responses: timesRefused },
     { method: "POST", path: "/account/password", sessionOnly: true, nativeIntent: true, summary: "Change your own password",
       description: "Ends every sign-in of the account and gives this window a new one. An owner who linked a phone sends its six numbers too. A signed row says that the password changed, never the password.",
       body: { ...only({ password: { ...text, description: "The password you have now." }, newPassword: { ...text, minLength: 12 }, oneTimeCode: text }), required: ["password", "newPassword"] },

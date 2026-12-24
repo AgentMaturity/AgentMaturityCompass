@@ -11,6 +11,7 @@ import { account, connectionNote, owner, time } from "../self/facts.js";
 import { lead, command, close, waiting } from "../self/parts.js";
 import { identity, note, chatUse } from "./facts.js";
 import { passwordActs } from "./password.js";
+import { dayWords } from "../people/facts.js";
 
 function badge(person, workspace, personal) {
   return html`<div class="y-hang" data-lamp="1.2"><i class="y-strap"></i><i class="y-strap"></i><i class="y-clip"></i>
@@ -73,6 +74,8 @@ export function view(state) {
     ${person.may.map(([text, path]) => html`<li>${ico("check")}<a class="link" href="${path}">${text}</a></li>`)}
     <li>${ico("check")}<a class="link" href="./evidence">read the records</a></li></ul></div>
     <div><h2>Nobody may</h2><ul><li class="no">${ico("close")}<span>approve their own plan in a regulated job</span></li></ul></div></div>
+    ${me.lent && html`<p>${me.lent.for ? `You answer for ${me.lent.for}` : "You have more rights"} until ${dayWords(me.lent.untilTs)}. You do it under your own name, and never for your own questions.</p>`}
+    ${me.endsTs && html`<p>The last day of this account is ${dayWords(me.endsTs)}.</p>`}
     <div class="actions">${personal ? btn("Settings", { go: true, to: "./settings" }) : btn("Sign in", { go: true, to: "./login" })}${canName(me) && btn("Set my name for signatures", { act: "name" })}</div></div>
     ${badge({ ...person, name: me.fullName || person.name }, me.createdTs ? `${workspace}, since ${time(me.createdTs).split(",")[0]}` : workspace, personal)}</div>
     ${personal && html`<div class="y-two">${ways(isOwner, isOwner || me.secondStep)}

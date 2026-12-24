@@ -2,10 +2,14 @@ import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { rolesOf } from "../self/facts.js";
 import { close } from "../self/parts.js";
-import { where } from "./facts.js";
+import { dayWords, fieldDay, inAYear, where } from "./facts.js";
 
 const submit = text => html`<div class="actions"><button type="submit" class="btn go">${text}</button>${close("Not now")}</div>`;
 const warning = html`<p>Adding another person ends approval of your own work on projects for good. Open requests will be asked again. This cannot be undone.</p>`;
+
+const older = "Every AMC that opens this folder must have this version. An older one drops the day when it saves the list of accounts.";
+const day = (label, { value, required } = {}) => html`<label>${label}<input id="yDay" name="until" type="date" min="${fieldDay(Date.now())}" max="${inAYear()}" ${value && html`value="${value}"`} ${required && html`required`}></label>`;
+const lastDay = html`${day("Last day of this account (optional)")}<small>The account ends by itself at the end of that day. ${older}</small>`;
 
 export function invite() {
   return html`<form class="y-invite" data-act="create">
@@ -23,7 +27,7 @@ export function invite() {
     <label class="y-pick"><input type="radio" id="both" name="role" value="both"><span><strong>Approver and auditor</strong>
     <small>Can also check the rules.</small></span></label>
     <label class="y-pick"><input type="radio" id="viewer" name="role" value="look"><span><strong>Viewer</strong>
-    <small>Reads the pages. Changes nothing.</small></span></label></fieldset>${warning}
+    <small>Reads the pages. Changes nothing.</small></span></label></fieldset>${lastDay}${warning}
     ${submit("Make the first password")}</form>`;
 }
 
@@ -69,6 +73,41 @@ export function stepOff(name) {
     ${submit("Take it off")}</form>`;
 }
 
+/** What an owner needs now and then for one person. */
+export function more(p, { mine, away }) {
+  const name = p.username, whom = mine ? "you" : name;
+  const row = (title, text, button) => html`<li class="y-session"><div><strong>${title}</strong><p>${text}</p></div>${button}</li>`;
+  return html`<div class="y-invite"><h2>${mine ? "Your account" : name}</h2><ul class="card">
+    ${row("Last day", p.ended ? `The account ended on ${dayWords(p.endsTs)}.` : p.endsTs ? `Until ${dayWords(p.endsTs)}.` : "This account does not end by itself.",
+      btn(p.endsTs ? "Change the day" : "Choose a day", { act: "ends", val: name }))}
+    ${!p.ended && row(`Somebody answers for ${whom}`, away.length ? `${away.map(one => `${one.username} until ${dayWords(one.lent.untilTs)}`).join(", ")}.` : `While ${mine ? "you are" : `${name} is`} away, another person can say yes under their own name.`,
+      btn("Choose a person", { act: "answers", val: name }))}
+    ${p.lent && row(`${mine ? "You answer" : `${name} answers`}${p.lent.for ? ` for ${p.lent.for}` : ""}`, `${rolesOf(p.lent.roles)}, until ${dayWords(p.lent.untilTs)}.`, btn("End it now", { act: "lentEnd", val: name }))}
+    ${p.secondStep && !p.ended && !mine && !p.roles.includes("OWNER") && row("Second step", `${name} linked a phone.`, btn("Take the second step off", { act: "stepOff", val: name }))}
+    </ul><div class="actions">${close("Close")}</div></div>`;
+}
+
+export function ends(p) {
+  const name = p.username;
+  return html`<form class="y-invite" data-act="saveEnds" data-val="${name}"><h2>When does the account of ${name} end?</h2>
+    <p>At the end of that day ${name} cannot sign in any more, and open sign-ins stop. The records stay. You can change the day at any time, also when it has passed.</p>
+    ${day("Last day", { value: p.endsTs && !p.ended && fieldDay(p.endsTs), required: true })}<p>${older} Then the account does not end.</p>
+    <div class="actions"><button type="submit" class="btn go">Save the day</button>${p.endsTs && btn("Take the day off", { act: "endsNever", val: name })}${close("Not now")}</div></form>`;
+}
+
+const RIGHTS = [["APPROVER", "Approver", "Says yes or no to plans and changes."], ["AUDITOR", "Auditor", "Reads records and checks the rules."], ["APPROVER,AUDITOR", "Approver and auditor", "Can also check the rules."]];
+/** `others`: the active people who are no owners, because an owner has these rights already. */
+export function answers(p, others) {
+  const name = p.username, may = role => p.roles.includes(role), first = may("AUDITOR") ? may("APPROVER") ? 2 : 1 : 0;
+  if (!others.length) return html`<div class="y-invite"><h2>Who answers for ${name}?</h2><p>Nobody here can get more rights. An owner may say yes already. Invite another person first.</p><div class="actions">${close("Close")}</div></div>`;
+  return html`<form class="y-invite" data-act="saveAnswers" data-val="${name}"><h2>Who answers for ${name}?</h2>
+    <p>This person says yes or no under their own name, once for each question, and never for work of their own. AMC signs them out now and at the end, because their rights change.</p>
+    <label>Person<select id="yWho" name="who">${others.map(one => html`<option value="${one.username}">${one.fullName ? `${one.fullName} (${one.username})` : one.username}</option>`)}</select></label>
+    <fieldset><legend>What may this person do until then?</legend>${RIGHTS.map(([value, title, text], i) => html`
+    <label class="y-pick"><input type="radio" name="roles" value="${value}" ${i === first && html`checked`}><span><strong>${title}</strong><small>${text}</small></span></label>`)}</fieldset>
+    ${day("Last day", { required: true })}<p>${older}</p>${submit("Let this person answer")}</form>`;
+}
+
 export function editRoles(user) {
   return html`<form class="y-invite" data-act="saveRoles" data-val="${user?.username ?? ""}">
     <h2>${user ? `Change role for ${user.username}` : "Add a person"}</h2>
@@ -77,7 +116,7 @@ export function editRoles(user) {
     <label>Password (at least 12 characters)<input id="addPass" name="password" type="password" required minlength="12" autocomplete="new-password"></label>${warning}`}
     <fieldset><legend>Choose all the roles this person will have</legend>
     ${["OWNER","OPERATOR","APPROVER","AUDITOR","VIEWER"].map(role => html`<label class="y-pick">
-    <input type="checkbox" id="role-${role}" name="roles" value="${role}" ${(user?.roles ?? ["VIEWER"]).includes(role) && html`checked`}>${rolesOf([role])}</label>`)}</fieldset>
+    <input type="checkbox" id="role-${role}" name="roles" value="${role}" ${(user?.roles ?? ["VIEWER"]).includes(role) && html`checked`}>${rolesOf([role])}</label>`)}</fieldset>${!user && lastDay}
     <p>An owner can change rules and accounts. A second owner needs a step in the terminal to link a phone.</p>
     ${submit("Review")}</form>`;
 }

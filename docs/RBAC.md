@@ -42,6 +42,16 @@ The signed list of accounts says who has a second step. When the file of the pho
 
 `POST /api/v1/account/second-step` checks the password and starts the linking, `POST /api/v1/account/second-step/off` is for owners, and `POST /api/v1/account/sign-in-rules` takes `hours` and `secondStep`. Each change writes a signed row, never with a key or a code.
 
+## An account that ends, and somebody who answers for you
+
+An account can have a **last day**, for example for an auditor on a visit. Choose it when you add or invite the person, or later in **People and roles**, **More**. At the end of that day on your computer the account counts as switched off: nobody signs in with it, and its open sign-ins stop. The records stay. An owner can change the day at any time, also when it has passed. An owner without a last day always remains.
+
+While somebody is away, another person can answer. An owner opens **More** beside the name of the absent person, then **Somebody answers for …**, and chooses the person, the right (Approver, Auditor or both) and the last day. The person says yes under their own name, once for each question, and with a lent right never for their own question. AMC signs them out at the beginning and at the end, because their rights change. **End it now** takes the right back. The rights of an owner cannot be lent. A day lies within a year.
+
+The signed list of accounts keeps the own roles and the lent ones apart, and every read decides what counts now. `GET /users` and `amc user list` show the own roles, and beside them what is lent and until when. Every AMC that opens this folder must have this version. An older one drops the days when it saves the list: then a lent right is gone, and an account with a last day stays open.
+
+`POST /api/v1/account/ends` and `POST /api/v1/account/lent` are for owners. Each change writes a signed row with who gave what to whom, and until when.
+
 ## Module API least-privilege policy
 
 Studio authorizes protected `/api/v1` requests before dispatching them to a module router.
@@ -62,7 +72,8 @@ Vault secret reads are owner-only. Studio log reads require `OPERATOR`, `AUDITOR
 
 ## Commands
 - `amc user init`
-- `amc user add --username <name> --role <ROLE>`
+- `amc user add --username <name> --role <ROLE>` (with `--until 2027-01-08`: the last day of the account)
+- `amc user lend <name> --role approver --until 2027-01-08 --for <absent-name>`, and `amc user lend <name> --end`
 - `amc user list`
 - `amc user revoke <username>`
 - `amc user role set <username> --roles OWNER,APPROVER`

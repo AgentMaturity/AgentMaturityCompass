@@ -15,3 +15,6 @@ Settings, This computer, has "Company network" for people who start AMC without 
 "Lock AMC" in the menu locks every window of the browser until you type your password, and your AIs go on working. "Lock after" in the settings does it by itself after 5 minutes, 15 minutes or 1 hour. "Stay signed in" makes your sign-in shorter, and an owner sets the most hours for everybody in People: 1 hour, 8 hours or 1 day.
 
 Everybody can protect their sign-in with six numbers from a phone app: "Add a second step" on the profile. An owner can ask it of everybody in People, and can take it off for somebody who lost the phone and the recovery codes.
+
+An account can have a last day, and then it ends by itself. While somebody is away, an owner lets another person answer until a day: that person says yes under their own name and never for their own question. Both stand in People under "More", and in the terminal as `amc user add … --until 2027-01-08` and `amc user lend`. After a change of the role, the page for signing in opens at once again.
+freeze-exception: SH-UI - `amc user lend` lets somebody answer until a day while another person is away.

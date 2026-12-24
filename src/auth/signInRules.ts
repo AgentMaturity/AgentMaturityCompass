@@ -28,11 +28,16 @@ export function ownerHere(ctx: SigningRequest): Signer {
   return signer;
 }
 
-export async function changeSignInRules(ctx: SigningRequest, input: z.infer<typeof signInRulesSchema>, mayWrite: () => boolean): Promise<SignInRules> {
-  const { workspace } = ctx, owner = ownerHere(ctx), actor = sessionActor(owner);
-  const assertAuthorized = (): void => {
+/** For a change of the list of accounts by the owner who signed in here: who makes it, and the check again right before it is saved. */
+export function ownerChange(ctx: SigningRequest, mayWrite: () => boolean) {
+  const owner = ownerHere(ctx);
+  return { owner, actor: sessionActor(owner), assertAuthorized: (): void => {
     if (!mayWrite() || ownerHere(ctx).userId !== owner.userId) throw new StepRefusal(403, "ACCOUNT_NEEDED", "Your sign-in ended or changed meanwhile. Nothing changed. Sign in again.");
-  };
+  } };
+}
+
+export async function changeSignInRules(ctx: SigningRequest, input: z.infer<typeof signInRulesSchema>, mayWrite: () => boolean): Promise<SignInRules> {
+  const { workspace } = ctx, { owner, actor, assertAuthorized } = ownerChange(ctx, mayWrite);
   // Whoever asks it of everybody has done it first.
   if (input.secondStep && !factorGeneration({ kind: "workspace", root: workspace, userId: owner.userId, username: owner.username })) {
     throw new StepRefusal(409, "OWN_PHONE_FIRST", "Link your own phone first. Nothing changed.");
