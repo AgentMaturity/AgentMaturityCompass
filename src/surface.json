@@ -1571,6 +1571,7 @@
       "agent",
       "agent-rules",
       "agent-runs",
+      "ai-rules",
       "approvals",
       "assurance",
       "assuranceCert",

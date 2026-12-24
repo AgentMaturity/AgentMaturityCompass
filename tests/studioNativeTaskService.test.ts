@@ -101,7 +101,7 @@ test("Studio offers a signed read-only subset without advertising unknown or mis
   expect(setup.scope.ready).toBe(true);
   expect(setup.scope.tools.map(tool => tool.name).sort()).toEqual(["fs.read", "glob", "grep"]);
   expect(setup.scope.message).toContain("Read-only tools are available");
-  expect(setup.scope.message).toContain("WRITE_HIGH approval quorum");
+  expect(setup.scope.message).not.toContain("approval");
   expect(setup.scope.approvalRequired).toBe(true);
   const demonstration = await s.configuration(actor);
   expect(demonstration.scope.ready).toBe(false);
