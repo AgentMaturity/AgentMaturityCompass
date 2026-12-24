@@ -67,8 +67,8 @@ Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key i
 ## Files
 
 - `--file notes.md` takes a text file of this folder along. Repeat it for more files.
-- `--file src/app.ts:10-24` takes only these lines along, and `--file src/app.ts:10` one line. The size of the file does
-  not matter then, only the size of the lines.
+- `--file src/app.ts:10-24` takes only these lines along, and `--file src/app.ts:10` one line. Only the size of the
+  lines counts then, up to a file of 32 MB.
 - `@notes.md` inside the question you type does the same, also with lines. In text from a pipe an `@` means nothing.
 - `--image picture.png` takes a picture along.
 

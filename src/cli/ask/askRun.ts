@@ -3,7 +3,7 @@
  * every check of a run in a script stays in force. It opens the key of the folder, finds the AI and gives the tools.
  */
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Command } from "commander";
 import inquirer from "inquirer";
 import { resolveAgentId } from "../../fleet/paths.js";
@@ -23,9 +23,10 @@ import { AskAnswer, askJson, plainLine, recordLines, type AskOutput, type AskRes
 import { earlierRecord, findAi, splitAi, type AskAi } from "./askAi.js";
 import { askForShape } from "./askShape.js";
 import { setupDeps } from "./askSetup.js";
+import { SessionResumeRefused } from "../../session/sessionResume.js";
 import { SettingsError } from "../../settings/settingsStore.js";
-import { assertForOneStart, asSwitches } from "./forOneStart.js";
-import { AskRefusal, FAULT, LOCKED, NEW_FOLDER, NO_QUESTION, NO_TOOL_RULES, NOBODY_FOR_A_YES, SET_UP, STAYED_LOCKED, waitsForYes, WRONG_FILE } from "./askWords.js";
+import { assertForOneStart, asSwitches, forOneStart } from "./forOneStart.js";
+import { AskRefusal, FAULT, LOCKED, MOVED, NEW_FOLDER, NO_COPY, NO_QUESTION, NO_TOOL_RULES, NOBODY_FOR_A_YES, SET_UP, STAYED_LOCKED, waitsForYes, WRONG_FILE } from "./askWords.js";
 import { readShape } from "./shapeFile.js";
 import { tellOrQuestion, tellReady } from "./tellReady.js";
 
@@ -77,11 +78,12 @@ export function goToFolder(person: () => boolean): void {
 }
 
 /** The typed question with its files, then the text from the pipe. A name with an @ counts only where a person typed it. */
-async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost): Promise<string> {
+async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost, moved: boolean): Promise<string> {
   const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-";
   const attached = attachMentionedFiles(process.cwd(), fromPipe ? "" : typed, opts.file);
-  if (attached.refused.length > 0) throw new AskRefusal(attached.refused.join("\n"));
-  for (const note of attached.notes) host.error(note);
+  const missing = moved && attached.notes.length > 0 ? [MOVED(process.cwd())] : [];
+  if (attached.refused.length > 0) throw new AskRefusal([...attached.refused, ...missing].join("\n"));
+  for (const note of [...attached.notes, ...missing]) host.error(note);
   const said: string[] = [];
   const read = await readHeadlessPrompt({ log: host.error, error: line => { said.push(plainLine(line)); }, fail: () => undefined, readStdin: host.readStdin },
     { promptParts: fromPipe ? (typed === "-" ? ["-"] : []) : [attached.prompt] });
@@ -143,19 +145,22 @@ async function runQuestion(argv: readonly string[], question: string, opts: AskO
   return failed ? RUN_EXIT_CODES.failed : code ?? RUN_EXIT_CODES.ok;
 }
 
-export async function runAsk(typed: readonly string[], opts: AskOptions, host: AskHost): Promise<void> {
+export async function runAsk(typed: readonly string[], given: AskOptions, host: AskHost): Promise<void> {
+  // A picture is named from the folder where the command is typed, also when AMC then works in another one.
+  const typedIn = process.cwd(), opts: AskOptions = given.image === undefined ? given : { ...given, image: given.image.map(file => resolve(typedIn, file)) };
   const { words, tell } = tellOrQuestion(opts.tell, typed);
-  let ai: AskAi | null = null, result: AskResult | null = null;
+  let ai: AskAi | null = null, result: AskResult | null = null, copies = false, told: ReturnType<typeof tellReady> | null = null;
   const person = (): boolean => interactiveOperator({ workspace: process.cwd() }).ok;
   const out: AskOutput = { error: host.error, live: !opts.json && !opts.events && process.stdout.isTTY === true, write: opts.json || opts.events ? () => undefined : host.write };
   const answer = new AskAnswer(out);
   try {
     const wrong = conflict(opts);
     if (wrong !== null) throw new AskRefusal(wrong);
+    forOneStart(opts.set); // A mistyped name is refused before a new folder is set up.
     const shape = opts.shape === undefined ? null : readShape(opts.shape, process.cwd());
     goToFolder(person);
     if (opts.tools === "ask" && !person()) throw new AskRefusal(NOBODY_FOR_A_YES);
-    const question = await questionOf(words, opts, host), folder = process.cwd();
+    const question = await questionOf(words, opts, host, process.cwd() !== typedIn), folder = process.cwd();
     if (!existsSync(join(folder, ".amc"))) {
       if (!person()) throw new AskRefusal(NEW_FOLDER);
       host.setUp(folder, "default");
@@ -166,8 +171,10 @@ export async function runAsk(typed: readonly string[], opts: AskOptions, host: A
       if (!kept.opened) throw new AskRefusal(LOCKED[kept.reason]);
     });
     if (!person()) rememberNobodyHere(folder, host.error); // Also where a named file or the environment opened it.
-    const agentId = resolveAgentId(folder), told = tell === undefined ? null : tellReady(folder, agentId, tell, host.error);
+    const agentId = resolveAgentId(folder);
+    told = tell === undefined ? null : tellReady(folder, agentId, tell, host.error);
     const earlier = opts.continue || opts.from !== undefined ? earlierRecord(folder, agentId, opts.from) : null;
+    copies = earlier !== null;
     const named = opts.ai !== undefined ? splitAi(opts.ai) : opts.provider !== undefined || opts.model !== undefined ? { provider: opts.provider, model: opts.model }
       : { provider: earlier?.ai?.provider, model: earlier?.ai?.model ?? undefined };
     const address = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
@@ -198,7 +205,10 @@ export async function runAsk(typed: readonly string[], opts: AskOptions, host: A
     await told?.(result, opts.quiet);
     host.exit(exitCode);
   } catch (error) {
-    const refusal = error instanceof AskRefusal || error instanceof SettingsError ? error.message : FAULT;
+    const refusal = error instanceof AskRefusal || error instanceof SettingsError ? error.message
+      : copies && error instanceof SessionResumeRefused && error.code === "UNSUPPORTED_FORMAT" ? NO_COPY : FAULT;
+    // The question may have gone out, so whoever went away meanwhile hears that it ended.
+    if (answer.started && result === null) await told?.(answer.result(RUN_EXIT_CODES.failed), opts.quiet);
     if (opts.json && result === null) host.write(askJson(ai, null, refusal));
     else if (opts.events && answer.refused === "") host.write(`${JSON.stringify({ type: "error", message: refusal, exitCode: 1, sessionId: null })}\n`);
     host.exit(1);

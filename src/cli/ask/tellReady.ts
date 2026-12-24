@@ -38,7 +38,7 @@ export function tellReady(folder: string, agentId: string, tell: string | true, 
     const status = exitCode === 0 || exitCode === 6 ? "ANSWERED" : exitCode === 1 ? "FAILED" : "STOPPED";
     for (const { id } of told) {
       const failed = await dispatchManualIntegrationEvent({ workspace: folder, eventName: EVENT, agentId, summary: "A question to an AI has ended.", details: { eventId: record, status }, forceChannelId: id })
-        .then(({ dispatched, queued }) => dispatched.length > 0 ? null : queued.length > 0 ? "AMC tries again later." : "", () => "");
+        .then(({ dispatched, queued }) => dispatched.length > 0 ? null : queued.length > 0 ? "AMC tries again while it is running." : "", () => "");
       if (failed !== null) say(`The message to ${id} did not go out. ${failed || "Look under Connections, Messages."}`);
       else if (!quiet) say(`AMC sent a message to ${id}.`);
     }

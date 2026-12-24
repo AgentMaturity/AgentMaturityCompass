@@ -13,6 +13,10 @@ export const NO_KEY = (name: string, ref: string): string => `AMC has no key for
 export const NO_QUESTION = "Type a question after amc ask, or send one through a pipe.";
 export const NOTHING_EARLIER = "There is no earlier question in this folder. Ask without --continue first.";
 export const NO_RECORD = (id: string): string => `There is no record ${id} in this folder. See them all with: amc sessions list`;
+/** The exact copy of a record takes no steps of some AIs yet (src/session/forkConversation.ts). */
+export const NO_COPY = "AMC cannot copy this record with everything in it, so it cannot go on from here. Open the chat in AMC and go on there, or ask a new question.";
+/** In the home folder AMC works in a folder of its own, so a file beside it is not there. */
+export const MOVED = (folder: string): string => `AMC works in ${folder} here, not in your home folder itself. Put the file there, or go to the folder that holds it.`;
 export const NEW_FOLDER = "AMC does not work in this folder yet. Type amc --yes here once. It makes the folder .amc with the settings, the keys and the records.";
 export const SET_UP = "AMC set up this folder. The settings, the keys and the records are in the folder .amc.";
 export const NOBODY_FOR_A_YES = "Nobody is here to say yes. Leave out --tools ask, or type the command at a terminal.";
