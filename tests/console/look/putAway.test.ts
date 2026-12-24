@@ -70,7 +70,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("putting a chat away",
     const chats = clinic(), [first] = [...chats.chats.values()];
     first!.view = { ...first!.view, state: "closed", archived: true, canResume: false };
     return withChat(browser, async ({ page }) => {
-      await list(page, /^Closed chats$/).click();
+      await list(page, /^Put away$/).click();
       await page.getByRole("heading", { level: 2, name: "Closed for good" }).waitFor();
       await list(page, /^Names for the evening clinic/).click();
       await page.getByText("This chat is finished. What was said stays here.").waitFor();

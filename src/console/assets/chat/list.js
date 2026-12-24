@@ -88,8 +88,7 @@ function elsewhere({ chats, sorted, work, ...state }) {
 /** The way to them, at the end of the list. */
 function toElsewhere({ chats, sorted, work, open }) {
   const away = chats.filter((task) => !task.archived && isAway(task, { sorted, open })).length;
-  return (away > 0 || sorted?.closed > 0 || work) && html`<button type="button" class="c-act" data-act="history-list">${ico("folder", 20)}<span>${
-    away > 0 ? `Put away · ${away}` : "Closed chats"}</span></button>`;
+  return (away > 0 || sorted?.closed > 0 || work) && html`<button type="button" class="c-act" data-act="history-list">${ico("folder", 20)}<span>Put away${away > 0 && ` · ${away}`}</span></button>`;
 }
 
 /** `field` is the id of the search field: the column and the box can stand in the page at the same time. */

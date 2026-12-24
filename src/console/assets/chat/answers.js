@@ -15,7 +15,7 @@ import { canAskBoth } from "./two.js";
 import { isPrivate } from "./private.js";
 import { projectLine } from "./project.js";
 import { saveText } from "./save.js";
-import { archive } from "./send.js";
+import { archive, MOVED_ON } from "./send.js";
 import { act, answerAsk, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { over, wordsOnly } from "./turns.js";
@@ -131,8 +131,8 @@ const GONE = {
   },
   archive: {
     line: "Close for good", small: "It ends. You can still read it", title: "Close this chat for good?",
-    text: "Nobody can write in this chat again. You can still read it under Put away. AMC keeps its words in the record on this computer.",
-    button: "Close it for good", done: "The chat is closed for good. It stands under Put away."
+    text: "Nobody can write in this chat again. You can still read it under “Put away”. AMC keeps its words in the record on this computer.",
+    button: "Close it for good", done: "The chat is closed for good. It stands under “Put away”."
   }
 };
 /** A chat that used a folder has a record of real work. Its words cannot go. */
@@ -148,9 +148,9 @@ function chatMenu(_, button, api) {
   const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
   menu(api, button, nameNow(api), html`${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
     ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("save", "Save it as a file", { act: "save-chat" })}${
-      away}${task.trial || task.terminal ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
-        : isPrivate({ task }) && canDelete(api.state) ? out(task.sessionId ? "end" : "archive")
-          : !task.helperId && html`${!task.archived && out("archive")}${canDelete(api.state) && out("forget")}`}`, "c-right");
+      away}${task.trial || task.terminal || task.helperId ? "" : isPrivate({ task }) && canDelete(api.state) ? out(task.sessionId ? "end" : "archive")
+        : withWork(task) || api.state.work ? html`${recordMenu(now(api.state))}${canDelete(api.state) && !task.queue && task.sessionId && out("forget")}`
+          : html`${!task.archived && out("archive")}${canDelete(api.state) && out("forget")}`}`, "c-right");
 }
 
 const nameBox = (_, __, api) => api.show(html`<h2 tabindex="-1">Another name for this chat</h2><form class="c-name" data-act="rename">
@@ -189,7 +189,7 @@ async function gone(way, _, api) {
 
 /** Why AMC keeps a chat in the list. */
 const NEVER_ENDED = "Its last question never came to an end, and AMC keeps such a chat in sight.";
-const STAYS = { NATIVE_ARCHIVE_UNCERTAIN: NEVER_ENDED, NATIVE_NO_SESSION: NEVER_ENDED,
+const STAYS = { [MOVED_ON]: "It went on in the meantime, so AMC left it as it is.", NATIVE_ARCHIVE_UNCERTAIN: NEVER_ENDED, NATIVE_NO_SESSION: NEVER_ENDED,
   NATIVE_ARCHIVE_NOT_CLOSED: "AMC could not close it. Try again in a moment." };
 /** Why a chat stays as it is, in words for a person. */
 export const stays = (error) => whyNot(error) ?? STAYS[error?.code] ?? "AMC did not answer. Open the chat to see how it is.";
