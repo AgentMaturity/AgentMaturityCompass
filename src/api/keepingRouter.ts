@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { copyFolder, listCopies, makeCopy, tryCopy } from "../ops/backup/copyDesk.js";
+import { endPlan, planSchema, planState, setPlan } from "../ops/backup/copyPlan.js";
 import { assertMayEnd, endHold, holdsFor, placeHold } from "../ops/holds/holdDesk.js";
 import { RegimeRetentionRefused, retentionFloorOf } from "../ops/retention/regimeRetention.js";
 import { StepRefusal } from "../studio/localOwner.js";
@@ -27,7 +28,7 @@ function floors(workspace: string) {
 export async function handleKeepingRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
   res.setHeader("cache-control", "no-store");
   const { workspace } = context, at = `${method} ${pathname}`;
-  const copies = () => ({ folder: copyFolder(), copies: listCopies(workspace) });
+  const copies = () => ({ folder: copyFolder(), copies: listCopies(workspace), plan: planState(workspace) });
   try {
     const owner = ownerOf(context);
     // Asked again right before something happens. When the sign-in ended, it has answered already.
@@ -43,6 +44,20 @@ export async function handleKeepingRoute(pathname: string, method: string, req: 
     if (at === "POST /api/v1/keeping/copies/try") {
       const { file, password: word } = await ownerInput(req, context, oldCopy, NOTHING);
       apiSuccess(res, await tryCopy(workspace, file, word));
+      return true;
+    }
+    if (at === "POST /api/v1/keeping/copies/plan") {
+      const plan = await ownerInput(req, context, planSchema, NOTHING);
+      still(NOTHING);
+      setPlan(workspace, plan, owner.userId);
+      apiSuccess(res, copies());
+      return true;
+    }
+    if (at === "POST /api/v1/keeping/copies/plan/end") {
+      await ownerInput(req, context, z.strictObject({}), NOTHING);
+      still(NOTHING);
+      endPlan(workspace, owner.userId);
+      apiSuccess(res, copies());
       return true;
     }
     if (at === "GET /api/v1/keeping/times") { apiSuccess(res, floors(workspace)); return true; }

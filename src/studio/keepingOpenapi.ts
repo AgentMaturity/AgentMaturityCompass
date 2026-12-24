@@ -1,8 +1,10 @@
 /** /api/v1/keeping in Studio's API description. src/api/keepingRouter.ts answers it, docs/BACKUPS.md explains it. */
 import { flag, full, integer, list, object, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
-const card = { file: text, madeTs: integer, bytes: integer };
-const copies = { folder: { ...text, description: "Always the folder AMC copies in the home folder of the person who started AMC." }, copies: list(full(card)) };
+const card = { file: text, madeTs: integer, bytes: integer, planned: { ...flag, description: "Made by the plan. AMC deletes only such copies." } };
+const copies = { folder: { ...text, description: "Always the folder AMC copies in the home folder of the person who started AMC." }, copies: list(full(card)),
+  plan: { anyOf: [full({ every: text, keep: integer, nextTs: integer, failed: { anyOf: [full({ ts: integer, why: text }), { type: "null" }] } }), { const: "locked" }, { type: "null" }],
+    description: "The copies that AMC makes by itself, or locked when AMC cannot read its key store now. The password stands in no answer." } };
 const floor = { anyOf: [full({ days: integer, why: stringList }), { type: "null" }], description: "The smallest number of days and who asks for it. Null when nobody does." };
 const holds = full({ holds: list(full({ id: text, reason: text, by: text, sinceTs: integer, untilTs: { type: ["integer", "null"] },
   what: { anyOf: [full({ kind: { const: "everything" } }), full({ kind: { const: "chat" }, name: text }), full({ kind: { const: "part" } })] } })),
@@ -18,6 +20,9 @@ export function keepingOperations(): Paths {
     { method: "POST", path: "/keeping/copies/try", sessionOnly: true, nativeIntent: true, summary: "Open a copy with its password and compare its files. Changes nothing", body: only({ file: text, password: text }),
       data: full({ file: text, files: integer, madeTs: integer, current: { ...flag, description: "False when the copy is older than the rules and holds that count now. AMC then takes it out for reading only." } }),
       responses: { ...refused, "404": { description: "No copy with this name in the folder." } } },
+    { method: "POST", path: "/keeping/copies/plan", sessionOnly: true, nativeIntent: true, summary: "Make a copy by itself every day or every week while AMC runs", body: only({ every: { enum: ["day", "week"] }, keep: { type: "integer", minimum: 2, maximum: 60 }, password: text }),
+      data: full(copies), responses: refused },
+    { method: "POST", path: "/keeping/copies/plan/end", sessionOnly: true, nativeIntent: true, summary: "End these copies. The ones that are there stay", body: only({}), data: full(copies), responses: refused },
     { method: "GET", path: "/keeping/times", sessionOnly: true, summary: "How long a law or the organisation wants records to stay here", data: full({ words: floor, checks: floor }), responses: refused },
     { method: "GET", path: "/keeping/holds", sessionOnly: true, summary: "What must not be deleted here, why and since when", data: holds, responses: refused },
     { method: "POST", path: "/keeping/holds", sessionOnly: true, nativeIntent: true, summary: "Keep everything here, or one of the owner's own chats, from being deleted",

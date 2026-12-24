@@ -8,9 +8,14 @@ The same page sets how long the words of chats and calls stay, when records move
 
 The page lists the copies on this computer. "Try it" opens one and compares every file, and `amc backup open` takes the files out of a copy into a new folder to read them, on this or another computer.
 
+AMC can make a copy by itself every day or every week while it runs. It reads each one back, keeps as many as you choose and deletes only copies that it made this way.
+
+`amc backup create` needs no options any more. It asks for a password, picks the name and reads the copy back. `amc backup verify` and `amc backup restore` ask a person at a terminal for the password too.
+
 "Do not delete" keeps everything here, or one chat, while a case is open. The page shows what is held, why, by whom and since when. Whoever placed it cannot end it as long as there is another owner. A hold on one chat no longer blocks every deletion in a folder without a tenant, and a hold no longer stops new copies.
 
 New routes under `/api/v1/keeping` for the owner who is signed in at this computer. `docs/BACKUPS.md` explains them.
 
 freeze-exception: SH-UI - `amc backup list` List the copies of this workspace on this computer.
 freeze-exception: SH-UI - `amc backup open` Take the files out of a copy into a new folder, to read them.
+freeze-exception: SH-UI - `amc backup try` See whether a copy of this workspace opens and is whole.

@@ -9,24 +9,31 @@ import { backup, canMeasure, space } from "../facts.js";
 import { note } from "./note.js";
 
 const PATH = "/api/v1/keeping/copies";
-const VERIFY = "amc backup verify copy.amcbackup";
-const TRUST = "An unknown signing key can leave an unchanged copy marked untrusted. Use --pubkey with a key you trust.";
 const isOwner = (me) => me.roles?.includes("OWNER") === true;
 
 const lastCopy = (data, me) => !canMeasure(me) ? "An owner or operator can check the last copy." : data === undefined ? "Looking for a copy…" : backup(data?.last);
 
-const form = html`<form class="s-form" data-act="copies-make" autocomplete="off">
-  <label for="copy-word">Password for this copy</label>
+const twice = (label) => html`<label for="copy-word">${label}</label>
   <input id="copy-word" name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="1024" aria-describedby="copy-word-why">
   <label for="copy-again">The same password again</label>
-  <input id="copy-again" name="again" type="password" autocomplete="new-password" required minlength="10" maxlength="1024">
+  <input id="copy-again" name="again" type="password" autocomplete="new-password" required minlength="10" maxlength="1024">`;
+const form = html`<form class="s-form" data-act="copies-make" autocomplete="off">${twice("Password for this copy")}
   <p id="copy-word-why">At least 10 letters or numbers. AMC does not keep it. Without it nobody can open the copy, not even you.</p>
   <div class="actions"><button type="submit" class="btn go">Make the copy</button>${close("Cancel")}</div></form>`;
 
-async function make(_, field, api) {
+/** The password, or null after the form said that the two are different. */
+function passwordIn(field) {
   const [first, again] = ["password", "again"].map((name) => field.elements.namedItem(name));
-  if (first.value !== again.value) { again.setCustomValidity("The two passwords are not the same."); again.reportValidity(); again.oninput = () => again.setCustomValidity(""); return; }
-  const password = first.value;
+  if (first.value === again.value) return first.value;
+  again.setCustomValidity("The two passwords are not the same.");
+  again.reportValidity();
+  again.oninput = () => again.setCustomValidity("");
+  return null;
+}
+
+async function make(_, field, api) {
+  const password = passwordIn(field);
+  if (password === null) return;
   field.reset();
   api.shut();
   note(api, "copies", { made: "AMC makes a copy and reads it back. This can take a while." });
@@ -38,6 +45,35 @@ async function make(_, field, api) {
     note(api, "copies", { made: "" });
     throw error;
   }
+}
+
+const EVERY = { day: "Every day", week: "Every week" };
+function planned({ plan }) {
+  if (plan === "locked") return "AMC is locked, so it makes no copy by itself.";
+  if (!plan) return "Off. While AMC runs, it can make a copy every day or every week and read it back.";
+  const kept = `${EVERY[plan.every]} while AMC runs. It keeps the newest ${plan.keep} of these copies.`;
+  return plan.failed ? `The last try on ${time(plan.failed.ts)} did not work. ${plan.failed.why}` : `${kept} The next one is due ${plan.nextTs <= Date.now() + 600_000 ? "within ten minutes" : `on ${time(plan.nextTs)}`}.`;
+}
+const planForm = (plan) => html`<form class="s-form" data-act="copies-plan" autocomplete="off">
+  <label for="copy-every">How often</label>
+  <select id="copy-every" name="every">${Object.entries(EVERY).map(([value, name]) => html`<option value="${value}"${plan?.every === value && html` selected`}>${name}</option>`)}</select>
+  <label for="copy-keep">How many to keep</label>
+  <input id="copy-keep" name="keep" type="number" min="2" max="60" required value="${plan?.keep ?? 7}">
+  ${twice("Password for these copies")}
+  <p id="copy-word-why">At least 10 letters or numbers. AMC keeps it in the key store of this workspace. Keep it yourself as well: when this computer is gone, only you have it.</p>
+  <div class="actions"><button type="submit" class="btn go">Start these copies</button>${plan && btn("Stop these copies", { act: "copies-plan-end" })}${close("Cancel")}</div></form>`;
+async function plan(_, field, api) {
+  const password = passwordIn(field);
+  if (password === null) return;
+  const { every, keep } = Object.fromEntries(new FormData(field));
+  field.reset();
+  await setPlan(api, "", { every, keep: Number(keep), password }, "AMC makes the first copy within ten minutes.");
+}
+async function setPlan(api, end, body, said) {
+  const list = await apiNativeRequest(`${PATH}/plan${end}`, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body });
+  api.shut();
+  note(api, "copies", list);
+  api.toast(said);
 }
 
 const MOST = 8;
@@ -70,20 +106,23 @@ export const copies = {
   lines: (data, { me }) => [
     { title: "Copies", text: `${lastCopy(data, me)} Keep one on another computer.`, result: data?.made,
       control: isOwner(me) ? btn("Make a copy", { act: "copies-ask", icon: "save" }) : btn("How to make a copy", { act: "copies-how" }), find: "backup restore save move export" },
+    ...(isOwner(me) && data?.copies ? [{ title: "Copies by themselves", text: planned(data), find: "automatic backup schedule daily weekly plan", control: btn(data.plan ? "Change it" : "Set it up", { act: "copies-plan-ask", off: data.plan === "locked" }) }] : []),
     ...(canMeasure(me) ? [{ title: "Space for records", text: "This reads the stored files and can take a while.", result: data?.space, control: btn("Measure space", { act: "copies-measure" }), find: "disk size storage megabytes full" }] : [])
   ],
-  more: (data) => html`${data?.copies?.length > 0 && listed(data)}${cmd("amc backup create --workspace . --out copy.amcbackup", "Makes a locked copy at any place. AMC_BACKUP_PASSPHRASE_FILE names the file with its password.")}
-    ${cmd(VERIFY, "Checks that copy with the same password.")}${cmd("amc maintenance stats", "How much space AMC uses.")}`,
+  more: (data) => html`${data?.copies?.length > 0 && listed(data)}${cmd("amc backup create", "Makes a locked copy. It asks for a password.")}
+    ${cmd("amc backup try <name>", "Opens a copy and compares every file.")}${cmd("amc maintenance stats", "How much space AMC uses.")}`,
   acts: {
     "copies-ask": (_, __, api) => api.ask("Make a copy", "The copy holds everything in this workspace: records, chats, rules and the locked keys. To read the chats in it on another computer, you also need the passphrase of this workspace. The copy goes into the folder “AMC copies” in your home folder.", form),
     "copies-make": make,
+    "copies-plan-ask": (_, __, api) => api.ask("Copies by themselves", "While AMC runs, it puts a locked copy into the folder “AMC copies” and reads it back. It deletes only older copies that it made this way.", planForm(api.state.data.copies.plan)),
+    "copies-plan": plan,
+    "copies-plan-end": (_, __, api) => setPlan(api, "/end", {}, "AMC makes no more copies by itself. The ones that are there stay."),
     "copies-trying": (file, _, api) => api.ask("Try this copy", `AMC opens ${file} and compares every file in it. It changes nothing.`, passwordOf(file)),
     "copies-try": attempt,
     "copies-back": (file, _, api) => api.ask("Get the files back", "In a terminal, in a folder where AMC works. AMC asks for the password of the copy and puts the files into a new folder, to read them. The words of the chats also need the passphrase of the workspace that was copied. Nothing here changes.",
       html`${command(`amc backup open ${file}`, "The copy lies on this computer.")}${command("amc backup open path/to/copy.amcbackup", "Another place or another computer.")}${close()}`),
-    "copies-how": (_, __, api) => api.ask("Make a copy", "Only the owner can make one here. In a terminal, on the computer where AMC runs, it works with a password from a private file.",
-      html`${command("export AMC_BACKUP_PASSPHRASE_FILE=password.txt", "Replace password.txt with the path to that file.")}
-        ${command("amc backup create --workspace . --out copy.amcbackup", "Run in the workspace. This makes a locked copy.")}${command(VERIFY, TRUST)}${close()}`),
+    "copies-how": (_, __, api) => api.ask("Make a copy", "Only the owner can make one here. In a terminal, on the computer where AMC runs, AMC asks for the password.",
+      html`${command("amc backup create", "Run in the workspace. This makes a locked copy.")}${command("amc backup list", "Shows the copies and their names.")}${close()}`),
     async "copies-measure"(_, __, api) {
       api.say("Measuring space…");
       note(api, "copies", { space: space(await apiGet("/ops/maintenance/stats").catch(() => null)) });

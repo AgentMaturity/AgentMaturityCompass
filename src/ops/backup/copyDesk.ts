@@ -2,7 +2,7 @@
  * Copies of the workspace that a person makes with a button (docs/BACKUPS.md). They always go into one folder of this
  * computer, so no page names a place, and AMC opens each new copy again before it says that there is one.
  */
-import { mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { DeletionDenied } from "../../residency/deletionGate.js";
@@ -28,7 +28,9 @@ const two = (value: number): string => String(value).padStart(2, "0");
 /** In the time of this computer, as a person reads it: 2026-12-25-183005. */
 const stamp = (now: Date): string => `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
 
-export interface CopyCard { readonly file: string; readonly madeTs: number; readonly bytes: number }
+/** The end of the name of a copy that a plan made (copyPlan.ts). Give a copy another name, and AMC never deletes it. */
+const PLANNED = "-plan.amcbackup";
+export interface CopyCard { readonly file: string; readonly madeTs: number; readonly bytes: number; readonly planned: boolean }
 
 /** The copies of this workspace in the folder, the newest first. Only names, days and sizes: nothing is opened. */
 export function listCopies(workspace: string): CopyCard[] {
@@ -38,7 +40,7 @@ export function listCopies(workspace: string): CopyCard[] {
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
   return names.filter(name => name.startsWith(start) && name.endsWith(".amcbackup")).flatMap(file => {
     const found = statSync(join(folder, file), { throwIfNoEntry: false });
-    return found?.isFile() ? [{ file, madeTs: Math.round(found.mtimeMs), bytes: found.size }] : [];
+    return found?.isFile() ? [{ file, madeTs: Math.round(found.mtimeMs), bytes: found.size, planned: file.endsWith(PLANNED) }] : [];
   }).sort((a, b) => b.madeTs - a.madeTs);
 }
 
@@ -47,8 +49,12 @@ type ReadBack = { whole: true; current: boolean; files: number; madeTs: number }
  * Opens a copy of this workspace and compares every file in it with its signed list. `current` is false for a whole copy that
  * is older than the rules and holds that count now: AMC gives such a copy back for reading only.
  */
-function readBack(workspace: string, backupFile: string, passphrase: string): ReadBack {
-  const { verification: { ok, errors, manifest }, files } = inspectBackup({ backupFile, passphrase, trust: backupReplacementTrust(workspace) }, "replacement");
+export function readBack(workspace: string, backupFile: string, passphrase?: string): ReadBack {
+  let opened: ReturnType<typeof inspectBackup>;
+  // An archive that somebody cut off throws before anything can be compared.
+  try { opened = inspectBackup({ backupFile, passphrase, trust: backupReplacementTrust(workspace) }, "replacement"); }
+  catch { return { whole: false, wrongPassword: false }; }
+  const { verification: { ok, errors, manifest }, files } = opened;
   if (!ok || !manifest || !files) return { whole: false, wrongPassword: errors.length === 1 && errors[0]!.startsWith("payload decrypt failed") };
   recordRecoverySample(workspace, "backup", true, manifest.createdTs);
   return { whole: true, current: verifyControlCheckpoints(files, workspace).length === 0, files: manifest.files.length, madeTs: manifest.createdTs };
@@ -73,22 +79,34 @@ async function alone<T>(work: () => T | Promise<T>): Promise<T> {
   try { return await work(); } finally { busy = false; }
 }
 
+/** A new name in the folder for copies, which it makes when there is none. */
+export function newPlace(workspace: string, planned = false): string {
+  mkdirSync(copyFolder(), { recursive: true, mode: 0o700 });
+  const place = join(realpathSync(copyFolder()), `${nameStart(workspace)}${stamp(new Date())}${planned ? PLANNED : ".amcbackup"}`);
+  if (statSync(place, { throwIfNoEntry: false })) throw new StepRefusal(409, "COPY_THERE", `There is a copy of this second already. ${NOTHING}`);
+  return place;
+}
+
+export function assertCopyPassword(password: string, nothing: string): string {
+  if (password.trim().length >= COPY_PASSWORD_LENGTH) return password.trim();
+  throw new StepRefusal(400, "COPY_PASSWORD_SHORT", `The password needs at least ${COPY_PASSWORD_LENGTH} letters or numbers. ${nothing}`);
+}
+
 /** Makes a locked copy with a new name and opens it again. The password goes into the lock of the file and nowhere else. */
-export function makeCopy(workspace: string, password: string): Promise<CopyCard & { readonly files: number }> {
-  const passphrase = password.trim();
-  if (passphrase.length < COPY_PASSWORD_LENGTH) throw new StepRefusal(400, "COPY_PASSWORD_SHORT", `The password needs at least ${COPY_PASSWORD_LENGTH} letters or numbers. ${NOTHING}`);
+export function makeCopy(workspace: string, password: string, planned = false): Promise<CopyCard & { readonly files: number }> {
+  const passphrase = assertCopyPassword(password, NOTHING);
   return alone(async () => {
-    const file = `${nameStart(workspace)}${stamp(new Date())}.amcbackup`;
     let place: string;
     try {
-      mkdirSync(copyFolder(), { recursive: true, mode: 0o700 });
-      place = join(realpathSync(copyFolder()), file);
-      if (statSync(place, { throwIfNoEntry: false })) throw new StepRefusal(409, "COPY_THERE", `There is a copy of this second already. ${NOTHING}`);
+      place = newPlace(workspace, planned);
       await createBackupAsync({ workspace, outFile: place, passphrase }, { retryInputDrift: true });
     } catch (error) { throw refusal(error); }
-    const back = readBack(workspace, place, passphrase);
-    if (!back.whole) throw new StepRefusal(409, "COPY_UNREADABLE", `AMC made ${file} and could not read it back. Do not count on it. Look at the disk and make another one.`);
-    return { file, madeTs: back.madeTs, bytes: statSync(place).size, files: back.files };
+    const file = basename(place), back = readBack(workspace, place, passphrase);
+    if (!back.whole) {
+      renameSync(place, `${place}.broken`); // Off the list, so nobody and no plan counts on it.
+      throw new StepRefusal(409, "COPY_UNREADABLE", `AMC made a copy and could not read it back. It is called ${file}.broken now. Look at the disk and make another one.`);
+    }
+    return { file, madeTs: back.madeTs, bytes: statSync(place).size, files: back.files, planned };
   });
 }
 
@@ -100,9 +118,7 @@ export function tryCopy(workspace: string, file: string, password: string): Prom
   const place = copyAt(workspace, file);
   if (place === null) throw new StepRefusal(404, "COPY_GONE", "This copy is not in the folder any more. Open the page again.");
   return alone(() => {
-    let back: ReadBack;
-    // An archive that somebody cut off throws before anything can be compared.
-    try { back = readBack(workspace, place, password.trim()); } catch { back = { whole: false, wrongPassword: false }; }
+    const back = readBack(workspace, place, password.trim());
     if (back.whole) return { file, files: back.files, madeTs: back.madeTs, current: back.current };
     if (back.wrongPassword) throw new StepRefusal(403, "COPY_PASSWORD_WRONG", "This is not the password of this copy.");
     throw new StepRefusal(409, "COPY_BROKEN", "This copy is damaged, or another workspace signed it. Do not count on it, and make a new one.");

@@ -3,7 +3,8 @@
 AMC supports signed, encrypted, offline-verifiable workspace backups.
 
 ## Commands
-- `amc backup create --workspace <source> --out <file.amcbackup>`
+- `amc backup create [--workspace <source>] [--out <file.amcbackup>]`
+- `amc backup list`, `amc backup try <name>` and `amc backup open <name> [--to <folder>]` for the copies on this computer
 - `amc backup verify <file.amcbackup> [--pubkey <path>] [--checkpoint-workspace <original-path>]`
 - `amc backup print <file.amcbackup>`
 - `amc backup restore <file.amcbackup> --workspace <operator-workspace> --to <dir> --pubkey <recorded-auditor.pub> [--force]`
@@ -15,7 +16,7 @@ AMC supports signed, encrypted, offline-verifiable workspace backups.
   - verifies manifest signature
   - verifies encrypted payload hash
   - verifies decrypted file hashes
-- For encrypted copies, AMC first reads the file named by `AMC_BACKUP_PASSPHRASE_FILE`. If no path is set, it reads `AMC_BACKUP_PASSPHRASE`. It trims surrounding whitespace. `amc backup open` asks a person at a terminal when neither is set. Use the same password to make, check and restore the copy.
+- For encrypted copies, AMC first reads the file named by `AMC_BACKUP_PASSPHRASE_FILE`. If no path is set, it reads `AMC_BACKUP_PASSPHRASE`. It trims surrounding whitespace. When neither is set, AMC asks a person at a terminal. A script is never asked and gets an error. Use the same password to make, check and restore the copy.
 
 ## Make a copy on the settings page
 
@@ -30,6 +31,12 @@ The page lists the newest eight copies in that folder. **Try it** opens one with
 **Get it back** shows the command `amc backup open <name>`. It asks for the password of the copy and puts the files into a new folder beside it, or into the one that `--to` names. It never writes over anything. It works in any folder where AMC is set up, so also on another computer. There AMC shows which key signed the copy and asks whether it is yours, or takes the key that you recorded with `--pubkey`. The files are for reading: do not start AMC in that folder. `amc backup list` names the copies on this computer.
 
 The words of chats in a copy are locked twice, with the password of the copy and with the passphrase of the workspace. Keep both. `amc vault passphrase` sets a passphrase that you know when AMC made one for you. To put a whole workspace back into its place, use `amc backup restore` as described under [Scheduled recovery copies](#scheduled-recovery-copies).
+
+## Copies that AMC makes by itself
+
+Press **Set it up** beside **Copies by themselves**. Choose every day or every week, how many of these copies to keep, and a password. AMC keeps the plan and its password in the key store of this workspace, and the page never shows the password again. Keep it yourself as well: when the computer is gone, only you have it.
+
+AMC looks every ten minutes while it runs. When a copy is due, it makes one with a name that ends in `-plan.amcbackup` and reads it back. Only then it deletes the oldest copies of the plan above the number that you chose. It deletes no copy that you made. To keep a copy of the plan for good, give it another name. While something is held under **Do not delete**, the older copies stay too. When a try fails, the page says why, and AMC tries again an hour later. It makes no copy while it is locked, while it only reads, or while an AI agent has the workspace. A copy that cannot be read back gets the ending `.broken`, and nothing counts it.
 
 ## How long records stay
 
@@ -47,7 +54,9 @@ New copies work while something is held, because a copy deletes nothing. Replaci
 
 ## In a terminal
 
-A copy goes to any place that you name.
+`amc backup create` asks for a password twice, puts the copy into the folder `AMC copies` under a new name and reads it back. `amc backup list` shows the copies there. `amc backup try <name>` opens one and compares every file. All three work in the folder of your workspace.
+
+With `--out` the copy goes to any place that you name. Then AMC does not read it back. `amc backup verify` checks a copy more strictly than `try`: it also wants a signing key that you name, and it refuses a copy that is older than the rules now.
 
 Keep the password file private and outside the workspace. Store the copy separately. To check who signed it, pass `--pubkey` with the auditor key you recorded independently.
 
