@@ -4,7 +4,7 @@ This page says how you sort your chats and find them again, what ends a chat, ho
 
 ## Put a chat away and bring it back
 
-Open the menu of a chat (the three dots) and choose **Put it away**. The chat leaves the list. Nothing in it changes, and it does not end. The next message brings it back by itself, also when you write it in another window or in the terminal. A chat that waits for your yes stays in the list, so that no question gets lost.
+Open the menu of a chat (the three dots) and choose **Put it away**. A chat with a helper such as Codex has this menu too. The chat leaves the list. Nothing in it changes, and it does not end. The next message brings it back by itself, also when you write it in another window or in the terminal. A chat that waits for your yes stays in the list, so that no question gets lost.
 
 **Put away** at the end of the list shows these chats. **Bring it back** puts one into its old place.
 
@@ -60,12 +60,12 @@ In the terminal `amc session away --older-than 90d` puts away what nobody used f
 A chat that worked with a folder can go on in a copy that has everything: your words, the answers, and each step with its result. The old chat stays as it is.
 
 - On the page: open the menu of the chat and choose **New chat from here**.
-- When an owner changed which tools an AI may use in this folder, a chat that began before cannot go on. **Go on under the new rules** stands in its message bar then. The copy can use the tools that the rules allow today, and takes the place of the old chat in the list. The signed record of the copy names both lists of tools.
+- When an owner changed which tools an AI may use in this folder, a chat that began before cannot go on. **Go on under the new rules** stands in its message bar then. The copy keeps the tools that the old chat had and that the rules still allow, and takes its place in the list. To use a new tool, start a new chat. The signed record of the copy names both lists of tools.
 - In the terminal: `/fork` in a chat, `amc chat --fork-from <number>`, or `amc session open <number>` for a chat of the browser.
 
 When a step had a very long result, the AI saw its beginning and its end. The copy holds the same. The whole text stays in the old chat. When the AI of the copy asks for it, AMC says so. When you delete the words of the old chat, the whole text goes too.
 
-AMC cannot copy a chat with sound, a chat with pictures that you sent on the page, a chat in which Gemini or Ollama used tools, and a chat whose last answer did not end. A chat that holds only words goes on as words with every AI.
+AMC cannot copy a chat with sound, a chat with pictures that you sent on the page, a chat in which Gemini or Ollama used tools, and a chat whose last answer did not end. The page then offers a new chat. A chat that holds only words goes on as words with every AI.
 
 ## Save a chat
 
@@ -98,6 +98,7 @@ AMC keeps the words, and says so, when:
 - an answer is being written, or the last answer did not end
 - it holds answers of Gemini, or readable notes that the AI of OpenAI wrote while it was thinking: they stand in the signed record itself
 - it holds a file that is too large for one record
+- it was written while the folder kept its words in files without a lock (`blobEncryptionEnabled: false` in the ops policy), also when that is over
 - AMC cannot sign in this folder, for example because the vault is locked
 - the folder keeps its chats in files (JSONL) or in a shared database (Postgres)
 
@@ -135,13 +136,13 @@ The list on the page also shows the chats that you began in the terminal, with *
 
 **Go on here** copies the chat with all its steps into a new chat of the page, for the same AI. The one in the terminal stays as it is and leaves the list, and the pin goes along. **Copy the command for the terminal** gives you `amc session open` with the number, to go on there.
 
-A chat that used tools goes on as a chat with a folder. It can use the tools that the rules of the folder allow today, and asks before it changes something.
+A chat that used tools goes on as a chat with a folder. It keeps the tools that it had in the terminal and that the rules of the folder allow on the page today, and asks before it changes something.
 
 AMC copies nothing, and says why, when the chat is still open in a terminal, when its last answer was cut off, when its AI works only in the terminal, or when it holds something that does not fit into a [copy](#copy-a-whole-chat).
 
 When you delete the words of the copy, the chat of the terminal comes back into the list: it holds the same words. Delete it with `amc session delete`.
 
-In a workspace with several accounts the page shows no chats of the terminal, also not to an owner. Their record does not say who wrote them. Without an account they stand only in the terminal too.
+In a workspace with several accounts the page shows no chats of the terminal, also not to an owner. Their record does not say who wrote them. An account that was switched off counts too. Without an account they stand only in the terminal too.
 
 ## Your chats in the terminal
 
