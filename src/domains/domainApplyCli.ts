@@ -218,9 +218,15 @@ export function registerDomainApplyCommand(domainCmd: Command): void {
             result.configFileUpdated
           );
         }
+        const profile = result.operatingProfile;
+        if (profile.kept) {
+          console.log(chalk.gray("Operating Profile:"), `${profile.path} is signed or differs from AMC's own profile, so AMC left it as it is.`);
+          console.log("  To write AMC's own profile beside it, run this command again with --profile-out <path> and another file name.");
+          return;
+        }
         console.log(
-          chalk.gray(result.operatingProfile.written ? "Operating Profile:" : "Operating Profile (would write):"),
-          `${result.operatingProfile.path} (tier=${result.operatingProfile.riskTier}; sign with the commands in its operatorFlow)`
+          chalk.gray(profile.written ? "Operating Profile:" : "Operating Profile (would write):"),
+          `${profile.path} (tier=${profile.riskTier}; sign with the commands in its operatorFlow)`
         );
       } catch (error: unknown) {
         console.error(chalk.red(toErrorMessage(error)));

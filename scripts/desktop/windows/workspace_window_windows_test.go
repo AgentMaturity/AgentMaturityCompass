@@ -60,7 +60,7 @@ func TestNativeWorkspace(t *testing.T) {
 			return
 		}
 		switch r.URL.RequestURI() {
-		case "/console/a4?try=1":
+		case "/console/chat":
 			if !strings.Contains(r.UserAgent(), "AMCStudio/1 AMCWindows/1") {
 				t.Error("missing desktop download and link format hints")
 			}

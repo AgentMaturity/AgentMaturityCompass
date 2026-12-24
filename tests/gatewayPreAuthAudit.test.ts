@@ -1,5 +1,4 @@
 import { createServer, request as httpRequest, type Server } from "node:http";
-import { connect } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -110,7 +109,7 @@ describe("gateway pre-auth audit rows", () => {
 
   const listen = (server: Server) => new Promise<number>((done) => server.listen(0, "127.0.0.1", () => done((server.address() as { port: number }).port)));
 
-  async function start(options: { proxy?: boolean; queryCarrier?: boolean; queryCarrierOverride?: boolean } = {}) {
+  async function start(options: { proxy?: boolean; queryCarrier?: boolean; queryCarrierOverride?: boolean; baseUrl?: string } = {}) {
     const workspace = mkdtempSync(join(tmpdir(), "amc-gateway-preauth-"));
     roots.push(workspace);
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
@@ -123,7 +122,7 @@ describe("gateway pre-auth audit rows", () => {
     initGatewayConfig(workspace, gatewayConfigSchema.parse({
       listen: { host: "127.0.0.1", port: 0 },
       redaction: { headerKeysDenylist: ["authorization"], jsonPathsDenylist: [], textRegexDenylist: [] },
-      upstreams: { test: { baseUrl: `http://127.0.0.1:${port}`, auth: { type: "none" }, allowLocalhost: true } },
+      upstreams: { test: { baseUrl: options.baseUrl ?? `http://127.0.0.1:${port}`, auth: { type: "none" }, allowLocalhost: true } },
       routes: [{ prefix: "/test", upstream: "test", stripPrefix: true, openaiCompatible: false }],
       ...(options.proxy ? { proxy: { enabled: true, port: proxyPort, allowlistHosts: ["127.0.0.1"], denyByDefault: true } } : {}),
       ...(options.queryCarrier ? { lease: { allowQueryCarrier: true } } : {})
@@ -214,18 +213,11 @@ describe("gateway pre-auth audit rows", () => {
     }
   }, 60_000);
 
-  // SR-3: a request that fails before its lease is checked (here an unparsable Host) used to write a request_error row.
+  // SR-3: only a request whose lease was checked may write a request_error row. This one fails earlier: the configured upstream address is no URL.
   test("a failure before the lease is checked writes no ledger row", async () => {
-    const { workspace, gateway } = await start();
+    const { workspace, gateway } = await start({ baseUrl: "no address" });
     try {
-      const status = await new Promise<string>((resolvePromise, rejectPromise) => {
-        const socket = connect(gateway.port, "127.0.0.1", () => socket.write("POST /test/v1/x HTTP/1.1\r\nHost: a b\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"));
-        let head = "";
-        socket.on("data", (chunk: Buffer) => { head += chunk.toString("latin1"); });
-        socket.on("end", () => resolvePromise(head.split("\r\n", 1)[0] ?? ""));
-        socket.on("error", rejectPromise);
-      });
-      expect(status).toMatch(/^HTTP\/1\.1 5\d\d /);
+      expect(await call(gateway.port, {})).toBe(502);
     } finally {
       await gateway.close();
     }

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -147,6 +147,21 @@ ${body}\n`);
     const dir = workspace();
     const failure = start(fakeDaemon(dir, `console.error("Port 3210 is already in use. Stop the other process or change the port."); process.exit(1);`), dir);
     await expect(failure).rejects.toThrow(/change the port\. See .*studio\.log/);
+  });
+
+  test.skipIf(process.platform === "win32")("the log stays in the workspace, and the files of another folder stay as they are", async () => {
+    for (const linked of ["", "logs", "logs/studio.log"]) {
+      const dir = workspace(), other = workspace(), old = join(other, "old.txt");
+      writeFileSync(old, "mine");
+      utimesSync(old, 1, 1);
+      const link = join(dir, ".amc", "studio", linked);
+      mkdirSync(join(link, ".."), { recursive: true });
+      if (!linked) mkdirSync(join(other, "logs"));
+      symlinkSync(linked.endsWith(".log") ? old : other, link);
+      await expect(start(fakeDaemon(dir, "console.error('words'); process.exit(1);"), dir), linked).rejects.toThrow(/symlink|symbolic link/);
+      expect(readFileSync(old, "utf8"), linked).toBe("mine");
+      expect(existsSync(join(other, "studio.log")), linked).toBe(false);
+    }
   });
 
   test("keeps waiting for a live daemon that is slow to write its state, as under host load", async () => {

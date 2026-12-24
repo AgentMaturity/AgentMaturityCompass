@@ -11,6 +11,7 @@ import { KeyProviderError } from '../keys/provider.js';
 import { bodyJson, apiSuccess, apiError, pathParam, queryParam } from './apiHelpers.js';
 import { answerFreezeLiftError, answerFreezeUnavailable, liftStopsForRoute, readFreezeLift } from './driftRouter.js';
 import { buildFleetHealthDashboard } from '../fleet/governance.js';
+import { StartingFileKeptError, UnreadableFileError } from '../utils/readWholeFile.js';
 
 export async function handleFleetRoute(
   pathname: string,
@@ -25,8 +26,12 @@ export async function handleFleetRoute(
 
   // GET /api/v1/fleet/health
   if (pathname === '/api/v1/fleet/health' && method === 'GET') {
-    const health = buildFleetHealthDashboard({ workspace });
-    apiSuccess(res, health);
+    try {
+      apiSuccess(res, buildFleetHealthDashboard({ workspace }));
+    } catch (error) {
+      if (!(error instanceof UnreadableFileError)) throw error;
+      apiError(res, 409, error.message, 'RESOURCE_UNREADABLE');
+    }
     return true;
   }
 
@@ -237,7 +242,7 @@ export async function handleFleetRoute(
       const result = initFleet(workspace, cfg);
       apiSuccess(res, { initialized: true, ...result });
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Fleet init failed');
+      apiError(res, err instanceof StartingFileKeptError ? 409 : 500, err instanceof Error ? err.message : 'Fleet init failed');
     }
     return true;
   }

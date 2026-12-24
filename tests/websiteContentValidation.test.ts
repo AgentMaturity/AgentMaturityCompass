@@ -94,7 +94,7 @@ describe("website hero truth", () => {
     expect(desktop).toContain("ad-hoc signed, not notarized");
     expect(desktop).toContain("No download of the current version is published");
     // The app's words live in its source (scripts/desktop/StudioApp.m), which the packager compiles.
-    const script = read("scripts/package-desktop-installers.mjs") + read("scripts/desktop/StudioApp.m");
+    const script = read("scripts/package-desktop-installers.mjs") + read("scripts/desktop/StudioApp.m") + read("scripts/desktop/StudioMainMenu.h");
     for (const label of ["Keep my work", "Make an account", "Try the Demo", "Open My Workspace", "/w/demo/console/"]) expect(script).toContain(label);
   });
 

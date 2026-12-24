@@ -454,7 +454,7 @@ export function runDoctor(workspace = process.cwd()): {
   } else if (fleetSig.signatureExists) {
     lines.push(`WARNING fleet config signature invalid: ${fleetSig.reason}`);
   } else {
-    lines.push("WARNING fleet config missing/unsigned. Run `amc fleet init`.");
+    lines.push(`WARNING fleet config missing/unsigned. Run \`amc ${pathExists(fleetSig.path) ? "fix-signatures" : "fleet init"}\`.`);
   }
 
   const activeAgent = getWorkspacePaths(workspace).agentId;

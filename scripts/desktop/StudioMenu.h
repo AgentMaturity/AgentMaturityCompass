@@ -1,34 +1,47 @@
 // The status item stays alive when the window closes. It holds no credentials.
+
+// The pages that a menu, a notice or a link may open: a fixed list, and one chat by its number.
+static NSString * const AMCCheckPage = @"assets/desktop-check.html"; // the checker that comes with AMC (copy-build-assets.mjs)
+static BOOL AMCKnownPage(NSString *page) {
+  return [@[@"chat?chat=new", @"approvals", @"evidence", @"settings", @"stop-all", AMCCheckPage] containsObject:page] || ([page isKindOfClass:NSString.class] &&
+    [[NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"chat[?](agent=[a-z0-9][a-z0-9_-]{0,127}&)?chat=[a-zA-Z0-9_-]{8,128}"] evaluateWithObject:page]);
+}
+
 @implementation AMCStudioDelegate (DesktopMenu)
 - (void)openAMC:(id)sender {
   [NSApp activateIgnoringOtherApps:YES];
   [self.window makeKeyAndOrderFront:nil];
 }
 
+// In the window in front.
 - (void)openPage:(NSMenuItem *)sender {
-  [self openAMC:nil];
-  NSString *page = sender.representedObject;
-  if (self.busy || ![self.mode isEqual:@"workspace"] || !self.studioURL ||
-      ![@[@"chat", @"approvals"] containsObject:page]) return;
-  NSURL *url = [NSURL URLWithString:page relativeToURL:[NSURL URLWithString:self.studioURL]];
-  [self.webView loadRequest:[NSURLRequest requestWithURL:url.absoluteURL]];
+  NSWindow *front = self.frontWindow;
+  if (front == self.window) [self openAMC:nil];
+  [self loadPage:sender.representedObject in:[self pageOf:front]];
 }
 
-- (void)runMenuScript:(NSString *)reason done:(void (^)(id))done {
+- (void)loadPage:(NSString *)page { [self loadPage:page in:self.webView]; }
+- (void)loadPage:(NSString *)page in:(WKWebView *)view {
+  if (self.busy || ![self.mode isEqual:@"workspace"] || !self.studioURL || !AMCKnownPage(page)) return;
+  NSURL *url = [NSURL URLWithString:page relativeToURL:[NSURL URLWithString:self.studioURL]];
+  [view loadRequest:[NSURLRequest requestWithURL:url.absoluteURL]];
+}
+
+// Runs a function of menu.js in the open page, in a world of its own.
+- (void)runScript:(NSString *)call with:(NSDictionary *)arguments done:(void (^)(id))done {
   if (![self.mode isEqual:@"workspace"] || self.busy || !self.overlay.hidden ||
       ![self isConsoleURL:self.webView.URL] || !self.menuScript.length) { done(nil); return; }
   NSString *origin = [NSString stringWithFormat:@"http://127.0.0.1:%@", self.webView.URL.port];
-  [self.webView callAsyncJavaScript:self.menuScript arguments:@{@"expected":origin, @"why":reason ?: NSNull.null}
+  NSMutableDictionary *all = [arguments mutableCopy];
+  all[@"expected"] = origin;
+  [self.webView callAsyncJavaScript:[self.menuScript stringByAppendingString:call] arguments:all
     inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld completionHandler:^(id value, NSError *error) {
       done(error ? nil : value);
     }];
 }
 
-- (void)seeStop:(NSMenuItem *)item {
-  [self openAMC:nil];
-  NSString *detail = @"AMC blocks new work across this workspace. Work already sent may finish.";
-  if ([item.representedObject length]) detail = [detail stringByAppendingFormat:@"\n\nReason given\n%@", item.representedObject];
-  [self tell:@"Everything is stopped" detail:detail];
+- (void)runMenuScript:(NSString *)reason done:(void (^)(id))done {
+  [self runScript:@"return desktopMenu(expected,why);" with:@{@"why":reason ?: NSNull.null} done:done];
 }
 
 - (void)stopAgents:(id)sender {
@@ -70,6 +83,8 @@
   NSNumber *count = [status[@"count"] isKindOfClass:NSNumber.class] ? status[@"count"] : nil;
   NSNumber *working = [status[@"working"] isKindOfClass:NSNumber.class] ? status[@"working"] : nil;
   BOOL stopped = [status[@"stopped"] isEqual:@YES];
+  // A chat without an account. Its page is the first one that such a person sees, so say it in their words.
+  BOOL limited = status ? [status[@"limited"] isEqual:@YES] : self.accountItem && !self.accountItem.hidden;
   BOOL ready = self.studioURL && [self.mode isEqual:@"workspace"] && self.overlay.hidden && !self.busy;
   NSString *badge = count.integerValue > 0 ? count.stringValue : @"";
   NSArray *names = @[@"Nothing needs you",@"One thing needs you",@"Two things need you",@"Three things need you"];
@@ -92,15 +107,18 @@
   NSString *summary = !working ? @"AMC could not check what is running" : working.integerValue == 0 ?
     @"No agent is working" : working.integerValue == 1 ? @"1 agent is working" :
     [NSString stringWithFormat:@"%@ agents are working",working];
+  if (limited && working) summary = working.integerValue ? @"Your AI is answering" : @"Your AI is not answering now";
   if (stopped) summary = [@"Everything is stopped · " stringByAppendingString:summary];
   if (!ready) summary = [self.mode isEqual:@"demo"] ? @"Demo workspace" : self.heading.stringValue;
   [menu addItemWithTitle:summary action:nil keyEquivalent:@""].enabled = NO;
+  if (self.keepsAwake) [menu addItemWithTitle:@"Keeping this Mac awake" action:nil keyEquivalent:@""].enabled = NO;
   self.stopLabel.hidden = !stopped;
-  if (stopped) [self addItem:@"See what stopped" action:@selector(seeStop:) key:@"" to:menu].representedObject = status[@"reason"];
-  else [self addItem:@"Stop every agent" action:@selector(stopAgents:) key:@"" to:menu].enabled = ready && !self.stoppingAgents;
+  if (stopped) page(@"See what stopped", @"stop-all"); // who, when and why, and an owner opens work again there
+  else [self addItem:limited ? @"Stop every agent (needs an account)" : @"Stop every agent" action:@selector(stopAgents:) key:@"" to:menu].enabled =
+    ready && !limited && !self.stoppingAgents;
   [menu addItem:NSMenuItem.separatorItem];
   [self addItem:@"Open AMC" action:@selector(openAMC:) key:@"" to:menu];
-  page(@"New chat", @"chat");
+  page(@"New chat", @"chat?chat=new");
   [menu addItemWithTitle:@"Quit AMC" action:@selector(terminate:) keyEquivalent:@"q"].target = NSApp;
   self.statusItem.menu = menu;
 }
@@ -108,6 +126,7 @@
 - (void)clearStatus {
   self.workspaceEpoch++;
   self.poll++;
+  if (!self.studioURL) { [self forgetNews]; [self noteWork:nil]; }
   [self renderStatus:nil];
 }
 
@@ -117,18 +136,44 @@
   [self runMenuScript:nil done:^(id value) {
     if (ticket != self.poll) return;
     self.pendingPoll = 0;
-    [self renderStatus:[value isKindOfClass:NSDictionary.class] ? value : nil];
+    NSDictionary *status = [value isKindOfClass:NSDictionary.class] ? value : nil;
+    [self notePerson:status[@"who"]];
+    if (status[@"signedOut"]) { [self noteSignedOut]; status = nil; }
+    [self noteWork:[status[@"busy"] isKindOfClass:NSNumber.class] ? status[@"busy"] : nil];
+    [self renderStatus:status];
+    [self lookForNews:status];
+    if (status) [self openWaitingPage];
+    [self giveFileToChecker];
   }];
   // A suspended web process cannot leave a stale number indefinitely.
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-    if (ticket == self.poll && self.pendingPoll == ticket) { self.poll++; [self renderStatus:nil]; }
+    if (ticket == self.poll && self.pendingPoll == ticket) { self.poll++; self.pendingPoll = 0; [self noteWork:nil]; [self renderStatus:nil]; }
   });
+}
+
+// The number in the menu can be half a minute old, so count again before anything is stopped. No answer means unknown, and
+// unknown counts as work.
+- (void)countWorkThen:(void (^)(void))next {
+  __block BOOL counted = NO;
+  void (^finish)(id) = ^(id status) {
+    if (counted) return;
+    counted = YES;
+    NSNumber *working = [status isKindOfClass:NSDictionary.class] ? status[@"working"] : nil;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      self.working = [working isKindOfClass:NSNumber.class] ? working : nil;
+      next();
+    });
+  };
+  BOOL busy = self.busy;
+  self.busy = NO; // no script runs while AMC is busy, and this one may
+  [self runMenuScript:nil done:finish];
+  self.busy = busy;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3*NSEC_PER_SEC), dispatch_get_main_queue(), ^{ finish(nil); });
 }
 
 - (void)installStatus {
   NSURL *script = [NSBundle.mainBundle URLForResource:@"menu" withExtension:@"js"];
-  if (script) self.menuScript = [[NSString stringWithContentsOfURL:script encoding:NSUTF8StringEncoding error:nil]
-    stringByAppendingString:@"\nreturn desktopMenu(expected,why);"];
+  if (script) self.menuScript = [[NSString stringWithContentsOfURL:script encoding:NSUTF8StringEncoding error:nil] stringByAppendingString:@"\n"];
   self.statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
   NSImage *needle = [NSImage imageNamed:@"NeedleTemplate"];
   needle.template = YES;
@@ -143,10 +188,14 @@
     [self.stopLabel.centerXAnchor constraintEqualToAnchor:layout.centerXAnchor],
     [self.stopLabel.bottomAnchor constraintEqualToAnchor:layout.topAnchor constant:-8]
   ]];
+  [self restoreView];
   [self renderStatus:nil];
-  [NSTimer scheduledTimerWithTimeInterval:30 repeats:YES block:^(NSTimer *timer) { [self refreshStatus]; }];
+  [self hearNotices];
+  [self startClock];
+  [self startQuickAsk];
   [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidWakeNotification
     object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+      [self forgetNews];
       [self clearStatus];
       [self refreshStatus];
     }];

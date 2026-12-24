@@ -7,8 +7,10 @@
 
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
+import { z } from "zod";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { parseWindowToMs } from "../utils/time.js";
 import { signHexDigest, getSigningKey } from "../crypto/keys.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { readFileSync, readdirSync } from "node:fs";
@@ -119,6 +121,27 @@ function debtBody(params: Parameters<typeof addDebtEntry>[1], debtId: string, cr
 }
 
 // ---------------------------------------------------------------------------
+// When an entry ends
+// ---------------------------------------------------------------------------
+
+/** The value for the end of an entry was refused. The message is for the person who sent it. */
+export class DebtExpiryError extends Error {}
+
+const debtDate = z.union([z.iso.date(), z.iso.datetime({ offset: true })]);
+
+/** The API and the commands read the end of an entry here. A guess would switch a control off for a time that nobody chose. */
+export function readDebtExpiry(value: unknown): number {
+  const now = Date.now(), text = typeof value === "string" ? value.trim() : "", date = debtDate.safeParse(text);
+  let cause: unknown;
+  try {
+    const expiryTs = date.success ? Date.parse(date.data) : now + parseWindowToMs(text);
+    if (expiryTs > now && !Number.isNaN(new Date(expiryTs).getTime())) return expiryTs;
+  } catch (error) { cause = error; }
+  const example = new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  throw new DebtExpiryError(`AMC needs to know when this ends. Write how long it lasts, such as 7d, 12h or 30m, or a date in the future, such as ${example}.`, { cause });
+}
+
+// ---------------------------------------------------------------------------
 // Operations
 // ---------------------------------------------------------------------------
 
@@ -133,8 +156,8 @@ export function addDebtEntry(
     agentId: string;
     createdBy: string;
   },
+  debtId = `dbt_${randomUUID().slice(0, 12)}`,
 ): PolicyDebtEntry {
-  const debtId = `dbt_${randomUUID().slice(0, 12)}`;
   const now = Date.now();
   const before = captureDebtState(workspace, debtId);
   const body = debtBody(params, debtId, now, before.head);
@@ -156,10 +179,10 @@ export function addDebtEntry(
 
 /** Internal preparation used by both actual add layers; the captured body is never exposed before publication. */
 export async function prepareDebtEntryAsync(workspace: string, params: Parameters<typeof addDebtEntry>[1],
-  options: { beforePublish?: () => void } = {}): Promise<{ publish(): PolicyDebtEntry }> {
+  options: { beforePublish?: () => void; debtId?: string } = {}): Promise<{ publish(): PolicyDebtEntry }> {
   const root = resolve(workspace), input = { ...params, affectedPolicies: [...params.affectedPolicies] }, beforePublish = options.beforePublish;
   beforePublish?.();
-  const debtId = `dbt_${randomUUID().slice(0, 12)}`, now = Date.now(), before = captureDebtState(root, debtId);
+  const debtId = options.debtId ?? `dbt_${randomUUID().slice(0, 12)}`, now = Date.now(), before = captureDebtState(root, debtId);
   const body = debtBody(input, debtId, now, before.head), captured = capturePurposePublication(root, "artifact-seal");
   const hash = sha256Hex(canonicalize(body)), signed = await signWithPurposeKey(root, "artifact-seal", Buffer.from(hash, "hex"), { beforeSign: beforePublish });
   const assertVaultCurrent = () => { if (signed.provider === "file" && !vaultStatus(root).unlocked) throw new Error(VAULT_LOCKED_MESSAGE); };

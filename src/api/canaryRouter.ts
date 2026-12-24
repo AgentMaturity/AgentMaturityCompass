@@ -12,7 +12,7 @@ export async function handleCanaryRoute(
   method: string,
   req: IncomingMessage,
   res: ServerResponse,
-  _workspace = process.cwd(),
+  workspace = process.cwd(),
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/v1/canary')) return false;
 
@@ -88,7 +88,7 @@ export async function handleCanaryRoute(
       const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
       const format = queryParam(req.url ?? '', 'format') ?? 'json';
       const { generatePolicyCanaryReport, renderPolicyCanaryMarkdown } = await import('../governor/policyCanary.js');
-      const report = generatePolicyCanaryReport(agentId);
+      const report = generatePolicyCanaryReport(agentId, workspace);
       if (format === 'md') {
         res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
         res.end(renderPolicyCanaryMarkdown(report));
