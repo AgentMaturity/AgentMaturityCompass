@@ -166,28 +166,28 @@ MCowBQYDK2VwAyEAiknpzbSC8obwQGVNQZXdMt3yFExL1xzvEoHCg2WA8+U=
       <h2>Check the sample’s ledger signatures too</h2>
       <p>1. Follow the <a href="get.html">install guide</a> for the source build. Confirm the version with this command.</p>
 
-      <pre><code>amc --version</code></pre>
+      <pre tabindex="0"><code>amc --version</code></pre>
       <p>2. Download the same sample bundle.</p>
-      <pre><code>curl -fsSLO https://agentmaturity.co/verify/amc-sample-evidence.amcbundle</code></pre>
+      <pre tabindex="0"><code>curl -fsSLO https://agentmaturity.co/verify/amc-sample-evidence.amcbundle</code></pre>
       <p>3. Save the sample’s auditor public key. The SHA-256 fingerprint of this key file is <code>eb6f84cc395175206962b8054442619563ceca075ff38a746739cd6df2031945</code>.</p>
-      <pre><code>cat &gt; amc-sample-auditor.pub &lt;&lt;'EOF'
+      <pre tabindex="0"><code>cat &gt; amc-sample-auditor.pub &lt;&lt;'EOF'
 -----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAiknpzbSC8obwQGVNQZXdMt3yFExL1xzvEoHCg2WA8+U=
 -----END PUBLIC KEY-----
 EOF</code></pre>
       <p>4. Tell AMC which auditor key and monitor fingerprint to trust. The monitor key signs the ledger entries.</p>
-      <pre><code>amc bundle verify amc-sample-evidence.amcbundle \
+      <pre tabindex="0"><code>amc bundle verify amc-sample-evidence.amcbundle \
   --pubkey amc-sample-auditor.pub \
   --expect-monitor 93a2ad7bebb2e8b93a0de857710f9c39205f3dd29e23c8557291a0c4a470610f</code></pre>
       <p>Expect exit code 0 and this first line.</p>
-      <pre><code>Bundle verification PASSED</code></pre>
+      <pre tabindex="0"><code>Bundle verification PASSED</code></pre>
       <p>This is a self-reported first run in a new workspace. There are no accepted activity records yet.</p>
       <p>Without the two pins, the same command prints <code>Bundle verification FAILED</code>, lists each signing key as <code>not-pinned</code> with its fingerprint, and exits 1. Anyone can sign a fake bundle with a new key and put that key inside it. So AMC trusts only keys you got from outside the bundle. With <code>--allow-unpinned --allow-unanchored</code> it only checks that nothing changed: exit code 2 and an <code>UNTRUSTED:</code> line, never a pass.</p>
 
       <p>The command checks the signed files and the links between ledger entries. An altered signed file fails verification.</p>
 
       <p>Compare the sample file’s SHA-256 fingerprint with this value.</p>
-      <pre><code>b5860614cf52ef621693e41241c0c608c455538431263ac58aa1e18bb6029441</code></pre>
+      <pre tabindex="0"><code>b5860614cf52ef621693e41241c0c608c455538431263ac58aa1e18bb6029441</code></pre>
 
       <h2>What this shows, and what it does not</h2>
       <ul>
@@ -197,7 +197,7 @@ EOF</code></pre>
 
       <h2>Check anyone's agent the same way</h2>
       <p>For a full record check, get the sender’s auditor public key and monitor key fingerprint through a separate channel you trust. You might find them on a trusted website, in a contract, or in a signed trust list. You can run these checks without access to the sender’s systems.</p>
-      <pre><code>amc bundle verify their-agent-evidence.amcbundle \
+      <pre tabindex="0"><code>amc bundle verify their-agent-evidence.amcbundle \
   --pubkey their-auditor.pub \
   --expect-monitor &lt;their monitor key sha256&gt;
 amc bundle inspect their-agent-evidence.amcbundle</code></pre>

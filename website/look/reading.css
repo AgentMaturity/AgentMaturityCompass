@@ -1,6 +1,7 @@
 /* Existing tables, score controls and pack articles keep their behaviour.
    Their local colour names follow the same system, dark or light choice as the frame. */
-body.reading,body.reading.clean-theme{
+/* On the root too: a page style that names one of these in its own :root takes its value there. */
+:root:has(body.reading),body.reading,body.reading.clean-theme{
   --amc-bg:var(--ground);--amc-panel:var(--solid);--amc-card:var(--sheet);--amc-terminal:var(--sunk);
   --amc-text:var(--ink);--amc-muted:var(--ink-2);--amc-dim:var(--ink-3);--amc-border:var(--line-2);
   --amc-accent:var(--lit);--amc-accent-deep:var(--lit);--amc-accent-muted:var(--lit);
@@ -10,6 +11,12 @@ body.reading,body.reading.clean-theme{
   --text:var(--ink);--text-muted:var(--ink-2);--muted:var(--ink-2);--dim:var(--ink-3);
   --fg:var(--ink);--fg2:var(--ink-2);--accent:var(--lit);--green:var(--lit);
   --sans:var(--font);--mono:"JetBrains Mono",ui-monospace,monospace;
+  --card2:var(--sunk);--bg-card:var(--sheet);--bg-terminal:var(--sunk);--dark:var(--sunk);--dark-soft:var(--sunk);--code-bg:var(--sunk);
+  --text-dim:var(--ink-3);--text-light:var(--ink-3);--text2:var(--ink-2);--teal:var(--lit);--cyan:var(--lit);--green2:var(--lit);--green3:var(--lit);
+  --amber:var(--wait);--orange:var(--wait);--orange-light:var(--wait);--orange-pale:var(--wait-soft);--amc-warning:var(--wait);--red:var(--stop);--amc-error:var(--stop);
+  --amc-border-accent:var(--line-2);--border-green:var(--line-2)
+}
+body.reading,body.reading.clean-theme{
   display:block;margin:0;padding:0;max-width:none;height:auto;overflow-y:visible;min-height:100vh;
   font:500 16px/1.6 var(--font);color:var(--ink);background:radial-gradient(ellipse at 72% 0,var(--light-3),transparent 65%) top/100% 720px no-repeat,var(--ground)
 }
@@ -19,6 +26,10 @@ body.reading,body.reading.clean-theme{
 .reading .o-top nav,.reading .o-foot nav{position:static;inset:auto;height:auto;width:auto;padding:0;border:0;background:none}
 .reading .o-fold nav{position:absolute;top:110%;right:0;background:var(--solid);padding:12px}
 .reading .o-fold:not([open]) nav{display:none}
+/* What a page says about its own buttons and folds stops at the frame. */
+.reading :is(.o-top,.o-foot) :is(a,summary,select){font-family:var(--font);text-transform:none;letter-spacing:normal;box-shadow:none}
+.reading .o-top .btn{font:600 16px/1.15 var(--font);color:var(--ink)}
+.reading .o-fold{margin:0;padding:0;border:0;border-radius:0;background:none}
 .reading .o-top .o-home{color:var(--ink)}
 .reading .o-top .o-get{color:var(--ground)}
 .reading .o-foot nav a{color:var(--ink-2)}
@@ -30,6 +41,11 @@ body.reading,body.reading.clean-theme{
 .reading main :is(p,ul,ol){margin-block:.8em}
 .reading main :is(ul,ol){padding-left:1.35em;list-style:revert}
 .reading main :is(code,pre,kbd){font-family:var(--mono)}
+.reading main pre .note{color:var(--ink-3)}
+.reading .station-hero-plain{min-height:0;padding-top:clamp(48px,9vw,130px);background:none}
+.reading .station-hero :is(.station-hero-overlay,.station-hero-blocks){display:none}
+.reading .station-nav-item{border-color:var(--line-2);border-radius:12px;background:var(--solid);color:var(--ink-2);backdrop-filter:none}
+.reading .station-nav-item:is(:hover,.station-nav-active){border-color:var(--lit);color:var(--lit)}
 .reading main a:not(.btn){text-underline-offset:.2em}
 .reading .gs{opacity:1!important;transform:none!important}
 .reading .blink-cursor,.reading .gradient-cta-line,.reading .gradient-cta-watermark{display:none}

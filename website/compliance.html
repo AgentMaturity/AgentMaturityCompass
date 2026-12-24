@@ -57,12 +57,12 @@ h3{font-size:1.1rem;font-weight:600;margin-bottom:.5rem}
 .level-status.fail{color:var(--red)}
 .level-status.partial{color:var(--amber)}
 .level-status.pass{color:var(--green)}
-.cmd-box{background:var(--card);color:#e8e8e8;border:1px solid var(--border);border-radius:6px;padding:1rem 1.25rem;font-family:var(--mono);font-size:.85rem;margin:1rem 0;overflow-x:auto}
+.cmd-box{background:var(--card);color:var(--ink);border:1px solid var(--border);border-radius:6px;padding:1rem 1.25rem;font-family:var(--mono);font-size:.85rem;margin:1rem 0;overflow-x:auto}
 .cmd-box .prompt{color:var(--accent)}
-.cmd-box .flag{color:#00e5ff}
+.cmd-box .flag{color:var(--lit)}
 .cta-section{padding:3rem 0;text-align:center;background:var(--card);border-top:2px solid var(--accent)}
 .cta-section h2{font-size:1.6rem}
-.cta-btn{display:inline-block;background:var(--accent);color:#0a0a0a;padding:.75rem 2rem;border-radius:6px;font-weight:700;font-size:1rem;margin-top:1rem}
+.cta-btn{display:inline-block;background:var(--accent);color:var(--ground);padding:.75rem 2rem;border-radius:6px;font-weight:700;font-size:1rem;margin-top:1rem}
 .cta-btn:hover{background:var(--accent2);text-decoration:none}
 footer{padding:2rem 0;text-align:center;color:var(--muted);font-size:.85rem}
 @media(max-width:600px){
@@ -217,9 +217,9 @@ footer{padding:2rem 0;text-align:center;color:var(--muted);font-size:.85rem}
     <div><span class="prompt">$</span> mkdir my-agent && cd my-agent</div>
     <div><span class="prompt">$</span> amc init</div>
     <div><span class="prompt">$</span> amc compliance report <span class="flag">--framework EU_AI_ACT</span></div>
-    <div style="color:#f59e0b;margin-top:.5rem">→ Duties, the records behind each, and the gaps. Not evaluated until AMC has recorded your agent at work; never a legal certification</div>
+    <div style="color:var(--wait);margin-top:.5rem">→ Duties, the records behind each, and the gaps. Not evaluated until AMC has recorded your agent at work; never a legal certification</div>
     <div style="margin-top:1rem"><span class="prompt">$</span> amc audit binder create <span class="flag">--scope workspace --out binder.amcaudit</span></div>
-    <div style="color:#4ade80">→ One signed file for a reviewer</div>
+    <div style="color:var(--lit)">→ One signed file for a reviewer</div>
   </div>
 </div>
 </section>

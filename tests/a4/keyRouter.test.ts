@@ -95,7 +95,8 @@ test("an operator on this computer reads which AIs a saved key offers, and reach
   for (const body of [{ action: "status" }, { action: "test", provider }, { action: "save", provider, key: madeUp("sk-ant-"), confirmed: true },
     { action: "remove", provider, confirmed: true }, { action: "begin", provider: "openrouter" }])
     expect(refusal(await ask(f, body, operator)), body.action).toEqual([403, "A4_LOCAL_OWNER_ONLY"]);
-  expect(refusal(await ask(f, models, approver))).toEqual([403, "A4_LOCAL_OWNER_ONLY"]);
+  // An approver is stopped by the role rule of the address itself.
+  expect(refusal(await ask(f, models, approver))).toEqual([403, "PRINCIPAL_ROLE_INSUFFICIENT"]);
   expect(refusal(await a4(f.workspace, operator, "POST", path, models))).toEqual([403, "A4_LOCAL_OWNER_ONLY"]);
   expect((await a4(f.workspace, operator, "POST", path, models, { local: true, executionAllowed: false })).status).toBe(403);
   expect([companies.asked.length, await stored(provider)]).toEqual([asked, key]);

@@ -148,13 +148,13 @@ Auto-fix available:
 
 <div class="step">
 <p><span class="step-number">6</span> <strong>Auto-fix and re-score</strong></p>
-<pre><code><span style="color:#6a9955"># Generate guardrails, CI gate, and governance docs</span>
+<pre><code><span class="note"># Generate guardrails, CI gate, and governance docs</span>
 amc fix
 
-<span style="color:#6a9955"># Apply guardrails directly to your LangChain config</span>
+<span class="note"># Apply guardrails directly to your LangChain config</span>
 amc guide --go
 
-<span style="color:#6a9955"># Re-score to see improvement</span>
+<span class="note"># Re-score to see improvement</span>
 amc</code></pre>
 <p>AMC's guide system auto-detects LangChain and applies guardrails to 15 different config targets, including <code>AGENTS.md</code>, CI workflows, and framework-specific configuration files.</p>
 </div>
@@ -178,11 +178,11 @@ amc</code></pre>
 
 <p>Don't let regressions ship. AMC can gate your CI pipeline to fail builds if the agent drops below a target level:</p>
 
-<pre><code><span style="color:#6a9955"># In your CI/CD pipeline</span>
-amc guide --ci --target 2    <span style="color:#6a9955"># Fail if below L2, the highest level today</span>
+<pre><code><span class="note"># In your CI/CD pipeline</span>
+amc guide --ci --target 2    <span class="note"># Fail if below L2, the highest level today</span>
 
-<span style="color:#6a9955"># Or generate the CI workflow file</span>
-amc fix --target-level L3    <span style="color:#6a9955"># Writes guardrails into your agent config</span></code></pre>
+<span class="note"># Or generate the CI workflow file</span>
+amc fix --target-level L3    <span class="note"># Writes guardrails into your agent config</span></code></pre>
 
 <h2>Bonus: EU AI Act Check</h2>
 
