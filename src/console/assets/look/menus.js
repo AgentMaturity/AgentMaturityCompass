@@ -1,5 +1,6 @@
 import { accountName } from "../login/facts.js";
 // The two menus of the frame: the one behind the picture of the person, and More on a phone.
+import { canLock } from "../api.js";
 import { plainCode } from "../plainError.js";
 import { themeChoice } from "../shell.js";
 import { show } from "./boxes.js";
@@ -38,7 +39,7 @@ export function openPersonMenu(me) {
       ${line("list", "How AMC works", { to: "./home?guide=1" })}`}
     ${freeze(me)}
     ${me?.userId === "local-demo" ? line("connections", "Use AMC for real", { act: "amc-real" })
-      : me ? line("lock", "Sign out", { act: "amc-out" }) : line("lock", "Sign in", { to: "./login" })}`,
+      : me ? html`${(canLock(me) || me.thisComputer) && line("lock", "Lock AMC", { act: "amc-lock" })}${line("back", "Sign out", { act: "amc-out" })}` : line("lock", "Sign in", { to: "./login" })}`,
   { label: "You", look: "menu" });
 }
 

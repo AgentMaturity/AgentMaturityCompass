@@ -21,7 +21,7 @@ In the [Mac preview](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), cho
 
 Choose **You and your settings** beside **Find**. Under **Look**, choose **Light**, **Dark** or **Auto** to follow your computer. Under **Detail**, **Simple** shows the basics. **Pro** adds tables, files and commands.
 
-The menu shows your name, roles and workspace. Open **Your profile**, **About you**, **Skills**, **Bring your things**, **People and roles**, **House rules**, **Settings** or **All tools**. Choose **Sign out** when you finish.
+The menu shows your name, roles and workspace. Open **Your profile**, **About you**, **Skills**, **Bring your things**, **People and roles**, **House rules**, **Settings** or **All tools**. Choose **Lock AMC** when you leave your desk for a while: [your password opens it again](RBAC.md#stay-signed-in-and-lock-amc). Choose **Sign out** when you finish.
 
 ## Which AIs may answer
 

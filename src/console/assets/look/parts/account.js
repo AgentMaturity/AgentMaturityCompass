@@ -40,11 +40,11 @@ export function keepMyWork(me) {
 }
 
 /** @returns {import("../html.js").Html} */
-export function accountContent(action, me, mac, detail = "") {
+export function accountContent(action, me, mac, detail = "", why = "This needs an account, so that AMC knows who decided.") {
   const named = me?.account === true;
   return html`<h2 tabindex="-1">${action}</h2>
     ${/^A key from .+ is saved already\./.test(detail) && !named && html`<p>${detail}</p>`}
-    <p>This needs an account, so that AMC knows who decided.</p>
+    <p>${why}</p>
     <p>AMC takes everybody who uses this computer account for one person.</p>
     ${!mac && !named && html`<p>Type this in the terminal. AMC then opens a page for your name and a password.</p>${inTerminal("amc account")}`}
     <div class="actions">${named ? btn("Sign in", { to: "./login", go: true })
@@ -73,6 +73,6 @@ export const practiceView = (page, title, mac) => door(page, title, mac ? html`<
 btn("See an agent at work", { to: "./chat?agent=default&sample=1", quiet: true, icon: "agents" }));
 
 /** @returns {void} Open only from a press, never from a background read. */
-export function showAccount(action, me, detail) {
-  show(accountContent(action, me, macApp(), detail), { label: action, look: "ask" });
+export function showAccount(action, me, detail, why) {
+  show(accountContent(action, me, macApp(), detail, why), { label: action, look: "ask" });
 }

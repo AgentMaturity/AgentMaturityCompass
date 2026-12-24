@@ -117,6 +117,8 @@ export const sentences: Readonly<Record<string, string>> = {
   HUMAN_LOGIN_SUCCESS: "A person signed in.",
   HUMAN_LOGIN_FAILED: "A sign-in failed.",
   HUMAN_LOGIN_THROTTLED: "AMC limited sign-in attempts.",
+  HUMAN_LOGIN_LOCKED: "AMC was locked for a person.",
+  HUMAN_LOGIN_OPENED: "A person opened AMC again with the password.",
   CONSOLE_BUDGETS_UPDATED: "The spending limits changed.",
   CONSOLE_APPROVAL_RULE_UPDATED: "An owner changed who must say yes.",
   POLICY_PACK_APPLIED: "A set of rules was applied.",

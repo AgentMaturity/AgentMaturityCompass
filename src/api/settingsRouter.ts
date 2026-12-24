@@ -4,9 +4,10 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { assertHoursAllowed, withAccountRule } from "../auth/signInTime.js";
 import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
-import { chatView, NOBODY, settingsView } from "../settings/settingsView.js";
+import { chatView, NOBODY, settingsView, type SettingsView } from "../settings/settingsView.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
 import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
@@ -19,13 +20,16 @@ const notUnderstood = (): SettingsError => new SettingsError("INPUT_INVALID", 40
 
 export async function handleSettingsRoute(
   pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
-  context: { readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean }
+  context: { readonly workspace: string; readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean }
 ): Promise<boolean> {
   if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`)) return false;
   res.setHeader("cache-control", "no-store");
   if (!context.nativeTasks) { apiError(res, 503, "Open AMC in the browser and sign in."); return true; }
   // The browser of this computer has no account yet, so its choices stay in that browser.
   const person = context.nativeTasks.admissionActor.thisComputer ? null : browserPerson(context.nativeTasks.principalId);
+
+  const account = person !== null && /^(?:session:)?LOCAL_USER:/.test(context.nativeTasks.principalId);
+  const view = (): SettingsView => withAccountRule(context.workspace, account, settingsView(person));
 
   // A question that names something twice, or something that nothing here reads, is a mistake of the program that asks.
   const query = [...new URL(req.url ?? "/", "http://amc.invalid").searchParams], asked = Object.fromEntries(query);
@@ -38,17 +42,17 @@ export async function handleSettingsRoute(
     const input = await bodyJsonSchema(req, schema);
     if (context.revalidateAuthority?.() === false) return;
     apply(person, input);
-    apiSuccess(res, settingsView(person));
+    apiSuccess(res, view());
   };
 
   try {
-    if (pathname === PREFIX && method === "GET") { nothingAsked(); apiSuccess(res, settingsView(person)); }
+    if (pathname === PREFIX && method === "GET") { nothingAsked(); apiSuccess(res, view()); }
     else if (pathname === `${PREFIX}/chat` && method === "GET") {
       const ai = oneAi.safeParse(asked);
       if (!ai.success || query.length !== Object.keys(asked).length) throw notUnderstood();
       apiSuccess(res, chatView(person, { ...ai.data, model: ai.data.model ?? null }));
     }
-    else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
+    else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => { if (account) assertHoursAllowed(context.workspace, input.values); changeSettings(own, input.values); });
     else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));
     else apiError(res, 404, "AMC does not know this address.", "NOT_FOUND");
   } catch (error) {

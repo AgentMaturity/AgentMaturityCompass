@@ -27,7 +27,7 @@ import { startReady } from "../startCode.js";
 import { startSheet, startView } from "./parts/start.js";
 import { accountNeeded, accountView, macApp, practiceView, showAccount } from "./parts/account.js";
 import { startStopBand } from "./stops.js";
-import { apiGet, withBase, keepChoices, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
+import { apiGet, withBase, keepChoices, lockAmc, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
 import { chosen } from "../choices.js";
 import { plainErrorText } from "../plainError.js";
 import { showShellNotice } from "../shell.js";
@@ -324,6 +324,7 @@ const frameActs = (api, frame, begin) => ({
   "amc-look": (look) => pick("amc-look", "look.theme", look),
   "amc-detail": (detail) => pick("amc-detail", "look.depth", detail),
   "amc-copy": (text, button) => copy(text, { button }),
+  "amc-lock": () => api.me?.thisComputer ? showAccount("Lock AMC", api.me, "", api.me.account ? "Sign in with your password first. Then you can lock AMC." : "Make an account first. Then you can lock AMC.") : lockAmc(),
   "amc-out": async () => {
     // Also when AMC did not answer: the page for signing in then says what is wrong.
     await logout().catch(() => undefined);

@@ -11,6 +11,9 @@ export interface SettingView extends Omit<Setting, "takesEffect"> {
   readonly value: SettingValue | null;
   readonly from: SettingSource;
   readonly takesEffect: string;
+  /** The choices that a rule leaves, and the sentence about that rule. */
+  readonly offered?: readonly string[];
+  readonly note?: string;
 }
 export interface SettingsView {
   /** All of them. The page leaves out a group that has nothing in it for this person. */
