@@ -19,3 +19,5 @@ An owner names commands that always ask. An owner can also name one whole comman
 "Would this run?" on the page What an AI may do answers for a command, a file or a web address: yes, it asks, or never, and which rule decided. Nothing starts. Before an owner signs a rule, the page says what it changes for these words. `amc enforce check` asks the same rules now. Before, it said allow to everything.
 
 An owner names the web sites that agents may open, for example docs.python.org, on the same page. The name counts exactly, and nothing else opens. An owner who works alone can sign that the own yes is enough to open web pages. AMC asks for the password before it signs that one yes is enough, for commands too, and a question about a page shows the whole address.
+
+An owner can turn sentences such as "never run `npm publish`" in AGENTS.md and CLAUDE.md into rules. AMC shows each sentence beside its rule, and the owner ticks and signs.

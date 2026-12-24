@@ -2,11 +2,14 @@ import { apiPost } from "../api.js";
 import { readApi } from "../hpKit.js";
 import { stillHere } from "../self/reads.js";
 import { ask, PATH, why } from "./ownYes.js";
-import { commandsForm, mayReadEarlier, review } from "./view.js";
+import { owner } from "../self/facts.js";
+import { commandsForm, mayReadEarlier, review, sentencesForm } from "./view.js";
 
+const SENTENCES = `${PATH}/sentences`;
 export const load = async ({ me }) => ({ me, tried: null, rules: await readApi(PATH).catch(() => null),
   agents: await readApi("/api/v1/fleet/agents").then(({ agents }) => agents, () => []),
-  earlier: mayReadEarlier(me) ? await readApi(`${PATH}/earlier`).then(({ lists }) => lists, () => null) : [], message: "", readOnly: false, asked: null, which: "", at: Date.now() });
+  earlier: mayReadEarlier(me) ? await readApi(`${PATH}/earlier`).then(({ lists }) => lists, () => null) : [], message: "", readOnly: false,
+  sentences: owner(me) ? await readApi(SENTENCES).then(({ ready }) => ready.filter(({ list }) => list === "never").length, () => 0) : 0, asked: null, which: "", at: Date.now() });
 
 /** The list that stands open, so that it stays open after an answer. */
 const opened = () => document.querySelector(".i-which[open]")?.id.replace("which-", "") ?? "";
@@ -38,6 +41,16 @@ export const acts = {
     api.set({ list }); // after a refusal the choice still stands beside the words
     return read({ rule: { list, text: String(fields.get("text")), on: true } }, api);
   }),
+  sentences: write(async (_value, _button, api) => {
+    const said = await readApi(SENTENCES);
+    api.set({ said: said.ready });
+    api.show(sentencesForm(said), { label: "Rules in your own sentences", look: "ask" });
+  }),
+  askSentences: write((_value, form, api) => {
+    const picked = new FormData(form).getAll("said").map(i => api.state.said[Number(i)]);
+    if (picked.length === 0) return api.toast("Tick a sentence first.");
+    return read({ sentences: picked.map(({ id, sha256 }) => ({ id, sha256 })) }, api);
+  }),
   /** Anybody who reads the page may ask. A look changes nothing, so it needs no owner. */
   tryIt: async (_value, form, api) => {
     if (api.state.busy) return;
@@ -65,6 +78,6 @@ export const acts = {
       return api.toast(error.message);
     }
     api.shut();
-    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking ? "commands" : change.closed ? "closed" : change.site ? "sites" : "" });
+    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking || change.sentences ? "commands" : change.closed ? "closed" : change.site ? "sites" : "" });
   })
 };

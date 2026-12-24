@@ -155,6 +155,17 @@ two lists does not run. These rules do not hold in an open terminal.
 In `.amc/tools.yaml` these are `deny.argvRegexDenylist`, `allow.commands` and `allow.exactCommands` of the tool `bash`. A
 pattern that somebody wrote by hand stays as it is, and the page shows it with Pro. AMC refuses text that looks like a key.
 
+## Rules out of AGENTS.md and CLAUDE.md
+
+Under **Which commands**, an owner finds "Find rules in AGENTS.md and CLAUDE.md". AMC shows each sentence that names a command beside
+the rule it gives: "Never run `npm publish`" gives **Never runs**, and "Ask before running `docker push`" gives **Always asks**. The
+other sentences stand below, each with the reason why it gives no rule. A sentence only ever makes AMC stricter. None is ticked, and
+nothing counts before the owner signs.
+
+The signed row names the file, the line and the fingerprint of the file, not the sentence. When the file changed in the meantime, AMC
+signs nothing and shows the sentences again. AMC reads them only in a folder that this computer trusts (`amc trust workspace`), and 12
+at a time. It reads a command only from code marks, directly after "never run", "do not run" or "ask before running".
+
 ## Which web sites agents may open
 
 Open **Which sites** in the row "Open web pages". An owner writes the name of a site, for example `docs.python.org`, chooses

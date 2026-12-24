@@ -57,6 +57,8 @@ function which(s, one) {
       <label for="rule-list">What happens<br><select id="rule-list" name="list">${Object.entries(LISTS).filter(([list]) => list !== "skip" || asks === null).map(option(s.list))}<optgroup class="pro" label="Nothing else may run">${Object.entries(ONLY).map(option(s.list))}</optgroup></select></label>
       <button class="btn" type="submit">Add</button>
       <p id="rule-hint">Never and Always asks hold for all commands that begin with these words. The rule git push also catches <code>sudo git push</code>, <code>/usr/bin/git push</code> and <code>bash -c "git push"</code>. It does not catch every way to write it, for example <code>git -C . push</code>.</p></form>`}
+    ${mayChange(s) && html`${s.sentences > 0 && html`<p>${s.sentences === 1 ? "1 sentence here forbids a command, and no rule holds it." : `${s.sentences} sentences here forbid a command, and no rule holds it.`}</p>`}
+      <button type="button" class="btn" data-act="sentences">Find rules in AGENTS.md and CLAUDE.md</button>`}
     ${mayChange(s) && looking.length > 0 && html`<p>Agents may look around without a question: ${looking.join(", ")}.</p><button type="button" class="btn" data-act="switch" data-val='{"looking":true}'>Let agents look around</button>`}
     ${asks !== null && html`<p>${asks}</p>${asks.startsWith("First close") && mayChange(s) && filesButton({ commands: true }, "Close them for commands")}`}
     ${notes.map(text => html`<p>${text}</p>`)}
@@ -153,7 +155,17 @@ export const commandsForm = ({ about, ownYes: { on, refusal } }, web) => html`<f
   ${web && !web.on && web.refusal === null && html`<fieldset>${tick("ownYesWeb", "My own yes is enough to open web pages")}</fieldset>`}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
 
-const question = ({ on, commands, rule, looking, back, closed: files, site, ownYes: own }) => site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
+const where = ({ file, line }) => html`<small><bdi>${file}</bdi>, line ${line}</small>`;
+/** Sentences from the folder are text and nothing else. None is ticked. */
+export const sentencesForm = ({ refusal, ready, later, without, more }) => html`<form class="y-invite i-said" data-act="askSentences"><h2 tabindex="-1">Rules in your own sentences</h2>
+  ${refusal !== null ? html`<p>${refusal}</p>` : ready.length === 0 ? html`<p>No sentence here gives a new rule.</p>` : html`<p>Tick what you want as a rule.</p>`}
+  ${ready.length > 0 && html`<fieldset>${ready.map((one, i) => html`<label class="y-pick"><input type="checkbox" id="said-${i}" name="said" value="${i}"><span><span dir="auto">${one.text}</span>${where(one)}
+    <strong>${LISTS[one.list]}:</strong>${one.commands.map(text => html`<code dir="auto">${text}</code>`)}</span></label>`)}</fieldset>`}
+  ${later > 0 && html`<p>${later === 1 ? "1 more sentence gives a rule." : `${later} more sentences give a rule.`} Sign these first, then look again.</p>`}
+  ${without.length > 0 && html`<details><summary>${without.length + more === 1 ? "1 sentence gives no rule" : `${without.length + more} sentences give no rule`}</summary><ul>${without.map(one => html`<li><span dir="auto">${one.text}</span><br>${where(one)}<br>${one.why}</li>`)}</ul></details>`}
+  <div class="actions">${ready.length > 0 && html`<button class="btn go" type="submit">Read what changes</button>`}${close(ready.length > 0 ? "Cancel" : "Close")}</div></form>`;
+
+const question = ({ on, commands, rule, looking, back, closed: files, site, sentences, ownYes: own }) => sentences ? "Add these rules?" : site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
 /** What the owner reads before signing. Every point that is less strict has its own tick, and one yes that is enough needs the password.
  * @param {{ words: readonly string[], weaker: readonly string[], also: readonly string[], password?: boolean }} seen @param {any} change */
 export const review = ({ words, weaker, also, password }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>

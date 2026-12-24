@@ -42,7 +42,7 @@ export function commandRulesView(workspace: string, list: ToolsConfig): CommandR
 }
 
 /** The entry for these words. A refusal never repeats them, because they may hold a key. */
-function entryFor(list: CommandList, text: string): string {
+export function entryFor(list: CommandList, text: string): string {
   const refuse = (message: string): never => { throw new ListRefusal("NOT_POSSIBLE", message); }, command = text.trim();
   if (command === "") refuse("Write a command first, for example git push.");
   if (command.length > LONGEST) refuse("Shorten the command.");

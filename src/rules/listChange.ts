@@ -52,6 +52,8 @@ export interface ListPreview {
   readonly password?: true;
 }
 export interface ListSigned extends Omit<ListPreview, "signed"> { readonly signed: true; readonly eventId: string; readonly listDigest: string }
+/** The file that a rule came from. The signed row holds its name and its fingerprint, never what it says. */
+export interface RuleSource { readonly file: string; readonly sha256: string; readonly line?: number }
 export interface ListChangeInput {
   readonly workspace: string; readonly ownerId: string;
   /** Throws once the owner is no longer signed in. */
@@ -61,6 +63,8 @@ export interface ListChangeInput {
   readonly approve?: string;
   /** The points of `weaker` that the owner confirmed. */
   readonly confirmed?: readonly string[];
+  /** The files that the rules came from. */
+  readonly from?: readonly RuleSource[];
   /** What else the owner reads first, about the list now and then. */
   readonly tried?: (before: ToolsConfig, after: ToolsConfig) => string;
   /** What the words say about a call of a tool that comes on, when a second change follows and alters the answer. */
@@ -75,6 +79,15 @@ export function planFixesList(workspace: string): boolean {
 /** The version only says which AMC can read the file, and an example only tests a rule. Neither limits a call. */
 const NO_LIMIT = /^tools: (?:version|allowedTools\[[^\]]+\]\.ruleExamples) /;
 export const lessStrict = (before: ToolsConfig, after: ToolsConfig): string[] => configWeakenings.tools(before, after).filter((point) => !NO_LIMIT.test(point));
+/** "From AGENTS.md, line 3, line 9." A name with other signs than plain ones is not repeated. */
+function fromWords(from: readonly RuleSource[]): string[] {
+  const files = new Map<string, string[]>();
+  for (const { file, line } of from) {
+    const name = /^[A-Za-z0-9._/-]{1,120}$/.test(file) ? file : "a file with another name";
+    files.set(name, [...(files.get(name) ?? []), ...(line === undefined ? [] : [`line ${line}`])]);
+  }
+  return [...files].map(([name, lines]) => `From ${[name, ...new Set(lines)].join(", ")}.`);
+}
 interface Planned { readonly held: OrgPairsSnapshot; readonly before: Buffer; readonly next: Buffer; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[]; readonly lists: readonly [ToolsConfig, ToolsConfig] }
 
 function edited(bytes: Buffer, now: ToolsConfig, edit: ListEdit): { readonly next: Buffer; readonly then: ToolsConfig } {
@@ -91,7 +104,7 @@ function edited(bytes: Buffer, now: ToolsConfig, edit: ListEdit): { readonly nex
   }
 }
 
-function plan({ workspace, edit, outcomeOf }: ListChangeInput): Planned {
+function plan({ workspace, edit, outcomeOf, from = [] }: ListChangeInput): Planned {
   const path = toolsConfigPath(workspace), held = captureOrgPairs([path]), before = orgPairBytes(held, path);
   const { config, digestSha256 } = loadVerifiedToolsConfigSnapshot(workspace);
   if (before === null || config === null || digestSha256 === null) throw new ListRefusal("RULES_NOT_TRUSTED", LIST_NOT_TRUSTED);
@@ -104,8 +117,8 @@ function plan({ workspace, edit, outcomeOf }: ListChangeInput): Planned {
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind]));
   const { words } = changeWords(config, then, outcomeOf ?? ((tool) => tool.context?.kind === "mcp" ? "" : shortOutcome(OWN_YES_TOOLS.has(tool.name) ? kindOutcomes(rules, [tool.actionClass], tool.name)[0]! : kinds.get(tool.actionClass)!)));
   const weaker = [...new Set(lessStrict(config, then).map((point) => weakerWords(point, config, then)))];
-  const seen = { words: words.length > 0 ? words : ["Only a note or an example changes."], weaker };
-  return { held, before, next, ...seen, lists: [config, then], digest: sha256Hex(canonicalize({ ...seen, before: digestSha256, next: sha256Hex(next) })) };
+  const seen = { words: [...(words.length > 0 ? words : ["Only a note or an example changes."]), ...fromWords(from)], weaker };
+  return { held, before, next, ...seen, lists: [config, then], digest: sha256Hex(canonicalize({ ...seen, ...(from.length > 0 ? { from } : {}), before: digestSha256, next: sha256Hex(next) })) };
 }
 
 /** What else happens: questions and chats that end, and places that have to hear of the new list. */
@@ -151,8 +164,8 @@ function asSeen(input: ListChangeInput, approve: string): Planned {
   return planned;
 }
 
-async function publish({ workspace, ownerId }: ListChangeInput, { held, before, next, digest, words, weaker }: Planned, allowed: () => void): Promise<string> {
-  const row = { ownerUserId: ownerId, approvedDigest: digest, previousDigest: sha256Hex(before), digest: sha256Hex(next), words, weaker };
+async function publish({ workspace, ownerId, from = [] }: ListChangeInput, { held, before, next, digest, words, weaker }: Planned, allowed: () => void): Promise<string> {
+  const row = { ownerUserId: ownerId, approvedDigest: digest, previousDigest: sha256Hex(before), digest: sha256Hex(next), words, weaker, ...(from.length > 0 ? { from } : {}) };
   let startedEventId = "";
   try {
     const list = await prepareToolsConfigPair(workspace, next, { beforePublish: allowed });

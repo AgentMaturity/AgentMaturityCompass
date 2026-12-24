@@ -8,6 +8,7 @@ import { earlierRules, putBack } from "../rules/earlierRules.js";
 import { changeList, ListRefusal } from "../rules/listChange.js";
 import { rulesView } from "../rules/listView.js";
 import { keepOwnYes, keptWords } from "../rules/ownYes.js";
+import { ruleSentences, sentenceChange } from "../rules/proposalChange.js";
 import { editSite, siteName } from "../rules/siteRules.js";
 import { switchTools } from "../rules/toolSwitch.js";
 import { changeTried, siteTried, tryCall } from "../rules/tryCall.js";
@@ -24,6 +25,7 @@ const change = z.union([z.strictObject({ names: z.array(z.string().min(1).max(12
   z.strictObject({ rule: z.strictObject({ list: z.enum(["never", "always", "skip", "starts", "exact"]), text: z.string().max(4096), on: z.boolean() }) }), z.strictObject({ looking: z.literal(true) }),
   z.strictObject({ closed: z.union([z.strictObject({ name: z.string().max(4096), on: z.boolean() }), z.strictObject({ all: z.enum(["usual", "same"]) }), z.strictObject({ commands: z.boolean() })]) }),
   z.strictObject({ site: z.strictObject({ name: z.string().max(4096), on: z.boolean(), for: z.enum(["pages", "search"]) }) }),
+  z.strictObject({ sentences: z.array(z.strictObject({ id: z.string().regex(/^r_[a-f0-9]{12}$/), sha256: z.string().regex(/^[a-f0-9]{64}$/) })).min(1).max(12) }),
   z.strictObject({ back: z.string().regex(/^[a-f0-9]{64}$/) })]);
 const tried = z.strictObject({ text: z.string().max(65_536), agentId: z.string().min(1).max(128).optional() });
 const body = z.strictObject({ change, approve: z.string().regex(/^[a-f0-9]{64}$/).optional(), confirmed: z.array(z.string().max(4096)).max(256).optional(), password: z.string().min(1).max(1024).optional() });
@@ -42,6 +44,12 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
     catch (error) { apiRequestError(res, error, "AMC could not read the earlier rules. Run amc verify all to see what is wrong.", 409); }
     return true;
   }
+  if (pathname === "/api/v1/policy/ai-rules/sentences" && method === "GET") {
+    res.setHeader("cache-control", "no-store");
+    try { apiSuccess(res, ruleSentences(workspace)); }
+    catch (error) { apiRequestError(res, error, "AMC could not read AGENTS.md and CLAUDE.md now. Try again.", 409); }
+    return true;
+  }
   if (pathname === "/api/v1/policy/ai-rules/try" && method === "POST") {
     res.setHeader("cache-control", "no-store");
     try { apiSuccess(res, tryCall(workspace, await bodyWithoutQuery(req, tried))); }
@@ -58,6 +66,7 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
         : "looking" in asked ? await changeList({ ...input, edit: letLookAround(workspace) })
         : "closed" in asked ? await changeList({ ...input, ...("name" in asked.closed ? about("file", asked.closed.name.trim()) : {}), edit: editClosedNames(workspace, asked.closed) })
         : "site" in asked ? await changeList({ ...input, ...(asked.site.on && asked.site.for === "pages" ? { tried: (_before: ToolsConfig, after: ToolsConfig) => siteTried(workspace, siteName(asked.site.name), after) } : {}), edit: editSite(workspace, asked.site) })
+        : "sentences" in asked ? await changeList({ ...input, ...sentenceChange(workspace, asked.sentences) })
         : "back" in asked ? await changeList({ ...input, edit: putBack(workspace, asked.back) })
         : "commands" in asked ? await letCommandsRun(input, [...(asked.ownYes ? ["commands"] as const : []), ...(asked.ownYesWeb ? ["web"] as const : [])])
           : asked.ownYes !== "keep" ? await changeOwnYes(input, asked.for, asked.ownYes === "on")
