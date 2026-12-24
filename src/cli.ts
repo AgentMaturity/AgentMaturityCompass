@@ -1864,6 +1864,7 @@ async function runInstantFullScoreForAgent(params: { workspace: string; agentId:
       nextStep: params.nextStep,
       ...refs
     });
+    if (!state.vault.noSign) { const fell = await (await import("./drift/driftLimits.js")).compareNewScore(params.workspace, params.agentId); if (fell !== null) console.error(fell); }
   } catch (error: unknown) {
     const message = toErrorMessage(error);
     if (initialized === null && state && !state.vault.noSign && /Vault unlock failed|Vault locked|passphrase/i.test(message)) {

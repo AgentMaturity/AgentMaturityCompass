@@ -4,6 +4,8 @@ import { recordDetails } from "./pageKit.js";
 const preset = "local-score-v1";
 const verified = "<p><strong>Local drift rules are signed.</strong> AMC records qualifying drops in this workspace. These rules do not pause actions or send notifications.</p>";
 const recovery = "<p>Recover the signed drift rules and their history from a trusted backup before using this check. Ask the workspace owner for help.</p>";
+/** The numbers of a person stand on the page of the agent (agentPage/scoreLimits.js). */
+const own = id => `<p><a href="./agent?agent=${encodeURIComponent(id)}#agentLimits">Set your own limits</a></p>`;
 const blank = value => Array.isArray(value) && value.length === 0;
 
 // Never present another preset, a new action or a delivery channel as the local starter.
@@ -36,13 +38,13 @@ function terms(data) {
 }
 
 /** Independent of the last score. A missing or damaged policy cannot replace the user's drift result. */
-export async function showDriftSetup(root, me) {
+export async function showDriftSetup(root, me, agentId) {
   const status = await apiGet("/api/v1/drift/alerts/verify").catch(() => null);
   if (!root.isConnected) return;
   const info = status?.ok === true ? status.data : null;
-  if (info?.setup === "local" && info.valid === true) { root.innerHTML = verified; return; }
+  if (info?.setup === "local" && info.valid === true) { root.innerHTML = verified + own(agentId); return; }
   if (info?.setup === "ready" && info.valid === true) {
-    root.textContent = "AMC will use your workspace’s signed drift rules.";
+    root.innerHTML = "<p>AMC will use your workspace’s signed drift rules.</p>" + own(agentId);
     return;
   }
   if (info?.setup === "repair") { root.innerHTML = recovery; return; }
@@ -62,7 +64,7 @@ export async function showDriftSetup(root, me) {
   function begin() {
     root.innerHTML = `<h3>Choose when to record a change</h3>
       <p>This workspace has no drift rules yet. Review a local starting point before you sign.</p>
-      <button type="button" class="secondary" data-review-drift>Review local rules</button>`;
+      <button type="button" class="secondary" data-review-drift>Review local rules</button>${own(agentId)}`;
     root.querySelector("[data-review-drift]").addEventListener("click", async () => {
       root.textContent = "Checking the proposed settings…";
       try {
