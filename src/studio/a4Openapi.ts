@@ -150,7 +150,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
         { write: true, body: "A4CreateProject", status: "201", conflict: "CHAT_CHANGED if the selected chat or answer changed." })
     },
     "/api/v1/a4/people": {
-      post: operation("A signed-in workspace owner can invite an operator, an approver, an auditor or an approver and auditor. The first password appears once. A name in use returns 409", "A4Response",
+      post: operation("A signed-in workspace owner can invite an operator, an approver, an auditor, an approver and auditor, or a viewer. The first password appears once. A name in use returns 409", "A4Response",
         { write: true, body: "A4People", status: "201" })
     },
     [p]: { get: readResult("Project head, members, revision, gates and readiness (amc.a4-project/v1). Optional fromChat gives taskId and answerSha256 from the signed creation. Optional gateRules list the eight approval rules and any second request. safetyTest gives the latest qualifying test for this agent or null.") },
@@ -465,7 +465,7 @@ export function a4Schemas(): Record<string, unknown> {
     A4People: object({ clientRequestId: requestId, fullName: { type: "string", minLength: 1, maxLength: 256 }, username: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$" },
       workspaceRoles: { oneOf: [
         { type: "array", items: { type: "string", enum: ["APPROVER", "AUDITOR"] }, minItems: 1, maxItems: 2 },
-        { type: "array", items: { type: "string", enum: ["OPERATOR"] }, minItems: 1, maxItems: 1 }
+        { type: "array", items: { type: "string", enum: ["OPERATOR", "VIEWER"] }, minItems: 1, maxItems: 1 }
       ] } }, ["clientRequestId", "username"]),
     A4Control: control(),
     A4Reason: control({ reason }),

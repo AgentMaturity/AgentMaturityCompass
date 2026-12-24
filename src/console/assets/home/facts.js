@@ -95,6 +95,23 @@ export function carry(row) {
   return row?.gates?.direction?.status === "QUORUM_MET" && row.allowed?.progress?.allowed && row.allowed?.build?.allowed && !row.hold;
 }
 
+/** What an agent on its way needs from the person who makes it. Empty: other people go on, or AMC cannot tell. */
+export function nextFor(row, project, me) {
+  const makes = project?.members?.some(m => m.authSource === "LOCAL_USER" && m.username === me?.username &&
+    m.roles?.some(role => role === "owner" || role === "builder"));
+  if (!makes || !row || row.hold) return "";
+  const gate = row.gates?.completion ?? row.gates?.direction;
+  if (gate?.status === "DENIED" || gate?.status === "CHANGES_REQUESTED") return "Read why somebody said no";
+  if (gate?.status === "EXPIRED") return "Ask again. Nobody answered in time";
+  if (gate?.status === "PENDING") return "";
+  if (gate?.status === "QUORUM_MET") return row.gates.completion ? "Finish this part" : "";
+  const open = row.blockers?.find(b => b.id === "ask_complete")?.reasonCodes?.filter(code => /^ANSWER_(MISSING|STALE):/.test(code)) ?? [];
+  if (open.length) return `Answer ${count(open.length, "question")}`;
+  if (row.step === "proposed") return row.allowed?.requestGate?.reasonCodes?.includes("plan_unresolved") ? "Its rules need one more answer" : "Ask for a yes";
+  return { asked: "Let AMC write the plan", understood: "Let AMC write the plan", explained: "Let AMC write the plan",
+    built: "Look at the work", reviewed: "Ask for the sign-off" }[row.step] ?? "";
+}
+
 // Sign-in and setup also write records for default. A completed turn can follow a sealed practice turn.
 export function hasWork(s, id = s.id ?? "default") {
   if (s.tasks?.tasks?.some(t => t.agentId === id && !t.trial && t.provider && t.provider !== "stub" &&
@@ -126,5 +143,10 @@ export function day(s) {
       [...s.inventory.agents, ...s.inventory.unregistered].every(a => !connected(a) && !a.freeze?.active) && !hasWork(s)) {
     return result("first", "What do you need?");
   }
+  const steps = projects(s).flatMap(p => {
+    const text = nextFor(s.inbox?.items?.find(row => row.projectId === p.projectId), p, s.me);
+    return text ? [{ name: p.name, text, part: p.stage, to: planUrl(p) }] : [];
+  });
+  if (steps.length) return result("quiet", `${number(steps.length)} agent${steps.length === 1 ? " waits" : "s wait"} for you.`, { steps });
   return result("quiet", s.me.roles?.every(r => r === "VIEWER") ? "Nothing waits for your decision." : "Nothing needs you.");
 }

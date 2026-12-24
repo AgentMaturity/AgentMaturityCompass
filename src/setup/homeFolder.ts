@@ -8,7 +8,7 @@ export function homeFolder(command: string, cwd = process.cwd()): string | null 
   if (!["","chat","up","account","status","down"].includes(command) ||
       realpathSync(cwd) !== realpathSync(homedir()) || !checkpointRootInWorkspace(cwd)) return null;
   const create = ["","chat","up"].includes(command);
-  let available: string | undefined;
+  let available: string | undefined, example: string | undefined;
   for (const name of ["AMC", "AMC-workspace"]) {
     const path = join(cwd, name);
     try {
@@ -17,9 +17,14 @@ export function homeFolder(command: string, cwd = process.cwd()): string | null 
       if (!folder.isDirectory() || (process.getuid && folder.uid !== process.getuid())) continue;
       if (!readdirSync(path).length) { available ??= path; continue; }
       const amc = lstatSync(join(path, ".amc"));
-      if (amc.isDirectory() && amc.uid === folder.uid && lstatSync(join(path, ".amc/amc.config.yaml")).isFile()) return path;
+      if (!amc.isDirectory() || amc.uid !== folder.uid) continue;
+      const kept = (name: string) => lstatSync(join(path, ".amc", name), {throwIfNoEntry:false});
+      if (kept("amc.config.yaml")?.isFile()) return path;
+      // The example keeps no settings here, only its own host. Without this, every start of it would look for a new folder.
+      if (kept("studio-demo-host")?.isDirectory()) example ??= path;
     } catch { /* Unreadable, linked and unrelated folders stay untouched. */ }
   }
+  if (example) return example;
   if (available) {
     if (!lstatSync(available, {throwIfNoEntry:false})) mkdirSync(available, {mode:0o700});
     return available;

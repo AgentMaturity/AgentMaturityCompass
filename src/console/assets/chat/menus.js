@@ -40,7 +40,7 @@ const offer = (ai, now) => {
   });
 };
 function whereTo(ai) {
-  if (madeUp(ai)) return "No AI runs. AMC shows prepared words.";
+  if (madeUp(ai)) return "No AI runs. AMC makes up the answers.";
   if (stays(ai)) return "Free. Your words stay on this computer";
   if (ai.provider === PLAN) return "Uses your ChatGPT plan. Your words go to OpenAI";
   if (!onThisComputer(ai)) return `Your words go to ${companyOf(ai)}`;
@@ -67,7 +67,13 @@ export function choices({ can, ai: now }, { without, pick = take } = {}) {
 export const anotherAi = (act) => line("plus", "Connect another AI", { act, text: "A key, or an AI on this computer" });
 
 function who(_, button, api) {
-  menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
+  if (api.state.can.demo) {
+    offered = [];
+    picked = take;
+    return menu(api, button, "Which AI should answer?", html`${offer(api.state.ai, api.state.ai)}<hr>${
+      line("connections", "Use AMC for real", { act: "amc-real", text: "Then Claude, GPT or an AI on this computer can answer." })}`, "c-right");
+  }
+  return menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
 }
 
 /** Every AI of one company or one program. A long list gets a field that finds a name. */

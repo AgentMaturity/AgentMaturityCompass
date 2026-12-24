@@ -25,7 +25,7 @@
 
 import { startReady } from "../startCode.js";
 import { startSheet, startView } from "./parts/start.js";
-import { accountNeeded, accountView, macApp, showAccount } from "./parts/account.js";
+import { accountNeeded, accountView, macApp, practiceView, showAccount } from "./parts/account.js";
 import { startStopBand } from "./stops.js";
 import { apiGet, withBase, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
 import { plainErrorText } from "../plainError.js";
@@ -43,6 +43,8 @@ import { PLACES, workspaceName } from "./places.js";
 const EMPTY_THEMSELVES = ["approvals", "memory"];
 /** What a person without an account may use. Every other page says what will stand there and how to get it. */
 const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations", "connect", "example"];
+/** What the example cannot show, because it has no account and no owner. */
+const NOT_IN_PRACTICE = ["about-you", "skills", "bring", "users", "profile", "house-rules", "example"];
 
 export async function start({ page, title, place = page, load = async () => ({}), render, acts = {}, mount, keep = false, subscribe = undefined }) {
   document.title = `${title} · AMC`;
@@ -79,9 +81,9 @@ export async function start({ page, title, place = page, load = async () => ({})
     showShellNotice("signedOut");
   }
   if (protectedPage) window.addEventListener("amc-session-ended", endVisit);
-  const accountPage = () => {
+  const accountPage = (view = accountView) => {
     startSheet(document);
-    fill(frame.page, accountView(page, title, macApp()));
+    fill(frame.page, view(page, title, macApp()));
   };
   const begin = async () => {
     const headline = html`<h1 class="sr">${title}</h1>`;
@@ -97,6 +99,7 @@ export async function start({ page, title, place = page, load = async () => ({})
       if (me?.thisComputer && !WITHOUT_ACCOUNT.includes(page)) {
         return accountPage();
       }
+      if (me?.userId === "local-demo" && NOT_IN_PRACTICE.includes(page)) return accountPage(practiceView);
       if (me && keep) {
         await load(api);
         return;

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { EVIDENCE_EVENT_TYPES } from "../src/contracts/v1/evidenceEvent.js";
 import { kindOf, sentenceFor, sentences, whoOf } from "../src/evidence/recordWords.js";
+import { WITNESS_GROUPS } from "../src/transparency/configWitness.js";
 
 test("the number of audit names without words can only fall", () => {
   const missing = new Set<string>();
@@ -16,7 +17,10 @@ test("the number of audit names without words can only fall", () => {
     }
     for (const match of source.matchAll(/\bconst ([A-Z][A-Z0-9_]+)(?::[^=\n]+)? = "([^"\n]+)"/g)) named.set(match[1]!, match[2]!);
     for (const match of source.matchAll(/\bauditType\s*:\s*([A-Z][A-Z0-9_]+)\b/g)) used.add(match[1]!);
+    for (const match of source.matchAll(/\bauditType = "([A-Z0-9_]+)"/g)) if (!Object.hasOwn(sentences, match[1]!)) missing.add(match[1]!);
   }
+  // The witnesses of a new workspace are the first records that a person sees.
+  for (const type of WITNESS_GROUPS.flat()) if (!Object.hasOwn(sentences, type)) missing.add(type);
   for (const constant of used) {
     const type = named.get(constant);
     if (type !== undefined && !Object.hasOwn(sentences, type)) missing.add(type);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { day, cost, records, deadline, request } from "../../../src/console/assets/home/facts.js";
+import { day, cost, nextFor, records, deadline, request } from "../../../src/console/assets/home/facts.js";
 
 const me = { username: "<b>", userId: "one", roles: ["OWNER"] };
 const sources = { approvals: "ok", evidence: "ok", projects: "ok", memory: "ok" };
@@ -27,6 +27,30 @@ describe("Home", () => {
     }
     expect(day({ ...base, inventory: { ...base.inventory, lastSeenKnown: false } }).kind).not.toBe("first");
   });
+});
+test("an agent on its way says what it needs from the person who makes it, and from nobody else", () => {
+  const maker = { ...me, username: "meera" }, project = { projectId: "p", agentId: "a", name: "Visit helper", stage: "adapt", step: "proposed",
+    members: [{ authSource: "LOCAL_USER", username: "meera", roles: ["owner"] }, { authSource: "LOCAL_USER", username: "ines", roles: ["approver"] }] };
+  const row = (change = {}) => ({ projectId: "p", step: "proposed", hold: false, blockers: [], gates: { direction: null, completion: null }, allowed: {}, ...change });
+  const says = (change: object) => nextFor(row(change), project, maker);
+  expect(says({})).toBe("Ask for a yes");
+  expect(says({ allowed: { requestGate: { reasonCodes: ["plan_unresolved"] } } })).toBe("Its rules need one more answer");
+  expect(says({ step: "asked", blockers: [{ id: "ask_complete", reasonCodes: ["ANSWER_MISSING:audiences", "ANSWER_STALE:languages"] }] })).toBe("Answer 2 questions");
+  expect(says({ step: "asked" })).toBe("Let AMC write the plan");
+  expect(says({ step: "built", gates: { direction: { status: "CONSUMED" }, completion: null } })).toBe("Look at the work");
+  expect(says({ step: "reviewed", gates: { direction: { status: "CONSUMED" }, completion: null } })).toBe("Ask for the sign-off");
+  expect(says({ step: "reviewed", gates: { completion: { status: "QUORUM_MET" } } })).toBe("Finish this part");
+  expect(says({ gates: { direction: { status: "DENIED" }, completion: null } })).toBe("Read why somebody said no");
+  expect(says({ gates: { direction: { status: "EXPIRED" }, completion: null } })).toBe("Ask again. Nobody answered in time");
+  // Others decide, the AI works, the project rests, or this person does not make it: nothing to do here.
+  for (const change of [{ gates: { direction: { status: "PENDING" }, completion: null } }, { step: "direction_approved" }, { hold: true }]) expect(says(change)).toBe("");
+  for (const person of [{ username: "ines" }, { username: "omar" }, undefined]) expect(nextFor(row(), project, person)).toBe("");
+  expect(nextFor(undefined, project, maker)).toBe("");
+
+  const home = { ...base, me: maker, waiting: { ...waiting, person: maker }, page: "home", projects: { projects: [project] }, inbox: { items: [row()] } };
+  expect(day(home)).toMatchObject({ kind: "quiet", title: "One agent waits for you.",
+    steps: [{ name: "Visit helper", text: "Ask for a yes", to: "./a4Project?project=p&stage=adapt" }] });
+  expect(day({ ...home, me: { ...maker, username: "ines" }, waiting: { ...waiting, person: { username: "ines" } } }).title).toBe("Nothing needs you.");
 });
 test("count only personal decisions and keep blocked and uncertain requests separate", () => {
   const items = [item, { ...item, stopped: true }, ...["unknown", "decided", "terminal", "only_no", "no_role"].map(you => ({ ...item, you }))];

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { accountContent, accountNeeded, accountView, keepMyWork } from "../../../src/console/assets/look/parts/account.js";
+import { accountContent, accountNeeded, accountView, keepMyWork, practiceView } from "../../../src/console/assets/look/parts/account.js";
 import { noticeWords } from "../../../src/console/assets/ownerNotices.js";
 
 const me = { thisComputer: true, account: false, username: "<b>", roles: ["OPERATOR"] };
@@ -36,6 +36,17 @@ test("a page without an account says what will stand there and how to get it", (
   expect(mac).not.toContain("terminal");
   // A page that nobody described still says its own name, and never as code.
   expect(String(accountView("constructor", "<b>Benchmarks</b>", false))).toContain("<h1>&lt;b&gt;Benchmarks&lt;/b&gt; needs an account.</h1>");
+});
+test("the example says what will stand on a page that needs an own AMC, and never asks for a sign-in", () => {
+  for (const [page, words] of Object.entries({ "about-you": "What AMC remembers about you will stand here.", skills: "Your skills will stand here.",
+    bring: "Your things from other assistants will stand here.", users: "The people you work with will stand here.", profile: "You will stand here.",
+    "house-rules": "The rules of the house will stand here.", example: "A clinic, from the question to the sealed file." })) {
+    const terminal = String(practiceView(page, page, false));
+    expect(terminal, page).toContain(`<h1>${words}</h1>`);
+    expect(terminal, page).toContain('data-act="amc-copy" data-val="amc"');
+    expect(terminal, page).not.toMatch(/amc account|sign in|\.\/login/i);
+    expect(String(practiceView(page, page, true)), page).toContain('href="./open-my-workspace"');
+  }
 });
 test("every chat-link notice gives its time without claiming who opened it", () => {
   for (const count of [1, 100]) {

@@ -146,6 +146,17 @@ describe("inviting the second approver", () => {
     expect((await invite(owner, "another", ["OWNER"])).status).toBe(400);
   });
 
+  test("an owner can invite somebody who only looks, and nobody gets that role beside another one", async () => {
+    const { workspace, owner } = a4Workspace({ solo: true });
+    const invite = (username: string, workspaceRoles: string[]) =>
+      a4(workspace, owner, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username, workspaceRoles });
+    const invited = await invite("vera", ["VIEWER"]);
+    expect(invited.status).toBe(201);
+    expect((invited.body.data as { user: { workspaceRoles: string[] } }).user.workspaceRoles).toEqual(["VIEWER"]);
+    expect((invited.body.data as { notes: string[] }).notes.join(" ")).not.toContain("cannot approve yet");
+    expect((await invite("second", ["VIEWER", "APPROVER"])).status).toBe(400);
+  });
+
   test("the projects page's Add a person: one call makes the account and shows the first password once", async () => {
     const { workspace, owner } = a4Workspace({ solo: true });
     const added = await a4(workspace, owner, "POST", "/api/v1/a4/people", { clientRequestId: requestId(), username: "dev", fullName: "Dev Rao", workspaceRoles: ["APPROVER"] });

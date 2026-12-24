@@ -1,5 +1,6 @@
 import { chatRole } from "../self/facts.js";
 import { clinicOwner } from "../example/facts.js";
+import { QUARTERS } from "../look/parts/dial.js";
 import { emptyMonth } from "../look/parts/emptyMonth.js";
 import { installed, stops } from "./routes.js";
 import { html } from "../look/html.js";
@@ -9,6 +10,7 @@ import { keepMyWork } from "../look/parts/account.js";
 import { agentUrl, builder, clock, cost, day, deadline, demo, greetingName, owner, planUrl, projects, records, stamp } from "./facts.js";
 import { blocked, jobDoor, notices, stopWords, summary, update } from "./common.js";
 
+const PARTS = ["aspire", "assemble", "adapt", "activate"];
 const ask = (me, main, role = chatRole(me)) => role ? btn(role.label, { to: role.to, go: main, quiet: !main }) : html`<a class="pane h-ask" href="./chat">Ask any AI a question
   <span class="btn ${main ? "go" : "quiet"}">Open Chat ${ico("chat")}</span></a>`;
 const build = () => html`<a class="btn" id="homeBuildTile" href="./a4?new=1">${ico("plus")}Give an agent a job</a>`;
@@ -52,15 +54,18 @@ function scene(q, now) {
     <span>${q.id ? deadline(q.expiresTs, now) : "Check it before carrying it out."}</span></div></div></div></div>`;
 }
 
-function chats(s) {
-  const list = s.tasks?.tasks?.filter(t => !t.trial && !t.archived && t.agentId === s.id).slice(0, 3) ?? [];
+/** The desk: agents that wait for this person first, then the last chats. One place stays for a chat. */
+function desk(s, steps = []) {
+  const chats = s.tasks?.tasks?.filter(t => !t.trial && !t.archived && t.agentId === s.id) ?? [];
+  const list = [...steps.slice(0, chats.length ? 2 : 3).map(step => ({ to: step.to, title: step.name, line: step.text, small: QUARTERS[PARTS.indexOf(step.part)] })),
+    ...chats.map(t => ({ to: `./chat?agent=${encodeURIComponent(s.id)}&chat=${encodeURIComponent(t.taskId)}`,
+      title: t.title || t.model || (t.provider === "stub" ? "Made-up answers" : t.provider), line: t.title && (t.model || t.provider),
+      small: stamp(t.updatedAt), last: t.provider === "stub" && "No AI ran." }))].slice(0, 3);
   return html`<div class="h-desk" data-lamp="1.1">
     ${s.tasks === null && html`<p>AMC could not read your last chats.</p>`}
-    <ul class="h-chats" aria-label="Your last chats">${list.map((t, i) =>
-      html`<li style="--i:${i + (3 - list.length) / 2}"><a class="paper h-chat"
-      href="./chat?agent=${encodeURIComponent(s.id)}&amp;chat=${encodeURIComponent(t.taskId)}">
-      <strong>${t.title || t.model || (t.provider === "stub" ? "Made-up answers" : t.provider)}</strong>
-      ${t.title && html`<span>${t.model || t.provider}</span>`}<small>${stamp(t.updatedAt)}</small>${t.provider === "stub" && html`<span>No AI ran.</span>`}</a></li>`)}</ul>${ask(s.me, true)}</div>`;
+    <ul class="h-chats" aria-label="${steps.length ? "Where you left off" : "Your last chats"}">${list.map((card, i) =>
+      html`<li style="--i:${i + (3 - list.length) / 2}"><a class="paper h-chat" href="${card.to}">
+      <strong>${card.title}</strong>${card.line && html`<span>${card.line}</span>`}<small>${card.small}</small>${card.last && html`<span>${card.last}</span>`}</a></li>`)}</ul>${ask(s.me, true)}</div>`;
 }
 
 function stopTitle(s) {
@@ -77,7 +82,7 @@ function headline(s, d) {
   if (d.kind === "first") return first(s, d.title);
   if (["quiet", "partial"].includes(d.kind)) return html`<div class="h-calm">
     <h1 id="homeGreeting"><span class="dim">${hello}</span> ${d.title}</h1>${notes}
-    ${chats(s)}
+    ${desk(s, d.steps)}
     ${others(d.list, s.now)}</div>`;
   const stopped = d.kind === "stop", step = d.step, q = d.first;
   const action = stopped ? ["See what stopped", stops] : step ? ["Carry out the plan", planUrl(step)] : [q.button, q.to];
@@ -187,7 +192,7 @@ function more(s, d) {
     ${d.kind !== "first" && !doors && html`<a id="homeRunTile" href="${sample(s)}">See an agent at work</a>${builder(s) && build()}`}
     ${s.options && html`<a id="a4NavLink" href="./a4">View agent projects</a>`}
     ${builder(s) && owner(s.me) && html`<a id="homeTrial" href="./a4?try=1">Try a guided example</a>`}
-    ${builder(s) && html`<a href="./a4?new=1">Choose an industry pack</a>`}
+    ${builder(s) && html`<a href="./industrypacks">Explore industry packs</a>`}
     <a href="${agentUrl(s.id)}">Check my agent</a><a id="guideOpenLink" href="./home?guide=1">How AMC works</a>
     <a href="../trace-reviews">My review assignments</a>
     ${owner(s.me) && html`<a href="../trace-investigation?agent=${encodeURIComponent(s.id)}">Investigate project traces</a>`}

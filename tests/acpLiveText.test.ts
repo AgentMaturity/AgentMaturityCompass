@@ -7,14 +7,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { admitLiveText, liveTextNotifier, type LiveTextNotice } from "../src/acp/acpLiveText.js";
 import { startAcpStdio } from "../src/acp/acpStdioMain.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
+import { NativeTaskDescriptors, nativeTaskId, taskBodyHash } from "../src/studio/nativeTaskDescriptors.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 
 /** The runtime side of live words (amc-live-text-v1), in-process over memory pipes: who gets them, and in which form. */
 type Frame = { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: unknown };
 let workspace: string, home: string;
 
 beforeEach(() => {
+  clearAgentMarkersForTest();
   vi.stubEnv("AMC_VAULT_PASSPHRASE", `live-text-${randomUUID()}`);
   workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-live-text-")));
   home = realpathSync(mkdtempSync(join(tmpdir(), "amc-live-text-home-")));
@@ -61,7 +64,11 @@ describe("live words from the runtime", () => {
       const { signed, frames } = await answer(client);
       expect([live(frames).length, signed], JSON.stringify(client)).toEqual([0, 0]);
     }
-    const taskId = "a".repeat(64);
+    // Studio signs a record of the task before it starts the worker; without one the worker refuses.
+    const clientRequestId = randomUUID(), principalId = "session:LOCAL_USER:tester", taskId = nativeTaskId(principalId, clientRequestId);
+    new NativeTaskDescriptors(workspace).write({ kind: "amc/studio-native-task/v1", taskId, principalId, agentId: "default", demo: false, sessionId: null,
+      provider: "stub", model: null, tools: "none", toolsDigest: null, detached: true, maxSteps: 2, maxTokens: 512, createdAt: 1, updatedAt: 1, revision: 1,
+      pendingTurn: true, closed: false, submissions: [{ clientRequestId, revision: 1, bodyHash: taskBodyHash({}) }] });
     const background = await answer({ liveText: "amc-live-text-v1" }, { detachedTask: taskId, steeringTaskId: taskId, initiator: "LOCAL_USER:tester", maxRetries: "0" });
     expect([live(background.frames).length, background.signed]).toEqual([0, 0]);
   }, 120_000);

@@ -16,7 +16,6 @@ const freeze = (me) => me?.roles?.includes("OWNER")
 
 export function openPersonMenu(me) {
   const root = document.documentElement.dataset;
-  const signedIn = Boolean(me) && me.userId !== "local-demo";
   show(html`<div class="menu-who">${face(me?.thisComputer ? "" : me?.username)}<span><strong>${me ? accountName(me) : "You are not signed in"}</strong>${
     me && html`<small>${me.roles.map(plainCode).join(", ")}, ${workspaceName()}</small>`}</span></div>
     ${choice("Look", "amc-look", themeChoice(root), LOOKS)}
@@ -32,7 +31,8 @@ export function openPersonMenu(me) {
     ${me?.userId === "local-demo" && html`${line("agents", "Check my agent", { to: "./agent?agent=default" })}
       ${line("list", "How AMC works", { to: "./home?guide=1" })}`}
     ${freeze(me)}
-    ${signedIn ? line("lock", "Sign out", { act: "amc-out" }) : line("lock", "Sign in", { to: "./login" })}`,
+    ${me?.userId === "local-demo" ? line("connections", "Use AMC for real", { act: "amc-real" })
+      : me ? line("lock", "Sign out", { act: "amc-out" }) : line("lock", "Sign in", { to: "./login" })}`,
   { label: "You", look: "menu" });
 }
 

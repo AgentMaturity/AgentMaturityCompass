@@ -205,6 +205,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     }, { me: null, viewport });
   });
 
+  test("the example has no sign-in: its menu leads to an own AMC", () => open(async (look) => {
+    await still(look);
+    await press(look, "You and your settings");
+    const menu = look.page.getByRole("dialog");
+    expect(await menu.innerText()).not.toMatch(/Sign (in|out)/);
+    await menu.getByRole("button", { name: "Use AMC for real" }).click();
+    expect(await look.page.getByRole("dialog").locator("code").innerText()).toBe("amc");
+  }, { me: { userId: "local-demo", username: "demo", roles: ["VIEWER"] } }));
+
   test("an AMC that does not run, and one request without an answer, are told apart, and said once", async () => {
     const card = (look: Look) => look.page.getByRole("heading", { name: "This page could not be opened." });
     await open(async (look) => {

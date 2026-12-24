@@ -55,6 +55,7 @@ export const usable = can => recall().filter(ai => available(can, ai));
 
 /** This browser's choice first, then the AI of the newest chat, then a configured one. Made-up answers are always a choice. */
 export function aiFor(can, newest) {
+  if (can.demo) return known({ provider: "stub" }); // the example has no other AI, so nobody has to choose
   const company = can.providers.find(({ id, credential }) => credential?.configured && Object.hasOwn(COMPANIES, id));
   const ready = company?.id ?? offerOf(can, { provider: PLAN })?.id;
   return usable(can)[0] ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? known(newest) : null) ?? (ready ? known({ provider: ready }) : null);

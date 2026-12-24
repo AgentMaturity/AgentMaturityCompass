@@ -17,6 +17,10 @@ test("join by agent id and keep live work separate from the next plan", () => {
     projects: { projects: [p, { ...p, stage: "retired" }] }, inbox: { items: [] } };
   expect(agents(s)).toMatchObject([{ name: "<b>", done: 20, field: "Live", say: "Last record 1 minute ago" }]);
   expect(agents({ ...s, freeze: { active: true, incidentIds: ["incident_a"] }, id: "a" })[0].say).toBe("Stopped");
+  // Somebody who is not on the project cannot read its plan. AMC still says that the agent is not at work yet.
+  const others = (making: boolean | null) => agents({ ...s, projects: { projects: [] }, inbox: { items: [] }, inventory: { ...s.inventory, agents: [{ ...s.inventory.agents[0], making }] } })[0];
+  expect(others(true)).toMatchObject({ field: "On its way", say: "Not at work yet" });
+  for (const unknown of [false, null]) expect(others(unknown).field).toBe("At work");
   expect(agents({ ...s, waiting: { items: [{ agentId: "a", you: "decide" }] } })[0].say).toBe("Waits for you");
   expect(agents({ ...s, runtime: { tasks: [{ agentId: "a", alive: true }] } })[0].say).toBe("Working");
   const watched = { ...row, hooks: [{ provider: "Codex", state: "expired", controlVerified: false }] };

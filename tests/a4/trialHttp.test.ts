@@ -10,10 +10,13 @@ import { openLedger } from "../../src/ledger/ledger.js";
 import { loadSessionEventHistory } from "../../src/session/sessionEventHistory.js";
 import { readEventPayload } from "../../src/session/eventPayload.js";
 import { foldSurfaceEntries } from "../../src/session/surfaceProjection.js";
+import { STARTED_BY_AI } from "../../src/utils/providerKeys.js";
+import { clearAgentMarkersForTest } from "../helpers/agentMarkers.js";
 import { aspireAnswers } from "./a4Harness.js";
 import { checkReport } from "../helpers/checkedWork.js";
 
 test.each([true, false])("real Studio verifies a tool-free A4 sample without a second dispatch (reply rules %s)", async checked => {
+  clearAgentMarkersForTest(); // a person runs this Studio, also when an AI runs this test
   // Keep the operator's signed workspace consent in AMC_HOME even if the
   // credentials file has a different private directory.
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true, splitCredentials: !checked });
@@ -47,7 +50,8 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
       expect(mixed.status).toBe(400);
       expect(mixed.body.code).toBe("INPUT_INVALID");
     }
-    // The first two answer a person in a chat of their own on this computer; this one is an agent's. The third works only on a reviewed draft.
+    // The first two answer only a person, never a Studio that an AI started. The third works only on a reviewed draft.
+    vi.stubEnv(STARTED_BY_AI, "1");
     for (const [provider, code] of [["ondevice", "NATIVE_PERSON_ONLY"], ["chatgpt", "NATIVE_PERSON_ONLY"], ["codex", "NATIVE_REVIEW_REQUIRED"]] as const) {
       const input = { agentId, clientRequestId: randomUUID(), provider, tools: "none", prompt: "Fictional example", model: "example" };
       const direct = await f.request("/api/v1/native-tasks", { body: input });
@@ -55,6 +59,7 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
       expect(direct.body.code, provider).toBe(code);
       expect((await f.request("/api/v1/native-tasks", { body: { ...input, detached: true } })).status).toBe(400);
     }
+    vi.stubEnv(STARTED_BY_AI, "");
     for (const headers of [{ "x-amc-native-csrf": undefined }, { "x-forwarded-for": "127.0.0.1" }]) {
       expect((await f.request(path + "/trial/review", { body, headers })).status).toBe(403);
     }
@@ -207,7 +212,7 @@ test.each([true, false])("real Studio verifies a tool-free A4 sample without a s
       expect(corrupt.run(current.sessionId).changes).toBe(1);
     } finally { ledger.close(); }
     expect((await download()).status).toBe(409);
-  } finally { vi.restoreAllMocks(); await f.close(); }
+  } finally { vi.restoreAllMocks(); await f.close(); vi.unstubAllEnvs(); }
 }, 90_000);
 
 test("leaving Studio closes a pending ChatGPT browser sign-in", async () => {

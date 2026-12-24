@@ -21,7 +21,9 @@ export function invite() {
     <label class="y-pick"><input type="radio" id="auditor" name="role" value="audit"><span><strong>Auditor</strong>
     <small>Reads records and checks the rules.</small></span></label>
     <label class="y-pick"><input type="radio" id="both" name="role" value="both"><span><strong>Approver and auditor</strong>
-    <small>Can also check the rules.</small></span></label></fieldset>${warning}
+    <small>Can also check the rules.</small></span></label>
+    <label class="y-pick"><input type="radio" id="viewer" name="role" value="look"><span><strong>Viewer</strong>
+    <small>Reads the pages. Changes nothing.</small></span></label></fieldset>${warning}
     ${submit("Make the first password")}</form>`;
 }
 
@@ -39,6 +41,7 @@ export function ticket(result, host, address) {
     <h3>Where ${name} signs in</h3><div id="inviteAddress" role="status">${instructions(host, address)}</div>
     <h3>What to do next</h3><p>${result.user.workspaceRoles?.includes("OPERATOR")
       ? "Tell them to sign in and choose Open Chat to ask an AI a question."
+      : result.user.workspaceRoles?.includes("VIEWER") ? "Tell them to sign in. They can look at the agents and the records."
       : `Add ${name} to a job. Then two people decide there. That is not an independent review.`}</p>
     <div class="actions">${btn("I wrote it down", { act: "amc-shut", go: true })}</div></div>`;
 }

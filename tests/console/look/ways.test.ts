@@ -58,6 +58,21 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("which AI should answe
     expect(trouble).toEqual([]);
   }, {}, { colorScheme }));
 
+  test("in the example the made-up AI answers at once, and the menu names the one way to real AIs", () => withChat(browser, async ({ page, chats, trouble }) => {
+    const chip = page.getByRole("button", { name: /^Which AI answers/ });
+    expect(await chip.innerText()).toContain("Made-up answers");
+    await page.keyboard.type(QUESTION);
+    await page.keyboard.press("Enter");
+    await answered(page);
+    expect(starts(chats)).toEqual([{ provider: "stub", model: undefined, prompt: QUESTION }]);
+    await page.getByRole("button", { name: "New chat" }).first().click();
+    await chip.click();
+    expect(await sheet(page).getByRole("button").allInnerTexts()).toEqual(["Made-up answers\nNo AI runs. AMC makes up the answers.", "Use AMC for real\nThen Claude, GPT or an AI on this computer can answer."]);
+    await press(page, /^Use AMC for real/);
+    expect(await page.getByRole("dialog", { name: "Use AMC for real" }).locator("code").innerText()).toBe("amc");
+    expect(trouble).toEqual([]);
+  }, { chats: new ChatStandIn({ demo: true, about: { used: [], ask: null }, skills: [], say: () => ({ text: SHORT }) }), knows: [], answers: { me: { userId: "local-demo", username: "demo", roles: ["VIEWER"] } } }));
+
   test("a refused key is not kept: the sheet says so, and the right one goes in after it", () => firstDay({}, async ({ page, keys }) => {
     await asks(page);
     await press(page, /^Paste a key/);

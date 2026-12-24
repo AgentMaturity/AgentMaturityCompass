@@ -3,6 +3,19 @@ import { expect, it, vi } from "vitest";
 import { buildFleetInventory, assembleFleetInventory } from "../../src/fleet/inventory.js";
 import * as budgets from "../../src/budgets/nativeBudgetUsage.js";
 import { removeWorkspace, runPlainStubSession, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
+import { a4Workspace, A4Project } from "../a4/a4Harness.js";
+
+it("says which agent is still being made, and does not guess when it cannot read the projects", async () => {
+  const { workspace, owner } = a4Workspace({ solo: true });
+  ensureDefaultFleetAgent(workspace);
+  const making = async () => (await buildFleetInventory(workspace, { light: true })).agents.map(row => row.making);
+  expect(await making()).toEqual([false]);
+  await A4Project.create(workspace, owner, "Visit helper", "default");
+  expect(await making()).toEqual([true]);
+  const unread = assembleFleetInventory({ now: 1, costWindow: { since: 0, until: 1 }, registered: [{ id: "one" }], events: null, hooks: [],
+    budgetFor: () => null, freezeFor: () => null, costs: null, making: null });
+  expect(unread.agents[0]!.making).toBeNull();
+}, 60_000);
 
 it("shares verified limits, job and last model with full inventory and refreshes after a write", async () => {
   const ws = stubWorkspace("light-");

@@ -10,6 +10,10 @@ test("the invitation offers an operator a chat, not a second vote", () => {
   expect(String(invite())).toContain('id="operator"');
   expect(String(invite())).toContain("Chats with AIs and gives agents work.");
   expect(String(ticket({ user: { username: "ines", workspaceRoles: ["OPERATOR"] } }, null, ""))).toContain("Open Chat");
+  expect(String(invite())).toContain("Reads the pages. Changes nothing.");
+  const viewer = String(ticket({ user: { username: "vera", workspaceRoles: ["VIEWER"] } }, null, ""));
+  expect(viewer).toContain("Tell them to sign in. They can look at the agents and the records.");
+  expect(viewer).not.toContain("Add vera to a job");
 });
 
 test("count active accounts only, and never infer zero from missing data", () => {

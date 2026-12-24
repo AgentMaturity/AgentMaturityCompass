@@ -1,5 +1,5 @@
 import { QUARTERS } from "../look/parts/dial.js";
-import { carry, clock, connected, cost, hasWork, number, projects, records, request, workspaceStop } from "../home/facts.js";
+import { carry, clock, connected, cost, hasWork, nextFor, number, projects, records, request, workspaceStop } from "../home/facts.js";
 
 const stages = ["aspire", "assemble", "adapt", "activate"];
 const steps = ["asked", "understood", "explained", "proposed", "direction_approved", "built", "reviewed", "completion_approved"];
@@ -12,10 +12,12 @@ export function progress(project, inbox) {
   return quarter * 8 + step + (step === 0 && inbox.blockers.some(b => b.id === "ask_complete") ? 0 : 1);
 }
 
-function nextStep(p, inbox) {
+function nextStep(p, inbox, me) {
   if (!p) return "";
   const blockers = inbox?.blockers ?? [];
   if (blockers.some(b => b.id === "resources.current" && b.reasonCodes?.includes("RESOURCE_DRIFTED"))) return "Make a new version";
+  const mine = nextFor(inbox, p, me);
+  if (mine) return mine;
   const missing = blockers.find(b => b.id === "ask_complete")?.reasonCodes?.filter(c => /^ANSWER_(MISSING|STALE):/.test(c));
   if (missing?.length) return `Answer ${missing.length} question${missing.length === 1 ? "" : "s"}`;
   if (carry(inbox)) return "Carry out the plan";
@@ -48,6 +50,7 @@ function state(a, s) {
     return "A request is open";
   }
   if (a.project && !a.live) return a.next;
+  if (a.making) return "Not at work yet";
   if (s.runtime?.tasks?.some(t => t.agentId === a.agentId && t.alive === true)) return "Working";
   return a.last;
 }
@@ -68,7 +71,7 @@ export function describe(s, row, project, inbox, requests = []) {
   const agentId = row?.agentId ?? project.agentId;
   const freeze = s.id === agentId && s.freeze !== undefined ? s.freeze : row?.freeze;
   const watched = !!row?.hooks?.length && row.hooks.every(h => !h.controlVerified);
-  const live = !!project?.deployedReleaseId;
+  const live = !!project?.deployedReleaseId, making = !project && !watched && row?.making === true;
   const scoped = s.kill?.kills?.some(k => k.scope.kind === "agent" && k.scope.id === agentId);
   const ids = manualIds(freeze);
   const stopped = !watched && !!(workspaceStop(s.kill) || scoped || ids.length || freeze?.incidentIds?.includes("integrity"));
@@ -81,8 +84,8 @@ export function describe(s, row, project, inbox, requests = []) {
   const a = { ...row, agentId, project, inbox, watched, live, stopped, freeze, last, alert,
     stop: freeze?.incidents?.find(i => ids.includes(i.incidentId)), name: project?.name || row?.agentName || agentId,
     job: jobOf(row),
-    field: watched ? "Only watched" : live ? "Live" : QUARTERS[stages.indexOf(project?.stage)] ?? "At work",
-    done: progress(project, inbox), next: nextStep(project, inbox), pending: pending && request(pending),
+    making, field: watched ? "Only watched" : live ? "Live" : QUARTERS[stages.indexOf(project?.stage)] ?? (making ? "On its way" : "At work"),
+    done: progress(project, inbox), next: nextStep(project, inbox, s.me), pending: pending && request(pending),
     price: s.usage?.known && Array.isArray(s.usage.agent) && !price ? "No calls counted" : cost(price) };
   return { ...a, say: state(a, s) };
 }
@@ -109,6 +112,6 @@ export function fleetSummary(list) {
     : `${number(watched)} agents are only watched. AMC cannot stop them.`;
   const totals = [[list.filter(a => a.live && !a.watched && !a.stopped).length, "live"],
     [list.filter(a => a.stopped).length, "stopped"], [watched, "only watched"],
-    [list.filter(a => a.project && !a.live && !a.watched && !a.stopped).length, "on their way"]];
+    [list.filter(a => (a.project || a.making) && !a.live && !a.watched && !a.stopped).length, "on their way"]];
   return totals.filter(([n]) => n).map(([n, label]) => n + " " + label).join(" · ") || "Agents you can see";
 }

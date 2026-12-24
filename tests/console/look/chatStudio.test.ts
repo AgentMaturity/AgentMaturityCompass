@@ -131,7 +131,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Chat on a real Studio
     await field(page).fill("Plan my week");
     await field(page).press("Enter");
     const look = page.getByRole("button", { name: /^Look first, with made-up answers/ });
-    expect(await look.innerText()).toContain("AMC shows prepared words."); // and that is what stands in the answer below
+    expect(await look.innerText()).toContain("AMC makes up the answers."); // and that is what stands in the answer below
     await look.click();
     await complete(page);
     expect(await last(page).innerText()).toContain("Made-up data. No AI ran.");

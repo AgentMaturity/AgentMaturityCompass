@@ -16,12 +16,16 @@ const PAGES = new Map(Object.entries({
   evidence: ["evidence", "Your evidence will stand here.", "What an AI did, when it did it, and who said yes. AMC signs every record."],
   profile: ["person", "You will stand here.", "Your name, where you are signed in, and what AMC may remember about you."],
   users: ["person", "The people you work with will stand here.", "Who may say yes, who runs the agents, and who only looks."],
-  "house-rules": ["approvals", "The rules of the house will stand here.", "Limits that hold for every agent in this workspace."]
+  "house-rules": ["approvals", "The rules of the house will stand here.", "Limits that hold for every agent in this workspace."],
+  "about-you": ["memory", "What AMC remembers about you will stand here.", "You see every line. You can change it or take it out."],
+  skills: ["edit", "Your skills will stand here.", "A skill shows an AI how you do one kind of work. You explain it once."],
+  bring: ["folder", "Your things from other assistants will stand here.", "Notes and skills from Claude, Codex and others. You choose what comes along."],
+  example: ["agents", "A clinic, from the question to the sealed file.", "An agent wants to write a letter. AMC stops it, and you decide."]
 }));
 
 /** The way to an account in a browser: the terminal is the proof that the person is at this computer. */
-const inTerminal = html`<div class="cmd"><code>amc account</code><button type="button" class="icon-btn"
-  data-act="amc-copy" data-val="amc account" aria-label="Copy the command">${ico("copy", 18)}</button></div>`;
+const inTerminal = command => html`<div class="cmd"><code>${command}</code><button type="button" class="icon-btn"
+  data-act="amc-copy" data-val="${command}" aria-label="Copy the command">${ico("copy", 18)}</button></div>`;
 
 /** @returns {boolean} */
 export const macApp = () => desktopPreview() && !windowsPreview();
@@ -42,23 +46,31 @@ export function accountContent(action, me, mac, detail = "") {
     ${/^A key from .+ is saved already\./.test(detail) && !named && html`<p>${detail}</p>`}
     <p>This needs an account, so that AMC knows who decided.</p>
     <p>AMC takes everybody who uses this computer account for one person.</p>
-    ${!mac && !named && html`<p>Type this in the terminal. AMC then opens a page for your name and a password.</p>${inTerminal}`}
+    ${!mac && !named && html`<p>Type this in the terminal. AMC then opens a page for your name and a password.</p>${inTerminal("amc account")}`}
     <div class="actions">${named ? btn("Sign in", { to: "./login", go: true })
       : mac && btn("Make an account", { to: "./keep-my-work", go: true })}
       ${btn("Not now", { act: "amc-shut", quiet: mac || named })}</div>`;
 }
 
-/** @returns {import("../html.js").Html} A page of a person without an account: what will stand here, and how to get it. */
-export function accountView(page, title, mac) {
+/** A page that a person cannot use yet: what will stand here, and how to get it. */
+function door(page, title, steps, other) {
   const [icon, what, why] = PAGES.get(page) ?? ["person", `${title} needs an account.`, "With an account AMC knows who decided."];
   return html`<section class="w-start a-door"><div class="a-art" data-lamp="1.1" aria-hidden="true"><i></i><i class="pane">${ico(icon, 44)}</i><i></i></div>
-    <h1>${what}</h1><p class="w-line">${why}</p>
-    <div class="pane a-steps">${mac ? html`<p><strong>Make an account to keep your work.</strong>
-      It is a name and a password on this computer.</p>${btn("Make an account", { to: "./keep-my-work", go: true })}`
-      : html`<ol><li><strong>Type this in the terminal.</strong>${inTerminal}</li>
-      <li><strong>Choose a name and a password.</strong><span>AMC opens the page for it. Your chats stay yours.</span></li></ol>`}</div>
-    ${btn("Ask a question first", { to: "./chat", quiet: true, icon: "chat" })}</section>`;
+    <h1>${what}</h1><p class="w-line">${why}</p><div class="pane a-steps">${steps}</div>${other}</section>`;
 }
+
+/** @returns {import("../html.js").Html} For a person without an account. */
+export const accountView = (page, title, mac) => door(page, title, mac ? html`<p><strong>Make an account to keep your work.</strong>
+      It is a name and a password on this computer.</p>${btn("Make an account", { to: "./keep-my-work", go: true })}`
+  : html`<ol><li><strong>Type this in the terminal.</strong>${inTerminal("amc account")}</li>
+      <li><strong>Choose a name and a password.</strong><span>AMC opens the page for it. Your chats stay yours.</span></li></ol>`,
+btn("Ask a question first", { to: "./chat", quiet: true, icon: "chat" }));
+
+/** @returns {import("../html.js").Html} For somebody who looks at the example: it has no account, so there is nothing to sign in to. */
+export const practiceView = (page, title, mac) => door(page, title, mac ? html`<p><strong>This page needs your own workspace.</strong>
+      The example has only made-up data.</p>${btn("Open My Workspace", { to: "./open-my-workspace", go: true })}`
+  : html`<p><strong>This page needs your own AMC.</strong> Type this in a terminal.</p>${inTerminal("amc")}`,
+btn("See an agent at work", { to: "./chat?agent=default&sample=1", quiet: true, icon: "agents" }));
 
 /** @returns {void} Open only from a press, never from a background read. */
 export function showAccount(action, me, detail) {

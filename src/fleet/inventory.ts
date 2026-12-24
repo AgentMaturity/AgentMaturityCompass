@@ -10,6 +10,7 @@ import { agentActivity } from "../evidence/recordWords.js";
 import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { watchedRunId } from "../evidence/workMarks.js";
 import { storeKey } from "../evidence/sessionAudit.js";
+import { openLedger } from "../ledger/ledger.js";
 import { limitSnapshot } from "./limitSnapshot.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { qualifiedReleases, UNQUALIFIED_RELEASE_MARK } from "../adapters/hookProviders/releaseQualification.js";
@@ -53,6 +54,8 @@ export interface FleetInventoryRow extends QuietStatus {
   watchedRuns: number | null;
   limit: { ok: boolean; reasons: string[] } | null;
   registered: boolean;
+  /** true while an agent project for it has put nothing to work yet; null when AMC could not read the projects. */
+  making: boolean | null;
   owner: string | null;
   environment: string | null;
   riskTier: string | null;
@@ -95,6 +98,8 @@ export interface InventoryFacts {
   hooks: ReadonlyArray<FleetInventoryHook & { agentId: string | null }>;
   quietFor?: (agentId: string, last: number | null) => QuietStatus;
   seen?: Map<string, Seen>;
+  /** Agents that somebody still makes; null or absent when the projects could not be read. */
+  making?: ReadonlySet<string> | null;
   limitFor?: (agentId: string) => FleetInventoryRow["limit"];
   budgetFor: (agentId: string) => FleetInventoryRow["budget"];
   freezeFor: (agentId: string) => FleetInventoryRow["freeze"];
@@ -175,7 +180,7 @@ export function assembleFleetInventory(facts: InventoryFacts): FleetInventory {
     for (const [runtime, value] of found?.versions ?? []) add(runtime, value.version);
     for (const runtime of found?.runtimes ?? []) add(runtime, null);
     const base = {
-      agentId, agentName: config?.agentName ?? null, registered: config !== null,
+      agentId, agentName: config?.agentName ?? null, registered: config !== null, making: facts.making?.has(agentId) ?? null,
       owner: config?.owner?.trim() ? config.owner.trim() : null,
       environment: config?.environment ?? null, riskTier: config?.riskTier ?? null, runtimes, hooks,
       role: config?.role ?? null, domain: config?.domain ?? null, primaryTask: config?.primaryTasks?.[0] ?? null,
@@ -217,6 +222,17 @@ function costsByAgent(rows: EvidenceEvent[], since: number, until: number): Map<
   return new Map(report.buckets.map((bucket) => [bucket.key, {
     estimatedUsd: bucket.cost.attributedSubtotalUsd, calls: bucket.requests, unknownCalls: bucket.cost.unknownRequests + bucket.cost.partialRequests
   }]));
+}
+
+/** Who is still being made, and nothing else about the plan: only its members, owners and auditors may read that. */
+function inMaking(workspace: string): Set<string> | null {
+  try {
+    const ledger = openLedger(workspace, { readonly: true, existingOnly: true });
+    try {
+      const rows = ledger.db.prepare("SELECT agent_id FROM a4_projects WHERE stage <> 'retired' AND deployed_release_id IS NULL").all() as Array<{ agent_id: string }>;
+      return new Set(rows.map((row) => row.agent_id));
+    } finally { ledger.close(); }
+  } catch { return null; }
 }
 
 const observations = new Map<string, { stamp: string; seen: Map<string, Seen> }>();
@@ -273,7 +289,7 @@ export async function buildFleetInventory(workspace: string, options: { light?: 
     try { limits = limitSnapshot(workspace, registered.map(agent => agent.id), now, rows); } catch { /* Limits unavailable. */ }
   }
   return assembleFleetInventory({
-    now, costWindow, registered, events: seen ? [] : null, seen, hooks, costs, costProblem,
+    now, costWindow, registered, events: seen ? [] : null, seen, hooks, costs, costProblem, making: inMaking(workspace),
     quietFor: (id, last) => quietStatus(workspace, id, last, now),
     limitFor: id => {
       const status = limits?.statuses.get(id);

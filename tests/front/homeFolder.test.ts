@@ -51,3 +51,12 @@ test("bare amc without a person at a terminal makes no folder in the home", () =
   expect(result.status, result.stdout).toBe(1);
   expect(existsSync(join(root, "AMC"))).toBe(false);
 }, 120000);
+
+test("the folder of the example is known again, and a real workspace comes first", () => {
+  const root = home(), path = join(root, "AMC"), other = join(root, "AMC-workspace");
+  mkdirSync(join(path, ".amc/studio-demo-host"), { recursive: true });
+  for (const command of ["up", "", "status", "down"]) expect(homeFolder(command, root), command).toBe(path);
+  mkdirSync(join(other, ".amc"), { recursive: true });
+  writeFileSync(join(other, ".amc/amc.config.yaml"), "");
+  expect(homeFolder("up", root)).toBe(other);
+});

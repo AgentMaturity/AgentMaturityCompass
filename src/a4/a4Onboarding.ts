@@ -89,13 +89,13 @@ export function approvalsNote(facts: A4StartFacts, practice: boolean): { kind: "
 
 const inviteFields = {
   username: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/, "A username is 2 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit."),
-  // A project invitation adds an approver. Only the workspace form can invite an operator.
+  // A project invitation adds an approver. Only the workspace form can invite an operator or somebody who only looks.
   workspaceRoles: z.array(z.enum(["APPROVER", "AUDITOR"])).min(1).max(2).default(["APPROVER"]),
   clientRequestId: clientRequestIdSchema
 };
 const inviteSchema = z.strictObject({ ...inviteFields, expectedHeadSeq: headSeqSchema });
 const peopleSchema = z.strictObject({ ...inviteFields, fullName: z.string().max(256).optional(),
-  workspaceRoles: z.union([z.tuple([z.literal("OPERATOR")]), inviteFields.workspaceRoles]).default(["APPROVER"]) });
+  workspaceRoles: z.union([z.tuple([z.enum(["OPERATOR", "VIEWER"])]), inviteFields.workspaceRoles]).default(["APPROVER"]) });
 
 /** Five groups of four from an alphabet without look-alikes: about 100 bits, easy to read out. Shown once, never stored in clear. */
 function firstPassword(): string {
@@ -156,7 +156,8 @@ export async function inviteMember(route: A4Route, projectId: string | null): Pr
   if (projectId === null) {
     // The workspace-wide form (the projects page's "Add a person"): the account alone; projects add them on their Members card.
     apiSuccess(route.res, { memberAdded: false, user: { ...account, fullName: user.fullName }, auditEventId, firstPassword: password,
-      notes: [...notes, !canApprove ? "An operator can chat with AIs and give agents work." : `Add ${user.username} to a project on its Members card, or start the project and add them there.`] }, existing === undefined ? 201 : 200);
+      notes: [...notes, user.roles.includes("VIEWER") && user.roles.length === 1 ? "A viewer reads the pages and changes nothing."
+        : !canApprove ? "An operator can chat with AIs and give agents work." : `Add ${user.username} to a project on its Members card, or start the project and add them there.`] }, existing === undefined ? 201 : 200);
     return true;
   }
   try {

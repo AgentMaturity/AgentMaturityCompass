@@ -73,7 +73,8 @@ export function view(s) {
   const ready = active.length >= 3 && invite;
   const title = see && !s.users ? "AMC cannot read the list of people." : population(see ? s.users : null, s.count);
   const heading = html`${lead(title, !see ? "An owner can see who is here." : start ? "A regulated job needs two more people." : groups.length ? "Who can say yes?" : "People and roles",
-    start ? "One of them checks the rules." : groups.length ? "One card for each yes. The chairs show who has the right role." : "In a regulated job, nobody can approve a plan they wrote.")}
+    start ? "One of them checks the rules." : groups.length ? "One card for each yes. The chairs show who has the right role."
+      : see ? "In a regulated job, nobody can approve a plan they wrote." : "Ask an owner if somebody is missing.")}
     ${s.readOnly && html`<p role="alert">${s.problem || locked}</p>`}
     ${!account(s.me) && html`<p>Sign in with your own account.</p>`}`;
   const buttons = html`<div class="actions y-add">${invite ? btn("Invite someone", { act: "invite", go: !ready, icon: "plus" })

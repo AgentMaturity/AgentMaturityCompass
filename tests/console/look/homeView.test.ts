@@ -92,6 +92,24 @@ test("quiet owners see watched agents, a month without calls and one closed list
   expect(String(view({ ...s, today: { complete: false, agents: [] } }))).not.toContain("Nothing happened yet today.");
 });
 
+test("agents that wait for their maker lie on the desk before the last chats", () => {
+  const maker = { ...me, username: "meera" }, members = [{ authSource: "LOCAL_USER", username: "meera", roles: ["owner"] }];
+  const projects = ["one", "two", "three"].map(id => ({ projectId: id, agentId: id, name: `${id} <b>`, stage: "adapt", step: "proposed", members }));
+  const tasks = { tasks: ["a", "b"].map(id => ({ taskId: id, agentId: "default", title: `Chat ${id}`, model: "small", provider: "ollama", updatedAt: 1, turnEndReason: "complete" })) };
+  const s = { ...base, id: "default", me: maker, page: "home", waiting: { ...waiting, items: [], person: maker }, projects: { projects }, tasks,
+    inbox: { items: projects.map(({ projectId }) => ({ projectId, step: "proposed", hold: false, gates: {}, allowed: {} })) } };
+  const page = String(view(s)), cards = page.match(/class="paper h-chat"/g);
+  expect(page).toContain("Three agents wait for you.");
+  expect(cards).toHaveLength(3);
+  expect(page).toContain('aria-label="Where you left off"');
+  expect(page).toContain("one &lt;b&gt;</strong><span>Ask for a yes</span><small>Rules</small>");
+  expect(page).toContain("Chat a");
+  expect(page).not.toContain("Chat b");
+  const quiet = String(view({ ...s, projects: { projects: [] }, inbox: { items: [] } }));
+  expect(quiet).toContain('aria-label="Your last chats"');
+  expect(quiet).toContain("Nothing needs you.");
+});
+
 test("home uses the chosen name verbatim and draws no dot for an unpriced day", () => {
   const user = { ...me, username: "meera" };
   const usage = { known: true, window: { until: "2026-10-04T08:00:00Z" }, day: [{ key: "Monday", requests: 1, usd: null }],

@@ -90,8 +90,8 @@ export function view(s) {
   const fresh = !list.length && s.inventory && (s.projects || demoRefused(s)) && s.kill && !s.kill.active && !s.offline;
   const ids = new Set(list.map(a => a.agentId));
   const other = s.inventory?.unregistered?.filter(a => !ids.has(a.agentId)).length;
-  const work = list.filter(a => !a.project || a.live || a.watched);
-  const way = list.filter(a => a.project && !a.live && !a.watched).sort((a, b) => b.done - a.done);
+  const work = list.filter(a => !(a.project || a.making) || a.live || a.watched);
+  const way = list.filter(a => (a.project || a.making) && !a.live && !a.watched).sort((a, b) => b.done - a.done);
   return html`<div class="a-page ${s.offline ? "stale" : ""}">${notices(s)}${fresh ? empty(s) : heading(s, list)}
     ${s.projects && list.some(a => a.project || a.watched) && map(list)}
     ${list.length > 0 && html`<section class="simple-only a-list ${work.length && way.length ? "a-lists" : ""}">
