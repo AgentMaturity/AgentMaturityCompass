@@ -47,6 +47,8 @@ export const taskDescriptorSchema = z.object({
   retiringLeaseIds: z.array(runtimeLeaseId).min(1).max(2).optional(),
   // P2-13: the parent task and session a forked task's lineage names; omitted likewise.
   forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200) }).strict().optional(),
+  // Another AI answered this message without a question, because the person allowed it in the settings; omitted likewise.
+  tookOver: z.strictObject({ provider: z.enum(STUDIO_TRIAL_PROVIDERS), message: revision }).optional(),
   // The chat that goes on in place of this one (src/studio/nativeTaskFork.ts); omitted likewise.
   continuedBy: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   // Why the turn of a revision was refused (fixed codes, so its words survive a Studio restart); omitted likewise.

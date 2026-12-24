@@ -20,7 +20,7 @@ import { assertNativeStorageAdmission } from "./nativeResidency.js";
 import { assertPersonal } from "./nativePlanChat.js";
 import { assertContinuable } from "./nativeTrial.js";
 import { goesOnElsewhere, startProgram, whyNot } from "./nativeTaskWake.js";
-import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
+import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
 
 export interface ForkHooks {
   readonly workspace: string;
@@ -29,7 +29,7 @@ export interface ForkHooks {
   assertOwner(actor: NativeTaskActor, d: NativeTaskDescriptor): void;
   assertUniqueSubmission(actor: NativeTaskActor, taskId: string, requestId: string): void;
   /** Refuses an AI that has no key, and tools that are not ready. */
-  assertOffered(actor: NativeTaskActor, ai: Pick<NativeTaskDescriptor, "provider" | "model" | "tools">): Promise<unknown>;
+  assertOffered(actor: NativeTaskActor, ai: Pick<NativeTaskDescriptor, "provider" | "model" | "tools">): Promise<NativeTaskConfiguration>;
   assertToolPin(d: NativeTaskDescriptor): void;
   capacity(needed: number, allowIdle: boolean): void;
   remember(d: NativeTaskDescriptor): Entry;
@@ -85,6 +85,13 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
     throw new NativeTaskServiceError("FORK_UP_TO", 400, `This chat has ${copy.messages} ${copy.messages === 1 ? "message" : "messages"}. Choose a number from 0 to ${copy.messages}.`);
   }
 
+  /** Nobody pressed anything, so AMC looks again itself: the failure, the order and the ticks of the person, and the rules. */
+  async function assertTakesOver(old: NativeTaskDescriptor, actor: NativeTaskActor, ai: Pick<NativeTaskDescriptor, "provider" | "model">, upTo: number | undefined, config: NativeTaskConfiguration): Promise<void> {
+    const { nextAi } = await import("./chatNext.js"), next = nextAi(workspace, old, actor, config);
+    if (!next || next.provider !== ai.provider || next.model !== ai.model || next.takesOver === undefined || next.takesOver - 1 !== upTo)
+      throw new NativeTaskServiceError("FORK_TAKE_OVER", 409, "This AI may not take over without a question. Choose it yourself in the chat.");
+  }
+
   /** The new chat is ready, so the old one can go. A message that came to the old one in the meantime is not in the new one: then both stay. */
   async function takePlace(old: Entry, entry: Entry, expectedRevision: number): Promise<void> {
     if (old.descriptor.continuedBy !== undefined) {
@@ -106,7 +113,7 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
     assertNativeTaskData(input);
     const parsed = nativeTaskForkSchema.safeParse(input);
     if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "AMC could not tell what to copy. Open the chat again.");
-    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools } = parsed.data;
+    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools, takeOver } = parsed.data;
     const old = hooks.control(actor, taskId, expectedRevision), parent = old.descriptor, sessionId = parent.sessionId;
     assertContinuable(parent); assertPersonal(actor, parent);
     if (!sessionId) throw new NativeTaskServiceError("NO_SESSION", 409, "This chat never started, so there is nothing to go on with. Start a new chat.");
@@ -121,7 +128,8 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
       if (replaces && parent.continuedBy !== undefined) throw goesOnElsewhere();
       if (replaces && answering(old)) unfinished();
       hooks.assertToolPin(parent);
-      await hooks.assertOffered(actor, ai);
+      const config = await hooks.assertOffered(actor, ai);
+      if (takeOver) await assertTakesOver(parent, actor, ai, upTo, config);
       if (words) await assertCopyable(old, sessionId, words, ai);
       else await recordOf(sessionId, parent.agentId);
     }
@@ -137,12 +145,15 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
       hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
       if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
       const now = Date.now(), sameAi = ai.provider === parent.provider && ai.model === parent.model;
+      // A later copy still tells of it, as long as it holds that message.
+      const tookOver = takeOver && upTo !== undefined ? { provider: parent.provider, message: upTo + 1 }
+        : parent.tookOver && words && (upTo ?? parent.tookOver.message) >= parent.tookOver.message ? parent.tookOver : undefined;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}),
         ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...settingsForNext(parent, ai, parsed.data.settings),
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: parent.maxSteps,
         maxTokens: maxTokens ?? (sameAi ? parent.maxTokens : chatMaxTokens(ai.provider, ai.model)),
-        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId },
+        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId }, ...(tookOver ? { tookOver } : {}),
         submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); admitted = true; return descriptor;
     });

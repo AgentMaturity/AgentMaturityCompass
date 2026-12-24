@@ -68,7 +68,7 @@ export const messageNumber = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGE
 /** Without `words` the new chat only names the old one. The other fields say what to copy, and who goes on. */
 export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(), expectedRevision: messageNumber, words: z.literal(true).optional(),
   upTo: forkWordsSchema.shape.upTo, provider: providerName.optional(), model: modelName.optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(),
-  tools: z.enum(["none", "web"]).optional(), replaces: z.literal(true).optional() })
+  tools: z.enum(["none", "web"]).optional(), replaces: z.literal(true).optional(), takeOver: z.literal(true).optional() })
   .strict().refine(value => value.words || Object.keys(value).length === 2, "The other fields need words: true.");
 export const nativeTaskTurnSchema = z.object({ clientRequestId: z.string().uuid(),
   expectedRevision: messageNumber, ...payload

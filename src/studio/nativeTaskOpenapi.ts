@@ -136,7 +136,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       folder: { ...object({ label: string, toolsDigest: digest }), type: ["object", "null"] },
       skills: { type: "array", items: object({ name: string, digest, review: { ...bool, const: true } }, ["name", "digest"]) }
     })),
-    NativeTaskNextResponse: envelope({ ...object({ provider, model: string, name: string, online: bool, sentence: string }), type: ["object", "null"] }),
+    NativeTaskNextResponse: envelope({ ...object({ provider, model: string, name: string, online: bool, sentence: string,
+      takesOver: { ...integer, minimum: 1, description: "The number of the message that this AI may answer without a question, because the person allowed it in the setting ai.fallback." } }), type: ["object", "null"] }),
     NativeTaskError: { type: "object", required: ["error"], properties: {
       ok: { type: "boolean", const: false }, error: string, code: string
     } },
@@ -184,9 +185,10 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS },
       settings: { ...chatSettings, description: "Choices that change with the new chat. The others stay as they are in the old one." },
       tools: { type: "string", enum: ["none", "web"], description: "Switches the web on or off in the new chat. A chat that works in a folder refuses it." },
-      replaces: { type: "boolean", const: true, description: "The new chat takes the place of the old one, which ends, names the new one in continuedBy and leaves the list." }
+      replaces: { type: "boolean", const: true, description: "The new chat takes the place of the old one, which ends, names the new one in continuedBy and leaves the list." },
+      takeOver: { type: "boolean", const: true, description: "Nobody pressed a button: the next AI answers because the person allowed it in the setting ai.fallback. AMC checks that again and refuses with NATIVE_FORK_TAKE_OVER." }
     }, ["clientRequestId", "expectedRevision"]),
-      anyOf: [{ required: ["words"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "tools", "replaces"].map(key => ({ required: [key] })) } }],
+      anyOf: [{ required: ["words"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "tools", "replaces", "takeOver"].map(key => ({ required: [key] })) } }],
       description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true. Without tools the child keeps the parent's tools, and always its pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model, and starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
     ExecutionStatus: { ...object({ sessionId: string, receiptStates: strings, recheckFailures: strings,
       phases: object(Object.fromEntries(["admission", "model-completion", "side-effect-completion", "evidence-verification"].map(phase =>
@@ -201,6 +203,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     NativeTask: object({ taskId: digest, sessionId: nullableString, agentId: agent, revision: integer,
       title: { ...string, description: "The name that the person gave, or the first words of the first message." },
       forkedFrom: { ...digest, description: "The chat that this one comes from." }, continuedBy: { ...digest, description: "The chat that goes on in place of this one. This one takes no more messages." },
+      tookOver: { ...object({ provider, message: { ...integer, minimum: 1 } }), description: "This AI did not answer the message, so the AI of this chat answered it without a question. The person allowed that in the setting ai.fallback." },
       queue: ref("NativeTaskQueue"),
       trial: object({ projectId: string, headSeq: integer, headDigest: digest, answersDigest: digest, contextDigest: digest,
         packDigest: { ...digest, type: ["string", "null"] }, reviewDigest: digest, connectionId: uuid,
@@ -235,7 +238,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
+    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy", "tookOver"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

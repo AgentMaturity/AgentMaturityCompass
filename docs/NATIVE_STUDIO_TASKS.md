@@ -247,7 +247,13 @@ Show “Ask {name} instead” and the returned sentence. Add “, online” for 
 Only after the person chooses it, copy the words through the preceding message with
 `words: true`, `replaces: true`, `upTo: n - 1`, `provider` and `model` on the fork route.
 For the first question use zero. Send the failed question once to the new chat with
-the turn route. Never switch on reload. A finished answer may repeat private information.
+the turn route. Never switch on reload.
+With `takesOver` the person allowed this company in the setting `ai.fallback`. The page that
+saw the failure may then copy without a press: add `takeOver: true` to the fork. AMC checks
+the failure, the order and the setting again and refuses with 409 `NATIVE_FORK_TAKE_OVER`.
+The signed record of the new chat holds `tookOver`: the AI that did not answer, and the message.
+This happens once for each message. After a refused key or sign-in, and before the words would
+leave this computer for the first time, there is no `takesOver`, and the person decides. A finished answer may repeat private information.
 
 ### Start a brief from a chat
 

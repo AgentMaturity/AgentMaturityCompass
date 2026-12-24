@@ -12,4 +12,6 @@ AMC works behind the proxy of a firm. `amc up` takes `HTTPS_PROXY`, `HTTP_PROXY`
 
 AMC shows what is left at OpenRouter and DeepSeek. Open the AI on Connections and press "What is left?", or type `amc usage --left`. The other companies do not tell AMC, so AMC leads to their own page and never guesses. The sheet "Which AI should answer?" says which plans work.
 
+Another AI can take over by itself when yours does not answer. Tick the companies in the settings under "When my AI does not answer, go on with", or type `amc settings set ai.fallback openai gemini`. The next AI in your order then gets the chat without a question, and the chat says who did not answer and who did. Without a tick AMC asks you, as before. It also asks when the words of the chat would leave this computer for the first time, and after a key was refused.
+
 freeze-exception: SH-UI - `amc models first` Choose the AI that new chats begin with, for example: amc models first anthropic claude-opus-5-6.

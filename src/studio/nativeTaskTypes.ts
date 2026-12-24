@@ -181,6 +181,8 @@ export interface NativeTaskView {
   readonly archived: boolean;
   /** The chat that this one comes from, and the chat that goes on in place of this one. */
   readonly forkedFrom?: string; readonly continuedBy?: string;
+  /** Without a question another AI answered this message, because this one did not. The settings of the person allowed it. */
+  readonly tookOver?: { readonly provider: NativeTaskProvider; readonly message: number };
   readonly turnEndReason: string | null; readonly error: string | null;
   /** "anchored-prefix" (P0-14): anchored, but over a verified prefix; never the same state as "externally-anchored". */
   /** Only present when every check except the recorder key admission succeeded at this exact head. */
