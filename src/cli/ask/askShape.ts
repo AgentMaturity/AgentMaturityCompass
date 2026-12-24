@@ -21,6 +21,7 @@ import type { SessionService } from "../../session/sessionService.js";
 import { assertNoDuplicateJsonKeys } from "../../utils/json.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { RUN_EXIT_CODES } from "../agentLoopOutputOptions.js";
+import type { usualThinking } from "../../setup/nativeChatDefaults.js";
 import type { AskAi } from "./askAi.js";
 import { plainLine, type AskResult } from "./askAnswer.js";
 import { AskRefusal, ENDED, PROBLEMS } from "./askWords.js";
@@ -37,7 +38,7 @@ const PERSONA = `Answer with one call of the function ${OUTPUT}. Take every valu
 export interface ShapeQuestion {
   readonly folder: string; readonly agentId: string; readonly ai: AskAi; readonly question: string; readonly shape: Shape;
   readonly route: { readonly baseUrl?: string; readonly credential?: string };
-  readonly maxTokens: number; readonly effort?: string; readonly images?: readonly string[];
+  readonly maxTokens: number; readonly flags?: ReturnType<typeof usualThinking>["flags"]; readonly images?: readonly string[];
 }
 export interface ShapeAnswer { readonly result: AskResult; readonly value: Readonly<Record<string, unknown>> | null; readonly problem: string | null }
 
@@ -100,7 +101,7 @@ export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
       session = openAgentSession({ workspace: folder, agentId, sessionId: record, systemPrompt: PERSONA, tools: "none", verifyOnStop: false, maxSteps: TRIES,
         harnessVersion: amcVersion, compositionDigest: sha256Hex(JSON.stringify({ surface: "ask-shape", provider: route.providerId, model, shape: shape.shapeSha256, maxTokens: input.maxTokens })),
         policyDigest: sha256Hex(JSON.stringify({ tools: "none", output: OUTPUT })),
-        route: { providerId: route.providerId, model, params: paramsFor(route.providerId, input.maxTokens, { ...(input.route.baseUrl === undefined ? {} : { baseUrl: input.route.baseUrl }), ...(input.effort === undefined ? {} : { effort: input.effort }) }) },
+        route: { providerId: route.providerId, model, params: paramsFor(route.providerId, input.maxTokens, { ...(input.route.baseUrl === undefined ? {} : { baseUrl: input.route.baseUrl }), ...input.flags }) },
         makeLlm: own => new LlmRuntime({ session: own, registry, credentials }),
         bindTools: ({ session: own }) => { writer = own; return seam; } });
     } catch (error) { throw new AskRefusal(plainLine(error instanceof Error ? error.message : ENDED[1]!)); }

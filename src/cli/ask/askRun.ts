@@ -23,6 +23,8 @@ import { AskAnswer, askJson, plainLine, recordLines, type AskOutput, type AskRes
 import { earlierRecord, findAi, splitAi, type AskAi } from "./askAi.js";
 import { askForShape } from "./askShape.js";
 import { setupDeps } from "./askSetup.js";
+import { SettingsError } from "../../settings/settingsStore.js";
+import { assertForOneStart, asSwitches } from "./forOneStart.js";
 import { AskRefusal, FAULT, LOCKED, NEW_FOLDER, NO_QUESTION, NO_TOOL_RULES, NOBODY_FOR_A_YES, SET_UP, STAYED_LOCKED, waitsForYes, WRONG_FILE } from "./askWords.js";
 import { readShape } from "./shapeFile.js";
 import { tellOrQuestion, tellReady } from "./tellReady.js";
@@ -35,6 +37,8 @@ export interface AskOptions {
   readonly tools?: typeof ASK_TOOLS[number]; readonly stop?: readonly string[];
   readonly continue?: boolean; readonly from?: string;
   readonly shape?: string;
+  /** `name=value`: chat settings for this question only. */
+  readonly set?: readonly string[];
   /** A message when the question has ended: in the channels for this moment, or in one that is named. */
   readonly tell?: string | true;
   readonly json?: boolean; readonly events?: boolean; readonly quiet?: boolean;
@@ -166,10 +170,11 @@ export async function runAsk(typed: readonly string[], opts: AskOptions, host: A
     const address = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
     ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...address }, setupDeps(host.error, person()));
     const { tools, maxTokens } = chatDefaults(folder, ai.provider, ai.model);
-    const thinking = usualThinking(folder, earlier === null ? {} : { forkFrom: earlier.id }, { ...ai, tools }).flags.effort;
+    assertForOneStart(opts.set, { thinking: false }, { ...ai, tools });
+    const { flags } = usualThinking(folder, { ...(earlier === null ? {} : { forkFrom: earlier.id }), ...(opts.set === undefined ? {} : { set: opts.set }) }, { ...ai, tools });
     if (shape !== null) {
       const { value, problem, result: end } = await askForShape({ folder, agentId, ai, question, shape, route: address, maxTokens: Number(maxTokens),
-        ...(thinking === undefined ? {} : { effort: thinking }), ...(opts.image === undefined ? {} : { images: opts.image }) });
+        flags, ...(opts.image === undefined ? {} : { images: opts.image }) });
       result = end;
       if (opts.json) host.write(askJson(ai, end, problem ?? undefined)); else if (value !== null) host.write(`${JSON.stringify(value)}\n`);
       if (problem !== null) host.error(problem);
@@ -180,7 +185,7 @@ export async function runAsk(typed: readonly string[], opts: AskOptions, host: A
     }
     const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
       ...(opts.baseUrl === undefined ? [] : ["--base-url", opts.baseUrl]), ...(opts.credential === undefined ? [] : ["--credential", opts.credential]),
-      "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...(thinking === undefined ? [] : ["--effort", thinking]),
+      "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches(flags),
       ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...(opts.image ?? []).flatMap(file => ["--image", file]), ...(opts.stop ?? []).flatMap(limit => ["--stop", limit])],
       question, opts, host, answer, agentId);
     result = answer.result(exitCode);
@@ -190,11 +195,11 @@ export async function runAsk(typed: readonly string[], opts: AskOptions, host: A
     await told?.(result, opts.quiet);
     host.exit(exitCode);
   } catch (error) {
-    const refusal = error instanceof AskRefusal ? error.message : FAULT;
+    const refusal = error instanceof AskRefusal || error instanceof SettingsError ? error.message : FAULT;
     if (opts.json && result === null) host.write(askJson(ai, null, refusal));
     else if (opts.events && answer.refused === "") host.write(`${JSON.stringify({ type: "error", message: refusal, exitCode: 1, sessionId: null })}\n`);
     host.exit(1);
-    if (!(error instanceof AskRefusal)) throw error;
+    if (refusal === FAULT) throw error;
     host.error(refusal);
   }
 }

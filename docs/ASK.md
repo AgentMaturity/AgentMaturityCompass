@@ -48,6 +48,9 @@ once, because nobody is there to give it.
 - Otherwise AMC takes your own first choice when there is one. At a terminal it asks you. In a script it says that it
   knows no AI, and stops.
 
+`--set chat.effort=high` changes a chat setting for this one question. Repeat it for more settings. [Every setting](SETTINGS_LIST.md) has the names
+in its part "Chat". Your own settings stay as they are, and what your organisation set stays too. `amc chat --set …` does the same for a new chat.
+
 Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key into the command.
 
 ## Files
