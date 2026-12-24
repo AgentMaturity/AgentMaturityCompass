@@ -358,6 +358,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (approvalMode !== undefined && options.approveTools !== undefined) io.log(`Approval mode ${approvalMode.ok ? approvalMode.mode : ""} replaces the preset's approveTools ${options.approveTools}.`);
     // A mode other than plan composes a gate in the child run, so this terminal reviews its requests too.
     const modeGated = approvalMode !== undefined && approvalMode.ok && approvalModeGatedClasses(approvalMode.mode) !== null;
+    const refuses = approvalMode !== undefined && approvalMode.ok && approvalMode.mode === "refuse";
     // plan simulates every call outside READ_ONLY; a mode or class gate asks a person first.
     const gateActive = modeGated || approvalClass !== undefined || (approvalMode !== undefined && approvalMode.ok && approvalMode.mode === "plan");
     if ((approvalClass !== undefined && !isActionClass(approvalClass)) ||
@@ -436,11 +437,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (options.delegate) say("Native in-process delegation enabled under the signed tool grant, configured scope and depth bound.");
       say(provider === "stub" ? "No AI runs. AMC repeats your words so you can check the record." : "Your words go to the selected AI. The AI company may charge you.");
       say(tools === "workspace"
-        ? `Tools for this folder are on${options.tools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
+        ? `Tools for this folder are on${options.tools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${refuses ? "Actions that need a yes are refused." : gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
         : tools === "echo" ? "The agent can repeat text. It cannot edit files here."
           : "No tools. The AI cannot edit files through this chat.");
       const asks = "When a rule asks first, read the request here. If you can decide alone, type y or n and press Enter. Otherwise a signed-in reviewer decides.";
-      if (approvalMode !== undefined && approvalMode.ok) say(`Approval mode: ${approvalMode.mode}${modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
+      if (approvalMode !== undefined && approvalMode.ok) say(`Approval mode: ${approvalMode.mode}${refuses ? ". What needs a yes is not done, and nobody is asked. The AI goes on without it." : modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
       if (approvalClass !== undefined) say(`Approval required: ${approvalClass}, risk ${approvalRisk}. ${asks}`);
       if (mcpArgs.length > 0) say("MCP tools use each reviewed catalog and pinned config. Each turn starts and disposes its own configured servers; a changed catalog or config refuses the run. /mcp shows each mount.");
       if (extensions.list().length > 0) say(`Signed native extensions: ${extensions.list().map(item => item.id).join(", ")}. /extensions lists their commands and reviewed digests.`);

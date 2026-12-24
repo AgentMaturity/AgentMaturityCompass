@@ -16,6 +16,9 @@
  *   The shell still asks; AMC does not pre-approve "filesystem-looking" shell commands by inspecting their text.
  * - `untrusted`: every call is asked, READ_ONLY included, except `ask_user` (a question tool: gating it would ask a
  *   human to approve asking a human).
+ * - `refuse`: gates the same classes as `default`, and nobody is asked: what needs a yes is refused at once and the work
+ *   goes on without it. For work without a person, from a script or at night. No question is left that somebody could
+ *   answer later (seam/engineAnswerer.ts).
  *
  * `on-failure` (Codex) needs the denial-to-escalation loop, which is not built; it is refused with that reason rather
  * than mapped onto something weaker.
@@ -24,24 +27,24 @@ import type { ActionClass } from "../types.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import type { ToolMode } from "../tools/toolTypes.js";
 
-export const APPROVAL_MODES = ["plan", "default", "accept-edits", "untrusted"] as const;
+export const APPROVAL_MODES = ["plan", "default", "accept-edits", "untrusted", "refuse"] as const;
 export type ApprovalMode = (typeof APPROVAL_MODES)[number];
 
 /** Names other harnesses use for a mode AMC does not have, each refused with the reason. */
 const REFUSED_MODES: Readonly<Record<string, string>> = {
   "on-failure": "needs the sandbox denial-to-escalation loop, which AMC does not have yet; use default, or --approve-tools for an expert gate",
-  never: "AMC has no bypass mode: omit --approval-mode for no gate (outside a regulated profile), or use plan to run nothing",
+  never: "in other programs it can also mean that everything runs. Choose refuse: AMC then refuses what it would ask about",
   bypass: "AMC has no bypass mode: omit --approval-mode for no gate (outside a regulated profile), or use plan to run nothing",
   "bypass-permissions": "AMC has no bypass mode",
-  "dont-ask": "AMC has no bypass mode",
   yolo: "AMC has no bypass mode",
   auto: "a classifier that can allow is an answerer that grants, which AMC confines to signed exceptions",
   "danger-full-access": "AMC never runs a shell unconfined where a boundary exists"
 };
 
-/** Parse the operator's spelling: lower-cased, `acceptEdits`/`accept_edits` accepted as `accept-edits`. */
+/** Parse the operator's spelling: lower-cased, `acceptEdits`/`accept_edits` accepted as `accept-edits`, `dontAsk` as `refuse`. */
 export function parseApprovalMode(raw: string): { ok: true; mode: ApprovalMode } | { ok: false; reason: string } {
-  const normalized = raw.trim().toLowerCase().replace(/_/g, "-").replace("acceptedits", "accept-edits").replace("bypasspermissions", "bypass-permissions").replace("dontask", "dont-ask");
+  const typed = raw.trim().toLowerCase().replace(/_/g, "-").replace("acceptedits", "accept-edits").replace("bypasspermissions", "bypass-permissions").replace("dontask", "dont-ask");
+  const normalized = typed === "dont-ask" ? "refuse" : typed;
   if ((APPROVAL_MODES as readonly string[]).includes(normalized)) return { ok: true, mode: normalized as ApprovalMode };
   const refused = Object.hasOwn(REFUSED_MODES, normalized) ? REFUSED_MODES[normalized] : undefined;
   return { ok: false, reason: refused === undefined
@@ -56,7 +59,8 @@ const except = (...omit: readonly ActionClass[]): ReadonlySet<ActionClass> => ne
 export function approvalModeGatedClasses(mode: ApprovalMode): ReadonlySet<ActionClass> | null {
   switch (mode) {
     case "plan": return null;
-    case "default": return except("READ_ONLY");
+    case "default":
+    case "refuse": return except("READ_ONLY");
     case "accept-edits": return except("READ_ONLY", "WRITE_LOW");
     case "untrusted": return ALL_CLASSES;
   }
@@ -76,13 +80,14 @@ export function approvalModeNarrowing(mode: ApprovalMode): (call: { readonly act
 export function composeApprovalMode(opts: {
   approvalMode?: string; approveTools?: string; approveRisk?: string; approvalException?: string;
 }): { mode: ApprovalMode; gate: { actionClass: "WRITE_HIGH"; riskTier: "high"; gatesClasses: ReadonlySet<ActionClass>;
-  exemptToolNames: readonly string[]; mode: ApprovalMode } | undefined } {
+  exemptToolNames: readonly string[]; mode: ApprovalMode; refuses?: true } | undefined } {
   const parsed = parseApprovalMode(opts.approvalMode ?? "");
   if (!parsed.ok) throw new Error(parsed.reason);
   if (opts.approveTools !== undefined || opts.approveRisk !== undefined || opts.approvalException !== undefined)
     throw new Error("--approval-mode composes its own gate; it cannot be combined with --approve-tools, --approve-risk or --approval-exception.");
   const { mode } = parsed, gatesClasses = approvalModeGatedClasses(mode);
   return { mode, gate: gatesClasses === null ? undefined : {
-    actionClass: "WRITE_HIGH", riskTier: "high", gatesClasses, exemptToolNames: approvalModeExemptTools(mode), mode
+    actionClass: "WRITE_HIGH", riskTier: "high", gatesClasses, exemptToolNames: approvalModeExemptTools(mode), mode,
+    ...(mode === "refuse" ? { refuses: true as const } : {})
   } };
 }

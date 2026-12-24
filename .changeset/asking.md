@@ -16,4 +16,6 @@ In House rules, an owner who changes how long a question waits changes nothing e
 
 **Ask me again** in Chat, and `/again` in the terminal chat, get the same question once more after a no by mistake or after the time ran out. The new question says who said no to this step before, and when.
 
+`--approval-mode refuse` is for work without a person, from a script or at night. A step that needs a yes is refused at once, the AI goes on without it and says at the end what is missing. `dontAsk` means the same. No question stays open that somebody could answer later.
+
 freeze-exception: SH-UI - `amc approvals` Answer what an agent asks, one question after the other.

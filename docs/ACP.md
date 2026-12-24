@@ -49,7 +49,7 @@ The response is `consumed` with `turn` and `requestEventId` once AMC records a s
 ## Permission requests
 
 With `--tools workspace --approval-mode default`, AMC asks before calls outside READ_ONLY.
-Use `plan` to simulate changes, `accept-edits` to skip questions for WRITE_LOW too, or `untrusted` to ask even for reads except `ask_user`.
+Use `plan` to simulate changes, `accept-edits` to skip questions for WRITE_LOW too, `untrusted` to ask even for reads except `ask_user`, or `refuse` for work without a person: what needs a yes is refused at once.
 Signed rules still apply. Choose a mode or use `--approve-tools` with its optional `--approve-risk`.
 The native SDK takes the same mode as `approvalMode`.
 

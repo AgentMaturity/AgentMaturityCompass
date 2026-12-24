@@ -539,7 +539,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
         // P1-78 on the CLI too (P2-13): the OS account running this turn initiates its approvals, so it cannot approve them.
         initiator: cliInitiator(),
         ...(gate.answerers === undefined ? {} : { answerers: gate.answerers }),
-        ...(gate.onRaised === undefined ? {} : { onRaised: gate.onRaised })
+        ...(gate.onRaised === undefined ? {} : { onRaised: gate.onRaised }),
+        ...(gate.refuses === undefined ? {} : { refuses: gate.refuses })
       });
       await approvalFiber.await();
       fibers.push(approvalFiber);

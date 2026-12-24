@@ -62,7 +62,12 @@ export interface EngineApprovalInput {
   readonly onRaised?: (approvalRequestId: string) => void;
   /** Who started the session asking (P1-78); recorded on the engine request. */
   readonly initiator?: string;
+  /** Work without a person: what needs a yes is refused before a request is written, so nobody can answer it later. */
+  readonly refuses?: true;
 }
+
+/** The sentence for the record, and what the AI reads after it. */
+export const NOBODY_HERE = "Nobody is here to say yes, so AMC did not do this step. Do what you can without it, and say at the end what is missing.";
 
 /** What the engine decided, in the seam's vocabulary. */
 export interface EngineVerdict {
@@ -139,6 +144,8 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
       reason: "withdrawn before the approval was raised"
     };
   }
+
+  if (input.refuses === true) return { answer: "unavailable", approvalRequestId: null, reason: NOBODY_HERE };
 
   let raised: ReturnType<typeof createApprovalForIntent>;
   try {

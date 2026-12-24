@@ -648,7 +648,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     ...(compiled ? { authorizeClasses: new Set<string>(ACTION_CLASSES), boundApprovalRequiredFor: compiledApprovalClasses(compiled) }
       // All detached calls and every approval-bound class require a journal entry.
       : { authorizeClasses: () => new Set<string>([...(options.journalAllCalls ? ACTION_CLASSES : DEFAULT_AUTHORIZE_CLASSES), ...executeOnApprovalClasses(workspace),
-        ...(options.approvalMode === "default" || options.approvalMode === "untrusted" ? ["WRITE_LOW"] : [])]) }),
+        ...(options.approvalMode !== undefined && ["default", "untrusted", "refuse"].includes(options.approvalMode) ? ["WRITE_LOW"] : [])]) }),
     // Read per call: the CLI binds its session writer after composing.
     managedApproval: managedApprovalFor(workspace),
     authorizationContext: () => {

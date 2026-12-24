@@ -196,6 +196,7 @@ Mark a class with `sensitive: true` in the signed Action Policy to require a per
 | `untrusted` | Asks for each tool except the question tool | Requires a signed decision |
 | `default` | Asks outside READ_ONLY | Unasked calls are denied |
 | `accept-edits` | Also skips the question for WRITE_LOW | Unasked calls are denied |
+| `refuse` | Refuses what `default` asks about, and asks nobody | Refused, because nobody can sign |
 
 These modes narrow the native tool pipeline. Use a mode that asks about the class you want a person to review. A workflow that cannot supply an exact approval stays blocked. The separate module `src/runtime/autonomyBoundary.ts` is library-only. The native enforcement path runs through `src/tools/toolPipeline.ts`, its signed Action Policy guard and the governor.
 

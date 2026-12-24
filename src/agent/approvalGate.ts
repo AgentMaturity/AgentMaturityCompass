@@ -90,6 +90,8 @@ export interface ToolApprovalGateOptions {
    * "ask" (a terminal or the chat approval channel). Absent: such an "ask" is refused at once instead of waiting.
    */
   readonly forcedQuestions?: boolean;
+  /** Nobody is asked: the approval seam of this gate refuses at once what needs a yes (`--approval-mode refuse`). */
+  readonly refuses?: true;
 }
 
 /** Whether this call must be approved. Omitting both lists gates everything; a class nobody can name is gated; a class the organisation floor requires is always gated. */
@@ -167,7 +169,7 @@ export function gateToolCallsOnApproval(
         where: `from inside the program of call ${execution.rootCallId}`, signal: execution.signal,
         legacyPayload: { toolName: execution.name, arguments: execution.arguments }, display: { arguments: execution.arguments } });
       return decision.proceed ? { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] }
-        : decision.said === undefined ? null : { refused: saidSentence(decision.said) };
+        : options.refuses ? { refused: ` ${decision.reason}` } : decision.said === undefined ? null : { refused: saidSentence(decision.said) };
     }
   });
   return {

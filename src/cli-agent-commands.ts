@@ -136,7 +136,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--mcp <id>", "mount a scoped server by id (project:<id> or user:<id> when both exist); repeatable; reviewed exactly like --mcp-config", collectOption)
     .option("--approve-tools <actionClass>", "require the signed approval gate before each tool call")
     .option("--approve-risk <tier>", "approval risk tier (default high)")
-    .option("--approval-mode <mode>", "plan, default, accept-edits or untrusted: which calls a human is asked about, on top of every signed policy; plan runs nothing (SIMULATE); not with --approve-tools")
+    .option("--approval-mode <mode>", "plan, default, accept-edits, untrusted or refuse: which calls a human is asked about, on top of every signed policy; plan runs nothing (SIMULATE); refuse asks nobody and goes on without what needs a yes; not with --approve-tools")
     .option("--tools <mode>", "none, echo or workspace; by default workspace (asking before each call, --approval-mode default) when a signed Action Policy and tool policy are set up, else echo for stub and none for a real model")
     .option("--unsafe-unconfined-shell", "macOS without Seatbelt only: offer the native shell UNCONFINED, with your full user rights; ignored where Seatbelt or Bubblewrap confines it, refused on Windows")
     .option("--trust-workspace", "trust this workspace's signed configuration (key set, tools policy and presets) on this machine, recording the consent in the AMC home; otherwise a workspace this machine never trusted is refused (AMC_TRUST_WORKSPACE=1 for headless hosts)")
@@ -236,7 +236,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       "require a signed approval before every tool call, decided under this action class's signed rule (a human is asked unless that rule needs 0 approvals, as READ_ONLY's default does)"
     )
     .option("--approve-risk <tier>", "risk tier the approval is raised at (default high)")
-    .option("--approval-mode <mode>", "plan, default, accept-edits or untrusted: which calls a human is asked about, on top of every signed policy; plan runs nothing (SIMULATE); not with --approve-tools")
+    .option("--approval-mode <mode>", "plan, default, accept-edits, untrusted or refuse: which calls a human is asked about, on top of every signed policy; plan runs nothing (SIMULATE); refuse asks nobody and goes on without what needs a yes; not with --approve-tools")
     .option("--interactive-approvals", "send actual queued approval IDs to the native chat parent over dedicated Node IPC")))))
     .option(
       "--approval-exception <file>",
@@ -704,7 +704,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
                   actionClass: gate.actionClass,
                   riskTier: gate.riskTier,
                   ...(gate.gatesClasses === undefined ? {} : { gatesClasses: gate.gatesClasses }),
-                  ...(gate.exemptToolNames === undefined ? {} : { exemptToolNames: gate.exemptToolNames }),
+                  ...(gate.exemptToolNames === undefined ? {} : { exemptToolNames: gate.exemptToolNames }), ...(gate.refuses === undefined ? {} : { refuses: gate.refuses }),
                   forcedQuestions: opts.interactiveApprovals === true || process.stdin.isTTY === true, // HP-28 review M4: someone can answer
                   answerers: gate.answerers,
                   onRaised: nativeApprovalRaised(opts, io, agentId)

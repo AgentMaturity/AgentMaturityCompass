@@ -14,7 +14,8 @@ describe("approval modes", () => {
     for (const mode of APPROVAL_MODES) expect(parseApprovalMode(mode)).toEqual({ ok: true, mode });
     expect(parseApprovalMode("acceptEdits")).toEqual({ ok: true, mode: "accept-edits" });
     expect(parseApprovalMode("ACCEPT_EDITS")).toEqual({ ok: true, mode: "accept-edits" });
-    for (const refused of ["never", "bypass", "bypassPermissions", "yolo", "dontAsk", "auto", "danger-full-access", "on-failure"]) {
+    expect(parseApprovalMode("dontAsk")).toEqual({ ok: true, mode: "refuse" });
+    for (const refused of ["never", "bypass", "bypassPermissions", "yolo", "auto", "danger-full-access", "on-failure"]) {
       const parsed = parseApprovalMode(refused);
       expect(parsed.ok, refused).toBe(false);
       if (!parsed.ok) expect(parsed.reason).toMatch(/refused|needs the/);

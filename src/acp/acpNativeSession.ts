@@ -55,7 +55,7 @@ export async function prepareAcpNativeSession(options: {
       const inner = context.toolset?.seam ?? EMPTY_TOOL_SEAM;
       if (!options.approval) return inner;
       const approval = new ApprovalSeam({ session: context.session, workspace: options.session.workspace,
-        agentId: options.session.agentId, initiator: options.initiator, onRaised: event => { waits.raised(event); options.onApprovalRaised(event); } });
+        agentId: options.session.agentId, initiator: options.initiator, ...(options.approval.refuses ? { refuses: true as const } : {}), onRaised: event => { waits.raised(event); options.onApprovalRaised(event); } });
       return waits.timeCalls(gateToolCallsOnApproval(inner, waits.track(approval), { ...options.approval,
         ...(options.session.journalAllCalls ? { detached: true } : {}), ...reviewedNativeMcpApprovalOptions(reviewed) }));
     }

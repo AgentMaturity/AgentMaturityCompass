@@ -78,6 +78,8 @@ export interface ApprovalSeamInit {
     readonly toolName: string; readonly display?: ApprovalAskDisplay }) => void;
   /** Who started the session whose calls this seam asks about (P1-78), recorded on every engine request it raises. */
   readonly initiator?: string;
+  /** Work without a person (`--approval-mode refuse`): nobody is asked, and what needs a yes is refused at once. */
+  readonly refuses?: true;
 }
 
 interface Settled {
@@ -118,6 +120,7 @@ export class ApprovalSeam {
 
   private readonly onRaised: ApprovalSeamInit["onRaised"];
   private readonly initiator: string | undefined;
+  private readonly refuses: true | undefined;
 
   constructor(init: ApprovalSeamInit) {
     this.session = init.session;
@@ -130,6 +133,7 @@ export class ApprovalSeam {
     this.newApprovalId = init.newApprovalId ?? ((): string => `apr_${randomUUID()}`);
     this.onRaised = init.onRaised;
     this.initiator = init.initiator;
+    this.refuses = init.refuses;
   }
 
   /** The answerers currently ahead of the engine, in dispatch order. */
@@ -252,6 +256,7 @@ export class ApprovalSeam {
       workspace: this.workspace,
       agentId: this.agentId,
       ...(this.initiator === undefined ? {} : { initiator: this.initiator }),
+      ...(this.refuses === undefined ? {} : { refuses: this.refuses }),
       approvalId,
       sessionId: this.session.sessionId,
       ask,

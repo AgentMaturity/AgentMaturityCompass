@@ -217,7 +217,8 @@ function recordHookControl(input: HookControlRecordInput): void {
     inherited: [...input.inherited],
     approvalGate: gate === undefined ? null
       : { actionClass: gate.actionClass, riskTier: gate.riskTier, toolNames: gate.toolNames === undefined ? null : [...gate.toolNames],
-        gatesClasses: gate.gatesClasses === undefined ? null : [...gate.gatesClasses].sort(), exemptToolNames: gate.exemptToolNames === undefined ? null : [...gate.exemptToolNames].sort() },
+        gatesClasses: gate.gatesClasses === undefined ? null : [...gate.gatesClasses].sort(), exemptToolNames: gate.exemptToolNames === undefined ? null : [...gate.exemptToolNames].sort(),
+        ...(gate.refuses ? { refuses: true } : {}) },
     // SH-SANDBOX-04: `plan` composes no gate, so the mode itself is what tells this child's row from an ungated child's.
     approvalMode: input.approvalMode ?? null,
     stopConditions: ctx.stopConditions === undefined ? null : [...ctx.stopConditions],
@@ -436,7 +437,8 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
               agentId: ctx.toolsetAgentId,
               ...(childGate.answerers === undefined ? {} : { answerers: childGate.answerers }),
               ...(childGate.onRaised === undefined ? {} : { onRaised: childGate.onRaised }),
-              ...(childGate.initiator === undefined ? {} : { initiator: childGate.initiator }) });
+              ...(childGate.initiator === undefined ? {} : { initiator: childGate.initiator }),
+              ...(childGate.refuses === undefined ? {} : { refuses: childGate.refuses }) });
             return approval === undefined || childGate === undefined ? childTools.seam : gateToolCallsOnApproval(childTools.seam, approval, childGate);
           },
           cleanup: () => toolset?.shutdown() ?? Promise.resolve(true),

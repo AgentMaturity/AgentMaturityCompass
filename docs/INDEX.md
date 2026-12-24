@@ -102,7 +102,7 @@ Start with a question, give an agent a job or check a signed record. Historical 
 ## Native Harness Controls
 
 - [Sandbox](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SANDBOX.md): the confined native shell (Bubblewrap on Linux, Seatbelt on macOS), what each boundary enforces and what it does not
-- [Approvals](APPROVALS.md): the signed approval engine, the tool approval gate and `--approval-mode plan|default|accept-edits|untrusted`
+- [Approvals](APPROVALS.md): the signed approval engine, the tool approval gate and `--approval-mode plan|default|accept-edits|untrusted|refuse`
 - [Electronic Signatures](ELECTRONIC_SIGNATURES.md): opt-in signatures with a meaning, password re-entry at every signing and a manifest bound to the record; the controls AMC supplies and the customer's part
 - [Tool Output Redaction](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/TOOL_OUTPUT_REDACTION.md): secrets in tool output replaced before the model, the session and evidence see them
 - [Workspace Trust](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WORKSPACE_TRUST.md): a cloned workspace's signed configuration applies only after the operator trusts it on this machine

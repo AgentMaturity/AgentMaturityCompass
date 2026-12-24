@@ -230,7 +230,7 @@ or role; a deny only ever stops an action. Inbox and Studio displays still list 
 
 No mode lets a call run without the person that an agent's own rules ask for. In `plan`, where nobody is asked, such a call does not run. See [stricter rules for one agent](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#stricter-rules-for-one-agent).
 
-`amc agent-loop run` and `agent-loop chat` take `--approval-mode <plan|default|accept-edits|untrusted>`, the
+`amc agent-loop run`, `agent-loop chat` and `amc acp` take `--approval-mode <plan|default|accept-edits|untrusted|refuse>`, the
 operator-facing form of the gate, comparable to Claude Code's `plan`/`default`/`acceptEdits` and Codex's
 `untrusted`/`on-request`. A mode only narrows. It sits on top of the signed tools policy, the compiled policy's
 approval classes, every guard, every freeze and the signed Action Policy; none of those is removed by any mode.
@@ -241,6 +241,16 @@ approval classes, every guard, every freeze and the signed Action Policy; none o
 | `default` | every call outside `READ_ONLY` (file edits, the shell, network, deploys, secrets) | what a human allows, where [the signed rules let a yes run it](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#what-a-yes-does-here); AMC simulates the rest |
 | `accept-edits` | as `default`, except `WRITE_LOW` (the file tools' workspace edits) | `WRITE_LOW` gets no question, so it runs only where the signed rules run it without a person, and AMC simulates it otherwise; the shell still asks. AMC does not pre-approve "filesystem-looking" shell commands by inspecting their text |
 | `untrusted` | every call, `READ_ONLY` included, except `ask_user` | as `default` |
+| `refuse` | nobody | what the signed rules run without a person; each step that `default` would ask about is refused at once |
+
+**Work without a person.** Start work from a script or at night with `--approval-mode refuse`:
+
+```sh
+amc agent-loop run "Read the notes and write down what is missing" --tools workspace --approval-mode refuse
+```
+
+A step that needs a yes does not wait. AMC refuses it at once, and the AI reads "Nobody is here to say yes, so AMC did not do this step. Do what you can without it, and say at the end what is missing." No question stays open that somebody could answer later. The refusal is in the signed record of the chat. A yes for a whole chat does not count in this mode. `dontAsk` is another name for it.
+
 
 A call that carries an authorization intent is still asked under its own signed class, as with `--approve-tools`;
 a call without one is raised under `WRITE_HIGH`, risk `high`. A tool whose class the composition cannot name is
@@ -249,9 +259,9 @@ gated. `--approval-mode` composes its own gate, so it refuses `--approve-tools`,
 In `agent-loop chat` the same precedence holds: a preset's `approveTools` is replaced by an explicit mode, and
 only an explicit `--approve-tools`/`--approve-risk` beside the mode is refused; a gating mode's requests are
 reviewed in the chat terminal exactly as `--approve-tools` requests are.
-`never`, `bypass`, `yolo`, `dontAsk`, `auto` and `danger-full-access` are refused by name: AMC has no bypass mode
+`never`, `bypass`, `yolo`, `auto` and `danger-full-access` are refused by name: AMC has no bypass mode
 (omit the flag for no gate outside a regulated profile, or use `plan` to run nothing), and no classifier that can
-allow. `on-failure` is refused until the sandbox denial-to-escalation loop exists.
+allow. For `never`, AMC points to `refuse`, because in other programs the word can also mean that everything runs. `on-failure` is refused until the sandbox denial-to-escalation loop exists.
 
 Two combinations are refused rather than weakened. An out-of-process delegate (`--delegate-provider <foreign>`,
 from the flag or a signed preset) runs outside this run's gate and SIMULATE narrowing, so any `--approval-mode` with
