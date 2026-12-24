@@ -217,8 +217,8 @@ export function gateToolCallsOnApproval(
         where: `during turn ${request.turn}, step ${request.step}`, signal: request.signal,
         // Without an intent, the model's own arguments, verbatim.
         legacyPayload: { toolName: request.toolName, rawArguments: request.rawArguments }, display: { rawArguments: request.rawArguments },
-        // Never in a chat that asks before everything, nor where a hook or a rule asked for a person.
-        mayStand: forced !== "ask" && options.gatesClasses?.has("READ_ONLY") !== true && (inner.needsPerson?.(request.toolName) ?? null) === null
+        // Never in a chat that asks before everything (no list means all kinds), nor where a hook or a rule asked for a person.
+        mayStand: forced !== "ask" && options.gatesClasses !== undefined && !options.gatesClasses.has("READ_ONLY") && (inner.needsPerson?.(request.toolName) ?? null) === null
           && managedApprovalRequirement(loadManagedState(), request.toolName, null, classOf(request.toolName, request.rawArguments)) === null,
         ...(request.argumentCoercions === undefined ? {} : { argumentCoercions: request.argumentCoercions }) });
 
