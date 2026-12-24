@@ -8,6 +8,41 @@ AMC signs a record of the actions it sees so you can check what happened later.
 
 *Evidence over claims.*
 
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="website/img/console-home-dark.webp">
+        <img src="website/img/console-home.webp" alt="The Home page asks what you need. Below are an example, a job for an agent and your things from other assistants.">
+      </picture>
+      <p><b>Start.</b> Ask a question, look at an example or bring your things from another assistant.</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="website/img/a4-approval-dark.webp">
+        <img src="website/img/a4-approval.webp" alt="An example agent wants to save a file named summary.md. The buttons say Yes, once and No.">
+      </picture>
+      <p><b>Decide.</b> The agent shows the file before it saves it. This example is made up. No AI ran.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="website/img/a4-start-dark.webp">
+        <img src="website/img/a4-start.webp" alt="Question 1 of 5 asks what a new agent should do. A folder beside it fills up with the answers.">
+      </picture>
+      <p><b>Give an agent a job.</b> Five questions describe the job and its limits.</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="website/img/a4-project-dark.webp">
+        <img src="website/img/a4-project.webp" alt="The rules of an agent. It reads files on its own and asks first before it changes something. Other steps are only tried out.">
+      </picture>
+      <p><b>Set limits.</b> See what an agent may do on its own and where it asks first.</p>
+    </td>
+  </tr>
+</table>
+
 ## Install
 
 On macOS or Linux, install Git and Node.js 22 or 24 with Corepack. Then run
