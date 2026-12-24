@@ -179,12 +179,23 @@ async function goOnWith(api, ai, next) {
   return fitTo(api, ai);
 }
 
+/** Opens a new chat with "Only this chat" and nothing else that this window kept for one. `text` goes into its field, before
+ *  words that wait there. False when AMC could not open it now. */
+export async function plainChat(api, more, text) {
+  await openChat(api, "new");
+  if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return false;
+  api.draw({ web: false, folder: null, work: false, settings: {}, tune: {}, notice: "", ...more });
+  if (!text) return true;
+  const typed = [text, field()?.value].filter(Boolean).join("\n\n");
+  write(typed);
+  keepDraft("new", typed);
+  return true;
+}
+
 async function takeNew(index, _, api) {
   const ai = remember(offered[index]), { text, files } = api.state.fail ? question(api) : { text: "", files: [] };
   api.shut();
-  await openChat(api, "new");
-  api.draw({ ai, files });
-  if (text) write(text);
+  if (!await plainChat(api, { ai, files }, text)) return;
   field()?.focus();
 }
 
