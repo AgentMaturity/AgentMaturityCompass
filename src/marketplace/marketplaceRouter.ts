@@ -6,7 +6,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { apiError, apiSuccess, bodyJson } from "../api/apiHelpers.js";
-import { buildCatalog, searchCatalog, resolvePack } from "./marketplaceIndex.js";
+import { buildCatalog, PackNameShared, searchCatalog, resolvePack } from "./marketplaceIndex.js";
 import {
   addOrUpdateRating,
   getRatings,
@@ -74,7 +74,12 @@ export async function handleMarketplaceRoute(
 
     /* GET /api/v1/marketplace/packs/:name (info) ──────────── */
     if (subAfterName === "/") {
-      const entry = await resolvePack(workspace, name);
+      let entry: Awaited<ReturnType<typeof resolvePack>>;
+      try { entry = await resolvePack(workspace, name); } catch (error) {
+        if (!(error instanceof PackNameShared)) throw error;
+        apiError(res, 409, error.message);
+        return true;
+      }
       if (!entry) {
         apiError(res, 404, `Pack "${name}" not found`);
         return true;

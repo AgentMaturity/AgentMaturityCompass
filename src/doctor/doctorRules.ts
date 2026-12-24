@@ -40,6 +40,7 @@ import { localMcpChecks } from "./localMcpChecks.js";
 import { agentRulesChecks } from "./agentRulesCheck.js";
 import { ledgerFullFsync, ledgerSynchronousMode } from "../ledger/ledgerDurability.js";
 import { WINDOWS_REFUSAL } from "../sandbox/nativeShellGate.js";
+import { shellFence } from "../sandbox/fencedRun.js";
 import { adminTokenCheck, amcGitignoreCheck } from "./secretFileChecks.js";
 import { requestDoctorStatus, doctorCarrierCheck } from "./doctorLiveProbe.js";
 import { adoptWorkspaceRecordHead, type RecordLocation } from "../storage/workspaceRecordStore.js";
@@ -235,7 +236,8 @@ function verifiedControls(workspace: string, actionPolicyValid: boolean): NotedC
   read(() => loadVerifiedToolsConfigSnapshot(workspace).config?.tools.allowedTools.map((tool) => ({ ...tool, name: `tools: ${oneLineText(tool.name, 80)}` })) ?? null);
   read(() => {
     const hooks = loadNativeCommandHooks(workspace);
-    return hooks.status === "trusted" ? hooks.handlers.map((handler) => ({ ...handler.controlNote, name: `hooks: ${handler.event} #${handler.index}` })) : null;
+    const all = hooks.status === "trusted" ? [...hooks.handlers, ...(hooks.off ?? [])] : hooks.status === "absent" ? hooks.paused?.off : undefined;
+    return all ? all.map((handler) => ({ ...handler.controlNote, name: `hooks: ${handler.event} #${handler.index}` })) : null;
   });
   return files.length === 0 ? null : files.flat();
 }
@@ -257,6 +259,13 @@ function pushControlNoteChecks(checks: DoctorCheck[], controls: readonly NotedCo
       + "A reason goes in a why field on an Action Policy rule, a tools.yaml tool entry or a hooks.json handler." });
 }
 
+/** Whether the fence around commands is there. `amc sandbox try` shows what it stops. */
+function commandFenceCheck(): DoctorCheck {
+  const fence = shellFence().available();
+  return fence.ok ? { id: "command-fence", status: "PASS", message: "Commands run inside a fence. Try it: amc sandbox try" }
+    : { id: "command-fence", status: "INFO", message: `There is no fence on this computer, so no AI runs commands through AMC. ${fence.reason}` };
+}
+
 export async function runDoctorRules(workspace: string, options: DoctorOptions = {}): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   const strict = options.strict ?? false;
@@ -274,6 +283,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   checks.push(companyNetworkCheck(workspace));
   checks.push(...localMcpChecks(workspace));
   if (process.platform === "win32") checks.push({ id: "windows-shell", status: "INFO", message: WINDOWS_REFUSAL });
+  else checks.push(commandFenceCheck());
   for (const check of [amcGitignoreCheck(workspace), adminTokenCheck(workspace)]) if (check !== null) checks.push(check);
 
   // The key history decides which public keys may verify as each role, so a

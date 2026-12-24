@@ -9,7 +9,8 @@ import { listAssurancePacks } from "../assurance/packs/index.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import { listPolicyPacks } from "../policyPacks/builtInPacks.js";
 import { browseRegistry, registryTrust } from "../plugins/pluginRegistryClient.js";
-import { listInstalledPlugins, loadSignedPluginRegistriesConfig } from "../plugins/pluginApi.js";
+import { comesFromThere, listInstalledPlugins, loadSignedPluginRegistriesConfig } from "../plugins/pluginApi.js";
+import { resolvePluginRegistryBase } from "../plugins/pluginStore.js";
 import {
   getRatingStats,
   getFeatured,
@@ -84,7 +85,7 @@ function mapRiskTier(tier: string): "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" {
 
 export async function buildCatalog(
   workspace: string,
-  opts?: { includeRemote?: boolean }
+  opts?: { includeRemote?: boolean; /** Hears of each place that gave no list. */ onUnreachable?: (place: string) => void }
 ): Promise<MarketplaceCatalogEntry[]> {
   ensureMarketplaceStore(workspace);
 
@@ -138,18 +139,20 @@ export async function buildCatalog(
 
       for (const reg of registriesConfig.pluginRegistries.registries) {
         try {
-          const index = await withWorkspaceScope(workspace, () => browseRegistry({ registryBase: reg.base, trust: registryTrust(reg.pinnedRegistryPubkeyFingerprint) }));
+          const index = await withWorkspaceScope(workspace, () => browseRegistry({ registryBase: resolvePluginRegistryBase(reg.base, workspace), trust: registryTrust(reg.pinnedRegistryPubkeyFingerprint) }));
           for (const plugin of index.plugins) {
             const latestVersion = plugin.versions[plugin.versions.length - 1];
             if (!latestVersion) continue;
 
             const entryId = `registry:${reg.id}:${plugin.id}`;
-            const inst = installedMap.get(plugin.id);
+            const here = installedMap.get(plugin.id);
+            // Another place or another maker may use the same short name. That is another add-on.
+            const inst = here && comesFromThere(here, { registryFingerprint: index.registryFingerprint, publisherFingerprint: latestVersion.publisherFingerprint }) ? here : undefined;
             const entry: MarketplaceCatalogEntry = {
               id: entryId,
-              name: plugin.id,
+              name: plugin.name ?? plugin.id,
               version: latestVersion.version,
-              description: `Plugin ${plugin.id} from registry ${reg.id}`,
+              description: plugin.about ?? "This place says nothing about it.",
               category: "other" as PackCategory,
               source: "registry",
               riskCategory: latestVersion.riskCategory,
@@ -160,6 +163,7 @@ export async function buildCatalog(
               tags: ["registry", reg.id],
               artifactKinds: [],
               registryId: reg.id,
+              pluginId: plugin.id,
               sha256: latestVersion.sha256,
               installed: !!inst,
               installedVersion: inst?.version,
@@ -173,7 +177,8 @@ export async function buildCatalog(
             catalog.push(entry);
           }
         } catch {
-          // individual registry failure is non-fatal
+          // The others may answer. Whoever asked says which one did not.
+          opts?.onUnreachable?.(reg.id);
         }
       }
     } catch {
@@ -189,8 +194,9 @@ export async function buildCatalog(
 export async function searchCatalog(
   workspace: string,
   params: MarketplaceSearchParams
-): Promise<{ entries: MarketplaceCatalogEntry[]; total: number }> {
-  let catalog = await buildCatalog(workspace);
+): Promise<{ entries: MarketplaceCatalogEntry[]; total: number; unreachable: string[] }> {
+  const unreachable: string[] = [];
+  let catalog = await buildCatalog(workspace, { includeRemote: params.source !== "builtin", onUnreachable: place => unreachable.push(place) });
 
   // Filter
   if (params.query) {
@@ -243,11 +249,15 @@ export async function searchCatalog(
   const limit = params.limit ?? 50;
   const entries = catalog.slice(start, start + limit);
 
-  return { entries, total };
+  return { entries, total, unreachable };
 }
 
 /* ── Resolve a pack by name (for `amc pack install <name>`) ───── */
 
+/** Two places have an add-on with this short name, so AMC does not choose one. */
+export class PackNameShared extends Error {}
+
+/** A name that a maker shows is never a way to choose an add-on: only its whole id and its short name are. */
 export async function resolvePack(
   workspace: string,
   name: string
@@ -258,13 +268,9 @@ export async function resolvePack(
   const exact = catalog.find((e) => e.id === name);
   if (exact) return exact;
 
-  // Try partial: assurance:<name>, policy:<name>, registry:*:<name>
-  const byName = catalog.find(
-    (e) =>
-      e.name.toLowerCase() === name.toLowerCase() ||
-      e.id.endsWith(`:${name}`) ||
-      e.id === `assurance:${name}` ||
-      e.id === `policy:${name}`
-  );
-  return byName;
+  const comesWithAmc = catalog.find((e) => e.source !== "registry" && (e.name.toLowerCase() === name.toLowerCase() || e.id.endsWith(`:${name}`)));
+  if (comesWithAmc) return comesWithAmc;
+  const places = catalog.filter((e) => e.source === "registry" && e.pluginId === name);
+  if (places.length > 1) throw new PackNameShared(`Several places have an add-on named ${name}. Choose one by its whole id: ${places.map((e) => e.id).join(" or ")}`);
+  return places[0];
 }

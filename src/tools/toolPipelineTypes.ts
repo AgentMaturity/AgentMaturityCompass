@@ -91,6 +91,8 @@ export interface ToolPipelineInit {
 export interface ToolCallInput extends Pick<ToolExecution, "argumentCoercions"> {
   /** Trusted native session step that owns any work this call starts. */
   readonly ownerStep?: ToolExecution["ownerStep"];
+  /** See `ToolExecution.background`. Trusted composition only. */
+  readonly background?: ToolExecution["background"];
   /** The turn's cancellation signal, for a body long enough to need one. */
   readonly signal?: AbortSignal;
   /** See `ToolExecution.onApprovalWait`. */

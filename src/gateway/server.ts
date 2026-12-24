@@ -765,33 +765,9 @@ function createProxyServer(params: {
     }
     res.end(responseBody);
 
-    params.appendEvidence({
-      eventType: "gateway",
-      payload: JSON.stringify({
-        request_id: requestId,
-        proxyType: "http",
-        destinationHost: host,
-        destinationPort: port,
-        resolvedAddresses: egress.addresses,
-        ...lookedUp(egress),
-        method,
-        bytesIn: body.length,
-        bytesOut: responseBody.length,
-        durationMs: Date.now() - startedTs
-      }),
-      meta: {
-        request_id: requestId,
-        proxyMode: true,
-        destinationHost: host,
-        destinationPort: port,
-        resolvedAddresses: egress.addresses,
-        ...lookedUp(egress),
-        method,
-        bytesIn: body.length,
-        bytesOut: responseBody.length,
-        trustTier: "OBSERVED"
-      }
-    });
+    const row = { request_id: requestId, destinationHost: host, destinationPort: port, resolvedAddresses: egress.addresses, ...lookedUp(egress), method, bytesIn: body.length, bytesOut: responseBody.length };
+    params.appendEvidence({ eventType: "gateway", payload: JSON.stringify({ ...row, proxyType: "http", durationMs: Date.now() - startedTs }),
+      meta: { ...row, proxyMode: true, trustTier: "OBSERVED" } });
   };
   // A rejected handler (a client reset during a body read, a ledger write failure) ends its own connection, never the gateway process.
   const contain = (end: () => void) => (error: unknown): void => { params.logger.error(`gateway proxy error: ${withoutUrlQueries(String(error))}`); end(); };

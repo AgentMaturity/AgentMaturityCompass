@@ -32,7 +32,7 @@ describe("the route by itself", () => {
   /** One request as Studio hands it over, after sign-in and the browser checks. */
   const send = async (method: string, path = "", body?: unknown, principalId: string | null = ME, thisComputer?: true) => {
     const { handled, status, headers, json } = await callRoute((pathname, verb, req, res) => handleSettingsRoute(pathname, verb, req, res,
-      { ...(principalId === null ? {} : { nativeTasks: { principalId, admissionActor: { thisComputer } } as NativeTaskApiContext }), revalidateAuthority: () => signedIn }), at.project, method, `/api/v1/settings${path}`, body);
+      { workspace: at.project, ...(principalId === null ? {} : { nativeTasks: { principalId, admissionActor: { thisComputer } } as NativeTaskApiContext }), revalidateAuthority: () => signedIn }), at.project, method, `/api/v1/settings${path}`, body);
     return { handled, status, headers, data: json?.data as Answer | undefined, code: (json as { code?: string } | undefined)?.code, error: json?.error };
   };
   const refused = async (...request: Parameters<typeof send>) => { const { status, code, error } = await send(...request); return [status, code, error]; };

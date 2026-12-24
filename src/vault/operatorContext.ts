@@ -71,7 +71,7 @@ const GOVERNANCE_PREFIXES = [
   ...DSAR_SIGNING_PATHS,
   "watch profiler-start", "compliance regulatory-check",
   "account", "user", "trust", "rules", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
-  "connect hooks remove", "lease issue", "gateway", "ticket issue", "workorder", "notary sign", "mcp add", "mcp sign", "pass"
+  "connect hooks remove", "lease issue", "gateway", "ticket issue", "workorder", "notary sign", "mcp add", "mcp sign", "skills by-itself", "skills plugin", "plugin off", "plugin on", "pass"
 ];
 
 /** D4: the owner-only commands plus the signing prefixes; an entry's command part is the text before any ` --`. */
@@ -118,7 +118,7 @@ export async function confirmRememberedUnlock(workspace: string, path: string): 
 }
 
 /** Governance paths that take the passphrase at their own prompt (confirmOperatorFactor); asking first would ask twice. */
-const OWN_FACTOR = new Set(["trust pin-monitor"]);
+const OWN_FACTOR = new Set(["trust pin-monitor", "skills by-itself", "skills plugin", "plugin off", "plugin on"]);
 
 /** The signing prefixes (not every owner-only path: init, vault and keys commands collect their own passphrase). */
 function signsWithVault(path: string): boolean {

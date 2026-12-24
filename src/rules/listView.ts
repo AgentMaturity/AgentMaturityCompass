@@ -42,7 +42,7 @@ export interface RulesView {
 const GROUPS = {
   read: { title: "Read files", tools: ["fs.read", "ls", "glob"], more: ["grep"] },
   change: { title: "Change files", tools: ["fs.write", "fs.edit"], more: ["apply_patch"] },
-  commands: { title: "Run commands", tools: ["bash"], more: [] },
+  commands: { title: "Run commands", tools: ["bash"], more: ["job_start", "job_list", "job_output", "job_kill"] },
   web: { title: "Open web pages", tools: ["web_fetch"], more: ["web_search"] },
   helpers: { title: "Ask helpers", tools: ["delegate"], more: ["workflow", "delegate_continue"] }
 } as const satisfies Readonly<Record<string, { title: string; tools: readonly string[]; more: readonly string[] }>>;
@@ -71,9 +71,10 @@ export function rulesView(workspace: string): RulesView {
   const earlier = earlierLists(workspace), commands = commandsView({ ...rules, tools: list }, earlier);
   /** What happens to a call of this tool. */
   const now = (tool: ToolDefinition): string => {
-    const kind = OWN_YES_TOOLS.has(tool.name) && !isServerTool(tool) ? kindOutcomes(rules, [tool.actionClass], tool.name)[0]! : kinds.get(tool.actionClass)!;
+    const asked = tool.name === "job_start" ? "bash" : tool.name; // the question before a command in the background is the one before a command
+    const kind = OWN_YES_TOOLS.has(asked) && !isServerTool(tool) ? kindOutcomes(rules, [tool.actionClass], asked)[0]! : kinds.get(tool.actionClass)!;
     if (closedByCompany(tool)) return `No. ${COMPANY_CLOSED}`;
-    if (tool.name === "bash" && commands.refusal !== null) return `No. ${commands.refusal}`;
+    if (asked === "bash" && commands.refusal !== null) return `No. ${commands.refusal}`;
     // A reading tool of a server is no reading tool of AMC: the signed rule decides whether it really asks the server.
     const tried = isServerTool(tool) && tool.actionClass === "READ_ONLY" && kind.afterYes === "runs"
       && mode({ name: tool.name, agentId: rules.agentId, actionClass: tool.actionClass, requestedMode: "EXECUTE", approved: true }) === "SIMULATE";

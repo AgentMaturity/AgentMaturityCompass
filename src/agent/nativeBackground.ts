@@ -5,6 +5,7 @@ import { jobServices } from "../kernel/services/jobServices.js";
 import { terminalServices } from "../kernel/services/terminalServices.js";
 import { JobRegistry } from "../jobs/jobRegistry.js";
 import { jobTools } from "../jobs/jobTools.js";
+import { backgroundCall, backgroundCallId } from "../jobs/backgroundCommand.js";
 import { NativeTerminalTools } from "../terminal/nativeTerminalTools.js";
 import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
 import type { SandboxOutcome } from "../sandbox/sandboxTypes.js";
@@ -27,25 +28,25 @@ export function composeNativeBackground(options: {
   const ready = Promise.all(fibers.map(fiber => fiber.await()));
   // A caller may close before a model ever asks for tools. Consume failed setup until a body can report it.
   void ready.catch(() => undefined);
-  const running = new Map<string, { output: (text: string) => void; facts?: SandboxOutcome }>();
+  const running = new Map<string, { output: (text: string) => void; began: () => void; facts?: SandboxOutcome }>();
   let closed = false;
   let shutdown: Promise<boolean> | undefined;
   const jobs = jobTools({ registry, sessionId: options.sessionId,
     ownerStep: (execution: ToolExecution) => execution.ownerStep,
-    run: async (execution: ToolExecution, signal: AbortSignal, output: (text: string) => void) => {
-      // The start tool's journal receipt and exclusive write lock must settle before bash re-enters this pipeline.
+    asksFirst: execution => options.pipeline().asksFirst("bash", execution.agentId),
+    run: async (execution: ToolExecution, signal: AbortSignal, output: (text: string) => void, began: () => void) => {
+      // The start tool's journal receipt and turn to change files must settle before bash re-enters this pipeline.
       await new Promise<void>(resolve => setImmediate(resolve));
       if (signal.aborted || closed) return { ok: false, summary: "Job cancelled before shell dispatch.", cleanupConfirmed: true, effect: "not_applied" as const };
-      const callId = `job-${randomUUID()}`;
-      const entry: { output: (text: string) => void; facts?: SandboxOutcome } = { output };
+      // Some AIs count their calls anew in each answer, so the same number may still run.
+      const usual = backgroundCallId(execution.callId), callId = running.has(usual) ? backgroundCallId(randomUUID()) : usual;
+      const entry: { output: (text: string) => void; began: () => void; facts?: SandboxOutcome } = { output, began };
       running.set(callId, entry);
       try {
-        const args = execution.arguments;
+        const { arguments: command, timeoutMs } = backgroundCall(execution.arguments);
         const outcome = await options.pipeline().execute({ name: "bash", agentId: execution.agentId,
-          arguments: { command: args.command, ...(args.workdir === undefined ? {} : { workdir: args.workdir }),
-            ...(args.description === undefined ? {} : { description: args.description }),
-            ...(args.timeoutMs === undefined ? {} : { timeoutMs: args.timeoutMs }) },
-          requestedMode: execution.requestedMode, callId, rootCallId: execution.rootCallId,
+          arguments: command,
+          background: { timeoutMs }, requestedMode: execution.requestedMode, callId, rootCallId: execution.rootCallId,
           parentToken: execution.token, signal,
           ...(execution.ownerStep === undefined ? {} : { ownerStep: execution.ownerStep }) });
         const facts = entry.facts;
@@ -75,9 +76,19 @@ export function composeNativeBackground(options: {
   }));
   return {
     tools,
+    /** Whether the signed list lets the AI start a background command. */
+    offered: (): boolean => signedTool(options.workspace, "job_start") !== null,
     captureShell(execution: ToolExecution, facts: SandboxOutcome): void { const entry = running.get(execution.callId); if (entry) entry.facts = facts; },
     outputShell(execution: ToolExecution, text: string): void { running.get(execution.callId)?.output(text); },
     ownsShell(execution: ToolExecution): boolean { return running.has(execution.callId); },
+    /** The command starts now. Says whether it is one of these. */
+    beganShell(execution: ToolExecution): boolean { const entry = running.get(execution.callId); entry?.began(); return entry !== undefined; },
+    /** The AI gets the answer to its start when a person has answered the question about the command, as with every other command. */
+    async answered(startCallId: string, signal: AbortSignal): Promise<void> {
+      const owner = options.sessionId();
+      let job = registry.list(owner).find(({ ownerStep }) => ownerStep?.callId === startCallId);
+      while (job?.status === "waiting for a yes" && !signal.aborted) job = await registry.waitFor(job.id, owner, 30_000, signal);
+    },
     hasOwnedWork(): boolean { return running.size > 0 || terminals.hasOwnedWork() || registry.hasOwnedWork(); },
     shutdown(): Promise<boolean> {
       if (shutdown) return shutdown;
@@ -95,7 +106,9 @@ export function composeNativeBackground(options: {
 }
 
 /** Whether the signed policy's bash entry names a remote execution backend (HP-17). An unreadable policy refuses elsewhere. */
-function remoteShellSelected(workspace: string): boolean {
+const remoteShellSelected = (workspace: string): boolean => signedTool(workspace, "bash")?.nativeSandbox?.remote !== undefined;
+
+function signedTool(workspace: string, name: string): ReturnType<typeof findToolDefinition> {
   const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
-  return snapshot.signatureValid && snapshot.config !== null && findToolDefinition(snapshot.config, "bash")?.nativeSandbox?.remote !== undefined;
+  return snapshot.signatureValid && snapshot.config !== null ? findToolDefinition(snapshot.config, name) : null;
 }

@@ -22,12 +22,14 @@ export interface ChatProgramPlace { readonly workspace: string; readonly entry: 
  * No shell, no other runner, no way around an approval, and no writer in the background.
  */
 export function chatProgram(args: readonly string[], { interactiveApprovals, askUser, stream, stdin }: ChatProgramDisplay, { workspace, entry, agentId, passphrase }: ChatProgramPlace):
-{ readonly command: readonly string[]; readonly start: (early?: boolean) => ChildProcess } {
+{ readonly key: readonly string[]; readonly start: (early?: boolean) => ChildProcess } {
   const steer = stream === true && interactiveOperator({ workspace }).ok, ipc = interactiveApprovals === true || askUser === true || steer;
   const outside = withFirmProxy(workspace, runtimeChildEnv(process.env, true));
   const command = [...(outside.NODE_USE_ENV_PROXY === "1" ? [NO_PROXY_WARNING] : []), ...process.execArgv, resolve(entry), ...(agentId === null ? [] : ["--agent", agentId]),
     ...(steer ? [...args.slice(0, 2), "--interactive-steer", ...args.slice(2)] : args)];
-  return { command, start: (early = false) => {
+  // A program that waits for the next question took the proxy when it started, so the proxy counts among what has to be the same.
+  const key = [...command, JSON.stringify([outside.HTTPS_PROXY, outside.HTTP_PROXY, outside.NO_PROXY, outside.NODE_EXTRA_CA_CERTS])];
+  return { key, start: (early = false) => {
     // The piped child follows this terminal's colour decision (chalk honours NO_COLOR, --no-color, TERM=dumb).
     const env: NodeJS.ProcessEnv = { ...outside, ...(passphrase === null ? {} : { AMC_VAULT_PASSPHRASE: passphrase }),
       ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream === true ? { [LIVE_FRAME_ENV]: "1" } : {}), ...(early ? { [CHAT_NEXT_RUN_ENV]: "1" } : {}) };

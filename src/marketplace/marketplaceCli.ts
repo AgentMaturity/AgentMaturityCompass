@@ -129,13 +129,13 @@ export async function packInstallCli(params: {
   }
 
   // Registry packs go through the plugin install flow
-  if (entry.source === "registry" && entry.registryId) {
+  if (entry.source === "registry" && entry.registryId && entry.pluginId) {
     try {
       const result = await requestPluginInstall({
         workspace: params.workspace,
         initiator: cliInitiator(),
         agentId: params.agentId,
-        pluginRef: entry.name,
+        pluginRef: params.version ? `${entry.pluginId}@${params.version}` : entry.pluginId,
         registryId: entry.registryId
       });
       incrementInstallCount(params.workspace, entry.id);
@@ -144,7 +144,7 @@ export async function packInstallCli(params: {
         packId: entry.id,
         version: result.version ?? params.version ?? entry.version,
         source: "registry",
-        message: `Pack "${entry.name}" v${result.version} install requested from registry "${entry.registryId}". Approval required: look at it with 'amc approvals show ${result.approvalRequestId} --agent ${params.agentId}'. Once it is approved, run 'amc plugin execute --approval-request ${result.approvalRequestId}'.`
+        message: `Pack "${entry.name}" (${entry.id}) v${result.version} install requested from registry "${entry.registryId}". Approval required: look at it with 'amc approvals show ${result.approvalRequestId} --agent ${params.agentId}'. Once it is approved, run 'amc plugin execute --approval-request ${result.approvalRequestId}'.`
       };
     } catch (err: any) {
       return {
@@ -181,14 +181,17 @@ export async function packUninstallCli(params: {
   if (entry.source === "builtin") {
     return { success: false, message: `Built-in pack "${entry.name}" cannot be uninstalled.` };
   }
+  if (!entry.pluginId || !entry.installed) {
+    return { success: false, message: `"${entry.id}" is not installed. See what is with: amc plugin list` };
+  }
   try {
     requestPluginRemove({
       workspace: params.workspace,
       initiator: cliInitiator(),
       agentId: params.agentId,
-      pluginId: entry.name
+      pluginId: entry.pluginId
     });
-    return { success: true, message: `Pack "${entry.name}" uninstall requested.` };
+    return { success: true, message: `Pack "${entry.name}" (${entry.id}) uninstall requested.` };
   } catch (err: any) {
     return { success: false, message: `Uninstall failed: ${err.message ?? String(err)}` };
   }

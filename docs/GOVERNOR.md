@@ -28,7 +28,7 @@ A new workspace starts with signed rules under which a person's yes makes a call
 | `WRITE_HIGH`: sending, deleting, running a command | It asks first. Two people say yes, then it runs. The person who started the agent while signed in does not count. |
 | All other kinds | They never run on their own, and a yes does not run them. |
 
-- The tool list offers `fs.read`, `fs.write`, `fs.edit`, `ls`, `glob` and `grep`, for the whole folder. It has no shell and no tool that uses the network. `grep` searches the text of files. It opens no file that `fs.read` may not read, and it says how many files it left out. When the signature of the tool list does not match, it searches nothing. No tool of the kind `WRITE_HIGH` is switched on; the rule waits for one that an owner adds.
+- The tool list offers `fs.read`, `fs.write`, `fs.edit`, `ls`, `glob` and `grep`, for the whole folder, and `skill.load`, which gives an AI only [skills that a person accepted](NATIVE_SKILLS.md#the-ai-picks-a-skill-or-only-when-you-ask). It has no shell and no tool that uses the network. `grep` searches the text of files. It opens no file that `fs.read` may not read, and it says how many files it left out. When the signature of the tool list does not match, it searches nothing. No tool of the kind `WRITE_HIGH` is switched on; the rule waits for one that an owner adds.
 - Files that usually hold secrets stay closed for reading and writing, also after a yes: `.env` files, private keys and certificates, `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc`, `credentials.json`, `token.json` and folders named `secrets`. So does `.amc`. An owner closes more names on the page **What an AI may do**.
 - The Runtime Firewall policy is signed in the mode `warn`. It writes down what it finds and blocks nothing.
 - The daily limits in `.amc/budgets.yaml` count calls that run for real, such as 50 small changes a day for each agent. Reading counts only for an agent whose score lets it read as `EXECUTE`, up to 500 a day.
@@ -47,7 +47,7 @@ In a workspace that an earlier version of AMC made, a yes only leads to a simula
 
 `{"set":"previous"}` goes back to the earlier rules in the same two steps. On the agent’s **Rules** page, an owner can choose **Review working rules**, read the changes for the whole workspace, then choose **Sign and switch on**. Use the two requests above to go back. The **House rules** page also lets an owner change daily limits and who must approve.
 
-- Every value that is stricter stays, and so does a list of tools that somebody wrote. Only a default list that nobody changed gives way to the safer one.
+- Every value that is stricter stays, and so does a list of tools that somebody wrote. Only a default list that nobody changed gives way to the newest one.
 - Where the approval rules do not ask two different people for `WRITE_HIGH`, that kind stays as it is.
 - A workspace without a Runtime Firewall policy gets one in the mode `warn`. AMC cannot take it away again. After going back, the tools that only read therefore go on working, and the safer list of tools stays.
 - An open question ends, because it is bound to the rules it was asked under. The agent has to ask again. A chat that is open follows the new rules, but it may have to be started again when the list of tools changed.
@@ -171,18 +171,18 @@ In `.amc/tools.yaml` each file tool holds the names in `deny.paths`, as `**/cust
 names for different tools, the page says so and offers **Make them the same**. A file tool that is switched on later closes
 what the others close.
 
-A command does not use the file tools, so these names do not hold for it by themselves. Where the fence of this AMC can
-close names, the page offers **Close them for commands too**, and commands that are switched on from then on begin that way.
+A command does not use the file tools, so these names do not hold for it by themselves. The page offers
+**Close them for commands too**, and commands that are switched on there begin that way.
 AMC writes the names into `nativeSandbox.hiddenNames`, which needs `version: 4` of the list. Programs that read `.env` when
 they start, for example tests, then fail. What Git has kept can still be read, for example an older `.env`, and so can a file
-that only a pattern by hand closes. Where the fence cannot close names, the page says that commands can still read them.
+that only a pattern by hand closes. Where commands run in a container, AMC cannot close names for them, and the page says so.
 
 ## Never this command, and only these commands
 
 Open **Which commands** in the row about commands. An owner writes a command, for example `git push`, leaves **Never runs**, chooses **Add**, reads
 the change and signs it. From then on no command that begins with these words runs, and nobody is asked. The rule also
-catches `sudo git push`, `/usr/bin/git push`, `cd x && git push` and `bash -c "git push"`. It does not catch every way to
-write a command: `git -C . push` still asks first. The refused step in a chat names the rule.
+catches `sudo git push`, `/usr/bin/git push`, `git -C . push`, `cd x && git push` and `bash -c "git push"`. It does not see
+what a script does inside: such a command still asks first. The refused step in a chat names the rule.
 
 With **Pro** on, an owner can also name the only commands that may run: "Only what begins with this may run" and "Only
 exactly this may run". The first entry of these two lists makes AMC stricter. When the last one goes, every command may run
@@ -244,10 +244,11 @@ without a question**. Every other command asks, as before.
 - **Always asks** holds for every command that begins with these words.
 - **Runs without a question** holds for one whole command. `npm test` covers `npm test`, and not `npm test -- --watch` or
   `npm test && rm x`. AMC says before the signature what this means: an agent can change what `npm test` does.
-- **Let agents look around** adds `ls`, `ls -la` and `pwd` in one step.
+- **Let agents look around** adds `ls`, `ls -la`, `pwd`, `git status`, `git status --short`, `git log --oneline -20` and
+  `git branch` in one step.
 
 AMC asks in any case when a command deletes or sends, names a place outside the folder, starts another command, runs in
-another folder, begins with `git`, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with
+another folder, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with
 the reason, and `node` or `npm` alone, because that would be a yes to everything.
 
 These rules count only in a chat of AMC: on the page of a folder, in the terminal and in an editor. A chat that asks before
@@ -255,8 +256,7 @@ everything still asks. So do hooks of other programs, schedules, helpers and too
 only while all of this is true, and the page says what is missing:
 
 - It runs inside the fence of this computer.
-- The secret files are closed for commands ("Files that stay closed"). The fence of this version cannot do that yet, so for
-  now every command asks.
+- The secret files are closed for commands ("Files that stay closed").
 - One yes is enough for a command. Where two people have to say yes, a rule cannot take the question away.
 - Neither the organisation nor the house rules want a person for each command.
 

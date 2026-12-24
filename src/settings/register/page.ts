@@ -47,7 +47,7 @@ export const PAGE_SETTINGS = {
     control: { kind: "text", longest: 120, default: "" }
   },
   "look.voice-speed": {
-    group: "look", title: "Speed of the voice", help: "How fast an answer is read aloud. 1 is the usual speed.",
+    group: "look", title: "Speed of the voice", help: "How fast an answer is read aloud. The usual speed is 1.",
     find: "read aloud speech rate faster slower", pro: true, page: true, takesEffect: "now",
     control: { kind: "number", min: 0.5, max: 2, step: 0.1, default: 1 }
   },

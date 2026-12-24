@@ -2,6 +2,7 @@ import { resolve, sep } from "node:path";
 import { z } from "zod";
 import { toolsClosedWith } from "../agent/nativeToolCapabilities.js";
 import type { FileCheckpoint } from "../tools/builtin/fileCheckpoint.js";
+import { extractEnvelope } from "../session/sessionTypes.js";
 import type { SessionService } from "../session/sessionService.js";
 import { scanSkill } from "./skillPrompt.js";
 import { markSkills, realSkillPath } from "./skillTrustStore.js";
@@ -34,11 +35,11 @@ export function skillDiscoveryRow(catalog: GovernedSkillCatalog, sessionId: stri
 
 const SKILL_PERSON_LOAD_AUDIT = "NATIVE_SKILL_PERSON_LOAD";
 /** A person's `/name` load: name, tier, source and digests (review M5), and the tools it closed. Never the text. */
-export function skillLoadRow(skill: GovernedSkill, sessionId: string): Record<string, unknown> {
+export function skillLoadRow(skill: GovernedSkill, sessionId: string, nameAlone = false): Record<string, unknown> {
   const closedTools = toolsClosedWith(skill.disallowedTools ?? []);
   return { schemaVersion: "2026-11-24", auditType: SKILL_PERSON_LOAD_AUDIT, sessionId, skill: skill.name, tier: skill.governance.tier,
     scope: skill.governance.scope, origin: skill.governance.origin, digest: skill.digest, treeSha256: skill.governance.treeSha256, sourcePath: skill.sourcePath,
-    ...(closedTools.length === 0 ? {} : { closedTools }) };
+    ...(nameAlone && { nameAlone }), ...(closedTools.length === 0 ? {} : { closedTools }) };
 }
 
 export const SKILL_TOOLS_CLOSED_AUDIT = "NATIVE_SKILL_TOOLS_CLOSED";
@@ -48,8 +49,8 @@ export function closedToolsRow(parentSessionId: string, sessionId: string, close
 }
 
 /** A person's start in a chat that has no tools of its own: a chat that goes on from this one can have some. */
-export function recordSkillStart(skill: GovernedSkill, session: Pick<SessionService, "sessionId" | "recordProjectedEvidence">): void {
-  const row = skillLoadRow(skill, session.sessionId);
+export function recordSkillStart(skill: GovernedSkill, session: Pick<SessionService, "sessionId" | "recordProjectedEvidence">, nameAlone?: boolean): void {
+  const row = skillLoadRow(skill, session.sessionId, nameAlone);
   session.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(row), meta: row });
 }
 
@@ -71,6 +72,28 @@ function metas(events: readonly EventRow[], auditType: string): Record<string, u
 }
 
 export const SKILL_TOOLS_UNKNOWN = "AMC cannot tell which tools a skill closed in this chat. Start a new chat.";
+/** The skill that a person started with a message: its name, and whether the person typed nothing after it. */
+export interface StartedSkill { readonly name: string; readonly alone?: true }
+
+/**
+ * Which skill goes with which message of the person, by the id of the row. A start is written before the turn that carries
+ * it. A row from inside a turn belongs to no message here: AMC cannot tell which one.
+ */
+export function skillsOfMessages(rows: readonly (EventRow & { readonly id: string })[]): ReadonlyMap<string, StartedSkill> {
+  const found = new Map<string, StartedSkill>();
+  let waiting: StartedSkill | undefined, now: StartedSkill | undefined, step: number | null | undefined;
+  for (const row of rows) {
+    if (row.event_type === "turn/start") { now = waiting; waiting = undefined; step = undefined; continue; }
+    if (row.event_type !== "audit" && row.event_type !== "user/message") continue;
+    const at = extractEnvelope(row.meta_json ?? "");
+    if (row.event_type === "audit") {
+      const load = at !== null && at.turn === null ? metas([row], SKILL_PERSON_LOAD_AUDIT)[0] : undefined;
+      if (typeof load?.skill === "string") waiting = { name: printable(load.skill), ...(load.nameAlone === true && { alone: true as const }) };
+    } else if (now !== undefined && at !== null && (step === undefined || step === at.step)) { step = at.step; found.set(row.id, now); }
+  }
+  return found;
+}
+
 const closedToolsSchema = z.array(z.string().min(1).max(256)).max(1_024);
 
 /**

@@ -58,6 +58,17 @@ export const closedFile = (step) => step.status !== "completed" && /^\[amc\] gua
 /** The signed rule in whose place nobody was asked before a command, or "". The engine writes it first and lets no output begin that way. */
 export const byRule = (step) => /^\[amc\] Ran without a question\. Rule: ([^\n]{1,1024})\.(?:\n|$)/.exec(step.output || "")?.[1] ?? "";
 
+/**
+ * A refusal by the hooks of the folder or of the organisation. With "#3" one hook stopped the step, and its own words follow.
+ * Without it AMC did not run the hooks at all, for example because somebody changed them.
+ */
+function byHook(reason) {
+  const [, one, said] = /^\[amc: hook refusal [^\n]*\n(?:hooks\.json sha256 \S+|managed-floor: [^\n]*?)( \w+ #\d+)?: ([\s\S]*?)\n\[amc: end of hook refusal /.exec(reason) ?? [];
+  if (!said) return "";
+  return one ? `A hook stopped it: “${said.length > 300 ? said.slice(0, 300) + "…" : said}”`
+    : "AMC cannot use the hooks of this folder as they are now, so it stops every step. Look at them under Hooks.";
+}
+
 /** Why a step did not run, for a person; "" when AMC let it through. The engine writes "[amc] <stage> denied: <reason>". */
 export function stopped(step) {
   if (step.status === "completed") return "";
@@ -71,7 +82,7 @@ export function stopped(step) {
   if (outsideList(step)) return "Only some commands may run in this folder, and this one is not on the list.";
   if (closedFile(step)) return "This file is closed. An AI cannot open it with any tool for files.";
   const said = reason === "approval denied" ? "Somebody said no to this step." : "This step needed a yes and did not get one.";
-  return { approval: said, visibility: "This chat does not offer that tool.", guard: "A safety rule of AMC does not allow it.",
+  return { approval: said, visibility: "This chat does not offer that tool.", guard: byHook(reason ?? "") || "A safety rule of AMC does not allow it.",
     authorization: "The rules of this workspace do not allow it." }[stage] ?? "";
 }
 
@@ -112,8 +123,9 @@ export function requestTitle(tool, call) {
     case "fs.write": return file ? "Write the file " + file : "Write a file";
     case "fs.edit": return file ? "Edit the file " + file : "Edit a file";
     case "apply_patch": return "Apply these changes to files";
-    case "bash": return first.startsWith("Command: ") && !call.lines[1]?.startsWith("         ")
-      ? "Run the command " + first.slice(9) : "Run the command shown below";
+    case "bash": return (first.startsWith("Command: ") && !call.lines[1]?.startsWith("         ")
+      ? "Run the command " + first.slice(9) : "Run the command shown below")
+      + (call.lines.some(line => line.startsWith("Runs on in the background")) ? ", in the background" : "");
     default: {
       const words = Object.hasOwn(toolWords, tool) && toolWords[tool];
       return words ? words[0][0].toUpperCase() + words[0].slice(1) : "Use " + tool + " with these arguments";

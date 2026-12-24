@@ -1,7 +1,9 @@
+import { existsSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
-import { basename, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { toolsClosedWith } from "../agent/nativeToolCapabilities.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
+import { SKILLS_COUNT } from "../extensions/whenItCounts.js";
 import { admitFolderContent } from "../security/workspaceTrust.js";
 import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
 import { changedMeanwhile } from "../studio/localOwner.js";
@@ -9,9 +11,13 @@ import { isClosedPath } from "../toolhub/closedPaths.js";
 import { addressesIn, describeAddresses, rememberAddresses, type SkillAddresses } from "./skillAddresses.js";
 import { finishCatalog, skillReader, SKILL_CATALOG_LIMITS, type Skill } from "./skillCatalog.js";
 import { readSkillDeciders, type SkillDecider } from "./skillDeciders.js";
+import { strangeToolWords } from "./claudeToolNames.js";
 import { isReadyPlace } from "./readyTasks.js";
+import { toldAndLeftOut } from "./skillLoadTool.js";
 import { scanSkill } from "./skillPrompt.js";
-import { governedSkillSteps, placeOfSkill, type GovernedSkill, type HeldSkill, type SkillInspection, type SkillReading } from "./skillTiers.js";
+import { readSkillSwitches, SKILL_SWITCHES_REL, type OnlyWhenAsked } from "./skillSwitches.js";
+import { skillToolState, type SkillToolState } from "./skillToolGrant.js";
+import { governedSkillSteps, placeOfSkill, sharedAgentsFolder, type GovernedSkill, type HeldSkill, type SkillInspection, type SkillReading } from "./skillTiers.js";
 import { placeBefore, removedSkills, type RemovedSkill } from "./skillsRemoved.js";
 import { skillTreeDigest, TREE_CHANGED, type SkillFolderFile } from "./skillTree.js";
 import { scanSkillFile, scanSkillFiles, type SkillTreeScan } from "./skillTreeScan.js";
@@ -33,6 +39,8 @@ export interface SkillCard {
   readonly why: string;
   /** What a person types to use it. Null when it is not ready, or when only the AI can start it. */
   readonly start: string | null;
+  /** What its file says about the words that belong after the name, such as "[customer] [date]". */
+  readonly hint: string | null;
   readonly files: number;
   /** Of exactly this version, with all its files. Null when AMC cannot read it whole; then nobody can decide about it. */
   readonly digest: string | null;
@@ -40,11 +48,30 @@ export interface SkillCard {
   readonly acceptedBy: string | null;
   readonly acceptedUser: string | null;
   readonly acceptedAt: string | null;
+  /** What keeps an AI from starting it by itself: its own file, the switch for all skills, or the one for this skill. */
+  readonly onlyWhenAsked: OnlyWhenAsked | null;
+  /** It waits, AMC read it whole and found nothing: an owner may accept it from the list, without opening its text. */
+  readonly fitsTheList: boolean;
+  /** This version was accepted that way. */
+  readonly fromList: boolean;
+}
+/** Whether an AI starts skills by itself here. */
+interface SkillsByItself {
+  /** Is the tool for it in the signed list of tools? "unverified": AMC cannot rely on that list. */
+  readonly tool: SkillToolState;
+  /** The switch for all skills: an AI starts one only when a person types its name. */
+  readonly onlyWhenAsked: boolean;
+  /** How many skills the AI is told about at the start of a chat, and which ones are left out for want of room. */
+  readonly told: number;
+  readonly leftOut: readonly string[];
 }
 interface SkillList {
   readonly skills: readonly SkillCard[];
+  readonly byItself: SkillsByItself;
   /** What kept AMC from reading a whole folder. */
   readonly notes: readonly string[];
+  /** When a change of them counts. */
+  readonly counts: string;
 }
 
 /** One file of a skill as the person reads it. `found` is what the scan found in it, by line; empty when nothing. */
@@ -163,11 +190,11 @@ class Memory {
     return digest === null || this.trust === "corrupt" ? undefined : this.trust.reviews[reviewKey(place, digest)];
   }
 
-  accepted(place: string, digest: string | null): Pick<SkillCard, "acceptedBy" | "acceptedUser" | "acceptedAt"> {
+  accepted(place: string, digest: string | null): Pick<SkillCard, "acceptedBy" | "acceptedUser" | "acceptedAt" | "fromList"> {
     const review = this.review(place, digest);
-    if (review?.decision !== "accepted") return { acceptedBy: null, acceptedUser: null, acceptedAt: null };
+    if (review?.decision !== "accepted") return { acceptedBy: null, acceptedUser: null, acceptedAt: null, fromList: false };
     const note = this.decider(reviewKey(place, review.treeSha256)), who = note?.at === review.at ? note : undefined;
-    return { acceptedAt: review.at, acceptedUser: who?.user ?? null, acceptedBy: this.deciders === "corrupt" ? "a person" : who?.name ?? "a person in the terminal" };
+    return { fromList: who?.fromList === true, acceptedAt: review.at, acceptedUser: who?.user ?? null, acceptedBy: this.deciders === "corrupt" ? "a person" : who?.name ?? "a person in the terminal" };
   }
 
   /** What is known of the addresses in the version that a person accepted last at this place, when it is another one than this. */
@@ -182,6 +209,7 @@ class Memory {
     const mark = this.trust === "corrupt" ? undefined : this.trust.marks[place];
     if (isReadyPlace(place)) return "AMC";
     if (digest !== null && this.decider(reviewKey(place, digest))?.fromChat) return "Kept from a chat";
+    if (mark?.origin === "imported" && mark.from?.startsWith("https://")) return `Brought from ${mark.from.slice(8)}`;
     if (mark?.origin === "imported") return `Brought from ${programOf(mark.from ?? "")}`;
     // A running chat marks every skill that is new or different since it began, whoever wrote it.
     if (mark?.origin === "agent-authored") return "Appeared or changed during a chat";
@@ -204,8 +232,8 @@ function whenLoaded(skill: GovernedSkill, flagged: boolean): Pick<SkillCard, "st
   const { tier } = skill.governance;
   return { state: "ready", why: [
     tier === "builtin" ? "It comes with AMC." : tier === "signed" ? "It is signed with a key that this computer trusts." : tier === "reviewed" ? "This version was accepted on this computer." : "It belongs to this project, and this folder is trusted.",
-    ...(skill.userInvocable === false ? [`Only the AI can start it, not a person with /${skill.name}.`] : []),
-    ...((skill.disallowedTools ?? []).length === 0 ? [] : ["It switches tools off: a chat with tools uses it only when AMC has every tool that it names."])
+    ...(skill.userInvocable !== false ? [] : [skill.disableModelInvocation === true ? "Only an AI could start it, and no AI may start it by itself, so nobody uses it now."
+      : `Only the AI can start it, not a person with /${skill.name}.`])
   ].join(" ") };
 }
 
@@ -226,29 +254,55 @@ function whenHeld(held: HeldSkill, acceptedBefore: boolean, scan: SkillTreeScan 
   }
 }
 
-function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: SkillInspection): SkillEntry {
+/** What is different here from the program that the text was written for, and which copy of a name counts. `winner` is the place of the copy that loads instead. */
+function whatElse(one: GovernedSkill | HeldSkill, skill: Skill | undefined, state: SkillState, winner: string | undefined): readonly string[] {
+  const hidden = one.governance.shadows.filter(place => !isReadyPlace(place)), others = hidden.map(oneLine).join(", ");
+  const linked = "state" in one && one.state === "unreadable" && one.reason.endsWith("symbolic-link skill source refused");
+  return [
+    ...(skill === undefined ? [] : [
+      ...(/!`[^`\n]+`/.test(skill.body) ? ["This text wants to start a program. AMC does not do that. The AI reads the words as they stand."] : []),
+      ...(skill.closesWholeTools === true ? ["It closes only some uses of a tool. AMC closes the whole tool."] : []),
+      ...[strangeToolWords(skill.disallowedTools ?? [])].filter(words => words !== null)]),
+    ...(winner !== undefined ? [`Another copy with this name counts: ${oneLine(winner)}`] : []),
+    ...(linked && hidden.some(place => place.startsWith(sharedAgentsFolder("skills") + sep)) ? ["A link with this name hides the skill in ~/.agents/skills. Take the link away, and AMC can use that skill."]
+      : hidden.length > 0 && (state === "ready" || state === "waiting") ? [`This one counts, and not the other ${hidden.length === 1 ? "copy" : "copies"} with this name: ${others}`] : []),
+    ...(hidden.length < one.governance.shadows.length ? ["It takes the place of the one that comes with AMC."] : [])
+  ];
+}
+
+const hintOf = (skill: Skill | undefined): string | null => skill?.argumentHint === undefined ? null : oneLine(skill.argumentHint);
+function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: SkillInspection, winner?: string): SkillEntry {
   const { name, governance: { treeSha256: digest, scope } } = one;
   const skill = "state" in one ? one.skill : one;
   const place = skill === undefined ? realSkillPath(one.sourcePath) : placeOfSkill(skill);
   const scan = inspection?.scan ?? null, flagged = inspection?.instructions != null;
   const { state, why } = "state" in one ? whenHeld(one, memory.acceptedBefore(place), scan, flagged) : whenLoaded(one, flagged);
   return { place, ...(inspection && { inspection }), decided: memory.review(place, digest)?.decision ?? null, ...(skill === undefined ? {} : { skill }), card: {
-    name: oneLine(name), about: oneLine(skill?.description ?? ""), from: memory.from(name, place, digest, scope), state, why,
-    start: state === "ready" && skill?.userInvocable !== false ? `/${name}` : null,
-    files: scan?.files.length ?? (skill?.kind === "command" ? 1 : 0), digest, ...memory.accepted(place, digest) } };
+    name: oneLine(name), about: oneLine(skill?.description ?? ""), from: memory.from(name, place, digest, scope), state, why: [why, ...whatElse(one, skill, state, winner)].join(" "),
+    start: state === "ready" && skill?.userInvocable !== false ? `/${name}` : null, hint: hintOf(skill),
+    files: scan?.files.length ?? (skill?.kind === "command" ? 1 : 0), digest, ...memory.accepted(place, digest), onlyWhenAsked: one.governance.onlyWhenAsked ?? null,
+    fitsTheList: state === "waiting" && digest !== null && !flagged && scan !== null && !scan.flagged && !scan.opaque } };
 }
 
 function entryOfRemoved(removed: RemovedSkill, memory: Memory, reading: SkillReading): SkillEntry {
   const files: SkillFolderFile[] = [], { skill } = removed, place = placeBefore(removed);
   const tree = skillTreeDigest(skill, files, reading.read), digest = tree === TREE_CHANGED ? null : tree;
-  const inspection = reading.name === undefined ? undefined : { files, scan: scanSkillFiles(files),
+  const inspection = reading.name === undefined ? undefined : { files, scan: scanSkillFiles(files, basename(skill.sourcePath)),
     instructions: scanSkill(skill, files.find(file => file.path === basename(skill.sourcePath))?.bytes.toString("utf8") ?? "") };
   return { place, decided: null, skill, removed, ...(inspection && { inspection }), card: { name: skill.name, about: oneLine(skill.description), from: memory.from(skill.name, place, digest, "amc"),
-    state: "refused", why: "It was removed. AMC keeps its files, and accepting it brings it back.", start: null,
-    files: files.length || 1, digest, acceptedBy: null, acceptedUser: null, acceptedAt: null } };
+    state: "refused", why: "It was removed. AMC keeps its files, and accepting it brings it back.", start: null, hint: hintOf(skill),
+    files: files.length || 1, digest, acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false } };
 }
 
-interface Desk { readonly entries: readonly SkillEntry[]; readonly notes: readonly string[] }
+/** Whether this project has a folder for skills or commands at all. Without one there is nothing to trust the project for. */
+function bringsSkills(workspace: string): boolean {
+  try {
+    return workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true }).some(root => [dirname(root), join(dirname(dirname(root)), ".claude")]
+      .some(place => existsSync(join(place, "skills")) || existsSync(join(place, "commands"))));
+  } catch { return true; }
+}
+
+interface Desk { readonly entries: readonly SkillEntry[]; readonly notes: readonly string[]; readonly allOnlyWhenAsked: boolean }
 
 function* readDesk(workspace: string, name: string | undefined, read: SkillReading["read"]): Generator<void, Desk> {
   const inspections = new Map<string, SkillInspection>();
@@ -259,15 +313,18 @@ function* readDesk(workspace: string, name: string | undefined, read: SkillReadi
   const broken = catalog.problems.map((problem): HeldSkill => ({ name: problem.name, kind: "unknown", sourcePath: problem.sourcePath, state: "unreadable",
     reason: `it could not be read: ${oneLine(problem.reason)}`, governance: { tier: "unreviewed", scope: "amc", treeSha256: null, origin: null, shadows: [] } }));
   const found = [...catalog.skills, ...catalog.held, ...broken];
-  const standing = found.filter(one => !one.name.startsWith("*")).map(one => entryOf(one, memory, inspections.get(one.sourcePath)));
+  const standing = found.filter(one => !one.name.startsWith("*")).map(one => entryOf(one, memory, inspections.get(one.sourcePath), "state" in one ? catalog.skills.find(loads => loads.name === one.name)?.sourcePath : undefined));
   const version = ({ card }: SkillEntry): string => `${card.name}\n${card.digest}`;
   // One card for a version: the one that stands, or the one removed last.
   const seen = new Set(standing.map(version));
+  const switches = readSkillSwitches();
   const removed = removedSkills(resolveAmcHome(), { read, ...(name !== undefined && { onlyName: name }) }).map(one => entryOfRemoved(one, memory, reading)).filter(one => !seen.has(version(one)) && seen.add(version(one)));
   return {
     entries: [...standing, ...removed].sort((a, b) => a.card.name.localeCompare(b.card.name)),
+    allOnlyWhenAsked: switches === "corrupt" || switches.all !== undefined,
     notes: [
-      ...(admitFolderContent(resolve(workspace)).loaded ? [] : ["Nobody has trusted this project's folder on this computer, so the skills in it are not read. To trust it, run in the terminal: amc trust workspace"]),
+      ...(switches === "corrupt" ? [`AMC cannot read ${join(resolveAmcHome(), SKILL_SWITCHES_REL)}, so no AI starts a skill by itself. Move that file aside, then choose again.`] : []),
+      ...(admitFolderContent(resolve(workspace)).loaded || !bringsSkills(workspace) ? [] : ["Nobody has trusted this project's folder on this computer, so the skills in it are not read. To trust it, run in the terminal: amc trust workspace"]),
       ...found.filter((one): one is HeldSkill => one.name.startsWith("*")).map(one => sentence(`AMC could not read ${oneLine(one.sourcePath) || "everything"}: ${inPlainWords(one.reason)}`))
     ]
   };
@@ -277,10 +334,15 @@ export function lookUpSkills(workspace: string, name: string, read = skillReader
   return finishCatalog(readDesk(workspace, name, read));
 }
 
-const cards = ({ entries, notes }: Desk): SkillList => ({ skills: entries.map(one => one.card), notes });
+/** A skill with `paths` is told about later in a chat, so it is not counted here. */
+function byItself(workspace: string, { entries, allOnlyWhenAsked }: Desk): SkillsByItself {
+  const { told, leftOut } = toldAndLeftOut(entries.filter(({ card, skill }) => card.state === "ready" && card.onlyWhenAsked === null && skill?.paths === undefined));
+  return { tool: skillToolState(workspace), onlyWhenAsked: allOnlyWhenAsked, told: told.length, leftOut: leftOut.map(one => one.card.name) };
+}
+const cards = (workspace: string, desk: Desk): SkillList => ({ skills: desk.entries.map(one => one.card), byItself: byItself(workspace, desk), notes: desk.notes, counts: SKILLS_COUNT });
 
 export function listSkills(workspace: string): SkillList {
-  return cards(finishCatalog(readDesk(workspace, undefined, skillReader(false))));
+  return cards(workspace, finishCatalog(readDesk(workspace, undefined, skillReader(false))));
 }
 
 /** Let Studio serve other requests between batches without sharing a catalog between people. */
@@ -288,7 +350,7 @@ export async function listSkillsForPage(workspace: string): Promise<SkillList> {
   const walk = readDesk(workspace, undefined, skillReader(false));
   let count = 0;
   for (let step = walk.next(); ; step = walk.next()) {
-    if (step.done) return cards(step.value);
+    if (step.done) return cards(workspace, step.value);
     if (++count % 32 === 0) await setImmediate();
   }
 }

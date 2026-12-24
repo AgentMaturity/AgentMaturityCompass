@@ -7,13 +7,13 @@ const DOCS_MANIFEST_SCHEMA_VERSION = '2026-07-10';
 
 // ─── Category Mapping ───
 const CATEGORIES = [
-  { name: 'Start', docs: ['START_HERE', 'FIRST_FIVE_MINUTES', 'INSTALL', 'GETTING_STARTED', 'QUICKSTART', 'DESKTOP_PACKAGES', 'CONSOLE', 'SETTINGS', 'ABOUT_YOU',
-    'AFTER_FIRST_SCORE', 'TROUBLESHOOTING', 'INDEX'] },
-  { name: 'Chat', docs: ['NATIVE_STUDIO_TASKS', 'CHATS', 'NATIVE_AGENT_WORKFLOW', 'ASK', 'REVIEW', 'SESSION_RESUME', 'SESSION_EVENT_HISTORY', 'REVIEWED_MEMORY', 'NATIVE_HEADLESS'] },
+  { name: 'Start', docs: ['START_HERE', 'FIRST_FIVE_MINUTES', 'INSTALL', 'GETTING_STARTED', 'QUICKSTART', 'DESKTOP_PACKAGES', 'CONSOLE', 'SETTINGS',
+    'TROUBLESHOOTING', 'INDEX'] },
+  { name: 'Chat', docs: ['NATIVE_STUDIO_TASKS', 'CHATS', 'NATIVE_AGENT_WORKFLOW', 'ASK', 'REVIEW', 'SESSION_RESUME', 'SESSION_EVENT_HISTORY', 'ABOUT_YOU', 'REVIEWED_MEMORY', 'NATIVE_HEADLESS'] },
   { name: 'Agents', docs: ['AGENT_GUIDE', 'A4_FORGE', 'STARTER_BLUEPRINTS', 'AGENT_VS_WORKFLOW', 'AGENT_EVOLUTION', 'DOMAIN_PACKS', 'EVAL_SUITES',
     'FLEET'] },
   { name: 'Approvals', docs: ['APPROVALS', 'DUAL_CONTROL_APPROVALS', 'CHECK_BLOCKED_TASKS', 'POLICY_PACKS', 'MANAGED_POLICY', 'ACTION_EVIDENCE_LOGIC'] },
-  { name: 'Evidence', docs: ['EVIDENCE_TRUST', 'CLAIM_KINDS', 'EVIDENCE_REQUESTS', 'EVIDENCE_STORAGE', 'STANDALONE_VERIFIER', 'CLAIM_PROVENANCE', 'AGENT_PASSPORT',
+  { name: 'Evidence', docs: ['AFTER_FIRST_SCORE', 'EVIDENCE_TRUST', 'CLAIM_KINDS', 'EVIDENCE_REQUESTS', 'EVIDENCE_STORAGE', 'STANDALONE_VERIFIER', 'CLAIM_PROVENANCE', 'AGENT_PASSPORT',
     'SCORING_METHODOLOGY'] },
   { name: 'Connections', docs: ['CONNECT', 'SIGN_IN_WITH_CLAUDE_OR_CHATGPT', 'NATIVE_PROVIDERS', 'CONNECTORS', 'ADAPTERS', 'NATIVE_MCP', 'NATIVE_HOOKS',
     'ACP_DELEGATES', 'TOOLHUB'] },
@@ -627,7 +627,7 @@ function showWelcome() {
         <div class="stat-card"><div class="num">${PUBLIC_DOCS.length}</div><div class="label">Guides</div></div>
         <div class="stat-card"><div class="num">${PUBLIC_CATEGORIES.length}</div><div class="label">Categories</div></div>
         <div class="stat-card"><div class="num">244</div><div class="label">Score questions</div></div>
-        <div class="stat-card"><div class="num">1,563</div><div class="label">CLI Paths</div></div>
+        <div class="stat-card"><div class="num">1,577</div><div class="label">CLI Paths</div></div>
         <div class="stat-card"><div class="num">41</div><div class="label">Industry Packs</div></div>
         <div class="stat-card"><div class="num">16</div><div class="label">Framework Adapters</div></div>
       </div>

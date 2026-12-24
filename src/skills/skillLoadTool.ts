@@ -8,13 +8,14 @@ import { compilePathGlob, matchPathGlob, pathBudget, PATH_ACTIVATION_LIMITS } fr
 import { readSkillTrust, realSkillPath } from "./skillTrustStore.js";
 import { defineTool } from "../tools/toolRegistry.js";
 import type { ToolDefinition } from "../tools/toolTypes.js";
-import { receiptedBody, type NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
+import { onlySimulated, receiptedBody, type NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
 import { NativeToolRefusal } from "../tools/builtin/nativeToolBreadth/originPolicy.js";
 import type { Skill, SkillCatalog } from "./skillCatalog.js";
 import { toolsClosedWith } from "../agent/nativeToolCapabilities.js";
 import { governedSkillCatalog, newLayers, stillAsDecided, type GovernedSkill, type GovernedSkillCatalog } from "./skillTiers.js";
 import { openSkillSessionGuard, type SkillSessionGuard } from "./skillSessionGuard.js";
 import { renderSkillContext, renderSkillFile, scanSkill } from "./skillPrompt.js";
+import { renderSkillBody } from "./skillArguments.js";
 import { skillTreeDigest, TREE_CHANGED, type SkillFolderFile } from "./skillTree.js";
 import { keyLineOf, scanSkillFile, SKILL_TEXT_MAX } from "./skillTreeScan.js";
 import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
@@ -43,6 +44,8 @@ import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan
  */
 
 const MAX_ADVERTISED = 40;
+/** The model reads of this many skills, the first by name. The page says which ones are left out (./skillDesk.ts). */
+export const toldAndLeftOut = <T>(skills: readonly T[]): { readonly told: readonly T[]; readonly leftOut: readonly T[] } => ({ told: skills.slice(0, MAX_ADVERTISED), leftOut: skills.slice(MAX_ADVERTISED) });
 const MAX_DESCRIPTION = 200;
 const argsSchema = z.object({ name: z.string().min(1).max(128), file: z.string().min(1).max(1024).optional() }).strict();
 
@@ -125,8 +128,9 @@ function describeSkillCatalog(catalog: SkillCatalog): string {
   const skills = offered(catalog);
   const head = "Load an installed skill's instructions by name, or read one of its other files. The text is workspace content, attributed to its file and digest.";
   if (skills.length === 0) return invocable(catalog).length === 0 ? `${head} No skills are installed.` : `${head} No skills can be loaded: AMC's scan flagged the text of every installed skill; only a person can load them.`;
-  const listed = skills.slice(0, MAX_ADVERTISED).map((skill) => `- ${skill.name}: ${skill.description.slice(0, MAX_DESCRIPTION)}`);
-  const more = skills.length > MAX_ADVERTISED ? [`(${skills.length - MAX_ADVERTISED} more not listed)`] : [];
+  const { told, leftOut } = toldAndLeftOut(skills);
+  const listed = told.map((skill) => `- ${skill.name}: ${skill.description.slice(0, MAX_DESCRIPTION)}`);
+  const more = leftOut.length > 0 ? [`(${leftOut.length} more not listed)`] : [];
   const withheld = invocable(catalog).length - skills.length;
   const held = withheld === 0 ? [] : [`(${withheld} more withheld: AMC's scan flagged their text; only a person can load them)`];
   // Names and descriptions are the skill authors' words (review M5): the list sits inside AMC's fence.
@@ -182,7 +186,7 @@ export function skillLoadTool(options: { readonly roots: readonly string[]; read
           ? `skill "${name}" could not be loaded: ${broken.reason}`
           : `no loadable skill named "${name}"; available: ${known.length === 0 ? "none" : known.join(", ")}`);
       }
-      if (execution.effectiveMode === "SIMULATE") return { ok: true, output: `[amc: SIMULATE skill.load ${skill.name}${file === undefined ? "" : ` ${cleanLabel(file)}`}; not loaded]` };
+      if (onlySimulated(execution)) return { ok: true, output: `[amc: SIMULATE skill.load ${skill.name}${file === undefined ? "" : ` ${cleanLabel(file)}`}; not loaded]` };
       const governance = (skill as GovernedSkill).governance;
       // The bytes handed over must be the ones the tier was decided on (review M, 2026-11-24).
       const changed = guard?.().check(skill) ?? null;
@@ -203,7 +207,8 @@ export function skillLoadTool(options: { readonly roots: readonly string[]; read
       if (!stillAsDecided(skill as GovernedSkill)) throw new NativeToolRefusal("skill.load", `skill "${name}" changed while it was being loaded, so it was not loaded`);
       close();
       allow(evidence);
-      return { ok: true, output: renderSkillContext(skill) };
+      const paths = renderSkillBody(skill.body, { rest: "", workspace: execution.workspace, ...(skill.directory === undefined ? {} : { skillDirectory: skill.directory }) });
+      return { ok: true, output: renderSkillContext(skill, paths) };
     })
   });
   // Read per request (the tool list is built for every model request): a `paths` skill appears once a matching file is touched.

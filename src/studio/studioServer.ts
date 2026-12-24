@@ -5158,6 +5158,11 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
+      const ownerMayWrite = (): boolean => {
+        if (!requireRouteRoles(["OWNER"])) return false;
+        if (requiresReadOnlyMode(options.workspace)) { json(res, 403, { error: "users signature invalid; write operations blocked" }); return false; }
+        return true;
+      };
       if (pathname === "/users" && req.method === "GET") {
         if (!requireRouteRoles(["OWNER"])) {
           return;
@@ -5176,13 +5181,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/users/add" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        if (requiresReadOnlyMode(options.workspace)) {
-          json(res, 403, { error: "users signature invalid; write operations blocked" });
-          return;
-        }
+        if (!ownerMayWrite()) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const input = accountRequest.safeParse(body ? JSON.parse(body) : {});
         if (!input.success || !parseUserRoles(input.data.roles).length) {
@@ -5208,13 +5207,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/users/revoke" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        if (requiresReadOnlyMode(options.workspace)) {
-          json(res, 403, { error: "users signature invalid; write operations blocked" });
-          return;
-        }
+        if (!ownerMayWrite()) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = body ? (JSON.parse(body) as { username?: string }) : {};
         if (!parsed.username) {
@@ -5233,13 +5226,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/users/roles" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        if (requiresReadOnlyMode(options.workspace)) {
-          json(res, 403, { error: "users signature invalid; write operations blocked" });
-          return;
-        }
+        if (!ownerMayWrite()) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = body ? (JSON.parse(body) as { username?: string; roles?: string[] }) : {};
         if (!parsed.username || !Array.isArray(parsed.roles)) {
@@ -5256,13 +5243,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       }
 
       if (pathname === "/users/password" && req.method === "POST") {
-        if (!requireRouteRoles(["OWNER"])) {
-          return;
-        }
-        if (requiresReadOnlyMode(options.workspace)) {
-          json(res, 403, { error: "users signature invalid; write operations blocked" });
-          return;
-        }
+        if (!ownerMayWrite()) return;
         const body = await readBody(req, options.maxRequestBytes ?? 1_048_576);
         const parsed = passwordFromOwnerSchema.safeParse(body ? JSON.parse(body) : {});
         if (!parsed.success) {
@@ -8107,24 +8088,21 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           workspace: options.workspace,
           approvalRequestId: parsed.approvalRequestId
         });
-        const eventType =
-          executed.action === "install"
-            ? "PLUGIN_INSTALLED"
-            : executed.action === "upgrade"
-              ? "PLUGIN_UPGRADED"
-              : "PLUGIN_REMOVED";
+        const switched = executed.action === "off" || executed.action === "on";
+        const eventType = executed.action === "install" ? "PLUGIN_INSTALLED" : executed.action === "upgrade" ? "PLUGIN_UPGRADED" : "PLUGIN_REMOVED";
         writeStudioAuditEvent({
           workspace: options.workspace,
-          auditType: eventType,
+          auditType: switched ? "ADDON_DECIDED" : eventType,
           severity: "LOW",
           payload: {
+            ...(switched && { kind: "amc-addon", decision: executed.action, user: initiator, approvalRequestId: parsed.approvalRequestId }),
             pluginId: executed.pluginId,
             version: executed.version,
             transparencyHash: executed.transparencyHash
           }
         });
         const currentAgent = resolveAgentId(options.workspace);
-        await orgSecondary.run(eventType, orgNodeIdsForAgent(currentAgent));
+        if (!switched) await orgSecondary.run(eventType, orgNodeIdsForAgent(currentAgent));
         const snapshotStatus = await refreshConsole(); if (snapshotStatus === null) return;
         json(res, 200, { ...executed, ...snapshotStatus });
         return;
