@@ -54,9 +54,14 @@ ol.c-work { padding-inline-start: 0; }
 .c-tick { flex: none; width: 18px; height: 24px; display: grid; place-items: center; }
 .c-tick:empty::before { content: ""; width: 12px; height: 12px; border: 1.5px solid var(--ink-3); border-radius: 50%; }
 .c-handed { margin-block: 12px; padding: 16px 20px; }
-.c-handed .small { margin: 0; text-align: start; }
+.c-talk .c-handed .small { justify-content: start; margin: 0; text-align: start; }
 .c-handed .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 14px 6px; }
-.c-pill[aria-pressed=true] { background: var(--ink); color: var(--ground); }
+.c-asks fieldset { min-width: 0; margin: 0 0 18px; padding: 0; border: 0; }
+.c-asks legend { padding: 0; font-size: 18px; font-weight: 650; overflow-wrap: anywhere; }
+.c-asks label { display: block; margin-block: 8px 4px; }
+.c-asks input { width: 100%; min-height: 44px; padding-inline: 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--ground); }
+.c-asks .btn { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.c-asks .btn[aria-pressed=true], .c-pill[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .c-dock:has(.c-work, #nativeTaskNotice) { max-height: 50vh; overflow-y: auto; }
 .c-dock:has(.c-work, #nativeTaskNotice) .c-tools { flex-wrap: wrap; }
 .c-example { min-height: 60vh; }

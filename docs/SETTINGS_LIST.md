@@ -55,6 +55,15 @@ More thinking can help with hard questions. It takes longer and can cost more. A
 - Without your choice: auto (The AI decides)
 - Counts: in new chats
 
+### The AI may ask me questions
+
+When an AI that works in a folder needs a decision, it asks you in the chat and waits for your next message. Off: it decides by itself or asks in its answer.
+
+- Name: `chat.questions`
+- Can be: on or off
+- Without your choice: on
+- Counts: in new chats
+
 ## Records and copies
 
 Keep a copy of the workspace, and decide how long things stay.

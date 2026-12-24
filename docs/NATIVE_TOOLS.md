@@ -241,6 +241,19 @@ It does not prove which human answered. `answeredBy` is recorded as the
 surface's claim and is not verified. Signatures checked against the workspace's
 own keys are a local audit trail only.
 
+**In a chat of the console** the tool has the same name and arguments, and it
+does not wait (`src/agent/handOver.ts`). It records the questions in one signed
+`NATIVE_QUESTION_READY` row, and the answer of the AI ends there with a
+`loop/veto` by `question`. The chat draws the questions from that row, with the
+choices as buttons, a field for other words and **You decide**. The reply is the
+next message of the person, today or later. It is an ordinary signed message and
+never a permission: a change after it still asks for a yes. A question whose
+row does not hold what was signed is not drawn. Such chats have the tool when
+the signed list has `ask_user`, the workspace has ordinary rules, the chat does
+not work in the background, and the person's setting `chat.questions` was on
+when the chat started. The terminal and `amc acp --ask-user` keep the form that
+waits.
+
 ## Published tool schemas
 
 `amc tools list --schemas [--json] [--tool <name>]` prints every native
