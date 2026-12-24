@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 import type { Command } from "commander";
 import { resolveAmcHome } from "./credentials/credentialsPaths.js";
 import { describeUntrustedFindings } from "./shield/injection/untrustedTextScan.js";
+import { acceptBatch, checkBatch } from "./skills/skillBatch.js";
+import { listSkillsForPage } from "./skills/skillDesk.js";
 import { planByItself, planOneByItself } from "./skills/skillByItself.js";
 import { readClaudePluginManifest } from "./skills/claudePlugins.js";
 import { checkGitPluginSource, withFetchedPlugin, type GitPluginSource } from "./skills/pluginGitFetch.js";
@@ -181,6 +183,30 @@ async function addPlugin(path: string | undefined, opts: AddPluginOptions, perso
   await withFetchedPlugin(source, resolveAmcHome(), process.cwd(), fetched => addFrom(fetched.tree, opts, person, { source, check: fetched.check, place: fetched.place }));
 }
 
+/** `amc skills accept <names...>`: the versions that stand here now, in one yes. Only what the page would take from its list too (skillBatch.ts). */
+async function acceptMany(names: readonly string[], person: PersonCheck): Promise<void> {
+  const workspace = process.cwd(), { skills } = await listSkillsForPage(workspace);
+  const wanted = [...new Set(names)].map(name => {
+    const here = skills.filter(one => one.name === name), one = here.find(card => card.fitsTheList);
+    if (here.length === 0) throw new Error(`AMC has no skill named ${clean(name)}. See the names with: amc skills list. Nothing was recorded.`);
+    if (one === undefined) throw new Error(here.some(card => card.state === "ready") ? `${clean(name)} is in use already. Nothing was recorded.`
+      : `${clean(name)} has to be read first. Do that with: amc skills review ${clean(name)}. Nothing was recorded.`);
+    return { name, digest: one.digest!, card: one };
+  });
+  await checkBatch(workspace, wanted);
+  for (const { name, card } of wanted) console.log(`${clean(name)} · ${clean(card.from)} · ${card.files === 1 ? "1 file" : `${card.files} files`} · AMC found nothing odd · ${card.digest!.slice(0, 12)}`);
+  console.log("You did not open these texts. AMC found nothing odd in them, but it cannot see everything.");
+  const refused = await person(workspace, "accept", `accept ${wanted.length === 1 ? "this skill" : `these ${wanted.length} skills`}`);
+  if (refused !== null) throw new Error(refused);
+  const { accepted, left } = await acceptBatch(workspace, wanted, async (skill, step) => {
+    appendOpsAuditEvent({ workspace, auditType: "SKILL_DECIDED", severity: "MEDIUM", payload: { by: "terminal", username: null, skill, decision: "accept", treeSha256: step.digest, places: step.places, textOpened: false } });
+    for (const sourcePath of step.places) recordSkillReview({ name: skill, sourcePath, treeSha256: step.digest, decision: "accepted" }, workspace);
+    return true;
+  });
+  if (accepted.length > 0) console.log(`Accepted: ${accepted.map(clean).join(", ")}. A change to any of their files needs a new review.`);
+  for (const { why } of left) fail(clean(why));
+}
+
 /** `amc skills by-itself on|off [name]`: opening asks the person as a review does; closing only takes something away. */
 async function byItself(choice: string, name: string | undefined, person: PersonCheck): Promise<void> {
   if (choice !== "on" && choice !== "off") throw new Error("Say on or off. For example: amc skills by-itself on");
@@ -211,6 +237,8 @@ export function registerSkillsCommands(program: Command, person: PersonCheck = p
   skills.command("review <name>").description("Show a skill's text and scan result; --accept or --reject records your decision for that exact version")
     .option("--accept <digest>", "accept the version with this tree digest").option("--reject <digest>", "reject the version with this tree digest").option("--json", "JSON output")
     .action(async (name: string, opts: { accept?: string; reject?: string; json?: boolean }) => { await review(name, opts, person).catch(fail); });
+  skills.command("accept <names...>").description("Accept several skills at once, only where AMC read every file and found nothing")
+    .action(async (names: string[]) => { await acceptMany(names, person).catch(fail); });
   skills.command("by-itself <on|off> [name]").description("Let an AI start skills by itself, or only when you type a name; for all skills, or for one")
     .action(async (choice: string, name: string | undefined) => { await byItself(choice, name, person).catch(fail); });
   skills.command("sign <name>").description("Write SKILL.sig.json over the skill's tree digest with your signing key")

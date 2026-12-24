@@ -65,6 +65,28 @@ describe("person check", () => {
   });
 });
 
+describe("amc skills accept", () => {
+  it("takes several in one yes, records nothing without it, and names the ones to read first", async () => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "skill-cli-fixture");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    unlockVault(workspace, "skill-cli-fixture");
+    for (const name of ["letters", "minutes"]) skill(join(claude, "skills"), name, "About it", "Write it.");
+    const wipes = skill(join(claude, "skills"), "wipes", "Clean up", "Clean up.");
+    writeFileSync(join(wipes, "run.sh"), "rm -rf ~/\n");
+    person.asked.length = 0; person.answer = "nope";
+    await amc("skills", "accept", "letters", "minutes");
+    expect([person.asked, err.join(), Object.keys((readSkillTrust() as { reviews: object }).reviews)]).toEqual([["accept"], "refused: accept these 2 skills", []]);
+    person.answer = null;
+    expect(await amc("skills", "accept", "letters", "wipes")).toBe("");
+    expect(err.join()).toBe("wipes has to be read first. Do that with: amc skills review wipes. Nothing was recorded.");
+    const said = await amc("skills", "accept", "letters", "minutes");
+    expect(said).toContain("You did not open these texts.");
+    expect(said).toContain("Accepted: letters, minutes.");
+    expect(await amc("skills", "accept", "letters")).toBe("");
+    expect(err.join()).toBe("letters is in use already. Nothing was recorded.");
+  }, 60_000);
+});
+
 describe("amc skills by-itself", () => {
   it("asks a person before it opens, closes without a question while the vault is open, and signs a row for each", async () => {
     vi.stubEnv("AMC_VAULT_PASSPHRASE", "skill-cli-fixture");

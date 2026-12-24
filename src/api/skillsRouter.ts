@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { listSkillsForPage, showSkill, type SkillCard } from "../skills/skillDesk.js";
+import { acceptBatch, checkBatch } from "../skills/skillBatch.js";
 import { planByItself, planOneByItself, type ByItselfStep } from "../skills/skillByItself.js";
 import { planKeptSkill, planSkillDecision, type SkillStep } from "../skills/skillSteps.js";
 import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
@@ -17,6 +18,7 @@ const digest = z.string().regex(/^[a-f0-9]{64}$/), password = z.string().min(1).
 const decisionBody = z.strictObject({ decision: z.enum(["accept", "remove"]), digest, password });
 const keptBody = z.strictObject({ name: z.string(), about: z.string(), text: z.string(), password });
 
+const batchBody = z.strictObject({ skills: z.array(z.strictObject({ name: z.string().min(1).max(200), digest })).min(1).max(1_000), password });
 /** Closing takes something away from the AI, so it needs no password. Opening does. */
 const byItselfBody = z.union([z.strictObject({ byItself: z.literal(false) }), z.strictObject({ byItself: z.literal(true), password })]);
 const oneByItselfBody = z.union([z.strictObject({ byItself: z.literal(false), digest }), z.strictObject({ byItself: z.literal(true), digest, password })]);
@@ -38,19 +40,23 @@ function versionIn(req: IncomingMessage): string | undefined {
 }
 
 /** What the signed rows say about a decision: never the text, never the password. */
-interface Decision { readonly step: SkillStep; readonly skill: string; readonly decision: "accept" | "remove" | "keep" }
+interface Decision { readonly step: SkillStep; readonly skill: string; readonly decision: "accept" | "remove" | "keep"; readonly fromList?: true }
 
 /**
  * One decision of the owner. It is planned first, so what stands in its way costs no try. Then the password, then the
  * signed row, then the change itself: no change without a row, and a row of its own when the change did not work out.
  */
-async function decide(context: OwnerRouteContext, owner: LocalOwner, { step, skill, decision }: Decision, given: string, nothing: string): Promise<SkillCard | null> {
-  await owner.confirm(given, { about: `skill ${skill}`, nothing });
+async function decide(context: OwnerRouteContext, owner: LocalOwner, decision: Decision, given: string, nothing: string): Promise<SkillCard | null> {
+  await owner.confirm(given, { about: `skill ${decision.skill}`, nothing });
+  return carryOut(context, owner, decision);
+}
+/** The signed row, then the change. Null when the sign-in ended. */
+async function carryOut(context: OwnerRouteContext, owner: LocalOwner, { step, skill, decision, fromList }: Decision): Promise<SkillCard | null> {
   if (context.revalidateAuthority?.() === false) return null;
   const record = (auditType: string, more: Record<string, unknown> = {}): Promise<unknown> => writeStudioAuditEventAsync({ workspace: context.workspace, auditType, severity: "MEDIUM",
-    payload: { by: "page", user: owner.userId, username: owner.username, skill, decision, treeSha256: step.digest, places: step.places, ...more } });
+    payload: { by: "page", user: owner.userId, username: owner.username, skill, decision, treeSha256: step.digest, places: step.places, ...(fromList && { textOpened: false }), ...more } });
   await record("SKILL_DECIDED");
-  try { return step.run(owner); } catch (error) {
+  try { return step.run(owner, fromList && { fromList }); } catch (error) {
     const refused = error instanceof StepRefusal;
     await record("SKILL_DECISION_FAILED", { reason: refused ? error.code : (error as NodeJS.ErrnoException).code ?? "UNKNOWN" });
     throw refused ? error : new StepRefusal(409, "SKILL_NOT_SAVED", "AMC could not finish this in its own folder. Open the list again and look at its state.");
@@ -101,6 +107,17 @@ export async function handleSkillsRoute(pathname: string, method: string, req: I
         const steps = planByItself(workspace, input.byItself, owner.username);
         if (await switchByItself(context, owner, steps, "password" in input ? input.password : undefined, "skills by itself")) apiSuccess(res, await listSkillsForPage(workspace));
       } finally { if ("password" in input) input.password = ""; }
+      return true;
+    }
+    if (pathname === "/api/v1/skills/decisions" && method === "POST") {
+      const owner = ownerOf(context), input = await ownerInput(req, context, batchBody, NOTHING_CHANGED);
+      try {
+        await checkBatch(workspace, input.skills);
+        await owner.confirm(input.password, { about: `${input.skills.length} skills from the list`, nothing: NOTHING_CHANGED });
+        const answer = await acceptBatch(workspace, input.skills, async (skill, step) =>
+          await carryOut(context, owner, { step, skill, decision: "accept", fromList: true }) !== null);
+        if (context.revalidateAuthority?.() !== false) apiSuccess(res, { ...await listSkillsForPage(workspace), ...answer });
+      } finally { input.password = ""; }
       return true;
     }
     const switching = pathParam(pathname, "/api/v1/skills/:name/by-itself");

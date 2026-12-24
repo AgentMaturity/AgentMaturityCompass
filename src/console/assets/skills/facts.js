@@ -3,6 +3,12 @@ import { count, when } from "../connections/facts.js";
 const order = ["waiting", "changed", "ready", "refused"];
 export const labels = { ready: "Ready", waiting: "Waits for your reading", changed: "Stopped", refused: "Out of use" };
 export const ordered = list => [...list].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+/** What a word and the filters leave. "Stopped" holds what a person stopped, what changed, and what AMC cannot use. */
+export const among = (list, { find = "", kind = "all", from = "" }) => {
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  return list.filter(k => (kind === "all" || (kind === "stopped" ? ["changed", "refused"].includes(k.state) : k.state === kind)) && (!from || k.from === from)
+    && words.every(word => `${k.name} ${titleOf(k.name)} ${k.about} ${k.from}`.toLowerCase().includes(word)));
+};
 export const tone = card => card.state === "ready" ? "" : card.state === "waiting" ? "wait" : "stop";
 export const titleOf = name => name.replace(/[-_]+/g, " ").trim().replace(/^./, c => c.toUpperCase()) || name;
 export const skillLink = card => "./skills?skill=" + encodeURIComponent(card.name) + (card.digest ? "&digest=" + encodeURIComponent(card.digest) : "");
@@ -26,7 +32,7 @@ export function accepted(card, user, now) {
   if (!card.acceptedBy) return "";
   const who = card.acceptedUser && card.acceptedUser === user ? "You accepted it" :
     card.acceptedBy === "a person in the terminal" ? "Accepted in the terminal" : "Accepted by " + card.acceptedBy;
-  return who + (card.acceptedAt ? " on " + when(card.acceptedAt, now, true) : "") + ".";
+  return who + (card.fromList ? " from the list" : "") + (card.acceptedAt ? " on " + when(card.acceptedAt, now, true) : "") + ".";
 }
 
 export function addresses(info) {

@@ -88,7 +88,7 @@ describe("reading", () => {
     const list = await send("GET");
     expect([list.status, list.headers["cache-control"]]).toEqual([200, "no-store"]);
     expect(list.data).toEqual({ skills: [{ name: "letters", about: "About letters.", from: "AMC's own folder", state: "waiting", why: expect.any(String), start: null, files: 1,
-      digest: expect.stringMatching(/^[a-f0-9]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null }],
+      digest: expect.stringMatching(/^[a-f0-9]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: true, fromList: false }],
       byItself: { tool: "missing", onlyWhenAsked: false, told: 0, leftOut: [] }, notes: expect.any(Array) });
     const [card] = list.data.skills;
     for (const path of ["/letters", `/letters?digest=${card.digest}`]) {
@@ -180,6 +180,29 @@ describe("a decision", () => {
     expect([late.status, late.code]).toEqual([409, "SKILL_CHANGED"]);
     expect((await cardOf("letters")).state).not.toBe("ready");
     expect(rows().map(row => [row.auditType, row.reason])).toEqual([["SKILL_DECIDED", undefined], ["SKILL_DECISION_FAILED", "SKILL_CHANGED"]]);
+  });
+});
+
+describe("several from the list", () => {
+  const many = async (names: string[], password = RIGHT) => send("POST", "/decisions", { password, skills: await Promise.all(names.map(async name => ({ name, digest: (await cardOf(name)).digest }))) });
+
+  it("takes one password for all of them, and leaves a row for each that says its text was not opened", async () => {
+    for (const name of ["letters", "minutes"]) skill(name);
+    expect([(await many(["letters", "minutes"], WRONG)).code, rows()]).toEqual(["PASSWORD_WRONG", []]);
+    const { status, data } = await many(["letters", "minutes"]);
+    expect([status, data.accepted, data.left, data.skills.map((one: { state: string; fromList: boolean }) => [one.state, one.fromList])]).toEqual([200, ["letters", "minutes"], [], [["ready", true], ["ready", true]]]);
+    expect(rows()).toEqual(["letters", "minutes"].map(name => expect.objectContaining({ auditType: "SKILL_DECIDED", username: "asha", skill: name, decision: "accept", textOpened: false, treeSha256: expect.stringMatching(/^[a-f0-9]{64}$/) })));
+    expect(tries.length).toBe(2);
+  });
+
+  it("refuses one with a finding before the password, although the page sends it, and an AI's process", async () => {
+    skill("letters");
+    writeFileSync(join(skill("wipes"), "run.sh"), "rm -rf ~/\n");
+    expect(await many(["letters", "wipes"])).toMatchObject({ status: 409, code: "SKILL_NEEDS_READING" });
+    vi.stubEnv("CLAUDECODE", "1");
+    expect((await many(["letters"])).code).toBe("AGENT_REFUSED");
+    clearAgentMarkersForTest();
+    expect([tries, rows(), (await cardOf("letters")).state]).toEqual([[], [], "waiting"]);
   });
 });
 

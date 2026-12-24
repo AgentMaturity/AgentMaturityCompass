@@ -44,6 +44,10 @@ export interface SkillCard {
   readonly acceptedAt: string | null;
   /** What keeps an AI from starting it by itself: its own file, the switch for all skills, or the one for this skill. */
   readonly onlyWhenAsked: OnlyWhenAsked | null;
+  /** It waits, AMC read it whole and found nothing: an owner may accept it from the list, without opening its text. */
+  readonly fitsTheList: boolean;
+  /** This version was accepted that way. */
+  readonly fromList: boolean;
 }
 /** Whether an AI starts skills by itself here. */
 interface SkillsByItself {
@@ -178,11 +182,11 @@ class Memory {
     return digest === null || this.trust === "corrupt" ? undefined : this.trust.reviews[reviewKey(place, digest)];
   }
 
-  accepted(place: string, digest: string | null): Pick<SkillCard, "acceptedBy" | "acceptedUser" | "acceptedAt"> {
+  accepted(place: string, digest: string | null): Pick<SkillCard, "acceptedBy" | "acceptedUser" | "acceptedAt" | "fromList"> {
     const review = this.review(place, digest);
-    if (review?.decision !== "accepted") return { acceptedBy: null, acceptedUser: null, acceptedAt: null };
+    if (review?.decision !== "accepted") return { acceptedBy: null, acceptedUser: null, acceptedAt: null, fromList: false };
     const note = this.decider(reviewKey(place, review.treeSha256)), who = note?.at === review.at ? note : undefined;
-    return { acceptedAt: review.at, acceptedUser: who?.user ?? null, acceptedBy: this.deciders === "corrupt" ? "a person" : who?.name ?? "a person in the terminal" };
+    return { fromList: who?.fromList === true, acceptedAt: review.at, acceptedUser: who?.user ?? null, acceptedBy: this.deciders === "corrupt" ? "a person" : who?.name ?? "a person in the terminal" };
   }
 
   /** What is known of the addresses in the version that a person accepted last at this place, when it is another one than this. */
@@ -250,7 +254,8 @@ function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: Sk
   return { place, ...(inspection && { inspection }), decided: memory.review(place, digest)?.decision ?? null, ...(skill === undefined ? {} : { skill }), card: {
     name: oneLine(name), about: oneLine(skill?.description ?? ""), from: memory.from(name, place, digest, scope), state, why,
     start: state === "ready" && skill?.userInvocable !== false ? `/${name}` : null,
-    files: scan?.files.length ?? (skill?.kind === "command" ? 1 : 0), digest, ...memory.accepted(place, digest), onlyWhenAsked: one.governance.onlyWhenAsked ?? null } };
+    files: scan?.files.length ?? (skill?.kind === "command" ? 1 : 0), digest, ...memory.accepted(place, digest), onlyWhenAsked: one.governance.onlyWhenAsked ?? null,
+    fitsTheList: state === "waiting" && digest !== null && !flagged && scan !== null && !scan.flagged && !scan.opaque } };
 }
 
 function entryOfRemoved(removed: RemovedSkill, memory: Memory, reading: SkillReading): SkillEntry {
@@ -260,7 +265,7 @@ function entryOfRemoved(removed: RemovedSkill, memory: Memory, reading: SkillRea
     instructions: scanSkill(skill, files.find(file => file.path === basename(skill.sourcePath))?.bytes.toString("utf8") ?? "") };
   return { place, decided: null, skill, removed, ...(inspection && { inspection }), card: { name: skill.name, about: oneLine(skill.description), from: memory.from(skill.name, place, digest, "amc"),
     state: "refused", why: "It was removed. AMC keeps its files, and accepting it brings it back.", start: null,
-    files: files.length || 1, digest, acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null } };
+    files: files.length || 1, digest, acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList: false, fromList: false } };
 }
 
 interface Desk { readonly entries: readonly SkillEntry[]; readonly notes: readonly string[]; readonly allOnlyWhenAsked: boolean }

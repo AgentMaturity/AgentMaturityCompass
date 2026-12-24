@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { withStudio } from "../withStudio.js";
@@ -112,6 +112,46 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     await page.locator("#q-word").press("Enter");
     await page.getByText("Your AIs may pick it by themselves").waitFor();
     expect(sent).toEqual([["/by-itself", true, true], ["/by-itself", false, false], ["/letters/by-itself", false, false], ["/letters/by-itself", true, true]]);
+  });
+  mineBrowser("Find skills by a word, a state and a place, and take several into use at once", async ({ page, console: base }) => {
+    const card = (name: string, state: string, from: string, fitsTheList = false) => ({ state, name, from, about: `About ${name}.`, digest: createHash("sha256").update(name).digest("hex"), start: `/${name}`, files: 1, why: "Why.",
+      acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null, fitsTheList, fromList: false });
+    const skills = [card("letters", "ready", "This project"), card("minutes", "waiting", "Claude Code's folder", true), card("plans", "waiting", "Claude Code's folder", true),
+      card("wipes", "waiting", "This project"), card("old-one", "refused", "This project")];
+    const byItself = { tool: "listed", onlyWhenAsked: false, told: 1, leftOut: [] }, sent: unknown[] = [];
+    await page.route("**/api/v1/skills", route => route.fulfill({ json: { ok: true, data: { skills, notes: [], byItself } } }));
+    await page.route("**/api/v1/skills/decisions", async route => {
+      const { password, skills: chosen } = route.request().postDataJSON() as { password: string; skills: { name: string }[] };
+      sent.push([chosen.map(one => one.name), password.length > 0]);
+      const now = skills.map(one => one.name === "minutes" ? { ...one, state: "ready", fitsTheList: false, fromList: true } : one);
+      await route.fulfill({ json: { ok: true, data: { skills: now, notes: [], byItself, accepted: ["minutes"], left: [{ name: "plans", why: "plans changed meanwhile, so AMC did not accept it. Open the list again." }] } } });
+    });
+    await page.goto(base + "/skills");
+    const names = () => page.locator("#q-shown .q-row strong small").allInnerTexts();
+    await page.locator("#q-find").fill("minutes abo");
+    expect(await names()).toEqual(["/minutes"]);
+    await page.locator("#q-find").fill("nothing like this");
+    await page.getByText("No skill fits.").waitFor();
+    await page.locator("#q-find").fill("");
+    await page.locator("#q-from").selectOption("This project");
+    expect((await names()).sort()).toEqual(["/letters", "/old-one", "/wipes"]);
+    expect(await page.locator("[data-tick]").count()).toBe(0);
+    await page.locator("#q-from").selectOption("");
+    await page.getByRole("button", { name: "Waiting", exact: true }).click();
+    await page.locator('[data-tick][data-name="plans"]').waitFor();
+    expect(await names()).toEqual(["/minutes", "/plans", "/wipes"]);
+    expect(await page.locator("[data-tick]").count()).toBe(2);
+    await page.getByText("Open this one and read it.").waitFor();
+    await page.getByRole("checkbox", { name: "Tick minutes" }).check();
+    await page.getByRole("button", { name: "Use the one I ticked" }).waitFor();
+    await page.getByRole("button", { name: "Tick all" }).click();
+    await fits(page);
+    await page.getByRole("button", { name: "Use the 2 I ticked" }).click();
+    await page.getByText("You did not open these texts. AMC found nothing odd in them, but it cannot see everything.").waitFor();
+    await page.locator("#q-word").fill(randomUUID());
+    await page.locator("#q-word").press("Enter");
+    await page.getByText("minutes is ready. plans changed meanwhile").waitFor();
+    expect(sent).toEqual([[["minutes", "plans"], true]]);
   });
   test("Studio opens Skills and checks a new instruction before asking for the password", { timeout: BUSY_MAC }, () =>
     withStudio(async (page, base) => {

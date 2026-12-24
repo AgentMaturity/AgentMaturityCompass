@@ -1,9 +1,9 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
-import { btn, cmd } from "../look/kit.js";
+import { btn, cmd, seg } from "../look/kit.js";
 import { back, facts, lede } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
-import { accepted, addresses, findings, heading, labels, ordered, restrictions, skillLink, titleOf, tone } from "./facts.js";
+import { accepted, addresses, among, findings, heading, labels, ordered, restrictions, skillLink, titleOf, tone } from "./facts.js";
 
 const write = "./skills?new=1";
 const perPage = 50;
@@ -53,20 +53,38 @@ function whoStartsThis({ paper: { skill: k, limits }, readOnly }) {
     !!k.onlyWhenAsked, { val: k.name, off: readOnly || ["file", "all"].includes(k.onlyWhenAsked) })}</section>`;
 }
 
-const row = k => html`<li><a class="q-row ${k.state === "refused" && "soft"}" ${k.digest && html`href="${skillLink(k)}"`}>
+/** In the group "Waiting": a box at each skill that an owner may accept from the list, and why not at the others. */
+const tick = (k, ticked) => k.fitsTheList ? html`<label class="q-tick"><input type="checkbox" data-tick="${k.digest}" data-name="${k.name}"${ticked.includes(k.digest) && html` checked`}>
+  <span class="sr">Tick ${k.name}</span></label>` : html`<span class="q-tick soft">Open this one and read it.</span>`;
+const row = (k, ticked) => html`<li${ticked && html` class="q-pickable"`}>${ticked && tick(k, ticked)}<a class="q-row ${k.state === "refused" && "soft"}" ${k.digest && html`href="${skillLink(k)}"`}>
   <strong>${titleOf(k.name)}<small>/${k.name}</small></strong><span class="q-what">${k.about}</span>
   <span class="q-meta"><span>${k.from}</span><span>${k.why}</span></span>
   <span class="chip ${tone(k)}">${labels[k.state]}</span>${k.digest && ico("open", 20)}</a></li>`;
 
-function rows(list, group = 0) {
-  const start = group * perPage;
+const KINDS = [["all", "All"], ["waiting", "Waiting"], ["ready", "In use"], ["stopped", "Stopped"]];
+export const ticks = n => btn(n ? `Use the ${n === 1 ? "one" : n} I ticked` : "Use the ones I ticked", { act: "q-many", go: n > 0, off: !n });
+/** The list with its tools. A few skills need none. */
+function rows(all, s) {
+  const froms = [...new Set(all.map(k => k.from))].sort();
   return html`<section><h2 id="q-list" tabindex="-1">All of them</h2>
-    <ul class="q-rows">${list.slice(start, start + perPage).map(row)}</ul>
+    ${all.length > 4 && html`<div class="q-tools"><label class="q-find">${ico("search", 20)}<span class="sr">Search your skills</span><input id="q-find" type="search" maxlength="200"
+      placeholder="A name or a word" autocomplete="off" value="${s.find ?? ""}"></label>${seg("q-kind", s.kind ?? "all", KINDS, "Show")}
+      ${froms.length > 1 && html`<label class="q-from"><span>From</span><select id="q-from"><option value="">everywhere</option>${froms.map(from =>
+        html`<option value="${from}"${from === s.from && html` selected`}>${from}</option>`)}</select></label>`}</div>`}
+    <div id="q-shown">${shown(s)}</div></section>`;
+}
+/** What the word and the filters leave. Drawn alone while somebody types. */
+export function shown(s) {
+  const list = among(ordered(s.skills), s), start = (s.group ?? 0) * perPage, ticked = s.kind === "waiting" && !s.readOnly ? s.ticked ?? [] : null;
+  if (!list.length) return html`<p class="q-none" role="status">No skill fits. Try another word, or show all.</p>`;
+  return html`${ticked && list.some(k => k.fitsTheList) && html`<div class="q-many"><p>Tick the ones you know. AMC found nothing in them.</p>
+      ${list.filter(k => k.fitsTheList).length > 1 && btn("Tick all", { act: "q-all" })}<span id="q-ticks">${ticks(ticked.length)}</span></div>`}
+    <ul class="q-rows">${list.slice(start, start + perPage).map(k => row(k, ticked))}</ul>
     ${list.length > perPage && html`<div class="actions">
-      ${btn("Previous", { act: "q-group", val: group - 1, off: !group })}
+      ${btn("Previous", { act: "q-group", val: (s.group ?? 0) - 1, off: !start })}
       <span role="status">Showing ${start + 1} to ${Math.min(start + perPage, list.length)} of ${list.length}</span>
-      ${btn("Next", { act: "q-group", val: group + 1, off: start + perPage >= list.length })}</div>`}
-    ${cmd("amc skills list", "The same list in the terminal")}</section>`;
+      ${btn("Next", { act: "q-group", val: (s.group ?? 0) + 1, off: start + perPage >= list.length })}</div>`}
+    ${cmd("amc skills list", "The same list in the terminal")}`;
 }
 
 export function listView(s) {
@@ -81,7 +99,7 @@ export function listView(s) {
       ${!s.readOnly && btn("Write one", { to: write })}</div>
       ${s.notes.map(note => html`<p class="soft q-note">${note}</p>`)}</div>${box(list, s.readOnly)}</div>
     ${whoStarts(s)}
-    ${list.length > 0 && rows(list, s.group)}
+    ${list.length > 0 && rows(list, s)}
     <section class="q-more"><div><h2>More skills</h2><ul class="q-rows">
       ${!s.readOnly && html`<li><a class="q-way" href="${write}">${ico("edit")}<span><strong>Write one</strong>
         <small>Start from a good answer, or from nothing.</small></span>${ico("open")}</a></li>`}
@@ -159,6 +177,11 @@ export function password(decision, name, skipped = false) {
 const secret = (act, val, label) => html`<form data-act="${act}" data-val="${val}"><label class="field-in" for="q-word">Your password</label>
   <input id="q-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">
   <div class="actions"><button type="submit" class="btn go">${label}</button>${btn("Not now", { act: "amc-shut" })}</div></form>`;
+
+/** Before several are accepted at once: nobody opened these texts, and the person hears that first. */
+export const takeMany = names => html`<h2 tabindex="-1">${names.length === 1 ? "Use this skill" : `Use these ${names.length} skills`}</h2>
+  <p>You did not open these texts. AMC found nothing odd in them, but it cannot see everything.</p>
+  <p class="q-names">${names.join(", ")}</p><p>A skill that changes later waits again.</p>${secret("q-take", "", names.length === 1 ? "Use it" : "Use them")}`;
 
 /** Before an AI may start skills by itself: all of them (`name` is empty), or this one. */
 export function letItPick(name, adds) {

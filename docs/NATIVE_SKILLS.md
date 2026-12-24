@@ -301,6 +301,19 @@ same way when the instructions name it.
 its instructions but not its other files. The lists that `amc init` writes hold it. In a folder that is older,
 an owner adds it with one press or one command, as the next section says.
 
+## Take many skills into use at once
+
+When you come with many skills of your own, you do not have to accept them one by one. On the page **Skills**, choose
+**Waiting**, tick the ones you know and press **Use the ones I ticked**. One password counts for all of them, up to 50 at once.
+In the terminal it is `amc skills accept weekly-report meeting-notes`.
+
+This works only for a skill that waits, that AMC could read whole and in which its scan found nothing. You did not open these
+texts, and AMC cannot see everything, so the page says that before you type the password. Each skill gets a signed row of its own
+that says its text was not opened, and its card says "from the list". Every other skill has to be opened and read first. When one
+changes while you decide, AMC leaves it out, accepts the others and names both.
+
+The page also finds a skill by a word, and shows only the ones that wait, are in use or are stopped, or that come from one place.
+
 ## The AI picks a skill, or only when you ask
 
 An AI can start a fitting skill by itself. You can also keep that for you, for one skill or for all of them. Then the AI starts

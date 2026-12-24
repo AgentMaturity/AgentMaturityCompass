@@ -10,7 +10,7 @@ import { agentMarker } from "../vault/operatorContext.js";
 import { identifiersIn } from "../you/aboutYouText.js";
 import { addressesIn, rememberAddresses } from "./skillAddresses.js";
 import { judgeSkillFile, skillReader } from "./skillCatalog.js";
-import { DECIDERS_REL, noteSkillDecider, readSkillDeciders } from "./skillDeciders.js";
+import { DECIDERS_REL, noteSkillDecider, readSkillDeciders, type SkillDecider } from "./skillDeciders.js";
 import { addressesToRemember, foundIn, lookUpSkills, sentence, type SkillCard, type SkillEntry } from "./skillDesk.js";
 import { scanSkill } from "./skillPrompt.js";
 import { bringSkillBack, isTaken, setSkillAside } from "./skillsRemoved.js";
@@ -31,7 +31,7 @@ export interface SkillStep {
   /** Where this version stands: folders, or command files. */
   readonly places: readonly string[];
   /** Does it and returns the skill as it is now. */
-  readonly run: (by: Person) => SkillCard;
+  readonly run: (by: Person, how?: { readonly fromList: true }) => SkillCard;
 }
 
 const nothingChanged = (text: string): string => `${text} Nothing was changed.`;
@@ -46,9 +46,9 @@ export function refuseBeforeDeciding(workspace: string, nothing = "Nothing was c
 }
 
 /** `addresses` are the ones of exactly this version. */
-function accept(name: string, place: string, digest: string, addresses: string[] | undefined, workspace: string, by: Person, fromChat?: true): void {
+function accept(name: string, place: string, digest: string, addresses: string[] | undefined, workspace: string, by: Person, how: Pick<SkillDecider, "fromChat" | "fromList"> = {}): void {
   const { at } = recordSkillReview({ name, sourcePath: place, treeSha256: digest, decision: "accepted" }, workspace);
-  noteSkillDecider(reviewKey(place, digest), { by: "page", user: by.userId, name: by.username, at, ...(addresses === undefined ? {} : { addresses }), ...(fromChat === undefined ? {} : { fromChat }) });
+  noteSkillDecider(reviewKey(place, digest), { by: "page", user: by.userId, name: by.username, at, ...(addresses === undefined ? {} : { addresses }), ...how });
 }
 
 /** Stops this version, and takes it out of AMC's home when it stands there. Another program's folder is left as it is. */
@@ -71,12 +71,12 @@ export function planSkillDecision(workspace: string, name: string, digest: strin
   if (decision === "accept" && meant.every(one => one.removed !== undefined && isTaken(one.place))) {
     throw new StepRefusal(409, "SKILL_PLACE_TAKEN", nothingChanged("Another skill with this name stands in its place. Remove that one first."));
   }
-  return { digest, places: meant.map(one => one.place), run: by => {
+  return { digest, places: meant.map(one => one.place), run: (by, how) => {
     // One place at a time, reading again after each: a skill can hide another copy of the same version below it.
     for (let left = MOST_PLACES; left > 0; left--) {
       const now = read(lookUpSkills(workspace, name, reader).entries), standing = now.filter(one => one.removed === undefined);
       const next = decision === "remove" ? standing.find(one => one.decided !== "rejected") : standing.find(one => one.decided !== "accepted");
-      if (next !== undefined) { if (decision === "accept") accept(name, next.place, digest, next.skill && addressesToRemember(next), workspace, by); else remove(next, digest, workspace); }
+      if (next !== undefined) { if (decision === "accept") accept(name, next.place, digest, next.skill && addressesToRemember(next), workspace, by, how); else remove(next, digest, workspace); }
       else if (decision === "accept" && standing.length === 0 && now[0]?.removed !== undefined) bringSkillBack(now[0].removed);
       else if (now[0] !== undefined) return now[0].card;
       else break;
@@ -121,7 +121,7 @@ export function planKeptSkill(workspace: string, { name, about, text }: { readon
   }
   return { digest, places: [place], run: by => {
     // Accepted first, so no chat ever finds it there without that.
-    accept(name, place, digest, rememberAddresses(addressesIn([file.toString("utf8")])), workspace, by, true);
+    accept(name, place, digest, rememberAddresses(addressesIn([file.toString("utf8")])), workspace, by, { fromChat: true });
     writeContained(home, `${rel}/SKILL.md`, file, 0o600, "create");
     houseChanged(resolveAmcHome(), "SKILLS_CHANGED");
     const kept = lookUpSkills(workspace, name).entries.find(one => one.place === place && one.card.digest === digest);
