@@ -5,7 +5,8 @@
  */
 import { listApprovalDecisions, countedApprovalDecisions } from "../approvalChainStore.js";
 import { currentToolVotes } from "../approvalEligibility.js";
-import { approvalRuleForAction, loadApprovalPolicy } from "../approvalPolicyEngine.js";
+import { approvalRuleForCall } from "../../rules/callRule.js";
+import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { terminalApproverAllowed } from "../approvalQuorum.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
 import { isSmallChange, smallChangesPermission } from "./smallChanges.js";
@@ -34,7 +35,7 @@ export function voteOfStandingYes(workspace: string, record: StandingYes, reques
   if (!plainQuestion(request) || !isCovered(record, request)
     || now < Date.parse(record.from) || now >= Date.parse(record.until) || standingYesEnded(workspace, record.standingId)
     || (record.covers === "small-changes" && smallChangesPermission(workspace)?.permissionId !== record.permissionId)) return null;
-  const today = approvalRuleForAction(loadApprovalPolicy(workspace), request.actionClass);
+  const today = approvalRuleForCall(loadApprovalPolicy(workspace), request);
   if (!oneYesIsEnough(request, terminal) || !oneYesIsEnough(today, terminal) || rulesFingerprint(workspace, record.agentId) !== record.rulesSha256) return null;
   const yes = listApprovalDecisions({ workspace, agentId: record.agentId, approvalRequestId: record.approvalRequestId })
     .find((row) => row.approvalDecisionId === record.approvalDecisionId);

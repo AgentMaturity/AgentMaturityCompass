@@ -1,3 +1,5 @@
+import { patternWords } from "../aiRules/patternWords.js";
+
 // Native calls carry a name. A result is output, never a replacement name or an argument list.
 export const toolWords = {
   "fs.read": ["read", "Read", "a file"], "fs.write": ["change", "Changed", "a file"],
@@ -40,6 +42,23 @@ const UNANSWERED = "This step needed a yes and did not get one.";
 const FILE_TOOLS = ["fs.edit", "fs.write", "apply_patch"];
 const simulated = step => /^SIMULATE\b/.test(step.output || "");
 
+/* Only a step that a rule stopped has such words of AMC. In every other step they are part of a file or of what a command wrote. */
+
+/** The earlier step that keeps this one from running, because AMC does not know how it ended; "" when there is none. */
+export const waitsFor = (step) => step.refused?.by === "rule" && /^\[amc\] authorization denied: (?:blocked_by_unreconciled|possible_duplicate_of):([\w-]+)/.exec(step.output || "")?.[1] || "";
+
+/** The pattern of the rule that kept a command from running, or "". The words of the agent behind it are left out. */
+export const neverRule = (step) => step.refused?.by === "rule" && /^\[amc\] guard denied: [^\n]*?blocked by deny pattern: ([^\n]+?)(?:; the agent's command, cleaned: |\n|$)/.exec(step.output || "")?.[1] || "";
+
+/** Whether a command stopped because it is none of the only commands that may run here. */
+export const outsideList = (step) => step.refused?.by === "rule" && /^\[amc\] guard denied: [^\n]*?a command in this line is not one of the allowed commands/.test(step.output || "");
+
+/** Whether a step wanted a file that the rules keep closed. */
+export const closedFile = (step) => step.refused?.by === "rule" && /^\[amc\] guard denied: [^\n]*?path '[^\n]*' blocked by denylist/.test(step.output || "");
+
+/** The signed rule in whose place nobody was asked before a command, or "". The engine writes it first and lets no output begin that way. */
+export const byRule = (step) => /^\[amc\] Ran without a question\. Rule: ([^\n]{1,1024})\.(?:\n|$)/.exec(step.output || "")?.[1] ?? "";
+
 /**
  * Why a step did not run, for a person; "" when AMC let it through. The signed record says that, never the words of the step,
  * because a command can print them. For a rule the engine also writes "[amc] <stage> denied: <reason>".
@@ -50,8 +69,14 @@ export function stopped(step) {
   if (by === "person") return words ? "Somebody said no: " + words : "Somebody said no to this step.";
   if (by === "nobody") return UNANSWERED;
   const [, stage, reason] = /^\[amc\] (visibility|approval|guard|authorization) denied: ([\s\S]+)$/.exec(step.output || "") ?? [];
+  if (waitsFor(step)) return "AMC does not know how an earlier step ended, so this agent waits. Look at your files. Then an owner opens a terminal in this folder, signs in and says how it ended:";
   const unread = /requires reading "([^"\n]+)" first/.exec(reason ?? "")?.[1];
   if (unread) return `The AI had not read ${unread.split(/[\\/]/).at(-1)} in this chat. AMC lets it change a file only after it has read it.`;
+  const rule = neverRule(step), never = patternWords(rule);
+  // A pattern that somebody wrote by hand has no words. The page of the rules shows it.
+  if (rule) return `A rule of this workspace does not allow it.${never === rule ? "" : ` Never: ${never}.`}`;
+  if (outsideList(step)) return "Only some commands may run in this folder, and this one is not on the list.";
+  if (closedFile(step)) return "This file is closed. An AI cannot open it with any tool for files.";
   return { approval: UNANSWERED, visibility: "This chat does not offer that tool.", guard: "A safety rule of AMC does not allow it.",
     authorization: "The rules of this workspace do not allow it." }[stage] ?? "AMC did not let this step run.";
 }

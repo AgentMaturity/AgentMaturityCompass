@@ -60,9 +60,9 @@ An agent often runs the same command again and again, for example `npm test`. In
 
 - the step needs more than one person, a signature or a password;
 - AMC cannot read the command whole, for example because it holds `$(…)`;
-- the command deletes or sends, such as `rm`, `git push`, `git reset --hard` or `npm publish`;
+- the command deletes, moves or sends, such as `rm`, `mv`, `git push`, `git reset --hard` or `npm publish`;
 - the command would run without AMC's fence;
-- the chat asks before every step, or a rule wants a person for it.
+- the chat asks before every step, or a rule wants a person for it, such as **Always asks** for a command.
 
 **See it and end it.** Above the message box, Chat says "2 steps run without a question in this chat." Open that line to see them and choose **End it now**. **Approvals** shows the same list to the person who said yes, to the person whose chat it is and to owners. In the terminal chat, `/allowed` lists them and `/allowed end 1` ends the first one. The yes also ends when the rules or the version of AMC change, and when the person who gave it loses the role.
 
@@ -118,7 +118,7 @@ You see the yeses that you gave and those in your own chats. Owners see all of t
 
 When somebody answered the same step in the last 30 days, the question says so, for example "You allowed this same command 5 times in this folder in the last 30 days. The last time it ended without an error, 12 minutes ago." The same step means the same command in the same folder, whatever the AI wrote about it. Every no is counted beside the yeses.
 
-- **Ideas for fewer questions** under **For you** shows owners the commands that got a yes five times or more and never a no. Commands that delete or send, that AMC cannot read whole or that hold a key are left out.
+- **Ideas for fewer questions** under **For you** shows owners the commands that got a yes five times or more and never a no. Commands that delete, move or send, that AMC cannot read whole or that hold a key are left out.
 - **How answers were given** under **Decided**, in **Pro**, counts your answers, how many were a no and how many came within 5 seconds. Owners and auditors also read the counts of other people, sorted by name.
 
 AMC counts from the signed records each time, over at most 500 questions, and writes nothing down. A command from the chats and answers of other people counts, but its words are not shown. None of this says that a yes was right.

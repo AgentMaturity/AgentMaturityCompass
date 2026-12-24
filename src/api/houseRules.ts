@@ -18,6 +18,8 @@ import { getPolicyPack } from "../policyPacks/builtInPacks.js";
 import { diffPolicyPack } from "../policyPacks/packDiff.js";
 import { tailTransparencyEntries } from "../transparency/logChain.js";
 import { sha256Hex } from "../utils/hash.js";
+import { rulesNow } from "../rules/commandsOn.js";
+import { asksForTwoAgain } from "../rules/ownYes.js";
 import { AGENT_ID } from "./consoleReadRoutes2.js";
 
 type State = "signed" | "not signed" | "missing";
@@ -50,12 +52,12 @@ function approvals(workspace: string) {
       const start: Partial<Record<string, ApprovalClassPolicy>> = defaultApprovalPolicy().approvalPolicy.actionClasses;
       const kinds = Object.fromEntries(Object.entries(policy.approvalPolicy.actionClasses).map(([kind, rule]) => {
         return [kind, { votes: rule.requiredApprovals, minutes: rule.ttlMinutes, roles: rule.rolesAllowed,
-          twoPeople: rule.requireDistinctUsers, twoPeopleStay: peopleStayDifferent(start[kind], rule), outcomes: "/api/v1/governor/outcomes" }];
+          twoPeople: rule.requireDistinctUsers, twoPeopleStay: peopleStayDifferent(start[kind], rule), ownYesFor: rule.ownYesFor ?? [], outcomes: "/api/v1/governor/outcomes" }];
       }));
-      return { state: "signed" as const, digest, kinds };
+      return { state: "signed" as const, digest, kinds, askTwoAgain: Object.values(kinds).some((kind) => kind.ownYesFor.length > 0) ? asksForTwoAgain(rulesNow(workspace)) : [] };
     }
   } catch { /* No unverified numbers. */ }
-  return { state: unavailable(approvalPolicyPath(workspace)), digest: null, kinds: {} };
+  return { state: unavailable(approvalPolicyPath(workspace)), digest: null, kinds: {}, askTwoAgain: [] };
 }
 
 function places(workspace: string) {

@@ -271,8 +271,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           nativeSandbox: t.nativeSandbox ?? null })),
         message: actor.demo ? "Demo authentication permits local stub recording with no workspace tools."
           : ready ? (supportedTools.every(tool => tool.actionClass === "READ_ONLY")
-            ? "Read-only tools are available; editing and shell are not granted. Every workspace tool call still requires the signed WRITE_HIGH approval quorum."
-            : "Existing signed tool grants apply. Every workspace tool call also requires the signed WRITE_HIGH approval quorum.")
+            ? "Read-only tools are available. An AI cannot change files or run commands here."
+            : "The signed list of tools applies. Settings, What an AI may do, says what needs a yes.")
             : toolBlockers.length ? `Workspace tools are unavailable: ${toolBlockers.join("; ")}`
               : "Workspace tools require signed tools, firewall, budgets and a WRITE_HIGH approval policy with a nonzero reviewer quorum." },
       validation: inspectNativeTaskValidation(validationConfig, actor.demo),

@@ -1180,8 +1180,16 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc review` | Let an AI look for mistakes in the changes of this folder. | `--ai <company/model>`<br>`--against <branch>`<br>`--diff <file>`<br>`--json`<br>`--base-url <address>`<br>`--credential <name>` | - |
 | `amc role-presets` | List available dashboard role presets | - | - |
 | `amc rollback-create` | Create a rollback pack from the current policy file | `--agent <agentId>`<br>`--reason <reason>`<br>`--policy-file <path>` | - |
-| `amc rules` | Turn commands read from instruction files into deny patterns a person reviews and signs | - | - |
+| `amc rules` | Show, try and change what an AI may do in this folder | - | - |
+| `amc rules allow` | Run exactly this command without a question in a chat | `--json` | - |
+| `amc rules ask` | Always ask before a command that begins with these words | `--json` | - |
+| `amc rules bring` | Bring stricter rules from Claude Code, Codex or another AMC folder | `--json` | - |
+| `amc rules never` | Never run a command that begins with these words | `--json` | - |
+| `amc rules only` | Run only commands that begin with these words, and no other | `--json`<br>`--exact` | - |
 | `amc rules propose` | Print deny patterns for the native bash entry for commands read from instruction files that it runs today (nothing is written) | `--json` | - |
+| `amc rules remove` | Take the rules for this command away | `--json` | - |
+| `amc rules show` | Show what an AI may do in this folder | `--json` | - |
+| `amc rules try` | Ask whether a command, a file or a web address would run. Nothing starts | `--json` | - |
 | `amc run` | Full assessment — Score + Shield + Enforce + Vault + Watch + Comply + Fleet + Passport in one command | `--require-observability-evaluation-proof`<br>`--window <window>`<br>`--fail-below <grade>`<br>`--baseline-sha256 <digest>`<br>`--ci`<br>`--score-only`<br>`--question-set <version>`<br>`--industry-pack-weights`<br>`--json`<br>`--fix` | - |
 | `amc run-alias` | Name diagnostic runs for report and history workflows | - | `run-name` |
 | `amc run-alias list` | List diagnostic run aliases for the active agent | - | `run-name list` |

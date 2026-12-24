@@ -42,6 +42,8 @@ export interface BoundApprovalGate {
   ask(execution: ToolExecution, intent: AuthorizationIntentResult | null): Promise<ToolAuthority | { readonly refused: string } | null>;
   /** HP-28: a person can answer a question this gate would not have asked (a PermissionRequest hook's "ask"). */
   readonly forcedQuestions?: boolean;
+  /** The words of the signed rule that lets this call run without the question, or null. Only a chat of AMC has one. */
+  readonly signedRule?: (call: Pick<ToolExecution, "name" | "arguments">) => string | null;
 }
 
 export interface ToolPipelineInit {

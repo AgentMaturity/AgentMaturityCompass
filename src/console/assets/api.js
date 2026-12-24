@@ -479,7 +479,7 @@ export async function apiNativeRequest(path, options = {}) {
     return apiPost(path, options.body, { signal: options.signal, expectStatus: 200 });
   }
   const memoryRemoval = options.method === "DELETE" && /^\/api\/v1\/memory\?agentId=[a-z0-9_-]+$/.test(path);
-  const ownerSetup = options.method === "POST" && (path === "/api/v1/memory/review" || path === "/api/v1/agents/proposals" || path === "/api/v1/policy/approval/init" || path === "/api/v1/policy/approval/edit" || path === "/api/v1/policy/drift/init" || path === "/api/v1/policy/agent-rules" || path === "/api/v1/policy/allowed-ais" || path === "/api/v1/policy/working-rules" || path === "/api/v1/policy/settings");
+  const ownerSetup = options.method === "POST" && (path === "/api/v1/memory/review" || path === "/api/v1/agents/proposals" || path === "/api/v1/policy/approval/init" || path === "/api/v1/policy/approval/edit" || path === "/api/v1/policy/drift/init" || path === "/api/v1/policy/agent-rules" || path === "/api/v1/policy/allowed-ais" || path === "/api/v1/policy/working-rules" || path === "/api/v1/policy/ai-rules" || path === "/api/v1/policy/settings");
   const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
     || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
   if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|skills|bring|program-passes|policy\/signatures|approvals\/standing|changes|folders)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");

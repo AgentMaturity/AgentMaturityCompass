@@ -16,7 +16,7 @@ const command = z.strictObject({ command: body.min(1).max(8_000), workdir: field
 const webRead = z.strictObject({ url: z.unknown(), maxBytes: z.number().int().optional(), format: z.enum(["markdown", "text", "html"]).optional() });
 const readWords = ({ format, maxBytes }: { format?: string; maxBytes?: number }): string => "AMC reads this page" + (format === undefined ? "" : " as " + format)
   + (maxBytes === undefined ? "" : ", " + maxBytes + " bytes at most") + ". Nothing but the address is sent.";
-const web = z.strictObject({ method: field.regex(/^[A-Z]+$/), address: field.url().regex(/^https?:\/\//), text: body });
+const web = z.strictObject({ method: field.regex(/^[A-Z]+$/), address: z.string().max(4096).refine(visibleApprovalName).pipe(z.url().regex(/^https?:\/\//)), text: body });
 const edit = z.strictObject({ find: body, replace: body, replaceAll: z.boolean().optional() });
 const file = z.strictObject({ path: field, content: body });
 const change = z.union([edit.extend({ path: field }), z.strictObject({ path: field, edits: z.array(edit).min(1) })]);

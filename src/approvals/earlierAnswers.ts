@@ -13,7 +13,8 @@ import { inCheckPass } from "../utils/checkPass.js";
 import { canonicalize } from "../utils/json.js";
 import { countedApprovalDecisions, inspectApprovalActivityInventory, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "./approvalChainStore.js";
 import { askedBy } from "./approvalStudioService.js";
-import { deletesOrSends, shellStep } from "./standing/grant.js";
+import { deletesOrSends } from "../rules/commandQuestions.js";
+import { shellStep } from "./standing/grant.js";
 import type { ListReader } from "./standing/list.js";
 
 const DAYS = 30, MOST = 500, ENOUGH = 5, IDEAS = 5;

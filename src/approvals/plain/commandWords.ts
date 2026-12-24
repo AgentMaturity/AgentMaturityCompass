@@ -12,7 +12,7 @@ import { secretRegions } from "../../shield/redaction/redactSecrets.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import { insideWorkspaceNoLinks } from "../../tools/builtin/workspacePath.js";
 import { visibleApprovalName } from "../../utils/terminalEscape.js";
-import { deletesOrSends } from "../standing/grant.js";
+import { deletesOrSends } from "../../rules/commandQuestions.js";
 import { programWords, warningsFor } from "./words.js";
 
 const UNKNOWN = "AMC has no words for this program. Read the command itself.";

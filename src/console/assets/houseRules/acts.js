@@ -8,6 +8,7 @@ import { btn } from "../look/kit.js";
 import { clock, owner } from "../self/facts.js";
 import { actions, editor, review } from "../self/policy.js";
 import { close } from "../self/parts.js";
+import { answerOwnYes } from "../aiRules/ownYes.js";
 import { issue, houseRules, stillHere, workspace } from "../self/reads.js";
 import { previewKind, signKind } from "./kinds.js";
 import { addSignatures, previewSignatures } from "./signatures.js";
@@ -136,6 +137,10 @@ async function savedList(api, pending) {
 }
 
 export const acts = {
+  ownYes: write(async (value, api) => {
+    const message = await answerOwnYes(value, api);
+    api.draw({ ...await load(api), message });
+  }),
   ...switchActs,
   "change-ais": (_value, _button, api) => changeList(api, pending => savedList(api, pending)),
   "ask-ais": (_value, _button, api) => changeList(api, pending => savedList(api, pending), true),

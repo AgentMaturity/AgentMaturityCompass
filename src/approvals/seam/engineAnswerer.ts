@@ -31,6 +31,7 @@
  * they are the entire point of human-in-the-loop. The operator's policy decides
  * how long a question may stay open; this module obeys it.
  */
+import { ownYesCounts } from "../../rules/callRule.js";
 import {
   approvalStatusPayload,
   cancelApprovalRequestForIntent,
@@ -165,6 +166,7 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
       toolName: ask.toolName,
       actionClass: ask.actionClass,
       ...(ask.classFloor ? { classFloor: ask.classFloor } : {}),
+      ...(ownYesCounts(workspace, ask.toolName) ? { ownYes: true } : {}),
       requestedMode: mode,
       effectiveMode: mode,
       riskTier: ask.riskTier,

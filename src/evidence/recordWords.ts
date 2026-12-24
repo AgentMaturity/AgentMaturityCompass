@@ -22,7 +22,7 @@ const namedChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_A
   "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE", "CHECKS_ADDED_BY_PERSON", "FOLDER_TRUSTED", "FOLDER_TRUST_ENDED", "FOLDER_TRUST_NOT_CHANGED", "PROGRAM_PASS_MADE", "PROGRAM_PASS_ENDED"]);
 const changes = new Set([...namedChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
-  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED",
+  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "WORKSPACE_TOOL_LIST_STARTED", "WORKSPACE_TOOL_LIST_CHANGED", "OWN_YES_FOR_COMMANDS_STARTED", "OWN_YES_FOR_COMMANDS_CHANGED", "OWN_YES_FOR_COMMANDS_KEPT", "OWN_YES_FOR_WEB_PAGES_STARTED", "OWN_YES_FOR_WEB_PAGES_CHANGED", "OWN_YES_FOR_WEB_PAGES_KEPT", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED",
   "STANDING_YES_GIVEN", "STANDING_YES_ENDED", "SMALL_CHANGES_ALLOWED", "SMALL_CHANGES_ENDED"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
 
@@ -137,6 +137,14 @@ export const sentences: Readonly<Record<string, string>> = {
   WORKSPACE_RULES_SWITCHED: "An owner switched on a set of rules.",
   ALLOWED_AIS_REQUESTED: "An owner asked to change which AIs may be asked here.",
   AI_ANSWER_TAKEN: "A person took one of two answers.",
+  WORKSPACE_TOOL_LIST_STARTED: "An owner began to change what an AI may do here.",
+  WORKSPACE_TOOL_LIST_CHANGED: "An owner changed what an AI may do here.",
+  OWN_YES_FOR_COMMANDS_STARTED: "An owner began to change how many people have to say yes to a command.",
+  OWN_YES_FOR_COMMANDS_CHANGED: "An owner changed how many people have to say yes to a command.",
+  OWN_YES_FOR_COMMANDS_KEPT: "An owner kept the rule that one yes is enough to run a command.",
+  OWN_YES_FOR_WEB_PAGES_STARTED: "An owner began to change how many people have to say yes to a web page or a search.",
+  OWN_YES_FOR_WEB_PAGES_CHANGED: "An owner changed how many people have to say yes to a web page or a search.",
+  OWN_YES_FOR_WEB_PAGES_KEPT: "An owner kept the rule that one yes is enough to open a web page.",
   AGENT_RULES_SAVED: "An owner saved the rules of an agent.",
   SETTINGS_CHANGED: "An owner changed the settings of the workspace.",
   SETTINGS_NOT_CHANGED: "AMC could not finish a change of the settings of the workspace.",

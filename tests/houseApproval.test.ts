@@ -110,3 +110,15 @@ test("in a folder where one own yes counts, a new time changes nothing else", as
   expect(await edit({ ...on, requireDistinctUsers: false, expectedDigest })).toMatchObject({ code: "APPROVAL_FLOOR" });
   expect(await edit({ ...on, requiredApprovals: 1, expectedDigest })).toMatchObject({ code: "APPROVAL_FLOOR" });
 }, 60000);
+
+test("another number for bigger changes ends the rule that one yes is enough for a command", async () => {
+  const policy = defaultApprovalPolicy(), rule = policy.approvalPolicy.actionClasses.WRITE_HIGH!;
+  initApprovalPolicy(workspace, { approvalPolicy: { ...policy.approvalPolicy, actionClasses: { ...policy.approvalPolicy.actionClasses, WRITE_HIGH: { ...rule, ownYesFor: ["bash"] } } } });
+  for (const requiredApprovals of [2, 3]) {
+    const { digest: expectedDigest } = loadVerifiedApprovalPolicy(workspace);
+    const change = { actionClass: "WRITE_HIGH", requiredApprovals, rolesAllowed: rule.rolesAllowed, ttlMinutes: rule.ttlMinutes - requiredApprovals, expectedDigest };
+    const preview = await edit(change);
+    expect(await edit({ ...change, confirmDigest: preview.data!.previewDigest, confirmWeaker: true })).toMatchObject({ status: 200, data: { applied: true } });
+    expect(loadVerifiedApprovalPolicy(workspace).policy!.approvalPolicy.actionClasses.WRITE_HIGH!.ownYesFor).toEqual(requiredApprovals === 2 ? ["bash"] : undefined);
+  }
+}, 60000);

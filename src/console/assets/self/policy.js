@@ -25,7 +25,7 @@ export function approvals(policy, edit) {
     const rule = policy.kinds[key];
     const row = html`<strong>${name}<span class="pro"> ${key}</span></strong>
       ${rule ? html`<span class="y-seats" aria-hidden="true">${Array.from({length: Math.min(2,rule.votes)}, () => ico("person",22))}</span>
-      <span>${who(rule)}</span><span>${rule.votes > 0 && `waits ${duration(rule.minutes)}`}</span>`
+      <span>${who(rule)}${rule.ownYesFor?.includes("bash") ? ". One yes is enough to run a command in a chat" : rule.ownYesFor?.includes("web_fetch") && ". One yes is enough to open a web page in a chat"}</span><span>${rule.votes > 0 && `waits ${duration(rule.minutes)}`}</span>`
       : html`<span>No rule. AMC refuses this request.</span>`}`;
     return edit && rule && policy.digest ? html`<button type="button" data-act="editRule" data-val="${key}">${row}${ico("edit")}</button>`
       : html`<div>${row}</div>`;

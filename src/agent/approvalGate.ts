@@ -35,7 +35,7 @@
  * forced every gated call exclusive would serialize work for a reason that has
  * nothing to do with the tools.
  */
-import { NOBODY_TO_ASK } from "../tools/toolPipelineTypes.js";
+import { NOBODY_TO_ASK, type BoundApprovalGate } from "../tools/toolPipelineTypes.js";
 import type { AuthorizationIntentResult } from "../actions/authorize.js";
 import { saidSentence } from "../approvals/seam/denialWords.js";
 import { managedApprovalRequirement } from "../managed/managedFloor.js";
@@ -92,6 +92,8 @@ export interface ToolApprovalGateOptions {
   readonly forcedQuestions?: boolean;
   /** Nobody is asked: the approval seam of this gate refuses at once what needs a yes (`--approval-mode refuse`). */
   readonly refuses?: true;
+  /** Only a chat of AMC composes it: the signed rule that takes the question away before a command (src/rules/commandQuestions.ts). A chat that asks before everything has none. */
+  readonly signedRule?: NonNullable<BoundApprovalGate["signedRule"]>;
 }
 
 /** Whether this call must be approved. Omitting both lists gates everything; a class nobody can name is gated; a class the organisation floor requires is always gated. */
@@ -164,6 +166,7 @@ export function gateToolCallsOnApproval(
   inner.bindApprovalGate?.({
     gates: (call) => asks(call.name, call.actionClass),
     ...(options.forcedQuestions === true ? { forcedQuestions: true } : {}),
+    ...(options.signedRule === undefined || options.gatesClasses?.has("READ_ONLY") !== false ? {} : { signedRule: options.signedRule }),
     ask: async (execution, intent) => {
       const decision = await ask(approval, options, { callId: execution.callId, toolName: execution.name, intent,
         where: `from inside the program of call ${execution.rootCallId}`, signal: execution.signal,
@@ -194,7 +197,7 @@ export function gateToolCallsOnApproval(
     execute: async (request: ToolCallRequest): Promise<ToolCallOutcome> => {
       // A call whose arguments cannot be read as one call (HP-14) fails in the pipeline; nobody is asked about it.
       if (request.argumentRefusal !== undefined) return inner.execute(request);
-      const gated = asks(request.toolName, classOf(request.toolName, request.rawArguments));
+      const gated = asks(request.toolName, classOf(request.toolName, request.rawArguments)) && (inner.signedRule?.(request) ?? null) === null;
       // HP-28: a call no question covers is put to the PermissionRequest hooks, when there are any; "ask" puts it to a person.
       const asked = !gated && inner.supportsEffectGuard === true && inner.extensionHooks?.handles?.("PermissionRequest", request.toolName) === true
         ? await inner.denialBeforeApproval?.(request, false) ?? null : null;

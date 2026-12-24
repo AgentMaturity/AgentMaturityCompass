@@ -5,7 +5,6 @@
  * once an owner has allowed that for this folder.
  */
 import { randomUUID } from "node:crypto";
-import { basename } from "node:path";
 import { readShellCommand } from "../../enforce/shellCommandJudge.js";
 import { publishSignedRecord } from "../../governor/boundRecords.js";
 import { nativeShellReadiness } from "../../sandbox/nativeShellGate.js";
@@ -15,7 +14,9 @@ import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import { loadApprovalRequestRecord } from "../approvalChainStore.js";
 import { decideApprovalForIntent } from "../approvalEngine.js";
-import { approvalRuleForAction, loadApprovalPolicy } from "../approvalPolicyEngine.js";
+import { alwaysAsks, deletesOrSends } from "../../rules/commandQuestions.js";
+import { approvalRuleForCall } from "../../rules/callRule.js";
+import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
 import { oneYesIsEnough, plainQuestion, voteOfStandingYes } from "./match.js";
 import { instructsAnAi, isSmallChange, smallChangesPermission } from "./smallChanges.js";
@@ -32,7 +33,7 @@ export interface AskedStep {
 export const EACH_TIME = "This needs more than one yes, so AMC asks each time.";
 const NOT_A_COMMAND = "Only a command can have a yes for the whole chat. AMC asks for everything else each time.";
 export const UNREAD = "AMC cannot read this command whole, so it asks each time.";
-export const SENDS = "This deletes or sends. AMC asks each time.";
+export const SENDS = "This deletes, moves or sends. AMC asks each time.";
 export const NO_FENCE = "This command runs without a fence, so AMC asks each time.";
 export const RULE = "This chat or a rule asks a person each time.";
 
@@ -41,22 +42,6 @@ export const MORE_PEOPLE = "The rules of this folder ask more people about each 
 export const STRICT = "The rules of this folder ask before every step.";
 export const ASK_OWNER = "An owner can allow this in House rules.";
 export type Covers = StandingYes["covers"];
-
-/** Programs that delete, send, or act on something outside this folder, whatever words follow them. */
-const ALWAYS = new Set(["rm", "rmdir", "rimraf", "unlink", "shred", "dd", "truncate", "trash", "curl", "wget", "http", "https", "nc", "ncat", "netcat", "socat", "telnet", "scp", "sftp", "ftp", "rsync", "ssh", "mail",
-  "gh", "glab", "kubectl", "helm", "terraform", "aws", "gcloud", "az", "fly", "vercel", "netlify", "heroku", "sudo", "doas"]);
-/** Words that make a program of the second kind delete or send, wherever they stand. Too many is only one more question. */
-const WITH_WORD: Readonly<Record<string, ReadonlySet<string>>> = {
-  git: new Set(["push", "clean", "reset", "restore", "checkout", "switch", "stash", "rm", "rebase", "filter-branch", "gc", "send-email", "-D", "--delete", "-d"]),
-  find: new Set(["-delete"])
-};
-const PUBLISHES = new Set(["publish", "unpublish", "deprecate", "deploy", "release", "push", "upload", "clean", "prune", "rmi", "rm"]);
-
-export function deletesOrSends(words: readonly string[]): boolean {
-  const [program = "", ...rest] = words.slice(words.findIndex((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word))), name = basename(program).toLowerCase();
-  // `npm run release:all` names what it does in the same way as `npm publish`.
-  return ALWAYS.has(name) || rest.some((word) => WITH_WORD[name]?.has(word) || (name !== "git" && word.toLowerCase().split(/[^a-z]+/).some((part) => PUBLISHES.has(part))));
-}
 
 /** The command and the folder of a call, or null when it is not a plain command. */
 export function shellStep(call: ReportedCall): { command: string; workdir: string } | null {
@@ -83,8 +68,8 @@ export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord
   const step = shellStep(asked.call);
   if (step === null) return NOT_A_COMMAND;
   if (!plainQuestion(request) || !oneYesIsEnough(request, terminal)
-    || !oneYesIsEnough(approvalRuleForAction(loadApprovalPolicy(workspace), request.actionClass), terminal)) return EACH_TIME;
-  if (!asked.mayStand) return RULE;
+    || !oneYesIsEnough(approvalRuleForCall(loadApprovalPolicy(workspace), request), terminal)) return EACH_TIME;
+  if (!asked.mayStand || alwaysAsks(workspace, step)) return RULE;
   const reading = readShellCommand(step.command);
   if (reading.unread !== null || stepFingerprint(workspace, request, asked) === null || !describeReportedCall(workspace, asked.call)?.complete) return UNREAD;
   if (reading.commands.some(({ words }) => deletesOrSends(words))) return SENDS;
@@ -94,7 +79,7 @@ export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord
 /** The same for all small changes of the chat. `allows`: an owner allows them for this folder together with this yes. */
 export function smallChangesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean, allows = false): string | null {
   if (!plainQuestion(request) || !isSmallChange(request) || instructsAnAi(workspace, request.files)) return NOT_SMALL;
-  if (!oneYesIsEnough(request, terminal) || !oneYesIsEnough(approvalRuleForAction(loadApprovalPolicy(workspace), request.actionClass), terminal)) return MORE_PEOPLE;
+  if (!oneYesIsEnough(request, terminal) || !oneYesIsEnough(approvalRuleForCall(loadApprovalPolicy(workspace), request), terminal)) return MORE_PEOPLE;
   if (!asked.mayStand) return STRICT;
   return allows || smallChangesPermission(workspace) !== null ? null : ASK_OWNER;
 }
