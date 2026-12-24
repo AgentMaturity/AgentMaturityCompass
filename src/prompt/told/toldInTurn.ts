@@ -179,6 +179,14 @@ function whole(piece: Piece, before: readonly { readonly message: number; readon
 }
 const onlyNamed = (piece: Piece): boolean => isUnchangedLine(piece.text) || piece.name === ABOUT_YOU_CONTEXT && textsIn(piece.text).some(({ text }) => !text.includes("\n> "));
 
+/** How much of an agent's instruction AMC wrote from its set-up (src/prompt/promptTemplates.ts). Words of somebody else, such as those of a set-up for chats, stand behind it. */
+function generalLength(said: string): number {
+  if (said === NATIVE_DEFAULT_SYSTEM_PROMPT || said.startsWith(`${NATIVE_DEFAULT_SYSTEM_PROMPT}\n\n`)) return NATIVE_DEFAULT_SYSTEM_PROMPT.length;
+  if (!said.startsWith("AMC Northstar Prompt")) return 0;
+  const last = said.indexOf("\nContinuous recurrence self-check:\n"), end = last < 0 ? -1 : said.indexOf("\n\n", last + 2);
+  return end < 0 ? said.length : end;
+}
+
 /** AMC's instruction for the whole chat, taken apart: its rules, the agent's instruction, and the way of answering. */
 function instructionDrafts(rows: Rows, header: Row, systemId: string, message: number): readonly Draft[] {
   const at = rows.at(systemId), text = rows.words(at), rules = ["rules", "AMC's own rules", "AMC"] as const;
@@ -189,9 +197,9 @@ function instructionDrafts(rows: Rows, header: Row, systemId: string, message: n
   return [...(own.length === 0 ? [] : [draft(rules, own.map(one => one.text).join("\n\n"))]), ...pieces.filter(one => !own.includes(one)).flatMap(one => {
     if (one.name !== PERSONA_SECTION) return [draft(one.name === null ? nameless(one.names ?? []) : ["instruction", one.name === "inherited-system-prompt" ? "The instruction of this helper" : `Other (${one.name})`, "AMC"], one.text)];
     const style = Object.values(ANSWER_STYLES).find(words => one.text.endsWith(words)), said = style === undefined ? one.text : one.text.slice(0, -style.length).trimEnd();
-    // AMC writes the general instruction of an agent from its set-up (src/prompt/promptTemplates.ts).
-    const general = said === NATIVE_DEFAULT_SYSTEM_PROMPT || said.startsWith("AMC Northstar Prompt");
-    return [...(said === "" ? [] : [draft(["instruction", "The instruction of this agent", general ? "AMC, from the set-up of this agent" : "Whoever set up this agent or started this chat"], said)]),
+    const length = generalLength(said), added = said.slice(length).trimStart(), whoever = "Whoever set up this agent or started this chat";
+    return [...(length === 0 ? [] : [draft(["instruction", "The instruction of this agent", "AMC, from the set-up of this agent"], said.slice(0, length))]),
+      ...(added === "" ? [] : [draft(["instruction", length === 0 ? "The instruction of this agent" : "Words added to the instruction", whoever], added)]),
       ...(style === undefined ? [] : [draft(["style", "How it answers", "AMC. You chose it"], style)])];
   })];
 }
@@ -238,7 +246,7 @@ export async function toldInTurn(workspace: string, chat: { readonly sessionId: 
   try { history = authenticatedHistory(workspace, chat.sessionId, chat.agentId); } catch { throw chatUnreadable(); }
   const rows = new Rows(workspace, history.events), questions = questionsOf(rows), asked = message === undefined ? questions.at(-1) : questions.find(one => one.message === message);
   if (asked === undefined) {
-    throw new ToldError("NO_SUCH_MESSAGE", 404, questions.length === 0 ? "This chat has no question yet." : `This chat has ${questions.length === 1 ? "one question" : `${questions.length} questions`}. Name one by its number.`);
+    throw new ToldError("NO_SUCH_MESSAGE", 404, questions.length === 0 ? "This chat has no question yet. The rounds of a goal stand in records of their own." : `This chat has ${questions.length === 1 ? "one question" : `${questions.length} questions`}. Name one by its number.`);
   }
   const { turn } = asked.row;
   if (turn === null) return "copied";
