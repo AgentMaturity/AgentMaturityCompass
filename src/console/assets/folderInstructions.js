@@ -1,5 +1,6 @@
 // What this folder tells the AI: the instruction files in the order in which an AI gets them, why one does not count, and
 // one of them open to read or to change. The server decides which files these are; the page only sends their names back.
+import { draft, keepDraft } from "./chat/bar.js";
 import { start } from "./look/frame.js";
 import { html } from "./look/html.js";
 import { ico } from "./look/icons.js";
@@ -48,7 +49,8 @@ function row(one, s) {
 
 const first = (s) => s.owner && !s.readOnly && s.list.first.length > 0 && html`<section class="f-first"><h2>${s.list.files.length ? "Write one more" : "Write the first one"}</h2>
   <ul>${s.list.first.map(name => html`<li><button type="button" class="f-row" data-act="f-open" data-val="${name}">${ico("plus")}
-    <span><strong>${name}</strong><small>${FOR[name]}</small></span></button></li>`)}</ul></section>`;
+    <span><strong>${name}</strong><small>${FOR[name]}</small></span></button></li>`)}${s.list.first.includes("AGENTS.md") && html`<li><button type="button" class="f-row" data-act="f-ai">${ico("chat")}
+    <span><strong>Let an AI write AGENTS.md</strong><small>Opens a chat that works in this folder, with the task /init in it. Nothing goes out before you send it.</small></span></button></li>`}</ul></section>`;
 
 /** One field for each part that a person may change. AMC's own part stands between them and is no field. */
 const field = (name, part, label, text, rows) => html`<label class="sr" for="f-${part}-${name}">${label}</label>
@@ -84,7 +86,7 @@ function render(s) {
   return html`${notice({ readOnly: s.readOnly })}${lede(...headline(s), list.files.length > 0 ? "An AI that works here reads these files before your question. When two of them disagree, the lower one wins."
       : "An AI that works here reads such a file before your question, for example how to test and what to leave alone.")}
     ${!list.trusted && list.files.length > 0 && html`<section class="pane f-trust"><h2>Decide about this folder</h2>
-      <p>${list.why} Read them first. When you agree with them, type this in the terminal, in this folder.</p>${cmd("amc trust workspace", null)}</section>`}
+      <p>${list.why} Read the files first. An owner who agrees with them trusts the folder on the page Folders, or in the terminal of this folder.</p>${s.owner && !s.readOnly && btn("Open Folders", { to: "./folders", go: true })}${cmd("amc trust workspace", null)}</section>`}
     ${list.switchesBroken && html`<p class="f-broken" role="alert">${ico("alert", 20)}<span>Files were left out here, but the signature of that list is not good. So every file counts.</span></p>`}
     <div class="f-desk"><div>${list.files.length > 0 && html`<h2 class="sr">The files</h2><ol class="f-list">${list.files.map(one => row(one, s))}</ol>`}${first(s)}</div>
       ${paper(s)}</div>${forPro(s)}`;
@@ -107,7 +109,17 @@ async function open(api, name) {
   document.getElementById("f-name")?.focus();
 }
 
+/** The ready task `/init` (src/skills/ready/texts.ts) in a new chat with this folder. The person reads it there and sends it. */
+function letAiWrite(_, button, api) {
+  const page = location.pathname.replace(/\/folder-instructions(?:\.html)?$/, "/chat");
+  if (unsaved(api.state)) return api.toast(`Save ${api.state.file.name} first, or close it without saving.`, { stay: true });
+  if (!["", "/init "].includes(draft("new", page))) return api.toast("Words of yours wait in a new chat already. Send them or take them out first.", { stay: true });
+  keepDraft("new", "/init ", page);
+  location.assign("./chat?chat=new&folder=1");
+}
+
 const acts = {
+  "f-ai": letAiWrite,
   "f-close": (_, button, api) => api.draw({ file: null, result: "" }),
   ...writes({
     "f-save": async (_, form, api) => {

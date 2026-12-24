@@ -38,6 +38,7 @@ pre.f-text{margin-top:18px}
 .f-amc pre{max-height:220px;margin-top:8px;padding:12px 18px;border:1px dashed var(--line-2);border-radius:var(--r-ctl);font-family:var(--mono);font-size:13.5px;line-height:1.5;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .f-trust{max-width:760px;margin-top:28px;padding:22px 26px}
 .f-trust p{margin:6px 0 14px;color:var(--ink-2)}
+.f-trust .cmd{margin-top:14px}
 .f-more{margin-top:52px}
 .f-more .cmd{margin-top:20px}
 .f-more h3{margin:22px 0 8px}

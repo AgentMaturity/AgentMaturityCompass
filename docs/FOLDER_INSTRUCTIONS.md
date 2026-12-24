@@ -18,7 +18,7 @@ The files stand in the order in which an AI gets them. When two of them disagree
 | No room | All files together may have 128 KB. The stronger files came first. |
 | Same text | It is a link to another file of the list, or a copy of it. An AI gets the words once. |
 | Cannot be read | It is a link to another place, a folder, or no text. Or AMC cannot tell for which files a rule counts. |
-| Waits | Nobody trusted this folder on this computer yet, so no AI gets any of these files. Read them, then type `amc trust workspace` in the folder. |
+| Waits | Nobody trusted this folder on this computer yet, so no AI gets any of these files. Read them. Then an owner trusts the folder on the page Folders, or types `amc trust workspace` in the folder. |
 
 Under a file stands what you should look at although it counts: an `@name` that leads nowhere, or a line that looks like planted text. An AI gets a file with such a line as information, not as an instruction.
 
@@ -80,6 +80,10 @@ AMC saves nothing when:
 - AMC runs in agent mode, or the signed records of the workspace do not verify.
 
 Everybody else who may look around reads the list and opens no file. An AI, a session link and the admin token open and change nothing here.
+
+### Let an AI write the first one
+
+While there is no `AGENTS.md`, the page offers "Let an AI write AGENTS.md". It opens a new chat that works in this folder, with the task `/init` in the message field. Add what should stand in the file, choose an AI and send it. The AI looks around in the folder, and AMC asks you before it writes the file. In the terminal chat, type `/init`.
 
 ## What is recorded
 
