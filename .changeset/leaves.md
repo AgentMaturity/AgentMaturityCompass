@@ -16,6 +16,9 @@ An owner can let AMC reach only the AIs, with one switch for the workspace (`pri
 
 `amc settings list --weaker` shows which settings of the workspace make AMC less strict than it came. `amc settings list --at 2026-12-01` shows how they stood at the end of a day, from the signed notes. `--json` now works for `amc settings list`, `get` and `history`.
 
+**Save my things** in the settings and `amc me save` give a person their own chats, the sentences about them and their settings as one zip.
+
 freeze-exception: SH-UI - `amc leaves` Show what AMC sends out of this computer, and to whom.
 freeze-exception: SH-UI - `amc settings history` Show who changed the settings of this workspace.
 freeze-exception: SH-UI - `amc evidence summary` Save one readable page about what happened on some days.
+freeze-exception: SH-UI - `amc me save` Save your chats, the sentences about you and your settings as one zip.

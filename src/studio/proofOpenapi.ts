@@ -48,4 +48,11 @@ function daysSummaryOperations(): Paths {
   ]);
 }
 
-export const proofOperations = (): Paths => ({ ...leavesOperations(), ...settingChangesOperations(), ...signingKeysOperations(), ...daysSummaryOperations() });
+function takeOutOperations(): Paths {
+  return protectedEndpoints("Chats", [
+    { method: "GET", path: "/chats/take-out", summary: "Save everything of yours as one zip", description: "The chats of the person who signed in with every word, the sentences about them and their settings. No keys and nothing of other people.",
+      download: { "application/zip": { schema: { type: "string", format: "binary" } } }, responses: { "403": { description: "Only an owner or operator who signed in at this computer can save their things." } } }
+  ]);
+}
+
+export const proofOperations = (): Paths => ({ ...takeOutOperations(), ...leavesOperations(), ...settingChangesOperations(), ...signingKeysOperations(), ...daysSummaryOperations() });
