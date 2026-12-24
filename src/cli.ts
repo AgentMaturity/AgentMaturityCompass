@@ -335,6 +335,7 @@ import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, op
 import { VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { homeFolder } from "./setup/homeFolder.js";
 import { success, fold, table } from "./cliFormat.js";
+import { coloursOff } from "./setup/terminalChoices.js";
 import { chatAtTerminal, linkTerminal, prepareFirstChat, registerAccountCommand } from "./cli-account-commands.js";
 import { STARTING, openChat, runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo } from "./setup/frontDoor.js";
 import { ensureInstantVaultMode, type InstantVaultMode } from "./cli/instantVaultMode.js";
@@ -2162,7 +2163,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   if (opts.agent && opts.agent.trim().length > 0) {
     process.env.AMC_AGENT_ID = opts.agent.trim();
   }
-  if (opts.color === false || process.env.NO_COLOR) {
+  if (opts.color === false || process.env.NO_COLOR || (chalk.level > 0 && coloursOff())) {
     process.env.NO_COLOR = "1";
     chalk.level = 0;
   }
