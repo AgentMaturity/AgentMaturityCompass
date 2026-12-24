@@ -169,7 +169,7 @@ function drawFrame(now, keep) {
   document.body.insertAdjacentHTML("beforeend", String(BOXES));
   startBoxes();
   const { redraw: redrawLand } = lightUp(world);
-  new MutationObserver(redrawLand).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  new MutationObserver(redrawLand).observe(document.documentElement, { attributeFilter: ["data-theme", "data-look-accent"] });
   addEventListener("scroll", () => world.classList.toggle("scrolled", scrollY > 12), { passive: true });
   window.addEventListener("amc-requests-changed", () => {
     forgetPendingCount();
