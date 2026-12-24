@@ -32,6 +32,8 @@ A page that you print or keep as a PDF has dark words on white, also when AMC is
 - **Colour of AMC** gives the console another colour: teal, blue, violet, pink or grey. Amber still means that something waits, and red still means stop. The sign and the seal of AMC stay green.
 - **Stronger contrast** (Pro) makes words and lines stand out more in AMC alone. **Like your computer** follows the wish that you set for the whole computer.
 - **Letters** (Pro) are the ones of your computer, or letters with serifs. In **A font of your own** you write the name of a font that is on your computer, for example OpenDyslexic. AMC says below the field whether your browser has it. Some browsers hide the fonts that you installed yourself. AMC never loads a font from the web.
+- **Width of an answer** (Pro) makes a chat wide, for tables and code, or narrow, for short lines.
+- **Lists and tables** (Pro) can be tight, so that more lines stand on the screen. Buttons keep their size.
 - **Order of a date** and **Clock** (Pro) decide how the pages write a day and a time. At the start they follow your computer. The month is always a word, or the year stands first, so nobody can mix up day and month. Times use the time zone of your computer. Signed records keep their exact world time.
 - **Easy to tell apart**, in the same list, is for people who mix up red and green. Good is blue, waiting is yellow, and stop is orange in the dark look and brown in the light one.
 

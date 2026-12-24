@@ -147,6 +147,7 @@
 .h-chat strong {display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .h-then,.h-lanes,.h-row,.h-cost,.h-desk,.h-work>div {min-width:0}
 .row {display:flex;gap:16px;align-items:center;border-top:1px solid var(--line-2);padding:16px 4px}
+[data-look-density=tight] .row {padding-block:6px}
 .row-main {flex:1;min-width:0;display:grid;gap:4px}
 .row:hover strong,.h-chat:hover strong {text-decoration:underline}
 .stack {position:relative;padding:18px 38px 38px;isolation:isolate}

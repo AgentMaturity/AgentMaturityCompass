@@ -13,6 +13,9 @@
   --font: var(--letters); /* with "A font of your own" its name stands in front (pageTransition.js) */
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
+  --measure: 780px; /* the width of an answer (look.line-width) */
+  --row: 12px; /* the room above and below a line of a table (look.density) */
+
   --r-paper: 6px;
   --r-ctl: 12px;
   --r-card: 22px;
@@ -370,3 +373,8 @@
     --t-mid: 0ms;
   }
 }
+
+/* "Width of an answer" and "Lists and tables" (Settings, Look and reading). Long lists have their own line for Tight. */
+[data-look-line-width=narrow] { --measure: 620px; }
+[data-look-line-width=wide] { --measure: 1060px; }
+[data-look-density=tight] { --row: 6px; }

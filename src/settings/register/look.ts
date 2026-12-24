@@ -44,6 +44,16 @@ export const LOOK_SETTINGS = {
     find: "time hours am pm 12 24 format", page: true, pro: true, takesEffect: "now",
     control: { kind: "choice", values: { auto: "As on this computer", "24h": "24 hours, 18:13", "12h": "12 hours, 6:13 PM" }, default: "auto" }
   },
+  "look.line-width": {
+    group: "look", title: "Width of an answer", help: "How wide a chat is. Wide shows more of a table or of code at once. Narrow keeps lines short for the eye.",
+    find: "line length column wide narrow chat code measure", page: true, pro: true, takesEffect: "now",
+    control: { kind: "choice", values: { normal: "Normal", narrow: "Narrow", wide: "Wide" }, default: "normal" }
+  },
+  "look.density": {
+    group: "look", title: "Lists and tables", help: "Tight shows more lines at once: records, runs, agents and every table. Buttons keep their size.",
+    find: "density compact tight roomy rows spacing", page: true, pro: true, takesEffect: "now",
+    control: { kind: "choice", values: { roomy: "Roomy", tight: "Tight" }, default: "roomy" }
+  },
   "look.glass": {
     group: "look", title: "See-through panels", help: "Off makes the panels solid. Some people read that more easily.", find: "glass blur transparency transparent", page: true, takesEffect: "now",
     control: { kind: "switch", default: true }

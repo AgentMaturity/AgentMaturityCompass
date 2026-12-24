@@ -86,7 +86,7 @@
 .page .table-wrap, .page pre { max-width: 100%; overflow: auto; }
 .page table { line-height: 1.5; }
 .page caption { padding: 14px; text-align: start; font-weight: 600; }
-.page :is(th, td) { padding: 14px; }
+.page :is(th, td) { padding: calc(var(--row) + 2px) 14px; }
 .page tr:last-child > :is(td, th) { border-bottom: 0; }
 .page pre, .page code { font-size: 15px; }
 .page pre { white-space: pre-wrap; margin-bottom: 0; }

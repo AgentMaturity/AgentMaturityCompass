@@ -90,6 +90,7 @@ form textarea{resize:vertical}
 .r-list{display:grid;margin-top:24px;grid-template-columns:minmax(0,1fr);overflow:hidden}
 .r-list:empty{display:none}
 .r-list .btn{justify-content:flex-start;text-align:left;border:0;border-radius:0;background:none;min-height:64px;padding:14px 24px}
+[data-look-density=tight] .r-list .btn{min-height:44px;padding-block:6px}
 .r-list .btn+.btn{border-top:1px solid var(--line)}
 .r-list .btn:is(:hover,:focus-visible){background:var(--hover)}
 .r-list .btn:focus-visible{outline-offset:-4px}
