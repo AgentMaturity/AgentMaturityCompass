@@ -19,10 +19,11 @@ export function forOneStart(set: readonly string[] = []): Choices {
     if (at < 1) throw new AskRefusal("Type a name, = and a value behind --set, for example: --set chat.effort=high");
     if (!isSettingId(name)) {
       if (keptSetting(name) !== undefined) throw new AskRefusal(`${name} counts for everybody in this folder, not for one chat. An owner changes it with: amc settings set ${name}`);
-      const close = findClosest(name, SETTING_IDS.filter(id => settingAt(id).chat === true))[0];
+      const close = findClosest(name, SETTING_IDS.filter(id => settingAt(id).chat === true && settingAt(id).once !== true))[0];
       throw new AskRefusal(`AMC has no setting with the name ${name}. ${close === undefined ? "See all names with: amc settings list" : `Did you mean ${close}?`}`);
     }
     const setting = settingAt(name), value = typed(setting, setting.control.kind === "list" || setting.control.kind === "map" ? word.slice(at + 1).split(",") : [word.slice(at + 1).trim()]);
+    if (setting.once === true) throw new AskRefusal(`${name} is a choice for a new chat on the page of AMC. A chat in the terminal cannot take it.`);
     if (setting.chat !== true) throw new AskRefusal(`${name} belongs to "${SETTING_GROUPS[setting.group].title}". It has no meaning for one chat.`);
     assertValue(name, value);
     return [name, value];

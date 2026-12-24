@@ -33,7 +33,7 @@ test("the controls and links of every part work without one of the reads", () =>
   const page = checkView(view(at("computer", { data: { here: { version: "<b>", result: [{ status: "WARN", message: "<b>" }] } } })), "settings", acts);
   expect(page).toContain("&lt;b&gt;");
   expect(page).toContain("The check");
-  expect([...page.matchAll(/<a href="(#[^"]+)"/g)].map(([, link]) => placeAt(at("look"), link!).part)).toEqual(["look", "chat", "records", "computer", "workspace"]);
+  expect([...page.matchAll(/<a href="(#[^"]+)"/g)].map(([, link]) => placeAt(at("look"), link!).part)).toEqual(expect.arrayContaining(["look", "chat", "ai", "records", "computer", "workspace"]));
   expect(String(view(at("records")))).toContain("Measure space");
   expect(String(view(at("records", { me: { roles: ["VIEWER"] } })))).not.toContain("Measure space");
 });

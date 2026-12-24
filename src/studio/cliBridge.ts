@@ -229,7 +229,8 @@ function listsActivityOnly(argv: readonly string[]): boolean {
 function ownPersonCommand(argv: readonly string[]): string | null {
   const [command = "", sub = ""] = commandWords(argv);
   if (command === "me" || command === "settings") return command;
-  if (command === "session" && ["open", "rename", "away", "back", "find", "project"].includes(sub)) return `session ${sub}`;
+  if (command === "session" && ["open", "rename", "away", "back", "find", "project", "commit"].includes(sub)) return `session ${sub}`;
+  if ((command === "models" && sub === "first") || (command === "folders" && sub === "open")) return `${command} ${sub}`;
   if (command === "sessions" && sub === "list" && !listsActivityOnly(argv)) return "sessions list";
   return command === "usage" && argv.some(word => /^(--by=)?project$/.test(word)) ? "usage --by project" : null;
 }
@@ -259,15 +260,14 @@ function fullRefusal(req: CliExecRequest): CliBridgeRefusal | null {
   // Only an actual revoke verb can make "protect" an operand here. Never discard option values to decide that.
   if (inOrder("credentials bind-search")) return malformed("Manage private tool credentials from the operator terminal.");
   if (inOrder("user protect") && argv.slice(0, 2).join(" ") !== "user revoke") return malformed("Issue a pairing code from the operator terminal.");
-  const dangerous = [...DANGEROUS_COMMANDS, ...DANGEROUS_COMMAND_ALIASES].find(inOrder);
-  if (dangerous && req.confirm !== true) return malformed(`dangerous command "${dangerous}" requires confirm:true`);
-
   // First, or after one value of a program-level option (`--agent default quickscore`). Not anywhere: a refusal has no
   // override, and a later argument may legitimately be the word `setup`.
   const interactive = INTERACTIVE_COMMANDS.find(p => at(p, 0) || at(p, 1));
   if (interactive) {
     return malformed(`interactive command "${interactive}" cannot run headless via API — use --non-interactive flag or equivalent API endpoint`);
   }
+  const dangerous = [...DANGEROUS_COMMANDS, ...DANGEROUS_COMMAND_ALIASES].find(inOrder);
+  if (dangerous && req.confirm !== true) return malformed(`dangerous command "${dangerous}" requires confirm:true`);
   return null;
 }
 

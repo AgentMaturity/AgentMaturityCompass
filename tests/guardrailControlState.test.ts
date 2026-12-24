@@ -496,7 +496,7 @@ describe("signed guardrail control state", () => {
       body: null
     });
     expect(wrongShape.status).toBe(400);
-    expect(wrongShape.json.error).toBe("Invalid guardrail request body");
+    expect(wrongShape.json.error).toBe("The body has to be a JSON object");
 
     const oversized = await callApi({
       workspace: ws,

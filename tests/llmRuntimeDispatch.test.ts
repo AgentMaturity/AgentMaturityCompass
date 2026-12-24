@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { answerWriters } from "../src/session/answerWriters.js";
+import { modelsAnswered } from "../src/session/reportedModel.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
 import type { CredentialRef } from "../src/credentials/credentialRef.js";
@@ -278,6 +280,22 @@ describe("P3.1 — the LLM adapter seam dispatches, records, and fails typed", (
       { eventId: block.id, ordinal: 0, kind: "text", status: "completed", reason: null }
     ]);
     expect(events(h.sessionId).some((event) => event.event_type === "request/failure")).toBe(false);
+  });
+
+  test("the row that ends a request keeps the model that the provider named, or that it named none", async () => {
+    const h = harness();
+    const answer = anthropicTextStream({ text: ["Hi"], inputTokens: 1, outputTokens: 1 });
+    const named = answer.map((frame) => ({ ...frame, data: frame.data.replace('"message":{', `"message":{"model":"${MODEL}-20261101",`) }));
+    const leaking = answer.map((frame) => ({ ...frame, data: frame.data.replace('"message":{', `"message":{"model":"${KEY_VALUE}",`) }));
+    const upstream = stubUpstream([() => okStream(named), () => okStream(answer), () => okStream(leaking)]);
+    const { runtime } = runtimeFor({ harness: h, transport: upstream.transport });
+    for (let n = 0; n < 3; n++) await drain(runtime.stream(callSpec(h)));
+    const rows = events(h.sessionId), ends = rows.filter((row) => row.event_type === "request/response");
+    expect(ends.map((row) => metaOf(row).reportedModel)).toEqual([`${MODEL}-20261101`, null, undefined]);
+    expect(JSON.stringify(rows)).not.toContain(KEY_VALUE);
+    expect(modelsAnswered(rows)).toEqual([
+      { providerId: PROVIDER, asked: MODEL, answered: `${MODEL}-20261101`, requests: 1 }, { providerId: PROVIDER, asked: MODEL, answered: null, requests: 1 }]);
+    expect([...answerWriters(rows).values()].map(({ model, answered }) => [model, answered])).toEqual([[MODEL, `${MODEL}-20261101`], [MODEL, null], [MODEL, undefined]]);
   });
 
   test("NEGATIVE: a finish that precedes usage is refused, and the refusal is durable", async () => {

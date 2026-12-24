@@ -150,9 +150,13 @@ Each bucket reports request counts (reported, unreported, synthetic, failed, pen
 
 Requests from sessions stamped as case executions (their rows carry `caseExecution`, as every session the experiments' trial runner opens does) are left out by default. The text report then says how many in one line, and `--json` carries `excluded: { requests, reason: "case-execution" }`; the count covers only requests inside the window and the `--agent` filter. `--include-eval` counts them, and `excluded.requests` is then 0. A store that holds only such sessions reports zero totals and the excluded count, not an error. Budgets read the same rows without this filter, so their counts include these requests, and so does the per-agent cost on the fleet page. Schema `amc.usage-report/v1` had no `excluded` field and counted these requests.
 
+`--by model` adds one line for each model: how often people took its answer when two AIs answered the same question side by side in Chat. AMC signs each choice in the list of what people did, with the two chats and the names of the AIs and without any words. The line counts everybody in the workspace. Below five such questions it says `Too few to say`. When that list does not check out, it says so and gives no number. `--json` carries `taken` with `asked` and `taken` for each model, or `null` when the list does not check out. No line says which AI is better for others.
+
 `amc costs show` is unchanged and reads imported external traces, not native sessions. `amc budgets status` keeps today's budget view with tool counts.
 
 Limit: the report scans every row (the verified path); an indexed path is deferred (D-05).
+
+`amc usage --left [--json]` is a different question: what is left at your AI companies. It asks each company whose key AMC has. OpenRouter tells it for the key, DeepSeek for the account. For every other company AMC prints the company's own page, because the company does not tell AMC. AMC never works the number out from its own records, keeps no answer, and shows no number when the answer has another form than expected. The other options do not go with `--left`.
 
 ## `amc trace query`: fixed questions over session rows
 

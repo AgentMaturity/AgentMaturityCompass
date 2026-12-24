@@ -25,6 +25,9 @@ function whose(workspace: string): string {
 export function shown({ control }: Pick<Setting, "control">, value: SettingValue | null): string {
   return control.kind === "choice" && value !== null ? `${String(value)} (${inWords(control, value)})` : inWords(control, value);
 }
+/** The values of a setting that takes only certain ones, each with its words. */
+const choicesOf = ({ control }: Pick<Setting, "control">): readonly (readonly [string, string])[] =>
+  control.kind === "choice" || control.kind === "list" ? Object.entries(control.values ?? {}) : [];
 
 const ON_OFF: Readonly<Record<string, boolean>> = { on: true, yes: true, true: true, off: false, no: false, false: false };
 
@@ -47,14 +50,14 @@ const short = (row: Row): string => `${row.id}  ${shown(row, row.value)}${FROM[r
 
 /** Every word must be found somewhere in the setting. */
 function found(row: Row, words: readonly string[]): boolean {
-  const text = [row.id, row.title, row.help, row.find ?? "", ...(row.control.kind === "choice" ? Object.values(row.control.values) : [])].join(" ").toLowerCase();
+  const text = [row.id, row.title, row.help, row.find ?? "", ...choicesOf(row).map(([, label]) => label)].join(" ").toLowerCase();
   return words.every(word => text.includes(word.toLowerCase()));
 }
 
 function whole(row: Row): string {
   const { control } = row;
   return [short(row),
-    ...(control.kind === "choice" ? [`   Choices: ${Object.entries(control.values).map(([value, label]) => `${value} (${label})`).join(", ")}`] : []),
+    ...(choicesOf(row).length > 0 ? [`   Choices: ${choicesOf(row).map(([value, label]) => `${value} (${label})`).join(", ")}`] : []),
     ...(control.kind === "number" ? [`   From ${control.min} to ${control.max}`] : []),
     `   Without your choice: ${shown(row, control.default)}`, `   Counts: ${row.takesEffect.toLowerCase()}`,
     ...("file" in row ? [`   For everybody in this workspace. It stands in ${row.file} under ${row.at}, and only an owner changes it.`] : []),

@@ -3,12 +3,25 @@ import inquirer from "inquirer";
 import { openStore, readSecretFromStdinOrPrompt } from "../cli-credentials-commands.js";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { keepNamedKey } from "../llm/companyKeys.js";
+import { STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
+import { chatStartOf } from "../studio/chatStart.js";
+import { aiName } from "../you/aboutYouCompanies.js";
+import { terminalPerson } from "../you/aboutYouPerson.js";
 import { inspectNativeFirstUse } from "./nativeFirstUseGuide.js";
-import { workspaceModelFamilies, type ChatSetupDeps } from "./nativeChatSetup.js";
+import { workspaceModelFamilies, type ChatSetupDeps, type UsualAi } from "./nativeChatSetup.js";
 
 /** Ctrl-C at an inquirer question rejects; chat treats it as a cancelled question. */
 async function orNull<T>(question: () => Promise<T>): Promise<T | null> {
   try { return await question(); } catch { return null; }
+}
+
+/** The order that the person at this terminal keeps. A file or an account that AMC cannot check chooses nothing. */
+export async function usualAis(workspace: string): Promise<readonly UsualAi[]> {
+  const order = chatStartOf(terminalPerson(workspace))?.ais ?? [];
+  if (order.length === 0) return [];
+  const { refusedChatRoutes } = await import("../studio/chatNext.js");
+  const refused: ReadonlySet<string> = refusedChatRoutes(workspace, STUDIO_TRIAL_PROVIDERS.filter(id => order.some(({ provider }) => provider === id)));
+  return order.map(({ provider, model }) => ({ provider, model, name: aiName(provider), refused: refused.has(provider) }));
 }
 
 export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDeps {
@@ -28,6 +41,7 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
         await store.close();
       }
     },
-    modelFamilies: workspaceModelFamilies
+    modelFamilies: workspaceModelFamilies,
+    usual: usualAis
   };
 }

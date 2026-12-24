@@ -35,6 +35,8 @@ export function generatePythonSdkPackage(sdkDir?: string): PythonSdkPackage {
 
   const sourceFiles = [
     { name: "amc_sdk/__init__.py", description: "Public agent imports" },
+    { name: "amc_sdk/approval_watch.py", description: "Watching for a question that waits" },
+    { name: "amc_sdk/ask.py", description: "One question to an AI" },
     { name: "amc_sdk/client.py", description: "Agent client" },
     { name: "amc_sdk/execution.py", description: "Execution status" },
     { name: "amc_sdk/industry.py", description: "Industry packs" },

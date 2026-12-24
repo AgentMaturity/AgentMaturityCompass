@@ -4,29 +4,25 @@ import { STUDIO_LOCAL_PROVIDERS } from "../../llm/studioProviders.js";
 import { aiName } from "../../you/aboutYouCompanies.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { listChats } from "../nativeInteractiveNavigation.js";
-import { aiList, type AiChoice } from "./aiList.js";
+import { aiList, sameAi, type AiChoice } from "./aiList.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 import { turned } from "./own.js";
 
 /** Who gets the words. */
 export const companyName = (provider: string): string => AI_COMPANIES.find(one => one.id === provider)?.name ?? aiName(provider);
-const same = (one: AiChoice, other: AiChoice | null): boolean => one.provider === other?.provider && one.model === other.model;
 
-/** The list, with the AIs of the last chats first. Null when the person takes nothing. */
-async function fromList({ workspace, agentId, provider, model, say, pick, own }: ChatCommandView, only?: string): Promise<AiChoice | null> {
+/** Null when the person takes nothing. */
+async function fromList(chat: ChatCommandView, only?: string): Promise<AiChoice | null> {
+  const { provider, model, say, pick, own } = chat;
   const now = provider === "stub" || model === null ? null : { provider, model };
   say(now === null ? "This chat uses made-up answers now." : `This chat goes to ${now.model} (${companyName(provider)}) now.`);
-  const { credentialsHome: home, credentialsFile: file } = own;
-  const asked = await own.until("Asking the companies for their AIs", aiList(workspace, { ...(home === undefined ? {} : { home }), ...(file === undefined ? {} : { file }) }));
+  const asked = await own.until("Asking the companies for their AIs", aiList(chat));
   if (asked === null) return null;
-  const ais = asked.ais.filter(ai => only === undefined || ai.provider === only), { problems } = asked;
-  problems.forEach(say);
-  const used = listChats(workspace, agentId).map(row => row.ai);
-  const first = used.filter((ai, at): ai is AiChoice => ai !== null && used.findIndex(one => one !== null && same(ai, one)) === at && ais.some(one => same(one, ai)));
-  const rows = [...first, ...ais.filter(ai => !first.some(one => same(one, ai)))].filter(ai => !same(ai, now));
+  asked.problems.forEach(say);
+  const rows = asked.ais.filter(ai => (only === undefined || ai.provider === only) && !sameAi(ai, now));
   if (rows.length === 0 && only !== undefined) { say(`AMC has no list of the AIs of ${companyName(only)}. Type the name too, as in /model mistral mistral-large-latest.`); return null; }
   if (rows.length === 0) { say("There is no other AI to choose. AMC lists the AIs of each company whose key it has, and of the programs that run on this computer. amc credentials set ANTHROPIC_API_KEY saves a key. If you know the name, type it: /model <name>."); return null; }
-  return pick("Which AI?", rows.map(ai => ({ name: `${ai.model} · ${companyName(ai.provider)}`, value: ai })));
+  return pick("Which AI?", rows.map(({ provider: from, model: id, called }) => ({ name: `${called === undefined ? "" : `${called} · `}${id} · ${companyName(from)}`, value: { provider: from, model: id } })));
 }
 
 export const model: ChatCommand = {

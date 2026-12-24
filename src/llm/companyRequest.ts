@@ -1,6 +1,6 @@
 /**
  * The requests AMC makes to an AI company besides the chats: its list of models, one question that shows whether it
- * accepts a key, and the swap that ends a sign-in with OpenRouter. Model servers on this computer are asked for their list
+ * accepts a key, what is left on a key, and the swap that ends a sign-in with OpenRouter. Model servers on this computer are asked for their list
  * the same way. The organisation's rules, the workspace's rules and the stop switch come first. The address is fixed. A
  * key travels in a header, never in the address, and no error carries what the company answered: an answer can repeat the
  * request.
@@ -11,8 +11,9 @@ import { loadManagedState } from "../managed/managedPolicy.js";
 import { checkEgress } from "../residency/checkEgress.js";
 import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import { containsCredential } from "./adapter/credentialGuard.js";
-import { chatModels, companyListFor, readListPage, type CompanyList, type CompanyModel, type ListPage } from "./companyModels.js";
+import { chatModels, companyListFor, keepEnds, readListPage, type CompanyList, type CompanyModel, type ListPage } from "./companyModels.js";
 import { nativeRouteDefaults } from "./nativeRouteDefaults.js";
+import { studioProxyProblem } from "../studio/firmProxy.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "./providers/ollamaContract.js";
 
 export const modelId = z.string().min(1).max(512).refine(value => !/[\s\u0000-\u001f\u007f]/u.test(value));
@@ -44,10 +45,15 @@ interface CompanyRequest {
   readonly key: string | null; readonly signal: AbortSignal;
 }
 
-/** Throws when a rule or the stop switch forbids this address. */
+/** The proxy of a firm that this program cannot use, or was started without. */
+export class ProxyUnusable extends Error {}
+
+/** Throws when a rule or the stop switch forbids this address, or when the question would go around the proxy of a firm. */
 export function assertMayAsk(workspace: string, providerId: string, url: string): void {
   assertManagedDirectModel(loadManagedState(), { providerId, model: null, url, listing: true }); // HP-22
   checkEgress({ workspace, channel: "provider", url, providerId });
+  const around = studioProxyProblem(workspace, process.env, providerId);
+  if (around !== null) throw new ProxyUnusable(around);
 }
 
 /** The one way out: nothing is sent where `assertMayAsk` throws, and no answer can send AMC to another address. */
@@ -130,6 +136,7 @@ export async function listCompanyModels(workspace: string, providerId: string, k
     }
   } catch (error) { if (listed.size === 0) throw error; }
   const { models, suggested } = chatModels(request.list, [...listed].map(([id, row]) => ({ id, row })));
+  keepEnds(providerId, models);
   return { models: models.map((model) => containsCredential(model.name, key) || !shown.safeParse(model.name).success ? { ...model, name: model.id } : model), suggested, complete };
 }
 
@@ -141,4 +148,13 @@ export async function askWithKey(workspace: string, providerId: string, key: str
   const says = response.status === 400 ? await readBoundedResponseText(response, 65_536, { missing: "", overflow: "" }).catch(() => "") : "";
   if (response.status !== 400) try { await response.body?.cancel(); } catch { /* only the status counts */ }
   return { status: response.status, says };
+}
+
+/** One question at a fixed path of the company, with this key. Its answer is null unless it is a small piece of JSON. */
+export async function askPath(workspace: string, providerId: string, key: string, path: string): Promise<{ readonly status: number; readonly answer: unknown }> {
+  const request = fixedRequest(workspace, providerId, key);
+  if (request === null) throw new Error("AMC knows no address for this company.");
+  const response = await ask(request, path, {});
+  const text = await readBoundedResponseText(response, 65_536, { missing: "", overflow: "" }).catch(() => "");
+  try { return { status: response.status, answer: JSON.parse(text) as unknown }; } catch { return { status: response.status, answer: null }; }
 }

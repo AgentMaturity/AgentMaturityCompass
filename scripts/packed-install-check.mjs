@@ -149,7 +149,7 @@ export function packedInstallCheck({ root = process.cwd(), build = true, keep = 
       const exported = run("installed CLI exports the Python SDK", amc, ["python-sdk", "--out", target], { cwd: consumer, env: isolated });
       if (!exported.ok) return false;
       for (const file of ["pyproject.toml", "README.md", "BRIDGE.md", "amc_middleware.py", "tests/test_amc_client.py",
-        "amc_sdk/__init__.py", "amc_sdk/py.typed", "amc_sdk/client.py", "amc_sdk/execution.py", "amc_sdk/industry.py", "amc_sdk/mcp_status.py", "amc_sdk/proof.py",
+        "amc_sdk/__init__.py", "amc_sdk/py.typed", "amc_sdk/approval_watch.py", "amc_sdk/ask.py", "amc_sdk/client.py", "amc_sdk/execution.py", "amc_sdk/industry.py", "amc_sdk/mcp_status.py", "amc_sdk/proof.py",
         "amc_client/__init__.py", "amc_client/py.typed", "amc_client/client.py", "amc_client/middleware.py"]) {
         if (!existsSync(join(target, file)) || !readFileSync(join(target, file)).equals(readFileSync(join(root, "sdk/python", file)))) {
           console.error(`FAIL Python SDK export missing or differs from source: ${file}`);

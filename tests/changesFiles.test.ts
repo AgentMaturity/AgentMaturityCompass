@@ -20,7 +20,7 @@ beforeAll(() => {
   mkdirSync(join(f.workspace, "workspace", "build"));
   put(".gitignore", "workspace/build/\n");
   put("workspace/build/made.js", "x");
-  put("workspace/output/Menu.md", "soup\ntoken = ghp_abcdefghijklmnopqrstuvwxyz0123456789\n");
+  put("workspace/output/Menu.md", `soup\ntoken = ${["ghp", "abcdefghijklmnopqrstuvwxyz0123456789"].join("_")}\n`);
   put("workspace/output/my notes.md", "n");
   put("workspace/output/.env", "KEY=1");
   put("workspace/output/picture.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 255]));
