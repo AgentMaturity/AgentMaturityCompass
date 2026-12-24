@@ -19,6 +19,7 @@ import { column, columnLook, find, firstWords, nameOfChat } from "./chat/list.js
 import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
 import { newsActs, noteNews, watchOthers } from "./chat/news.js";
+import { projectActs } from "./chat/project.js";
 import { privateActs, promise, stillOpen } from "./chat/private.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
@@ -275,6 +276,7 @@ const acts = {
   ...saveActs,
   ...newsActs,
   ...privateActs,
+  ...projectActs,
   ...wayActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   send(_, __, api) {
