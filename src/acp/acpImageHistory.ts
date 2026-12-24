@@ -1,4 +1,4 @@
-import { assertNativeImageBytes } from "../attachments/nativeImageInput.js";
+import { assertNativeFileBytes } from "../attachments/nativeImageInput.js";
 import { assertNativeAudioBytes, NATIVE_AUDIO_INPUT_FORMAT } from "../attachments/nativeAudioInput.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { resolveSpilledInputPayload } from "../session/spill/spillInput.js";
@@ -50,7 +50,7 @@ export function projectAcpAttachment(workspace: string, event: EvidenceEvent, hi
       type: "audio", mimeType: meta.mimeType, data: bytes.toString("base64")
     } };
   }
-  try { assertNativeImageBytes(bytes, meta.mimeType); }
+  try { assertNativeFileBytes(bytes, meta.mimeType); }
   catch { return refuse("evidence-inconsistent"); }
   // Only standard ACP content fields. Filenames and signed provenance remain in
   // the evidence, not fabricated protocol fields. No optional URI is fetched.

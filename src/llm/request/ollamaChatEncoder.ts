@@ -1,4 +1,4 @@
-import { assertNativeImageBytes, MAX_NATIVE_IMAGES, MAX_NATIVE_IMAGE_INPUT_BYTES } from "../../attachments/nativeImageInput.js";
+import { assertNativeImageBytes, MAX_REQUEST_IMAGES, MAX_REQUEST_IMAGE_BYTES } from "../../attachments/nativeImageInput.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import { OLLAMA_CHAT_ID, OLLAMA_CHAT_VERSION, OLLAMA_WIRE_CONTRACT, ollamaArray, ollamaFail,
@@ -76,7 +76,7 @@ export const ollamaChatEncoder: RequestEncoder = Object.freeze({
             if (!OLLAMA_WIRE_CONTRACT.imageMimeTypes.some(type => type === part.mediaType)) ollamaFail("this Ollama version supports original PNG/JPEG/WebP only");
             if (sha256Hex(part.bytes) !== part.sha256) ollamaFail("image bytes disagree with their signed digest");
             imageBytes += part.bytes.length;
-            if (++imageCount > MAX_NATIVE_IMAGES || imageBytes > MAX_NATIVE_IMAGE_INPUT_BYTES) ollamaFail("image history exceeds native bounds; no truncation was performed");
+            if (++imageCount > MAX_REQUEST_IMAGES || imageBytes > MAX_REQUEST_IMAGE_BYTES) ollamaFail("image history exceeds native bounds; no truncation was performed");
             messages.push(canonicalize({ role: "user", content: "", images: [part.bytes.toString("base64")] }));
           } else ollamaFail("user input requires text or original images");
           continue;

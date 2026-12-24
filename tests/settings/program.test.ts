@@ -10,7 +10,7 @@ const CLAUDE = { provider: "anthropic", model: "claude-opus-5" } as const, SAMPL
 const task = (more: Partial<NativeTaskDescriptor> = {}): NativeTaskDescriptor => ({ kind: "amc/studio-native-task/v1", taskId: "task", principalId: `session:LOCAL_USER:${PERSON}`, agentId: "default", demo: false, sessionId: null,
   ...CLAUDE, tools: "none", toolsDigest: null, maxSteps: 4, maxTokens: 900, createdAt: 1, updatedAt: 1, revision: 1, pendingTurn: true, closed: false, submissions: [], ...more });
 const launch = (more: Partial<NativeTaskDescriptor> = {}, setup: Partial<ChatProgram> = {}): AMCNativeClientOptions =>
-  chatProgram({ workspace: "/work", command: ["amc"], task: task(more), environment: { HOME: "/home" }, systemPrompt: null, unconfinedShell: false, ...setup });
+  chatProgram({ workspace: "/work", command: ["amc"], task: task(more), environment: { HOME: "/home" }, systemPrompt: null, unconfinedShell: false, monthUsd: null, ...setup });
 
 test("from the record alone, with the name of the key and never the key", () => {
   expect(launch()).toEqual({ workspace: "/work", command: ["amc"], env: { HOME: "/home", [NATIVE_TASK_INITIATOR_ENV]: `LOCAL_USER:${PERSON}` }, ...CLAUDE, agentId: "default", tools: "none",

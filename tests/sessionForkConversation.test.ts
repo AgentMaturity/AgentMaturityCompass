@@ -13,6 +13,7 @@ import { openSessionEventStore } from "../src/persistence/openSessionEventStore.
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { forkSession, SessionResumeRefused } from "../src/session/sessionResume.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { readPersonWords } from "../src/session/spill/spillInput.js";
 import { extractEnvelope } from "../src/session/sessionTypes.js";
 import { resolveSpillPath } from "../src/session/spill/spillStore.js";
 import { extractSpillRef } from "../src/session/spill/spillTypes.js";
@@ -313,6 +314,14 @@ describe.each(["sqlite", "jsonl"] as const)("verified conversation fork (%s)", b
 });
 
 describe("a conversation fork keeps the controls resume enforces (secsweep 2026-10-31)", () => {
+  test.each(["sqlite", "jsonl"] as const)("a long message goes into the copy word for word, under a name of its own (%s)", backend => {
+    const root = workspace(backend), parent = open(root), words = `${"A line that stands far above one signed row. ".repeat(4500)}The end.`;
+    parent.recordSystemPrompt("Answer in one line."); textTurn(parent, words, "Read."); parent.close({ reason: "completed" });
+    const child = fork(root, parent.sessionId, { inheritConversation: true });
+    const rows = stored(root, child.service.sessionId), long = rows.find(row => row.event_type === "user/message")!;
+    expect(readPersonWords(root, long, rows)).toEqual({ status: "ok", bytes: Buffer.from(words) });
+    expect(extractSpillRef(long.meta_json)!.locator).not.toBe(extractSpillRef(stored(root, parent.sessionId).find(row => row.event_type === "user/message")!.meta_json)!.locator);
+  });
   test("a session a policy hook stopped cannot be continued by forking its conversation; a lineage-only fork still can", () => {
     const root = workspace("sqlite"), parent = open(root);
     textTurn(parent, "first");

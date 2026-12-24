@@ -20,7 +20,7 @@ import { NATIVE_ORDERED_INPUT_FORMAT } from "../attachments/nativeOrderedInput.j
 import { NATIVE_AUDIO_INPUT_FORMAT } from "../attachments/nativeAudioInput.js";
 import { acpSupportsAudioInput, audioPrompt } from "./acpAudioInput.js";
 import { ACP_AVAILABLE_COMMANDS_CONTRACT, ACP_RUNTIME_META_KEY, ACP_THOUGHT_UPDATES_CONTRACT, acpPromptInputFormat, acpPromptClientRequestId, assertAcpPromptFields, nativeAcpCapabilities, type AcpAgentSession, type AcpApprovalRaisedHook, type AcpAvailableCommand, type AcpForkSessionFactory } from "./acpRuntimeContracts.js";
-import { acpForkWords, prepareAcpHistory, assertAcpForkLineage } from "./acpHistoryContinuity.js";
+import { acpForkWords, acpWithoutHistory, prepareAcpHistory, assertAcpForkLineage } from "./acpHistoryContinuity.js";
 import { readAcpSessionUpdatePage } from "./acpSessionUpdatePage.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { projectAcpTurnState, type AcpCommittedTurn } from "./acpSessionPageState.js";
@@ -110,6 +110,7 @@ export interface AcpAgentInit {
   readonly trialGuard?: import("./acpTrial.js").TrialGuard;
   readonly onUnusable?: () => void;
   readonly log?: (message: string) => void;
+  readonly inputBytes?: number;
 }
 
 interface PromptSlot {
@@ -169,8 +170,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
   const loading = new Set<string>();
 
   const connection = createAcpConnection({
-    write: init.write,
-    log,
+    write: init.write, log, ...(init.inputBytes === undefined ? {} : { inputBytes: init.inputBytes }),
     onUnusable: () => {
       if (init.onUnusable) init.onUnusable();
       else void close().catch(() => log("ACP shutdown could not seal all sessions"));
@@ -356,7 +356,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       // Empty: this agent authenticates nothing, because the workspace was
       // decided by whoever spawned the process.
       authMethods: [],
-      agentCapabilities: nativeAcpCapabilities({ route: init.promptRoute, orderedImageInput, audioInput,
+      agentCapabilities: nativeAcpCapabilities({ route: init.promptRoute, ...(init.inputBytes === undefined ? {} : { inputBytes: init.inputBytes }), orderedImageInput, audioInput,
         loadSession: init.resumeSessionFactory !== undefined, forkSession: init.forkSessionFactory !== undefined, keptChats: init.keptChats !== undefined,
         lineageFork: init.lineageForkFactory !== undefined, nativeExecution: init.nativeExecution,
         steerTurn: init.steeringOwner !== undefined, personWaits: init.nativeExecution !== undefined,
@@ -432,7 +432,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
           || sessions.has(request.sessionId)
           || [...sessions.values()].some(entry => entry.session === session)) throw new Error("resume factory returned an incompatible or cancelled session");
       const rows = session.readStoredEvents?.() ?? session.readEvents();
-      const history = prepareAcpHistory({ workspace: init.workspace, session, rows, route: init.promptRoute, orderedImageInput, audioInput });
+      const history = prepareAcpHistory({ workspace: init.workspace, session, rows, route: init.promptRoute, orderedImageInput, audioInput, withoutHistory: acpWithoutHistory(params) });
       const entry: Registered = { session, projected: rows.length, projectedHash: history.head, updateBytes: 0, projectionFailed: false, running: false, releasing: false };
       loadedEntry = entry;
       sessions.set(request.sessionId, entry);
@@ -499,9 +499,9 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       // by this route. This does not substitute a rendered transcript for context.
       if (!lineageOnly) prepareAcpHistory({ workspace: init.workspace, session: { sessionId: request.sessionId,
         promptParts: child.promptParts, promptAudioParts: child.promptAudioParts }, rows: lineage.rows,
-        route: init.promptRoute, orderedImageInput, audioInput });
+        route: init.promptRoute, orderedImageInput, audioInput, withoutHistory: true });
       const history = prepareAcpHistory({ workspace: init.workspace, session: child, rows,
-        route: init.promptRoute, orderedImageInput, audioInput });
+        route: init.promptRoute, orderedImageInput, audioInput, withoutHistory: true });
       sessions.set(child.sessionId, { session: child, projected: rows.length, projectedHash: history.head,
         updateBytes: 0, projectionFailed: false, running: false, releasing: false });
       return { sessionId: child.sessionId, _meta: { [ACP_RUNTIME_META_KEY]: { parentSession: lineage.parent,

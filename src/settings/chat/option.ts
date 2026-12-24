@@ -17,11 +17,13 @@ interface Takes {
 }
 
 /** The options of the program that a setting may set. Who may do what is never among them. */
-export type ProgramOptions = Partial<Pick<AMCNativeClientOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "commandMinutes" | "commandOutputKb">>;
+export type ProgramOptions = Partial<Pick<AMCNativeClientOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "commandMinutes" | "commandOutputKb" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoCompact" | "stop">>;
 
 interface ChatOption<K extends SettingId> {
   /** Without it the setting works the same way with every AI. */
-  readonly takes?: (ai: ChatAi) => Takes;
+  readonly takes?: (ai: ChatAi) => Takes | undefined;
+  /** The part of a kept value that is about this AI, or null when none is. Only that part goes into the record of the chat. */
+  readonly narrow?: (ai: ChatAi, value: ValueOf<K>) => ValueOf<K> | null;
   readonly program: (provider: string, value: ValueOf<K>) => ProgramOptions;
 }
 export type ChatOptions = { readonly [K in SettingId]?: ChatOption<K> };

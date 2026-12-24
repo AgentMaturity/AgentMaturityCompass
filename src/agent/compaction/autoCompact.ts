@@ -4,7 +4,8 @@
  * Deterministic first: old, large tool results are replaced by a fixed pointer
  * naming their bytes, digest and source row. Only when that is not enough does
  * one extra `compaction-summary` step ask the model to summarize the oldest
- * completed turns, through the normal request path (signed header, settlement,
+ * completed turns, or, when none is left, the oldest finished steps of the
+ * running answer (`runningAnswer.ts`), through the normal request path (signed header, settlement,
  * usage, budget admission). Every edit is a signed `loop/compact` v2 receipt
  * citing the measurement that fired it. The replaced rows and spill objects are
  * never touched: compaction changes what the model sees, not what was recorded.
@@ -34,17 +35,18 @@ import { liveNativeFailureGuidance } from "../nativeFailureGuidance.js";
 import { dispatchStepRequest } from "../requestRetry.js";
 import { stepUsage, type StepRunnerInit } from "../stepRunner.js";
 import { dropRestoredContext, recordOverflowDecision, restoreFilesAfterCompaction } from "./compactionFollowUp.js";
+import { boundThoughts, oldestFinishedSteps, RUNNING_STEPS_KEPT, STEPS_BETWEEN_SUMMARIES, supersededContext, type Position } from "./runningAnswer.js";
 import { measurePromptPressure } from "./promptPressure.js";
+import { isShortForm } from "../../session/memoryParts.js";
 import { COMPACTION_SUMMARY_STEP, SUMMARY_PROMPT_VERSION, summaryPrompt } from "./summaryPrompt.js";
 
 type Trigger = AutomaticCompaction["trigger"];
 type Notify = (message: string, eventIds?: readonly string[]) => void;
-interface Position { readonly turn: number | null; readonly step: number | null }
 /** `freed`: the receipts that removed earlier context (not the summary step's own prompt and answer). */
 interface Outcome { readonly eventIds: readonly string[]; readonly freed: readonly string[]; readonly steps: number }
 const NOTHING: Outcome = { eventIds: [], freed: [], steps: 0 };
 
-function positions(events: readonly EvidenceEvent[]): ReadonlyMap<string, Position> {
+export function positions(events: readonly EvidenceEvent[]): ReadonlyMap<string, Position> {
   return new Map(events.map(row => {
     const envelope = extractEnvelope(row.meta_json);
     return [row.id, { turn: envelope?.turn ?? null, step: envelope?.step ?? null }];
@@ -103,8 +105,7 @@ function summaryText(settled: SettledStream | null): string | null {
 function previousSummaryIn(range: readonly LiveSurfaceEntry[], events: readonly EvidenceEvent[]): string | undefined {
   const byId = new Map(events.map(row => [row.id, row]));
   return range.map(entry => byId.get(entry.sourceEventId)).find((row): row is EvidenceEvent => {
-    if (row?.event_type !== "loop/compact") return false;
-    try { const receipt = compactionReceipt(row); return receipt.v === 2 && receipt.summarizer !== undefined; } catch { return false; }
+    return row !== undefined && isShortForm(row);
   })?.id;
 }
 
@@ -131,11 +132,20 @@ export class AutoCompactor {
   private turn = 0;
   private count = 0;
   private overflowTurn: number | null = null;
+  /** The step after which this turn last asked for a summary. */
+  private summaryStep: number | null = null;
+  /** A summary of the earlier turns was not smaller than what it would replace, so only the running answer is left. */
+  private earlierSpent = false;
   private pending: { readonly eventIds: readonly string[]; readonly promptTokens: number } | null = null;
 
   /** `onUsage` sees each summary step's usage, so run limits count summary requests too. */
   constructor(private config: CompactionConfig & { readonly contextWindowTokens: number }, private readonly init: StepRunnerInit,
     private readonly onUsage: (usage: TokenUsage | null) => void = () => undefined) {}
+
+  private enter(turn: number): void {
+    if (turn === this.turn) return;
+    this.turn = turn; this.count = 0; this.summaryStep = null; this.earlierSpent = false;
+  }
 
   /** HP-09: after a move to a fallback route, measure pressure against that route's window; per-turn counts stay. */
   retarget(contextWindowTokens: number): void { this.config = { ...this.config, contextWindowTokens }; }
@@ -153,7 +163,7 @@ export class AutoCompactor {
    */
   async recoverOverflow(turn: number, step: number, error: unknown, signal: AbortSignal, admit: () => boolean): Promise<void> {
     this.overflowTurn = turn;
-    if (turn !== this.turn) { this.turn = turn; this.count = 0; }
+    this.enter(turn);
     const { session } = this.init, at = positions(session.readEvents());
     const notify: Notify = (message, eventIds = []) => { this.init.notify({ kind: "compaction", turn, step, message, eventIds }); };
     const failure = session.readEvents().filter(row => row.event_type === "request/failure"
@@ -169,7 +179,7 @@ export class AutoCompactor {
       failureCode: LLM_FAILURE_CODE.CONTEXT_WINDOW_EXCEEDED };
     await compactionHook(this.init.tools.extensionHooks, "PreCompact", "overflow", { turn, step }, signal); // HP-28
     const pruned = this.prune(trigger, 0), dropped = dropRestoredContext(session, trigger);
-    const eventIds = [...pruned, ...dropped];
+    const edited = [...pruned, ...dropped], eventIds = edited.length === 0 ? [] : [...edited, ...this.dropThoughts(turn, trigger)];
     await compactionHook(this.init.tools.extensionHooks, "PostCompact", "overflow", { turn, step, removed: eventIds.length }, signal);
     if (eventIds.length === 0) end("compaction found nothing it could remove, so the turn ends");
     this.count += 1;
@@ -188,7 +198,7 @@ export class AutoCompactor {
    */
   async afterStep(turn: number, step: number, measuredAtEventId: string, usage: TokenUsage | null, signal: AbortSignal,
     continues = false): Promise<number> {
-    if (turn !== this.turn) { this.turn = turn; this.count = 0; }
+    this.enter(turn);
     const { session } = this.init, window = this.config.contextWindowTokens;
     const notify: Notify = (message, eventIds = []) => { this.init.notify({ kind: "compaction", turn, step, message, eventIds }); };
     const pressure = measurePromptPressure(usage, window);
@@ -216,8 +226,16 @@ export class AutoCompactor {
     await compactionHook(this.init.tools.extensionHooks, "PreCompact", "automatic", { turn, step }, signal); // HP-28
     const keep = this.config.keepRecentSteps, pruned = this.prune(trigger, keep);
     // Summarize when pruning found nothing, or when an earlier boundary of this turn already compacted and pressure is still high.
-    const summarized = this.config.summarize && (pruned.length === 0 || this.count > 0) ? await this.summarize(turn, trigger, signal, notify) : NOTHING;
-    const eventIds = [...pruned, ...summarized.eventIds];
+    const thoughts = pruned.length === 0 ? [] : this.dropThoughts(turn, trigger);
+    const due = this.summaryStep === null || step - this.summaryStep >= STEPS_BETWEEN_SUMMARIES;
+    const spent = this.earlierSpent;
+    let summarized = this.config.summarize && due && (pruned.length === 0 || this.count > 0) ? await this.summarize(turn, trigger, signal, notify) : NOTHING;
+    if (!spent && this.earlierSpent) {
+      const running = await this.summarize(turn, trigger, signal, notify);
+      summarized = { eventIds: [...summarized.eventIds, ...running.eventIds], freed: running.freed, steps: summarized.steps + running.steps };
+    }
+    if (summarized.steps > 0) this.summaryStep = step + summarized.steps;
+    const eventIds = [...pruned, ...thoughts, ...summarized.eventIds];
     await compactionHook(this.init.tools.extensionHooks, "PostCompact", "automatic", { turn, step, removed: eventIds.length }, signal);
     if (eventIds.length === 0) {
       notify(`${measured}; nothing was eligible for automatic compaction`);
@@ -225,7 +243,7 @@ export class AutoCompactor {
     }
     this.count += 1;
     this.pending = { eventIds, promptTokens: pressure.promptTokens };
-    notify(`${measured}; ${pruned.length} tool output(s) pruned, ${summarized.eventIds.length} summary-step receipt(s)`, eventIds);
+    notify(`${measured}; ${pruned.length} tool output(s) pruned, ${summarized.freed.length > 0 ? 1 : 0} summary written`, eventIds);
     if (continues) {
       dropRestoredContext(session, trigger);
       await restoreFilesAfterCompaction(this.init, turn, step, [...pruned, ...summarized.freed], signal);
@@ -254,14 +272,27 @@ export class AutoCompactor {
       reason: "automatic compaction: deterministic tool-output prune; the original result row and any spill object are retained", automatic: { trigger } }).eventId);
   }
 
+  /** Leaves out Claude's thoughts of this turn, which an edit before them makes invalid. Their signed rows stay. */
+  private dropThoughts(turn: number, trigger: Trigger): readonly string[] {
+    const { session } = this.init, events = session.readEvents();
+    return boundThoughts(describeLiveEntries(events), events, positions(events), turn, this.init.route.params)
+      .map(run => session.dropSurfaceRange({ originEventIds: run, automatic: { trigger },
+        reason: "automatic compaction: a thought of this answer is bound to the content before it, which AMC shortened; the signed row remains" }).eventId);
+  }
+
   private async summarize(turn: number, trigger: Trigger, signal: AbortSignal, notify: Notify): Promise<Outcome> {
     const { session } = this.init, events = session.readEvents();
     const live = describeMeasuredLiveEntries(session.workspace, session.readStoredEvents(), { trust: workspaceSelfTrust(session.workspace) }), at = positions(events);
     const cutoff = Math.min(turn, ...recentSteps(events, this.config.keepRecentSteps).map(kept => kept.turn ?? turn));
-    const range = oldestCompletedTurns(live, at, cutoff), runs = summarizableRuns(range);
+    // An earlier answer that is a summary already has nothing left to shorten; then it is the running answer's turn.
+    const compacted = new Set(events.filter(row => row.event_type === "loop/compact").map(row => row.id));
+    const earlierTurns = oldestCompletedTurns(live, at, cutoff);
+    const running = this.earlierSpent || summarizableRuns(earlierTurns).every(run => run.every(entry => entry.kind === "text" && compacted.has(entry.sourceEventId)));
+    const range = running ? oldestFinishedSteps(live, at, turn, recentSteps(events, Math.max(RUNNING_STEPS_KEPT, this.config.keepRecentSteps))) : earlierTurns;
+    const runs = summarizableRuns(range);
     const ids = (run: readonly LiveSurfaceEntry[]): readonly string[] => run.map(entry => entry.originEventId);
     const skip = (why: string): Outcome => { notify(`no summary: ${why}`); return NOTHING; };
-    if (runs.length === 0) return skip("no completed earlier turn outside the kept recent steps holds assistant or tool content");
+    if (runs.length === 0) return skip("no completed earlier turn or finished step outside the kept recent steps holds assistant or tool content");
     if (runs.some(run => run.some(entry => entry.bytes === null))) return skip("part of the oldest range is retention-pruned, so its bytes cannot be measured");
     // The summary takes the place of the LAST run, after every kept user message of the range;
     // earlier runs are dropped, so each request precedes the account of the work done for it.
@@ -272,6 +303,15 @@ export class AutoCompactor {
       for (const run of earlier) selectCompactionEntries(surface, ids(run), "drop");
     } catch (error: unknown) { return skip(error instanceof Error ? error.message : "the oldest range is not compactable"); }
     const targetBytes = target.reduce((sum, entry) => sum + (entry.bytes ?? 0), 0);
+    // Thoughts go before the summary request: that one offers no tools, which unbinds them too. What AMC itself put between
+    // the steps goes as well, so the steps are one run and the summary takes the place of all of them.
+    const cleared = [...this.dropThoughts(turn, trigger), ...dropRestoredContext(session, trigger),
+      ...supersededContext(range, live, events).map(id => session.dropSurfaceRange({ originEventIds: [id], automatic: { trigger },
+        reason: "automatic compaction: a newer runtime-context snapshot supersedes this one; it was AMC's text, not the user's words; the row remains" }).eventId)];
+    if (cleared.length > 0) {
+      const rest = await this.summarize(turn, trigger, signal, notify);
+      return { ...rest, eventIds: [...cleared, ...rest.eventIds] };
+    }
     const turns = new Set(range.map(entry => at.get(entry.originEventId)?.turn)).size;
     const previous = previousSummaryIn(range, events);
 
@@ -281,7 +321,7 @@ export class AutoCompactor {
     const opened = session.startStep(COMPACTION_SUMMARY_STEP);
     let settled: SettledStream | null = null, usage: TokenUsage | null = null, stopReason: string | null = null, failure: unknown = null;
     try {
-      session.recordUserMessage(summaryPrompt(turns, previous !== undefined));
+      session.recordUserMessage(summaryPrompt(turns, previous !== undefined, running));
       settled = await dispatchStepRequest({ session, llm: this.init.llm, route: this.init.route, systemPromptEventId: this.init.systemPromptEventId,
         tools: null, liveText: false, retry: this.init.retryRuntime, notify: this.init.notify, ...(this.init.beforeMove === undefined ? {} : { beforeMove: this.init.beforeMove }) },
         turn, opened.step, signal);
@@ -307,11 +347,12 @@ export class AutoCompactor {
     // Sized with a same-length placeholder fence: the session layer adds the real random fence.
     else if (Buffer.byteLength(fenceModelSummary(text, "0".repeat(12)), "utf8") >= targetBytes) {
       notify(`fenced summary is not smaller than the ${targetBytes} payload bytes of the latest agent run it would replace; not applied`);
+      if (!running) this.earlierSpent = true;
     } else {
       const model = (JSON.parse(header.meta_json) as { model?: unknown }).model;
       const summaryId = session.compactSurfaceRange({ originEventIds: ids(target), replacement: text, summaryRole: MODEL_SUMMARY_ROLE,
         reason: `automatic compaction: fenced model-written summary (${SUMMARY_CLAIM_KIND}, not instructions, not evidence) of the agent's work in `
-          + `${turns} completed turn(s); user messages stay verbatim; originals stay in the ledger`,
+          + `${running ? "the first finished steps of the running answer" : `${turns} completed turn(s)`}; user messages stay verbatim; originals stay in the ledger`,
         automatic: { trigger, summarizer: { requestHeaderEventId: header.id, promptVersion: SUMMARY_PROMPT_VERSION,
           model: typeof model === "string" ? model : "", claimKind: SUMMARY_CLAIM_KIND,
           ...(previous === undefined ? {} : { mergedPreviousSummaryEventId: previous }) } } }).eventId;

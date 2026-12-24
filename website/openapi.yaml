@@ -2682,18 +2682,21 @@ components:
         prompt:
           type: string
           minLength: 1
-          maxLength: 16384
-          description: Nonblank task text, at most 16 KiB UTF-8. Control characters other than tabs/newlines are rejected.
+          maxLength: 262144
+          description: The words of the message. A detached task takes 16 KB, at most 256 KB in UTF-8. Control
+            characters other than tabs and line breaks are refused.
         input:
           $ref: "#/components/schemas/NativeTaskStructuredInput"
         maxSteps:
           type: integer
           minimum: 1
-          maximum: 8
+          maximum: 256
+          description: The most steps for one answer. Without it a chat of the page has the ones its person keeps, or
+            64, and every other task has 8.
         maxTokens:
           type: integer
           minimum: 1
-          maximum: 16384
+          maximum: 64000
           description: The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model.
         settings:
           type: object
@@ -2762,8 +2765,9 @@ components:
         prompt:
           type: string
           minLength: 1
-          maxLength: 16384
-          description: Nonblank task text, at most 16 KiB UTF-8. Control characters other than tabs/newlines are rejected.
+          maxLength: 262144
+          description: The words of the message. A detached task takes 16 KB, at most 256 KB in UTF-8. Control
+            characters other than tabs and line breaks are refused.
         input:
           $ref: "#/components/schemas/NativeTaskStructuredInput"
       oneOf:
@@ -2807,7 +2811,7 @@ components:
                       - text
                   text:
                     type: string
-                    maxLength: 16384
+                    maxLength: 262144
               - type: object
                 additionalProperties: false
                 required:
@@ -2826,10 +2830,11 @@ components:
                       - image/jpeg
                       - image/gif
                       - image/webp
+                      - application/pdf
                   data:
                     type: string
                     minLength: 1
-                    maxLength: 260096
+                    maxLength: 9786712
                     contentEncoding: base64
               - type: object
                 additionalProperties: false
@@ -2849,14 +2854,15 @@ components:
                   data:
                     type: string
                     minLength: 1
-                    maxLength: 260096
+                    maxLength: 5592408
                     contentEncoding: base64
       description: Exact ordered text/original canonical-base64 parts; empty and adjacent text are preserved. At
-        most eight images and eight audio parts, aggregate text 16 KiB UTF-8, serialized parts 260096 bytes and
-        complete ACP frame 262144 bytes. Image format requires an image and forbids audio; audio format requires
-        audio and literal gemini-audio. Gemini refuses GIF. No URLs, filenames, paths, annotations, transcoding or
-        client commitments. Native header checks and runtime negotiation still apply; no remote model support is
-        claimed.
+        most twenty images and PDFs, 7 MB together, each image 5 MB, and eight audio parts. A PDF goes as a part
+        of type image with the MIME application/pdf, to Claude, Gemini and OpenAI Responses only. Text of all
+        parts together 256 KB, serialized parts 12580864 bytes and complete ACP frame 12582912 bytes. Image format
+        requires an image and forbids audio; audio format requires audio and literal gemini-audio. Gemini refuses
+        GIF. No URLs, filenames, paths, annotations, transcoding or client commitments. Native header checks and
+        runtime negotiation still apply; no remote model support is claimed.
     NativeTaskControl:
       type: object
       additionalProperties: false
@@ -2867,6 +2873,38 @@ components:
           type: integer
           minimum: 1
           maximum: 100
+    NativeTaskGoPast:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRevision
+        - how
+      properties:
+        expectedRevision:
+          type: integer
+          minimum: 1
+          maximum: 100
+        how:
+          type: string
+          enum:
+            - more
+            - none
+    NativeTaskShorten:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedRevision
+        - message
+      properties:
+        expectedRevision:
+          type: integer
+          minimum: 1
+          maximum: 100
+        message:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          description: The number of the last message of the chat, the one that asked for the short form.
     NativeTaskRelease:
       type: object
       additionalProperties: false
@@ -2897,7 +2935,8 @@ components:
           type: string
           minLength: 1
           maxLength: 16384
-          description: Nonblank task text, at most 16 KiB UTF-8. Control characters other than tabs/newlines are rejected.
+          description: A short word into the running answer, at most 16 KB in UTF-8. Control characters other than tabs
+            and line breaks are refused.
       description: Text only, up to four submissions per turn. The current task revision identifies the turn and
         steering does not advance it.
     NativeTaskTitle:
@@ -3035,7 +3074,7 @@ components:
         maxTokens:
           type: integer
           minimum: 1
-          maximum: 16384
+          maximum: 64000
         settings:
           type: object
           maxProperties: 64
@@ -3267,6 +3306,8 @@ components:
         - validationSelection
         - validation
         - validationOutputs
+        - stop
+        - near
         - maxSteps
         - maxTokens
         - state
@@ -3552,6 +3593,119 @@ components:
           description: Bounded NativeRunUsage recorded-session aggregates with issueCount and optional apiCost for one
             complete request, without per-request reports or issue arrays. Missing usage stays unavailable; it is
             never filled from configured limits.
+        memory:
+          type: object
+          additionalProperties: false
+          required:
+            - used
+            - size
+            - shortened
+            - placed
+            - long
+          properties:
+            used:
+              type: integer
+              nullable: true
+            size:
+              type: integer
+              nullable: true
+            shortened:
+              type: array
+              maxItems: 200
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - at
+                  - summaryEventId
+                  - message
+                properties:
+                  at:
+                    type: integer
+                    minimum: 0
+                  summaryEventId:
+                    type: string
+                  message:
+                    type: integer
+                    nullable: true
+            placed:
+              type: integer
+              description: The message whose short form a person put in the place of the older part, the last one.
+              nullable: true
+            long:
+              type: array
+              maxItems: 200
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - message
+                  - steps
+                properties:
+                  message:
+                    type: integer
+                    minimum: 0
+                  steps:
+                    type: integer
+                    minimum: 0
+              description: The steps of the answers that took more than eight.
+          description: Tokens of the last request as the company counted them, tokens that the AI can hold, and where a
+            short form took the place of an older part. Null where nobody said a number.
+        stop:
+          type: object
+          additionalProperties: false
+          required:
+            - condition
+            - at
+            - holds
+          properties:
+            condition:
+              type: string
+              enum:
+                - max-turns
+                - max-tokens
+                - deadline
+                - max-cost-usd
+                - repeated-call
+                - malformed-responses
+                - denials
+                - month
+            at:
+              type: number
+            holds:
+              type: boolean
+            more:
+              type: number
+            unmeasured:
+              type: boolean
+              enum:
+                - true
+            fixed:
+              type: boolean
+              enum:
+                - true
+          description: The limit that the last answer reached. While holds is true, the chat takes no message before go-past.
+        near:
+          type: object
+          additionalProperties: false
+          required:
+            - what
+            - percent
+          properties:
+            what:
+              type: string
+              enum:
+                - requests
+                - tokens
+                - dollars
+                - actions
+                - chat
+                - month
+            percent:
+              type: integer
+              minimum: 0
+          description: "After an answer: the limit of the day, the price of this chat, or the person's own limit for a
+            month, that is nearly used up. From the percent that the person chose (limit.notice)."
         maxSteps:
           type: integer
           minimum: 0
@@ -3666,6 +3820,7 @@ components:
                 - SIZE_UNKNOWN
                 - NO_PRICE
                 - OLD_SPENDING_LIMIT
+                - PICTURE_LIMIT
                 - DEVICE_LENGTH
                 - DEVICE_MARK
                 - THINKING_LIMIT
@@ -3838,6 +3993,9 @@ components:
         retryable:
           type: boolean
           description: The record changed during this read. Retry the read only.
+        tooLong:
+          type: boolean
+          description: The record is whole, and it is longer than AMC can open.
       description: Actual selected-backend session metadata status; never a private payload access grant or JSONL
         writer-resume capability. When unavailable, withhold previous transcript/validation/verifier displays.
         eventCount zero then means unknown, not verified empty history.
@@ -4346,6 +4504,9 @@ components:
         - maxImages
         - maxAudios
         - maxTextBytes
+        - maxFileBytes
+        - maxAudioFileBytes
+        - maxImagesBytes
         - maxSerializedPartsBytes
         - maxPromptFrameBytes
         - modelSupport
@@ -4376,6 +4537,15 @@ components:
           type: integer
           minimum: 0
         maxTextBytes:
+          type: integer
+          minimum: 0
+        maxFileBytes:
+          type: integer
+          minimum: 0
+        maxAudioFileBytes:
+          type: integer
+          minimum: 0
+        maxImagesBytes:
           type: integer
           minimum: 0
         maxSerializedPartsBytes:
@@ -4621,6 +4791,7 @@ components:
             - maxActive
             - maxMessages
             - maxSteps
+            - steps
             - maxTokens
             - turnTimeoutMs
             - idleTimeoutMs
@@ -4636,6 +4807,9 @@ components:
               type: integer
               minimum: 0
             maxSteps:
+              type: integer
+              minimum: 0
+            steps:
               type: integer
               minimum: 0
             maxTokens:
@@ -4826,6 +5000,50 @@ components:
             - true
         data:
           $ref: "#/components/schemas/NativeTask"
+    NativeTaskMemoryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required: []
+          properties:
+            parts:
+              type: object
+              additionalProperties: false
+              required:
+                - told
+                - mine
+                - answers
+                - tools
+                - pictures
+              properties:
+                told:
+                  type: integer
+                  minimum: 0
+                mine:
+                  type: integer
+                  minimum: 0
+                answers:
+                  type: integer
+                  minimum: 0
+                tools:
+                  type: integer
+                  minimum: 0
+                pictures:
+                  type: integer
+                  minimum: 0
+              description: Sizes in bytes of text, for shares and not for tokens. A picture counts as a fixed size.
+            words:
+              type: string
     NativeTaskTimelineResponse:
       type: object
       additionalProperties: false
@@ -4996,7 +5214,7 @@ components:
               $ref: "#/components/schemas/NativeTask"
             events:
               type: array
-              maxItems: 512
+              maxItems: 2048
               items:
                 $ref: "#/components/schemas/NativeTaskEvent"
             truncated:
@@ -17429,6 +17647,101 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NativeTaskError"
+  /v1/native-tasks/{taskId}/memory:
+    get:
+      summary: Read what fills the memory of the AI in this chat, or the words of one short form
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: agentId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
+            and agent.
+        - name: short
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^[a-zA-Z0-9_-]{8,128}$
+          description: The summaryEventId of a short form, from memory.shortened of the chat. The answer then holds its
+            words, which the AI wrote.
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskMemoryResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
   /v1/native-tasks/{taskId}/live:
     get:
       summary: Follow the words of an answer while it is written
@@ -17847,6 +18160,15 @@ paths:
           description: Opaque verified-store position bound to session, agent and authenticated owner. nextCursor
             continues the fixed snapshot; resumeCursor follows after delivered rows. Omit for the first page.
             Cursor forgery, a chain gap or tampering fails the whole page. No control or tool is replayed.
+        - name: before
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 999999999999999
+          description: Return the newest parts that stand before this position of the usual reading. truncated says that
+            older parts remain. Do not combine with the other three.
       responses:
         "200":
           description: Current owned task state or operation outcome; no-store.
@@ -18076,6 +18398,237 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/NativeTaskTitle"
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/native-tasks/{taskId}/shorten:
+    post:
+      summary: Put a short form in the place of the older part of the AI's memory. message is the number of the last
+        message, whose finished answer is the short form. The person's own words stay, and the record keeps
+        everything.
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: agentId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
+            and agent.
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NativeTaskShorten"
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+  /v1/native-tasks/{taskId}/go-past:
+    post:
+      summary: Let a chat go on that stopped at a price or a number of tokens (stop.holds). more adds stop.more to
+        the limit, none takes it away. Send the next message after it.
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcAdminToken: []
+        - amcSessionCookie: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+        - name: agentId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-z0-9][a-z0-9_-]*$
+          description: Selected agent; defaults to the workspace selection. A task remains pinned to its original owner
+            and agent.
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NativeTaskGoPast"
       responses:
         "200":
           description: Current owned task state or operation outcome; no-store.
@@ -19704,9 +20257,9 @@ paths:
                 prompt:
                   type: string
                   minLength: 1
-                  maxLength: 16384
-                  description: Nonblank task text, at most 16 KiB UTF-8. Control characters other than tabs/newlines are
-                    rejected.
+                  maxLength: 262144
+                  description: The words of the message. A detached task takes 16 KB, at most 256 KB in UTF-8. Control
+                    characters other than tabs and line breaks are refused.
                 helperId:
                   type: string
       responses:
@@ -20088,9 +20641,9 @@ paths:
                 prompt:
                   type: string
                   minLength: 1
-                  maxLength: 16384
-                  description: Nonblank task text, at most 16 KiB UTF-8. Control characters other than tabs/newlines are
-                    rejected.
+                  maxLength: 262144
+                  description: The words of the message. A detached task takes 16 KB, at most 256 KB in UTF-8. Control
+                    characters other than tabs and line breaks are refused.
                 expectedRevision:
                   type: integer
                   minimum: 1

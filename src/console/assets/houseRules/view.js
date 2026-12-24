@@ -9,10 +9,10 @@ import { lead, waiting } from "../self/parts.js";
 import { locked } from "../self/reads.js";
 import { markedPaper } from "../make/switchOn.js";
 import { aiPaper, whereOf } from "../make/switchView.js";
-import { aiRequestText, aiStatus, common, destinations, integrity, lastSet, limitRows, priceWarning, rules, toolsText, traffic } from "./facts.js";
+import { offer } from "./larger.js";
+import { aiRequestText, aiStatus, common, destinations, integrity, lastSet, least, limitRows, number, priceWarning, rules, toolsText, traffic } from "./facts.js";
 
 const edit = s => owner(s.me) && !s.readOnly;
-const number = n => n.toLocaleString("en-GB");
 
 function pill(s, key, text) {
   if (text == null) return "an unknown number of";
@@ -22,7 +22,7 @@ function pill(s, key, text) {
 
 function daily(s) {
   const numbers = common(s.house);
-  return { asks: numbers?.questionsPerDay, small: numbers?.actionsPerDay?.WRITE_LOW, big: numbers?.actionsPerDay?.WRITE_HIGH };
+  return { asks: numbers?.questionsPerDay, tokens: numbers?.tokensPerDay, small: numbers?.actionsPerDay?.WRITE_LOW, big: numbers?.actionsPerDay?.WRITE_HIGH };
 }
 
 function choices(s) {
@@ -30,12 +30,12 @@ function choices(s) {
   if (!rule || !Number.isFinite(current)) return "";
   const values = [...new Set([...rule.choices, current])].sort((a,b) => a - b);
   return html`<div class="y-scale" style="--v:${current / values.at(-1)}" aria-hidden="true"><i></i><i></i></div>
-    <p>${s.open === "small" && "One saved page is a small change. "}At the limit AMC refuses the next one until midnight. It asks nobody. An owner can raise the limit.</p>
+    <p>${s.open === "small" && "One saved page is a small change. "}${s.open === "tokens" && "An AI reads and writes text in small pieces, called tokens. A page has about 700. "}At the limit AMC refuses the next one until midnight. It asks nobody. An owner can raise the limit.</p>
     ${s.draft != null ? html`<label>Your number <input id="attempt" name="attempt" readonly value="${s.draft}"></label>
       ${btn("Open it again", { act: "pill", val: s.open })}` : edit(s) && s.digest ? html`<p>Choosing another number saves and signs the whole limits file. Review the limits first.</p>
       <div class="pills y-answers">${values.map(v => html`<button type="button" class="pill" data-act="limit" data-val="${v}"
       aria-pressed="${String(current === v)}">${number(v)}</button>`)}</div>
-      <form data-act="customLimit" class="actions"><label>Another number <input type="number" required min="${s.open === "asks" ? 1 : 0}"
+      <form data-act="customLimit" class="actions"><label>Another number <input type="number" required min="${least(s.open)}"
       id="dailyNumber" name="number" value="${current}"></label><button type="submit" class="btn">Save limit</button></form>` :
       html`<p>${edit(s) ? "AMC cannot check the limits file. Open this page again." : "Only an owner can change these numbers."}</p>`}`;
 }
@@ -55,14 +55,16 @@ function drawer(s) {
 
 function numbers(s) {
   if (s.house?.limits?.state === "not signed") return html`<p>AMC cannot check the limits file. Ask an owner to check it.</p>`;
-  const { asks, small, big } = daily(s);
+  const { asks, tokens, small, big } = daily(s);
   if (!Number.isFinite(asks)) return html`<p>AMC cannot read the limits now. Ask an owner to check them.</p>`;
   const warning = priceWarning(common(s.house)?.dollarsPerDay, s.config?.budgets?.perAgent?.default, s.at);
   const exceptions = s.house.limits.ownNumbers ?? [];
   return html`<p class="y-about">For every agent without its own limits.</p>
     <p>An agent may ask an AI at most ${pill(s,"asks",asks)} ${asks === 1 ? "time" : "times"} a day.
-    It may make ${pill(s,"small",small)} small ${small === 1 ? "change" : "changes"} and ${pill(s,"big",big)} bigger ${big === 1 ? "one" : "ones"}.
+    ${Number.isFinite(tokens) && html`Everything the AI reads and writes for it may add up to ${pill(s,"tokens",tokens)} tokens a day.`}
+    It may make ${pill(s,"small",small)} small ${small === 1 ? "change" : "changes"} and ${pill(s,"big",big)} ${big === 1 ? "command or bigger change" : "commands and bigger changes"}.
     At the limit, AMC refuses the next one.</p>
+    ${edit(s) && s.digest && offer(s)}
     ${warning && html`<p class="y-price">${warning}</p>`}
     ${(exceptions.length > 0 || edit(s)) && html`<p class="y-about">
       ${exceptions.map(id => html`<bdi>${id}</bdi> has its own limits. `)}

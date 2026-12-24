@@ -43,16 +43,19 @@ export function assertForOneStart(set: readonly string[] | undefined, start: { r
 }
 
 /** The options of a chat as a person types them. */
-export type StartOptions = { readonly [K in keyof ProgramOptions]?: string };
+export type StartOptions = { readonly [K in keyof Omit<ProgramOptions, "stop" | "autoCompact">]?: string } & Pick<ProgramOptions, "stop" | "autoCompact">;
 
 /** What the settings of this start tell the program that runs the chat. How hard the AI thinks goes the way of `--effort`. */
 export function startOptions(asked: Choices, ai: ChatAi): StartOptions {
   const { "chat.effort": _level, ...rest } = asked;
   if (Object.keys(rest).length === 0) return {};
   const program = programOptions(ai.provider, recordedChoices(chatChoices(ai, settingsFrom(rest), {}, true).filter(({ id }) => id in rest)));
-  return Object.fromEntries(Object.entries(program).map(([name, value]) => [name, String(value)]));
+  return Object.fromEntries(Object.entries(program).map(([name, value]) => [name, typeof value === "number" ? String(value) : value]));
 }
 
-/** Options as the switches of `agent-loop run`: reasoningEffort is --reasoning-effort. */
+/** Options as the switches of `agent-loop run`: reasoningEffort is --reasoning-effort, autoCompact false is --no-auto-compact, and a list repeats its switch. */
 export const asSwitches = (options: Readonly<Record<string, unknown>>): string[] =>
-  Object.entries(options).flatMap(([name, value]) => value === undefined ? [] : [`--${name.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`, String(value)]);
+  Object.entries(options).flatMap(([name, value]) => {
+    const flag = name.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
+    return value === undefined || value === true ? [] : value === false ? [`--no-${flag}`] : [value].flat().flatMap(one => [`--${flag}`, String(one)]);
+  });

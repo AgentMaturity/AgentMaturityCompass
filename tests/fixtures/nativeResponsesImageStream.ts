@@ -3,7 +3,7 @@
  */
 import type { HttpResponse } from "../../src/llm/adapter/transport.js";
 
-export function responsesImageStream(options: { reasoning?: string; phase?: string; text?: string; toolName?: string; rawArguments?: string; callId?: string } = {}): HttpResponse {
+export function responsesImageStream(options: { reasoning?: string; phase?: string; text?: string; toolName?: string; rawArguments?: string; callId?: string; inputTokens?: number } = {}): HttpResponse {
   const responseId = "resp_native_image_fixture", itemId = "item_native_image_fixture";
   const text = options.text ?? "Native image fixture response";
   const content = { type: "output_text", text, annotations: [] };
@@ -34,7 +34,7 @@ export function responsesImageStream(options: { reasoning?: string; phase?: stri
   frames.push(
     { type: "response.output_item.done", output_index: 0, item: completed },
     { type: "response.completed", response: { id: responseId, status: "completed", output: [completed],
-      usage: { input_tokens: 10, output_tokens: 3, total_tokens: 13, input_tokens_details: { cached_tokens: 0 } } } }
+      usage: { input_tokens: options.inputTokens ?? 10, output_tokens: 3, total_tokens: (options.inputTokens ?? 10) + 3, input_tokens_details: { cached_tokens: 0 } } } }
   );
   if (options.reasoning) {
     const item = { type: "reasoning", id: options.reasoning, summary: [{ type: "summary_text", text: "hidden" }], encrypted_content: "opaque" };
