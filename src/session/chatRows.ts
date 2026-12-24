@@ -60,7 +60,7 @@ const SEVERAL = "The record of a terminal chat does not say who wrote it. With s
 const NO_ACCOUNTS = "AMC cannot check the accounts of this folder, so it does not show whose chats these are. Type: amc doctor";
 const NO_BROWSER = "AMC cannot check the records of the chats from the browser, so it does not show whose they are.";
 
-export const LOCKED = "The words of these chats are locked. Type amc vault unlock, then try again.";
+export const LOCKED = "The words of these chats are locked. Type the command in a terminal, where AMC asks for the passphrase, or set AMC_VAULT_PASSPHRASE_FILE.";
 
 /** Names and words of chats are for a person, not for an AI that runs commands here. */
 export function assertChatPerson(workspace: string): void {
@@ -73,7 +73,8 @@ function personHere(workspace: string, signedIn?: string): { readonly person: st
   try { users = pathExists(usersConfigPath(workspace)) ? listVerifiedUsers(workspace).users : []; }
   catch { return { person: null, named: false, seesTerminal: false, alone: false, note: NO_ACCOUNTS }; }
   const here = terminalPerson(workspace) ?? THIS_COMPUTER;
-  const alone = users.filter(user => user.status === "ACTIVE").length < 2;
+  // An account that was switched off keeps its place in the list, and what its person wrote stays in the record. So the page counts it too.
+  const alone = users.filter(user => signedIn !== undefined || user.status === "ACTIVE").length < 2;
   if (signedIn !== undefined) return { person: signedIn, named: true, seesTerminal: alone, alone };
   const account = here === THIS_COMPUTER ? firstPerson(users) : users.find(user => user.userId === here);
   return { person: account?.userId ?? THIS_COMPUTER, named: account !== undefined || users.length === 0, alone,
