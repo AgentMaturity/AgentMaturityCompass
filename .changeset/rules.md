@@ -11,3 +11,5 @@ After somebody stops a command, the next one runs. When AMC does not know how a 
 An owner names commands that never run, or the only commands that may run, in plain words on the same page. The refused step in a chat names the rule.
 
 Owners and auditors see who changed these rules when, and an owner puts an earlier list back.
+
+An owner closes more files by their name, for example customers.csv or *.sqlite, for every tool that opens files at once. A folder with an older list gets the usual names that it lacks with one press.

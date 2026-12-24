@@ -5,6 +5,7 @@ import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/
 import { managedShellEgressHosts } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { DEFAULT_MAX_PROCESSES } from "./processCap.js";
+import { hiddenNamesFor } from "./fenceFields.js";
 import type { SandboxPolicy } from "./sandboxTypes.js";
 
 function within(root: string, path: string): boolean {
@@ -61,6 +62,7 @@ export function nativeShellSandboxPolicy(workspace: string, timeoutMs: number, s
     sourcePolicySha256: snapshot.digestSha256,
     readDeny: (sandbox?.readDeny ?? []).map(path => readDenyPath(root, path)),
     maxProcesses: sandbox?.maxProcesses ?? DEFAULT_MAX_PROCESSES,
+    ...hiddenNamesFor(sandbox),
     ...shellAllowHosts(sandbox?.egress?.allowHosts) };
 }
 

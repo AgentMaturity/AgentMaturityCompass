@@ -30,6 +30,14 @@ export function secretsClosed(tool: ToolDefinition): boolean {
   } catch { return false; } // AMC cannot read a pattern, so it does not say that the files are closed
 }
 
+/** "**\/customers.csv" is how the signed list writes customers.csv, and "**\/keys/**" the folder keys/. Any other pattern stays as it is. */
+export const closedName = (glob: string): string => {
+  const [, name, folder] = /^\*\*\/((?:[^*]|\*(?!\*))+?)(\/\*\*)?$/.exec(glob) ?? [];
+  return name === undefined ? glob : `${name}${folder === undefined ? "" : "/"}`;
+};
+/** A tool that opens or changes single files, so that a closed name can hold for it. A search stands here once it has such a list. */
+export const closesFiles = (tool: ToolDefinition): boolean => ["fs.read", "fs.write", "fs.edit", "apply_patch"].includes(tool.name) || (tool.name === "grep" && tool.deny?.paths !== undefined);
+
 const wholeFolder = (paths: readonly string[]): boolean => paths.some((path) => /^(?:\.\/)?\*\*$/.test(path));
 
 /** The limits and notes of one line of the list, a sentence for each. */
@@ -37,12 +45,13 @@ export function limitWords(tool: ToolDefinition): string[] {
   const { allow, deny } = tool, lines: string[] = [];
   const say = (start: string, items: readonly string[] | undefined): void => { if (items?.length) lines.push(`${start}: ${items.join(", ")}.`); };
   if (allow?.paths?.length) lines.push(wholeFolder(allow.paths) ? "Works in the whole folder." : `Works only in: ${allow.paths.join(", ")}.`);
-  say("Closed", deny?.paths);
+  say("Closed", deny?.paths?.map(closedName));
   say("Only these sites", allow?.hostAllowlist);
   say("Only these programs", allow?.binariesAllowlist);
   say("Only commands that begin with", allow?.commands);
   say("Only exactly these commands", allow?.exactCommands);
   say("Never", deny?.argvRegexDenylist?.map(patternWords));
+  say("Commands may not open", tool.nativeSandbox?.hiddenNames?.map(closedName));
   if (tool.nativeSandbox) lines.push(tool.nativeSandbox.egress ? `Runs inside the fence. It reaches: ${tool.nativeSandbox.egress.allowHosts.join(", ")}.` : "Runs inside the fence, without the internet.");
   if (tool.maxBytes !== undefined) lines.push(`Reads at most ${tool.maxBytes} bytes at once.`);
   if (tool.requireExecTicket) lines.push("Needs a ticket from an owner each time.");
@@ -51,21 +60,30 @@ export function limitWords(tool: ToolDefinition): string[] {
 }
 
 const LISTS = [["allow", "paths", "may work in"], ["deny", "paths", "stays out of"], ["allow", "hostAllowlist", "may reach"], ["allow", "binariesAllowlist", "may start"],
-  ["allow", "commands", "may run what begins with"], ["allow", "exactCommands", "may run exactly"], ["deny", "argvRegexDenylist", "never runs"]] as const;
-const listed = (tool: ToolDefinition, side: "allow" | "deny", key: string): readonly string[] => (tool[side] as Readonly<Record<string, readonly string[] | undefined>> | undefined)?.[key] ?? [];
-const shown = (key: string, items: readonly string[]): string => items.map((item) => key === "argvRegexDenylist" ? patternWords(item) : item).join(", ");
+  ["allow", "commands", "may run what begins with"], ["allow", "exactCommands", "may run exactly"], ["deny", "argvRegexDenylist", "never runs"],
+  ["nativeSandbox", "hiddenNames", "may not open"]] as const;
+type Side = typeof LISTS[number][0];
+const listed = (tool: ToolDefinition, side: Side, key: string): readonly string[] => (tool[side] as Readonly<Record<string, readonly string[] | undefined>> | undefined)?.[key] ?? [];
+const shown = (key: string, items: readonly string[]): string => [...new Set(items.map((item) => key === "argvRegexDenylist" ? patternWords(item) : closedName(item)))]
+  .filter((item, _at, all) => !(item.endsWith("/") && all.includes(item.slice(0, -1)))).join(", ");
 /** One tool's line without its lists and without the examples and notes, which decide nothing. */
-const rest = ({ allow, deny, ruleExamples: _examples, why: _why, source: _source, removeWhen: _until, reviewBy: _review, ...tool }: ToolDefinition): string => canonicalize({ ...tool,
-  other: [allow, deny].map((side) => Object.fromEntries(Object.entries(side ?? {}).filter(([key]) => !LISTS.some(([, name]) => name === key)))) });
+const rest = ({ allow, deny, nativeSandbox, ruleExamples: _examples, why: _why, source: _source, removeWhen: _until, reviewBy: _review, ...tool }: ToolDefinition, fenced = true): string => canonicalize({ ...tool,
+  fence: fenced && nativeSandbox ? { ...nativeSandbox, hiddenNames: null } : null, other: [allow, deny].map((side) => Object.fromEntries(Object.entries(side ?? {}).filter(([key]) => !LISTS.some(([, name]) => name === key)))) });
 
-function toolChange(before: ToolDefinition, after: ToolDefinition): string[] {
-  const name = toolName(after.name);
+const CHANGES_FILES = "Commands can change files in this folder.";
+function toolChange(before: ToolDefinition, after: ToolDefinition, files: readonly ToolDefinition[]): string[] {
+  const name = toolName(after.name), fence = before.nativeSandbox === undefined && after.nativeSandbox !== undefined;
   const lines = LISTS.flatMap(([side, key, does]) => {
     const old = listed(before, side, key), now = listed(after, side, key);
     const more = now.filter((item) => !old.includes(item)), less = old.filter((item) => !now.includes(item));
+    if (key === "hiddenNames") return [...(more.length > 0 ? [`Commands may not read or change these files: ${shown(key, more)}.`] : []), ...(less.length > 0 ? [`Commands may read and change these files again: ${shown(key, less)}.`] : [])];
+    // The same names for every file tool are one sentence, not one for each tool.
+    if (side === "deny" && key === "paths" && closesFiles(after) && files.every((tool) => more.every((glob) => listed(tool, side, key).includes(glob)) && !less.some((glob) => listed(tool, side, key).includes(glob)))) {
+      return [...(more.length > 0 ? [`Closed from now on: ${shown(key, more)}.`] : []), ...(less.length > 0 ? [`No longer closed: ${shown(key, less)}.`] : [])];
+    }
     return [...(more.length > 0 ? [`${name}: from now on it ${does} ${shown(key, more)}.`] : []), ...(less.length > 0 ? [key === "argvRegexDenylist" ? `${name}: Never no longer holds for ${shown(key, less)}.` : `${name}: this is taken out of what it ${does}: ${shown(key, less)}.`] : [])];
   });
-  return rest(before) === rest(after) ? lines : [...lines, `${name}: its other limits change.`];
+  return [...(fence ? [CHANGES_FILES] : []), ...lines, ...(rest(before, !fence) === rest(after, !fence) ? [] : [`${name}: its other limits change.`])];
 }
 
 export interface ListChange { readonly came: readonly string[]; readonly gone: readonly string[]; readonly words: readonly string[] }
@@ -73,26 +91,30 @@ export interface ListChange { readonly came: readonly string[]; readonly gone: r
 export function changeWords(before: ToolsConfig, after: ToolsConfig, what: (tool: ToolDefinition) => string = () => ""): ListChange {
   const old = byName(before), now = byName(after);
   const came = [...now.values()].filter(({ name }) => !old.has(name)), gone = [...old.keys()].filter((name) => !now.has(name));
-  const words = [...came.map((tool) => `Switched on: ${toolName(tool.name)}. ${what(tool)}`.trim()), ...gone.map((name) => `Switched off: ${toolName(name)}. No agent can use it here.`),
-    ...[...now.values()].flatMap((tool) => { const was = old.get(tool.name); return was === undefined ? [] : toolChange(was, tool); })];
+  const files = [...now.values()].filter(closesFiles);
+  const words = [...new Set([...came.map((tool) => `Switched on: ${toolName(tool.name)}. ${what(tool)}`.trim()), ...gone.map((name) => `Switched off: ${toolName(name)}. No agent can use it here.`),
+    ...[...now.values()].flatMap((tool) => { const was = old.get(tool.name); return was === undefined ? [] : toolChange(was, tool, files); })])];
   const others = ({ tools: { version: _version, allowedTools: _tools, ...more } }: ToolsConfig): string => canonicalize(more);
   if (others(before) !== others(after)) words.push("The rules for the whole list change, for example the checks after an edit.");
   return { came: came.map(({ name }) => name), gone, words };
 }
 
-const POINT = /^tools: allowedTools\[([^\]]+)\](?:\.(allow|deny)\.(\w+))? /;
+const POINT = /^tools: allowedTools\[([^\]]+)\](?:\.(allow|deny|nativeSandbox)(?:\.(\w+))?)? /;
 /** One point of `configWeakenings.tools` as a sentence. A point without a sentence is shown as it is, never left out. */
 export function weakerWords(point: string, before: ToolsConfig, after: ToolsConfig): string {
   const [, id, side, key] = POINT.exec(point) ?? [], name = (id ?? "").replace(/^mcp:[^/]+\//, "");
   const old = byName(before).get(name), now = byName(after).get(name);
   if (now === undefined) return point;
   if (old === undefined) return `Agents may use one more tool: ${toolName(now.name)}.${now.nativeSandbox?.egress ? ` It reaches: ${now.nativeSandbox.egress.allowHosts.join(", ")}.` : ""}`;
+  if (side === "nativeSandbox" && key === undefined && old.nativeSandbox === undefined) return CHANGES_FILES;
   if (side === undefined || key === undefined) return point;
   const does = LISTS.find(([one, list]) => one === side && list === key)?.[2];
   if (does === undefined) return point;
   if ((key === "commands" || key === "exactCommands") && now.allow?.commands === undefined && now.allow?.exactCommands === undefined) return `${toolName(now.name)}: every command may run again, except those under Never.`;
-  const [was, is] = [listed(old, side as "allow" | "deny", key), listed(now, side as "allow" | "deny", key)];
-  if (side === "deny") return `${toolName(now.name)}: no longer closed: ${shown(key, was.filter((item) => !is.includes(item)))}.`;
+  const [was, is] = [listed(old, side as Side, key), listed(now, side as Side, key)], less = was.filter((item) => !is.includes(item));
+  if (key === "hiddenNames") return `Commands may read and change these files again: ${shown(key, less)}.`;
+  if (side === "deny" && key === "paths" && closesFiles(now) && ![...byName(after).values()].some((tool) => closesFiles(tool) && less.some((glob) => listed(tool, "deny", key).includes(glob)))) return `These files are no longer closed: ${shown(key, less)}.`;
+  if (side === "deny") return `${toolName(now.name)}: no longer closed: ${shown(key, less)}.`;
   const more = is.filter((item) => !was.includes(item));
   return more.length > 0 ? `${toolName(now.name)}: it ${does} more: ${shown(key, more)}.` : `${toolName(now.name)}: a limit ends.`;
 }

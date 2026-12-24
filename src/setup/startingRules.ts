@@ -8,14 +8,11 @@ import { approvalRuleForAction } from "../approvals/approvalPolicyEngine.js";
 import type { ApprovalPolicy } from "../approvals/approvalPolicySchema.js";
 import type { ActionPolicy } from "../governor/actionPolicySchema.js";
 import { writeRuntimeFirewallPolicy } from "../runtime/firewall.js";
+import { SECRET_PATHS } from "../toolhub/closedPaths.js";
 import { defaultToolsConfig, toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import type { ActionClass } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-
-/** Files that usually hold secrets: the file tools a set-up offers never read or write them. */
-const SECRET_PATHS: readonly string[] = ["**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ed25519*",
-  "**/.ssh/**", "**/.aws/**", "**/.gnupg/**", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/secrets/**"];
 
 /** The kinds for which a yes can make the call run: a change to a file, and an action such as sending or deleting. */
 export type WorkingKind = Extract<ActionClass, "WRITE_LOW" | "WRITE_HIGH">;
@@ -55,10 +52,11 @@ export function startingToolsConfig(): ToolsConfig {
 const EARLIER_DEFAULT_LISTS: ReadonlySet<string> = new Set([
   "13314a2a6b8942d15f0124867dd7edb9537d74be3f22e7efdc3393113dcd74f3", // from 17 February 2026
   "fe830cd7ba8a30367d6e332300051ddf36820db0bef86ce34517f759ec26a9f7", // from 25 August 2026
-  "5c905e75193056ed990b41424c28c79ae10920f70682141e58d9dad1b7d83549"  // from 25 August 2026, until 8 November 2026
+  "5c905e75193056ed990b41424c28c79ae10920f70682141e58d9dad1b7d83549", // from 25 August 2026, until 8 November 2026
+  "5a161408f4bedc309e897277cf5862afdb51e0caa013135da3b7da05f334c95f"  // the starting list from 23 December 2026, without grep
 ]);
-/** Whether a tool list is a default that nobody touched. Such a list offers a shell, and no person ever chose it. */
-const isDefaultToolList = (digest: string): boolean => EARLIER_DEFAULT_LISTS.has(digest) || digest === sha256Hex(YAML.stringify(defaultToolsConfig()));
+/** Whether a tool list is one that AMC wrote by itself and nobody touched. */
+export const isDefaultToolList = (digest: string): boolean => EARLIER_DEFAULT_LISTS.has(digest) || digest === sha256Hex(YAML.stringify(defaultToolsConfig()));
 
 /**
  * What an owner signs to give an existing workspace the working rules, or null when it has them. The values a person made

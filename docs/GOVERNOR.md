@@ -29,7 +29,7 @@ A new workspace starts with signed rules under which a person's yes makes a call
 | All other kinds | They never run on their own, and a yes does not run them. |
 
 - The tool list offers `fs.read`, `fs.write`, `fs.edit`, `ls` and `glob`, for the whole folder. It has no shell and no tool that uses the network. It has no `grep` either, because `grep` reads the content of every file it finds. No tool of the kind `WRITE_HIGH` is switched on; the rule waits for one that an owner adds.
-- Files that usually hold secrets stay closed for reading and writing, also after a yes: `.env` files, private keys and certificates, `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc` and folders named `secrets`. So does `.amc`.
+- Files that usually hold secrets stay closed for reading and writing, also after a yes: `.env` files, private keys and certificates, `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc`, `credentials.json`, `token.json` and folders named `secrets`. So does `.amc`. An owner closes more names on the page **What an AI may do**.
 - The Runtime Firewall policy is signed in the mode `warn`. It writes down what it finds and blocks nothing.
 - The daily limits in `.amc/budgets.yaml` count calls that run for real, such as 50 small changes a day for each agent. Reading counts only for an agent whose score lets it read as `EXECUTE`, up to 500 a day.
 - AMC signs the approval rules (`.amc/approval-policy.yaml`) with the first question.
@@ -100,6 +100,25 @@ one yes is enough for `amc action resolve`.
 When a second person who may say yes joins, House rules and Home ask an owner: "Should it be two again?" The question stays
 until somebody chooses **Two again** or **Keep it**, and the answer is a signed record. A new number for this kind in House
 rules ends the rule too.
+
+## Files that stay closed
+
+Open **Secret files** in the row "Read files". The page says which usual names of files with keys and passwords are closed,
+for example `.env` and `*.key`. A folder with an older list may lack some of them; **Close them** adds those. An owner closes
+more with **Close more files**: a name such as `customers.csv`, a folder such as `keys/`, or a star as in `*.sqlite`. The name
+counts in every folder of the workspace, in capital and small letters, through links, for files that are made later, and for
+Claude Code and the other programs under AMC's hooks. **Open again** takes a name of an owner away, and AMC asks the owner to
+confirm that. AMC's own names have no such button.
+
+In `.amc/tools.yaml` each file tool holds the names in `deny.paths`, as `**/customers.csv`. When somebody wrote different
+names for different tools, the page says so and offers **Make them the same**. A file tool that is switched on later closes
+what the others close.
+
+A command does not use the file tools, so these names do not hold for it by themselves. Where the fence of this AMC can
+close names, the page offers **Close them for commands too**, and commands that are switched on from then on begin that way.
+AMC writes the names into `nativeSandbox.hiddenNames`, which needs `version: 4` of the list. Programs that read `.env` when
+they start, for example tests, then fail. What Git has kept can still be read, for example an older `.env`, and so can a file
+that only a pattern by hand closes. Where the fence cannot close names, the page says that commands can still read them.
 
 ## Never this command, and only these commands
 

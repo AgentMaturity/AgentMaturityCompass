@@ -4,7 +4,10 @@ import { ask, PATH, why } from "./ownYes.js";
 import { commandsForm, mayReadEarlier, review } from "./view.js";
 
 export const load = async ({ me }) => ({ me, rules: await readApi(PATH).catch(() => null),
-  earlier: mayReadEarlier(me) ? await readApi(`${PATH}/earlier`).then(({ lists }) => lists, () => null) : [], message: "", readOnly: false, asked: null, which: false, at: Date.now() });
+  earlier: mayReadEarlier(me) ? await readApi(`${PATH}/earlier`).then(({ lists }) => lists, () => null) : [], message: "", readOnly: false, asked: null, which: "", at: Date.now() });
+
+/** The list that stands open, so that it stays open after an answer. */
+const opened = () => document.querySelector(".i-which[open]")?.id.replace("which-", "") ?? "";
 
 /** One at a time, for the person who opened the page. After a refusal the page shows what counts now. */
 const write = act => async (value, target, api) => {
@@ -13,7 +16,7 @@ const write = act => async (value, target, api) => {
   try { if (await stillHere(api)) await act(value, target, api); }
   catch (error) {
     api.shut();
-    api.draw({ ...await load(api), message: why(error), which: Boolean(document.querySelector("#which-commands[open]")) });
+    api.draw({ ...await load(api), message: why(error), which: opened() });
   } finally { api.set({ busy: false }); }
 };
 
@@ -32,11 +35,12 @@ export const acts = {
     const fields = new FormData(form);
     return read({ rule: { list: fields.get("list") || "never", text: String(fields.get("text")), on: true } }, api);
   }),
+  closeName: write((_value, form, api) => read({ closed: { name: String(new FormData(form).get("name")), on: true } }, api)),
   sign: write(async (_value, form, api) => {
     const { change, seen } = api.state.asked, ticked = new FormData(form).getAll("weaker");
     if (!seen.weaker.every((_, i) => ticked.includes(String(i)))) return api.toast("Confirm each point first.");
     await ask(api, { change, approve: seen.digest, confirmed: seen.weaker });
     api.shut();
-    api.draw({ ...await load(api), message: "AMC signed the change.", which: Boolean(change.rule) });
+    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule ? "commands" : change.closed ? "closed" : "" });
   })
 };

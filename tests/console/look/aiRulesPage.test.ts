@@ -10,7 +10,7 @@ import { data, screen } from "./selfBrowser.js";
 
 const digest = "a".repeat(64), names = ["Read files", "Change files", "Run commands", "Open web pages", "Ask helpers", "Use tool programs"];
 const off = { state: "off", refusal: null, rules: null as object | null, about: ["Commands run inside a fence.", "These never run: sudo."], ownYes: { on: false, refusal: null as string | null, ask: false } };
-const rules = { problem: null, digest, privateChats: true, commands: off,
+const rules = { problem: null, digest, privateChats: true, commands: off, closed: null as object | null,
   rows: names.map((title, i) => ({ id: String(i), title, on: i < 2, sentence: i === 5 ? "No. No tool program is connected." : `Sentence ${i}.`,
     action: i === 5 ? { page: "integrations", label: "Connections" } : i === 2 ? null : { names: [`tool-${i}`], on: i > 1 } })),
   tools: [{ name: "fs.read", label: "Read files", kind: "Reading", on: true, now: "Yes, without a question.", action: { names: ["fs.read"], on: false }, why: null, details: ["Closed: **/.env."] },
@@ -125,4 +125,17 @@ screen("ai-rules", ".i-rows", () => {
   await page.getByText("Yes, now.").waitFor();
 }, async (page) => { await page.locator(".i-row").first().waitFor(); });
 
-test("the acts are the two steps of a change", () => { expect(Object.keys(acts)).toEqual(["switch", "commands", "askCommands", "addRule", "sign"]); });
+test("the acts are the two steps of a change", () => { expect(Object.keys(acts)).toEqual(["switch", "commands", "askCommands", "addRule", "closeName", "sign"]); });
+
+test("secret files: which names are closed, one more, and whether commands keep to them", () => {
+  const files = { usual: [".env", "*.key"], open: 2, own: ["<i>a</i>.csv"], byHand: ["./b/**"], differ: true, commands: "open", notes: ["Commands can still read them."] };
+  const page = (more: object, role = "OWNER") => { const all = draw({ me: me(role), rules: { ...rules, closed: { ...files, ...more }, rows: [{ id: "read", title: "Read files", on: true, sentence: "Yes.", action: null }] } }); return all.slice(all.indexOf('id="which-closed"'), all.indexOf("All tools")); };
+  const owner = page({});
+  for (const words of ["2 usual names of files", "2 usual names are open here.", "Close them<", "do not all close the same names", "Make them the same", 'data-act="closeName"', "&lt;i&gt;a&lt;/i&gt;.csv", "Open again", "./b/**", "Commands can still read them.", "Close them for commands too"]) expect(owner).toContain(words);
+  expect(owner).not.toContain("<i>");
+  expect(page({ commands: "cannot", open: 1, differ: false })).not.toMatch(/for commands too|Let commands open|Make them the same|names are open/);
+  expect(page({ commands: "closed" })).toContain("Let commands open them");
+  expect(page({}, "VIEWER")).not.toMatch(/data-act=|<form/);
+  expect(String(review({ words: ["x"], weaker: [], also: [] }, { closed: { name: "a.csv", on: true } }))).toContain("Close these files?");
+  expect(String(review({ words: ["x"], weaker: [], also: [] }, { closed: { commands: false } }))).toContain("Open these files again?");
+});

@@ -1,7 +1,8 @@
 /** What an AI may do in this folder: the signed list of tools and what really happens to a call, in rows for the page. */
 import { kindOutcomes, rulesInForce } from "../governor/yesOutcomes.js";
 import { WHAT } from "../governor/workingRules.js";
-import { commandsView, type CommandsView } from "./commandsOn.js";
+import { closedNames, type ClosedNames } from "./closedNames.js";
+import { commandsView, KEPT_IN_GIT, type CommandsView } from "./commandsOn.js";
 import { privateChatsAllowed } from "../ops/policy.js";
 import { actionPolicyMode } from "../tools/guards/actionPolicyGuard.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
@@ -27,6 +28,8 @@ export interface RulesView {
   readonly tools: readonly ToolRow[];
   /** Commands and the own yes, for the form of an owner. */
   readonly commands: CommandsView | null;
+  /** The files that stay closed by their name. Null: no tool for files is on. */
+  readonly closed: ClosedNames & { readonly notes: readonly string[] } | null;
   readonly privateChats: boolean;
 }
 
@@ -44,11 +47,21 @@ const OFF: Readonly<Record<Group, string>> = {
   web: "No. An AI cannot open web pages here.", helpers: "No. An AI does its work alone here."
 };
 
+/** What the closed files mean for commands, in sentences that hold today. */
+function closedView(list: ToolsConfig): RulesView["closed"] {
+  const closed = closedNames(list);
+  if (closed === null) return null;
+  const terminal = byName(list).has("terminal_open") ? ["An open terminal can still read them."] : [];
+  return { ...closed, notes: closed.commands === "off" ? terminal : closed.commands === "closed"
+    ? ["Commands may not read them either.", KEPT_IN_GIT, ...(closed.byHand.length > 0 ? [`Commands can still read what somebody closed by hand: ${closed.byHand.join(", ")}.`] : []), ...terminal]
+    : ["Commands can still read them. Look at each command before you say yes.", ...(closed.commands === "open" ? ["Programs that read .env when they start, for example tests, fail once it is closed for commands."] : []), ...terminal] };
+}
+
 const isServerTool = (tool: ToolDefinition): boolean => tool.context?.kind === "mcp";
 
 export function rulesView(workspace: string): RulesView {
   const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const }, { tools: list } = rules, privateChats = privateChatsAllowed(workspace);
-  if (list === null) return { problem: LIST_NOT_TRUSTED, digest: null, rows: [], tools: [], commands: null, privateChats };
+  if (list === null) return { problem: LIST_NOT_TRUSTED, digest: null, rows: [], tools: [], commands: null, closed: null, privateChats };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind])), mode = actionPolicyMode(workspace);
   const earlier = earlierLists(workspace), commands = commandsView({ ...rules, tools: list }, earlier), commandKind = kindOutcomes(rules, ["WRITE_HIGH"], "bash")[0]!;
   /** What happens to a call of this tool. */
@@ -64,7 +77,7 @@ export function rulesView(workspace: string): RulesView {
   const had = byName(list), problem = planFixesList(workspace) ? PLAN_FIXES_LIST : null;
   const change = (names: readonly string[], on: boolean): RowAction => problem === null && names.length > 0 ? { names, on } : null;
   const letRun = (label: string): RowAction => problem === null && commands.refusal === null ? { commands: true, label } : null;
-  return { problem, digest: rules.toolsDigest, privateChats, commands,
+  return { problem, digest: rules.toolsDigest, privateChats, commands, closed: closedView(list),
     rows: [...(Object.keys(GROUPS) as Group[]).map((id) => groupRow(id, list, now, change, earlier)).map((row): RuleRow => row.id !== "commands" || commands.state === "on" ? row
       : commands.state === "off" ? { ...row, sentence: commands.refusal === null ? row.sentence : `${row.sentence} ${commands.refusal}`, action: letRun("Let agents run commands") }
         : { ...row, sentence: `${row.sentence} A command can change no file here.`, action: letRun("Let commands change files here") }), programRow(list, now)],

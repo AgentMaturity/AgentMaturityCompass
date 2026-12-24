@@ -98,7 +98,7 @@ function plan({ workspace, edit, outcomeOf }: ListChangeInput): Planned {
   const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const, tools: then, toolsDigest: sha256Hex(next) };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind]));
   const { words } = changeWords(config, then, outcomeOf ?? ((tool) => tool.context?.kind === "mcp" ? "" : shortOutcome(tool.name === "bash" ? kindOutcomes(rules, ["WRITE_HIGH"], "bash")[0]! : kinds.get(tool.actionClass)!)));
-  const weaker = lessStrict(config, then).map((point) => weakerWords(point, config, then));
+  const weaker = [...new Set(lessStrict(config, then).map((point) => weakerWords(point, config, then)))];
   const seen = { words: words.length > 0 ? words : ["Only a note or an example changes."], weaker };
   return { held, before, next, ...seen, digest: sha256Hex(canonicalize({ ...seen, before: digestSha256, next: sha256Hex(next) })) };
 }

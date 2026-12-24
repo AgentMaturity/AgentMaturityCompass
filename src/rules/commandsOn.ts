@@ -5,14 +5,17 @@
  */
 import { budgetForAgent, loadVerifiedBudgetsConfig } from "../budgets/budgets.js";
 import { rulesInForce, type RulesInForce } from "../governor/yesOutcomes.js";
+import { FENCE_HIDES_NAMES } from "../sandbox/fenceFields.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { fencedCommandTool } from "../setup/starterProfiles.js";
+import { SECRET_PATHS } from "../toolhub/closedPaths.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { sha256Hex } from "../utils/hash.js";
 import { commandsFenced } from "./callRule.js";
 import { commandRulesView, type CommandRulesView } from "./commandRules.js";
 import { changeList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
 import { asksForTwoAgain, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes } from "./ownYes.js";
+import { namesOfToday } from "./closedNames.js";
 import { byName, patternWords } from "./ruleWords.js";
 import { closedByCompany, earlierLists, type Earlier } from "./toolSwitch.js";
 
@@ -28,12 +31,13 @@ export function commandsRefusal(workspace: string): string | null {
 }
 
 interface CommandLine { readonly tool: ToolDefinition; readonly version: ToolsConfig["tools"]["version"] }
-/** The line that commands get: the one that stands here or stood here last, with all its limits, and the fence around this folder without the internet. */
+/** The line that commands get: the one that stands here or stood here last, with all its limits, and the fence around this folder without the internet and without the closed files. */
 export function commandLine(now: ToolsConfig, earlier: Earlier): CommandLine {
   const here = byName(now).get("bash"), before = here === undefined ? earlier().find((list) => byName(list).has("bash")) : undefined;
   const last = here ?? before?.tools.allowedTools.find(({ name }) => name === "bash") ?? fencedCommandTool();
   const { remote: _remote, egress: _egress, ...fence } = last.nativeSandbox ?? FENCE, then = before?.tools.version ?? now.tools.version;
-  return { tool: { ...last, nativeSandbox: fence }, version: then > now.tools.version ? then : now.tools.version };
+  const hidden = FENCE_HIDES_NAMES ? { hiddenNames: [...new Set([...SECRET_PATHS, ...namesOfToday(now)])] } : {};
+  return { tool: { ...last, nativeSandbox: { ...fence, ...hidden } }, version: FENCE_HIDES_NAMES ? 4 : then > now.tools.version ? then : now.tools.version };
 }
 
 const edit = (workspace: string): ListEdit => (document, now) => {
@@ -69,13 +73,18 @@ export function commandsView(rules: RulesInForce & { readonly tools: ToolsConfig
       refusal: alone ? "One yes is enough here, also for deleting and moving files." : ownYesRefusal(rules, state === "on" ? commandsFenced(workspace) : refusal === null) } };
 }
 
+const OUTSIDE = process.platform === "darwin" ? " On a Mac it can also read files outside this folder, except the places where programs keep keys." : "";
+const CLOSED_FOR_COMMANDS = "A command cannot open secret files such as .env. Programs that read .env when they start, for example tests, then fail.";
+/** `git show` reads an old .env out of Git's own store, and no name closes that. */
+export const KEPT_IN_GIT = "What Git has kept can still be read, for example an older .env.";
 /** The sentences for the form. The last two are true today and stop people who do not know them. */
 function aboutCommands({ workspace }: RulesInForce, tool: ToolDefinition): string[] {
   const never = (tool.deny?.argvRegexDenylist ?? []).map(patternWords);
   let perDay: number | undefined;
   try { perDay = budgetForAgent(loadVerifiedBudgetsConfig(workspace), "default")?.daily.maxToolExecutes.WRITE_HIGH; } catch { perDay = 0; }
   return ["Commands run inside a fence. They can change files in this folder, and they cannot reach the network. AMC asks before each one.",
-    `A command can read every file in this folder, also secret ones such as .env.${process.platform === "darwin" ? " On a Mac it can also read files outside this folder, except the places where programs keep keys." : ""} So look at it before you say yes.`,
+    ...(tool.nativeSandbox?.hiddenNames === undefined ? [`A command can read every file in this folder, also secret ones such as .env.${OUTSIDE} So look at it before you say yes.`]
+      : [`${CLOSED_FOR_COMMANDS} ${KEPT_IN_GIT}${OUTSIDE}`]),
     ...(never.length > 0 ? [`These never run: ${never.join(", ")}.`] : []),
     "When this folder holds more than 20,000 files, a file that another folder shares, or a socket, no command starts.",
     ...(perDay === undefined ? [] : [perDay === 1 ? "1 command may run here in a day." : `${perDay} commands may run here in a day.`])];

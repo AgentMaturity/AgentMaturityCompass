@@ -47,7 +47,7 @@ function which(s, one) {
   const rules = s.rules.commands?.rules;
   if (one.id !== "commands" || !rules) return "";
   const { never, byHand, starts, exact, notes } = rules, only = [...starts.map(text => ["starts", text]), ...exact.map(text => ["exact", text])];
-  return html`<details class="i-which" id="which-commands"${s.which && html` open`}><summary>Which commands</summary>
+  return html`<details class="i-which" id="which-commands"${s.which === "commands" && html` open`}><summary>Which commands</summary>
     ${mayChange(s) && html`<form data-act="addRule" class="i-add"><label for="rule-text"><span class="simple-only">Never run this command</span><span class="pro">Command</span></label>
       <input id="rule-text" name="text" required maxlength="300" autocomplete="off" spellcheck="false" dir="auto" placeholder="git push" aria-describedby="rule-hint">
       <label class="pro" for="rule-list">Kind of rule<br><select id="rule-list" name="list">${Object.entries(LISTS).map(([value, words]) => html`<option value="${value}">${words}</option>`)}</select></label>
@@ -61,7 +61,28 @@ function which(s, one) {
       ${only.length > 0 && html`<h3>Only these commands</h3><ul class="i-list">${only.map(([list, text]) => ruleLine(s, list, text, list === "exact" ? `${text} (exactly)` : text))}</ul>`}</div></details>`;
 }
 
-const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}</div>${action(s, one, one.title)}</li>`;
+const filesButton = (change, words, name = words) => html`<button type="button" class="btn" data-act="switch" data-val="${JSON.stringify({ closed: change })}" aria-label="${name}">${words}</button>`;
+/** Which files stay closed by their name, for the file tools and for commands. */
+function closed(s, one) {
+  const files = s.rules.closed, may = mayChange(s);
+  if (one.id !== "read" || !files) return "";
+  return html`<details class="i-which" id="which-closed"${s.which === "closed" && html` open`}><summary>Secret files</summary>
+    ${files.usual.length > 0 && html`<p>${files.usual.length} usual names of files with keys and passwords are closed for every tool that opens files.</p>
+      <details><summary>See them</summary><p><bdi>${files.usual.join(", ")}</bdi></p></details>`}
+    ${files.open > 0 && html`<p>${files.open === 1 ? "1 usual name is" : `${files.open} usual names are`} open here.</p>${may && filesButton({ all: "usual" }, "Close them")}`}
+    ${files.differ && html`<p>The tools that open files do not all close the same names.</p>${may && filesButton({ all: "same" }, "Make them the same")}`}
+    ${may && html`<form data-act="closeName" class="i-add"><label for="close-name">Close more files</label>
+      <input id="close-name" name="name" required maxlength="128" autocomplete="off" autocapitalize="none" spellcheck="false" dir="auto" placeholder="customers.csv" aria-describedby="close-hint">
+      <button class="btn" type="submit">Close</button><p id="close-hint">The name of a file or a folder. A star stands for any letters, for example *.sqlite. The name counts in every folder here.</p></form>`}
+    ${files.own.length > 0 && html`<h3>Closed by an owner</h3><ul class="i-list">${files.own.map(name => html`<li><code dir="auto">${name}</code>${may && html`<button type="button" class="btn quiet" data-act="switch"
+      data-val="${JSON.stringify({ closed: { name, on: false } })}" aria-label="Open again: ${name}">Open again</button>`}</li>`)}</ul>`}
+    ${files.byHand.length > 0 && html`<div class="pro"><h3>Written by hand</h3><ul class="i-list">${files.byHand.map(name => html`<li><code dir="auto">${name}</code></li>`)}</ul></div>`}
+    ${files.notes.map(text => html`<p>${text}</p>`)}
+    ${may && files.commands === "open" && filesButton({ commands: true }, "Close them for commands too")}
+    ${may && files.commands === "closed" && filesButton({ commands: false }, "Let commands open them")}</details>`;
+}
+
+const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}${closed(s, one)}</div>${action(s, one, one.title)}</li>`;
 
 function tool(s, one) {
   return [html`<strong>${one.label}</strong><br><code>${one.name}</code>`, one.kind,
@@ -93,7 +114,7 @@ export const commandsForm = ({ about, ownYes: { on, refusal } }) => html`<form c
   ${!on && (refusal === null ? html`<fieldset><label class="y-pick"><input type="checkbox" id="ownYes" name="ownYes" value="1">My own yes is enough to run a command</label></fieldset>` : html`<p>${refusal}</p>`)}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
 
-const question = ({ on, commands, rule, back, ownYes: own }) => back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
+const question = ({ on, commands, rule, back, closed: files, ownYes: own }) => files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
 /** What the owner reads before signing. Every point that is less strict has its own tick. */
 export const review = ({ words, weaker, also }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
   ${words.map(text => html`<p dir="auto">${text}</p>`)}

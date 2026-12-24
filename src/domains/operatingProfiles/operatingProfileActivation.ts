@@ -127,6 +127,7 @@ const TOOLS_RULES: Rules = [
   [/^allowedTools\[[^\]]+\]$/, ADDED_WEAKER],
   [/\]\.allow\.\w+$/, ADDED_WEAKER],
   [/\]\.deny\.\w+$/, REMOVED_WEAKER],
+  [/\]\.nativeSandbox\.hiddenNames$/, REMOVED_WEAKER],
   [/\]\.maxBytes$/, CEILING],
   [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER],
   [/^contentGuard$/, REMOVED_WEAKER], // HL-06: a profile that drops the write-content guard weakens; one that adds it does not

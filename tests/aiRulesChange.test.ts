@@ -69,8 +69,10 @@ describe("an owner switches a tool off and on again", () => {
     expect(listText(dir).endsWith("# the end\n")).toBe(true);
     expect(line(dir, "grep")).toBeUndefined();
     await sign(dir, on("grep"));
-    expect(line(dir, "grep")).toEqual(limits);
-    expect(YAML.parse(listText(dir))).toEqual(YAML.parse(before));
+    // Its own limits, and the files that the other tools close today.
+    expect(line(dir, "grep")).toEqual({ ...limits, deny: { paths: [...limits!.deny!.paths!, ...line(dir, "fs.read")!.deny!.paths!.filter((glob) => !/\.(amc|git)\//.test(glob))] } });
+    await sign(dir, off("grep"));
+    expect(YAML.parse(listText(dir))).toEqual({ tools: { ...YAML.parse(before).tools, allowedTools: YAML.parse(before).tools.allowedTools.filter(({ name }: { name: string }) => name !== "grep") } });
   }, 240_000);
 
   it("a tool that never stood here gets the folders and closed files of the file tool that does", async () => {

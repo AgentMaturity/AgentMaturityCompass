@@ -6,6 +6,7 @@ import { fileToolRows } from "../setup/startingRules.js";
 import { defaultToolsConfig, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import { ListRefusal, type ListEdit } from "./listChange.js";
 import { listBytes, listRows, parseList } from "./listRows.js";
+import { withNamesOfToday } from "./closedNames.js";
 import { byName, toolName } from "./ruleWords.js";
 
 export const COMPANY_CLOSED = "Your organisation does not allow this tool on this computer.";
@@ -49,7 +50,7 @@ export function lineFor(name: string, now: ToolsConfig, earlier: Earlier): Line 
   const sibling = fileTools.includes(name) ? fileTools.map((one) => byName(now).get(one)).find((one) => one?.actionClass === own.actionClass) ?? fileToolRows().find((one) => one.actionClass === own.actionClass) : undefined;
   const line = last ?? { version, tool: sibling === undefined ? defaultToolsConfig().tools.allowedTools.find((one) => one.name === name) ?? { name, actionClass: own.actionClass }
     : { name, actionClass: own.actionClass, allow: sibling.allow, deny: sibling.deny, requireExecTicket: sibling.requireExecTicket } };
-  return closedByCompany(line.tool) ? COMPANY_CLOSED : { tool: line.tool, version: line.version > version ? line.version : version };
+  return closedByCompany(line.tool) ? COMPANY_CLOSED : { tool: withNamesOfToday(line.tool, now), version: line.version > version ? line.version : version };
 }
 
 /** The change for `changeList`. Tools that are there already, or gone already, stay as they are. */
