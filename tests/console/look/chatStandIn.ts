@@ -97,6 +97,8 @@ export class ChatStandIn {
   say: (question: string, view: ChatView) => Say = () => ({ text: "This is a made-up answer." });
   about: { used: { chat: string; turn: number; lines: { id: string; kind: string; text: string }[] }[]; ask: Json | null } | null = null;
   skills: Json[] | null = null;
+  /** What the account keeps about the list of chats, or null: this AMC does not keep it, so the browser does. */
+  marks: Record<string, { away?: number }> | null = {};
   /** Answers one request in place of the stand-in. "gone": the line is cut before AMC took it. "lost": after it took it. */
   instead: (action: string, body: Body, chat?: Chat) => { status: number; body: unknown } | "gone" | "lost" | undefined = () => undefined;
 
@@ -243,7 +245,7 @@ export class ChatStandIn {
       await this.programs.answer(request, response, path, url);
       return true;
     }
-    if (!/^\/api\/v1\/(?:native-tasks|about-you|skills|a4\/connections\/(?:keys|chatgpt))/.test(path)) return false;
+    if (!/^\/api\/v1\/(?:native-tasks|chats|about-you|skills|a4\/connections\/(?:keys|chatgpt))/.test(path)) return false;
     const method = request.method ?? "GET";
     let text = "";
     if (method !== "GET") for await (const part of request) text += String(part);
@@ -259,6 +261,14 @@ export class ChatStandIn {
     if (typeof instead === "object") { give(instead.status, instead.body); return true; }
     const done = (status: number, data: unknown) => { if (instead === "lost") request.socket.destroy(); else give(status, { ok: true, data }); };
     const refuse = (status: number, code: string, error = `${code} in the words of the server.`) => give(status, { ok: false, error, code });
+    if (path === "/api/v1/chats/marks") {
+      if (this.marks === null) { refuse(403, "CHAT_PRIVATE", "Sign in on this computer to use this chat."); return true; }
+      for (const [chatId, { away }] of Object.entries((body.chats ?? {}) as Record<string, { away: number | null }>)) {
+        if (away === null) delete this.marks[chatId]; else this.marks[chatId] = { away };
+      }
+      done(200, { marks: this.marks, ...(method === "GET" && { problem: null, closed: [...this.chats.values()].filter(({ view, gone }) => !gone && view.archived).length }) });
+      return true;
+    }
     if (path.includes("/native-tasks") || path.includes("/connections/")) {
       if (method === "POST" && request.headers["x-amc-native-intent"] !== "task-workspace-v1") refuse(403, "NATIVE_INTENT_REQUIRED");
       else if (method === "POST" && request.headers["x-amc-native-csrf"] !== "stand-in") refuse(403, "NATIVE_CSRF_REQUIRED");

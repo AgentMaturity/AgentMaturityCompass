@@ -58,7 +58,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("in the browser", () =
       expect(await page.locator("#c-in").count()).toBe(0);
       expect(await page.locator("#main").getByRole("button", { name: "Shorter" }).count()).toBe(0);
       await picture(page, "chat-finished-1440-dark");
-      await page.locator(".c-over").getByRole("button", { name: "New chat" }).click();
+      await page.locator(".c-over").getByRole("button", { name: "New chat", exact: true }).click();
       await page.getByRole("heading", { level: 1, name: /^What do you need/ }).waitFor();
     }, { chats, at: "?chat=new" });
   });

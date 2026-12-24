@@ -4,7 +4,7 @@ import { completionWords, queueActive, queueWords, taskRouteSteps, taskStateLabe
 import { evidence } from "../run/trials.js";
 import { setupProblem, withWork } from "./setup.js";
 import { writing } from "./live.js";
-import { act, chats, options, read } from "./server.js";
+import { act, options, read } from "./server.js";
 import { leave, learnMore, openChat, put } from "./flow.js";
 import { newNumber } from "./ask.js";
 import { requests } from "./requests.js";
@@ -124,7 +124,7 @@ export function controls(view) {
   const list = [];
   if (checked && ["idle", "released", "closed", "failed"].includes(t.state))
     list.push(["verify", t.state === "idle" ? "Close and verify" : "Verify evidence"]);
-  if (checked && t.state === "closed" && !t.archived) list.push(["archive", "Put away"]);
+  if (checked && t.state === "closed" && !t.archived) list.push(["archive", "Close for good"]);
   if (t.canResume && !setupProblem({ ...view, changing: false, resuming: true })) list.push(["resume", t.recovery?.state === "interrupted" ? "Recover interrupted chat" : "Go on after a break"]);
   if (t.pendingLeaseRetirement && !t.sessionId) list.push(["retire", "End temporary permission"]);
   else if (!t.queue && t.sessionId && ["idle", "failed"].includes(t.state)) list.push(["release", "Put aside for later"]);
@@ -136,12 +136,12 @@ export function controls(view) {
 
 export const recordMenu = view => html`${controls(view).map(([name, label]) =>
   html`<button type="button" data-act="control" data-val="${name}" id="nativeTask${name[0].toUpperCase() + name.slice(1)}">${label}</button>`)}
-  <button data-act="history-list" type="button">${view.archived ? "Show current chats" : "Show archived chats"}</button>
+  <button data-act="history-list" type="button">${view.archived ? "Back to your chats" : "Show put-away chats"}</button>
   ${view.task.resumeBlockedReason && html`<p>${view.task.resumeBlockedReason}</p>`}`;
 
 const warning = {
   verify: "This can end the chat. AMC checks the record. It cannot check whether the answer is correct.",
-  archive: "This removes the chat from the list. Its signed record stays available under Show archived chats.",
+  archive: "Nobody can write in this chat again. It leaves the list, and you can still read it and its signed record under Put away.",
   retire: "This ends the temporary permission. You cannot use it again.",
   fork: "The new chat keeps these permissions and checks. Only a link to this chat goes along. The words and files stay here."
 };
@@ -209,15 +209,6 @@ export const recordActs = {
     }
   },
   control: confirmControl, confirmed: control, recheck,
-  async "history-list"(_, __, api) {
-    api.shut();
-    const archived = !api.state.archived;
-    const token = {};
-    api.set({ readingList: token });
-    const list = await chats(archived);
-    if (api.state.readingList !== token || api.state.signedOut) return;
-    api.draw({ archived, chats: [...list, ...api.state.chats.filter(t => t.helperId)].sort((a,b) => b.updatedAt - a.updatedAt) });
-  },
   latest() {
     const area = document.querySelector(".c-scroll");
     if (area) area.scrollTop = area.scrollHeight;

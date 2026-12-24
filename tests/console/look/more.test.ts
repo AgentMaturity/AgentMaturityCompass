@@ -131,10 +131,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       await page.keyboard.press("Escape");
       await press(page, "Name, save or remove this chat");
       expect(await box(page).getByRole("button", { name: /name/ }).count()).toBe(0);
-      await box(page).getByRole("button", { name: /^Take it out of the list/ }).click();
+      await box(page).getByRole("button", { name: /^Close for good/ }).click();
       expect(await box(page).innerText()).toContain("AMC keeps its words in the record on this computer.");
-      await box(page).getByRole("button", { name: "Take it out" }).click();
-      await expect.poll(() => page.locator("#toast").innerText()).toContain("The chat is out of the list.");
+      await box(page).getByRole("button", { name: "Close it for good" }).click();
+      await expect.poll(() => page.locator("#toast").innerText()).toContain("The chat is closed for good.");
       expect(chats.chats.get(id)!.view.archived).toBe(true);
     }, { chats });
   });
@@ -144,8 +144,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     chats.chats.get(id)!.view = { ...view, state: "closed", canResume: false, turnEndReason: "cancelled", error: "The prior submission may have started." };
     return withChat(browser, async ({ page }) => {
       await press(page, "Name, save or remove this chat");
-      await box(page).getByRole("button", { name: /^Take it out of the list/ }).click();
-      await box(page).getByRole("button", { name: "Take it out" }).click();
+      await box(page).getByRole("button", { name: /^Close for good/ }).click();
+      await box(page).getByRole("button", { name: "Close it for good" }).click();
       await expect.poll(() => page.locator("#toast").innerText()).toContain("This chat stays in the list.");
       expect(await page.locator(".c-open").count()).toBe(5);
       expect(await box(page).count()).toBe(0);
@@ -154,7 +154,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
 
   test("an AMC that names chats but cannot delete their words offers the name, and promises no deleting", () => withChat(browser, async ({ page }) => {
     await press(page, "Name, save or remove this chat");
-    expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual(["Give it another name", "Save it as a file", "Take it out of the list"]);
+    expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual(["Give it another name", "Save it as a file", "Put it away", "Close for good"]);
   }, { chats: clinic({ forget: false }) }));
 
   test("Find hides what does not fit, and leads to the chat", () => withChat(browser, async ({ page }) => {
