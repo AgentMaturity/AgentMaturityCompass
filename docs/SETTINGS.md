@@ -16,6 +16,12 @@ The part **Sets and moving** has ready sets: Balanced, Careful, Quick, Thorough,
 
 A set changes only your own settings. It never changes a rule of the workspace, an agent, or a value that your organisation set. When a change costs something or sends words to a company, its line says so.
 
+## Your settings in a file
+
+**Save my settings as a file** in the same part writes what you changed into `amc-settings.json`, for another computer or to keep. The file holds no key, no password and no rule of the workspace. It can hold words that you wrote in a setting. With **Save it with About you** it also holds your lines from the page About you.
+
+**Bring settings from a file** shows what the file would change, each line with a tick. A setting that costs something or sends words to a company starts without its tick, and lines about you do too. Below the table AMC says what stays behind and why: a setting that this AMC does not have, a value that does not fit, or one that your organisation set. You need an account for this, because AMC keeps your settings there.
+
 ## Where AMC keeps your settings
 
 AMC keeps only what you changed, in one file for each person. The file is in the AMC home folder (`AMC_HOME`, or `~/.config/amc`) and never in a project:
@@ -78,10 +84,14 @@ amc settings reset --all              # puts all of yours back
 amc settings sets                     # shows the ready sets and your own
 amc settings sets --keep evening      # keeps your settings as they are now as a set
 amc settings use careful              # shows what a set changes, asks, and changes it
+amc settings export mine.json         # saves your settings in a file, and never writes over one
+amc settings import mine.json         # shows what a file changes, asks, and changes it
 amc settings undo                     # takes back your last change, and after it the one before
 ```
 
-The terminal uses the account of the folder that has the name of your computer account. Without one, the terminal has settings of its own, and the browser does not show them. `amc chat` takes the settings of the part **Chat** for a new session. A flag that you type wins over them. A session that you open again keeps the way it worked. `amc settings undo` is for your own settings. A setting of the workspace goes back with `amc settings set`, because AMC signs it.
+The terminal uses the account of the folder that has the name of your computer account. Without one, the terminal has settings of its own, and the browser does not show them. `amc chat` takes the settings of the part **Chat** for a new session. A flag that you type wins over them. A session that you open again keeps the way it worked. `--about-me` takes your lines of About you along, with `export` and with `import`. `import` leaves out a setting that costs something or sends words to a company, and it names each one.
+
+`amc settings undo` is for your own settings. A setting of the workspace goes back with `amc settings set`, because AMC signs it.
 
 `amc settings --json` and `amc settings get <name> --json` print data for a script.
 
@@ -96,6 +106,8 @@ The routes under `/api/v1/settings` work on the file of the signed-in person. No
 | `DELETE /api/v1/settings` | Puts everything back. The body is `{"confirmed":true}` |
 | `POST /api/v1/settings/sets` | Keeps the settings as a set: `{"name":"evening"}`. `sets` in the answer of the first route holds all of them, with the values |
 | `DELETE /api/v1/settings/sets` | Removes a set of the person: `{"name":"evening"}` |
+| `GET /api/v1/settings/file?aboutMe=yes` | The words of the file. Without `aboutMe` it has no lines about the person |
+| `POST /api/v1/settings/file` | Reads such a file: `{"text":"…"}`. It changes nothing. The answer has `values`, `lines` and what is `left` with the reason |
 | `GET /api/v1/settings/chat?provider=&model=&tools=` | What a new chat with this AI can choose, and what it starts with |
 | `GET /api/v1/policy/settings` | The settings of the workspace, with the signed file each one stands in |
 | `POST /api/v1/policy/settings` | An owner changes some of one file: `{"values":{"records.copy-warning":3},"seen":"<digest from the answer above>"}`. AMC answers 409 `WEAKER_NEEDS_YES` with a sentence when the change makes it less strict. `"confirmed":true` does it |

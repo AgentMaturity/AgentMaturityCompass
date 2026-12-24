@@ -1,8 +1,11 @@
 import type { Command } from "commander";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { forgetSet, keepSet, settingsSets } from "./settings/profiles.js";
-import { isSettingId, settingAt } from "./settings/register.js";
+import { isSettingId, settingAt, type SettingId } from "./settings/register.js";
 import { changeSettings, lastChange, SettingsError, settingsOf } from "./settings/settingsStore.js";
 import { inWords, type SettingValue } from "./settings/settingTypes.js";
+import { bringLines, MOST_FILE_CHARACTERS, readSettingsFile, settingsFile } from "./settings/transfer.js";
+import { assertAboutYouAllowed } from "./you/aboutYouPerson.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
 /** The commands of `amc settings` that change several settings at once, or take a change back (docs/SETTINGS.md). */
@@ -15,22 +18,23 @@ export interface SettingsCommandParts {
 type Values = Readonly<Record<string, SettingValue | null>>;
 
 /** Shows what these values would change, asks, and changes it. Without a terminal it changes nothing unless `yes` says so. */
-async function useValues(person: string, workspace: string, values: Values, { yes, done, again }: { readonly yes: boolean; readonly done: string; readonly again: string }): Promise<string> {
+async function useValues(person: string, workspace: string, values: Values, { yes, done, again, lines = [], also }: { readonly yes: boolean; readonly done: string; readonly again: string; readonly lines?: readonly string[]; readonly also?: () => void }): Promise<string> {
   const now = settingsOf(person);
   const rows = Object.entries(values).flatMap(([id, value]) => {
     if (!isSettingId(id)) return [];
     const { control, title, careful } = settingAt(id), next = value ?? control.default, held = now.get(id) as SettingValue | null;
     return JSON.stringify(held) === JSON.stringify(next) ? [] : [{ id, value, line: `${id}  ${inWords(control, held)} -> ${inWords(control, next)}\n   ${title}.${careful === undefined || value === null ? "" : ` ${careful}`}` }];
   });
-  if (rows.length === 0) return "Nothing would change. You have all of this already.";
-  console.log(escapeTerminalControls(["This would change:", ...rows.map(({ line }) => line), ""].join("\n")));
+  if (rows.length === 0 && lines.length === 0) return "Nothing would change. You have all of this already.";
+  console.log(escapeTerminalControls(["This would change:", ...rows.map(({ line }) => line), ...lines, ""].join("\n")));
   if (!yes) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) return `Nothing changed. To do it: ${again} --yes`;
     const { default: inquirer } = await import("inquirer");
     const { go } = await inquirer.prompt<{ go: boolean }>([{ type: "confirm", name: "go", message: "Change this?", default: true }]);
     if (!go) return "Nothing changed.";
   }
-  changeSettings(person, Object.fromEntries(rows.map(({ id, value }) => [id, value])), { workspace });
+  also?.();
+  if (rows.length > 0) changeSettings(person, Object.fromEntries(rows.map(({ id, value }) => [id, value])), { workspace });
   return `${done} To take it back: amc settings undo`;
 }
 
@@ -54,4 +58,41 @@ export function registerSettingsSetsCommands(settings: Command, { answer, row }:
       if (set === undefined) throw new SettingsError("SET_UNKNOWN", 404, `AMC has no set called ${name}. See them all: amc settings sets`);
       return useValues(person, workspace, set.values, { yes, done: `You use ${set.title} now.`, again: `amc settings use ${JSON.stringify(set.id)}` });
     }));
+  settings.command("export [file]").description("Save your settings in a file, or show them").option("--about-me", "also take your lines of About you")
+    .action((path: string | undefined, { aboutMe = false }: { aboutMe?: boolean }) => answer(person => {
+      const text = settingsFile(person, aboutMe);
+      if (path === undefined) return text.trimEnd();
+      try { writeFileSync(path, text, { mode: 0o600, flag: "wx" }); } catch (error) {
+        throw new SettingsError("FILE_NOT_SAVED", 409, (error as NodeJS.ErrnoException).code === "EEXIST" ? `${path} is there already. Choose another name.` : `AMC could not write ${path}.`, { cause: error });
+      }
+      return `Your settings are in ${path}. The file holds no key and no password. Bring them to another AMC with: amc settings import ${path}`;
+    }));
+  settings.command("import <file>").description("Show what a file with settings changes, and use it").option("--yes", "use it without a question").option("--about-me", "also take the lines about you in it")
+    .action((path: string, { yes = false, aboutMe = false }: { yes?: boolean; aboutMe?: boolean }) => answer((person, { workspace }) => {
+      const { values, lines, left } = readSettingsFile(fileText(path));
+      const { usual, careful } = withoutCareful(values), taken = aboutMe ? lines : [];
+      if (taken.length > 0) assertAboutYouAllowed(workspace);
+      for (const { what, why } of left) console.log(escapeTerminalControls(`Stays behind: ${what}. ${why}`));
+      for (const id of careful) console.log(`Stays behind: ${id}. ${settingAt(id).careful} Change it yourself with: amc settings set ${id}`);
+      if (lines.length > taken.length) console.log(`The file has ${lines.length} lines about you. Take them with --about-me.`);
+      return useValues(person, workspace, usual, { yes, done: "Your settings are here now.", again: `amc settings import ${JSON.stringify(path)}`,
+        lines: taken.map(({ text }) => `About you: ${text}`), also: () => bringLines(person, taken, { workspace }) });
+    }));
+}
+
+/** The words of a file that the person named. */
+function fileText(path: string): string {
+  try {
+    if (statSync(path).size > MOST_FILE_CHARACTERS) throw new SettingsError("FILE_REFUSED", 400, "This file is too large for a file with settings.");
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if (error instanceof SettingsError) throw error;
+    throw new SettingsError("FILE_REFUSED", 400, `AMC cannot open ${path}.`, { cause: error });
+  }
+}
+
+/** A setting that costs something or sends words to a company does not come along with a file: the person chooses it by itself. */
+function withoutCareful(values: Values): { readonly usual: Values; readonly careful: readonly SettingId[] } {
+  const careful = Object.entries(values).flatMap(([id, value]) => isSettingId(id) && settingAt(id).careful !== undefined && JSON.stringify(value) !== JSON.stringify(settingAt(id).control.default) ? [id] : []);
+  return { usual: Object.fromEntries(Object.entries(values).filter(([id]) => !careful.includes(id as SettingId))), careful };
 }

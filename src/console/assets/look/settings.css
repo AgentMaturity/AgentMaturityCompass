@@ -48,6 +48,8 @@
 .s-plan { width: min(820px, 100vw - 28px); }
 .s-plan .table-wrap { margin-top: 20px; }
 .s-plan td { vertical-align: top; }
+.s-plan form > .table-wrap table { table-layout: fixed; }
+.s-plan form > .table-wrap th:first-child { width: 52%; }
 .s-tick { display: flex; gap: 12px; align-items: flex-start; font-weight: 600; cursor: pointer; }
 .s-tick input { flex: none; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--ink); }
 .s-tick small { display: block; margin-top: 4px; color: var(--ink-2); font-size: 15px; font-weight: 400; }
@@ -58,3 +60,5 @@
 .s-name label { font-weight: 600; }
 .s-name input { width: 100%; }
 .s-name .actions { margin-top: 12px; }
+.s-also { margin: 22px 0 8px; font-size: 18px; }
+.s-also ~ .s-tick { padding: 8px 0; }
