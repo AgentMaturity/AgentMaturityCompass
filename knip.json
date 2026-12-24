@@ -3,11 +3,11 @@
   "workspaces": {
     ".": {
       "entry": [
-        "src/index.ts", "src/cli.ts", "api/index.ts",
+        "src/index.ts", "src/cli.ts", "src/adapters/hookForwarder.ts", "api/index.ts",
         "src/sdk/mobileFetch.ts", "src/sdk/nativeAgentClient.ts",
         "src/standard/externalEvidenceProfile.ts", "src/importers/piTelemetryCallbacks.ts",
         "examples/hello-agent/agent.js", "examples/decision-packet/verify.ts",
-        "scripts/dev/reachability.mjs", "scripts/standalone-api-smoke.mjs",
+        "scripts/dev/reachability.mjs", "scripts/quality/start-speed.mjs", "scripts/standalone-api-smoke.mjs",
         "scripts/browser-verifier-entry.mjs", "scripts/build-browser-verifier.mjs", "scripts/gen-verifier-inventory.mjs",
         "scripts/compat-matrix-report.mjs", "scripts/fake-external-signer.mjs",
         "scripts/installed-crash-recovery-check.mjs", "scripts/studio-native-browser-check.mjs",

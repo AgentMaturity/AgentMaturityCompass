@@ -38777,7 +38777,7 @@
         "covered": 75
       }
     },
-    "src/adapters/hookForwarder.ts": {
+    "src/adapters/hookForward.ts": {
       "lines": {
         "total": 262,
         "covered": 192
