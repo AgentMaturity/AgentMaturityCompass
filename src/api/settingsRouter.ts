@@ -4,6 +4,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { learnLocalModel } from "../llm/companyRequest.js";
 import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
 import { chatView, NOBODY, settingsView } from "../settings/settingsView.js";
@@ -19,7 +20,7 @@ const notUnderstood = (): SettingsError => new SettingsError("INPUT_INVALID", 40
 
 export async function handleSettingsRoute(
   pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
-  context: { readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean }
+  context: { readonly workspace?: string; readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean }
 ): Promise<boolean> {
   if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`)) return false;
   res.setHeader("cache-control", "no-store");
@@ -46,7 +47,11 @@ export async function handleSettingsRoute(
     else if (pathname === `${PREFIX}/chat` && method === "GET") {
       const ai = oneAi.safeParse(asked);
       if (!ai.success || query.length !== Object.keys(asked).length) throw notUnderstood();
-      apiSuccess(res, chatView(person, { ...ai.data, model: ai.data.model ?? null }));
+      const { provider, model = null, tools } = ai.data;
+      // Only a person who may chat makes AMC ask a program on this computer, and only at its fixed address.
+      if (context.workspace !== undefined && context.nativeTasks.executionAllowed()) await learnLocalModel(context.workspace, provider, model);
+      if (context.revalidateAuthority?.() === false) return true;
+      apiSuccess(res, chatView(person, { provider, model, tools }));
     }
     else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
     else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));

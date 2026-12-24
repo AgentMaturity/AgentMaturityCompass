@@ -25,7 +25,7 @@ import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, sug
 import { decide, readRequests } from "./chat/requests.js";
 import { plans } from "./chat/workView.js";
 import { talk } from "./chat/talk.js";
-import { tuneActs } from "./chat/tune.js";
+import { showLevel, tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { moveSeconds } from "./chat/waits.js";
@@ -173,6 +173,7 @@ function mount(main, api) {
   void suggest(api);
   followOpen(api);
   moveSeconds(api);
+  void showLevel(api);
   twoAgain(state);
   if (!first) return;
   first = false;

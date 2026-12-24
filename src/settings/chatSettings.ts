@@ -28,6 +28,8 @@ export interface ChatChoice {
   readonly offered?: readonly SettingValue[];
   /** The ones among them that a usual choice may use without asking. */
   readonly known?: readonly SettingValue[];
+  /** The value the AI takes when nobody chooses one, where its company names it. */
+  readonly usual?: SettingValue;
   /** Why a value is missing, or why the usual choice does not count here. */
   readonly note?: string;
 }
@@ -41,7 +43,7 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
     assertValue(id, asked);
     if (!has(asked, takes?.values)) throw new SettingsError("AI_LACKS_VALUE", 409, `This AI cannot use "${inWords(control, asked)}" for "${title}". ${takes!.why}`);
   }
-  const limits = takes === undefined ? {} : { offered: takes.values, known: takes.known };
+  const limits = takes === undefined ? {} : { offered: takes.values, known: takes.known, ...(takes.usual === undefined ? {} : { usual: takes.usual }) };
   if (takes?.needs !== undefined) return { id, value: takes.needs, from: "ai", ...limits, note: takes.why };
   if (asked !== undefined) return { id, value: asked, from: "chat", ...limits };
   const mine: SettingValue | null = kept.get(id), from = kept.source(id);

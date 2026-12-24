@@ -12,6 +12,8 @@ interface Takes {
   readonly known: readonly SettingValue[];
   /** The one value this AI needs here, whatever somebody chose. */
   readonly needs?: SettingValue;
+  /** The value the AI takes when nobody chooses one, where its company names it. */
+  readonly usual?: SettingValue;
   /** Why a value is missing. */
   readonly why: string;
 }

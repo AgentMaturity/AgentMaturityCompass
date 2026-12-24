@@ -82,7 +82,9 @@ AMC reserves the maximum searches before dispatch. Each reported search counts a
 | `ollama` | `think: true|false` | `think` low, medium, high, max (not with `--thinking`) | refused |
 | `openai` | disabled: `reasoning_effort: "none"`; enabled is refused | `reasoning_effort` none, minimal, low, medium, high, xhigh | refused |
 | `openai-responses` | disabled: `reasoning: {effort: "none"}`; enabled is refused | `reasoning.effort` none, minimal, low, medium, high, xhigh, max | refused |
-| compat routes, `azure-openai`, `stub` | refused | refused | refused |
+| `groq`, `mistral`, `xai`, `together`, `fireworks`, `vllm`, `llamacpp` | disabled: `reasoning_effort: "none"`; enabled is refused | `reasoning_effort` none, minimal, low, medium, high, xhigh, max (only what the model takes; see below) | refused |
+| `openrouter` | disabled: `reasoning: {effort: "none"}`; enabled is refused | `reasoning.effort`, the same words | refused |
+| `lmstudio`, `azure-openai`, `stub` | refused | refused | refused |
 
 Limits:
 
@@ -112,15 +114,29 @@ Limits:
 | `ollama` | `think: false` | `think` low | medium | high | refused | max |
 | `openai` | `reasoning_effort` none | low | medium | high | xhigh | refused |
 | `openai-responses` | `reasoning.effort` none | low | medium | high | xhigh | max |
-| compat routes, `azure-openai`, `stub`, pi-ai routes | refused | refused | refused | refused | refused | refused |
+| `groq`, `mistral`, `xai`, `together`, `fireworks`, `vllm`, `llamacpp` | `reasoning_effort` none | low | medium | high | xhigh | max |
+| `openrouter` | `reasoning.effort` none | low | medium | high | xhigh | max |
+| `lmstudio`, `azure-openai`, `stub`, pi-ai routes | refused | refused | refused | refused | refused | refused |
 
 In the chat these levels are called "No thinking", "A little", "Medium", "Hard", "Very hard" and "As hard as it can". Google names "Very hard" for Gemini 4 Neon, Gemini 4 Hydrogen and Gemini Helium on the page of its newer interface. AMC uses the older one, so the chat offers the level for these three as one to try. It was not verified against the live API.
+
+### Which levels a model has
+
+The table above says what a company can be asked for. Not every model takes every level. AMC goes by the first of these that says something:
+
+1. What the company's own list of models says. xAI, OpenRouter, DeepSeek and Anthropic name the levels there.
+2. What the program on your computer says about the model. When you choose a model of Ollama or llama.cpp, AMC asks that program at its usual address on this computer (`POST /api/show`, `GET /props`).
+3. The pages of the companies, read on 2026-12-25: [xAI](https://docs.grok.com), [Mistral](https://docs.mistral.ai), [Groq](https://console.groq.com/docs/reasoning), [OpenAI](https://developers.openai.com/api/docs/guides/reasoning), Anthropic and Google.
+
+Where nothing names a level, the chat offers a few to try, and your usual choice does not count for that model. This is so for Together, Fireworks and vLLM. AMC refuses a level that a model is known to lack before it sends anything. "Very hard" is offered from Grok 4.6 on, because Grok 4.5 takes it as "Hard" without a word. Only Grok 4.3 can answer without thinking. LM Studio names no way to set the level, so the AI decides there. None of this was verified with a key.
+
+The first line of "How hard the AI thinks" names the level that the AI takes by itself, for example "The AI decides (Medium)", where its company says which. The button that opens the box says the level that you chose.
 
 ### Room for thinking and the answer
 
 Thinking counts toward the length of an answer, so a chat gets more room when the AI thinks harder. Without a number from you, one answer may take 16,384 tokens, 32,768 from "Hard" on, and 64,000 at "As hard as it can". AMC takes the smallest of three numbers: this one, the longest answer of the model, and what the signed numbers of the folder leave. The longest answer comes from the company's own list of models when AMC has read it, else from AMC's catalog. A model that nobody describes gets 8,192. In a folder, one answer takes at most a quarter of the tokens for one minute, but never less than 16,384 for that reason, and at most the longest answer in a signed price. The number stands in the signed record of each request. An open chat keeps its number. A copy of a chat with a new level gets the room for that level.
 
-What a company's list says about its models (levels, whether a model can answer without thinking, and the longest answer) stays in `state/model-abilities.json` in the AMC home. The file holds names of models, levels and numbers. It holds no key. Without it AMC uses its own tables.
+What a company's list, or a program on your computer, says about its models (levels, the usual level, whether a model can answer without thinking, and the longest answer) stays in `state/model-abilities.json` in the AMC home. The file holds names of models, levels and numbers. It holds no key. Without it AMC uses its own tables.
 
 The limits above still hold: on Anthropic, `off` is `thinking: {type: "disabled"}` and the other levels are `output_config.effort`, both subject to the per-model rules above (a level that a model lacks is refused; `off` is refused on models that cannot turn thinking off). Ollama documents that some models ignore `think: false` and that `max` needs a recent server; AMC sends what the table says and the server's answer stands.
 

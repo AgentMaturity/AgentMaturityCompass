@@ -42,6 +42,7 @@ import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
+import { learnLocalModel } from "../llm/companyRequest.js";
 import { chatApprovalMode, chatDefaults, chatRoom, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
@@ -329,6 +330,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let planMode = planStart.on;
     if (options.plan === true && planRefusal !== null) { io.error(planRefusal); io.fail(); return; }
     let model = guide.model!;
+    await learnLocalModel(cwd, provider!, guide.model);
     const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
     options = { ...options, ...usual.flags };
     const roomNow = (): string => chatRoom(cwd, selectedAgentId, { provider: provider!, model }, options);
@@ -491,6 +493,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         try { nativeRouteFor(provider!, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }) }, next); }
         catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "That model cannot be used with this provider.")); return false; }
         model = next;
+        await learnLocalModel(cwd, provider!, next);
         const fitting = usualThinking(cwd, typed, { provider: provider!, model: next, tools });
         options = { ...options, effort: typed.effort, ...fitting.flags };
         maxTokens = roomNow();

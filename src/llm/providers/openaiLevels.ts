@@ -23,16 +23,18 @@ const CANNOT_STOP = ["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol
 /** "Chat Completions does not support function calling" with these. */
 const NO_FOLDER_THE_OLDER_WAY = ["gpt-6-astra", "gpt-6.1-sol"] as const;
 
-export interface GptLevels { readonly offered: readonly Effort[]; readonly known: readonly Effort[] }
+export interface GptLevels { readonly offered: readonly Effort[]; readonly known: readonly Effort[]; readonly usual: Effort | null }
+/** The page names their usual level: medium. */
+const USUALLY_MEDIUM = /^gpt-(?:5\.5|5\.6|6-sol|6-luna|6\.1-sol|6\.3-astra)(?:-|$)/;
 
 export function gptLevels(provider: string, model: string): GptLevels {
-  if (/^(?:chat)?gpt-[1-4](?!\d)/.test(model)) return { offered: [], known: [] }; // GPT 4 and before do not think.
+  if (/^(?:chat)?gpt-[1-4](?!\d)/.test(model)) return { offered: [], known: [], usual: null }; // GPT 4 and before do not think.
   const version = release(model), usual = ["low", "medium", "high"] as const;
-  if (version === null || version > READ_UP_TO) return { offered: usual, known: [] };
+  if (version === null || version > READ_UP_TO) return { offered: usual, known: [], usual: null };
   const stops = version > 5 && !named(CANNOT_STOP, model), newest = version >= NEWER_WAY_FROM;
   const offered = EFFORT_LEVELS.filter(level => level === "off" ? stops : level === "xhigh" ? newest : level === "max" ? newest && provider === "openai-responses" : true);
   // The page names every level for one model. For the others it says that the levels differ.
-  return { offered, known: named(["gpt-6.3-astra"], model) ? offered : usual };
+  return { offered, known: named(["gpt-6.3-astra"], model) ? offered : usual, usual: USUALLY_MEDIUM.test(model) ? "medium" : null };
 }
 
 class OpenaiRefused extends LlmCapabilityError {

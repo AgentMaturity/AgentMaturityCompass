@@ -16,11 +16,15 @@ const toolsOf = ({ web, folder }) => (web ? "web" : folder ? "workspace" : "none
 const withoutAccount = () => getCurrentUser()?.settings === undefined;
 const keptHere = () => Object.keys(chosenHere()).some((id) => id.startsWith("chat."));
 
+/** The words for "the AI decides" name the value it takes by itself, where its company says which. */
+const withUsual = (one) => { const { control, usual } = one, { values, default: first } = control;
+  return usual === undefined ? one : { ...one, control: { ...control, values: { ...values, [first]: `${values[first]} (${values[usual]})` } } }; };
+
 /** What the AI takes, and what a new chat with it starts with. Without an account this browser keeps the usual choices. */
 let last = { of: "", rows: [] };
 async function rowsFor(ai, tools) {
   const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools })), of = query + JSON.stringify(chosenHere());
-  if (last.of !== of) last = { of, rows: (await apiNativeRequest(`/api/v1/settings/chat?${query}`)).settings };
+  if (last.of !== of) last = { of, rows: (await apiNativeRequest(`/api/v1/settings/chat?${query}`)).settings.map(withUsual) };
   return !withoutAccount() ? last.rows : last.rows.map((one) => {
     const value = chosenHere()[one.id];
     return value === undefined || one.from !== "default" || (one.known && !one.known.includes(value)) ? one : { ...one, value, from: "you" };
@@ -82,11 +86,26 @@ function content(view, rows) {
     ${tuned && btn("Use for all new chats", { act: "tune-keep" })}<a href="./settings#chat">All settings</a></div>`;
 }
 
+/** The rows for the chat that stands there: with what it holds, or with what a new one starts with. */
+async function rowsHere(state) {
+  const { ai, task, ...view } = now(state), rows = await rowsFor(ai, toolsOf(view)), has = task && await carried(task, ai);
+  return has ? rows.map((one) => recorded(one, has)) : rows;
+}
+
+/** The button that opens the box says the level that somebody chose, for this chat or for all of theirs. */
+export async function showLevel(api) {
+  const { ai } = api.state;
+  if (!ai || ai.helperId || api.state.readOnly || api.state.stale) return;
+  const rows = await rowsHere(api.state).catch(() => null); // when AMC is away, the page says so in another place
+  if (!rows || api.state.signedOut || !same(api.state.ai, ai)) return;
+  const one = shown(now(api.state), rows).find(({ id }) => id === "chat.effort"), level = !one || one.value === one.control.default ? "" : valueWords(one);
+  if ((api.state.level ?? "") !== level) api.draw({ level });
+}
+
 let open = []; // the rows of the open box
 async function tune(_, button, api) {
   if (!api.state.ai) return api.toast("Choose an AI first.");
-  const { ai, task, ...view } = now(api.state), rows = await rowsFor(ai, toolsOf(view)), has = task && await carried(task, ai);
-  open = has ? rows.map((one) => recorded(one, has)) : rows;
+  open = await rowsHere(api.state);
   menu(api, button, `How ${nameOf(api.state.ai)} works here`, html`<div id="c-tune">${content(now(api.state), open)}</div>`, "c-tune");
   document.getElementById("c-tune")?.addEventListener("change", ({ target }) => {
     const one = open.find(({ id }) => id === target.dataset?.setting);

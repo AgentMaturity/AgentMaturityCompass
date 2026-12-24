@@ -55,6 +55,10 @@ const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="b
   aria-label="${label}">${
   icon && ico(icon, 20)}<span>${name}</span>${ico("down", 16)}</button>`;
 
+/** The way to the settings of the chat. It says the level that somebody chose, and carries a dot for another choice. */
+const tuneButton = ({ tune, level = "" }) => html`<button type="button" class="${level ? "c-pill" : `c-round${Object.keys(tune ?? {}).length > 0 ? " on" : ""}`}" data-act="tune"
+  aria-label="How the AI works in this chat${level && `. Thinking: ${level}`}">${ico("sliders", level ? 20 : 22)}${level && html`<span>${level}</span>`}</button>`;
+
 const round = (busy, stopping, blocked) => (busy
   ? html`<button type="button" id="nativeTaskCancel" class="c-send stop" data-act="stop" aria-label="Stop"${stopping && html` disabled`}><i></i></button>`
   : html`<button class="c-send" id="nativeTaskSubmit"${blocked && html` title="Requires OPERATOR or OWNER and a ready chat"`} aria-label="Send"${blocked && html` disabled`}>${ico("send", 24)}</button>`);
@@ -86,7 +90,7 @@ export const bar = (view, big) => {
     ${ai?.helperId ? html`<i></i>` : html`${folder ? pill("may", "A folder", "What it may use: a folder", { icon: "folder" })
     : view.web ? pill("may", "The web", "What it may use: the web", { icon: "globe" })
     : pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" })}
-    <button type="button" class="c-round${Object.keys(view.tune ?? {}).length > 0 ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
+    ${tuneButton(view)}<i></i>`}
     ${busy && task?.tools === "workspace" && !task.trial && !stopping && html`<button class="c-act" type="submit"
       ${(view.steering || view.stale) && html` disabled`}>Send now</button>`}
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? modelOf(ai) : "Choose an AI", `Which AI answers: ${ai ? modelOf(ai) : "none yet"}`, { cls: "who" })}${

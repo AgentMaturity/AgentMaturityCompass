@@ -27,6 +27,8 @@ const NO_MAX = ["claude-opus-4-5"] as const;
 const CAN_STOP = ["claude-haiku-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5"] as const;
 /** Footnote 2 of the same page: these reject `disabled` beside effort `xhigh` or `max`. */
 const DISABLED_ONLY_AT_HIGH_OR_BELOW = ["claude-opus-5", "claude-haiku-5-5"] as const;
+/** "Effort" names medium for these when nobody chooses, and high for every other one that takes a level. */
+const USUALLY_MEDIUM = ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"] as const;
 /** The newest version on the pages above: 5.6. */
 const READ_UP_TO = 5.6;
 
@@ -44,17 +46,20 @@ export interface ClaudeLevels {
   readonly offered: readonly Effort[];
   /** What Anthropic names for it. */
   readonly known: readonly Effort[];
+  /** The level it takes when nobody chooses, or null. */
+  readonly usual: Effort | null;
 }
 
 export function claudeLevels(model: string): ClaudeLevels {
   // Another name at an address that speaks Anthropic's language: nothing is known, so a person may try every level.
-  if (!model.startsWith("claude-")) return { offered: EFFORT_LEVELS, known: [] };
+  if (!model.startsWith("claude-")) return { offered: EFFORT_LEVELS, known: [], usual: null };
   const said = abilitiesOf("anthropic", model), older = FIRST_NAMES.test(model) || named(NO_EFFORT, model);
   const stops = said?.stops ?? (older || named(CAN_STOP, model));
   const lacks = (level: Effort): boolean => older || (level === "xhigh" && named(NO_XHIGH, model)) || (level === "max" && named(NO_MAX, model));
   const offered = EFFORT_LEVELS.filter(level => level === "off" ? stops : said?.levels ? said.levels.includes(level) : !lacks(level));
   const sure = Boolean(said?.levels) || older || named(NO_XHIGH, model) || (claudeVersion(model) ?? Infinity) <= READ_UP_TO;
-  return { offered, known: sure ? offered : offered.filter(level => level !== "xhigh" && level !== "max") };
+  return { offered, known: sure ? offered : offered.filter(level => level !== "xhigh" && level !== "max"),
+    usual: !sure || !offered.includes("medium") ? null : named(USUALLY_MEDIUM, model) ? "medium" : "high" };
 }
 
 /** A refusal in words, typed as the capability refusal the loop and failover already handle. */
