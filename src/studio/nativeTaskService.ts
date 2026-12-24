@@ -487,7 +487,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       assertChosenAi(actor, input, !!trial);
       if ((input.tools === "workspace") !== (input.toolsDigest !== undefined)) throw new NativeTaskServiceError("SCOPE_PIN_REQUIRED", 400, "Check which tools this chat can use, then try again.");
       if (!trial) assertPersonal(actor, input);
-      if (input.detached) supervisor.assertAdmission(actor, input, !!trial);
+      if (input.detached) supervisor.assertAdmission(actor, input, !!trial, !!source?.scheduleId && !source.workflow?.permit);
       if (trial) validateTrial(actor, input, trial);
       const taskId = nativeTaskId(actor.principalId, input.clientRequestId), bodyHash = taskBodyHash(input);
       let preparedInput: PreparedNativeTaskInput | undefined;

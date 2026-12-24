@@ -225,6 +225,8 @@ export interface NativeTaskService {
   trialManifest?(actor: NativeTaskActor, taskId: string, sessionId: string, projectId: string):
     Promise<ReturnType<typeof import("./nativeTrialManifest.js").signedTrial>>;
   triggerWorkflow?(id: string, token: string): Promise<string>;
+  /** The next question of a signed plan now instead of at its time (src/studio/scheduleDesk.ts). Answers with the chat. */
+  startPlan?(id: string, configDigest: string): Promise<string>;
   /** Studio's opt-in from its operator environment at start, as the child records it (--unsafe-unconfined-shell); absent means none (P0-06). */
   readonly shellOptIn?: "cli-flag" | null;
   configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration>;

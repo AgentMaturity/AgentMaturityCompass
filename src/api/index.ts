@@ -68,6 +68,7 @@ import { handleA4Route } from '../a4/a4Router.js';
 import { handleSkillsRoute } from './skillsRouter.js';
 import { handleBringRoute } from './bringRouter.js';
 import { handleHelperKindsRoute } from './helperKindsRouter.js';
+import { handleSchedulesRoute } from './schedulesRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
 export type ApiAuthPolicy = 'public' | 'protected';
@@ -190,6 +191,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleHelperKindsRoute
+  },
+  {
+    id: 'schedules',
+    description: 'The plans that ask an AI at set times: the list with its answers, a new or changed plan, and pause, go on, start now and remove (docs/HELPERS.md)',
+    prefixes: ['/api/v1/schedules'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleSchedulesRoute
   },
   {
     id: 'bring',

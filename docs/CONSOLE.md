@@ -181,6 +181,7 @@ These names and controls are for a local workspace. What you can change depends 
 - **Industry Packs** starts with **Pick your field**. Choose one of the seven stations, then **Open** a pack to review its questions and rules. The legal content is experimental. Get qualified advice about your own obligations before relying on a pack.
 - **Live runs** shows **What is running now** and **Agent sessions**. An open session can be idle. When there are more than 50 sessions, the counters cover the newest 50. Look for unreadable records before drawing conclusions.
 - **About you** keeps a note for chats. Choose **Who may read it** and **See it as an AI gets it** to check the words before sharing them.
+- **Schedules** lets AMC ask an AI at set times. An owner writes the question, chooses the AI and the times, and signs with a password. Each answer becomes a chat. [Helpers and schedules](HELPERS.md#ask-an-ai-at-set-times) explains it.
 - **Skills** lists the instructions you can use in a chat and the ones waiting for review. Choose **Write one** or **Bring some from another assistant**. Read the files and warnings before allowing a skill.
 - **Bring your things** lets you look through **Claude Code and Codex** on the computer running AMC or **Paste what any assistant knows about you**. Select what to copy and review it before you confirm.
 - **Your profile** shows your roles and **How you sign in**. Choose **End it** beside a sign-in or **End all the others** to keep this window. You can set your name for signatures once. **Connect an AI** opens Connections.

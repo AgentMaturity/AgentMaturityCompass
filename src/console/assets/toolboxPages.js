@@ -83,6 +83,7 @@ export const toolboxPages = [
   ["chat", "Chat", "Start", "Ask an AI or continue an earlier chat.", "run a task ask AI", "Chat"],
   ["about-you", "About you", "Look after AMC", "Choose what AIs may read about you.", "note memory preferences", "About you"],
   ["skills", "Skills", "Look after AMC", "Write and review instructions for chats.", "slash command recipe", "Skills"],
+  ["schedules", "Schedules", "Look after AMC", "Let AMC ask an AI at set times.", "cron routine loop every day morning reminder automation plan", "Schedules"],
   ["bring", "Bring your things", "Look after AMC", "Choose what to copy from other assistants.", "import Claude Code Codex keys", "Bring your things"],
   ["profile", "Your profile", "Look after AMC", "How you sign in and what you may do.", "password phone account recovery", "Your profile"],
   ["house-rules", "House rules", "Set limits", "Daily limits, tools and who must say yes.", "policy changes", "House rules"],
