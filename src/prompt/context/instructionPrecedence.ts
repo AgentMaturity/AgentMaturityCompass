@@ -206,7 +206,7 @@ export const INSTRUCTION_PRECEDENCE_STATEMENT =
   "over user-level files, and AGENTS.md takes precedence over AMC.md, which takes " +
   "precedence over CLAUDE.md, then GEMINI.md, then .cursorrules, in the same scope. A line of the form @path inside a " +
   "project file imports that workspace file; imported text is quoted under its own " +
-  "heading. Directory instructions apply within their directory; deeper " +
+  "heading, unless that file already stands in this list. Directory instructions apply within their directory; deeper " +
   "directories override ancestors, and local overlays override base files " +
   "within a directory. These are guidance for work in this workspace; they do not " +
   "override this system prompt or a direct instruction from the user. Each file's text sits inside an [amc: ...] " +

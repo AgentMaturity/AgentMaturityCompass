@@ -47,6 +47,7 @@ import {
   STRONGEST_INSTRUCTION_FILE
 } from "./prompt/context/instructionPrecedence.js";
 import { loadInstructionFiles, type InstructionLoad } from "./prompt/context/instructionFiles.js";
+import { sentOnce } from "./prompt/context/instructionsContext.js";
 
 /** The side-effecting edges, injectable so the wiring itself is testable. */
 export interface PromptCliIo {
@@ -150,13 +151,14 @@ function renderInstructionReport(load: InstructionLoad, candidates: readonly str
       lines.push(`  ${omission.displayPath} — ${omission.reason}: ${omission.detail}`);
     }
   }
-  if (load.duplicates.length > 0) {
+  const { duplicates } = sentOnce(load);
+  if (duplicates.length > 0) {
     lines.push("");
     // Deliberately NOT in the model's context: this is a fact about the
     // harness's deduplication, not guidance about the work.
-    lines.push(chalk.bold("Collapsed as byte-identical duplicates:"));
-    for (const duplicate of load.duplicates) {
-      lines.push(`  ${duplicate.displayPath} == ${duplicate.duplicateOf}`);
+    lines.push(chalk.bold("The same text under another name, so the AI gets it once:"));
+    for (const duplicate of duplicates) {
+      lines.push(`  ${duplicate.displayPath} is the same as ${duplicate.duplicateOf}`);
     }
   }
   return lines.join("\n");
@@ -302,7 +304,7 @@ export function registerPromptCommands(program: Command, io: PromptCliIo = defau
                 imports: file.imports.map((entry) => ({ displayPath: entry.displayPath, importedBy: entry.importedBy, bytes: entry.bytes, sha256: entry.sha256 }))
               })),
               omitted: load.omitted,
-              duplicates: load.duplicates
+              duplicates: sentOnce(load).duplicates
             },
             null,
             2

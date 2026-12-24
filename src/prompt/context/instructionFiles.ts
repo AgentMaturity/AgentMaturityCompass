@@ -42,14 +42,16 @@
  * would edit. A collapse is reported to the caller as a diagnostic but is NOT
  * put in the model's context: "these two files you cannot see are identical" is
  * a fact about the harness, not guidance for the work. Workspace-only/touched
- * loads retain each path to preserve its source and triggering event identity.
+ * loads retain each path to preserve its source and triggering event identity;
+ * there the text for the model is freed of copies (./instructionsContext.ts, `sentOnce`).
  */
-import { lstatSync, realpathSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { readWorkspaceFile } from "../../tools/builtin/workspaceWalk.js";
 import { sha256Hex } from "../../utils/hash.js";
 import {
   discoverInstructionCandidates,
+  INSTRUCTION_FILE_NAMES,
   type InstructionCandidate,
   type InstructionCandidateOptions
 } from "./instructionPrecedence.js";
@@ -78,7 +80,7 @@ export interface InstructionOmission {
   readonly detail: string;
 }
 
-/** A file collapsed into a stronger, byte-identical one. Diagnostic only. */
+/** A file collapsed into a stronger, byte-identical one, or a link to another file of the list. Diagnostic only. */
 export interface InstructionDuplicate {
   readonly displayPath: string;
   readonly duplicateOf: string;
@@ -90,7 +92,7 @@ export interface InstructionLoad {
   readonly included: readonly LoadedInstruction[];
   /** Ascending precedence. Model-visible. */
   readonly omitted: readonly InstructionOmission[];
-  /** Ascending precedence. NOT model-visible. */
+  /** Links first, then copies, each in ascending precedence. NOT model-visible. */
   readonly duplicates: readonly InstructionDuplicate[];
 }
 
@@ -174,6 +176,8 @@ export interface InstructionLoadOptions extends InstructionCandidateOptions {
 type Probe =
   | { readonly kind: "absent" }
   | { readonly kind: "present"; readonly bytes: number }
+  /** A link to another instruction file of the same folder. That file is a candidate of its own, so nothing is missing. */
+  | { readonly kind: "same"; readonly fileName: string }
   | { readonly kind: "unreadable"; readonly detail: string };
 
 /** A path that is simply not there, as opposed to one that cannot be read. */
@@ -193,6 +197,12 @@ function probe(candidate: InstructionCandidate, workspace: string): Probe {
       }
     }
     const info = lstatSync(candidate.absolutePath);
+    if (info.isSymbolicLink()) {
+      // Only where the link leads is read, never what stands behind it.
+      const fileName = readlinkSync(candidate.absolutePath).replace(/^\.\//, "");
+      if (fileName !== candidate.fileName && INSTRUCTION_FILE_NAMES.includes(fileName)
+        && lstatSync(join(dirname(candidate.absolutePath), fileName), { throwIfNoEntry: false })?.isFile() === true) return { kind: "same", fileName };
+    }
     if (!info.isFile()) {
       return { kind: "unreadable", detail: "the path exists but is not a regular file" };
     }
@@ -265,6 +275,7 @@ export function loadInstructionFiles(options: InstructionLoadOptions): Instructi
 
   const loaded: LoadedInstruction[] = [];
   const omitted: InstructionOmission[] = [];
+  const links: InstructionDuplicate[] = [];
   const discovery = discoverInstructionCandidates(options);
   if (discovery.limited) {
     omitted.push({
@@ -286,6 +297,10 @@ export function loadInstructionFiles(options: InstructionLoadOptions): Instructi
     if (identity !== null && !workspaceMatches(identity)) return unverifiedWorkspace();
     const probed = probe(candidate, identity?.realPath ?? resolve(options.workspace));
     if (probed.kind === "absent") continue;
+    if (probed.kind === "same") {
+      links.push({ displayPath: candidate.displayPath, duplicateOf: candidate.displayPath.slice(0, -candidate.fileName.length) + probed.fileName });
+      continue;
+    }
     if (probed.kind === "unreadable") {
       omitted.push({ displayPath: candidate.displayPath, reason: "unreadable", detail: probed.detail });
       continue;
@@ -333,7 +348,8 @@ export function loadInstructionFiles(options: InstructionLoadOptions): Instructi
   if (identity !== null && !workspaceMatches(identity)) return unverifiedWorkspace();
   // Touched chains retain each source path and touch identity, including equal
   // content in separate directories. Preserve the original low-level dedupe.
-  return retain(loaded, omitted, maxTotalBytes, options.workspaceOnly !== true && options.touchedPaths === undefined);
+  const kept = retain(loaded, omitted, maxTotalBytes, options.workspaceOnly !== true && options.touchedPaths === undefined);
+  return { ...kept, duplicates: [...links, ...kept.duplicates] };
 }
 
 /**
