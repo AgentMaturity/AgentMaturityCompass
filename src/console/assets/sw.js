@@ -381,6 +381,7 @@ function staticAssets() {
     assetPath("assets/chat/turns.js"),
     assetPath("assets/chat/two.js"),
     assetPath("assets/chat/takeOver.js"),
+    assetPath("assets/chat/kinds.js"),
     assetPath("assets/chat/usual.js"),
     assetPath("assets/chat/aiFacts.js"),
     assetPath("assets/chat/web.js"),
