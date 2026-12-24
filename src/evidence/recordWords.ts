@@ -1,4 +1,5 @@
 import { runSentences } from "./recordSentences.js";
+import { ON_CHAT_YES } from "../session/approvalEventMeta.js";
 import { decisionTypes, personAnswered, type RecordStrength } from "./recordStrength.js";
 
 export type Fields = Record<string, unknown>;
@@ -23,7 +24,8 @@ const namedChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "SKILL_S
   "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE", "CHECKS_ADDED_BY_PERSON", "FOLDER_TRUSTED", "FOLDER_TRUST_ENDED", "FOLDER_TRUST_NOT_CHANGED", "PROGRAM_PASS_MADE", "PROGRAM_PASS_ENDED"]);
 const changes = new Set([...namedChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
-  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "WORKSPACE_TOOL_LIST_STARTED", "WORKSPACE_TOOL_LIST_CHANGED", "OWN_YES_FOR_COMMANDS_STARTED", "OWN_YES_FOR_COMMANDS_CHANGED", "OWN_YES_FOR_COMMANDS_KEPT", "OWN_YES_FOR_WEB_PAGES_STARTED", "OWN_YES_FOR_WEB_PAGES_CHANGED", "OWN_YES_FOR_WEB_PAGES_KEPT", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED"]);
+  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "WORKSPACE_TOOL_LIST_STARTED", "WORKSPACE_TOOL_LIST_CHANGED", "OWN_YES_FOR_COMMANDS_STARTED", "OWN_YES_FOR_COMMANDS_CHANGED", "OWN_YES_FOR_COMMANDS_KEPT", "OWN_YES_FOR_WEB_PAGES_STARTED", "OWN_YES_FOR_WEB_PAGES_CHANGED", "OWN_YES_FOR_WEB_PAGES_KEPT", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED",
+  "STANDING_YES_GIVEN", "STANDING_YES_ENDED", "SMALL_CHANGES_ALLOWED", "SMALL_CHANGES_ENDED"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
 
 export function recordType(event: string, meta: Fields): string {
@@ -140,6 +142,10 @@ export const sentences: Readonly<Record<string, string>> = {
   HUMAN_LOGIN_FAILED: "A sign-in failed.",
   HUMAN_LOGIN_THROTTLED: "AMC limited sign-in attempts.",
   CONSOLE_BUDGETS_UPDATED: "The spending limits changed.",
+  STANDING_YES_GIVEN: "Somebody allowed steps for a whole chat.",
+  STANDING_YES_ENDED: "Somebody ended a yes for a whole chat.",
+  SMALL_CHANGES_ALLOWED: "An owner lets people allow small changes for a whole chat in this folder.",
+  SMALL_CHANGES_ENDED: "An owner ended small changes without a question in this folder.",
   CONSOLE_APPROVAL_RULE_UPDATED: "An owner changed who must say yes.",
   POLICY_PACK_APPLIED: "A set of rules was applied.",
   WORKSPACE_RULES_SWITCH_STARTED: "An owner began to switch on a set of rules.",
@@ -438,6 +444,8 @@ export function sentenceFor(type: string, meta: Fields, who: string | null, stre
   if (type === "approval/answer" && !personAnswered(meta)) {
     sentence = meta.answer === "allow" ? "The request was allowed. No person was asked."
       : meta.answer === "deny" ? "The request was refused. No person was asked." : "The request ended without an answer.";
+  } else if (type === "approval/answer" && meta.reason === ON_CHAT_YES) {
+    sentence = "The step ran on a yes for its whole chat. No person was asked.";
   } else if (decisionTypes.has(type) || type === "approval/answer") {
     const decision = meta.decision ?? meta.answer;
     if (decision === "DENY" || decision === "deny") sentence = (who ?? "A person") + " said no.";

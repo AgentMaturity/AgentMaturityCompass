@@ -20,7 +20,7 @@ import { proposedDenyPattern } from "./ruleProposal.js";
 const COMMAND = { toolName: "bash", actionClass: "WRITE_HIGH" } as const;
 
 /** Programs that delete, send, or act on something outside this folder, whatever words follow them. */
-const ALWAYS = new Set(["rm", "rmdir", "unlink", "shred", "dd", "truncate", "trash", "mv", "curl", "wget", "nc", "scp", "sftp", "ftp", "rsync", "ssh", "mail",
+const ALWAYS = new Set(["rm", "rmdir", "rimraf", "unlink", "shred", "dd", "truncate", "trash", "mv", "curl", "wget", "http", "https", "nc", "ncat", "netcat", "socat", "telnet", "scp", "sftp", "ftp", "rsync", "ssh", "mail",
   "gh", "glab", "kubectl", "helm", "terraform", "aws", "gcloud", "az", "fly", "vercel", "netlify", "heroku", "sudo", "doas"]);
 /** Words that make a program of the second kind delete or send, wherever they stand. Too many is only one more question. */
 const WITH_WORD: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -94,6 +94,14 @@ export function questionFor(workspace: string, list: ToolsConfig, args: Readonly
 }
 const skipOf = (tool: ToolDefinition, command: JudgedCommand): string | undefined =>
   tool.questions?.skip?.find((entry) => commandRulesCoverCommand([{ words: commandRuleWords(entry) ?? [], exact: true }], command));
+
+/** Whether a rule asks a person each time before this command, or AMC cannot read the rules. A yes for a whole chat does not cover it then. */
+export function alwaysAsks(workspace: string, step: { readonly command: string; readonly workdir: string }): boolean {
+  try {
+    const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace);
+    return !signatureValid || config === null || questionFor(workspace, config, { ...step }).is === "always";
+  } catch { return true; }
+}
 
 /** The words of the rule that lets this call of a chat run without a question, read from the signed list now, or null. */
 export function signedRuleFor(workspace: string, call: { readonly name: string; readonly arguments: Readonly<Record<string, unknown>> }): string | null {

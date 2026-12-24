@@ -8,7 +8,7 @@ import { authorizationRecordDigest } from "../actions/authorizationRecord.js";
 import { verifyChainIn } from "../actions/actionJournal.js";
 import { authorizationRecordV1Schema, type AuthorizationRecordV1 } from "../contracts/v1/authorizationRecord.js";
 import { folderNote, toolRefusal } from "../governor/agentReach.js";
-import { kindOutcomes, rulesInForce, TOO_FEW_PEOPLE, type RulesInForce } from "../governor/yesOutcomes.js";
+import { kindOutcomes, rulesInForce, NOBODY_ASKED, TOO_FEW_PEOPLE, type RulesInForce } from "../governor/yesOutcomes.js";
 import { legacyLedgerRowKeys, operationalEvidenceProblems } from "../keys/operationalLedgerReader.js";
 import { openedMetadataJson } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger, type EvidenceLedgerReader } from "../ledger/ledger.js";
@@ -172,7 +172,7 @@ function inForce(workspace: string, item: ApprovalInboxItem, open: boolean): App
   }
   if (path === "toolhub") return { afterYes, happened, sentence: `AMC allows it once. It runs when the agent sends it again.${note}` };
   if (path === "hook") return { afterYes, happened, sentence: `AMC lets it through once, when the other program sends it again.${note}` };
-  if (request.requiredApprovals === 0) return { afterYes, happened, sentence: `It runs on its own.${note}` };
+  if (request.requiredApprovals === 0) return { afterYes, happened, sentence: `${kind.outcome === "runs" ? "It runs on its own." : NOBODY_ASKED}${note}` };
   const minutes = Math.max(1, Math.ceil((request.expiresTs - Date.now()) / 60_000));
   return { afterYes, happened, sentence: `It can run now. The yes counts for ${minutes} more minute${minutes === 1 ? "" : "s"}.${note}` };
 }
@@ -185,7 +185,8 @@ function outcomeOf(workspace: string, item: ApprovalInboxItem): ApprovalOutcome 
   if (status === "PENDING") return inForce(workspace, item, true);
   if (status === "CONSUMED") return recorded(workspace, item);
   if (status === "QUORUM_MET") return recorded(workspace, item) ?? inForce(workspace, item, false);
-  const votes = evaluateApprovalQuorum({ request: { ...request, status: "PENDING" }, decisions: countedApprovalDecisions(item.decisions), now: request.createdTs });
+  const given = [...countedApprovalDecisions(item.decisions), ...item.decisions.filter((row) => row.standing !== undefined)];
+  const votes = evaluateApprovalQuorum({ request: { ...request, status: "PENDING" }, decisions: given, now: request.createdTs });
   if (votes.status === "QUORUM_MET") return recorded(workspace, item) ?? { afterYes: null, happened: "unclear", sentence: "The yes is too old now. AMC has no record that a call used it." };
   return ended(votes.received > 0 ? "It did not run. Too few people said yes in time." : "It did not run. Nobody answered in time.");
 }

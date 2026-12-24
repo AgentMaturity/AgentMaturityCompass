@@ -4,7 +4,7 @@ import { flag, full, integer, list, only, protectedEndpoints, text, type Paths }
 const orNull = (description: string) => ({ type: ["string", "null"], description });
 const password = { ...text, format: "password", minLength: 1, maxLength: 1_024, writeOnly: true, description: "The owner's own password, checked again. It is never written down." };
 const digest = { ...text, pattern: "^[a-f0-9]{64}$", description: "Of what the folder brings. The yes names it." };
-const item = only({ kind: { ...text, enum: ["instructions", "skill", "command", "hooks", "keys", "server"] }, name: text, count: { ...integer, description: "How many programs a hooks file starts." } });
+const item = only({ kind: { ...text, enum: ["instructions", "skill", "command", "hooks", "keys", "helper", "server"] }, name: text, count: { ...integer, description: "How many programs a hooks file starts." } });
 const card = {
   state: { ...text, enum: ["ask", "changed", "trusted", "unreadable"] }, asks: { ...flag, description: "There is something to decide." },
   blocks: { ...flag, description: "No chat starts here before the yes, because the folder's own signed rules would count." },

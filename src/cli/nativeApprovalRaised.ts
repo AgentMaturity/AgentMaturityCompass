@@ -17,7 +17,7 @@ export function nativeApprovalRaised(opts: { readonly interactiveApprovals?: boo
         io.error("The native approval channel disconnected; cancelling this turn."); process.emit("SIGINT"); return;
       }
       try { process.send({ type: "amc/native-approval-raised", v: 1, agentId,
-          approvalId: event.approvalId, approvalRequestId: event.approvalRequestId, ...harnessCheckLabel(event.toolCallId), ...reportedCallFor(event) }, error => {
+          approvalId: event.approvalId, approvalRequestId: event.approvalRequestId, ...harnessCheckLabel(event.toolCallId), ...(event.helper === undefined ? {} : { helper: event.helper }), ...reportedCallFor(event) }, error => {
           if (error) { io.error("Could not deliver the actual approval request to native chat; cancelling this turn."); process.emit("SIGINT"); }
         });
       } catch { io.error("Native approval IPC failed; cancelling this turn."); process.emit("SIGINT"); }
@@ -30,6 +30,7 @@ export function nativeApprovalRaised(opts: { readonly interactiveApprovals?: boo
         if (preview.complete) for (const line of [preview.title, ...preview.lines]) io.error(line);
       }
     }
+    if (event.helper !== undefined) io.error(`The helper "${event.helper}" asks for this.`);
     // Use the same authenticated/digest-bound decision path as
     // native chat, not the legacy self-supplied reviewer mode.
     io.error(chalk.yellow(nativeApprovalInstructions({ workspace: process.cwd(), agentId,

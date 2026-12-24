@@ -30,7 +30,7 @@ import { driftOperations } from "./driftOpenapi.js";
 import { signInOperations } from "./signInOpenapi.js";
 import { hostOperations } from "./hostOpenapi.js";
 import { localControlOperations } from "./localControlOpenapi.js";
-import { accountAndApprovalOperations, approvalOutcomeProperties } from "./accountAndApprovalOpenapi.js";
+import { accountAndApprovalOperations, approvalOutcomeProperties, chatYesProperties } from "./accountAndApprovalOpenapi.js";
 import { rulesOperations } from "./rulesOpenapi.js";
 import { scoreOperations } from "./scoreOpenapi.js";
 import { assessmentControls, diagnosticOperations } from "./assessmentOpenapi.js";
@@ -1956,7 +1956,10 @@ function studioSchemas(): Record<string, unknown> {
         requestIntegrity: { type: "object" },
         chainIntegrity: { type: "object" },
         contextIntegrity: { type: "object" },
-        executionReady: { type: "boolean" }, ...approvalOutcomeProperties
+        executionReady: { type: "boolean" },
+        earlierNo: { type: "object", properties: { by: { type: "string" }, at: { type: "integer" } }, required: ["by", "at"], description: "Present when somebody said no to this same step earlier in this chat." },
+        chatYes: { type: "boolean", const: true, description: "Present when one yes may cover this step for the whole chat." },
+        smallChanges: { type: "string", enum: ["yes", "owner"], description: "Present when one yes may cover every small change of this chat. owner: once you, an owner, allow it for this folder." }, ...approvalOutcomeProperties
       },
       required: ["request", "decisions", "quorum", "status", "requestIntegrity", "chainIntegrity", "contextIntegrity", "executionReady"],
     },
@@ -1964,7 +1967,7 @@ function studioSchemas(): Record<string, unknown> {
       properties: {
         signature: { type: "object", properties: { signatureId: { type: "string" }, manifestation: { type: "string" } } },
         approval: { type: "object" },
-        approvalDelivery: { type: "object" }, ...approvalOutcomeProperties
+        approvalDelivery: { type: "object" }, ...approvalOutcomeProperties, ...chatYesProperties
       },
       required: ["approval", "approvalDelivery"],
     },

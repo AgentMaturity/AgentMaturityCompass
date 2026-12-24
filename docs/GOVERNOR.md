@@ -45,6 +45,8 @@ In a workspace that an earlier version of AMC made, a yes only leads to a simula
 1. Send `{"set":"working"}`. AMC writes nothing. It answers with everything that would change, in full sentences (`words`) and for each kind of action (`kinds`), and with a `digest`.
 2. Send `{"set":"working","approve":"<digest>"}`. AMC signs exactly those changes. If anything changed in between, it refuses, and the owner looks again.
 
+`{"set":{"kind":"NETWORK_EXTERNAL","forReal":true,"why":"…","reviewBy":"2027-01-15"}}` lets a yes run calls that reach the network, with a note, and `"forReal":false` closes them again. No other kind is accepted. In **House rules** the same choice stands under **What a yes can do**. A `previous` after it goes back to the rules just before that choice.
+
 `{"set":"previous"}` goes back to the earlier rules in the same two steps. On the agent’s **Rules** page, an owner can choose **Review working rules**, read the changes for the whole workspace, then choose **Sign and switch on**. Use the two requests above to go back. The **House rules** page also lets an owner change daily limits and who must approve.
 
 - Every value that is stricter stays, and so does a list of tools that somebody wrote. Only a default list that nobody changed gives way to the newest one.
@@ -241,7 +243,8 @@ opens every site below it, and the page shows these names apart.
 In the same place an owner chooses what happens before a command. **Never runs** wins, then **Always asks**, then **Runs
 without a question**. Every other command asks, as before.
 
-- **Always asks** holds for every command that begins with these words.
+- **Always asks** holds for every command that begins with these words. A yes for a whole chat does not cover such a
+  command.
 - **Runs without a question** holds for one whole command. `npm test` covers `npm test`, and not `npm test -- --watch` or
   `npm test && rm x`. AMC says before the signature what this means: an agent can change what `npm test` does.
 - **Let agents look around** adds `ls`, `ls -la`, `pwd`, `git status`, `git status --short`, `git log --oneline -20` and
@@ -408,6 +411,7 @@ Mark a class with `sensitive: true` in the signed Action Policy to require a per
 | `untrusted` | Asks for each tool except the question tool | Requires a signed decision |
 | `default` | Asks outside READ_ONLY | Unasked calls are denied |
 | `accept-edits` | Also skips the question for WRITE_LOW | Unasked calls are denied |
+| `refuse` | Refuses what `default` asks about, and asks nobody | Refused, because nobody can sign |
 
 These modes narrow the native tool pipeline. Use a mode that asks about the class you want a person to review. A workflow that cannot supply an exact approval stays blocked. The separate module `src/runtime/autonomyBoundary.ts` is library-only. The native enforcement path runs through `src/tools/toolPipeline.ts`, its signed Action Policy guard and the governor.
 

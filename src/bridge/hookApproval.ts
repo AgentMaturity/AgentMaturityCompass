@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createApprovalForIntent, createApprovalForIntentAsync, consumeApprovedExecution, captureApprovedExecutionConsumptionEntry, verifyApprovalForExecution, type ApprovalRequestInput } from "../approvals/approvalEngine.js";
 import { listApprovalRequests } from "../approvals/approvalChainStore.js";
+import { denialWords, saidSentence } from "../approvals/seam/denialWords.js";
 import { approvalPolicyPath } from "../approvals/approvalPolicyEngine.js";
 import { getAgentPaths } from "../fleet/paths.js";
 import { withControlFileLock, withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
@@ -65,9 +66,12 @@ function* approvalResolution(input: HookApprovalInput): Generator<ApprovalReques
         expectedIntentId, expectedIntentHash, expectedToolName: target.toolName, expectedActionClass: target.actionClass });
     }
     const checks = grants.map(grant => verifyApprovalForExecution(grant));
-    const blocked = checks.find(check => !check.ok && check.status !== "PENDING");
-    if (blocked) return { phase: blocked.status === "CONSUMED" ? "replay" : "blocked",
-      reason: `AMC signed approval denied: ${blocked.status ?? "invalid binding or unavailable engine"}.`, grants };
+    const at = checks.findIndex(check => !check.ok && check.status !== "PENDING"), blocked = checks[at];
+    if (blocked) {
+      const said = blocked.status === "DENIED" ? denialWords(workspace, agentId, grants[at]!.approvalId) : null;
+      return { phase: blocked.status === "CONSUMED" ? "replay" : "blocked",
+        reason: `AMC signed approval denied: ${blocked.status ?? "invalid binding or unavailable engine"}.${saidSentence(said)}`, grants };
+    }
     if (checks.some(check => check.approval === null || check.approval.expiresTs <= Date.now())) {
       return { phase: "blocked", reason: "AMC signed approval expired.", grants };
     }

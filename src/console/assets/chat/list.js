@@ -31,8 +31,8 @@ const UNNAMED = "New chat";
 /** Setup gives an agent its first task in these words. In the list that is the agent's test, not a chat a person began. */
 const FIRST_TASK = /^You are (.+), an agent being/;
 export function nameOfChat({ title, taskId, ...ai }, names) {
-  const name = (title !== UNNAMED && title) || names[taskId], test = name && FIRST_TASK.exec(name);
-  return test ? `${test[1]}: its test in Setup` : name || `Chat with ${nameOf(known(ai))}`;
+  const name = (title !== UNNAMED && title) || names[taskId], test = name && FIRST_TASK.exec(name), who = nameOf(known(ai));
+  return test ? `${test[1]}: its test in Setup` : name || (who ? `Chat with ${who}` : "A chat without a question");
 }
 
 const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(time) : day(time));

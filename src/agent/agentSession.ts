@@ -21,7 +21,7 @@ import type { ExplicitShellOptIn } from "../sandbox/nativeShellGate.js";
 import type { NativeValidationPlan, NativeValidationResult } from "./nativeValidation.js";
 import { nativeFailureGuidance, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
 import { EMPTY_TOOL_SEAM, keepToolsClosed, type AgentToolSeam } from "./toolSeam.js";
-import type { AgentStatus, CompactionConfig, InboxReceipt } from "./loopTypes.js";
+import type { AgentStatus, CompactionConfig, InboxReceipt, LoopHookControl } from "./loopTypes.js";
 import { resolveCompactionConfig } from "./compaction/promptPressure.js";
 import { readAgentRunSummary } from "./runReport.js";
 import type { LoopLlm, LoopRoute } from "./stepRunner.js";
@@ -138,6 +138,10 @@ export interface AgentSessionInit {
   readonly leaseToken?: string;
   /** Server-composed, reviewed mounts; not a browser or wire-provided capability grant. */
   readonly additionalCapabilities?: readonly NativeToolCapability[];
+  /** See `AgentToolsetOptions.chosenBesideList`. */
+  readonly chosenBesideList?: readonly string[];
+  /** Told once, before the first turn: the prompt and the control of this session, for helpers that work under both. */
+  readonly onComposed?: (composed: { readonly systemPrompt: string; readonly hooks: LoopHookControl }) => void;
   /** WP40 seam: a surface's signed ask_user answerer and operator-configured web_search provider, passed to the toolset. */
   readonly askUser?: AgentToolsetOptions["askUser"];
   readonly webSearchProvider?: AgentToolsetOptions["webSearchProvider"];
@@ -320,6 +324,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       ...(init.journalAllCalls ? { journalAllCalls: true } : {}),
       ...(init.fileBoundary === undefined ? {} : { fileBoundary: init.fileBoundary }),
       ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }),
+      ...(init.chosenBesideList === undefined ? {} : { chosenBesideList: init.chosenBesideList }),
       ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
       ...(toolNames === undefined ? {} : { toolNames }),
       ...(init.unconfinedShell === undefined ? {} : { unconfinedShell: init.unconfinedShell }), commandLimits: init.commandLimits,
@@ -438,10 +443,10 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         hasOwnedWork: () => toolset?.hasOwnedWork() ?? false,
         // P2-23 reassessment triggers and P2-26 change envelopes run on the composed tool surface, before the first turn;
         // an out-of-envelope change throws here and the session is settled as a failed composition.
-        admit: ({ systemPrompt, tools, harnessDigest }) => admitNativeSessionAtOpen({ workspace, agentId: init.agentId, harnessDigest, sessionId: session.sessionId, priorRows: () => session.readEvents(), recordUpdate: row => session.recordProjectedEvidence(row), manifest: () => nativeSessionManifest({ workspace, agentId: init.agentId,
+        admit: ({ systemPrompt, tools, hooks, harnessDigest }) => { init.onComposed?.({ systemPrompt, hooks }); admitNativeSessionAtOpen({ workspace, agentId: init.agentId, harnessDigest, sessionId: session.sessionId, priorRows: () => session.readEvents(), recordUpdate: row => session.recordProjectedEvidence(row), manifest: () => nativeSessionManifest({ workspace, agentId: init.agentId,
           providerId: init.route.providerId, model: init.route.model, systemPrompt, harnessVersion: init.harnessVersion,
           compositionDigest: init.compositionDigest, tools: init.tools ?? "workspace", surface: tools,
-          ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }) }) }),
+          ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }) }) }); },
         driver: {
           ...(init.runLimits === undefined ? {} : { runLimits: init.runLimits }),
           ...(init.validation === undefined ? {} : { validation: init.validation }),

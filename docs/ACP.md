@@ -60,7 +60,7 @@ closes the connection.
 ## Permission requests
 
 With `--tools workspace --approval-mode default`, AMC asks before calls outside READ_ONLY.
-Use `plan` to simulate changes, `accept-edits` to skip questions for WRITE_LOW too, or `untrusted` to ask even for reads except `ask_user`.
+Use `plan` to simulate changes, `accept-edits` to skip questions for WRITE_LOW too, `untrusted` to ask even for reads except `ask_user`, or `refuse` for work without a person: what needs a yes is refused at once.
 Signed rules still apply. Choose a mode or use `--approve-tools` with its optional `--approve-risk`.
 The native SDK takes the same mode as `approvalMode`.
 
@@ -68,10 +68,21 @@ With `--approve-tools <class>`, every tool call raises a signed approval request
 server flushes the committed tail (so the `tool_call` being decided has reached the client), then sends
 `session/request_permission` whose `toolCall.toolCallId` is that committed tool call's id, with the raised request's
 identity in `_meta["dev.agentmaturity.amc"]` (`approvalRequestId`, `requestDigestSha256`, `actionClass`, `riskTier`,
-`boundHashes`, `expiresAt`) and these options:
+`boundHashes`, `expiresAt`).
 
-- `reject_once` (always): cancels the turn, cause `user`, by `acp-client`. The request stays in the inbox.
-- `allow_once` (only with `--reviewer-session-token-file <path>`): the operator pinned an active tracked workspace login
+The question names the step: `Run a command: npm test` or `Change a file: notes/day-1.txt`. Under it stand the command or
+the changed lines, and what AMC says about the step in plain words. A step that seems to hold a key or a password is not
+sent to the editor: the question gives only its kind. There is no `diff` block, because ACP asks for the whole new file.
+
+These options follow, with the words the editor shows:
+
+- `reject_once`, "No, and stop" (always): cancels the turn, cause `user`, by `acp-client`. No decision is recorded. It stands
+  before the other no, so a program that picks a no by its kind ends the turn.
+- `reject_go_on`, "No, go on" (always): records a signed no and leaves the turn open. The AI reads that the step was not
+  approved and goes on. With a pinned login the no carries that name, and a reason from the client goes to the AI. Without
+  one the record says that nobody signed in. When the no cannot be recorded, the turn is cancelled.
+- `allow_once`, "Yes, once" (only with `--reviewer-session-token-file <path>`, for a step that is shown whole and needs no
+  signature; otherwise the question says where to answer): the operator pinned an active tracked workspace login
   (a private 0600 file) at launch. Selecting it re-checks the inbox item's integrity, that it is still `PENDING` with the
   digest the client was shown, that the login's roles may decide it, then records the decision through
   `amc approvals approve --expect-request-digest ...` under that login. The approval gate continues as soon as its own

@@ -69,6 +69,7 @@ import { loadValuePolicyReadOnly as loadValuePolicy, verifyValuePolicySignature 
 import { valueSchedulerTick } from "../value/valueScheduler.js";
 import { StartingFileKeptError } from "../utils/readWholeFile.js";
 import { timeCheckpointTick } from "../time/checkpoint.js";
+import { endNightTests, nightTestsTick } from "../loop/nightRun.js";
 import { emitValueSse } from "../value/valueSse.js";
 import {
   assuranceCertIssueForApi,
@@ -1207,6 +1208,8 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   const scheduledWork = () => {
     try {
       drainIntegrationQueue();
+      // Not behind the readiness below: a failed attack test closes that, and the tests have to run again to open it.
+      nightTestsTick(options.workspace);
       const orgWorkspace = resolve(options.workspace), orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("scheduler org recompute stopped"); if (resolve(options.workspace) !== orgWorkspace) throw new Error("original scheduler workspace changed while preparing optional org recompute"); }, emitOrgEvent); const readinessWorkspace = options.workspace;
       const readiness = buildReadiness({ ...options, workspace: orgWorkspace }, () => {
         if (shuttingDown) throw new Error("assurance readiness scheduler stopped");
@@ -8463,7 +8466,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   let schedulerTimer: NodeJS.Timeout | undefined, shutdown: Promise<void> | undefined;
   let started = false;
   const stop = async () => {
-    shuttingDown = true; clearInterval(schedulerTimer); await Promise.allSettled([...forecastSchedulerWork, ...integrationQueueWork, ...outcomeOrgWork.snapshot()]);
+    shuttingDown = true; clearInterval(schedulerTimer); await Promise.allSettled([endNightTests(), ...forecastSchedulerWork, ...integrationQueueWork, ...outcomeOrgWork.snapshot()]);
     let nativeCleanupError: unknown;
     if (started) await endSignIns(options.workspace);
     try { await nativeTaskService?.close(); } catch (error) { nativeCleanupError = error; }

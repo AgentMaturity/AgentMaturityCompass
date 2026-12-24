@@ -1592,7 +1592,7 @@ async function renderHome() {
         <h3>Private desktop preview</h3>
         <p class="muted">
           The Mac preview uses a native WebKit window. The Windows preview uses WebView2.
-          The source catalog includes 244 default questions, 264 lifecycle questions, <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs, 41 Industry Packs and 1,577 CLI paths. Access depends on your workspace and role.
+          The source catalog includes 244 default questions, 264 lifecycle questions, <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs, 41 Industry Packs and 1,579 CLI paths. Access depends on your workspace and role.
         </p>
       </div>
     </section>
@@ -4112,7 +4112,7 @@ async function renderPage() {
         <button id="driftCheck" class="btn go" data-roles="OWNER,OPERATOR">Check for drift now</button>
         <div id="driftOut" aria-live="polite"></div>
       `);
-      void showDriftSetup(document.getElementById("driftSetup"), getCurrentUser());
+      void showDriftSetup(document.getElementById("driftSetup"), getCurrentUser(), agentId);
       const check = document.getElementById("driftCheck");
       const output = document.getElementById("driftOut");
       onAction(check, "click", async () => {

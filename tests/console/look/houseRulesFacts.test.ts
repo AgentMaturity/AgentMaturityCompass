@@ -67,9 +67,13 @@ test("preview spells out the time, votes and roles, with a required check per wa
   expect(who({ ...approval, votes: 0 })).toBe("No one has to say yes");
   expect(who(approval)).toContain("two different people");
   expect(String(editor("WRITE_HIGH", approval))).toContain('value="15"');
+  expect(String(editor("WRITE_HIGH", { ...approval, twoPeopleStay: true }))).toMatch(/checked\s+disabled aria-describedby="distinct-why"/);
+  expect(String(editor("WRITE_HIGH", { ...approval, twoPeopleStay: true }))).toContain("AMC keeps this on for this kind.");
+  expect(String(editor("WRITE_HIGH", { ...approval, twoPeople: false }))).not.toMatch(/id="distinct"[^>]*(checked|disabled)/);
   const before = { requiredApprovals: 2, rolesAllowed: ["OWNER"], ttlMinutes: 15, requireDistinctUsers: true };
   const text = String(review({ before, after: { ...before, ttlMinutes: 30 }, actionClass: "WRITE_HIGH", weaker: ["<b>", "More time"] }));
-  expect(text).toContain("15 minutes");
+  expect(text).toContain("Approvals needed: 2. Time: 15 minutes.");
+  expect(text).not.toContain("—");
   expect(text).toContain("30 minutes");
   expect(text).toContain("&lt;b&gt;");
   expect(text.match(/required type="checkbox"/g)).toHaveLength(2);

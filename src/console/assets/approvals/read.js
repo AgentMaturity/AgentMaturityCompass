@@ -1,5 +1,7 @@
 import { apiGet, apiNativeRequest } from "../api.js";
 import { a4Projects } from "../a4Approvals.js";
+import { endAnywhere, readAllowed } from "../chat/allowed.js";
+import { readTeaching } from "./earlier.js";
 import { demo } from "../home/facts.js";
 import { activation, admin, digest, previewOf, queue } from "./facts.js";
 
@@ -39,8 +41,8 @@ export async function readQueue(me, tab = "you", agent = "") {
   if (demo(me)) return { me, tab, agent };
   const waiting = await waitingList(tab);
   const now = Date.parse(waiting.evaluatedAt);
-  const kill = await data("runtime/kill-switch").catch(() => null);
-  return { me, waiting, tab, agent, now, offset: now - Date.now(), kill, plans: await plansFor(waiting), error: "" };
+  const [kill, allowed] = await Promise.all([data("runtime/kill-switch").catch(() => null), tab === "you" ? readAllowed() : []]);
+  return { me, waiting, allowed, tab, agent, now, offset: now - Date.now(), kill, plans: await plansFor(waiting), error: "" };
 }
 
 function showGroup(api, group, backwards = false) {
@@ -52,6 +54,7 @@ function showGroup(api, group, backwards = false) {
 }
 
 export const listActs = {
+  "allowed-end": endAnywhere,
   group(value, button, api) { showGroup(api, Number(value)); },
   async tab(value, button, api) {
     if (api.state.busy || api.state.signedOut) return;
@@ -59,7 +62,7 @@ export const listActs = {
     try {
       const next = await readQueue(api.me, value, api.state.agent);
       if (api.state.signedOut) return;
-      api.draw({ ...next, group: 0, searching: false, busy: false, preview: null });
+      api.draw({ ...next, group: 0, searching: false, busy: false, preview: null, several: null });
       api.say(queue(next).title);
     } finally { api.set({ busy: false }); }
   },
@@ -108,6 +111,15 @@ async function assignments(link) {
 export function mountList(main, api) {
   const s = api.state;
   if (!s.waiting) return;
+  if (s.teaching === undefined && !s.busy) {
+    api.set({ teaching: null });
+    void readTeaching().then(teaching => {
+      if (!teaching || api.state.signedOut) return;
+      api.set({ teaching });
+      // Never under the hands of a person: then it shows with the next look at the list.
+      if (!api.state.busy && !api.state.several && !document.querySelector("dialog[open], #app details[open], #app :is(input,select,textarea):focus")) api.draw({});
+    });
+  }
   const link = main.querySelector("[data-assignments]");
   if (link && !admin(s.me) && !s.me.thisComputer) void assignments(link).catch(() => {});
   const current = queue(s);

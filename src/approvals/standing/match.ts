@@ -1,0 +1,64 @@
+/**
+ * Whether a yes for a chat still holds, read anew each time. A step that ran on one has its own signed question and its own
+ * signed answer. That answer says that nobody signed in for it, and it names the record of the yes. So it counts only here,
+ * and only while the record still holds. Every reader that asks for the answers of a person leaves it out by itself.
+ */
+import { listApprovalDecisions, countedApprovalDecisions } from "../approvalChainStore.js";
+import { currentToolVotes } from "../approvalEligibility.js";
+import { approvalRuleForCall } from "../../rules/callRule.js";
+import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
+import { terminalApproverAllowed } from "../approvalQuorum.js";
+import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
+import { isSmallChange, smallChangesPermission } from "./smallChanges.js";
+import { loadStandingYes, rulesFingerprint, standingYesEnded, type StandingYes } from "./record.js";
+
+type Rule = Pick<ApprovalRequestRecord, "requiredApprovals" | "requireDistinctUsers" | "rolesAllowed">;
+
+/** One yes is enough. From a terminal the rule must also leave it to the person who sits there. */
+export const oneYesIsEnough = (rule: Rule, terminal: boolean): boolean =>
+  terminal ? terminalApproverAllowed(rule) : rule.requiredApprovals <= 1 && !rule.requireDistinctUsers;
+
+/** The question comes from AMC's own chat, and nothing about it needs more than one plain yes. */
+export function plainQuestion(request: ApprovalRequestRecord): boolean {
+  return request.intentId.startsWith("apr_") && request.requestedMode === "EXECUTE" && request.effectiveMode === "EXECUTE"
+    && (request.actionClass === "WRITE_LOW" || request.actionClass === "WRITE_HIGH")
+    && request.esignRequirement === undefined && request.requiredAssurancePacks === undefined;
+}
+
+/** The question is one that this yes covers, as far as the signed question can say it. grant.ts compares the words of a step. */
+const isCovered = (record: StandingYes, request: ApprovalRequestRecord): boolean => request.agentId === record.agentId && request.actionClass === record.actionClass
+  && (record.covers === "step" ? request.toolName === record.toolName : isSmallChange(request));
+
+/** The person's answer as it would count for this question today, or null when the yes does not hold any more. */
+export function voteOfStandingYes(workspace: string, record: StandingYes, request: ApprovalRequestRecord, now = Date.now()): ApprovalDecisionRecord | null {
+  const { givenBy } = record, terminal = givenBy.authentication === "terminal";
+  if (!plainQuestion(request) || !isCovered(record, request)
+    || now < Date.parse(record.from) || now >= Date.parse(record.until) || standingYesEnded(workspace, record.standingId)
+    || (record.covers === "small-changes" && smallChangesPermission(workspace)?.permissionId !== record.permissionId)) return null;
+  const today = approvalRuleForCall(loadApprovalPolicy(workspace), request);
+  if (!oneYesIsEnough(request, terminal) || !oneYesIsEnough(today, terminal) || rulesFingerprint(workspace, record.agentId) !== record.rulesSha256) return null;
+  const yes = listApprovalDecisions({ workspace, agentId: record.agentId, approvalRequestId: record.approvalRequestId })
+    .find((row) => row.approvalDecisionId === record.approvalDecisionId);
+  if (yes?.decision !== "APPROVE_EXECUTE" || yes.userId !== givenBy.userId || yes.authentication !== givenBy.authentication) return null;
+  const [vote] = currentToolVotes(workspace, request, [yes]);
+  const roles = vote?.roles.filter((role) => request.rolesAllowed.includes(role) && today.rolesAllowed.includes(role)) ?? [];
+  return roles.length === 0 ? null : { ...yes, roles };
+}
+
+/** Whether this answer, or the answer that is about to be written, stands on a yes for the chat that holds now. */
+export function standsOnYes(workspace: string, request: ApprovalRequestRecord,
+  row: Pick<ApprovalDecisionRecord, "standing" | "userId" | "authentication" | "requestDigestSha256" | "decision">): boolean {
+  if (row.standing === undefined || row.authentication !== "self-asserted" || row.decision !== "APPROVE_EXECUTE"
+    || row.requestDigestSha256 !== approvalRequestBindingDigest(request)) return false;
+  try {
+    const record = loadStandingYes(workspace, row.standing.record);
+    return record !== null && record.stepSha256 === row.standing.fingerprint && record.givenBy.userId === row.userId
+      && voteOfStandingYes(workspace, record, request) !== null;
+  } catch { return false; }
+}
+
+/** The answers that count for this question now: those of people, and those that stand on a yes for the chat. */
+export function countedVotes(workspace: string, request: ApprovalRequestRecord, rows: readonly ApprovalDecisionRecord[]): ApprovalDecisionRecord[] {
+  const counted = new Set(countedApprovalDecisions(rows));
+  return rows.filter((row) => counted.has(row) || standsOnYes(workspace, request, row));
+}

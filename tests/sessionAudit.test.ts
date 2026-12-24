@@ -257,6 +257,28 @@ describe("session audit for the console", () => {
     expect((shown as unknown as { approveHere: boolean }).approveHere).toBe(true);
   });
 
+  it("a command says in plain words what it does, beside the exact call and never in its place", () => {
+    const raw = JSON.stringify({ command: `ls && rm -rf ${"b".repeat(900)}`, description: "Clean up", timeoutMs: 90_000 });
+    chat(raw, "bash");
+    const shown = asked("bash", raw).call as unknown as { lines: string[]; plain: string[] };
+    expect(shown).toMatchObject({ complete: true, approveHere: true, paper: { kind: "command", said: "Clean up", stopsAfterMs: 90_000 } });
+    expect(shown.plain.slice(0, 3)).toEqual(["Lists files.", "Deletes files or folders. They do not go to the bin.", "Careful: It deletes whole folders with everything in them."]);
+    expect(shown.lines).toContain("The AI wrote: Clean up");
+    expect(shown.lines.join("\n")).not.toContain("Lists files.");
+  });
+
+  it("security: a line of package.json leaves this computer without the home folder and without a secret", () => {
+    const script = (test: string) => writeFileSync(join(workspace, "package.json"), JSON.stringify({ scripts: { test } }));
+    const raw = JSON.stringify({ command: "npm test" });
+    chat(raw, "bash");
+    script(`run ${homedir()}/tests ${workspace}/more`);
+    expect((asked("bash", raw).call as unknown as { plain: string[] }).plain).toContain("package.json says: run ~/tests ./more");
+    script("run AKIAIOSFODNN7EXAMPLE");
+    const shown = asked("bash", raw);
+    expect(shown.call, "the call itself holds no secret, so a person can still answer").toMatchObject({ approveHere: true });
+    expect(JSON.stringify(shown)).not.toContain("AKIA");
+  });
+
   it("security (L3): who sees the call follows the current signed rule, as the decide route does", () => {
     const raw = JSON.stringify({ command: "ls" });
     chat(raw, "bash");

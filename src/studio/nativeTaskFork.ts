@@ -4,6 +4,7 @@
  * the middle, asks again, or changes an earlier message. With `whole` it begins with all of it, the steps too
  * (src/session/forkConversation.ts): a chat with a folder goes on that way, and so does a chat of the terminal.
  */
+import { assertSetupKept } from "./chatSetup.js";
 import { eligibleStudioTools } from "../agent/nativeToolSelection.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { parseToolSchemas } from "../llm/request/requestSources.js";
@@ -21,6 +22,7 @@ import { assertChosenAi } from "./nativeTaskConnections.js";
 import { nativeTaskId, taskBodyHash, type NativeTaskDescriptor, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { assertNativeTaskData, nativeTaskForkSchema } from "./nativeTaskInput.js";
+import type { ChatAi } from "../settings/chatSettings.js";
 import { checkedPrivate } from "./nativeTaskPrivate.js";
 import { chosenSteps, settingsForChat, settingsForNext } from "./nativeTaskSettings.js";
 import { authenticatedHistory, ChatTooLongError } from "./nativeTaskProjection.js";
@@ -78,6 +80,8 @@ export interface ForkHooks {
   endFor(old: Entry, continuedBy: string): Promise<void>;
   carryName(from: Entry, to: Entry): void;
   view(entry: Entry): NativeTaskView;
+  /** The AI, with what this workspace adds to the settings of such a chat. */
+  chatAi(ai: ChatAi, chat: Pick<NativeTaskDescriptor, "toolNames">): ChatAi;
 }
 
 const unfinished = (): never => { throw new NativeTaskServiceError("TURN_BUSY", 409, "The last answer is not finished yet. Wait for it, or stop it, then try again."); };
@@ -189,6 +193,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     const sameCompany = provider === undefined || provider === parent.provider;
     const ai = { provider: provider ?? parent.provider, model: model ?? (sameCompany ? parent.model : null), tools: web ?? parent.tools };
     assertChosenAi(actor, { ...ai, model: ai.model ?? undefined }); assertPersonal(actor, ai);
+    assertSetupKept(workspace, parent, ai, parsed.data);
     const words: ForkWords | undefined = parsed.data.words && (upTo === undefined ? {} : { upTo });
     let copy: Pick<CopyMode, "whole" | "words"> = words ? { words } : {}, tools: ReturnType<typeof toolsToday> = null;
     const childId = nativeTaskId(actor.principalId, clientRequestId), bodyHash = taskBodyHash({ fork: taskId, ...parsed.data });
@@ -223,14 +228,14 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
       if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
       const now = Date.now(), sameAi = ai.provider === parent.provider && ai.model === parent.model;
-      const next = checkedPrivate(workspace, actor.principalId, ai, settingsForNext(parent, ai, parsed.data.settings)), keepsLength = sameAi && parsed.data.settings?.["chat.max-tokens"] === undefined;
+      const next = checkedPrivate(workspace, actor.principalId, ai, settingsForNext(parent, hooks.chatAi(ai, { ...parent, ...tools }), parsed.data.settings)), keepsLength = sameAi && parsed.data.settings?.["chat.max-tokens"] === undefined;
       // A later copy still tells of it, as long as it holds that message.
       const tookOver = takeOver && upTo !== undefined ? { provider: parent.provider, message: upTo + 1 }
         : parent.tookOver && (words || whole) && (upTo ?? parent.tookOver.message) >= parent.tookOver.message ? parent.tookOver : undefined;
       const wentByItself = words || whole ? parent.wentByItself?.filter(message => upTo === undefined || message <= upTo) : undefined;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...tools,
-        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...next,
+        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...next,
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: chosenSteps(parsed.data.settings) ?? parent.maxSteps,
         maxTokens: maxTokens ?? (keepsLength ? parent.maxTokens : chatMaxTokens(ai.provider, ai.model, { length: next.settings?.["chat.max-tokens"] })),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }) }, ...(tookOver ? { tookOver } : {}), ...(wentByItself?.length ? { wentByItself } : {}),
@@ -269,7 +274,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       hooks.assertUniqueSubmission(actor, taskId, clientRequestId);
       hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
       if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
-      const now = Date.now(), usual = settingsForChat(actor.principalId, ai, undefined);
+      const now = Date.now(), usual = settingsForChat(actor.principalId, hooks.chatAi(ai, { ...today }), undefined);
       const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId, demo: actor.demo,
         sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }) } : {}),
         ...usual, maxSteps: chosenSteps(usual.settings) ?? hooks.maxSteps, maxTokens: chatMaxTokens(provider, ai.model, { length: usual.settings?.["chat.max-tokens"] }),

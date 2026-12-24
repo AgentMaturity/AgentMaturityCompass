@@ -192,11 +192,6 @@ export interface OperatorFactorIo {
   readonly sessionTokenFile?: string;
 }
 
-export function assertPersonAtTerminal(workspace: string, command: string): void {
-  const gate = interactiveOperator({ workspace });
-  if (!gate.ok) throw new Error(`${command} must be run at an interactive terminal. Refused because ${operatorRefusalText(gate)}.`);
-}
-
 const CHECKED = "interactive terminal, no agent marker, workspace not in agent mode";
 
 /**
@@ -205,7 +200,8 @@ const CHECKED = "interactive terminal, no agent marker, workspace not in agent m
  * AMC_VAULT_PASSPHRASE_FILE is set, and asked even when the vault is already open), or an owner sign-in session.
  */
 export async function confirmOperatorFactor(workspace: string, command: string, io: OperatorFactorIo = {}): Promise<OperatorFactor> {
-  assertPersonAtTerminal(workspace, command);
+  const gate = interactiveOperator({ workspace });
+  if (!gate.ok) throw new Error(`${command} must be run at an interactive terminal. Refused because ${operatorRefusalText(gate)}.`);
   const { hostname, userInfo } = await import("node:os");
   const who = { user: userInfo().username, host: hostname() };
   if (io.sessionTokenFile !== undefined) {
