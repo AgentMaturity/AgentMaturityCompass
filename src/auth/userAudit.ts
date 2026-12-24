@@ -14,8 +14,10 @@ export type UserChangeActor = { kind: "cli"; osUser: string; by?: { userId: stri
   | { kind: "spare-code"; osUser: string; codesLeft: number };
 export interface UserChange {
   action: "first-person" | "named" | "init" | "add" | "revoke" | "roles" | "password" | "full-name" | "signed-out" | "sign-in-rules" | "second-step-on" | "second-step-off"
-    | "ends" | "ends-never" | "lent" | "lent-end";
+    | "ends" | "ends-never" | "lent" | "lent-end" | "name-corrected";
   fullName?: string;
+  /** The name for signatures before an owner corrected it. */
+  formerName?: string;
   username: string;
   userId: string;
   roles?: UserRole[];

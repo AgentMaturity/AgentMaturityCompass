@@ -52,6 +52,12 @@ The signed list of accounts keeps the own roles and the lent ones apart, and eve
 
 `POST /api/v1/account/ends` and `POST /api/v1/account/lent` are for owners. Each change writes a signed row with who gave what to whom, and until when.
 
+## How you are shown, and the name for signatures
+
+On **Your profile**, **Change how you are shown** sets the name AMC greets you with, one or two letters and a colour. Only you see them. In People, in approvals and in all records your name for signing in stays, so nobody can look like somebody else. They are settings of your account: `account.shown-name`, `account.letters` and `account.colour`.
+
+You set your name for signatures once. When it has a mistake, an owner opens **People and roles**, **More**, **Correct the name** and types the six numbers from their own phone. Signatures that are there already keep the old name, because it stands in each of them. `POST /api/v1/account/name-for-signatures` does the same, and a signed row keeps the old name and the new one.
+
 ## Module API least-privilege policy
 
 Studio authorizes protected `/api/v1` requests before dispatching them to a module router.

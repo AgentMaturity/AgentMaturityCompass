@@ -5,20 +5,22 @@ import { canName, signature } from "../self/signature.js";
 import { commandName, recoveryCode } from "../login/facts.js";
 import { html } from "../look/html.js";
 import { ico, word } from "../look/icons.js";
-import { btn, cmd, initials } from "../look/kit.js";
+import { btn, cmd, initials, shownAs } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
 import { account, connectionNote, owner, time } from "../self/facts.js";
 import { lead, command, close, waiting } from "../self/parts.js";
 import { identity, note, chatUse } from "./facts.js";
 import { passwordActs } from "./password.js";
+import { shownActs } from "./shown.js";
 import { dayWords } from "../people/facts.js";
 
-function badge(person, workspace, personal) {
+/** `own` is how the person chose to be shown. The name under the decisions then stands below. */
+function badge(person, workspace, personal, own) {
   return html`<div class="y-hang" data-lamp="1.2"><i class="y-strap"></i><i class="y-strap"></i><i class="y-clip"></i>
     <div class="y-badge ${personal ? "" : "new"}"><i class="y-slot"></i>
-    <span class="y-ring" aria-hidden="true"><b>${initials(person.name) || ico("person")}</b></span>
-    <strong><bdi>${person.name}</bdi></strong><span>${person.roles}</span><span class="soft">${workspace}</span>
-    <p>${word(28)}<span>${personal ? "Decisions are recorded under this name" : "Sign in with your own account."}</span></p></div></div>`;
+    <span class="y-ring" aria-hidden="true"><b${own.colour && html` style="--h:var(--face-${own.colour})"`}>${(own.letters ?? initials(person.name)) || ico("person")}</b></span>
+    <strong><bdi>${own.name ?? person.name}</bdi></strong><span>${person.roles}</span><span class="soft">${workspace}</span>
+    <p>${word(28)}<span>${personal ? own.name ? html`Decisions are recorded under <bdi>${person.name}</bdi>` : "Decisions are recorded under this name" : "Sign in with your own account."}</span></p></div></div>`;
 }
 
 function ways(isOwner, second) {
@@ -76,8 +78,8 @@ export function view(state) {
     <div><h2>Nobody may</h2><ul><li class="no">${ico("close")}<span>approve their own plan in a regulated job</span></li></ul></div></div>
     ${me.lent && html`<p>${me.lent.for ? `You answer for ${me.lent.for}` : "You have more rights"} until ${dayWords(me.lent.untilTs)}. You do it under your own name, and never for your own questions.</p>`}
     ${me.endsTs && html`<p>The last day of this account is ${dayWords(me.endsTs)}.</p>`}
-    <div class="actions">${personal ? btn("Settings", { go: true, to: "./settings" }) : btn("Sign in", { go: true, to: "./login" })}${canName(me) && btn("Set my name for signatures", { act: "name" })}</div></div>
-    ${badge({ ...person, name: me.fullName || person.name }, me.createdTs ? `${workspace}, since ${time(me.createdTs).split(",")[0]}` : workspace, personal)}</div>
+    <div class="actions">${personal ? btn("Settings", { go: true, to: "./settings" }) : btn("Sign in", { go: true, to: "./login" })}${personal && btn("Change how you are shown", { act: "shown-open" })}${canName(me) && btn("Set my name for signatures", { act: "name" })}</div></div>
+    ${badge({ ...person, name: me.fullName || person.name }, me.createdTs ? `${workspace}, since ${time(me.createdTs).split(",")[0]}` : workspace, personal, shownAs(me))}</div>
     ${personal && html`<div class="y-two">${ways(isOwner, isOwner || me.secondStep)}
     <section class="paper y-last"><h2>Your AIs</h2><div class="y-plates">${plates(ais)}</div>
     ${isOwner && !state.remote ? btn("Connect an AI", { to: "./connect?what=ai" }) : html`<p>${connectionNote(me)}</p>`}</section></div>
@@ -130,6 +132,7 @@ export const acts = {
   endSession: (id, _, api) => end(api, id),
   endOthers: (_, button, api) => end(api),
   ...passwordActs,
+  ...shownActs,
   how(_, __, { ask }) {
     ask("Use another phone", recoveryCode + " Sign out, then sign in again with your password. Press “Use a recovery code” and type one recovery code. The old phone stops working and all sign-ins end immediately. Finish linking your new phone and keep the eight new codes.",
       html`${btn("Sign out now", { act: "amc-out" })}${close()}`);

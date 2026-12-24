@@ -73,6 +73,14 @@ export function stepOff(name) {
     ${submit("Take it off")}</form>`;
 }
 
+export function rename({ username, fullName }) {
+  return html`<form class="y-invite" data-act="saveRename" data-val="${username}">
+    <h2>Correct the name for signatures of ${username}</h2><p>Do this for a spelling mistake or a new name. Signatures that are there already keep the old name. The records keep both names and yours.</p>
+    <label>First and last name<input id="newFullName" name="fullName" maxlength="256" autocomplete="off" dir="auto" value="${fullName}" required autofocus></label>
+    <label>The six numbers from your own phone<input id="phoneCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required></label>
+    ${submit("Correct the name")}</form>`;
+}
+
 /** What an owner needs now and then for one person. */
 export function more(p, { mine, away }) {
   const name = p.username, whom = mine ? "you" : name;
@@ -82,6 +90,7 @@ export function more(p, { mine, away }) {
       btn(p.endsTs ? "Change the day" : "Choose a day", { act: "ends", val: name }))}
     ${!p.ended && row(`Somebody answers for ${whom}`, away.length ? `${away.map(one => `${one.username} until ${dayWords(one.lent.untilTs)}`).join(", ")}.` : `While ${mine ? "you are" : `${name} is`} away, another person can say yes under their own name.`,
       btn("Choose a person", { act: "answers", val: name }))}
+    ${p.fullName && !p.ended && row("Name for signatures", `${p.fullName}.`, btn("Correct the name", { act: "rename", val: name }))}
     ${p.lent && row(`${mine ? "You answer" : `${name} answers`}${p.lent.for ? ` for ${p.lent.for}` : ""}`, `${rolesOf(p.lent.roles)}, until ${dayWords(p.lent.untilTs)}.`, btn("End it now", { act: "lentEnd", val: name }))}
     ${p.secondStep && !p.ended && !mine && !p.roles.includes("OWNER") && row("Second step", `${name} linked a phone.`, btn("Take the second step off", { act: "stepOff", val: name }))}
     </ul><div class="actions">${close("Close")}</div></div>`;

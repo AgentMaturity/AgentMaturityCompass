@@ -7,12 +7,12 @@ import { owner, rolesOf } from "../self/facts.js";
 import { close } from "../self/parts.js";
 import { issue, houseRules, stale, stillHere, workspace } from "../self/reads.js";
 import { dayWords, endOfDay, lasting, password, signInName } from "./facts.js";
-import { answers, editRoles, ends, instructions, invite, more, reset, stepOff, ticket } from "./forms.js";
+import { answers, editRoles, ends, instructions, invite, more, rename, reset, stepOff, ticket } from "./forms.js";
 
 const show = (api, label, content) => api.show(content, { label, look: "ask" });
 const person = (api, name) => api.state.users.find(p => p.username === name);
 const tried = new WeakMap();
-const ANSWERED = ["DAY_REFUSED", "NO_ACCOUNT", "OWNER_REMAINS", "SAME_PERSON", "ACCOUNT_ENDED", "ANSWERS_ALREADY", "RIGHT_THERE", "NOTHING_LENT"];
+const ANSWERED = ["DAY_REFUSED", "NO_ACCOUNT", "OWNER_REMAINS", "SAME_PERSON", "ACCOUNT_ENDED", "ANSWERS_ALREADY", "RIGHT_THERE", "NOTHING_LENT", "NO_NAME_YET", "SAME_NAME"];
 const SIGN_IN_RULES = "/api/v1/account/sign-in-rules";
 
 export async function refresh(api, me = api.state.me, safe = () => true) {
@@ -36,7 +36,7 @@ export async function refresh(api, me = api.state.me, safe = () => true) {
 }
 
 function explain(error) {
-  if (ANSWERED.includes(error.code) || /within a year/.test(error.message)) return error.message;
+  if (ANSWERED.includes(error.code) || /within a year|uses this name|hidden marks/.test(error.message)) return error.message;
   if (error.code === "OWN_PHONE_FIRST") return "Link your own phone first.";
   if (error.code === "NAME_TAKEN") return "That name is taken. Choose another name.";
   if (error.code === "A4_USER_DISABLED") return "This name was used before and cannot be used again. Choose another one.";
@@ -196,6 +196,17 @@ export const acts = {
     await apiNativeRequest("/api/v1/account/second-step/off", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { username, oneTimeCode } });
     api.shut();
     api.set({ message: `${username} has no second step any more.` });
+    await refresh(api);
+  }),
+  rename: (name, _, api) => show(api, "Name for signatures", rename(person(api, name))),
+  saveRename: write(async (username, form, api) => {
+    const code = form.querySelector("#phoneCode"), oneTimeCode = code.value.replace(/\s/g, ""), fullName = form.querySelector("#newFullName").value.trim();
+    if (!fullName) return api.toast("Type the name first.");
+    if (!/^\d{6}$/.test(oneTimeCode)) return api.toast("Type the six numbers from your phone.");
+    code.value = "";
+    const saved = await apiNativeRequest("/api/v1/account/name-for-signatures", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { username, fullName, oneTimeCode } });
+    api.shut();
+    api.set({ message: `${username} signs as ${saved.fullName} from now on.` });
     await refresh(api);
   }),
   more(name, _, api) {

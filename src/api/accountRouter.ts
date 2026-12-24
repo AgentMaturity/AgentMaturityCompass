@@ -9,9 +9,10 @@ import { respondUsersMutationError } from "../auth/authApi.js";
 import { changeOwnPassword, ownPasswordSchema } from "../auth/ownPassword.js";
 import { changeEnd, changeLent, endsSchema, lendSchema } from "../auth/accountTimes.js";
 import { changeSignInRules, readSignInRules, signInRulesSchema } from "../auth/signInRules.js";
+import { correctSignatureName, signatureNameSchema } from "../auth/signatureName.js";
 import { secondStepOffSchema, secondStepSchema, startSecondStep, takeSecondStepOff } from "../auth/secondStep.js";
 import { PasswordRefusedError } from "../auth/passwordFromOwner.js";
-import { ACCOUNT_TIMES_PATHS, SECOND_STEP_PATH } from "../studio/nativeAdmission.js";
+import { OWNER_FOR_PEOPLE_PATHS, SECOND_STEP_PATH, SIGNATURE_NAME_PATH } from "../studio/nativeAdmission.js";
 import { AI_COMPANY_IDS, aiCompany, type AiCompanyId } from "../llm/aiCompanies.js";
 import { loadIntegrationsConfig } from "../integrations/integrationStore.js";
 import { trustThisComputer } from "../net/certificates.js";
@@ -115,10 +116,11 @@ async function signInRules(method: string, req: IncomingMessage, context: OwnerR
   return method === "GET" ? readSignInRules(passwords) : changeSignInRules(passwords, await ownerInput(req, context, signInRulesSchema, NOTHING), executionAllowed);
 }
 
-/** When an account ends, and who answers for somebody who is away. Any owner may, as with roles. */
-async function accountTimes(pathname: string, req: IncomingMessage, context: OwnerRouteContext) {
+/** When an account ends, who answers for somebody who is away, and a mistake in the name for signatures. Any owner may, as with roles. */
+async function ownerForPeople(pathname: string, req: IncomingMessage, context: OwnerRouteContext) {
   const { passwords, executionAllowed } = context.nativeTasks ?? {};
   if (!passwords || !executionAllowed) throw notUnderstood();
+  if (pathname === SIGNATURE_NAME_PATH) return correctSignatureName(passwords, await ownerInput(req, context, signatureNameSchema, NOTHING), executionAllowed);
   return pathname.endsWith("/ends") ? changeEnd(passwords, await ownerInput(req, context, endsSchema, NOTHING), executionAllowed)
     : changeLent(passwords, await ownerInput(req, context, lendSchema, NOTHING), executionAllowed);
 }
@@ -135,7 +137,7 @@ export async function handleAccountRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/account/password" && method === "POST") { await password(req, res, context); return true; }
     if ((pathname === "/api/v1/account/second-step" || pathname === "/api/v1/account/second-step/off") && method === "POST") { apiSuccess(res, await secondStep(pathname, req, res, context)); return true; }
     if (pathname === "/api/v1/account/sign-in-rules" && (method === "GET" || method === "POST")) { apiSuccess(res, await signInRules(method, req, context)); return true; }
-    if (ACCOUNT_TIMES_PATHS.includes(pathname) && method === "POST") { apiSuccess(res, await accountTimes(pathname, req, context)); return true; }
+    if (OWNER_FOR_PEOPLE_PATHS.includes(pathname) && method === "POST") { apiSuccess(res, await ownerForPeople(pathname, req, context)); return true; }
     return false;
   } catch (error) {
     if (res.headersSent) return true; // the check of the sign-in has answered
