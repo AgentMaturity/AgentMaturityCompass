@@ -143,6 +143,7 @@ export function loadInstalledPluginAssets(workspace: string): PluginLoadResult {
   };
 
   for (const installed of lock.installed) {
+    if (installed.off) continue;
     const packageFile = pluginInstalledPackagePath(workspace, installed.id, installed.version);
     const status: PluginLoadStatus = {
       id: installed.id,

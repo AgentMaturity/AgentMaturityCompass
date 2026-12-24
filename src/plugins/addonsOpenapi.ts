@@ -16,9 +16,10 @@ const changes = { ...list(text), description: "What it changes, in sentences." }
 const native = full({
   broken: { ...flag, description: "AMC cannot read or check its own list, so it shows nothing of it." },
   addons: list(full({ id: text, name: text, about: text, maker: text, version: text, addedAt: text, place: orNull("The place that it came from. Null when that place is not in the list any more."), key: mark("The key of its maker."), changes,
+    off: flag, offNeedsTwo: { ...flag, description: "It brings rules or tests, or AMC cannot see what it brings, so two people decide about switching it off." },
     works: { ...flag, description: "False when AMC cannot check or read it, or when another one brings the same. It uses nothing of it then." } })),
   places: list(full({ id: text, address: text, key: mark("The key of the place.") })),
-  requests: list(full({ id: { ...text, description: "For `POST /plugins/execute`." }, action: { ...text, enum: ["install", "upgrade", "remove"] }, addon: text, name: text, version: orNull("Null when it names none."), askedAt: text,
+  requests: list(full({ id: { ...text, description: "For `POST /plugins/execute`." }, action: { ...text, enum: ["install", "upgrade", "remove", "off", "on"] }, addon: text, name: text, version: orNull("Null when it names none."), askedAt: text,
     state: { ...text, enum: ["waiting", "ready", "no", "late", "broken"], description: "`ready`: enough people said yes. `late`: nobody decided in time." }, said: integer, needed: integer, changes }))
 });
 const addons = full({ plugins: list(plugin), native: { ...native, description: "The add-ons for AMC itself." }, counts: { ...text, description: "When a change of them counts." } });
@@ -40,6 +41,8 @@ export function addonsOperations(): Paths {
     { ...write, path: "/addons/look", data: found, summary: "Fetch a plugin and show what is in it", description: "Writes a signed row first. Keeps nothing and starts nothing.", body: only({ address, version, password }) },
     { ...write, path: "/addons/add", data: addons, summary: "Fetch the same version again and keep it", description: "Its skills wait until a person accepts each one. A plugin of this name that is here already is set aside.",
       body: only({ address, version, mark: mark("What `POST /addons/look` returned."), password }) },
+    { ...write, path: "/addons/native/switch", data: addons, summary: "Switch an add-on for AMC off or on", description: "Off counts at once when the add-on brings no rules and no tests. Everything else becomes a request that people decide about in Approvals.",
+      body: only({ decision: { ...text, enum: ["on", "off"] }, id: text, version: { ...text, description: "The version that the person looks at." }, password }) },
     { ...write, path: "/addons/decision", data: addons, summary: "Switch a plugin off or on, or remove it", description: "Removing sets the copy that AMC fetched aside. A folder of this computer stays where it is.",
       body: only({ decision: { ...text, enum: ["on", "off", "remove"] }, name: text, mark: mark("The `mark` of the plugin that the person looks at."), password }) }
   ]);

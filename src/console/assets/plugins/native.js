@@ -3,7 +3,9 @@ import { quiet } from "../look/boxes.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { facts, group } from "../look/parts/facts.js";
-import { get, writes } from "../mine/common.js";
+import { change, get, writes } from "../mine/common.js";
+import { takePassword } from "../skills/actions.js";
+import { secret } from "../skills/view.js";
 import { day, many } from "./facts.js";
 
 /**
@@ -14,19 +16,21 @@ const newer = (a, b) => a.localeCompare(b, "en", { numeric: true }) > 0;
 const open = (s, id) => s.native.requests.find(one => one.addon === id && (one.state === "waiting" || one.state === "ready"));
 const offerOf = (s, { id, version }) => s.offers?.entries.find(one => one.addon === id && newer(one.version, version));
 
-const DOES = { install: ["Add", "added"], upgrade: ["Upgrade", "upgraded"], remove: ["Remove", "removed"] };
+const DOES = { install: ["Add", "added"], upgrade: ["Upgrade", "upgraded"], remove: ["Remove", "removed"], off: ["Switch off", "switched off"], on: ["Switch on", "switched on"] };
 const stateOf = ({ state, said, needed }) => state === "ready" ? "Enough people said yes. Finish it now." : state === "waiting" ? `${said} of ${many(needed, "person").replace("persons", "people")} said yes.`
   : state === "no" ? "Somebody said no, so nothing changed." : state === "late" ? "Nobody decided in time, so nothing changed. Ask again." : "Its records do not fit together, so AMC does not carry it out. Ask again.";
 
-const request = (one, s) => html`<li class="pane p-card"><h3><span>${DOES[one.action][0]} ${one.name}${one.version && one.action !== "remove" && ` ${one.version}`}</span></h3>
+const request = (one, s) => html`<li class="pane p-card"><h3><span>${DOES[one.action][0]} ${one.name}${one.version && ["install", "upgrade"].includes(one.action) && ` ${one.version}`}</span></h3>
   <p>${stateOf(one)}</p>${one.changes.length > 0 && html`<p class="soft">${one.changes.join(" ")}</p>`}
   ${facts([["Asked", new Date(one.askedAt).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })]])}
   ${!s.readOnly && html`<div class="actions">${one.state === "ready" && btn("Finish it", { act: "n-finish", val: one.id })}${one.state === "waiting" && btn("Open Approvals", { to: "./approvals" })}</div>`}</li>`;
 
+const toggle = one => html`<button type="button" class="s-sw" role="switch" data-act="n-switch" data-val="${one.id}" aria-checked="${String(!one.off)}" aria-label="Use ${one.name}"><i></i>${one.off ? "Off" : "On"}</button>`;
+
 function card(one, s) {
   const next = offerOf(s, one), waits = open(s, one.id);
-  return html`<li class="pane p-card" id="addon-${one.id}"><h3><span>${one.name}</span></h3>
-    ${!one.works && html`<p>AMC cannot read this add-on, or another one brings the same. So it uses nothing of it.</p>`}
+  return html`<li class="pane p-card" id="addon-${one.id}"><h3><span>${one.name}</span>${!s.readOnly && toggle(one)}</h3>
+    ${one.off && html`<p>Switched off. AMC uses nothing of it. An older version of AMC would use it again.</p>`}${!one.off && !one.works && html`<p>AMC cannot read this add-on, or another one brings the same. So it uses nothing of it.</p>`}
     ${one.about && html`<p>${one.about}</p>`}${one.changes.length > 0 && html`<p class="soft">${one.changes.join(" ")}</p>`}
     ${facts([one.maker && ["Maker", one.maker], ["Version", one.version], ["Added", day(one.addedAt)], ["From", one.place ?? "A place that is not in the list any more"], ["Short name", one.id], ["Key of the maker", one.key]])}
     ${!s.readOnly && (waits ? html`<p class="soft">Something waits for this add-on already. It stands above.</p>`
@@ -67,6 +71,14 @@ export function nativeSection(s) {
 
 const ASK = { install: name => [`Ask to add ${name}`, "AMC fetches it and checks its signature. The request then says what it changes."], upgrade: name => [`Ask to upgrade ${name}`, "AMC fetches the new version and checks its signature."],
   remove: name => [`Ask to remove ${name}`, "AMC deletes its copy when this is finished."] };
+/** One person can stop an add-on at once. Two decide when it brings rules or tests, and always about switching on. */
+const confirmSwitch = one => {
+  const go = one.off ? "on" : "off", people = one.off || one.offNeedsTwo;
+  return html`<h2 tabindex="-1">Switch ${one.name} ${go}</h2><p>${!people ? "AMC loads nothing of it from now on. What runs already keeps it until it starts again. It stays here."
+    : `${one.off ? "People decide about this as they do about adding one." : "This one brings rules or tests, or AMC cannot read what it brings."} Nothing changes before people said yes in Approvals. As a rule these are two people.`}
+    ${!one.off && "An older version of AMC does not know this switch and would use it again."}</p>${secret("n-switched", one.id, people ? "Ask for it" : "Switch it off")}`;
+};
+
 /** The three facts of one request, from what the page shows. */
 function meant(s, value) {
   const at = value.indexOf(" "), action = value.slice(0, at), id = value.slice(at + 1);
@@ -96,7 +108,15 @@ const search = async query => (await apiGet("/api/v1/marketplace/search?limit=10
 
 export const nativeActs = {
   "n-ask": (value, _, api) => api.show(confirmAsk(api.state, value), { label: "Confirm your request", look: "ask" }),
+  "n-switch": (id, _, api) => api.show(confirmSwitch(api.state.native.addons.find(one => one.id === id)), { label: "Confirm your decision", look: "ask" }),
   ...writes({
+    "n-switched": async (id, form, api) => {
+      const password = takePassword(form), { name, version, off, offNeedsTwo } = api.state.native.addons.find(one => one.id === id);
+      if (!password) return;
+      const list = await change(api, "addons/native/switch", { decision: off ? "on" : "off", id, version, password });
+      api.shut();
+      api.draw({ ...list, result: "", told: off || offNeedsTwo ? `You asked to switch ${name} ${off ? "on" : "off"}. It waits in Approvals.` : `${name} is off.` });
+    },
     "n-look": async (_, b, api) => {
       api.toast("One moment. AMC asks the places.", { stay: true });
       const { entries, unreachable } = await search("source=registry");

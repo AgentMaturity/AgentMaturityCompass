@@ -28,6 +28,7 @@ export function assertNativeExecutableInstalled(workspace: string, selected: Nat
     || matches[0]!.sha256 !== reference.packageSha256 || matches[0]!.publisherFingerprint !== reference.publisherFingerprint) {
     throw new NativeExecutableError("EXECUTABLE_NOT_INSTALLED", "The exact reviewed plugin version, package digest and publisher are not admitted by the signed installation lock.");
   }
+  if (matches[0]!.off) throw new NativeExecutableError("EXECUTABLE_SWITCHED_OFF", "This add-on is switched off, so its code does not run. Two people can switch it on again.");
   const bytes = readNativeExecutableFile(workspace,
     pluginInstalledPackagePath(workspace, reference.pluginId, reference.version), NATIVE_EXECUTABLE_LIMITS.packageBytes);
   if (sha256Hex(bytes) !== reference.packageSha256) {

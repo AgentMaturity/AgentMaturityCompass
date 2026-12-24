@@ -232,6 +232,8 @@ amc plugin print <file>                               # Inspect package contents
 amc plugin init                                # Initialize plugin workspace
 amc plugin workspace-verify                    # Verify all installed plugins
 amc plugin list                                # List installed plugins
+amc plugin off <name>                          # Stop an add-on and keep it
+amc plugin on <name>                           # Ask to use it again (needs approval)
 ```
 
 ### Install Lifecycle (Dual Control)
@@ -256,6 +258,14 @@ In **Connections**, open **Add-ons** (`/console/plugins`) and switch to **Pro**.
 4. When enough people said yes, press **Finish it**.
 
 In a terminal, step 4 is `amc plugin execute --approval-request <id>`.
+
+The switch on a card stops an add-on and keeps it. AMC then loads nothing of it, and its code does not run. What runs already keeps the old state until it starts again.
+
+- Off counts at once, with an owner's password, when the add-on brings no rules and no tests. Otherwise it becomes a request like **Remove it**.
+- On is always a request, like adding one.
+- Another version of an add-on that is off stays off.
+- In a terminal: `amc plugin off <name>` and `amc plugin on <name>`.
+- An AMC from before this switch does not know it and would use the add-on again.
 
 What a card says about changes covers only what AMC uses today: ways to start an outside agent, kinds of agents and fields of work, and code. AMC checks the rules, tests, templates and other texts of an add-on, and does not use them yet.
 

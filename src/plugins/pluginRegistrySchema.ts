@@ -65,7 +65,9 @@ export const installedPluginsLockSchema = z.object({
       sha256: z.string().length(64),
       registryFingerprint: z.string().length(64),
       publisherFingerprint: z.string().length(64),
-      installedTs: z.number().int()
+      installedTs: z.number().int(),
+      /** Switched off: it stays here, and AMC loads nothing of it. An AMC from before this word drops it and loads the add-on. */
+      off: z.literal(true).optional()
     })
   ),
   policySnapshot: z.object({

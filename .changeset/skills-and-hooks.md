@@ -24,11 +24,15 @@ On the page Skills an owner gets skills from an address at an exact version, or 
 
 Under Pro, the page **Add-ons** also shows the add-ons for AMC itself as cards: maker, version, place, and what each one changes. **Look for new ones** asks your places and names one that does not answer. You press **Upgrade**, **Remove it** or **Ask to add it** instead of typing names, and **Finish it** appears when enough people said yes in Approvals. `GET /api/v1/addons` has them under `native`, and `GET /api/v1/marketplace/search` returns `unreachable`. `amc plugin registry publish --words` writes a name and a description into the list of a place; an older AMC refuses such a list.
 
+Each add-on for AMC has a switch, on its card and as `amc plugin off` and `amc plugin on`. An owner stops one at once with the password when it brings no rules and no tests. Otherwise, and for on, it is a request in Approvals. AMC loads nothing of an add-on that is off and does not run its code, and another version of it stays off. New route: `POST /api/v1/addons/native/switch`. An older AMC does not know the switch and would use the add-on again.
+
 freeze-exception: SH-UI - `amc skills accept` Accept several skills at once, only where AMC read every file and found nothing.
 freeze-exception: SH-UI - `amc skills by-itself` Let an AI start skills by itself, or only when you type a name; for all skills, or for one.
 freeze-exception: SH-UI - `amc skills get` Take skills from a repository at one exact version; each one waits until you read it.
 freeze-exception: SH-UI - `amc skills save` Save a skill as one file in this folder, to give it to somebody; refused when it holds a key.
 freeze-exception: SH-UI - `amc skills plugins` Show the added Claude Code plugins: where each came from, what works and what waits.
 freeze-exception: SH-UI - `amc skills plugin` Switch an added Claude Code plugin off or on, or remove it.
+freeze-exception: SH-UI - `amc plugin off` Switch an add-on for AMC off and keep it; one that brings rules or tests needs approval.
+freeze-exception: SH-UI - `amc plugin on` Ask to switch an add-on for AMC on again (requires approval, as an install does).
 freeze-exception: SH-UI - `amc native-extension hooks off` Switch one hook off, such as PreToolUse:1, or all of them for now.
 freeze-exception: SH-UI - `amc native-extension hooks on` Switch one hook on again, or all of them.

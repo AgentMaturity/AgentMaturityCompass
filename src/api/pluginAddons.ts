@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { SKILLS_COUNT } from "../extensions/whenItCounts.js";
 import { readNativeAddons } from "../plugins/nativeAddons.js";
+import { planNativeSwitch } from "../plugins/nativeSwitch.js";
 import { fetchFrom, readAddress, type GitAddress } from "../skills/gitAddress.js";
 import { fetchRow, NOTHING, planPluginKeeping, planPluginRemoval, planPluginSwitch, readPlugins, refuseAddonDecisions, whatIsIn, type AddonStep, type FoundPlugin } from "../skills/pluginDesk.js";
 import type { FetchedPlugin, PickedFiles } from "../skills/pluginGitFetch.js";
@@ -18,6 +19,7 @@ import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ow
 const password = z.string().min(1).max(1_024), mark = z.string().regex(/^[a-f0-9]{64}$/), name = z.string().min(1).max(64);
 const from = { address: z.string().min(1).max(2_200), version: z.string().max(100) };
 const lookBody = z.strictObject({ ...from, password }), addBody = z.strictObject({ ...from, mark, password });
+const switchBody = z.strictObject({ decision: z.enum(["on", "off"]), id: z.string().min(1).max(200), version: z.string().min(1).max(100), password });
 const decisionBody = z.strictObject({ decision: z.enum(["on", "off", "remove"]), name, mark, password });
 
 const overview = async (workspace: string): Promise<Record<string, unknown>> => ({ plugins: await readPlugins(workspace), native: readNativeAddons(workspace), counts: SKILLS_COUNT });
@@ -61,6 +63,15 @@ export async function handleAddonsRoute(pathname: string, method: string, req: I
       const input = await ownerInput(req, context, decisionBody, NOTHING);
       try {
         const step = input.decision === "remove" ? planPluginRemoval(workspace, input.name, owner.username, input.mark) : planPluginSwitch(workspace, input.name, input.decision === "off", owner.username, input.mark);
+        await confirm(input.password);
+        if (await carryOut(step)) await answer();
+      } finally { input.password = ""; }
+      return true;
+    }
+    if (pathname === "/api/v1/addons/native/switch" && method === "POST") {
+      const input = await ownerInput(req, context, switchBody, NOTHING);
+      try {
+        const step = planNativeSwitch(workspace, input.id, input.decision, owner.userId, input.version);
         await confirm(input.password);
         if (await carryOut(step)) await answer();
       } finally { input.password = ""; }

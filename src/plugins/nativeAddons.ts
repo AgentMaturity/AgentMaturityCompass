@@ -26,6 +26,9 @@ export interface NativeAddon {
   readonly key: string;
   /** What it changes, in sentences. */
   readonly changes: readonly string[];
+  readonly off: boolean;
+  /** Whether two people decide about "off": it brings rules or tests, or AMC cannot see what it brings. */
+  readonly offNeedsTwo: boolean;
   /** False when AMC cannot check or read it. It uses nothing of it then. */
   readonly works: boolean;
 }
@@ -63,6 +66,9 @@ export function whatItChanges(artifacts: Manifest["artifacts"]): string[] {
   return last === undefined ? uses : [...uses, `It ${uses.length > 0 ? "also " : ""}brings ${unused.length > 0 ? `${unused.join(", ")} and ` : ""}${last}. AMC does not use them yet.`];
 }
 
+const GUARDS: readonly string[] = ["policy_pack", "assurance_pack", "compliance_map", "transform_overlay", "transform_intervention_library"];
+const mayGuard = (manifest: Manifest | null): boolean => manifest === null || manifest.artifacts.some(one => GUARDS.includes(one.kind));
+
 /** Null when the file is missing, is another one than the signed list names, or has no valid signature of its maker. */
 function manifestOf(workspace: string, file: string, key: string, sha256: string): Manifest | null {
   try {
@@ -86,7 +92,7 @@ export function readNativeAddons(workspace: string): NativeAddons {
       const manifest = manifestOf(workspace, pluginInstalledPackagePath(workspace, one.id, one.version), one.publisherFingerprint, one.sha256);
       return { id: one.id, ...words(manifest, one.id), maker: manifest === null ? "" : plain(manifest.plugin.publisher.org, 200), version: one.version, addedAt: new Date(one.installedTs).toISOString(),
         place: registries.find(place => place.pinnedRegistryPubkeyFingerprint === one.registryFingerprint)?.id ?? null, key: one.publisherFingerprint,
-        changes: manifest === null ? [] : whatItChanges(manifest.artifacts), works: manifest !== null && statuses.some(status => status.id === one.id && status.loaded) };
+        changes: manifest === null ? [] : whatItChanges(manifest.artifacts), off: one.off === true, offNeedsTwo: mayGuard(manifest), works: manifest !== null && statuses.some(status => status.id === one.id && status.loaded) };
     });
     const requests = listPluginRequests(workspace).filter(({ state, pending }) => state === "ready" || state === "waiting" || Date.now() - pending.createdTs < DAY).map(({ pending, ...rest }): NativeRequest => {
       const manifest = pending.packageSha256 === null ? null
