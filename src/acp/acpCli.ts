@@ -56,7 +56,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--mcp <id>", "Mount a scoped MCP server by id (project:<id> or user:<id> when both exist); repeatable", (id: string, previous: string[] = []) => [...previous, id])
     .option("--max-tokens <n>", "Positive output-token bound per model request", "512")
     .option("--thinking <mode>", "enabled or disabled: DeepSeek, Anthropic (adaptive, or manual with --thinking-budget), Gemini and Ollama")
-    .option("--reasoning-effort <effort>", "Sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort), Gemini MINIMAL|LOW|MEDIUM|HIGH, Ollama low|medium|high|max")
+    .option("--reasoning-effort <effort>", "Sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort), Gemini MINIMAL|LOW|MEDIUM|HIGH|XHIGH, Ollama low|medium|high|max")
     .option("--thinking-budget <tokens>", "Anthropic manual budget_tokens (Claude 4.5/4.6; >= 1024, below --max-tokens) or Gemini thinkingBudget")
     .option("--cache-retention <mode>", "short or long prompt-cache retention on anthropic, openai and openai-responses routes")
     .option("--max-retries <n>", "Model-request retries after the first attempt (default 5; 0 gives up on the first failure)")

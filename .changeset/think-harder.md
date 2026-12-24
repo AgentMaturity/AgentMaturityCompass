@@ -14,13 +14,13 @@ While you wait, the chat says for how long no word has come. When the service is
 
 You can choose how hard the AI thinks at Groq, Mistral, xAI, OpenRouter, Together and Fireworks, and in Ollama, vLLM and llama.cpp on your own computer. AMC offers what the model has. The first line of the choice names the level that the AI takes by itself, where its company says which, and the button beside the message shows the level that you chose.
 
-AMC asks Claude and Gemini for a short summary of what they thought, and keeps it in the signed record. GPT writes one when you choose "Always" in "Ask for a summary of the thinking" (Pro, `chat.summary`). When OpenAI refuses because it has not checked your organisation, the chat says so and asks again without a summary at one press.
+AMC asks Claude and Gemini for a short summary of what they thought, and keeps it in the signed record. GPT writes one when you choose "Always" in "Ask for a summary of the thinking" (Pro, `chat.summary`). You read it above the answer under "What it was thinking". When OpenAI refuses because it has not checked your organisation, the chat says so and asks again without a summary at one press.
 
 AMC waits longer for a silent AI: 5 minutes, and 15 for one that thinks hard or runs on your own computer. The terminal gave up after 60 seconds before. You can choose 5, 15 or 60 minutes with "How long AMC waits when an AI is silent" (Pro, `chat.patience`), or up to 60 minutes with `--patience`.
 
 You can choose how often AMC asks again when a service is busy, from never to 10 times, and how long it waits at most before the next try (Pro, `chat.retries` and `chat.longest-pause`). Never means one question, also when the AI stays silent.
 
-You can keep a level for each AI, for example "Hard" for Claude and "A little" for GPT. Choose the level in a chat and press "Always with GPT", or write the list `ai.effort` in the settings (Pro) or in the terminal. It counts before your usual level.
+You can keep a level for each AI, for example "Hard" for Claude and "A little" for GPT. Choose the level in a chat and press "Always with GPT", or write the list `ai.effort` in the settings (Pro) or in the terminal. It counts before your usual level. In a terminal chat `/effort auto` lets the AI decide again, and `/model` leaves out a level that the next AI does not have.
 
 An owner can set the highest level of thinking for everybody in a workspace ("Highest level of thinking", Pro, `amc settings set ai.highest-thinking medium`), and an organisation for a whole computer. The chat then offers only the levels up to it, and AMC checks every request again.
 

@@ -132,6 +132,8 @@ Where nothing names a level, the chat offers a few to try, and your usual choice
 
 The first line of "How hard the AI thinks" names the level that the AI takes by itself, for example "The AI decides (Medium)", where its company says which. The button that opens the box says the level that you chose.
 
+In `amc chat`, `/effort high` changes the level from the next question on, and `/effort auto` lets the AI decide again. When you go to another model of the same company with `/model` and it does not have your level, AMC leaves the level out and says so.
+
 ### The same question once more, with more thinking
 
 Under the last answer of a chat with only words, choose **More**, **Ask another AI**, **The same AI, thinking harder**. AMC asks the same question at the next level that the model has, up to the highest one allowed here. Both answers stand side by side with their levels, and you take one. The chat goes on with the level of the answer that you took. The line is missing when the AI thinks as hard as it can already, or when AMC does not know its levels. The second question costs about as much again, or more.
@@ -169,7 +171,7 @@ In a chat of the console AMC can ask for a few lines about what the AI thought. 
 
 Asking does not switch the thinking on. Anthropic and Google count the whole thinking, with or without a summary. OpenAI wants to check some organisations before it gives summaries, and refuses the whole question until then. AMC then says so and offers one button that asks again without a summary. It does not do that by itself.
 
-The company writes the summary. It says what the AI thought about, and the signed record keeps it as a part of the thinking. What the AI did stands in the steps. The terminal and other editors get no summary from this setting. Read on the pages of the companies on 2026-12-25, not verified with a key.
+The company writes the summary. It says what the AI thought about, and the signed record keeps it as a part of the thinking. What the AI did stands in the steps. **What it was thinking** above an answer opens it, with Pro, or when the settings show every step. A private chat has no summary from GPT, because AMC could not delete it with the chat. The terminal and other editors get no summary from this setting. Read on the pages of the companies on 2026-12-25, not verified with a key.
 
 ### Room for thinking and the answer
 
