@@ -16,7 +16,7 @@ export function accountEvent(type: string): boolean {
   return type === "USER_CHANGE" || type === "PASSWORD_RESET" || type.startsWith("HUMAN_LOGIN_");
 }
 
-const skillChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE"]);
+const skillChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "SKILL_SWITCHED", "SKILL_TOOL_ADDED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE"]);
 const changes = new Set([...skillChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
   "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED"]);
@@ -109,6 +109,8 @@ export const sentences: Readonly<Record<string, string>> = {
   NATIVE_SKILL_TOOLS_CLOSED: "The tools that a skill closed stay closed in a chat that goes on.",
   SKILL_DECIDED: "An owner decided about a skill.",
   SKILL_DECISION_FAILED: "AMC could not carry out a decision about a skill.",
+  SKILL_SWITCHED: "An owner chose whether an AI may start skills by itself.",
+  SKILL_TOOL_ADDED: "An owner let the AIs of this folder read accepted skills by themselves.",
   BRING_APPLIED: "An owner chose things to copy from another program.",
   BRING_UNDONE: "An owner chose to take a copy back.",
   BRING_INCOMPLETE: "AMC could not copy or take back everything.",
