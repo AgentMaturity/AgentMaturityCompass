@@ -31,6 +31,10 @@ export function fileToolRows(): ToolDefinition[] {
   });
 }
 
+/** The to-do list of the AI, its plan, the hand-over of a plan, and its questions. They write into the signed record of their own chat and change no file. */
+export const RECORD_TOOL_NAMES: readonly string[] = ["todo", "plan", "plan_exit", "ask_user"];
+export const recordToolRows = (): ToolDefinition[] => RECORD_TOOL_NAMES.map((name) => ({ name, actionClass: "READ_ONLY" }));
+
 /**
  * The same policy, except that a call of these kinds runs for real once people approved exactly that call
  * (`executeOnApproval`); without their yes it stays SIMULATE. For WRITE_HIGH the approval stands in for the owner's
@@ -43,26 +47,28 @@ export function withWorkingYes(policy: ActionPolicy, kinds: readonly WorkingKind
 }
 
 /**
- * The tool list of a new workspace: its files, and the two tools that only list names. No shell and nothing that uses
+ * The tool list of a new workspace: its files, the two tools that only list names, and the four that write only into the
+ * record of a chat (`recordToolRows`). No shell and nothing that uses
  * the network. No `grep` either: it reads the content of every file it finds, and a path rule cannot hold it back.
  */
 export function startingToolsConfig(): ToolsConfig {
   const { tools } = defaultToolsConfig();
-  return toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(), defaultTool("ls"), defaultTool("glob")] } });
+  return toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(), defaultTool("ls"), defaultTool("glob"), ...recordToolRows()] } });
 }
 
 /** The default tool lists of earlier versions, by the sha256 of the file AMC wrote. */
 const EARLIER_DEFAULT_LISTS: ReadonlySet<string> = new Set([
   "13314a2a6b8942d15f0124867dd7edb9537d74be3f22e7efdc3393113dcd74f3", // from 17 February 2026
   "fe830cd7ba8a30367d6e332300051ddf36820db0bef86ce34517f759ec26a9f7", // from 25 August 2026
-  "5c905e75193056ed990b41424c28c79ae10920f70682141e58d9dad1b7d83549"  // from 25 August 2026, until 8 November 2026
+  "5c905e75193056ed990b41424c28c79ae10920f70682141e58d9dad1b7d83549", // from 25 August 2026, until 8 November 2026
+  "5a161408f4bedc309e897277cf5862afdb51e0caa013135da3b7da05f334c95f"  // the first list without a shell, from 23 December 2026
 ]);
-/** Whether a tool list is a default that nobody touched. Such a list offers a shell, and no person ever chose it. */
-const isDefaultToolList = (digest: string): boolean => EARLIER_DEFAULT_LISTS.has(digest) || digest === sha256Hex(YAML.stringify(defaultToolsConfig()));
+/** Whether a tool list is an earlier default that nobody touched, so no person ever chose it. */
+export const isDefaultToolList = (digest: string): boolean => EARLIER_DEFAULT_LISTS.has(digest) || digest === sha256Hex(YAML.stringify(defaultToolsConfig()));
 
 /**
  * What an owner signs to give an existing workspace the working rules, or null when it has them. The values a person made
- * stricter stay. A tool list that somebody wrote stays too; only an untouched default gives way to the safer list. Where
+ * stricter stay. A tool list that somebody wrote stays too; only an untouched default gives way to the newer list. Where
  * the approval rules ask fewer than two different people for WRITE_HIGH, that kind stays as it is. `kinds` are the kinds
  * whose rule changes.
  */

@@ -42,7 +42,7 @@ import { originForEntry } from "../tools/builtin/nativeToolBreadth/originPolicy.
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { terminalAdoptionIo, type CodingAdoptionIo } from "./codingAdoption.js";
 import { runCodingMove, type MoveWrites } from "./codingMove.js";
-import { fileToolRows, withWorkingYes } from "./startingRules.js";
+import { fileToolRows, recordToolRows, withWorkingYes } from "./startingRules.js";
 import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { applyAMCConfigProfile, initWorkspace, loadAMCConfig, saveAMCConfig } from "../workspace.js";
@@ -94,16 +94,16 @@ export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean
 /**
  * fs.read, fs.write and fs.edit over the workspace, and bash confined by the OS (P1-05) with no egress. With
  * `webHosts` (`--coding --web-allow-host`, P2-13), web_fetch and web_search too, granted exactly those origins in the
- * signed policy; web_search still refuses every call until a caller composes a search provider. The other S8 tools
- * (ask_user, todo, plan) stay off in both profiles.
+ * signed policy; web_search still refuses every call until a caller composes a search provider. `coding` also
+ * brings the to-do list, the plan and the questions of the AI; `--regulated` keeps them off.
  */
-function starterTools(webHosts: readonly string[] = [], spillRead = false): string {
+function starterTools(webHosts: readonly string[] = [], coding = false): string {
   const defaults = defaultToolsConfig().tools;
   const tool = (name: string): ToolDefinition => defaults.allowedTools.find((t) => t.name === name)!;
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
   const config = toolsConfigSchema.parse({ tools: { ...defaults, allowedTools: [...fileToolRows(),
     { ...tool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } },
-    ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
+    ...(coding ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }, ...recordToolRows()] : []), // HL-35, coding starter only: reads back output this session kept
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [
     "# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has",

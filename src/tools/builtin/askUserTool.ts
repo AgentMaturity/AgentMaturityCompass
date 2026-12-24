@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { defineTool } from "../toolRegistry.js";
 import type { ToolDefinition } from "../toolTypes.js";
-import { receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
+import { onlySimulated, receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
 import { NativeToolRefusal } from "./nativeToolBreadth/originPolicy.js";
 import {
   recordDigest,
@@ -209,7 +209,7 @@ export function askUserTool(options: AskUserToolOptions): ToolDefinition {
       const questions: AskUserItem[] = ("questions" in args ? args.questions : [args]).map((item) => ({
         question: item.question, choices: item.choices ?? null, allowOther: item.allowOther ?? false, multiSelect: item.multiSelect ?? false
       }));
-      if (execution.effectiveMode === "SIMULATE") return { ok: true, output: "[amc: SIMULATE ask_user; no question asked]" };
+      if (onlySimulated(execution)) return { ok: true, output: "[amc: SIMULATE ask_user; no question asked]" };
       const answerer = options.answerer;
       if (!answerer) throw new NativeToolRefusal("ask_user", "no human answerer is composed for this session; ask_user never auto-answers");
 

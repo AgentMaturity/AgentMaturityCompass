@@ -44,8 +44,15 @@
 .c-work p { margin-block: 6px; }
 .c-work li { list-style: none; }
 ol.c-work { padding-inline-start: 0; }
-.c-plan, #c-review { max-height: 22vh; overflow: auto; }
+#c-review { max-height: 22vh; overflow: auto; }
+.c-plan { max-height: 34vh; overflow: auto; }
 .c-plan summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-todo { padding-inline-start: 0; }
+.c-todo li { display: flex; gap: 10px; padding-block: 4px; }
+.c-todo li[data-is=now] { font-weight: 650; }
+.c-todo li[data-is=done] { color: var(--ink-2); }
+.c-tick { flex: none; width: 18px; height: 24px; display: grid; place-items: center; }
+.c-tick:empty::before { content: ""; width: 12px; height: 12px; border: 1.5px solid var(--ink-3); border-radius: 50%; }
 .c-dock:has(.c-work, #nativeTaskNotice) { max-height: 50vh; overflow-y: auto; }
 .c-dock:has(.c-work, #nativeTaskNotice) .c-tools { flex-wrap: wrap; }
 .c-example { min-height: 60vh; }

@@ -34,7 +34,13 @@ the checks described below.
 
 `todo`, `plan` and `ask_user` are classed `READ_ONLY` because they change
 nothing in the workspace or outside it. They only write AMC's own signed session
-records. Each one still has to be listed in the signed tools policy.
+records. Each one still has to be listed in the signed tools policy. For the same
+reason they do their work while the signed Action Policy only simulates reads:
+the list is kept and the question reaches the person. `skill.load`, which hands
+over a skill that a person accepted, belongs to the same short list in
+`src/tools/builtin/nativeToolBreadth/nativeReceipt.ts`. A dry run that a person
+asked for still keeps nothing. No other tool goes by that list, and every change
+to a file is decided by the policy as before.
 
 ## Granting them (signed `.amc/tools.yaml`)
 
@@ -211,8 +217,10 @@ the `ToolBody` contract has no denial channel; guard denials stay `TOOL_CALL_DEN
   an operator repairs it.
 - **Session id:** the session id is read on every call, because `agentToolset`'s
   `sessionId` is a getter that a fork or resume rebinds after construction.
-- **Studio:** no session event type exists for todo or plan, so the records are
-  file-backed and Studio does not render them yet.
+- **Studio:** the chat shows the list above the message box, with a mark for each
+  step ("3 of 7 done"). A press opens it. When both lists exist it shows the one
+  from `todo`. It is the AI's own list: AMC checks its signature and not whether
+  a step is really done.
 
 ## ask_user, precisely
 
@@ -251,12 +259,13 @@ Source: `src/tools/builtin/nativeToolSchemas.ts`, `src/toolhub/toolSchemasCli.ts
 
 ## Not covered here
 
-- **Enabling:** no default template or shipped `.amc/tools.yaml` lists these
-  tools. The only starter profile that lists any is `amc init --coding
-  --web-allow-host <host>`, which grants `web_fetch` and `web_search` the named
-  origins; `--regulated` lists none. `ask_user`, `todo` and `plan` stay off in
-  both profiles, and there is no `ask_user` answerer surface or shared workspace
-  egress allowlist yet.
+- **Enabling:** a new folder and `amc init --coding` list `todo`, `plan`,
+  `plan_exit` and `ask_user`; `--regulated` lists none of them, and a chat with a
+  regulated folder leaves them out. An older folder gets them when its owner signs
+  the offer at "Review working rules", as long as nobody changed its list. The web
+  tools are listed only by `amc init --coding --web-allow-host <host>`, which
+  grants `web_fetch` and `web_search` the named origins. There is no shared
+  workspace egress allowlist yet.
 - **Ledger tail:** the read-time check verifies every row up to the newest one it
   finds. Deleting the newest rows of an open session together with restoring an
   older record file is not caught by that read. A native session writer's head

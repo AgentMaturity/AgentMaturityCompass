@@ -125,6 +125,7 @@ function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: 
   if (now.toolsDigest !== then.toolsDigest) {
     words.push(set === "previous" ? `The earlier list of tools comes back.${added.length > 0 ? ` Offered again: ${added.join(", ")}.` : ""}`
       : `AMC replaces the list of tools with its safer one, because nobody had changed the old one. Files that usually hold secrets are closed.${removed.length > 0 ? ` No longer offered: ${removed.join(", ")}.` : ""}`,
+      ...(added.includes("todo") ? ["New in the list: the to-do list of the AI, its plan and its questions. They change no file."] : []),
       "A chat that is open now may have to be started again, because the list of tools changes.");
   }
   if (set === "previous" && opened) words.push("Tools that only read go on working, and the list of tools stays. AMC cannot go back to a workspace where no tool works.");
