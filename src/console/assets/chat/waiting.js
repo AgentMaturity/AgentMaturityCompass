@@ -9,6 +9,7 @@ import { btn } from "../look/kit.js";
 import { ask, clean, pack, refuse, tooLong } from "./ask.js";
 import { field, keepDraft, windowKey, write } from "./bar.js";
 import { now } from "./flow.js";
+import { mayGo } from "./menus.js";
 import { steer } from "./steer.js";
 import { over } from "./turns.js";
 
@@ -159,8 +160,12 @@ function change(index, _, api) {
 }
 
 export const waitingActs = {
-  later: (_, __, api) => later(api),
-  "send-now": (_, __, api) => sendNow(api),
+  async later(_, __, api) {
+    if (!await mayGo(api)) return undefined;
+    // While AMC read the files the answer can have ended. Then nothing is left to wait for.
+    return now(api.state).busy ? later(api) : ask(api, field().value, api.state.files);
+  },
+  "send-now": async (_, __, api) => (await mayGo(api) ? sendNow(api) : undefined),
   "wait-first": (_, __, api) => sendFirst(api),
   "wait-change": change,
   "wait-up"(index, _, api) {

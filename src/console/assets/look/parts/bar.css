@@ -143,6 +143,12 @@
   line-height: 1.4;
 }
 
+.c-reading-files {
+  margin: 0 6px 8px;
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+
 /* ---- while an AI works: the two ways to send, and the messages that wait ---- */
 
 .c-while {

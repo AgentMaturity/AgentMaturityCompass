@@ -14,9 +14,9 @@ import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/b
 import { connect, firstSend } from "./chat/connect.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
-import { blankLeft, forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
+import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
-import { acts as menuActs, filesRead, hold, takeFiles } from "./chat/menus.js";
+import { acts as menuActs, hold, mayGo, takeFiles } from "./chat/menus.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read } from "./chat/server.js";
@@ -297,10 +297,6 @@ function seek(target, api) {
 
 /* ---- the presses ---- */
 
-/** What the words are and where they go. aimed: the same of a message that still waits for its files. */
-const aim = ({ state: { open, ai, web, folder, settings, tune } }) => JSON.stringify([field()?.value, open, ai?.provider, ai?.model, ai?.helperId, web, folder, settings, tune]);
-let aimed = "";
-
 const acts = {
   async decide(step, button, api) {
     await decide(step, button, api);
@@ -328,18 +324,7 @@ const acts = {
   async send(_, form, api) {
     const other = form?.dataset?.other === "";
     delete form?.dataset?.other;
-    if (blankLeft(api)) return;
-    // Reading large pictures takes a while. The person decided about these words, this chat and this AI. If one of them is another
-    // one afterwards, nothing goes out. A second press for the same message waits for the first one.
-    if (filesRead()) {
-      const pressed = aim(api);
-      if (pressed === aimed) return;
-      aimed = pressed;
-      while (filesRead()) await filesRead().catch(() => undefined);
-      if (aimed === pressed) aimed = "";
-      if (api.state.signedOut) return;
-      if (aim(api) !== pressed) return api.toast("AMC did not send your message. The words, the chat or the AI changed while it read your files. Check them and send it again.", { stay: true });
-    }
+    if (!await mayGo(api)) return;
     if (api.state.pending || api.state.stale) return;
     if (api.state.readOnly) return api.draw({ notice: "Only an operator or owner can send messages." });
     if (now(api.state).busy && !api.state.ai?.helperId) return whileBusy(api, other);

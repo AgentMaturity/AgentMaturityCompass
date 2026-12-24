@@ -119,7 +119,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("pictures in a message
     expect(Buffer.from(small!.data, "base64").length).toBe(size);
 
     await drop(page, [{ name: "clear.webp", width: 60, height: 40, type: "image/webp", clear: true }]); // this AI does not take WebP
-    await chips(page).getByText("made smaller: 60 by 40").waitFor();
+    await chips(page).getByText("saved as JPEG").waitFor();
     await drop(page, [{ name: "phone.jpg", width: 3000, height: 2000, onItsSide: true }]);
     await expect.poll(() => chips(page).count()).toBe(2);
     await field(page).fill("Two");

@@ -65,6 +65,8 @@ export function tooLong({ can }, text) {
 }
 
 let last = null; // the question of this window that went out last: AMC gives its files back by name only
+/** { open, taskId }: the chat that it was asked in, and the one that it went into. */
+export const lastQuestion = () => last;
 
 /**
  * Asks the chosen AI. The question stands in the chat at once: AMC needs a few seconds to start a chat.

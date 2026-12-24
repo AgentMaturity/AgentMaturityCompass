@@ -7,6 +7,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { goesTo, madeUp, modelOf, nameOf } from "./ais.js";
 import { codex, scope } from "./programView.js";
+import { readingLine } from "./menus.js";
 import { ownPicture } from "./pictures.js";
 import { busyButtons, busyLine, waitingList } from "./waiting.js";
 
@@ -52,7 +53,7 @@ export function write(text) {
 
 /* ---- drawing ---- */
 
-const chip = ({ name, type, own, made }, index) => html`<li>${type === "image" ? ownPicture(own) : ico("file", 18)}<span>${name}${made && html`<small>made smaller: ${made}</small>`}</span>
+const chip = ({ name, type, own, made }, index) => html`<li>${type === "image" ? ownPicture(own) : ico("file", 18)}<span>${name}${made && html`<small>${made}</small>`}</span>
   <button type="button" class="c-x"  data-act="drop" data-val="${index}" aria-label="Take ${name} out">${ico("close", 16)}</button></li>`;
 
 const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="button" class="c-pill ${cls}" data-act="${act}"
@@ -85,6 +86,7 @@ export const bar = (view, big) => {
   <label class="sr" for="c-in">Your message</label>
   <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai)}">${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
+  <p class="c-reading-files" id="c-reading" role="status"${!readingLine(view.open) && html` hidden`}>${readingLine(view.open)}</p>
   ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
   ${queues && busyButtons(view)}
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${

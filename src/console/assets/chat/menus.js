@@ -8,12 +8,12 @@ import {
   COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, remember, same, sees, stays
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
-import { again, question } from "./ask.js";
+import { again, lastQuestion, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { staying } from "./kept.js";
 import { fitPictures, readMedia } from "./pictures.js";
-import { ownQuestions, questionLines } from "./keptQuestions.js";
+import { blankLeft, ownQuestions, questionLines } from "./keptQuestions.js";
 import { helperGroup, scope } from "./programView.js";
 import { everything } from "./slash.js";
 import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
@@ -287,39 +287,87 @@ async function add(_, button, api) {
 
 function pick(kind, _, api) {
   const input = document.getElementById("c-file");
-  input.accept = kind === "picture" ? pictures(api.state).join() : kind === "audio" ? "audio/wav" : TEXTS;
+  // AMC makes a JPEG of a kind of picture that the AI does not take.
+  input.accept = kind === "picture" ? "image/*" : kind === "audio" ? "audio/wav" : TEXTS;
   api.shut();
   input.click();
 }
 
-let reading = null;
-/** The files that AMC still reads or makes smaller. A message waits for them, so that none is left behind. */
-export const filesRead = () => reading;
+let reading = null; // the files that AMC still reads or makes smaller. It gives why one of them does not go along, or ""
+let waits = null; // { open, aimed }: the press that waits for them, for which words and which AI
+const SOON = 300; // milliseconds: a small file is read before anybody sees a line about it
+
+/** The line in the message bar of a chat while AMC reads files, or "". */
+export const readingLine = (open) => (reading ? `AMC reads your files.${waits?.open === open ? " Your message goes out after that." : ""}` : "");
+function showReading({ state }) {
+  const note = document.getElementById("c-reading");
+  if (!note) return;
+  note.textContent = readingLine(state.open);
+  note.hidden = !reading;
+}
+
 /** Reads the chosen files once, one choice after the other. What stands beside the words is what goes out. */
 export function takeFiles(api, files) {
-  const run = Promise.resolve(reading).then(() => readFiles(api, files)).finally(() => { if (reading === run) reading = null; });
+  const { open } = api.state, before = lastQuestion();
+  // The first question of a new chat can get its number meanwhile, or another AI goes on in a copy. That is still the same chat.
+  const here = () => api.state.open === open || (lastQuestion() !== before && lastQuestion().open === open && lastQuestion().taskId === api.state.open);
+  const run = Promise.resolve(reading).catch(() => "").then(async (why) => await readFiles(api, files, here) || why)
+    .finally(() => { if (reading === run) { reading = null; showReading(api); } });
   reading = run;
+  setTimeout(showReading, SOON, api);
   return run;
 }
-async function readFiles(api, files) {
-  if (api.state.settings?.detached) return api.toast("Background work takes text only.");
-  if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
-  const { can, ai, open } = api.state, input = pictures(api.state).length > 0 || audio(api.state) ? offerOf(can, ai).input : null;
+
+/** What the words are and where they go. */
+const aim = ({ state: { open, ai, web, folder, settings, tune } }) => JSON.stringify([field()?.value, open, ai?.provider, ai?.model, ai?.helperId, web, folder, settings, tune]);
+
+/**
+ * Each press that sends words asks this first. Reading large pictures takes a while, and the person decided about these words, these files,
+ * this chat and this AI. When one of them is another one afterwards, nothing goes out. A second press for the same message waits
+ * for the first one.
+ */
+export async function mayGo(api) {
+  if (blankLeft(api)) return false;
+  if (!reading) return true;
+  const aimed = aim(api), mine = { open: api.state.open, aimed };
+  if (waits?.aimed === aimed) return false;
+  waits = mine;
+  showReading(api);
+  let why = "";
+  while (reading) why = await reading.catch(() => "AMC could not read your files.") || why;
+  if (waits === mine) waits = null;
+  if (api.state.signedOut) return false;
+  if (!why && aim(api) === aimed) return true;
+  api.toast(why ? `${why} AMC did not send your message.`
+    : "AMC did not send your message. The words, the chat, the AI or what it may use changed while it read your files. Check them and send it again.", { stay: true });
+  return false;
+}
+
+/** Gives why a file does not go along, or "". `here`: whether the chat that the files are for is still open. */
+async function readFiles(api, files, here) {
+  const refuse = (why) => { api.toast(why, { stay: true }); return why; };
+  if (api.state.signedOut) return "";
+  if (!here()) return refuse(`“${files[0].name}” does not go along, because you opened another chat.`);
+  if (api.state.settings?.detached) return refuse("Background work takes text only.");
+  if (api.state.ai?.helperId) return refuse(scope(api.state.programs));
+  const { can, ai } = api.state, input = pictures(api.state).length > 0 || audio(api.state) ? offerOf(can, ai).input : null;
   const fitted = await fitPictures(files, input, { words: field()?.value ?? "", there: api.state.files });
   const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/") || file.type.startsWith("audio/") || /\.wav$/i.test(file.name)
     ? readMedia(file, input, fitted.get(file)) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
-  if (open !== api.state.open || api.state.ai?.helperId) return;
+  if (api.state.signedOut) return "";
+  if (!here()) return refuse(`“${files[0].name}” does not go along, because you opened another chat.`);
+  if (api.state.ai?.helperId) return refuse(scope(api.state.programs));
   const good = read.flatMap(({ value }) => value ?? []), bad = files.filter((__, index) => read[index].status === "rejected");
   if (good.length > 0) api.draw({ files: [...api.state.files, ...good] });
+  field()?.focus();
   if (bad.length > 0) {
     const [{ name, type }] = bad, picture = type.startsWith("image/");
     const blind = picture && pictures(api.state).length === 0, { plain } = read[files.indexOf(bad[0])].reason;
-    if (!blind && plain) api.toast(`“${name}” does not go along. ${plain}`, { stay: true });
-    else api.toast(blind ? `${ai ? `${nameOf(ai)} cannot see pictures.` : "Choose an AI first."} “${name}” does not go along.`
-      : `AMC could not take “${name}”. ${picture ? "A picture may have about 700 KB." : "Take a text file of up to 16 KB."}`,
-    { stay: true });
+    if (!blind && plain) return refuse(`“${name}” does not go along. ${plain}`);
+    return refuse(blind ? `${ai ? `${nameOf(ai)} cannot see pictures.` : "Choose an AI first."} “${name}” does not go along.`
+      : `AMC could not take “${name}”. ${picture ? "A picture may have about 700 KB." : "Take a text file of up to 16 KB."}`);
   }
-  field()?.focus();
+  return "";
 }
 
 function drop(index, _, api) {

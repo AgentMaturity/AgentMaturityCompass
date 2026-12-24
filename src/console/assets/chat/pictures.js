@@ -31,13 +31,13 @@ async function smaller(file, most) {
       pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
       for (const quality of QUALITIES) {
         const blob = await new Promise((done) => { canvas.toBlob(done, "image/jpeg", quality); });
-        if (blob && blob.size <= most) return { file: new File([blob], file.name, { type: blob.type }), made: `${canvas.width} by ${canvas.height}` };
+        if (blob && blob.size <= most) return { file: new File([blob], file.name, { type: blob.type }), made: scale < 1 ? `made smaller: ${canvas.width} by ${canvas.height}` : "saved as JPEG" };
       }
     }
   } finally {
     picture.close();
   }
-  throw no("AMC could not make this picture small enough.");
+  throw no("AMC could not make this picture small enough. Send it with the next message, or cut out the part that matters.");
 }
 
 /** The bytes that pictures can still have in this message. Some room stays for words that the person writes afterwards. */
@@ -69,8 +69,9 @@ export async function fitPictures(files, input, { words, there }) {
     const fits = file.size <= most, moves = file.type === "image/gif";
     try {
       if (most < 4096) throw no("There is no room left for it in this message. Send it with the next one.");
+      if (moves && !can.imageMimeTypes.includes(file.type)) throw no("This AI takes no GIF. Save it as PNG or JPEG first.");
       if (moves && !fits) throw no(`AMC does not make a moving picture smaller. Up to ${Math.floor(most / 1024)} KB fit here.`);
-      done.set(file, fits && (moves || can.imageMimeTypes.includes(file.type)) ? { file } : await smaller(file, most));
+      done.set(file, fits && can.imageMimeTypes.includes(file.type) ? { file } : await smaller(file, most));
       room -= done.get(file).file.size + EACH;
     } catch (error) {
       done.set(file, { error });
