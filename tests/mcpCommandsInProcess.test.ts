@@ -113,9 +113,18 @@ describe("amc mcp config and list-tools", () => {
     expect(cursor.out).not.toContain("── Claude Code");
   });
 
+  it("config prints the text that Codex and Zed read", async () => {
+    const codex = (await amc("config", "--ide", "codex")).out;
+    expect(codex).toContain('[mcp_servers.amc]\ncommand = "amc"\nargs = ["mcp", "serve"]\n');
+    expect(codex).toContain("codex mcp add amc -- amc mcp serve");
+    const zed = (await amc("config", "--ide", "zed")).out;
+    expect(zed).toContain("File: ~/.config/zed/settings.json");
+    expect(zed).toMatch(/"context_servers": \{\s+"amc": \{\s+"command": "amc"/);
+  });
+
   it("config refuses an unknown IDE and names the options", async () => {
     await expect(amc("config", "--ide", "emacs")).rejects.toThrow("exit 1");
-    expect(err.join("\n")).toContain('Unknown IDE: "emacs". Options: claude-code, cursor, windsurf, vscode, kiro, generic');
+    expect(err.join("\n")).toContain('Unknown IDE: "emacs". Options: claude-code, cursor, windsurf, vscode, kiro, codex, zed, generic');
   });
 
   it("list-tools prints each tool and the resource, or the metadata as JSON", async () => {
