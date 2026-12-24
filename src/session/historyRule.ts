@@ -19,6 +19,7 @@
  *    only to the provider whose model produced it, in a format that takes the whole text back (DeepSeek with tools, Ollama).
  *    Copies made before this mark existed carry none, and are read as before.
  */
+import { rowMetadata } from "../ledger/encryption/sameRow.js";
 import type { EvidenceEvent } from "../types.js";
 import { OVERFLOW_DECISION_AUDIT } from "./overflowRetryRule.js";
 import { liveTextCommitProblems } from "./liveTextCommitRule.js";
@@ -28,7 +29,7 @@ const CURRENT_HISTORY_RULE: HistoryRule = 2;
 
 type Meta = Record<string, unknown>;
 function metaOf(row: EvidenceEvent): Meta {
-  try { return JSON.parse(row.meta_json) as Meta; } catch { return {}; }
+  try { return rowMetadata(row) as Meta; } catch { return {}; }
 }
 
 /** The rule one header's meta records: absent is rule 1. */

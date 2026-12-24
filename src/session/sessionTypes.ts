@@ -1,4 +1,5 @@
-import type { EvidenceEventType } from "../types.js";
+import { rowMetadata } from "../ledger/encryption/sameRow.js";
+import type { EvidenceEvent, EvidenceEventType } from "../types.js";
 
 // The turn-sealed session spine rides entirely inside the existing evidence
 // chain: every session event is an ordinary `evidence_events` row, and the
@@ -318,8 +319,14 @@ export type SessionEnvelopeAdmission =
 
 /** Distinguish true legacy rows from malformed or unsupported native evidence. */
 export function admitSessionEnvelope(metaJson: string, eventType: EvidenceEventType): SessionEnvelopeAdmission {
+  return admitRowEnvelope({ meta_json: metaJson, event_type: eventType });
+}
+
+/** The same for a row that was read. Its metadata is parsed once, however many checks ask. */
+export function admitRowEnvelope(row: Pick<EvidenceEvent, "meta_json" | "event_type">): SessionEnvelopeAdmission {
+  const eventType = row.event_type;
   let metadata: unknown;
-  try { metadata = JSON.parse(metaJson); }
+  try { metadata = rowMetadata(row); }
   catch { return { ok: false, code: "TAMPERED", message: "A persisted event has malformed metadata." }; }
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return { ok: false, code: "TAMPERED", message: "A persisted event has malformed metadata." };
@@ -350,9 +357,14 @@ export function admitSessionEnvelope(metaJson: string, eventType: EvidenceEventT
 // envelope (a non-session event, or malformed meta) rather than throwing, so
 // callers can cheaply distinguish spine rows from the rest of the ledger.
 export function extractEnvelope(metaJson: string): SessionEnvelope | null {
+  return rowEnvelope({ meta_json: metaJson });
+}
+
+/** The same for a row that was read. Its metadata is parsed once, however many checks ask. */
+export function rowEnvelope(row: Pick<EvidenceEvent, "meta_json">): SessionEnvelope | null {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(metaJson);
+    parsed = rowMetadata(row);
   } catch {
     return null;
   }

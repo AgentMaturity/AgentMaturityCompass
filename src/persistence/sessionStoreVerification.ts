@@ -31,7 +31,7 @@ import { verifyEvidencePayload } from "../ledger/retentionVerification.js";
 import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { getPublicKeyPem, getSigningPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
-import { admitSessionEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
+import { admitRowEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
 import { loadBlobPlaintext, storedPayloadExists } from "../storage/blobs/blobStore.js";
 import { sha256Hex } from "../utils/hash.js";
 import { validateSurfaceCompactions } from "../session/surfaceCompaction.js";
@@ -218,7 +218,7 @@ type SessionTail = { row: EventTail; count: number; expectedSeq: number; envelop
 
 /** Within each session, only admitted envelopes advance the expected sequence and hash. */
 function verifySessionEnvelope(event: EvidenceEvent, tail: SessionTail, errors: string[]): void {
-  const admission = admitSessionEnvelope(event.meta_json, event.event_type);
+  const admission = admitRowEnvelope(event);
   if (!admission.ok) { errors.push(`Event ${event.id} ${admission.message}`); return; }
   const { envelope } = admission;
   if (envelope === null) return;

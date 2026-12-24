@@ -7,7 +7,7 @@ import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js"
 import { jsonlEventsPath, jsonlSessionsPath, readEventRows, visitEventRows } from "../persistence/jsonl/jsonlEventLog.js";
 import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
 import { verifyStoredSessionEventMetadata, verifyStoredSessionEvents, type StoredSessionTrustRoot } from "../persistence/sessionStoreVerification.js";
-import { admitSessionEnvelope, extractEnvelope } from "./sessionTypes.js";
+import { admitRowEnvelope, rowEnvelope } from "./sessionTypes.js";
 import { exactHistoryId, historyRefuse, openHistoryReader, SessionHistoryLimit, SessionHistoryRefused, WorkspaceHistoryOrphanRefused,
   type SessionHistoryRefusal } from "./sessionHistoryReader.js";
 import { normalizeSha256, sha256Hex } from "../utils/hash.js";
@@ -78,7 +78,7 @@ function assertHistoryRow(row: EvidenceEvent) {
     || !/^[a-f0-9]{64}$/.test(row.event_hash) || !/^[a-f0-9]{64}$/.test(row.payload_sha256)) {
     historyRefuse("TAMPERED", "A persisted event has invalid timestamp or digest fields.");
   }
-  const admission = admitSessionEnvelope(row.meta_json, row.event_type);
+  const admission = admitRowEnvelope(row);
   if (!admission.ok) historyRefuse(admission.code, admission.message);
   return admission.envelope;
 }
@@ -101,7 +101,7 @@ function openingFact(row: EvidenceEvent): OpeningFact {
 }
 
 function openingOf(id: string, events: readonly EvidenceEvent[]): OpeningFact | undefined {
-  const native = events.filter(row => row.session_id === id && extractEnvelope(row.meta_json) !== null);
+  const native = events.filter(row => row.session_id === id && rowEnvelope(row) !== null);
   if (native.length === 0) return undefined;
   return { ...openingFact(native[0]!), closed: native.some(row => row.event_type === "session/close") };
 }
