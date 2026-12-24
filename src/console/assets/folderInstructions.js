@@ -23,7 +23,7 @@ const hasSwitch = (one, s) => s.owner && !s.readOnly && !one.always && ["counts"
 /** What the numbers say together, as the two sentences of the headline. */
 function headline({ list: { files, trusted } }) {
   const counts = files.filter(({ state }) => state === "counts").length, out = files.filter(isOut).length;
-  if (files.length === 0) return ["This folder tells the AI nothing yet."];
+  if (files.length === 0) return ["This folder tells the AI nothing yet.", ""];
   if (!trusted) return ["This folder has instructions.", "They do not count yet."];
   return [counts === 1 ? "One file tells the AI how to work here." : `${counts || "No"} files tell the AI how to work here.`,
     out && (out === 1 ? "One does not count." : `${out} do not count.`)];
@@ -56,7 +56,7 @@ const field = (name, part, label, text, rows) => html`<label class="sr" for="f-$
 
 function paper(s) {
   const { file, list, readOnly } = s;
-  if (!file) return html`<section class="pane f-paper f-none"><p>${s.owner ? "Choose a file to read it here." : "Only an owner opens and changes these files, at the computer where AMC runs."}</p></section>`;
+  if (!file) return html`<section class="pane f-paper f-none"><p>${s.owner ? list.files.length > 0 ? "Choose a file to read it here." : "Choose a name on the left and write what an AI should know here." : "Only an owner opens and changes these files, at the computer where AMC runs."}</p></section>`;
   const write = file.changeable && !readOnly, behind = file.after.trim() !== "";
   const amc = file.amc && html`<figure class="f-amc"><figcaption>${ico("lock", 16)}<span>AMC wrote this part. Run <code>amc guide</code> to change it.</span></figcaption><pre class="mono">${file.amc}</pre></figure>`;
   return html`<section class="pane f-paper" data-lamp><h2 tabindex="-1" id="f-name">${file.name}</h2>
@@ -81,7 +81,8 @@ function render(s) {
   const fallback = unavailable(s, TITLE);
   if (fallback) return fallback;
   const { list } = s;
-  return html`${notice({ readOnly: s.readOnly })}${lede(...headline(s), "An AI that works here reads these files before your question. When two of them disagree, the lower one wins.")}
+  return html`${notice({ readOnly: s.readOnly })}${lede(...headline(s), list.files.length > 0 ? "An AI that works here reads these files before your question. When two of them disagree, the lower one wins."
+      : "An AI that works here reads such a file before your question, for example how to test and what to leave alone.")}
     ${!list.trusted && list.files.length > 0 && html`<section class="pane f-trust"><h2>Decide about this folder</h2>
       <p>${list.why} Read them first. When you agree with them, type this in the terminal, in this folder.</p>${cmd("amc trust workspace", null)}</section>`}
     ${list.switchesBroken && html`<p class="f-broken" role="alert">${ico("alert", 20)}<span>Files were left out here, but the signature of that list is not good. So every file counts.</span></p>`}

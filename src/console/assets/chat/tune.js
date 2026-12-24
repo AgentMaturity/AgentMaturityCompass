@@ -8,7 +8,7 @@ import { controlOf, row, typedValue, valueWords } from "../preferences/rows.js";
 import { nameOf, same } from "./ais.js";
 import { now } from "./flow.js";
 import { menu } from "./menus.js";
-import { withoutPrivate } from "./private.js";
+import { isPrivate, withoutPrivate } from "./private.js";
 import { canMove } from "./server.js";
 import { withWork } from "./setup.js";
 import { agent } from "./taskAddress.js";
@@ -77,19 +77,21 @@ function fixed(view) {
 }
 
 function content(view, rows) {
-  const why = fixed(view), all = shown(view, rows), tuned = Object.keys(withoutPrivate(view.tune)).length > 0;
-  if (why) return html`<p class="c-why">${why}</p><ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
+  const why = fixed(view), all = shown(view, rows), about = isPrivate(view) && NO_ABOUT, tuned = Object.keys(withoutPrivate(view.tune)).length > 0;
+  if (why) return html`<p class="c-why">${why}</p>${about}<ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
     ${!view.busy && html`<div class="c-tuned">${btn("Start a new chat", { act: "new-access" })}</div>`}`;
-  return html`<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>
+  return html`${about}<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>
     <div class="c-tuned"><p>${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
     ${tuned && btn("Use for all new chats", { act: "tune-keep" })}<a href="./settings#chat">All settings</a></div>`;
 }
 
+/** Nothing from "About you" goes to a private chat, whatever is chosen, so the box has no switch for it there. */
+const ABOUT = "chat.about-me", NO_ABOUT = html`<p class="c-why">A private chat gets nothing from About you, and not your own way of answering.</p>`;
 let open = []; // the rows of the open box
 async function tune(_, button, api) {
   if (!api.state.ai) return api.toast("Choose an AI first.");
   const { ai, task, ...view } = now(api.state), rows = await rowsFor(ai, toolsOf(view)), has = task && await carried(task, ai);
-  open = has ? rows.map((one) => recorded(one, has)) : rows;
+  open = (has ? rows.map((one) => recorded(one, has)) : rows).filter(({ id }) => id !== ABOUT || !isPrivate({ task, tune: view.tune }));
   menu(api, button, `How ${nameOf(api.state.ai)} works here`, html`<div id="c-tune">${content(now(api.state), open)}</div>`, "c-tune");
   document.getElementById("c-tune")?.addEventListener("change", ({ target }) => {
     const one = open.find(({ id }) => id === target.dataset?.setting);

@@ -538,7 +538,7 @@
   gap: 10px;
   justify-self: end;
   width: min(100%, 560px);
-  margin: 12px 0 4px auto;
+  margin: 24px 0 4px auto;
   padding: 16px 20px;
   border: 1px solid var(--frost-edge);
   border-radius: 24px;

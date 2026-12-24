@@ -194,7 +194,7 @@ function mount(main, api) {
   main.querySelector("#c-file")?.addEventListener("change", ({ target }) => { void takeFiles(api, [...target.files]); });
   void loadReviews(api);
   bindSetup(api);
-  bindWhole(() => typed(box, api));
+  bindWhole(() => reviewAgain(api));
   readRequests(api);
   void suggest(api);
   followOpen(api);
@@ -267,12 +267,17 @@ function mount(main, api) {
   }, { signal });
 }
 
+/** "Review files and message" shows what goes out now. */
+function reviewAgain({ state }) {
+  const preview = document.getElementById("c-review");
+  if (preview && state.files.length) fill(preview, fileReview(state));
+}
+
 function typed(box, api, event) {
   const { state, set } = api;
   set({ typed: box.value });
   grow(box);
-  const preview = document.getElementById("c-review");
-  if (preview && state.files.length) fill(preview, fileReview(api.state));
+  reviewAgain(api);
   // What waits for a reload: a question that did not arrive, and what stands in the field.
   keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
   if (box.value === "/" && !state.ai?.helperId && !event.inputType?.startsWith("delete")) document.querySelector('[data-act="add"]').click();
