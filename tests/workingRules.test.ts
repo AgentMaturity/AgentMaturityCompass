@@ -13,7 +13,7 @@ import { governorOutcomes } from "../src/governor/yesOutcomes.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { codingActionPolicy } from "../src/setup/starterProfiles.js";
-import { missingWorkingRules, startingToolsConfig, withWorkingYes } from "../src/setup/startingRules.js";
+import { missingWorkingRules, starterToolsText, startingToolsConfig, withWorkingYes } from "../src/setup/startingRules.js";
 import { nativeCsrfTokenForSession, NATIVE_CSRF_HEADER, NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { defaultToolsConfig, toolsConfigSchema } from "../src/toolhub/toolsSchema.js";
@@ -178,6 +178,21 @@ describe("an owner switches the working rules on, and back", () => {
     expect(found.content).toMatch(/grepWorker|plain\.txt/);
     await sign(dir, "previous");
     expect(bytes(dir, TOOLS)).toBe(readFileSync(join(DEFAULT_LISTS, "2026-12-23.yaml"), "utf8"));
+  }, 240_000);
+
+  it("a coding folder signs the search in, keeps its shell and the note at the top of its list, and can go back", async () => {
+    const dir = earlier(), before = readFileSync("tests/fixtures/coding-tool-lists/2026-12-23.yaml", "utf8");
+    initActionPolicy(dir, codingActionPolicy());
+    writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
+    writeFileSync(join(dir, ".amc", TOOLS), before);
+    toolsStore.signToolsConfig(dir);
+    const { data } = await press(dir, { set: "working" });
+    expect([data!.kinds, data!.added, data!.removed]).toEqual([[], ["ls", "glob", "grep"], []]);
+    await sign(dir, "working");
+    expect(bytes(dir, TOOLS), "what amc init --coding writes today").toBe(starterToolsText({ spillRead: true, search: true }));
+    expect(toolsStore.loadVerifiedToolsConfigSnapshot(dir).config?.tools.allowedTools.find(({ name }) => name === "bash")?.nativeSandbox).toMatchObject({ kind: "os-native", writableDirectories: ["."] });
+    await sign(dir, "previous");
+    expect(bytes(dir, TOOLS)).toBe(before);
   }, 240_000);
 
   it("where one person alone may approve everything, sending stays as it is", async () => {
