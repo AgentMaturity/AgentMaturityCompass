@@ -178,7 +178,7 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
   if (isOwnerPath(pathname) || matchesPrefix(pathname, "/api/v1/a4/examples")) {
     return { access: "owner", roles: [...OWNER_ROLES] };
   }
-  if (/^\/api\/v1\/native-tasks\/[^/]+\/(draft|next)$/.test(pathname)) return { access: "operate", roles: [...OPERATOR_ROLES] };
+  if (/^\/api\/v1\/native-tasks\/(files|[^/]+\/(draft|next|output))$/.test(pathname)) return { access: "operate", roles: [...OPERATOR_ROLES] };
   if (matchesPrefix(pathname, "/api/v1/chats") || matchesPrefix(pathname, "/api/v1/program-chats")) return { access: "operate", roles: [...OPERATOR_ROLES] };
 
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {

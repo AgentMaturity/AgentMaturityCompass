@@ -108,6 +108,7 @@
       "changelog",
       "chat",
       "commands",
+      "completion",
       "config",
       "config explain",
       "config init",

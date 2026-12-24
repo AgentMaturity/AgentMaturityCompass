@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AiCode } from "../../../src/llm/aiFailures.js";
 import type { LiveEvent } from "../../../src/studio/nativeTaskLive.js";
@@ -36,16 +36,18 @@ export interface Say {
   readonly heldAt?: number;
   /** The answer stops after so many characters, until the test calls goOn(). */
   readonly waitAt?: number;
+  /** What the provider's list says that it cost, as AMC puts it into the record. */
   readonly costUsd?: number;
 }
 type Words = Exclude<LiveEvent, { event: "idle" }>;
-type ChatEvent = NativeTaskEvent & { at?: number; provider?: string; model?: string; costUsd?: number | null };
+type ChatEvent = NativeTaskEvent & { at?: number; provider?: string; model?: string };
 export type ChatView = NativeTaskView & { title?: string; continuedBy?: string };
 
 export interface Chat {
   view: ChatView;
   events: ChatEvent[];
-  ends: { turn: number; at: number }[];
+  /** thinking: what the AI was thinking before this answer. hash: the row that ends it. */
+  ends: { turn: number; at: number; from?: number; costUsd?: number | null; thinking?: string; hash?: string }[];
   /** The words of the answer that is being written. */
   words: string;
   held: boolean;
@@ -91,6 +93,11 @@ export class ChatStandIn {
   small = false;
   /** Tools for a folder are ready. */
   folder = false;
+  /** The files of the folder, as `@` finds them. */
+  files: string[] = [];
+  moreFiles = false;
+  /** What an AI that sees pictures may get. Left out: the numbers of a small message. */
+  input?: Json;
   web: Record<string, { available: boolean; message: string; cost?: string }> = {};
   /** Milliseconds until a chat has started. The real server needs 3 to 15 seconds. */
   startTakes = 20;
@@ -127,7 +134,7 @@ export class ChatStandIn {
     const chat: Chat = { view: this.#view({ provider: "anthropic", createdAt: at, updatedAt: at, state: "released", ...patch }), events: [], ends: [], words: "", held: false, readers: new Set() };
     for (const [index, text] of talk.entries()) {
       this.#event(chat, index % 2 === 0 ? "user" : "assistant", text, at + index * 1000);
-      if (index % 2 === 1) chat.ends.push({ turn: (index + 1) / 2, at: at + index * 1000 });
+      if (index % 2 === 1) chat.ends.push({ turn: (index + 1) / 2, at: at + index * 1000, from: at + (index - 1) * 1000 });
     }
     const turns = Math.ceil(talk.length / 2);
     this.#set(chat, { updatedAt: at, revision: Math.max(turns, 1), turnEndReason: patch.turnEndReason ?? "complete", title: patch.title ?? firstWords(talk[0] ?? "") });
@@ -154,9 +161,9 @@ export class ChatStandIn {
     chat.view = { ...chat.view, canResume: state === "released" && chat.events.length > 0, updatedAt: Date.now(), ...patch, nextCursor: chat.events.length };
   }
 
-  #event(chat: Chat, kind: "user" | "assistant", text: string, at = Date.now(), costUsd: number | null = null): void {
+  #event(chat: Chat, kind: "user" | "assistant", text: string, at = Date.now()): void {
     const { provider, model } = chat.view;
-    const more = kind === "user" ? {} : { recordId: id(), ...(this.later && { at, provider, model: model ?? undefined, costUsd }) };
+    const more = kind === "user" ? {} : { recordId: id(), ...(this.later && { at, provider, model: model ?? undefined }) };
     chat.events.push({ cursor: chat.events.length + 1, kind, text, evidence: "committed", ...more } as ChatEvent);
   }
 
@@ -170,8 +177,9 @@ export class ChatStandIn {
 
   async #write(chat: Chat, question: string): Promise<void> {
     const turn = chat.view.revision;
-    const { text, end = "complete", code, returnsAt, pace = 15, piece = 12, heldAt, waitAt, costUsd = null } = this.say(question, chat.view);
+    const { text, end = "complete", code, returnsAt, pace = 15, piece = 12, heldAt, waitAt, costUsd = null } = this.say(question, chat.view), from = Date.now();
     let stopped = false, waited = false;
+    chat.goOn = undefined;
     chat.stop = () => { stopped = true; chat.goOn?.(); };
     chat.words = "";
     this.#tell(chat, { event: "words", data: { turn, from: 0, text: "" } });
@@ -194,8 +202,8 @@ export class ChatStandIn {
     if (stopped) await wait(30);
     chat.held = false;
     const said = stopped ? chat.words : text;
-    if (said) this.#event(chat, "assistant", said, Date.now(), costUsd);
-    chat.ends.push({ turn, at: Date.now() });
+    if (said) this.#event(chat, "assistant", said, Date.now());
+    chat.ends.push({ turn, at: Date.now(), from, costUsd });
     const failed = !stopped && (end === "error" || end === "interrupted");
     this.#set(chat, {
       state: failed ? "failed" : "idle", turnEndReason: stopped ? "cancelled" : end,
@@ -323,6 +331,7 @@ export class ChatStandIn {
       else if (method === "POST" && request.headers["x-amc-native-csrf"] !== "stand-in") refuse(403, "NATIVE_CSRF_REQUIRED");
       else if (path.includes("/connections/")) { const [status, value] = (path.endsWith("/keys") ? answerKeys : answerPlan)(this.keys, body as Json & { action: string }, this.role); give(status, value); }
       else if (path.endsWith("/options")) done(200, this.#options());
+      else if (path.endsWith("/native-tasks/files")) done(200, { files: this.files, more: this.moreFiles });
       else if (!task && method === "GET") done(200, { tasks: this.#list(url.searchParams.get("includeArchived") === "true") });
       else if (method === "POST" && this.role === "VIEWER") give(403, { error: "requires role: OPERATOR|OWNER" });
       else if (!task) await this.#start(body, done, refuse);
@@ -341,7 +350,7 @@ export class ChatStandIn {
   }
 
   #options(): Json {
-    const input = { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
+    const input = this.input ?? { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
       maxTextBytes: 16_384, maxSerializedPartsBytes: 180_000, maxPromptFrameBytes: 262_144, modelSupport: "not-probed" };
     const provider = (name: string) => ({
       id: name, web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input }),
@@ -371,7 +380,7 @@ export class ChatStandIn {
     this.#event(chat, "user", text);
     for (const { mimeType, data = "" } of parts.filter(({ type }) => type === "image")) {
       chat.events.push({ cursor: chat.events.length + 1, kind: "user", text: "", evidence: "committed",
-        attachment: { type: "image", mimeType, byteLength: Buffer.from(data, "base64").length, sha256: id() } } as unknown as ChatEvent);
+        attachment: { type: "image", mimeType, byteLength: Buffer.from(data, "base64").length, sha256: createHash("sha256").update(Buffer.from(data, "base64")).digest("hex") } } as unknown as ChatEvent);
     }
     return text;
   }
@@ -421,8 +430,12 @@ export class ChatStandIn {
   #read(chat: Chat, action: string, url: URL, request: IncomingMessage, response: ServerResponse, done: (status: number, data: unknown) => void): void {
     if (action === "live") return this.#listen(chat, request, response);
     if (action === "timeline") {
-      const events = chat.ends.flatMap(({ turn, at }) => [{ index: turn * 6, type: "turn/end", ts: at, eventHash: id() }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
-      return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "not-needed" });
+      const paid = chat.ends.flatMap(({ costUsd }) => (typeof costUsd === "number" ? [costUsd] : []));
+      const cost = { usd: paid.length > 0 ? paid.reduce((sum, usd) => sum + usd, 0) : null, estimate: paid.length > 0, unpriced: chat.ends.length - paid.length };
+      const asked = url.searchParams.get("answer"), end = asked ? chat.ends.find(({ hash }) => hash === asked) : undefined;
+      const events = chat.ends.flatMap(({ turn, at, from = at, costUsd, thinking, hash = id() }) => [{ index: turn * 6 - 1, type: "turn/start", ts: from, eventHash: id() },
+        { index: turn * 6, type: "turn/end", ts: at, eventHash: hash, ...(typeof costUsd === "number" && { cost: { usd: costUsd, estimate: true } }), ...(thinking && { thinking: true }) }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
+      return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "none-flagged", cost, ...(end && { thoughts: { text: end.thinking, cut: false, gone: false } }) });
     }
     const cursor = Number(url.searchParams.get("cursor") ?? 0);
     return done(200, { task: this.#shown(chat), events: chat.events.slice(cursor), truncated: false });
