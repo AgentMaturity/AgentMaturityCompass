@@ -22,7 +22,7 @@ export const PAGE_SETTINGS = {
   },
   "keys.while-busy": {
     group: "keys", title: "What Enter does while the AI works",
-    help: "Your message can wait for the answer, or go into the running work. That works only in a chat with a folder. Cmd or Ctrl with Enter does the other one once.",
+    help: "Your message can wait for the answer, or go into the running work of a chat with a folder. Cmd or Ctrl with Enter does the other one once.",
     find: "queue steer send enter interrupt", pro: true, page: true, takesEffect: "now",
     control: { kind: "choice", values: { after: "After this answer", now: "Into the running work" }, default: "after" }
   }

@@ -239,8 +239,8 @@ A draft saves nothing. See [Skills](https://github.com/AgentMaturity/AgentMaturi
 Type `@` in a chat with a folder, or choose **A file of the folder** behind the plus button, to put the name of a file into
 your message. The AI reads the file with its own tool, and the record shows that step. The page gets the names from
 `GET /api/v1/native-tasks/files?agentId=…`, for a signed-in owner or operator on this computer only. It returns
-`{files, more}` with at most 5,000 names, the newest first. It leaves out what `.gitignore` names, links, build folders,
-and files that can hold keys or passwords.
+`{files, more}` with at most 5,000 names, the newest first. It leaves out what the signed rules close for the AI,
+what `.gitignore` names, links, build folders, and files that can hold keys or passwords.
 
 After a recorded AI connection, key or allowance failure, read `GET /api/v1/native-tasks/{taskId}/next?agentId=…`.
 It returns one choice from your order in About you, or null. This checks local settings

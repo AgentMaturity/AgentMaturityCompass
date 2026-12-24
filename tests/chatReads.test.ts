@@ -14,6 +14,11 @@ const answer = vi.hoisted(() => ({ now: undefined as SearchResult | undefined, a
 const search = (input: SearchWorkerInput): SearchResult => { answer.asked += 1; return answer.now ?? scanGlob(input as Parameters<typeof scanGlob>[0]); };
 vi.mock("../src/tools/builtin/searchTools.js", () => ({ searchInWorker: (input: SearchWorkerInput) => search(input) }));
 
+/** The signed list of the folder. Its signature has tests of its own. */
+const rules = vi.hoisted(() => ({ now: {} as object, read: { name: "fs.read", allow: { paths: ["./**"] }, deny: { paths: ["closed/**"] } } }));
+vi.mock("../src/toolhub/toolhubValidators.js", async original => ({ ...await original<object>(), loadVerifiedToolsConfigSnapshot: () => rules.now }));
+const signed = (...allowedTools: object[]) => ({ signatureValid: true, config: { tools: { allowedTools } } });
+
 let folder = "";
 const put = (path: string, text = "words"): string => {
   const full = join(folder, path);
@@ -25,6 +30,7 @@ beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), "amc-chat-reads-"));
   answer.now = undefined;
   answer.asked = 0;
+  rules.now = signed(rules.read);
   for (const name of AGENT_ENV_MARKERS) vi.stubEnv(name, "");
 });
 afterEach(() => { vi.unstubAllEnvs(); rmSync(folder, { recursive: true, force: true }); });
@@ -37,9 +43,22 @@ test("lists the files that a person can name, the newest first, and none that ho
   for (const path of ["private.txt", "built/x.js", ".env", "deep/.env.local", ".ssh/id_rsa", ".aws/credentials", ".amc/vault.json", ".git/config", "node_modules/a/index.js", "dist/a.js"]) put(path);
   symlinkSync(join(folder, ".env"), join(folder, "harmless.txt"));
   const found = await folderFiles(folder, search);
-  expect([...found!.files].sort()).toEqual([".gitignore", "my notes.md", "scan.pdf", "src/app.ts"]);
+  expect([...found!.files].sort()).toEqual(["my notes.md", "scan.pdf", "src/app.ts"]); // the pattern ./** does not take in .gitignore
   expect(found!.files.at(-1)).toBe("my notes.md");
   expect(found!.more).toBe(false);
+});
+
+test("offers only what the signed rules let the AI read", async () => {
+  put("workspace/a.md");
+  put("closed/b.md");
+  put("c.md");
+  expect([...(await folderFiles(folder, search))!.files].sort()).toEqual(["c.md", "workspace/a.md"]);
+  rules.now = signed({ ...rules.read, allow: { paths: ["./workspace/**"] } });
+  expect((await folderFiles(folder, search))!.files).toEqual(["workspace/a.md"]);
+  rules.now = signed({ name: "glob" });
+  expect((await folderFiles(folder, search))!.files).toEqual([]);
+  rules.now = { signatureValid: false, config: null };
+  expect(await folderFiles(folder, search)).toBeNull();
 });
 
 test("says that there is more, and takes no remark of the search for a name", async () => {

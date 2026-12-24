@@ -17,7 +17,7 @@ export const field = () => document.getElementById("c-in");
 /** One name for each person, workspace, agent and chat. `kind`: what is kept under it. */
 export function windowKey(kind, open) {
   const me = getCurrentUser();
-  if (!me?.userId) return null;
+  if (!me?.userId || !globalThis.location) return null; // the bar can also be drawn without a window
   const owner = me.thisComputer ? me.issuedTs : me.createdTs;
   return JSON.stringify([kind, location.pathname, me.userId, owner, agent(), open]);
 }
