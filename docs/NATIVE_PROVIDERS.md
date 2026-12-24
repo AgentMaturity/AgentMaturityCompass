@@ -220,7 +220,7 @@ These numbers say how freely an AI chooses its words. In a chat open the button 
 | GPT 4, 4.1 and 4o | 0 to 2 | yes | no | only in OpenAI's older way |
 | Claude, Gemini, GPT from 5 on, xAI, OpenRouter | no | no | no | no |
 
-Google says that Gemini from 3.5 on ignores these numbers, and asks to leave them alone for Gemini 3. The newest models of Anthropic and the thinking models of OpenAI refuse them. For xAI and OpenRouter AMC does not know which model uses them, so it offers none. The table was read on the pages of the companies on 2026-12-25. AMC has not tried it with a real key.
+Google says that Gemini from 3.5 on ignores these numbers, and asks to leave them alone for Gemini 3. The newest models of Anthropic and the thinking models of OpenAI refuse them. For xAI and OpenRouter AMC does not know which model uses them, so it offers none. Mistral recommends a temperature of 0 to 0.7, and AMC lets you go up to 1. The table was read on the pages of the companies on 2026-12-25. AMC has not tried it with a real key.
 
 A usual value that an AI does not use stays out of its chats. A flag that an AI does not use is refused before anything is sent. The signed record of a chat keeps each value, and the signed request shows it as it was sent. The same seed can give the same answer again, but the company does not promise it.
 

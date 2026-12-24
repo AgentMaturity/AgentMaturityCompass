@@ -63,8 +63,9 @@ export function withFineFlags(provider: string, model: string | undefined, param
   for (const name of FINE_NAMES) {
     const typed = flags[name];
     if (typed === undefined) continue;
+    if (model === undefined) throw new Error(`--${FINE_LIMITS[name].title}: Add --model, because not every model takes it. No request was sent.`);
     const flag = `--${FINE_LIMITS[name].title}`, thinks = (params.thinking as { type?: unknown } | undefined)?.type !== "disabled";
-    const rule = fineRule(name, { provider, model: model ?? null, thinks });
+    const rule = fineRule(name, { provider, model, thinks });
     if (!rule.takes) throw new Error(`${flag}: ${rule.why}${rule.never ? "" : " Add --effort off."} No request was sent.`);
     const { min, max: most, step } = FINE_LIMITS[name], max = rule.max ?? most, value = Number(typed);
     if (!/^\d+(?:\.\d+)?$/.test(typed) || value < min || value > max || (step === 1 && !Number.isSafeInteger(value))) {
