@@ -70,8 +70,8 @@ const DSAR_SIGNING_PATHS = [
 const GOVERNANCE_PREFIXES = [
   ...DSAR_SIGNING_PATHS,
   "watch profiler-start", "compliance regulatory-check",
-  "account", "user", "trust", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
-  "connect hooks remove", "lease issue", "gateway", "ticket issue", "workorder", "notary sign", "mcp add", "mcp sign", "pass"
+  "account", "user", "trust", "rules", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
+  "connect hooks remove", "lease issue", "gateway", "ticket issue", "workorder", "notary sign", "mcp add", "mcp sign", "skills by-itself", "skills plugin", "plugin off", "plugin on", "pass"
 ];
 
 /** D4: the owner-only commands plus the signing prefixes; an entry's command part is the text before any ` --`. */
@@ -84,7 +84,7 @@ export function isGovernancePath(path: string): boolean {
 }
 
 /** Governance paths that sign nothing (reads, checks, `down`): they run without the question (skeptic SK-6). */
-const READS = new Set(["vault status", "vault lock", "vault forget", "user list", "user verify", "keys list", "down", "connect hooks health",
+const READS = new Set(["rules show", "rules try", "rules propose", "vault status", "vault lock", "vault forget", "user list", "user verify", "keys list", "down", "connect hooks health",
   "firewall status", "firewall events", "tools list", "tools verify", "gateway status", "trust status", "identity verify",
   "identity workload-trust show", "identity workload-trust verify", "policy controls", "policy simulate", "policy test", "policy pack list",
   "policy pack describe", "policy pack diff", "policy scope list", "policy action verify", "policy action logic show", "policy approval verify",
@@ -118,7 +118,7 @@ export async function confirmRememberedUnlock(workspace: string, path: string): 
 }
 
 /** Governance paths that take the passphrase at their own prompt (confirmOperatorFactor); asking first would ask twice. */
-const OWN_FACTOR = new Set(["trust pin-monitor"]);
+const OWN_FACTOR = new Set(["trust pin-monitor", "skills by-itself", "skills plugin", "plugin off", "plugin on"]);
 
 /** The signing prefixes (not every owner-only path: init, vault and keys commands collect their own passphrase). */
 function signsWithVault(path: string): boolean {

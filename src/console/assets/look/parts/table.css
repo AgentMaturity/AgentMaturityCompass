@@ -1,5 +1,5 @@
 .table-wrap { overflow: auto; }
 .table-wrap table { width: 100%; border-collapse: collapse; text-align: start; }
 .table-wrap :is(td, th) { text-align: start; padding: var(--row) 16px; overflow-wrap: anywhere; }
-.table-wrap tr + tr, .table-wrap thead { border-bottom: 1px solid var(--line); }
+.table-wrap tbody tr, .table-wrap thead { border-bottom: 1px solid var(--line); }
 .table-wrap th { color: var(--ink-2); font-size: 15px; }

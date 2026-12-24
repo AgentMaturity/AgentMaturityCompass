@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 
-type Change = "USERS_CHANGED" | "HOUSE_RULES_CHANGED" | "SKILLS_CHANGED";
+type Change = "USERS_CHANGED" | "HOUSE_RULES_CHANGED" | "SKILLS_CHANGED" | "HOOKS_CHANGED";
 const pages = new Set<(scope: string, type: Change) => void>();
 
 /** Skills belong to an AMC home. Accounts and signed rules belong to just one workspace. */

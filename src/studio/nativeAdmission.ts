@@ -69,14 +69,15 @@ export function isNativeStudioPath(pathname: string): boolean {
     || pathname === "/api/v1/changes" || pathname.startsWith("/api/v1/changes/")
     || pathname === "/api/v1/folders/here"
     || pathname === "/api/v1/chats" || pathname.startsWith("/api/v1/chats/")
-    || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/")
+    || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/") || pathname.startsWith("/api/v1/fence/")
     || isOwnerPath(pathname);
 }
 
-/** The skills of this computer, bringing things from another program, putting files back, a commit, a pull request, the checks, the trusted folders, and passes for programs: Studio hands these routers the owner who signed in. */
+/** The skills and add-ons of this computer, the hooks of this folder, bringing things from another program, putting files back, a commit, a pull request, the checks, the trusted folders, and passes for programs: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/changes/put-back" || pathname === "/api/v1/changes/commit" || pathname === "/api/v1/changes/checks" || pathname === "/api/v1/changes/checks/add" || pathname === "/api/v1/changes/pull-request"
     || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
+    || pathname === "/api/v1/hooks" || pathname.startsWith("/api/v1/hooks/") || pathname === "/api/v1/addons" || pathname.startsWith("/api/v1/addons/")
     || pathname === "/api/v1/bring" || pathname.startsWith("/api/v1/bring/")
     || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/");
 }
@@ -100,7 +101,7 @@ export function isSignedObservation(pathname: string, method: string) {
 }
 
 export function isOwnerSetupWrite(pathname: string, method: string): boolean {
-  return method.toUpperCase() === "POST" && (pathname === "/api/v1/fleet/quiet" || pathname === "/api/v1/memory/review" || pathname === "/api/v1/agents/proposals" || pathname === "/api/v1/policy/approval/init" || pathname === "/api/v1/policy/approval/edit" || pathname === "/api/v1/policy/drift/init" || pathname === "/api/v1/policy/allowed-ais" || pathname === "/api/v1/policy/working-rules" || pathname === "/api/v1/policy/agent-rules" || pathname === "/api/v1/policy/settings");
+  return method.toUpperCase() === "POST" && (pathname === "/api/v1/fleet/quiet" || pathname === "/api/v1/memory/review" || pathname === "/api/v1/agents/proposals" || pathname === "/api/v1/policy/approval/init" || pathname === "/api/v1/policy/approval/edit" || pathname === "/api/v1/policy/drift/init" || pathname === "/api/v1/policy/allowed-ais" || pathname === "/api/v1/policy/working-rules" || pathname === "/api/v1/policy/ai-rules" || pathname === "/api/v1/policy/agent-rules" || pathname === "/api/v1/policy/settings");
 }
 
 export function isNativeProtectedPath(pathname: string, method: string): boolean {

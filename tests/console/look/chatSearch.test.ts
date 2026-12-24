@@ -1,13 +1,14 @@
 import { expect, test, vi } from "vitest";
 import { whoami } from "../../../src/console/assets/api.js";
 import { capture } from "../../../src/console/assets/chat/admission.js";
+import { useChoices } from "../../../src/console/assets/choices.js";
 import { options, read } from "../../../src/console/assets/chat/server.js";
 import { readGreeting } from "../../../src/console/assets/home/read.js";
 import { bar } from "../../../src/console/assets/chat/bar.js";
 import { endedBadly, failCard, kindOf } from "../../../src/console/assets/chat/fails.js";
-import { now } from "../../../src/console/assets/chat/flow.js";
-import { folderOptions, setupProblem, taskSetup } from "../../../src/console/assets/chat/setup.js";
-import { deliver, startOptions } from "../../../src/console/assets/chat/send.js";
+import { now, stateFor } from "../../../src/console/assets/chat/flow.js";
+import { checkWeb, folderOptions, setupProblem, taskSetup } from "../../../src/console/assets/chat/setup.js";
+import { deliver, startOptions, webMoves } from "../../../src/console/assets/chat/send.js";
 import { BUSY_MAC, OWNER, startBrowser, startStandIn } from "./standIn.js";
 import { CLAUDE, GPT, clinic, withChat } from "./clinic.js";
 
@@ -26,7 +27,33 @@ test("web uses the selected AI's terms, excludes folder work and stays selected 
   expect(String(folderOptions(state))).not.toMatch(/Only this chat|detached|Check the work with/);
   expect(setupProblem({ ...state, ai: GPT })).toContain(off.message);
   expect(setupProblem({ ...state, can: { ...can, executionBlocked: true, boundary: "Work stopped." } })).toBe("Work stopped.");
-  expect(now({ ...state, web: false, chat: { events: [], task: { tools: "web" } } }).web).toBe(true);
+  const running = { events: [], task: { tools: "web" } };
+  expect(stateFor({ can, chats: [] }, running).web).toBe(true);
+  expect([now({ ...state, web: true, chat: running }).web, now({ ...state, web: false, chat: running }).web]).toEqual([true, false]);
+  expect(setupProblem({ ...state, web: undefined, ai: GPT, chat: running })).toContain(off.message);
+});
+
+test("the usual web counts only where the AI can search, waits for one that can, and never undoes a choice", () => {
+  const usual = (more: object) => stateFor({ can, chats: [], ...more }, null).web;
+  expect(usual({})).toBe(false);
+  vi.stubGlobal("document", { documentElement: {} });
+  useChoices({ "ai.web": true });
+  try {
+    const gpt = { can: { ...can, start: { ais: [GPT] } } }, api = { state: { ...state, web: usual(gpt) as boolean | null }, set: (more: object) => Object.assign(api.state, more), toast: vi.fn() };
+    expect([usual({ can: { ...can, start: { ais: [CLAUDE] } } }), api.state.web]).toEqual([true, null]);
+    checkWeb(api, CLAUDE);
+    expect(api.state.web).toBe(true);
+    checkWeb(api, GPT);
+    expect([api.state.web, api.toast.mock.calls.length]).toEqual([null, 1]);
+    api.state.web = false;
+    checkWeb(api, CLAUDE);
+    expect(api.state.web).toBe(false);
+  } finally { useChoices({ "ai.web": null }); vi.unstubAllGlobals(); }
+});
+
+test("only a change of the web makes a copy of a chat", () => {
+  expect([webMoves(true, { tools: "none" }), webMoves(false, { tools: "web" }), webMoves(true, { tools: "web" }), webMoves(false, { tools: "none" }),
+    webMoves(null, { tools: "web" }), webMoves(undefined, { tools: "web" }), webMoves(true, { tools: "workspace" })]).toEqual([true, true, false, false, false, false, false]);
 });
 
 test("a denied or refused web request gives a way to ask without search", () => {
@@ -93,9 +120,24 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("switching AI and starting
       await page.getByText("Done", { exact: true }).waitFor();
       expect(chats.sent[0]?.body).toEqual({ agentId: "default", clientRequestId: expect.any(String), provider: CLAUDE.provider,
         model: CLAUDE.model, prompt: "Search now", tools: "web" });
+      const plain = page.locator('[data-act="use"][data-val="chat"]');
+      await may.click();
+      await plain.click();
+      expect(await may.innerText()).toContain("Only this chat");
+      await page.getByText("From your next message on, the web is off in this chat.").waitFor();
+      await page.locator("#c-in").fill("Without it");
+      await page.locator("#c-in").press("Enter");
+      await vi.waitFor(() => expect(chats.sent.filter(({ path }) => path.endsWith("/turn"))).toHaveLength(1), BUSY_MAC);
+      expect(chats.sent.find(({ path }) => path.endsWith("/fork"))?.body).toMatchObject({ words: true, replaces: true, tools: "none", provider: CLAUDE.provider });
+      await page.locator('[data-act="stop"]').waitFor({ state: "detached" });
+      await may.click();
+      await pick.click();
+      await page.getByText("Anthropic can then look things up on the web for this chat. It chooses the search words from what you wrote.").waitFor();
+      await page.getByRole("button", { name: "Use the web", exact: true }).click();
+      expect(await may.innerText()).toContain("The web");
       await page.locator("#c-in").fill("Unsent");
       await may.click();
-      expect(await pick.isDisabled()).toBe(true);
+      expect([await plain.isDisabled(), await page.locator('[data-act="use"][data-val="folder"]').isDisabled()]).toEqual([false, true]);
       await page.getByRole("button", { name: "Start a new chat", exact: true }).click();
       await page.locator(".c-start").waitFor();
       expect(await page.locator("#c-in").inputValue()).toBe("Unsent");

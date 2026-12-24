@@ -84,20 +84,22 @@ describe("an owner switches the working rules on, and back", () => {
     expect(everything(join(dir, ".amc")), "looking writes nothing").toEqual(before);
     const off = "It does not run. No tool works here until an owner switches the working rules on.";
     expect(data!.kinds).toEqual([
-      { actionClass: "READ_ONLY", now: off, then: "It runs on its own.", tools: ["fs.read", "ls", "glob", "grep"] },
+      { actionClass: "READ_ONLY", now: off, then: "It runs on its own.", tools: ["fs.read", "ls", "glob", "grep", "skill.load"] },
       { actionClass: "WRITE_LOW", now: off, then: "It asks first. One person says yes, then it runs.", tools: ["fs.write", "fs.edit"] },
       { actionClass: "WRITE_HIGH", now: off, tools: [], then: "It asks first. Two people say yes, then it runs. A person who started the agent while signed in does not count."
         + " Too few people here may say yes, so it cannot run yet. Invite someone. No tool of this kind is switched on here." },
     ]);
-    expect([data!.added, data!.removed]).toEqual([[], ["apply_patch", "bash", "git.status", "git.commit", "git.push", "http.fetch", "process.spawn"]]);
+    expect([data!.added, data!.removed]).toEqual([["skill.load"], ["apply_patch", "bash", "git.status", "git.commit", "git.push", "http.fetch", "process.spawn"]]);
     expect(data!.openRequestsThatEnd).toBe(0);
     expect(data!.words).toEqual([
-      `Reading (fs.read, ls, glob, grep). Until now: ${off} From now on: It runs on its own.`,
+      `Reading (fs.read, ls, glob, grep, skill.load). Until now: ${off} From now on: It runs on its own.`,
       `Saving or changing a file (fs.write, fs.edit). Until now: ${off} From now on: It asks first. One person says yes, then it runs.`,
       `Sending, deleting or running a command. Until now: ${off} From now on: ${data!.kinds[2]!.then}`,
       "Sending, deleting or running a command no longer needs a ticket from an owner.",
-      "AMC replaces the list of tools with its safer one, because nobody had changed the old one. Files that usually hold secrets are closed."
-        + " No longer offered: apply_patch, bash, git.status, git.commit, git.push, http.fetch, process.spawn.",
+      "AMC replaces the list of tools with its newest one, because nobody had changed the old one. Files that usually hold secrets are closed."
+        + " No longer offered: apply_patch, bash, git.status, git.commit, git.push, http.fetch, process.spawn. New: skill.load.",
+      "An AI may then start a skill by itself, among those that a person accepted.",
+      "AMC refuses to write what looks like a key into a file.",
       "A chat that is open now may have to be started again, because the list of tools changes.",
     ]);
 
@@ -142,7 +144,7 @@ describe("an owner switches the working rules on, and back", () => {
 
   /** The files as earlier versions wrote them. */
   const DEFAULT_LISTS = "tests/fixtures/default-tool-lists";
-  it.each(readdirSync(DEFAULT_LISTS))("a default list of an earlier version that nobody touched gives way to the safer one (%s)", (file) => {
+  it.each(readdirSync(DEFAULT_LISTS))("a default list of an earlier version that nobody touched gives way to the newest one (%s)", (file) => {
     const written = readFileSync(join(DEFAULT_LISTS, file), "utf8"), tools = toolsConfigSchema.parse(YAML.parse(written));
     const after = (text: string) => missingWorkingRules({ policy: defaultActionPolicy(), tools, toolsDigest: sha256Hex(text), approvals: defaultApprovalPolicy(), firewall: true })?.tools;
     expect(after(written)).toEqual(startingToolsConfig());
@@ -154,7 +156,8 @@ describe("an owner switches the working rules on, and back", () => {
     const after = (text: string) => missingWorkingRules({ policy: codingActionPolicy(), tools, toolsDigest: sha256Hex(text), approvals: defaultApprovalPolicy(), firewall: true });
     const { tools: next, kinds } = after(written)!, added = ["ls", "glob", "grep"];
     expect(kinds).toEqual([]);
-    expect(next.tools.allowedTools.filter(({ name }) => !added.includes(name))).toEqual(tools.tools.allowedTools);
+    const kept = next.tools.allowedTools.filter(({ name }) => !added.includes(name)); // the file tools close more usual names of secret files
+    expect(kept).toEqual(tools.tools.allowedTools.map((tool) => ({ ...tool, ...(tool.name.startsWith("fs.") && { deny: { ...tool.deny, paths: expect.arrayContaining(tool.deny!.paths!) as unknown } }) })));
     expect(next.tools.allowedTools.map(({ name }) => name)).toEqual(expect.arrayContaining(["bash", ...added]));
     expect(after(`${written}# mine\n`), "one line more, and somebody wrote it").toBeNull();
   });

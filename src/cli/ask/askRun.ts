@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { Command } from "commander";
 import inquirer from "inquirer";
 import { resolveAgentId } from "../../fleet/paths.js";
-import { chatDefaults, usualThinking } from "../../setup/nativeChatDefaults.js";
+import { chatCommandLimits, chatDefaults, usualThinking } from "../../setup/nativeChatDefaults.js";
 import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { homeFolder } from "../../setup/homeFolder.js";
@@ -20,7 +20,7 @@ import { registerAgentCommands } from "../../cli-agent-commands.js";
 import type { AgentLoopCliIo } from "../../cli-agent-options.js";
 import { fencedText, readHeadlessPrompt, readProcessStdin, RUN_EXIT_CODES } from "../agentLoopOutputOptions.js";
 import { AskAnswer, askJson, plainLine, recordLines, type AskOutput, type AskResult } from "./askAnswer.js";
-import { earlierRecord, findAi, splitAi, type AskAi } from "./askAi.js";
+import { assertWayOut, earlierRecord, findAi, splitAi, type AskAi } from "./askAi.js";
 import { askForShape } from "./askShape.js";
 import { setupDeps } from "./askSetup.js";
 import { SessionResumeRefused } from "../../session/sessionResume.js";
@@ -179,9 +179,11 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
       : { provider: earlier?.ai?.provider, model: earlier?.ai?.model ?? undefined };
     const address = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
     ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...address }, setupDeps(host.error, person()));
+    assertWayOut(folder, ai);
     const { tools, maxTokens } = chatDefaults(folder, ai.provider, ai.model);
     assertForOneStart(opts.set, { thinking: false }, { ...ai, tools });
-    const { flags } = usualThinking(folder, { ...(earlier === null ? {} : { forkFrom: earlier.id }), ...(opts.set === undefined ? {} : { set: opts.set }) }, { ...ai, tools });
+    const start = { ...(earlier === null ? {} : { forkFrom: earlier.id }), ...(opts.set === undefined ? {} : { set: opts.set }) };
+    const { flags } = usualThinking(folder, start, { ...ai, tools });
     if (shape !== null) {
       const { value, problem, result: end } = await askForShape({ folder, agentId, ai, question, shape, route: address, maxTokens: Number(maxTokens),
         flags, ...(images.length === 0 ? {} : { images }) });
@@ -195,7 +197,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     }
     const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
       ...(opts.baseUrl === undefined ? [] : ["--base-url", opts.baseUrl]), ...(opts.credential === undefined ? [] : ["--credential", opts.credential]),
-      "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches(flags),
+      "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, start) }),
       ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...images.flatMap(file => ["--image", file]), ...(opts.stop ?? []).flatMap(limit => ["--stop", limit])],
       question, opts, host, answer, agentId);
     result = answer.result(exitCode);

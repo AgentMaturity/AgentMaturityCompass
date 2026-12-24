@@ -113,7 +113,7 @@ function readBounded(workspace: string, path: string, size: number): Buffer {
  * each time, and resume itself refuses a session whose recorded composition differs. The unconfined shell, MCP servers,
  * extensions, presets and validation are never restored either.
  */
-const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget",
+const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget", "commandMinutes", "commandOutputKb",
   "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold"] as const;
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
 export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false };

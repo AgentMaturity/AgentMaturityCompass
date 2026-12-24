@@ -18,7 +18,8 @@ const options = (workspace: string, more: Partial<BootstrapOptions> = {}): Boots
   ownerPassword: "first-owner-password", lanMode: true, bind: "0.0.0.0", studioPort: 3212, allowedCidrs: ["10.0.0.0/8"], enableNotary: false,
   notaryBaseUrl: "http://127.0.0.1:1", notaryRequiredAttestation: "SOFTWARE", notaryAuthSecret: null, ...more });
 const tree = (workspace: string): Record<string, string> => Object.fromEntries(readdirSync(join(workspace, ".amc"), { recursive: true, encoding: "utf8" })
-  .map((name) => join(workspace, ".amc", name)).filter((path) => statSync(path).isFile()).map((path) => [path, readFileSync(path).toString("base64")]));
+  .map((name) => join(workspace, ".amc", name)).filter((path) => !path.endsWith("-shm") && statSync(path).isFile()) // Every reader of the database changes that file.
+  .map((path) => [path, readFileSync(path).toString("base64")]));
 /** The program as a container starts it, from a folder of the caller's choice. */
 function amc(cwd: string, workspace: string): { status: number | null; said: string } {
   const secrets = folder("secrets"), file = (name: string, value: string) => { const path = join(secrets, name); writeFileSync(path, value, { mode: 0o600 }); return path; };

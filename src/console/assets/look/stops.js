@@ -73,7 +73,7 @@ export function observeStops(read, url, draw, agentId) {
   const connect = () => {
     const stream = new EventSource(url, { withCredentials: true });
     for (const name of changes) stream.addEventListener(name, () => { if (current && !doc?.hidden) void check(); });
-    for (const type of ["USERS_CHANGED", "HOUSE_RULES_CHANGED", "SKILLS_CHANGED"]) {
+    for (const type of ["USERS_CHANGED", "HOUSE_RULES_CHANGED", "SKILLS_CHANGED", "HOOKS_CHANGED"]) {
       stream.addEventListener(type, () => {
         if (current) window.dispatchEvent(new CustomEvent("amc-house-changed", { detail: { type } }));
       });

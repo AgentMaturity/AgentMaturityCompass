@@ -162,12 +162,12 @@ describe("container backend: mounts", () => {
     const clean = ran(await run("linux", f, { writableDirectories: ["out"] }));
     expect(clean.receipt.launch!.argv).toContain(`--mount=type=bind,source=${f.ws}/out,destination=/workspace/out`);
     linkSync(join(f.ws, "src", "a.txt"), join(f.ws, "out", "alias.txt"));
-    expect(refusal(await run("linux", f, { writableDirectories: ["out"] }))).toBe("the writable folder /workspace/out cannot be mounted: Shell write grants cannot contain preexisting hard-link aliases.");
+    expect(refusal(await run("linux", f, { writableDirectories: ["out"] }))).toContain("the writable folder /workspace/out cannot be mounted: Files here share their content with files outside this folder");
     rmSync(join(f.ws, "out", "alias.txt"));
     const server = createServer();
     servers.push(server);
     await new Promise<void>(done => server.listen(join(f.ws, "out", "s.sock"), done));
-    expect(refusal(await run("linux", f, { writableDirectories: ["out"] }))).toContain("cannot contain devices, sockets or named pipes");
+    expect(refusal(await run("linux", f, { writableDirectories: ["out"] }))).toContain("A program left a socket file or a pipe in this folder");
   });
 
   it("refuses a read-deny path under a writable mount whether it exists or not", async () => {
@@ -190,6 +190,17 @@ describe("container backend: mounts", () => {
     expect(refusal(await run("linux", f, { workdir: "", writableDirectories: [""] }, [join(f.ws, "src", "deny.txt")]))).toContain("deny.txt, which the shell may not read, lies inside a writable mounted folder");
     const readOnly = ran(await run("linux", f, { workdir: "src" }, [join(f.ws, "src", "deny.txt")]));
     expect(readOnly.receipt.launch!.argv.find(arg => arg.includes("destination=/workspace/src/deny.txt"))).toMatch(/source=.*\/mask-file,destination=\/workspace\/src\/deny\.txt,readonly$/);
+  });
+
+  it("closes Git's hooks and settings and the folders of an editor for changes, with the folder around them held in place", async () => {
+    const f = fixture("docker", { run: { stderr: "sh: .git/config: Read-only file system\n", code: 1 } });
+    mkdirSync(join(f.ws, ".git", "hooks"), { recursive: true }); mkdirSync(join(f.ws, ".vscode")); writeFileSync(join(f.ws, ".git", "config"), "");
+    const result = ran(await run("linux", f, { workdir: "", writableDirectories: [""] })), argv = [...result.receipt.launch!.argv];
+    const mount = (rel: string, end = ""): number => argv.indexOf(`--mount=type=bind,source=${f.ws}/${rel},destination=/workspace/${rel}${end}`);
+    for (const rel of [".git/hooks", ".git/config", ".vscode"]) expect(mount(rel, ",readonly"), rel).toBeGreaterThan(-1);
+    expect(mount(".git")).toBeGreaterThan(-1);
+    expect(mount(".git")).toBeLessThan(mount(".git/config", ",readonly"));
+    expect(result.stderr).toContain("amc: commands cannot change Git's hooks and settings here. Do it in your own terminal.");
   });
 
   it("on a case-insensitive host refuses any denied path inside any mount, .amc included", async () => {

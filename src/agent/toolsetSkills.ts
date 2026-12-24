@@ -24,7 +24,7 @@ export interface ToolsetSkills {
   /** After delegates and background work have stopped: the full close check, then the rows. */
   close(record: (row: Record<string, unknown>) => unknown): void;
   /** A person's `/name`. Its row waits for the writer like the others. */
-  recordSkillLoad(skill: GovernedSkill): void;
+  recordSkillLoad(skill: GovernedSkill, nameAlone?: boolean): void;
   /** Write the waiting rows now, before the prompt that carries a skill's text; throws when one cannot be written. */
   writeWaiting(record: (row: Record<string, unknown>) => unknown): void;
   /** HP-35: the skills this toolset offers (its catalog, narrowed by `allow`), for the harness record. */
@@ -104,7 +104,7 @@ export function composeToolsetSkills(init: ToolsetSkillsInit): ToolsetSkills {
       if (opened.borrowed) opened.guard.checkAll(false); else opened.guard.close();
       flush(record);
     },
-    recordSkillLoad: skill => { startedByPerson.add(skill.name); queue.push(() => skillLoadRow(skill, init.sessionId())); },
+    recordSkillLoad: (skill, nameAlone) => { startedByPerson.add(skill.name); queue.push(() => skillLoadRow(skill, init.sessionId(), nameAlone)); },
     writeWaiting: record => { queue.push(...open().guard.takeRows()); write(record); },
     offered: () => init.allow === undefined ? catalog.skills : catalog.skills.filter(skill => init.allow!.includes(skill.name))
   };

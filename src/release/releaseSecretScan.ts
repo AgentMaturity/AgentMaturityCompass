@@ -27,7 +27,7 @@ export type SecretScanReport = z.infer<typeof secretScanSchema>;
 
 /** One bounded scan includes the outer archive and its extracted npm members. */
 export const SECRET_SCAN_LIMITS = Object.freeze({
-  maxFileBytes: 16 * 1024 * 1024,
+  maxFileBytes: 64 * 1024 * 1024,
   maxTotalBytes: 512 * 1024 * 1024,
   maxEntries: 20_000,
   maxFindings: 500

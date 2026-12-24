@@ -1,6 +1,6 @@
 import { clock, day as dayOf } from "../look/dates.js";
 import { refused, ruled } from "../look/parts/aiRules.js";
-import { companyOf, nameOf, PLAN, PROGRAMS, SMALL } from "../chat/ais.js";
+import { calledOf, companyOf, known as remembered, modelOf, nameOf, PLAN, PROGRAMS, SMALL } from "../chat/ais.js";
 
 export const count = (n, thing) => `${["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"][n] ?? n} ${thing}${n === 1 ? "" : "s"}`;
 export const family = id => id.replace(/-(responses|audio)$/, "");
@@ -61,6 +61,10 @@ const words = (provider, name) => {
   return `Text goes to ${provider === PLAN ? "OpenAI" : name}.`;
 };
 
+/** One AI of the list by its id. Its company answers for an AI that changed its place or is out of the order. */
+export const pick = (list, id) => list.find(c => c.id === id) ?? list.find(c => id?.startsWith(c.id + ":"));
+
+/** Every AI in the order has a line of its own. A company without one there has one line too. */
 export function ais(s) {
   const order = s.about?.order ?? [], known = [...order, ...s.remembered ?? []];
   const costs = buckets(s.usage?.company);
@@ -71,17 +75,22 @@ export function ais(s) {
       list.push({ id: p.id, name: companyOf({ provider: p.id }), kind: "local" });
     }
   }
-  return list.map(c => {
+  return list.flatMap(c => {
+    const mine = order.filter(ai => family(ai.provider) === c.id && ai.model);
+    return (mine.length ? mine : [known.find(ai => family(ai.provider) === c.id && ai.model) ?? {}])
+      .map((choice, i, { length }) => ({ c, choice, extra: i > 0, several: length > 1 }));
+  }).map(({ c, choice, extra, several }) => {
     const id = c.id, p = s.can?.providers.find(one => one.id === id);
-    const rank = order.findIndex(ai => family(ai.provider) === id) + 1;
-    const choice = known.find(ai => family(ai.provider) === id && ai.model) ?? {};
+    const rank = order.indexOf(choice) + 1;
     const provider = choice.provider ?? id, model = choice.model ?? p?.models?.[0]?.id ?? null;
     const blocked = c.kind === PLAN ? Boolean(s.can && ruled(s.can)) : s.can?.providers.find(one => one.id === provider)?.refused === "rules";
     const stop = stopped(s, provider), price = costs.find(row => row.key === id);
-    return { ...c, provider, model, rank, stop, price, blocked, ai: nameOf({ provider, model }), text: blocked ? refused : words(id, c.name),
-      id: c.kind === PLAN ? PLAN : `${c.kind}:${id}`, icon: c.kind === PLAN ? "person" : c.kind === "local" ? "computer" : "key",
+    const one = remembered({ provider, model }), called = calledOf(one);
+    return { ...c, provider, model, rank, stop, price, blocked, extra, called, ai: called || (several ? modelOf(one) : nameOf(one)),
+      text: blocked ? refused : `${called ? `${modelOf(one)}. ` : ""}${words(id, c.name)}`,
+      id: (c.kind === PLAN ? PLAN : `${c.kind}:${id}`) + (extra ? `:${model}` : ""), icon: c.kind === PLAN ? "person" : c.kind === "local" ? "computer" : "key",
       pay: c.kind === PLAN ? "Your ChatGPT plan" : c.kind === "local" ? "No key needed" : "Pay as you go",
-      fig: stop || (id === PLAN ? "Only you" : price ? amount(price) : "") };
+      fig: stop || (id === PLAN ? "Only you" : price && !extra ? amount(price) : "") };
   }).sort((a, b) => (a.rank || Infinity) - (b.rank || Infinity));
 }
 

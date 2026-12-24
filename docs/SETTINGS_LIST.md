@@ -42,6 +42,96 @@ Off stops movement in AMC. Your computer can also turn movement off.
 - Without your choice: on
 - Counts: at once
 
+### Code in colours
+
+Words, texts and numbers of a program get colours of their own.
+
+- Name: `look.code-colours`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+
+### Wrap long lines of code
+
+On breaks a long line at the edge. Off lets you move the code sideways. Every block of code has its own tick for this.
+
+- Name: `look.code-wrap`
+- Can be: on or off
+- Without your choice: off
+- Counts: at once
+
+### Size of code
+
+How large the letters of code in an answer are.
+
+- Name: `look.code-size`
+- Can be: `small` (Small), `usual` (Usual), `large` (Large)
+- Without your choice: usual (Usual)
+- Counts: at once
+
+### Letters of code
+
+AMC brings letters for code. You can use the ones of your computer instead.
+
+- Name: `look.code-letters`
+- Can be: `amc` (The ones of AMC), `computer` (The ones of this computer)
+- Without your choice: amc (The ones of AMC)
+- Counts: at once
+
+### Time an answer took
+
+The line under an answer says how long it took, from your question to the end.
+
+- Name: `look.line-time`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+
+### Cost of an answer
+
+The line under an answer says what it cost, when AMC knows the price.
+
+- Name: `look.line-cost`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+
+### How much of the work you see
+
+What stands above an answer. A step that failed or was not allowed always stands there. The record always keeps every step.
+
+- Name: `look.steps`
+- Can be: `answer` (Only the answer), `short` (Short steps), `every` (Every step, and what the AI was thinking)
+- Without your choice: short (Short steps)
+- Counts: at once
+
+### While an answer is written
+
+What the page does when new words come. When you scroll up, it stays where you read.
+
+- Name: `look.follow`
+- Can be: `stay` (Stay at my question), `follow` (Follow the new words)
+- Without your choice: stay (Stay at my question)
+- Counts: at once
+
+### Voice
+
+The name of the voice that reads an answer aloud. Empty takes the usual one of this computer. More at an answer has the list.
+
+- Name: `look.voice`
+- Can be: up to 120 characters
+- Without your choice: nothing set
+- Counts: at once
+
+### Speed of the voice
+
+How fast an answer is read aloud. 1 is the usual speed.
+
+- Name: `look.voice-speed`
+- Can be: a number from 0.5 to 2
+- Without your choice: 1
+- Counts: at once
+
 ## Chat
 
 How your chats work.
@@ -54,6 +144,235 @@ More thinking can help with hard questions. It takes longer and can cost more. A
 - Can be: `auto` (The AI decides), `off` (No thinking), `low` (A little), `medium` (Medium), `high` (Hard), `max` (As hard as it can)
 - Without your choice: auto (The AI decides)
 - Counts: in new chats
+
+### Longest time of a command
+
+AMC stops a command of the AI after this time. A command in the background, such as a server, has its own time.
+
+With a short time, long tests or builds are stopped before they are done.
+
+- Name: `chat.command-time`
+- Can be: a number from 1 to 10 minutes
+- Without your choice: 10 minutes
+- Counts: in new chats
+
+### How much of an output the AI sees
+
+AMC leaves out the middle of a longer output. Less can cost less when you pay an AI by use.
+
+The AI can miss an error in the part that is left out.
+
+- Name: `chat.command-output`
+- Can be: `16` (16 KB), `32` (32 KB), `64` (64 KB)
+- Without your choice: 64 (64 KB)
+- Counts: in new chats
+
+### Your questions
+
+Questions that you keep in the chat, one on each line. Type / in an empty message to use one. A word in square brackets is a blank.
+
+- Name: `start.questions`
+- Can be: up to 50 entries
+- Without your choice: nothing set
+- Counts: at once
+
+### Order of your chats
+
+How AMC sorts the list of your chats. Pinned chats stand at the top in every order.
+
+- Name: `list.order`
+- Can be: `days` (By day), `name` (By name), `ai` (By AI), `copies` (Copies below their chat), `project` (By project)
+- Without your choice: days (By day)
+- Counts: at once
+
+### Hide the list of your chats
+
+The chat has the window for itself. The button Chats above it brings the list back.
+
+- Name: `list.hidden`
+- Can be: on or off
+- Without your choice: off
+- Counts: at once
+
+### Width of the list
+
+How much room the list of your chats takes beside the chat.
+
+- Name: `list.width`
+- Can be: `narrow` (Narrow), `normal` (Normal), `wide` (Wide)
+- Without your choice: normal (Normal)
+- Counts: at once
+
+### New chats may look things up on the web
+
+The AI searches when a question needs it. You can switch it on or off in every chat too. This counts for chats in the browser.
+
+The company of the AI chooses the search words from what you write. It takes money for each search.
+
+- Name: `ai.web`
+- Can be: on or off
+- Without your choice: off
+- Counts: in new chats
+
+## AIs and thinking
+
+Which AI answers, and how hard it thinks.
+
+### When my AI does not answer, go on with
+
+The next AI in your order answers when its company is ticked here. This works while the chat is open. Without a tick AMC asks you.
+
+These companies may get the whole chat, without a question.
+
+- Name: `ai.fallback`
+- Can be: up to 20 entries
+- Without your choice: nothing set
+- Counts: at once
+
+### Ask what is left when I open an AI on Connections
+
+OpenRouter and DeepSeek tell AMC how much money your key or your account has left. Without this you press a button there.
+
+The company gets a small question with your key each time. It costs nothing.
+
+- Name: `ai.show-left`
+- Can be: on or off
+- Without your choice: off
+- Counts: at once
+
+## Keyboard
+
+What the keys do.
+
+### What Enter does while the AI works
+
+Your message can wait for the answer, or go into the running work of a chat with a folder. Cmd or Ctrl with Enter does the other one once.
+
+- Name: `keys.while-busy`
+- Can be: `after` (After this answer), `now` (Into the running work)
+- Without your choice: after (After this answer)
+- Counts: at once
+
+## Privacy and history
+
+What AMC keeps, and for how long.
+
+### Put old chats away
+
+A chat without a new message for so long leaves the list on the page and stands under Put away. AMC deletes nothing and closes nothing.
+
+- Name: `list.put-away-after`
+- Can be: `30` (After 30 days), `90` (After 90 days), `365` (After a year), `never` (Never)
+- Without your choice: never (Never)
+- Counts: at once
+
+## What an AI may do
+
+Where AMC asks you first, and what it refuses.
+
+### Private chats
+
+Whether people may open a chat whose words AMC deletes when they end it.
+
+- Name: `rules.private-chats`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.retention.privateChats`. Only an owner changes it.
+
+### Warn from this risk
+
+Each text that goes to an AI or comes back gets a number for its risk, 0 to 100. From this number on AMC warns.
+
+- Name: `filter.warn-from`
+- Can be: a number from 1 to 100
+- Without your choice: 30
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `thresholds.warnAt`. Only an owner changes it.
+
+### Refuse from this risk
+
+From this number on AMC refuses the text, when the filter is set to Block. Otherwise it writes down that it would have.
+
+- Name: `filter.refuse-from`
+- Can be: a number from 1 to 100
+- Without your choice: 70
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `thresholds.blockAt`. Only an owner changes it.
+
+### Look for hidden orders
+
+Text that tells an AI to forget its rules.
+
+- Name: `filter.injection`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `rules.promptInjection`. Only an owner changes it.
+
+### Look for keys and passwords
+
+Text that speaks of keys, passwords or tokens.
+
+- Name: `filter.keys`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `rules.secretExposure`. Only an owner changes it.
+
+### Look for orders to delete
+
+Text that asks to delete, wipe or move something and names no approval.
+
+- Name: `filter.destroy`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `rules.destructiveAction`. Only an owner changes it.
+
+### Look for personal data in answers
+
+Mail addresses and numbers of cards in what an AI answers.
+
+- Name: `filter.personal`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `rules.piiLeakage`. Only an owner changes it.
+
+### Look for very long text
+
+Text that is much longer than usual.
+
+- Name: `filter.long`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/firewall/policy.json` under `rules.payloadAnomaly`. Only an owner changes it.
+
+## Tools and connections
+
+What an AI can use.
+
+### Line in your commits
+
+AMC puts this line at the end of every commit that you make here. It may say that an AI helped. Empty means no line.
+
+- Name: `code.commit-line`
+- Can be: up to 200 characters
+- Without your choice: nothing set
+- Counts: at once
+
+### Number of the chat in your commits
+
+On adds the number of the chat to every commit that you make here. With the number you find the signed record.
+
+Everybody who can read the commit sees the number, but not the chat.
+
+- Name: `code.commit-record`
+- Can be: on or off
+- Without your choice: off
+- Counts: at once
 
 ## Records and copies
 
@@ -100,3 +419,52 @@ When you tidy up, AMC also removes logs about itself that are bigger.
 - Without your choice: 50 MB
 - Counts: at once
 - For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.maintenance.maxLogFileMb`. Only an owner changes it.
+
+## This computer
+
+The version of AMC, and a check of its set-up.
+
+### Tell me when an answer is done
+
+For the chat in a terminal: after a long answer, and when AMC asks you something. Some terminals show no message.
+
+- Name: `terminal.notice`
+- Can be: `tone` (With a tone), `message` (With a message), `off` (Not at all)
+- Without your choice: tone (With a tone)
+- Counts: in new chats
+
+### Plain lines for a screen reader
+
+The chat in a terminal then writes only finished lines. No sign turns, no tone comes, and a change says added or removed.
+
+- Name: `terminal.screen-reader`
+- Can be: on or off
+- Without your choice: off
+- Counts: in new chats
+
+### Colours in the terminal
+
+With Never, AMC writes without colours. NO_COLOR and --no-color do the same for one command.
+
+- Name: `terminal.colour`
+- Can be: `terminal` (As the terminal does), `never` (Never)
+- Without your choice: terminal (As the terminal does)
+- Counts: at once
+
+### Start with the menu
+
+The command amc alone opens a menu. Off shows the score of the folder in its place.
+
+- Name: `terminal.menu`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+
+### Files open in
+
+The page with the changes of a chat has a button for each file. Choose what it does. With more than one JetBrains program, AMC opens the first one that it finds.
+
+- Name: `code.editor`
+- Can be: `folder` (Show in folder), `code` (VS Code), `cursor` (Cursor), `zed` (Zed), `sublime` (Sublime Text), `xcode` (Xcode), `jetbrains` (JetBrains)
+- Without your choice: folder (Show in folder)
+- Counts: at once

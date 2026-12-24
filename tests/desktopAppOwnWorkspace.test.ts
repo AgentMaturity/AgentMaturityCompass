@@ -11,6 +11,7 @@ import { desktopFile } from "../scripts/desktop/files.mjs";
 // The macOS app's own-workspace path (launch-studio.sh workspace), run against stubs: a Keychain kept in files by a fake
 // security(1), an amc that records what it got, and a console that answers POST /auth/login.
 
+// Six tests open a folder of the person. Only the Mac app does that (own-folder.sh), with the tools of macOS.
 const appSource = resolve("scripts/desktop/StudioApp.m");
 const dirs: string[] = [];
 const servers: Server[] = [];
@@ -367,7 +368,7 @@ function project(box: ReturnType<typeof sandbox>, name = `Größe "eins" o'zwei`
   return { folder, tools, env: (port: number) => ({ LANG: "en_US.UTF-8", AMC_APP_FOLDER: folder, SHELL: shell, CONSOLE_PORT: String(port), CONSOLE_PID: String(process.pid), AMC_STUDIO_PORT: String(port) }) };
 }
 
-test.skipIf(process.platform === "win32")("a folder of my own opens with its own people and Keychain entry, and its files keep their rights", async () => {
+test.skipIf(process.platform !== "darwin")("a folder of my own opens with its own people and Keychain entry, and its files keep their rights", async () => {
   const box = sandbox(), { folder, tools, env } = project(box);
   const server = await consoleServer(() => box.secret("amc-console", folder));
   const look = await box.run("info", env(server.port));
@@ -406,7 +407,7 @@ test.skipIf(process.platform === "win32")("a folder of my own opens with its own
   expect(people()).toHaveLength(1);
 }, 30_000);
 
-test.skipIf(process.platform === "win32")("a folder from the terminal keeps its rights, and says what to type when the app does not know its password", async () => {
+test.skipIf(process.platform !== "darwin")("a folder from the terminal keeps its rights, and says what to type when the app does not know its password", async () => {
   const box = sandbox(), { folder, env } = project(box);
   const server = await consoleServer(() => "a password that only the person knows");
   const records = join(folder, ".amc");
@@ -444,7 +445,7 @@ async function running(folder: string): Promise<{ child: ReturnType<typeof spawn
   return { child, port: await new Promise((done) => child.stdout!.once("data", (chunk) => done(String(chunk).trim()))) };
 }
 
-test.skipIf(process.platform === "win32")("leaving a folder stops the AMC of the app there, and leaves alone what a terminal started", async () => {
+test.skipIf(process.platform !== "darwin")("leaving a folder stops the AMC of the app there, and leaves alone what a terminal started", async () => {
   const box = sandbox(), { folder, tools, env } = project(box);
   const server = await consoleServer(() => "unused");
   const state = join(folder, ".amc", "studio", "state.json");
@@ -497,7 +498,7 @@ test.skipIf(process.platform === "win32")("AMC stops when its folder got another
   } finally { for (const child of live) child.kill("SIGKILL"); }
 }, 60_000);
 
-test.skipIf(process.platform === "win32")("a folder keeps to itself: its records, its Node.js and the page that opens", async () => {
+test.skipIf(process.platform !== "darwin")("a folder keeps to itself: its records, its Node.js and the page that opens", async () => {
   const box = sandbox(), { folder, env } = project(box);
   const server = await consoleServer(() => "unused");
   // Links among the records.
@@ -560,7 +561,7 @@ test.skipIf(process.platform === "win32")("a folder whose account is known and w
   expect((await box.run("leave", env(1))).status).toBe(0);
 }, 30_000);
 
-test.skipIf(process.platform === "win32")("an update ends the AMC that a terminal started from the files of the app", async () => {
+test.skipIf(process.platform !== "darwin")("an update ends the AMC that a terminal started from the files of the app", async () => {
   const box = sandbox(), { folder, env } = project(box);
   const server = await consoleServer(() => "unused");
   await box.run("workspace", env(server.port));
@@ -605,7 +606,7 @@ test.skipIf(process.platform === "win32")("the launcher refuses folders that are
   expect(existsSync(join(folder, "gone"))).toBe(false);
 }, 30_000);
 
-test.skipIf(process.platform === "win32")("a shell that does not answer holds the start up only for a moment and does not go on", async () => {
+test.skipIf(process.platform !== "darwin")("a shell that does not answer holds the start up only for a moment and does not go on", async () => {
   const box = sandbox(), { env } = project(box);
   const server = await consoleServer(() => "unused");
   writeFileSync(join(box.dir, "stubs", "my-shell"), `#!/bin/sh\ntrap '' TERM\necho $$ > "${box.dir}/shell-pid"\nwhile :; do sleep 1; done\n`, { mode: 0o755 });

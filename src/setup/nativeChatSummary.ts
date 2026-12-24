@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { sessionDetailLines } from "./nativeChatFailure.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
 import type { ChatContextReading } from "./nativeChatDisplay.js";
@@ -100,4 +101,11 @@ export function renderStatusLines(input: { readonly scope: readonly string[]; re
   if (input.resume !== null) lines.push(`Continue in this folder: ${input.resume}`);
   if (input.verify !== null) lines.push(`Check the record: ${input.verify}`);
   return lines;
+}
+
+/** /status lines about the workspace tools, from this process's own readiness check. */
+export function toolsetNotes(readiness: ToolsetReadiness): string[] {
+  const confinement = toolsetConfinementNotice(readiness);
+  return [`Tool writes are scoped to: ${readiness.writeScope.length > 0 ? readiness.writeScope.join(", ") : "(nothing)"}.`,
+    `Action policy: ${readiness.actionPolicy}.`, ...(confinement === null ? [] : [confinement])];
 }

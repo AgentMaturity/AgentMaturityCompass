@@ -512,11 +512,20 @@ describe("review fixes on the real loop", () => {
     expect(readAgentRunSummary(f.harness.dir, f.harness.sessionId, "idle").requests).toBe(3);
   });
 
-  test("L2: background work still running means no check and no pass", async () => {
+  test("L2: with background work still running the checks run once and a pass does not count as one", async () => {
     const f = fixture([write("fixed\n"), textStep("Done.")]);
     await run(f, plan(), 20, ["Make it."], undefined, { ...f.tools, hasBackgroundWork: () => true });
+    expect(checkStarts(f)).toHaveLength(1);
+    expect(checks(f).map(row => [row.status, row.reason, row.passedBeside])).toEqual([["changed-unchecked", "background-work-running", true]]);
+    expect(describeTurnCheck(checks(f)[0]!)).toBe("Turn 1 ran 1 action that can change files. Your checks passed while a background command was running, so they do not count as passed.");
+    f.harness.finish();
+    expect(turnVerificationErrors(f.harness.events())).toEqual([]);
+  });
+
+  test("L2: a server that runs on starts no check in a turn that changes nothing", async () => {
+    const f = fixture([textStep("Done.")]);
+    await run(f, plan(), 20, ["What is this?"], undefined, { ...f.tools, hasBackgroundWork: () => true });
     expect(checkStarts(f)).toHaveLength(0);
-    expect(checks(f).map(row => [row.status, row.reason])).toEqual([["changed-unchecked", "background-work-running"]]);
     expect(describeTurnCheck(checks(f)[0]!)).toContain("background work");
   });
 

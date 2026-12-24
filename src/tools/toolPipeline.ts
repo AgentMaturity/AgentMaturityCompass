@@ -85,6 +85,11 @@ export const RUN_CODE_TOOL = "run_code";
  * between another's check and its write, and the resulting file is neither of the edits asked for. The native seam runs
  * these as step barriers; the pipeline also serializes their bodies, so a Code Mode sub-call (whose `run_code` is a
  * parallel read) meets the same invariant (PXB-15).
+ *
+ * A background command (job_start) waits for its turn and gives it back at once; otherwise every change would wait until a
+ * development server ends. The edit tool still refuses a file that changed since the model read it. What remains: such a
+ * command can write a file in the moment between that check and the write of the edit tool. The rows of both say so
+ * (`beside`).
  */
 export const EXCLUSIVE_CLASSES: ReadonlySet<string> = new Set(["WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "IDENTITY"]);
 
@@ -140,6 +145,8 @@ const lostEvidence = (error: unknown): string =>
 
 export class ToolPipeline {
   private readonly gates: BoundApprovalGate[] = [];
+  /** Commands that run on in the background: how many run now, and how many ever started. */
+  private background = { running: 0, started: 0 };
   /** Settles when the last queued exclusive-class body has finished (see `writeTurn`). */
   private writeTail: Promise<void> = Promise.resolve();
   /** Set by the first failed record (P1-78); from then on every call is refused before any stage runs. */
@@ -167,7 +174,24 @@ export class ToolPipeline {
   /** Why a person says yes to every call of this tool first, whatever a gate asks about: the organisation floor or the agent's own rules. Null: no such reason. */
   needsPerson(name: string, agentId: string): string | null {
     const definition = this.init.registry.visible(agentId).get(name);
+    // The gate leaves this start to the question about its command (approvalGate.ts); a signed plan wants a yes for the start as well.
+    if (name === "job_start" && definition !== undefined && this.init.boundApprovalRequiredFor?.has(definition.actionClass)) return "The signed plan asks a person before each call of this kind.";
     return definition === undefined ? null : this.init.managedApproval?.({ name: definition.name, agentId, actionClass: definition.actionClass } as ToolExecution) ?? null;
+  }
+
+  /** The signed rule that lets this call of a chat run without a question, or null. What is stricter than the gate of the chat keeps its question. */
+  signedRule(input: Pick<ToolCallInput, "name" | "agentId" | "arguments" | "parentToken">): string | null {
+    const definition = forCall(this.init.registry.visible(input.agentId).get(input.name), input.arguments), asking = definition === undefined ? [] : this.gates.filter((gate) => gate.gates(definition));
+    if (definition === undefined || asking.length === 0 || (input.parentToken ?? null) !== null || !this.authorizes(definition) || this.init.approvalRequiredFor?.has(definition.actionClass)
+      || this.init.boundApprovalRequiredFor?.has(definition.actionClass) || this.needsPerson(input.name, input.agentId) !== null) return null;
+    const rules = asking.map((gate) => gate.signedRule?.({ name: definition.name, arguments: input.arguments }) ?? null);
+    return rules.includes(null) ? null : rules[0]!;
+  }
+
+  /** Whether a person is asked before a call of this tool. */
+  asksFirst(name: string, agentId: string): boolean {
+    const definition = this.init.registry.visible(agentId).get(name);
+    return definition !== undefined && this.gates.some(gate => gate.gates({ name, actionClass: definition.actionClass }));
   }
 
   /** UX-03: the guards' refusal before anyone is asked, or null to ask (a route or schema refusal is reported when it runs). */
@@ -241,7 +265,8 @@ export class ToolPipeline {
       const callId = input.callId ?? randomUUID();
       const gate = [...this.gates].reverse().find((candidate) => candidate.gates({ name: definition.name, actionClass: definition.actionClass }));
       // Approved: a top-level call the gate granted carries its approvals; a sub-call under a bound gate is asked before it binds.
-      const approved = (input.authority?.approvalRequestIds.length ?? 0) > 0 || (gate !== undefined && (input.parentToken ?? null) !== null);
+      const granted = (input.authority?.approvalRequestIds.length ?? 0) > 0, signedRule = granted ? null : this.signedRule({ ...input, arguments: args });
+      const approved = granted || signedRule !== null || (gate !== undefined && (input.parentToken ?? null) !== null);
       const draft: ToolExecution = {
         token: `tok_${randomUUID()}`,
         callId,
@@ -253,9 +278,11 @@ export class ToolPipeline {
         actionClass: definition.actionClass,
         requestedMode: input.requestedMode,
         effectiveMode: this.entryMode(definition, input, approved),
+        ...(signedRule === null ? {} : { signedRule }),
         arguments: args,
         parentToken: input.parentToken ?? null,
         ...(input.ownerStep === undefined ? {} : { ownerStep: Object.freeze({ ...input.ownerStep }) }),
+        ...(input.background === undefined ? {} : { background: Object.freeze({ ...input.background }) }),
         ...(input.argumentCoercions === undefined ? {} : { argumentCoercions: input.argumentCoercions }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
         ...(input.onApprovalWait === undefined ? {} : { onApprovalWait: input.onApprovalWait })
@@ -278,6 +305,8 @@ export class ToolPipeline {
       selectedDefinitions.set(execution, definition);
       selectedAvailability.set(execution, available);
       const release = await this.writeTurn(definition.actionClass, draft.signal);
+      if (input.background !== undefined) release?.();
+      const { running, started } = this.background;
       let outcome: ToolOutcome;
       try {
         outcome = release === null ? notDispatched()
@@ -295,6 +324,9 @@ export class ToolPipeline {
         release?.();
         selectedDefinitions.delete(execution);
         selectedAvailability.delete(execution);
+      }
+      if (outcome.denied === null && EXCLUSIVE_CLASSES.has(definition.actionClass) && (running > 0 || this.background.started > started)) {
+        outcome = { ...outcome, beside: input.background === undefined ? "a background command was running" : "other changes did not wait for it" };
       }
       try {
         if (this.init.record !== undefined) {
@@ -431,7 +463,7 @@ export class ToolPipeline {
       return { refused: reason === null ? null : { stage: "authorization", reason, guardLabel: null }, context: null, bound: null, required: false };
     }
     const context: AuthorizationContext = { ...(this.init.authorizationContext?.() ?? {}), ...(authority ? { authority } : {}) };
-    const required = managed ?? (asking !== undefined || (this.init.boundApprovalRequiredFor?.has(draft.actionClass) ?? false));
+    const required = managed ?? ((asking !== undefined && draft.signedRule === undefined) || (this.init.boundApprovalRequiredFor?.has(draft.actionClass) ?? false));
     return { refused: null, context, bound: bindAuthorization(draft, context), required };
   }
 
@@ -665,9 +697,13 @@ export class ToolPipeline {
     return this.dispatchJournaled(journal, execution, body, action, authorization);
   }
 
-  private dispatch(execution: ToolExecution, body: ToolBody, { bound, context }: CallAuthorization): ReturnType<ToolBody> {
-    return dispatchWithSecretScope(execution, body, () => Boolean(bound?.ok && context &&
-      selectedAvailability.get(execution)?.() === true && activeEffectStillAllowed(bound.record, execution, context)));
+  private async dispatch(execution: ToolExecution, body: ToolBody, { bound, context }: CallAuthorization): Promise<ToolBodyResult> {
+    const own = execution.background === undefined ? 0 : 1;
+    this.background = { running: this.background.running + own, started: this.background.started + own };
+    try {
+      return await dispatchWithSecretScope(execution, body, () => Boolean(bound?.ok && context &&
+        selectedAvailability.get(execution)?.() === true && activeEffectStillAllowed(bound.record, execution, context)));
+    } finally { this.background = { ...this.background, running: this.background.running - own }; }
   }
 
   /** Run the body after `started`, then record `completed` or `outcome_unknown`. Never retried, never replayed. */

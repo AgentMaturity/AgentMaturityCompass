@@ -5,7 +5,7 @@ import { BUSY_MAC, startBrowser } from "./standIn.js";
 
 const LINES = Array.from({ length: 120 }, (_, index) => `Line ${index + 1} of the answer.`);
 
-if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat on paper", { timeout: BUSY_MAC }, () => {
+describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("a chat on paper", { timeout: BUSY_MAC }, () => {
   let browser: Browser;
   beforeAll(async () => { browser = await startBrowser(); });
   afterAll(() => browser.close());

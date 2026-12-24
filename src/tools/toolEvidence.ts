@@ -152,6 +152,9 @@ export function toolEvidenceFor(execution: RecordedToolCall, outcome: ToolOutcom
     parentToken: execution.parentToken,
     callId: execution.callId,
     ...(execution.ownerStep === undefined ? {} : { ownerStep: execution.ownerStep }),
+    // The rule stands where the request of a person stands otherwise, with the fingerprint of the signed list that holds it.
+    ...(execution.signedRule === undefined ? {} : { signedRule: execution.signedRule, signedRuleList: execution.authorization?.record.policy.toolsConfigDigest ?? null }),
+    ...(outcome.beside === undefined ? {} : { beside: outcome.beside }),
     // The record this call ran (or was refused) under, on every row (P1-02).
     ...(execution.authorization === undefined ? {} : {
       authorizationId: execution.authorization.authorizationId,

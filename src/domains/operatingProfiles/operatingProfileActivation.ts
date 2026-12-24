@@ -26,6 +26,7 @@ import { controlNoteFields } from "../../governor/controlNote.js";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../../mode/mode.js";
 import { loadOpsPolicy, opsPolicyPath, opsPolicySchema, signOpsPolicy, verifyOpsPolicySignature, type OpsPolicy } from "../../ops/policy.js";
+import { commandListWeakenings, withoutCommandLists } from "../../rules/commandLists.js";
 import {
   defaultRuntimeFirewallPolicy,
   loadRuntimeFirewallPolicy,
@@ -112,7 +113,7 @@ const APPROVAL_RULES: Rules = [
   [/^defaults\.simulateAlwaysAllowed$/, TRUE_WEAKER],
   [/\.requiredApprovals$/, FLOOR],
   [/\.requireDistinctUsers$/, FALSE_WEAKER],
-  [/\.rolesAllowed$/, ADDED_WEAKER],
+  [/\.(rolesAllowed|ownYesFor)$/, ADDED_WEAKER],
   [/\.ttlMinutes$/, CEILING],
   ...ASSURANCE_RULES
 ];
@@ -126,8 +127,12 @@ const TOOLS_RULES: Rules = [
   [/^allowedTools\[[^\]]+\]$/, ADDED_WEAKER],
   [/\]\.allow\.\w+$/, ADDED_WEAKER],
   [/\]\.deny\.\w+$/, REMOVED_WEAKER],
+  [/\]\.nativeSandbox\.hiddenNames$/, REMOVED_WEAKER],
+  [/\]\.questions\.skip$/, ADDED_WEAKER],
+  [/\]\.questions\.always$/, REMOVED_WEAKER],
   [/\]\.maxBytes$/, CEILING],
   [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER],
+  [/\]\.nativeSandbox\.homeReading$/, REMOVED_WEAKER],
   [/^contentGuard$/, REMOVED_WEAKER], // HL-06: a profile that drops the write-content guard weakens; one that adds it does not
   // HL-09: dropping checks, the watch block or a watch entry weakens (an edited check reads as one dropped); adding does not.
   [/^afterEdits(\.checks|\.watch(\.(paths|tests))?)?$/, REMOVED_WEAKER],
@@ -145,6 +150,7 @@ const ACTION_RULES: Rules = [
 ];
 const OPS_RULES: Rules = [
   [/^retention\.(prunePayloadsAfterDays|keepArchiveSegmentsDays)$/, FLOOR],
+  [/^retention\.privateChats$/, TRUE_WEAKER], // it only closes private chats, so false is the stricter value
   [/^retention\.pruneGuardEventsAfterDays$/, { kind: "floor", absent: Infinity }], // absent: never pruned
   [/^(encryption\.(blobEncryptionEnabled|reencryptOnRotate)|backups\.requireEncryptedBackups)$/, FALSE_WEAKER],
   [/^(encryption\.keyRotationDays|backups\.maxBackupAgeDaysWarning)$/, CEILING],
@@ -238,7 +244,7 @@ const toolKey = (tool: ToolDefinition): string => (tool.context?.kind === "mcp" 
  */
 const withoutNotes = <T extends object>(control: T): T =>
   Object.fromEntries(Object.entries(control).filter(([field]) => !(field in controlNoteFields))) as T;
-const keyedTools = (config: ToolsConfig) => ({ ...config.tools, allowedTools: keyed(config.tools.allowedTools.map(withoutNotes), toolKey) });
+const keyedTools = (config: ToolsConfig) => ({ ...config.tools, allowedTools: keyed(config.tools.allowedTools.map((tool) => withoutCommandLists(withoutNotes(tool))), toolKey) });
 const keyedActions = (policy: ActionPolicy) => ({ ...policy, actions: keyed(policy.actions.map(withoutNotes), (rule) => rule.actionClass) });
 
 /** Effective rule per action class (a missing class falls back to the default rule), plus every removed rule. */
@@ -256,7 +262,8 @@ function approvalWeakenings(current: ApprovalPolicy, next: ApprovalPolicy): stri
 /** What one signed config loses from one version to the next, by the rules that activation applies. */
 export const configWeakenings = {
   approvalPolicy: approvalWeakenings,
-  tools: (before: ToolsConfig, after: ToolsConfig): string[] => weakenings("tools", TOOLS_RULES, keyedTools(before), keyedTools(after)),
+  firewall: (before: RuntimeFirewallPolicy, after: RuntimeFirewallPolicy): string[] => weakenings("firewall", FIREWALL_RULES, before, after),
+  tools: (before: ToolsConfig, after: ToolsConfig): string[] => [...weakenings("tools", TOOLS_RULES, keyedTools(before), keyedTools(after)), ...commandListWeakenings(before, after)],
   actionPolicy: (before: ActionPolicy, after: ActionPolicy): string[] => weakenings("actionPolicy", ACTION_RULES, keyedActions(before), keyedActions(after)),
   opsPolicy: (before: OpsPolicy, after: OpsPolicy): string[] => weakenings("opsPolicy", OPS_RULES, before.opsPolicy, after.opsPolicy)
 } as const;
@@ -377,7 +384,7 @@ function planActivation(workspace: string, profile: OperatingProfile, agentId: s
       config: "firewall",
       path: runtimeFirewallPolicyPath(workspace),
       bytes: null,
-      write: () => writeRuntimeFirewallPolicy({ workspace, mode: firewall.mode, failClosedOnMissingPolicy: firewall.failClosedOnMissingPolicy }).signaturePath
+      write: () => writeRuntimeFirewallPolicy({ workspace, usualLevels: true, mode: firewall.mode, failClosedOnMissingPolicy: firewall.failClosedOnMissingPolicy }).signaturePath
     }
   ];
   return { planned, widenings, notesDropped: notesDropped(currentTools, currentAction) };

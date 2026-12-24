@@ -4,7 +4,7 @@
 import { stamp } from "./home/facts.js";
 import { apiDownload, apiGet, applyRoleGates, getCurrentUser, withBase } from "./api.js";
 import { esc, moreInfo } from "./pageKit.js";
-import { count as many, el, visible, words } from "./hpKit.js";
+import { count as many, el, readApi, visible, words } from "./hpKit.js";
 
 const OUTCOMES = { "no result recorded": "not finished, or no result recorded yet", OK: "ran", DENIED: "refused, did not run", ERROR: "failed", CANCELLED: "cancelled", TOOL_OUTCOME_UNKNOWN: "may have run (outcome unknown)" };
 const ABOUT = "Every chat or run of the agent, from a terminal or this console. Each action is listed with its result and who approved it. \"Export for auditor\" saves the signed record of one session; an auditor can check it with amc-verify, without AMC.";
@@ -64,9 +64,21 @@ function sessionHtml(session) {
     <div class="row wrap agent-session-buttons">
       <button type="button" class="secondary" data-export="json" data-roles="AUDITOR,OWNER" data-session="${id}">Export for auditor</button>
       <button type="button" class="secondary" data-export="html" data-roles="AUDITOR,OWNER" data-session="${id}">Readable page</button>
+      <button type="button" class="secondary" data-reached data-session="${id}">Show web sites</button>
     </div>
     <p class="muted agent-session-result" role="status"></p>
   </li>`;
+}
+
+/** Which web sites the commands and web tools of one chat reached (src/sandbox/egress/reachedList.ts), as text nodes. */
+async function showReached(button) {
+  const result = button.closest(".agent-session").querySelector(".agent-session-result");
+  button.disabled = true;
+  try {
+    const { sentence, gaps, sites, more } = await readApi(`/api/v1/fence/reached?session=${encodeURIComponent(button.dataset.session)}`);
+    result.textContent = visible([sentence, ...gaps, ...sites.map((one) => `${one.site}${one.port === 443 ? "" : `:${one.port}`}: ${one.what}`), more > 0 ? `There were ${more} more.` : ""].filter(Boolean).join(" "));
+  } catch (error) { result.textContent = error.message; }
+  finally { button.disabled = false; }
 }
 
 /** The server refuses an export to any other role (src/api/accessPolicy.ts); an admin-token session is decided there. */
@@ -135,6 +147,8 @@ export async function renderAgentSessionsInto(root, agentId, limit = 10, { after
   }
   applyRoleGates(section);
   section.addEventListener("click", async (event) => {
+    const asked = event.target.closest("button[data-reached]");
+    if (asked) return void showReached(asked);
     const button = event.target.closest("button[data-export]");
     if (!button) return;
     const format = button.dataset.export;

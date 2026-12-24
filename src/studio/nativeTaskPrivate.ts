@@ -4,7 +4,7 @@
  * first message. Nothing here deletes anything: a person presses "End it".
  */
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
-import { loadOpsPolicy } from "../ops/policy.js";
+import { loadOpsPolicy, privateChatsAllowed } from "../ops/policy.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { sessionPayloadCap } from "../session/sessionPayloadCap.js";
 import type { ChatAi } from "../settings/chatSettings.js";
@@ -20,6 +20,7 @@ const refuse = (code: string, message: string): never => { throw new NativeTaskS
 const KEPT = "The rules of this folder keep every chat, so there are no private chats here.";
 
 function assertRulesAllowIt(workspace: string): void {
+  if (!privateChatsAllowed(workspace)) refuse("PRIVATE_OFF", "The owner of this folder allows no private chats.");
   let kept: boolean, readable: boolean;
   try {
     kept = regulatedLeaseProfile(workspace).regulated || keptDays(workspace) > 0 || isHeld(workspace);

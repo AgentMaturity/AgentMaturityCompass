@@ -89,7 +89,7 @@ function accepts({ control }: { readonly control: SettingControl }): string {
     case "choice": return `It can be ${Object.keys(control.values).join(", ")}.`;
     case "number": return `It can be a number from ${control.min} to ${control.max}${control.step === undefined || control.step === 1 ? "" : ` in steps of ${control.step}`}.`;
     case "text": return control.form?.words ?? `It can have ${control.longest} characters.`;
-    case "list": return `It can have ${control.most} different entries of ${control.longest} characters.`;
+    case "list": return control.values !== undefined ? `It can have any of ${Object.keys(control.values).join(", ")}.` : `It can have ${control.most} different entries of ${control.longest} characters.`;
     case "map": return `It can have ${control.most} entries of ${control.longest} characters.`;
   }
 }

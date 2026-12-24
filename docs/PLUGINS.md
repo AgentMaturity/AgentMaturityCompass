@@ -1,5 +1,8 @@
 # Plugin Development Guide
 
+The page **Add-ons** also holds the plugins for Claude Code, which bring skills and commands for your AIs. Those are
+explained in [Skills](NATIVE_SKILLS.md#claude-code-plugins). This guide is about add-ons for AMC itself.
+
 ## Overview
 
 AMC plugins are **content-only** extension bundles. They do not run code. This is a deliberate security decision. Plugins extend AMC through declarative assets: assurance packs, policy configurations, compliance maps, adapters, and more.
@@ -229,6 +232,8 @@ amc plugin print <file>                               # Inspect package contents
 amc plugin init                                # Initialize plugin workspace
 amc plugin workspace-verify                    # Verify all installed plugins
 amc plugin list                                # List installed plugins
+amc plugin off <name>                          # Stop an add-on and keep it
+amc plugin on <name>                           # Ask to use it again (needs approval)
 ```
 
 ### Install Lifecycle (Dual Control)
@@ -245,7 +250,30 @@ amc plugin execute --approval-request <id>
 
 ## Console
 
-In **Connections**, switch to **Pro** and choose **Plugins** (`/console/plugins`). Enter the registry and search text, then choose **Browse**. An owner can request **Install**, **Upgrade** or **Remove**. After review in **Approvals**, enter the request ID and choose **Run approved action**. The terminal equivalent is `amc plugin execute --approval-request <id>`. **Show local diff hint** does not check compatibility.
+In **Connections**, open **Add-ons** (`/console/plugins`) and switch to **Pro**. The part **Add-ons for AMC** has one card for each add-on that you have. The card names its maker, its version, the place that it came from and what it changes in AMC.
+
+1. Press **Look for new ones**. AMC asks the places in your signed list then, and not before. A place that gives no answer is named.
+2. Press **Ask to add it**, or on a card **Upgrade** or **Remove it**. AMC fetches the package, checks it and writes a request. Nothing changes yet.
+3. The people who approve decide in **Approvals**. The request on the page Add-ons says what the add-on changes and how many people said yes.
+4. When enough people said yes, press **Finish it**.
+
+In a terminal, step 4 is `amc plugin execute --approval-request <id>`.
+
+AMC offers **Upgrade** only for a newer version from the same place and with the key of the same maker, and it refuses anything else that has the same short name. To use an add-on from another place or maker, remove yours first. When several places have the same short name, `amc marketplace install` asks for the whole id, such as `registry:<place>:<short name>`.
+
+The switch on a card stops an add-on and keeps it. AMC then loads nothing of it, and its code does not run. What runs already keeps the old state until it starts again.
+
+- Off counts at once, with an owner's password, when the add-on brings no rules and no tests. Otherwise it becomes a request like **Remove it**.
+- On is always a request, like adding one.
+- Another version of an add-on that is off stays off.
+- In a terminal: `amc plugin off <name>` and `amc plugin on <name>`.
+- An AMC from before this switch does not know it and would use the add-on again.
+
+What a card says about changes covers only what AMC uses today: ways to start an outside agent, kinds of agents and fields of work, and code. AMC checks the rules, tests, templates and other texts of an add-on, and does not use them yet.
+
+You set the places from a file, with `amc plugin registries-apply --file <file>`. **Show what comes with AMC** lists the tests and rules that AMC brings itself.
+
+A card shows a name and a description when the place writes them into its list: `amc plugin registry publish --words`. An AMC from before this option refuses such a list, so use it once everybody who reads the place has a newer one. Without it, the card shows the short name.
 
 ### Connect a tool or message channel
 

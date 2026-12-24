@@ -12,13 +12,15 @@ import { admissionActs, ask, halt } from "./chat/ask.js";
 import { atActs, atSign, findFile } from "./chat/atFile.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
+import { stopWaiting } from "./chat/later.js";
 import { enterLooks, finderActs } from "./chat/finder.js";
-import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
+import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { column, columnLook, find, firstWords, nameOfChat } from "./chat/list.js";
 import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { acts as menuActs, hold, mayGo, takeFiles } from "./chat/menus.js";
+import { acts as kindActs, kinds } from "./chat/kinds.js";
 import { newsActs, noteNews, watchOthers } from "./chat/news.js";
 import { notPrivate, privateActs, promise, stillOpen } from "./chat/private.js";
 import { projectActs } from "./chat/project.js";
@@ -89,7 +91,7 @@ async function load() {
     const start = stateFor(state, chat);
     if (!chat && start.notice) history.replaceState(history.state, "", chatLocation("new")); // the person chooses the folder again
     return { ...state, ...start, ...(id === "codex" && { ai: helper }),
-      work: folder || start.work || Boolean(chat && params.has("agent") && !chat.task.terminal), ...(chosen && !start.notice && { folder: chosen, web: false }),
+      work: folder || start.work || Boolean(chat && params.has("agent") && !chat.task.terminal), ...(folder && { web: false }), ...(chosen && !start.notice && { folder: chosen }),
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
@@ -128,9 +130,11 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
   ${btn(role.label, { to: role.to, go: true })}
   <p class="small">An owner can give you the role Operator. Then you can chat here.</p></div>`;
 
+const usualNote = (text, damaged) => text && html`<p class="small" role="status">${text}${damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
+
 const fresh = (view, me) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${bar(view, true)}${keepMyWork(me)}
+  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${bar(view, true)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}
@@ -226,6 +230,7 @@ function mount(main, api) {
     forgetResults();
     silence();
     shutMade();
+    stopWaiting();
     person = null;
   }, { once: true });
   addEventListener("offline", () => {
@@ -297,8 +302,9 @@ function seek(target, api) {
   } else if (target.matches("[data-seek]")) {
     const wanted = target.value.trim().toLowerCase();
     const lines = offeredLines(target);
+    const words = target.dataset.seek === "name" ? (line) => line.querySelector("strong").textContent.toLowerCase() : wordsOf; // a price is no name
     for (const line of lines) {
-      line.hidden = !wordsOf(line).includes(wanted);
+      line.hidden = !words(line).includes(wanted);
       const row = line.closest(".c-mine"); // with the button beside it
       if (row) row.hidden = line.hidden;
     }
@@ -312,6 +318,7 @@ function seek(target, api) {
 /* ---- the presses ---- */
 
 const acts = {
+  ...kindActs,
   async decide(step, button, api) {
     await decide(step, button, api);
     await look();

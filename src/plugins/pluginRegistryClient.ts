@@ -9,6 +9,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { registryEntryPath } from "../registry/staticRegistry.js";
 import { verifyPluginPackage } from "./pluginPackage.js";
+import { makerWords } from "./pluginIdentifiers.js";
 import { admitKey, loadTrustContext, untrustedReasons, withPins, type TrustContext } from "../trust/index.js";
 import {
   pluginRegistryIndexSchema,
@@ -46,10 +47,13 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+/** A place that does not answer must not keep the others waiting. */
+const LIST_MS = 20_000;
+
 async function readTextFromRegistry(base: string, relPath: string, workspace?: string): Promise<string> {
   if (isHttp(base)) {
     const url = joinUrl(base, relPath);
-    const request: RequestInit = { method: "GET", redirect: "manual" };
+    const request: RequestInit = { method: "GET", redirect: "manual", signal: AbortSignal.timeout(LIST_MS) };
     checkScopedEgress(workspace, "network-tool", url, { dataClasses: null, purpose: null });
     const response = await fetch(url, request);
     if (!response.ok) {
@@ -99,6 +103,14 @@ function verifyRegistryIndexSignature(params: {
     return verified ? { ok: true } : { ok: false, reason: "index signature verification failed" };
   } catch (error) {
     return { ok: false, reason: String(error) };
+  }
+}
+
+/** An error can quote what a place sent. Its hidden signs do not reach a terminal or a page. */
+async function inPlainWords<T>(work: Promise<T>): Promise<T> {
+  try { return await work; } catch (error) {
+    if (!(error instanceof Error) || !/[^\P{Cc}\n\t]|\p{Cf}/u.test(error.message)) throw error;
+    throw new Error(makerWords(error.message, 1_000), { cause: error });
   }
 }
 
@@ -171,14 +183,16 @@ export function registryTrust(pinnedRegistryPubkeyFingerprint: string): TrustCon
   return withPins(loadTrustContext(), [{ keyId: pinnedRegistryPubkeyFingerprint, purposes: ["artifact-seal"], origin: "pinned registry fingerprint" }]);
 }
 
-export async function resolveRegistryPackage(params: {
+interface RegistryPackageWanted {
   registryBase: string;
   pluginRef: string;
   /** Required: a registry.pub nobody pinned is refused (P0-09). */
   pinnedRegistryPubkeyFingerprint: string;
   allowPluginPublishers?: string[];
   allowRiskCategories?: Array<"LOW" | "MEDIUM" | "HIGH" | "CRITICAL">;
-}): Promise<ResolvedRegistryPackage> {
+}
+export function resolveRegistryPackage(params: RegistryPackageWanted): Promise<ResolvedRegistryPackage> { return inPlainWords(resolvePackage(params)); }
+async function resolvePackage(params: RegistryPackageWanted): Promise<ResolvedRegistryPackage> {
   const rawWorkspace = getWorkspaceScope();
   const workspace = rawWorkspace?.trim() ? resolve(rawWorkspace) : rawWorkspace;
   const { registryBase, pluginRef, pinnedRegistryPubkeyFingerprint,
@@ -261,7 +275,7 @@ export async function browseRegistry(params: {
   const rawWorkspace = getWorkspaceScope();
   const workspace = rawWorkspace?.trim() ? resolve(rawWorkspace) : rawWorkspace;
   const { registryBase, query: queryRaw, trust } = params;
-  const { index, registryPub } = await fetchRegistryIndex(registryBase, trust, workspace);
+  const { index, registryPub } = await inPlainWords(fetchRegistryIndex(registryBase, trust, workspace));
   const query = (queryRaw ?? "").trim().toLowerCase();
   const filtered = query.length === 0
     ? index.plugins
@@ -270,14 +284,17 @@ export async function browseRegistry(params: {
         row.versions.some((version) => version.publisherFingerprint.toLowerCase().includes(query))
       );
   return {
-    registryId: index.registry.id,
+    registryId: makerWords(index.registry.id, 200),
     registryFingerprint: sha256Hex(Buffer.from(registryPub, "utf8")),
     plugins: filtered
       .slice()
       .sort((a, b) => a.id.localeCompare(b.id))
-      .map((row) => ({
+      .map(({ name, about, ...row }) => ({
         ...row,
-        versions: row.versions.slice().sort((a, b) => compareVersions(a.version, b.version))
+        // The signature covers the words as they were written, so they are cleaned here, after the check.
+        ...(name && makerWords(name, 200) && { name: makerWords(name, 200) }),
+        ...(about && makerWords(about, 600) && { about: makerWords(about, 600) }),
+        versions: row.versions.map((one) => ({ ...one, url: makerWords(one.url, 2_000) })).sort((a, b) => compareVersions(a.version, b.version))
       }))
   };
 }

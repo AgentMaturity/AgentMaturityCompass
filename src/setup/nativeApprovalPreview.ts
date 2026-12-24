@@ -7,6 +7,7 @@ import { HIDDEN_APPROVAL_CHARACTERS } from "../utils/terminalEscape.js";
  * act on is written as a visible `\uXXXX`, and the preview then counts as incomplete.
  */
 import { readShellCommand } from "../enforce/shellCommandJudge.js";
+import { backgroundWords } from "../jobs/backgroundCommand.js";
 import { normalizeArguments } from "../actions/normalizeArguments.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import type { ApprovalAskDisplay } from "../approvals/seam/approvalSeamTypes.js";
@@ -20,12 +21,15 @@ export interface ReportedCall {
   readonly toolName: string;
   readonly rawArguments?: string;
   readonly arguments?: Readonly<Record<string, unknown>>;
+  /** See `ApprovalAskDisplay`. */
+  readonly backgroundMs?: number;
 }
 
 /** Past this the run reports no arguments, and the prompt says the call cannot be shown. */
 const MAX_REPORTED_CALL_BYTES = 256 * 1024;
 const MAX_SHOWN_LINES = 120;
 const MAX_LINE_CHARS = 400;
+const WRAP = 100;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -45,7 +49,8 @@ export function parseReportedCall(value: unknown): ReportedCall | null {
   if (!isRecord(value) || typeof value.toolName !== "string" || value.toolName.length === 0 || value.toolName.length > 256) return null;
   if (value.rawArguments !== undefined && typeof value.rawArguments !== "string") return null;
   if (value.arguments !== undefined && !isRecord(value.arguments)) return null;
-  return { toolName: value.toolName, ...(value.rawArguments === undefined ? {} : { rawArguments: value.rawArguments }),
+  if (value.backgroundMs !== undefined && (!Number.isSafeInteger(value.backgroundMs) || (value.backgroundMs as number) <= 0)) return null;
+  return { toolName: value.toolName, ...(value.backgroundMs === undefined ? {} : { backgroundMs: value.backgroundMs as number }), ...(value.rawArguments === undefined ? {} : { rawArguments: value.rawArguments }),
     ...(value.arguments === undefined ? {} : { arguments: value.arguments as Record<string, unknown> }) };
 }
 
@@ -96,10 +101,10 @@ function visible(value: string, shown: Shown): string {
   });
 }
 
+const flat = (value: string, shown: Shown): string => value.replace(/[\t\n]/g, (c) => { shown.complete = false; return c === "\n" ? "\\n" : "\\t"; });
 /** A value that must fit one line (a key, a folder, a tool name, a path): tab and newline written visibly, length bounded. */
 function field(value: string, shown: Shown): string {
-  const flat = value.replace(/[\t\n]/g, (c) => { shown.complete = false; return c === "\n" ? "\\n" : "\\t"; });
-  return shownLines(flat, shown, 1)[0] ?? "";
+  return shownLines(flat(value, shown), shown, 1)[0] ?? "";
 }
 
 function shownLines(block: string, shown: Shown, max = MAX_SHOWN_LINES): string[] {
@@ -125,6 +130,13 @@ function fileChange(workspace: string, path: string, after: (before: string | nu
   if (diff.truncated || diff.text.includes("[AMC_REDACTED:") || diff.text.startsWith("Binary files ")) shown.complete = false;
   return [before === null ? `New file: ${field(rel, shown)}` : `Change to: ${field(rel, shown)}`,
     ...(diff.text.length === 0 ? [before === null ? "This file will be empty." : "This file already has these words."] : shownLines(diff.text, shown))];
+}
+
+/** A long address on several lines, never cut: it can carry words out of the folder, so a person sees all of it. */
+function wrapped(address: string, shown: Shown): string {
+  const letters = Array.from(flat(address, shown)), lines: string[] = [];
+  for (let at = 0; at < letters.length; at += WRAP) lines.push(letters.slice(at, at + WRAP).join(""));
+  return lines.join("\n");
 }
 
 function hostOf(url: string): string | null {
@@ -170,11 +182,13 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
     return { title: "Run a shell command", used, lines: [
       ...shownLines(command, shown, 40).map((line, index) => (index === 0 ? `Command: ${line}` : `         ${line}`)),
       ...(unread === null ? [] : [`AMC could not read this command (${unread}), so it could not check it against the deny rules.`]),
+      ...(call.backgroundMs === undefined ? [] : [backgroundWords(call.backgroundMs)]),
       ...(workdir === null && args.workdir !== undefined ? [] : [`Folder:  ${workdir === null ? ". (this workspace)" : field(workdir, shown)}`]),
       ...(said === null ? [] : [`The agent's own description, not checked: ${shownLines(said, shown, 3).join(" ")}`])] };
   }
   const host = call.toolName === "web_fetch" && url !== null ? hostOf(url) : null;
-  if (host !== null) return { title: "Connect to the network", used: ["url"], lines: [`Host:    ${field(host, shown)}`, `Address: ${shownLines(url!, shown, 2).join(" ")}`] };
+  if (host !== null) return { title: "Connect to the network", used: ["url"], lines: [`Host:    ${field(host, shown)}`,
+    ...shownLines(wrapped(url!, shown), shown, 40).map((line, index) => (index === 0 ? `Address: ${line}` : `         ${line}`))] };
   return null;
 }
 

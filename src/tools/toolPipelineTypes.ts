@@ -42,6 +42,8 @@ export interface BoundApprovalGate {
   ask(execution: ToolExecution, intent: AuthorizationIntentResult | null): Promise<ToolAuthority | null>;
   /** HP-28: a person can answer a question this gate would not have asked (a PermissionRequest hook's "ask"). */
   readonly forcedQuestions?: boolean;
+  /** The words of the signed rule that lets this call run without the question, or null. Only a chat of AMC has one. */
+  readonly signedRule?: (call: Pick<ToolExecution, "name" | "arguments">) => string | null;
 }
 
 export interface ToolPipelineInit {
@@ -89,6 +91,8 @@ export interface ToolPipelineInit {
 export interface ToolCallInput extends Pick<ToolExecution, "argumentCoercions"> {
   /** Trusted native session step that owns any work this call starts. */
   readonly ownerStep?: ToolExecution["ownerStep"];
+  /** See `ToolExecution.background`. Trusted composition only. */
+  readonly background?: ToolExecution["background"];
   /** The turn's cancellation signal, for a body long enough to need one. */
   readonly signal?: AbortSignal;
   /** See `ToolExecution.onApprovalWait`. */

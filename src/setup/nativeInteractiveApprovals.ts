@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import { approvalRequestBindingDigest } from "../approvals/approvalChainStore.js";
 import { getApprovalInboxItem, type ApprovalInboxItem } from "../approvals/approvalInbox.js";
 import { approvalOutcome, approvalOutcomeFields } from "../approvals/approvalOutcome.js";
-import { approvalRuleForAction, loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { approvalRuleForCall } from "../rules/callRule.js";
 import { terminalApproverAllowed } from "../approvals/approvalQuorum.js";
 import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngine.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
@@ -51,7 +52,7 @@ function raised(value: unknown, agentId: string): value is Raised {
  */
 function terminalMayDecide(workspace: string, item: ApprovalInboxItem, shown: boolean): boolean {
   if (!shown || !interactiveOperator({ workspace }).ok || !terminalApproverAllowed(item.request)) return false;
-  try { return terminalApproverAllowed(approvalRuleForAction(loadApprovalPolicy(workspace), item.request.actionClass)); }
+  try { return terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(workspace), item.request)); }
   catch { return false; }
 }
 const ROLE_WORDS: Record<string, string> = { OWNER: "an owner", APPROVER: "an approver", AUDITOR: "an auditor", OPERATOR: "an operator", VIEWER: "a viewer", AGENT: "an agent" };

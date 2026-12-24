@@ -224,7 +224,7 @@ export function verifyPluginRegistry(dirRaw: string, trust: TrustContext, pubkey
   return finish();
 }
 
-interface PluginRegistryPublish { dir: string; pluginFile: string; registryKeyPath: string }
+interface PluginRegistryPublish { dir: string; pluginFile: string; registryKeyPath: string; /** The list also says its name and what it is for. */ words?: boolean }
 
 export function publishPluginToRegistry(params: PluginRegistryPublish): ReturnType<typeof publishUnderLock> {
   const dir = resolve(params.dir);
@@ -291,6 +291,10 @@ function publishUnderLock(params: PluginRegistryPublish): {
       });
       pluginEntry.versions.sort((a, b) => a.version.localeCompare(b.version));
     }
+  }
+  if (params.words) {
+    const { name, description } = verified.manifest.plugin;
+    Object.assign(index.plugins.find((row) => row.id === pluginId)!, { name: name.slice(0, 200), about: description.slice(0, 2_000) });
   }
   index.plugins.sort((a, b) => a.id.localeCompare(b.id));
   index.registry.updatedTs = Date.now();

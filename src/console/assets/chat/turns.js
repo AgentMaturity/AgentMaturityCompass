@@ -5,7 +5,7 @@ import { clock, day } from "../look/dates.js";
 const FILES = "\n\nAttached UTF-8 text (reference data included in this prompt, not separate uploaded objects):\n";
 
 /** The words that a person wrote, and the names of the files that went along with them. */
-function partsOf(text) {
+function wordsOf(text) {
   const at = text.lastIndexOf(FILES);
   if (at >= 0) {
     try {
@@ -16,6 +16,12 @@ function partsOf(text) {
     }
   }
   return { you: text, files: [] };
+}
+
+/** With a skill, the line as the person typed it: "/letter Rosa". So it is also asked again with the skill. */
+function partsOf({ text, skill }) {
+  const parts = wordsOf(text);
+  return skill ? { ...parts, you: `/${skill.name}${skill.alone ? "" : ` ${parts.you}`}` } : parts;
 }
 
 /** A chat that takes no more words: closed, put away, gone on in a newer chat, led by AMC itself, or begun in the terminal. */
@@ -49,7 +55,7 @@ export function turnsOf(events, task) {
         const n = event.message ?? (counted || task.droppedEvents > 0 ? null : turns.length + 1);
         turns.push({ n, ...(counted && !event.message && turns.length > 0 && { during: true, part: turn.part ?? turn.n }), you: "", files: [], pictures: [], say: "", steps: [] });
       }
-      change(event.attachment ? { pictures: [...turns.at(-1).pictures, event.attachment] } : partsOf(event.text));
+      change(event.attachment ? { pictures: [...turns.at(-1).pictures, event.attachment] } : partsOf(event));
     } else if (turn && event.kind === "assistant") {
       if (task.tools === "web" || event.web) {
         (turn.blocks ??= []).push(event.text);
@@ -57,7 +63,7 @@ export function turnsOf(events, task) {
       }
       change({
         say: [turn.say, event.text].filter(Boolean).join("\n\n"), at: event.at ?? null, record: event.recordId ?? null,
-        provider: event.provider ?? task.provider, model: event.model ?? task.model
+        provider: event.provider ?? task.provider, model: event.model ?? task.model, answered: event.answered, costUsd: event.costUsd ?? null
       });
     } else if (event.kind.startsWith("tool")) {
       if (!turn) turns.push({ n: null, you: "Earlier question unavailable", files: [], pictures: [], say: "", steps: [] });

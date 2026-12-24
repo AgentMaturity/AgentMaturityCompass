@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, type Stats }
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { within } from "../../src/sandbox/bwrapBackend.js";
+import { within } from "../../src/sandbox/writeGrant.js";
 import { realOrLiteral } from "../../src/sandbox/seatbeltBackend.js";
 import { buildSeatbeltShellProfile, seatbeltNativeShell, seatbeltPrerequisites, type SeatbeltShellProfileInput } from "../../src/sandbox/seatbeltNativeShell.js";
 import { HOME_SECRET_PATHS } from "../../src/sandbox/shellSecretPaths.js";
@@ -60,10 +60,17 @@ const golden = `(version 1)
 (allow default)
 (deny file-write*)
 (allow file-write* (subpath "/synthetic/workspace/build") (subpath "/synthetic/workspace/cache") (subpath "/synthetic/launcher/tmp") (literal "/dev/null"))
-(deny file-read* file-write* (subpath ${signedRootLiteral}) (subpath "/synthetic/operator/.ssh") (subpath "/synthetic/operator/.aws") (subpath "/synthetic/operator/.config/gcloud") (subpath "/synthetic/operator/.azure") (subpath "/synthetic/operator/.gnupg") (subpath "/synthetic/operator/.kube") (subpath "/synthetic/operator/.docker") (subpath "/synthetic/operator/.netrc") (subpath "/synthetic/operator/.npmrc") (subpath "/synthetic/operator/Library/Keychains") (subpath "/synthetic/operator/.amc") (subpath "/synthetic/custom-deny"))
+(deny file-read* file-write* (subpath ${signedRootLiteral}) (subpath "/synthetic/operator/.ssh") (subpath "/synthetic/operator/.aws") (subpath "/synthetic/operator/.config/gcloud") (subpath "/synthetic/operator/.azure") (subpath "/synthetic/operator/.gnupg") (subpath "/synthetic/operator/.kube") (subpath "/synthetic/operator/.docker") (subpath "/synthetic/operator/.netrc") (subpath "/synthetic/operator/.npmrc") (subpath "/synthetic/operator/Library/Keychains") (subpath "/synthetic/operator/.amc") (subpath "/synthetic/operator/.okta") (subpath "/synthetic/operator/.vault-token") (subpath "/synthetic/operator/.terraform.d") (subpath "/synthetic/operator/.terraformrc") (subpath "/synthetic/operator/.config/gh") (subpath "/synthetic/operator/.git-credentials") (subpath "/synthetic/operator/.config/git/credentials") (subpath "/synthetic/operator/.pypirc") (subpath "/synthetic/operator/.cargo/credentials.toml") (subpath "/synthetic/custom-deny"))
+(deny file-write* (require-all (subpath "/synthetic/workspace/build") (vnode-type SOCKET)))
+(deny file-read* file-write* (require-all (subpath "/synthetic/workspace/build") (vnode-type FIFO)))
+(deny file-write* (require-all (subpath "/synthetic/workspace/cache") (vnode-type SOCKET)))
+(deny file-read* file-write* (require-all (subpath "/synthetic/workspace/cache") (vnode-type FIFO)))
 ;; A hard link in a writable root to an outside file would write through to it.
 (deny file-link)
 (deny network*)
+(allow network-bind (local unix-socket (subpath "/synthetic/launcher/tmp")))
+(allow network-inbound (local unix-socket (subpath "/synthetic/launcher/tmp")))
+(allow network-outbound (remote unix-socket (subpath "/synthetic/launcher/tmp")))
 ;; Nothing may ask launchd, LaunchServices or another app to start a process outside this profile.
 (deny mach-lookup)
 (allow mach-lookup (global-name "com.apple.bsd.dirhelper" "com.apple.logd" "com.apple.system.notification_center" "com.apple.system.opendirectoryd.libinfo" "com.apple.system.opendirectoryd.membership"))
@@ -90,6 +97,17 @@ describe("the native Seatbelt shell profile text", () => {
     expect(buildSeatbeltShellProfile(input({ proxyPort: 32199 }))).toBe(golden.replace(
       "(deny network*)\n", '(deny network*)\n(allow network-outbound (remote ip "localhost:32199"))\n'
     ));
+  });
+
+  test("what leads outside is closed for changes by its name, and its folders keep their names", () => {
+    const at = "/synthetic/workspace/build";
+    const added = buildSeatbeltShellProfile(input({ grant: { files: [`${at}/a/f`], folders: [`${at}/node_modules`], hidden: [`${at}/key`], sockets: [`${at}/run/s`], pipes: [`${at}/p`] } }))
+      .split("\n").filter(line => !golden.split("\n").includes(line));
+    expect(added).toEqual([
+      expect.stringMatching(/^\(deny file-read\* file-write\* .* \(subpath "\/synthetic\/workspace\/build\/key"\)\)$/),
+      `(deny file-write* (subpath "${at}/node_modules") (literal "${at}/a/f"))`,
+      `(deny file-write-unlink (literal "${at}") (literal "${at}/a") (literal "${at}/run"))`
+    ]);
   });
 
   test("an empty write grant still permits only private temporary storage and /dev/null", () => {
@@ -124,9 +142,11 @@ describe("the native Seatbelt shell profile text", () => {
       `(allow file-write* (subpath "${escaped}") (subpath "/synthetic/launcher/tmp") (literal "/dev/null"))`
     ]);
     expect(profile.split("\n").filter(line => line.startsWith("(deny file-read*"))).toEqual([
-      `(deny file-read* file-write* (subpath ${signedRootLiteral}) (subpath "${escaped}"))`
+      `(deny file-read* file-write* (subpath ${signedRootLiteral}) (subpath "${escaped}"))`,
+      `(deny file-read* file-write* (require-all (subpath "${escaped}") (vnode-type FIFO)))`
     ]);
-    expect(profile.split("\n").filter(line => line.startsWith("(allow network"))).toEqual([]);
+    expect(profile.split("\n").filter(line => line.startsWith("(allow network")).map(line => line.split(" (")[0])).toEqual(["(allow network-bind", "(allow network-inbound", "(allow network-outbound"]);
+    expect(profile).toContain(`(deny file-write* (require-all (subpath "${escaped}") (vnode-type SOCKET)))`);
   });
 });
 

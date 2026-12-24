@@ -798,7 +798,7 @@
       "source": "return fetch(url, { ...init, redirect: \"error\" });",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "One send for three owner requests to an AI company at its fixed address: its list of models, one question that tests a key, and the swap that ends an OpenRouter sign-in. The local model servers' lists use it too. assertMayAsk checks the managed policy, the workspace rules and the stop switch for the exact URL first. Redirects are refused."
+      "reason": "One send for four owner requests to an AI company at its fixed address: its list of models, one question that tests a key, what is left there, and the swap that ends an OpenRouter sign-in. The local model servers' lists use it too. assertMayAsk checks the managed policy, the workspace rules and the stop switch for the exact URL first. Redirects are refused."
     },
     {
       "siteId": "src/llm/providers/onDevice.ts:request:beb6995571db7df1:1",
@@ -2061,6 +2061,15 @@
       "reason": "Each allowlist-admitted proxied HTTP request and CONNECT tunnel checks network-tool residency and the kill switch with the composition's trusted workspace and the executing agent (from the tool execution, never the proxied request) after DNS and allowlist admission, immediately before the socket. Refusal is a recorded deny row and 403; a running command is not interrupted and an open tunnel stays open. CONNECT uses the HTTPS root locator, as the gateway does."
     },
     {
+      "siteId": "src/sandbox/fenceTry.ts:connect:58f8312936548ef6:1",
+      "path": "src/sandbox/fenceTry.ts",
+      "line": 43,
+      "call": "connect",
+      "source": "const socket = connect(port, \"127.0.0.1\", () => { socket.destroy(); done(true); });",
+      "status": "non-data-exempt",
+      "reason": "Try the fence opens and closes one connection to the server that the same try started on 127.0.0.1, to see whether it answers without the fence. No byte is sent, and nothing leaves this computer."
+    },
+    {
       "siteId": "src/scanner/endpointProbe.ts:fetch:fb7ce5db2a106539:1",
       "path": "src/scanner/endpointProbe.ts",
       "line": 21,
@@ -2230,11 +2239,11 @@
       "reason": "Studio discovery sends only a random challenge to /healthz on 127.0.0.1 at the recorded port. The admin token stays local and the response is checked against the process and port."
     },
     {
-      "siteId": "src/skills/pluginGitFetch.ts:spawnSync:de175d9ee7567e9c:1",
+      "siteId": "src/skills/pluginGitFetch.ts:execFile:1ec58a8ec4e633cf:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 44,
-      "call": "spawnSync",
-      "source": "const out = spawnSync(\"git\", [...gitConfig(protocol), ...args], { cwd, env, shell: false, encoding: \"utf8\", timeout: timeoutMs,",
+      "line": 52,
+      "call": "execFile",
+      "source": "const child = execFile(\"git\", [...gitConfig(protocol), ...args], { cwd, env, shell: false, encoding: \"utf8\", timeout: timeoutMs,",
       "status": "blocked-pending",
       "targetPR": "R2a",
       "reason": "A shipped tool/plugin Git command dispatches with a selected repository/worktree and environment. The child decides whether it opens a remote/redirect; this call does not bind workspace policy to the native transport."

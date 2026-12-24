@@ -16,6 +16,7 @@ import { exportPage } from "./export.js";
 import { extensions, load, unload } from "./extensions.js";
 import { fork } from "./fork.js";
 import { help } from "./help.js";
+import { hooks } from "./hooks.js";
 import { inspect, verify } from "./inspect.js";
 import { mcp } from "./mcp.js";
 import { mode } from "./mode.js";
@@ -26,11 +27,13 @@ import { queue } from "./queue.js";
 import { receipt } from "./receipt.js";
 import { resume } from "./resume.js";
 import { rewind } from "./rewind.js";
+import { rules } from "./rules.js";
 import { show } from "./show.js";
+import { skills } from "./skills.js";
 import { status } from "./status.js";
 import { steer } from "./steer.js";
 import { withdraw } from "./withdraw.js";
 
 /** The commands of the terminal chat, in the order of /help. */
 export const CHAT_COMMANDS: readonly ChatCommand[] = [help, status, model, effort, mode, plan, steer, queue, edit, btw, clear, show, copy, exportPage, receipt, inspect, verify, context, compact, fork, resume, mcp,
-  extensions, load, unload, cost, diff, rewind, checks, commit, pr, withdraw, bookmark, bookmarks, exit];
+  extensions, load, unload, skills, hooks, cost, diff, rewind, checks, commit, pr, rules, withdraw, bookmark, bookmarks, exit];

@@ -8,6 +8,7 @@ import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
 import type { ApprovalPolicy } from "./approvalPolicySchema.js";
 import type { ApprovalDecisionRecord, ApprovalRequestRecord } from "./approvalSchemas.js";
+import { approvalRuleForCall } from "../rules/callRule.js";
 import { isApprovalInitiator } from "./approvalQuorum.js";
 
 type Reviewer = { userId?: string; username: string };
@@ -15,7 +16,7 @@ type Reviewer = { userId?: string; username: string };
 export function studioRule(policy: ApprovalPolicy, request: ApprovalRequestRecord): {
   rolesAllowed: readonly UserRole[]; requireDistinctUsers: boolean;
 } {
-  const rule = policy.approvalPolicy.actionClasses[request.actionClass];
+  const rule = policy.approvalPolicy.actionClasses[request.actionClass] && approvalRuleForCall(policy, request);
   const allowed = rule?.rolesAllowed ?? ["APPROVER", "OWNER"];
   // An answer from a role outside the signed request would never count towards its quorum.
   const rolesAllowed = request.rolesAllowed.filter(role => ["APPROVER", "OWNER", "AUDITOR"].includes(role) && allowed.includes(role));

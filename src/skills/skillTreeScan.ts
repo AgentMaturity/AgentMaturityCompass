@@ -78,25 +78,26 @@ function riskFindings(text: string): string[] {
   return all.length <= SKILL_FILE_FINDINGS_SHOWN ? all : [...all.slice(0, SKILL_FILE_FINDINGS_SHOWN), `and ${all.length - SKILL_FILE_FINDINGS_SHOWN} more findings`];
 }
 
-export function scanSkillFile(path: string, bytes: Buffer): SkillFileScan {
+/** `main`: the file with the instructions. scanSkill reads its words with the lines a person sees, so here only keys and commands that delete count. */
+export function scanSkillFile(path: string, bytes: Buffer, main = path === "SKILL.md"): SkillFileScan {
   if (bytes.length > SKILL_TEXT_MAX) return { path, bytes: bytes.length, kind: "oversize", findings: "" };
   let text: string;
   try { text = decoder.decode(bytes); } catch { return { path, bytes: bytes.length, kind: "binary", findings: "" }; }
   if (text.includes("\u0000")) return { path, bytes: bytes.length, kind: "binary", findings: "" };
-  const findings = path === "SKILL.md" ? [] : scanUntrustedText(text, "skill");
+  const findings = main ? [] : scanUntrustedText(text, "skill");
   const words = [...(findings.length === 0 ? [] : [describeUntrustedFindings(findings)]), ...riskFindings(text)];
   return { path, bytes: bytes.length, kind: "text", findings: words.join("; ") };
 }
 
-/** The scan of a skill folder, or null for a command file or a folder that cannot be walked (it has no tree digest either). */
-export function scanSkillTree(skill: { readonly directory?: string }): SkillTreeScan | null {
-  if (skill.directory === undefined) return null;
+/** The scan of a skill folder, or null for a folder that cannot be walked (it has no tree digest either). */
+export function scanSkillTree(skill: { readonly directory: string }): SkillTreeScan | null {
   const read = readSkillFolder(skill.directory);
   if ("problem" in read) return null;
   return scanSkillFiles(read.files);
 }
 
-export function scanSkillFiles(files: readonly SkillFolderFile[]): SkillTreeScan {
-  const scanned = files.map(file => scanSkillFile(file.path, file.bytes));
+/** `main`: the name of a command's own file, which is all it has. */
+export function scanSkillFiles(files: readonly SkillFolderFile[], main = "SKILL.md"): SkillTreeScan {
+  const scanned = files.map(file => scanSkillFile(file.path, file.bytes, file.path === main));
   return { files: scanned, flagged: scanned.some(file => file.findings.length > 0), opaque: scanned.some(file => file.kind !== "text") };
 }

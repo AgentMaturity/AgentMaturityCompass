@@ -13,6 +13,10 @@ import { governedSkillCatalog } from "../src/skills/skillTiers.js";
 import { readClaudePluginManifest } from "../src/skills/claudePlugins.js";
 import { workspaceSkillRoots } from "../src/skills/skillTurn.js";
 import { readSkillTrust } from "../src/skills/skillTrustStore.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { skillToolState } from "../src/skills/skillToolGrant.js";
+import { unlockVault } from "../src/vault/vault.js";
+import { initWorkspace } from "../src/workspace.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { operatorTrustHome } from "./helpers/trustContext.js";
 
@@ -59,6 +63,53 @@ describe("person check", () => {
     expect(readSkillTrust()).toMatchObject({ reviews: {} });
     person.answer = null;
   });
+});
+
+describe("amc skills accept", () => {
+  it("takes several in one yes, records nothing without it, and names the ones to read first", async () => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "skill-cli-fixture");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    unlockVault(workspace, "skill-cli-fixture");
+    for (const name of ["letters", "minutes"]) skill(join(claude, "skills"), name, "About it", "Write it.");
+    const wipes = skill(join(claude, "skills"), "wipes", "Clean up", "Clean up.");
+    writeFileSync(join(wipes, "run.sh"), "rm -rf ~/\n");
+    person.asked.length = 0; person.answer = "nope";
+    await amc("skills", "accept", "letters", "minutes");
+    expect([person.asked, err.join(), Object.keys((readSkillTrust() as { reviews: object }).reviews)]).toEqual([["accept"], "refused: accept these 2 skills", []]);
+    person.answer = null;
+    expect(await amc("skills", "accept", "letters", "wipes")).toBe("");
+    expect(err.join()).toBe("wipes has to be read first. Do that with: amc skills review wipes. Nothing was recorded.");
+    const said = await amc("skills", "accept", "letters", "minutes");
+    expect(said).toContain("You did not open these texts.");
+    expect(said).toContain("Accepted: letters, minutes.");
+    expect(await amc("skills", "accept", "letters")).toBe("");
+    expect(err.join()).toBe("letters is in use already. Nothing was recorded.");
+  }, 60_000);
+});
+
+describe("amc skills by-itself", () => {
+  it("asks a person before it opens, closes without a question while the vault is open, and signs a row for each", async () => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "skill-cli-fixture");
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    unlockVault(workspace, "skill-cli-fixture");
+    person.asked.length = 0; person.answer = "nope";
+    await amc("skills", "by-itself", "on");
+    expect([err.join(), skillToolState(workspace)]).toEqual(["refused: let an AI start skills by itself", "missing"]);
+    person.answer = null;
+    await amc("skills", "by-itself", "on");
+    expect([out.at(-1), skillToolState(workspace)]).toEqual(["An AI may start skills by itself now, in the next chat that uses this folder.", "listed"]);
+    skill(join(claude, "skills"), "deploy", "Ship it", "Run the deploy.");
+    expect(await amc("skills", "by-itself", "off", "deploy")).toBe("An AI starts deploy only when you type /deploy now. This counts at once.");
+    expect(await amc("skills", "by-itself", "off", "deploy")).toContain("Already so");
+    await amc("skills", "by-itself", "maybe");
+    expect(err.join()).toBe("Say on or off. For example: amc skills by-itself on");
+    expect(person.asked).toEqual(["on", "on"]);
+    const ledger = openLedger(workspace, { readonly: true });
+    try {
+      const rows = (ledger.db.prepare("SELECT meta_json FROM evidence_events WHERE meta_json LIKE '%SKILL_%' ORDER BY rowid").pluck().all() as string[]).map(row => (JSON.parse(row) as { auditType: string }).auditType);
+      expect(rows).toEqual(["SKILL_TOOL_ADDED", "SKILL_SWITCHED"]);
+    } finally { ledger.close(); }
+  }, 60_000);
 });
 
 describe("amc skills", () => {

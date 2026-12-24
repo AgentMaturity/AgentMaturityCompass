@@ -1,8 +1,11 @@
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdtempSync, openSync, opendirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { NAMESPACE_FLAGS, bwrapBackend, bwrapCommandExit, linuxSocketDenyFilter, unconsumedFds } from "../sandbox/bwrapBackend.js";
+import { dirname, join, resolve } from "node:path";
+import { NAMESPACE_FLAGS, bwrapBackend, bwrapCommandExit, linuxSocketDenyFilter, pinMountSource, unconsumedFds } from "../sandbox/bwrapBackend.js";
 import { rootOwnedDirectories } from "../sandbox/rootOwnedPath.js";
+import { outermost, refuseWhatLeadsOutside, within, writeGrantAtOnce } from "../sandbox/writeGrant.js";
+import { afterCommand, closedMounts, closedPlacesAtOnce, type ClosedPlaces } from "../sandbox/closedPlaces.js";
+import { shellSecretPaths } from "../sandbox/shellSecretPaths.js";
 import type { SandboxPolicy } from "../sandbox/sandboxTypes.js";
 import { assertTerminalDimensions } from "./terminalTypes.js";
 import { NATIVE_PTY_HELPER } from "./nativePtyHelper.js";
@@ -10,11 +13,6 @@ import { NATIVE_PTY_HELPER } from "./nativePtyHelper.js";
 const PYTHON = "/usr/bin/python3";
 const RUNTIME_ROOTS = ["/usr", "/bin", "/lib", "/lib64"] as const;
 const RUNTIME_FILES = ["/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime"] as const;
-
-function within(root: string, path: string): boolean {
-  const suffix = relative(root, path);
-  return suffix === "" || (!isAbsolute(suffix) && suffix !== ".." && !suffix.startsWith(`..${sep}`));
-}
 
 export interface NativePtySupport {
   readonly platform: string;
@@ -39,28 +37,6 @@ export function nativePtySupport(): NativePtySupport {
     return { ...base, prerequisitesAvailable: true, reason: "System Bubblewrap and Python exist; Python 3.11+ and devpts remain unverified until launch." };
   } catch {
     return { ...base, prerequisitesAvailable: false, reason: "A root-owned, non-setuid system Python 3.11+ at /usr/bin/python3 is required. No host-shell fallback is available." };
-  }
-}
-
-function admitWritableDirectory(root: string): void {
-  const pending = [root];
-  let remaining = 20_000;
-  while (pending.length) {
-    if (--remaining < 0) throw new Error("Use a narrower terminal directory grant.");
-    const path = pending.pop()!;
-    const info = lstatSync(path);
-    if (info.isSymbolicLink()) continue;
-    if (info.isFile()) {
-      if (info.nlink !== 1) throw new Error("Terminal write grants cannot contain hard-link aliases.");
-    } else if (info.isDirectory()) {
-      const directory = opendirSync(path);
-      try {
-        for (let entry = directory.readSync(); entry !== null; entry = directory.readSync()) {
-          if (pending.length >= remaining) throw new Error("Terminal directory admission budget exceeded.");
-          pending.push(join(path, entry.name));
-        }
-      } finally { directory.closeSync(); }
-    } else throw new Error("Terminal write grants cannot contain devices, sockets or named pipes.");
   }
 }
 
@@ -102,10 +78,11 @@ export function prepareNativePtyLaunch(cwd: string, policy: SandboxPolicy, cols:
   if (within(workspace, temporaryRoot)) throw new Error("Terminal launcher state must be outside the workspace.");
   const temporary = mkdtempSync(join(temporaryRoot, "amc-pty-"));
   const descriptors: number[] = [];
-  let disposed = false;
+  let disposed = false, closed: ClosedPlaces | undefined;
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    if (closed) afterCommand(closed, workspace, true);
     for (const fd of descriptors) { try { closeSync(fd); } catch { /* Release every owned descriptor. */ } }
     rmSync(temporary, { recursive: true, force: true });
   };
@@ -116,20 +93,19 @@ export function prepareNativePtyLaunch(cwd: string, policy: SandboxPolicy, cols:
     descriptors.push(openSync(statusPath, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR, 0o600));
     descriptors.push(openSync(filterPath, constants.O_RDONLY));
     const argv = ["/usr/bin/bwrap", ...NAMESPACE_FLAGS, "--json-status-fd", "3", "--seccomp", "4", "--dev", "/dev", "--tmpfs", "/tmp", "--chmod", "1777", "/tmp"];
-    const bind = (path: string, writable: boolean): void => {
-      const canonical = realpathSync(path);
-      const fd = openSync(canonical, constants.O_RDONLY | constants.O_NOFOLLOW);
-      descriptors.push(fd);
-      if (readlinkSync(`/proc/self/fd/${fd}`) !== canonical) throw new Error("Terminal mount source changed during admission.");
-      const info = fstatSync(fd);
-      if (!info.isFile() && !info.isDirectory()) throw new Error("Invalid terminal mount source.");
-      if (writable) admitWritableDirectory(`/proc/self/fd/${fd}/.`);
+    const bind = (path: string, writable: boolean): string => {
+      const source = pinMountSource(path, descriptors);
       argv.push(writable ? "--bind-fd" : "--ro-bind-fd", String(descriptors.length + 2), path);
+      return source;
     };
     for (const root of RUNTIME_ROOTS) if (existsSync(root)) bind(root, false);
     for (const file of RUNTIME_FILES) if (existsSync(file)) bind(file, false);
     bind(workspace, false);
-    for (const root of writableRoots.sort((a, b) => a.length - b.length)) bind(root, true);
+    const pinned = new Map(writableRoots.sort((a, b) => a.length - b.length).map(root => [root, bind(root, true)]));
+    refuseWhatLeadsOutside(writeGrantAtOnce({ writable: writableRoots, denied: [join(workspace, ".amc"), ...shellSecretPaths()],
+      places: outermost(writableRoots).map(root => ({ at: pinned.get(root)!, as: root })) }));
+    closed = closedPlacesAtOnce({ workspace, writable: writableRoots });
+    for (const mount of closedMounts(closed.places, writableRoots)) bind(mount.path, mount.writable);
     argv.push("--tmpfs", join(workspace, ".amc"), "--chmod", "000", join(workspace, ".amc"), "--remount-ro", join(workspace, ".amc"),
       "--tmpfs", "/proc", "--remount-ro", "/proc", "--remount-ro", "/", "--chdir", workspace, "--",
       PYTHON, "-I", "-S", "-u", "-c", NATIVE_PTY_HELPER, String(cols), String(rows));

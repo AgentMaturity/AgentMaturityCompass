@@ -32,12 +32,14 @@ and `maxProcesses` (default 256).
 |---|---|---|
 | Writes | Signed `writableDirectories`; private `/tmp` and `/dev` | Signed `writableDirectories`, a per-call private `TMPDIR`, `/dev/null` |
 | Reads | Runtime roots and the workspace, read-only; `.amc` and `readDeny` masked | Open, except `~/.ssh`, `~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.netrc`, `~/.npmrc`, `~/Library/Keychains`, `~/.amc`, `<workspace>/.amc` and `readDeny` (reads and writes denied) |
-| Network | Separate network namespace and a seccomp filter that denies sockets | `(deny network*)`, Unix sockets included; with `egress`, only AMC's proxy port on localhost |
+| Network | Separate network namespace and a seccomp filter that denies sockets, except a connected stream pair (`socketpair`) | `(deny network*)`, Unix sockets included, except socket files in the per-call `TMPDIR`; with `egress`, also AMC's proxy port on localhost |
 | Processes | RLIMIT_NPROC of the user's count at launch plus `maxProcesses`; process-group kill at the deadline | Same, with the count measured from the kernel (2026-11-30: `ps` counted about 27 more, matching the persona processes it lists); refused if the kernel does not enforce it |
 | Proof | Bubblewrap's command-exit status on a private descriptor | Inside the profile, a wrapper must fail to write a launcher-owned probe and succeed in writing a marker before the command starts |
 
-Both backends refuse write grants that contain preexisting hard links or
-special files, or that contain the user's home directory (startup files and
+Both backends close files in the write grants that share their content with a file
+outside, socket files and pipes (`src/sandbox/writeGrant.ts`, 2026-12-24; before,
+one such file refused every command). They refuse write grants that contain the
+user's home directory (startup files and
 launch agents there would run later, outside the sandbox). On macOS 26.6.2 a
 preexisting hard link in a writable root wrote through to its target, so the
 profile also denies creating hard links.
@@ -89,9 +91,8 @@ effect; a row that cannot be written denies the connection.
 
 ## Linux relay (built 2026-11-16; not yet reviewed by Sid, not yet run on Linux)
 
-Only when `egress` is signed: refuse launch if a socket file exists in the
-read-only workspace mount (a 20,000-entry walk; a larger workspace is refused);
-listen on a Unix socket in the launcher's private temp directory (mode 0700)
+Only when `egress` is signed: cover every socket file in the workspace with
+`/dev/null`; listen on a Unix socket in the launcher's private temp directory (mode 0700)
 and bind that directory read-only at `/amc-egress`; replace
 `linuxSocketDenyFilter` with `linuxSocketEgressFilter(arch)`
 (`src/sandbox/bwrapEgress.ts`), which allows `socket()` only for AF_UNIX,
@@ -100,7 +101,8 @@ run the relay script with AMC's Node binary, bound read-only by descriptor at
 `/amc-egress/node` (not copied). The relay
 listens on 127.0.0.1 inside the empty network namespace, forwards to the bound
 socket and runs the command with the proxy variables set. Without `egress`, the
-full socket deny filter and the old arguments stay, byte for byte
+socket deny filter stays, with one call more since 2026-12-24 (a connected stream
+pair), and so do the old arguments
 (`tests/sandbox/confinementNoLooser.test.ts`).
 
 ## Allow-list matching (2026-11-16)
@@ -123,6 +125,11 @@ does.
   semaphores and IOKit registry reads stay open. Tools that need another
   system service fail closed: keychain lookups and Security.framework trust
   evaluation through trustd.
+- Inside the write grants, places that programs of the person start stay closed
+  (`src/sandbox/closedPlaces.ts`, 2026-12-24): Git's hooks and settings, what
+  these name, and the folders of editors and assistants. On Linux a place that
+  does not exist yet gets another name after the command instead, and the
+  container and the terminal do not ask Git which places its settings name.
 - `sandbox-exec` is deprecated. The profile was checked by hand on macOS 26.6.2
   (25G83, arm64). [ADR 033](033-macos-sandbox-contingency.md) covers refusal
   if the tool becomes unavailable before or during a session.

@@ -31,7 +31,8 @@ export type SettingControl =
   | { readonly kind: "number"; readonly min: number; readonly max: number; readonly step?: number; readonly unit?: string; readonly default: number | null }
   /** `form`: a pattern for the whole text, and what a person whose words do not fit it can do. */
   | { readonly kind: "text"; readonly longest: number; readonly lines?: true; readonly form?: { readonly pattern: string; readonly words: string }; readonly default: string }
-  | { readonly kind: "list"; readonly most: number; readonly longest: number; readonly default: readonly string[] }
+  /** `values`: only these entries, each with the word a person reads. The page shows them as ticks. */
+  | { readonly kind: "list"; readonly most: number; readonly longest: number; readonly values?: Readonly<Record<string, string>>; readonly default: readonly string[] }
   /** One word for each name, for example the keys of an action. */
   | { readonly kind: "map"; readonly most: number; readonly longest: number; readonly default: Readonly<Record<string, string>> };
 
@@ -65,7 +66,8 @@ export function inWords(control: SettingControl, value: SettingValue | null): st
   if (control.kind === "choice") return control.values[String(value)] ?? String(value);
   if (control.kind === "number") return `${String(value)}${control.unit === undefined ? "" : ` ${control.unit}`}`;
   if (typeof value !== "object") return String(value);
-  const entries = Array.isArray(value) ? value as readonly string[] : Object.entries(value).map(([name, text]) => `${name}=${text}`);
+  const names = control.kind === "list" ? control.values : undefined;
+  const entries = Array.isArray(value) ? (value as readonly string[]).map(one => names?.[one] ?? one) : Object.entries(value).map(([name, text]) => `${name}=${text}`);
   return entries.length === 0 ? "nothing set" : entries.join(", ");
 }
 
@@ -103,7 +105,7 @@ export function valueSchema(control: SettingControl): z.ZodType<SettingValue> {
     case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : NO_CONTROLS)
       .regex(new RegExp(control.form?.pattern ?? "", "u"));
     case "list": return z.array(z.string().min(1).max(control.longest).regex(NO_CONTROLS)).max(control.most)
-      .refine(items => new Set(items).size === items.length);
+      .refine(items => new Set(items).size === items.length && (control.values === undefined || items.every(one => Object.hasOwn(control.values!, one))));
     case "map": return z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/), z.string().max(control.longest).regex(NO_CONTROLS))
       .refine(value => Object.keys(value).length <= control.most);
   }

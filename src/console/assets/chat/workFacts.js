@@ -1,3 +1,5 @@
+import { patternWords } from "../aiRules/patternWords.js";
+
 // Native calls carry a name. A result is output, never a replacement name or an argument list.
 export const toolWords = {
   "fs.read": ["read", "Read", "a file"], "fs.write": ["change", "Changed", "a file"],
@@ -39,13 +41,48 @@ export function callTitle(agent, tool) {
 const FILE_TOOLS = ["fs.edit", "fs.write", "apply_patch"];
 const simulated = step => /^SIMULATE\b/.test(step.output || "");
 
+/* A step that ran has no refusal in it: such words are then part of a file or of what a command wrote. */
+
+/** The earlier step that keeps this one from running, because AMC does not know how it ended; "" when there is none. */
+export const waitsFor = (step) => step.status !== "completed" && /^\[amc\] authorization denied: (?:blocked_by_unreconciled|possible_duplicate_of):([\w-]+)/.exec(step.output || "")?.[1] || "";
+
+/** The pattern of the rule that kept a command from running, or "". The words of the agent behind it are left out. */
+export const neverRule = (step) => step.status !== "completed" && /^\[amc\] guard denied: [^\n]*?blocked by deny pattern: ([^\n]+?)(?:; the agent's command, cleaned: |\n|$)/.exec(step.output || "")?.[1] || "";
+
+/** Whether a command stopped because it is none of the only commands that may run here. */
+export const outsideList = (step) => step.status !== "completed" && /^\[amc\] guard denied: [^\n]*?a command in this line is not one of the allowed commands/.test(step.output || "");
+
+/** Whether a step wanted a file that the rules keep closed. */
+export const closedFile = (step) => step.status !== "completed" && /^\[amc\] guard denied: [^\n]*?path '[^\n]*' blocked by denylist/.test(step.output || "");
+
+/** The signed rule in whose place nobody was asked before a command, or "". The engine writes it first and lets no output begin that way. */
+export const byRule = (step) => /^\[amc\] Ran without a question\. Rule: ([^\n]{1,1024})\.(?:\n|$)/.exec(step.output || "")?.[1] ?? "";
+
+/**
+ * A refusal by the hooks of the folder or of the organisation. With "#3" one hook stopped the step, and its own words follow.
+ * Without it AMC did not run the hooks at all, for example because somebody changed them.
+ */
+function byHook(reason) {
+  const [, one, said] = /^\[amc: hook refusal [^\n]*\n(?:hooks\.json sha256 \S+|managed-floor: [^\n]*?)( \w+ #\d+)?: ([\s\S]*?)\n\[amc: end of hook refusal /.exec(reason) ?? [];
+  if (!said) return "";
+  return one ? `A hook stopped it: “${said.length > 300 ? said.slice(0, 300) + "…" : said}”`
+    : "AMC cannot use the hooks of this folder as they are now, so it stops every step. Look at them under Hooks.";
+}
+
 /** Why a step did not run, for a person; "" when AMC let it through. The engine writes "[amc] <stage> denied: <reason>". */
 export function stopped(step) {
+  if (step.status === "completed") return "";
   const [, stage, reason] = /^\[amc\] (visibility|approval|guard|authorization) denied: ([\s\S]+)$/.exec(step.output || "") ?? [];
+  if (waitsFor(step)) return "AMC does not know how an earlier step ended, so this agent waits. Look at your files. Then an owner opens a terminal in this folder, signs in and says how it ended:";
   const unread = /requires reading "([^"\n]+)" first/.exec(reason ?? "")?.[1];
   if (unread) return `The AI had not read ${unread.split(/[\\/]/).at(-1)} in this chat. AMC lets it change a file only after it has read it.`;
+  const rule = neverRule(step), words = patternWords(rule);
+  // A pattern that somebody wrote by hand has no words. The page of the rules shows it.
+  if (rule) return `A rule of this workspace does not allow it.${words === rule ? "" : ` Never: ${words}.`}`;
+  if (outsideList(step)) return "Only some commands may run in this folder, and this one is not on the list.";
+  if (closedFile(step)) return "This file is closed. An AI cannot open it with any tool for files.";
   const said = reason === "approval denied" ? "Somebody said no to this step." : "This step needed a yes and did not get one.";
-  return { approval: said, visibility: "This chat does not offer that tool.", guard: "A safety rule of AMC does not allow it.",
+  return { approval: said, visibility: "This chat does not offer that tool.", guard: byHook(reason ?? "") || "A safety rule of AMC does not allow it.",
     authorization: "The rules of this workspace do not allow it." }[stage] ?? "";
 }
 
@@ -86,8 +123,9 @@ export function requestTitle(tool, call) {
     case "fs.write": return file ? "Write the file " + file : "Write a file";
     case "fs.edit": return file ? "Edit the file " + file : "Edit a file";
     case "apply_patch": return "Apply these changes to files";
-    case "bash": return first.startsWith("Command: ") && !call.lines[1]?.startsWith("         ")
-      ? "Run the command " + first.slice(9) : "Run the command shown below";
+    case "bash": return (first.startsWith("Command: ") && !call.lines[1]?.startsWith("         ")
+      ? "Run the command " + first.slice(9) : "Run the command shown below")
+      + (call.lines.some(line => line.startsWith("Runs on in the background")) ? ", in the background" : "");
     default: {
       const words = Object.hasOwn(toolWords, tool) && toolWords[tool];
       return words ? words[0][0].toUpperCase() + words[0].slice(1) : "Use " + tool + " with these arguments";

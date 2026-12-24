@@ -398,6 +398,11 @@
   margin-top: 14px;
 }
 
+.c-note > .ico + span {
+  flex: 1;
+  min-width: 0;
+}
+
 .c-cut {
   font-weight: 600;
 }
@@ -657,8 +662,15 @@
   font-size: 20px;
 }
 
-.c-ideas {
+.c-ideas,
+.c-kinds {
   justify-content: center;
+}
+
+.c-kinds .pill[aria-pressed=true] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ground);
 }
 
 /* ---- two answers to one question ---- */
@@ -830,7 +842,7 @@
 
 /* On paper stands the talk alone, in black. Safari cuts a line in two where a page ends inside a grid. */
 @media print {
-  [data-page=chat] main { --ink: black; --ink-2: #444; --ink-3: var(--ink-2); --code-word: var(--ink); --code-text: var(--ink); --code-number: var(--ink); --code-mark: var(--ink); color: var(--ink); }
+  [data-page=chat] main { --ink: black; --ink-2: dimgray; --ink-3: var(--ink-2); --code-word: var(--ink); --code-text: var(--ink); --code-number: var(--ink); --code-mark: var(--ink); color: var(--ink); }
   [data-page=chat] :is(.sky, .field, .top, .tabs), .c-room > .c-list, .c-talk > .c-dock, .c-room .c-head button, .c-do { display: none; }
   .c-talk :is(.c-change, .c-reading, .w-show, .w-wrap, .icon-btn) { display: none; }
   .c-room, .c-turns, .c-turn { display: block; }

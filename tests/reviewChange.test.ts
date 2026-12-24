@@ -244,8 +244,7 @@ describe("amc review", () => {
     // eslint-disable-next-line no-control-regex
     for (const said of [out, errors]) expect(said).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
     expect(errors).not.toMatch(/^The AI found nothing/m);
-    expect(errors).toContain("There are no lines to read in: pic");
-    expect(errors).toContain("The AI gave no answer that AMC can read about new");
+    expect(errors).toContain("AMC sent nothing of 3 files");
   });
 
   it("does not say that there is no change when it left something out", async () => {

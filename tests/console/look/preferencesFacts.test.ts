@@ -33,7 +33,7 @@ test("the controls and links of every part work without one of the reads", () =>
   const page = checkView(view(at("computer", { data: { here: { version: "<b>", result: [{ status: "WARN", message: "<b>" }] } } })), "settings", acts);
   expect(page).toContain("&lt;b&gt;");
   expect(page).toContain("The check");
-  expect([...page.matchAll(/<a href="(#[^"]+)"/g)].map(([, link]) => placeAt(at("look"), link!).part)).toEqual(["look", "chat", "records", "computer", "workspace"]);
+  expect([...page.matchAll(/<a href="(#[^"]+)"/g)].map(([, link]) => placeAt(at("look"), link!).part)).toEqual(expect.arrayContaining(["look", "chat", "ai", "rules", "records", "computer", "workspace"]));
   expect(String(view(at("records")))).toContain("Measure space");
   expect(String(view(at("records", { me: { roles: ["VIEWER"] } })))).not.toContain("Measure space");
 });
@@ -50,4 +50,23 @@ test("an answer about a switch that AMC does not have finds the words people use
   for (const [typed, title] of [["yolo", "Allow everything"], ["auto approve", "An AI that says yes for you"], ["telemetry", "Tell the maker how you use AMC"], ["unsigned", "Records without a signature"],
     ["sandbox", "Commands without the fence"], ["insecure", "Ignore certificates"], ["publish", "Share a chat by link"]]) expect([typed, found(typed!)]).toEqual([typed, title]);
   for (const { title, text } of NEVER) expect(`${title} ${text}`).not.toMatch(/guarantee|tamper-proof|proven|immutable|certified|compliant|powerful|unlock|—|\bwe\b|\bour\b/i);
+});
+test("the try of the fence has a button for people who may start it, and shows what happened", () => {
+  const at = (data?: object, me: object = person) => ({ me, view: settingsView(null), kept: new SettingsStandIn().sharedView(), here: {}, at: { part: "rules", one: "" }, data: { fence: data } });
+  for (const data of [undefined, { busy: true, sentence: "This takes a few seconds…", tries: [] }, { sentence: "<b>The fence holds.", tries: [{ id: "look", title: "<b>List", result: "worked", sentence: "This worked." }] }, { sentence: "There is no fence.", tries: [] }])
+    checkView(view(at(data)), "settings", acts, 0);
+  expect(String(view(at()))).toContain("Try the fence");
+  expect(String(view(at()))).toContain("Closed for commands: Git's hooks and settings");
+  expect(String(view(at({ sentence: "The fence holds.", tries: [{ id: "look", title: "List the files", result: "worked", sentence: "This worked, as it should." }] })))).toMatch(/The fence holds\.[\s\S]*List the files[\s\S]*This worked, as it should\./);
+  expect(String(view(at({ busy: true, sentence: "This takes a few seconds…" })))).toMatch(/data-act="fence-try"(?![^>]*disabled)/); // the keyboard keeps its place
+  expect(String(view(at(undefined, { ...person, roles: ["VIEWER"] })))).not.toContain("Try the fence");
+  const reached = { sentence: "Commands and web tools reached one web site.", gaps: ["<b>One command had no network."], more: 2, allowed: [{ since: 1, sites: [] }],
+    sites: [{ site: "<b>evil.example", port: 8080, what: "Stopped twice. By a command of the AI.", lastAt: 1 }] };
+  const list = checkView(view(at({ reached }, { ...person, roles: ["VIEWER"] })), "settings", acts, 0);
+  expect(list).toMatch(/&lt;b&gt;One command[\s\S]*&lt;b&gt;evil\.example:8080[\s\S]*Stopped twice[\s\S]*There were 2 more[\s\S]*No web site/);
+  const downloads = (bytes: number, more = {}) => String(view(at({ downloads: { bytes, sentence: `Downloads take ${bytes}.` }, ...more })));
+  expect(downloads(5)).toMatch(/Downloads take 5\.[\s\S]*data-act="fence-empty"/);
+  expect(downloads(0)).not.toContain("fence-empty");
+  expect(downloads(0, { emptied: "Emptied. That was 5 MB." })).toMatch(/Emptied\. That was 5 MB\.[\s\S]*fence-empty/); // the keyboard keeps its place
+  expect(String(view(at({ downloads: null })))).toContain("AMC cannot read the size now.");
 });

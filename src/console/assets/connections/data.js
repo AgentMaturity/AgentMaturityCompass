@@ -4,9 +4,10 @@ import { recall } from "../chat/ais.js";
 import { keys, options, plan } from "../chat/server.js";
 import { installed } from "../home/routes.js";
 import { timeLeft, watchRecord, waiting } from "./review.js";
+import { askAtOpen } from "./aiMore.js";
 import { wires } from "./art.js";
 import { readPasses } from "./passes.js";
-import { ais, buckets, family, hooks } from "./facts.js";
+import { ais, buckets, family, hooks, pick } from "./facts.js";
 
 export const healthOf = async provider => (await apiGet(`/api/v1/watch/hooks/${provider}/health`)).data;
 const statusOf = () => apiGet("/integrations/status");
@@ -72,7 +73,7 @@ async function heavy(s) {
   const result = { ...(watch && {health}), ...other };
   const agent = hooks({ ...s, health }).find(p => p.id === s.open)?.h?.agentId;
   if (agent) Object.assign(result, await parts({ reports: get("incidents?status=open&agent=" + encodeURIComponent(agent)) }));
-  const ai = ais(s).find(c => c.id === s.open);
+  const ai = pick(ais(s), s.open);
   if (ai && result.usage?.known && !document.hidden) {
     const pairs = buckets(result.usage.pairs.filter(p => family(p.provider) === family(ai.provider)), p => p.agentId);
     const names = {};
@@ -151,6 +152,7 @@ export function mount(main, api) {
   const clean = wires(main), s = api.state;
   if (s.review && main.querySelector(".l-review")) return mountReview(main,api,clean);
   if (s.changing || (s.completed && !s.waitUntil)) return clean;
+  askAtOpen(api);
   const check = () => { if (!editing()) void refresh(api); };
   const clearAddress = () => {
     const field = main.querySelector("#teams-address");
