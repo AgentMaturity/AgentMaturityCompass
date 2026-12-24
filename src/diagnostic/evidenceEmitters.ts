@@ -74,6 +74,8 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/extensions/hooksRouter.ts", why: "A decision about hooks could not be carried out. That does not measure the agent." },
   { module: "src/skills/pluginDesk.ts", why: "An owner added, switched or removed an add-on. The decision does not measure the agent." },
   { module: "src/api/pluginAddons.ts", why: "A decision about an add-on could not be carried out. That does not measure the agent." },
+  { module: "src/skills/skillFetch.ts", why: "A person took a skill from an address or a folder. It waits for a review, and taking it does not measure the agent." },
+  { module: "src/skills/skillGive.ts", why: "A person saved a skill as a file. That does not measure the agent." },
   { module: "src/skills/skillByItself.ts", why: "An owner chose whether an AI may start skills by itself. The choice does not measure the agent." },
   { module: "src/api/bringRouter.ts", why: "An owner copied or took back files. No agent performance is measured." },
   { module: "src/skills/skillEvidence.ts", why: "Skill loads and tool limits describe chat context, not an agent capability." },

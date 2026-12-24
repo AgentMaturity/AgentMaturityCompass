@@ -18,7 +18,7 @@ export function accountEvent(type: string): boolean {
 
 const skillChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "SKILL_SWITCHED", "SKILL_TOOL_ADDED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE",
   "HOOKS_DECIDED", "HOOKS_SWITCHED", "HOOKS_DECISION_FAILED", "HOOK_TRIED", "HOOKS_IMPORTED", "HOOKS_IMPORT_UNDONE",
-  "ADDON_FETCH", "ADDON_DECIDED", "ADDON_DECISION_FAILED"]);
+  "ADDON_FETCH", "ADDON_DECIDED", "ADDON_DECISION_FAILED", "SKILL_ADDED", "SKILL_GIVEN"]);
 const changes = new Set([...skillChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
   "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED"]);
@@ -118,6 +118,8 @@ export const sentences: Readonly<Record<string, string>> = {
   HOOKS_IMPORTED: "An owner took hooks over from Claude Code or Codex.",
   HOOKS_IMPORT_UNDONE: "An owner took back the hooks from Claude Code or Codex.",
   HOOKS_DECISION_FAILED: "AMC could not carry out a step with the hooks of this folder.",
+  SKILL_ADDED: "A person took a skill from somewhere else.",
+  SKILL_GIVEN: "A person saved a skill as a file.",
   ADDON_FETCH: "A person asked AMC to fetch an add-on or a skill from an address.",
   ADDON_DECIDED: "A person decided about an add-on.",
   ADDON_DECISION_FAILED: "AMC could not carry out a step with an add-on.",
