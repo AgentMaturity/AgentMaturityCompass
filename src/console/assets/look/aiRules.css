@@ -1,0 +1,12 @@
+/* What an AI may do: six rows, and the table of all tools under Pro. */
+.i-rows { list-style: none; margin: 32px 0 0; padding: 0; }
+.i-row { display: flex; gap: 20px; align-items: center; justify-content: space-between; padding: 18px 20px; }
+.i-row + .i-row { border-top: 1px solid var(--line); }
+.i-row h2 { margin: 0; font-size: 18px; }
+.i-row p { margin: 4px 0 0; color: var(--ink-2); }
+.i-row .btn { flex: none; }
+.i-tools td { vertical-align: top; }
+.i-tools small { color: var(--ink-2); }
+.i-tools summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; }
+.i-print { overflow-wrap: anywhere; }
+@media (max-width: 600px) { .i-row { flex-direction: column; align-items: flex-start; gap: 12px; } }

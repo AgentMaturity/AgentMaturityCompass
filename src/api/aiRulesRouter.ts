@@ -1,0 +1,40 @@
+/** What an AI may do in this folder: everybody with an account reads it, and an owner switches a tool on or off after seeing what changes. */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { changeList, ListRefusal } from "../rules/listChange.js";
+import { rulesView } from "../rules/listView.js";
+import { switchTools } from "../rules/toolSwitch.js";
+import { isVaultLockedError } from "../vault/vaultLockedError.js";
+import { apiError, apiRequestError, apiSuccess, bodyWithoutQuery } from "./apiHelpers.js";
+import { signedInOwner } from "./rulesRouter.js";
+
+const change = z.strictObject({ names: z.array(z.string().min(1).max(128)).min(1).max(16), on: z.boolean() });
+const body = z.strictObject({ change, approve: z.string().regex(/^[a-f0-9]{64}$/).optional(), confirmed: z.array(z.string().max(4096)).max(256).optional() });
+
+export async function handleAiRulesRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, workspace: string,
+  revalidateAuthority?: () => boolean, browserOwnerId?: string): Promise<boolean> {
+  if (pathname === "/api/v1/policy/ai-rules" && method === "GET") {
+    res.setHeader("cache-control", "no-store");
+    try { apiSuccess(res, rulesView(workspace)); }
+    catch (error) { apiRequestError(res, error, "AMC could not read the rules here. Run amc verify all to see what is wrong.", 409); }
+    return true;
+  }
+  if (pathname === "/api/v1/policy/ai-rules" && method === "POST") {
+    const owner = signedInOwner(res, revalidateAuthority, browserOwnerId);
+    if (owner === null) return true;
+    try {
+      const { change: { names, on }, approve, confirmed } = await bodyWithoutQuery(req, body);
+      const result = await changeList({ workspace, ...owner, approve, confirmed, edit: switchTools(workspace, names, on) });
+      apiSuccess(res, result, result.signed ? 201 : 200);
+    } catch (error) { refuse(res, error); }
+    return true;
+  }
+  return false;
+}
+
+function refuse(res: ServerResponse, error: unknown): void {
+  if (res.headersSent) return;
+  if (error instanceof ListRefusal) apiError(res, 409, error.message, error.code);
+  else if (isVaultLockedError(error)) apiError(res, 423, "The vault is locked. Unlock it, then try again.", "VAULT_LOCKED");
+  else apiRequestError(res, error, "AMC could not change the rules, and nothing changed. Try again.", 409);
+}

@@ -1,0 +1,68 @@
+import { expect, test } from "vitest";
+import { acts } from "../../../src/console/assets/aiRules/acts.js";
+import { review, view } from "../../../src/console/assets/aiRules/view.js";
+import { rules as part } from "../../../src/console/assets/preferences/parts/rules.js";
+import { data, screen } from "./selfBrowser.js";
+
+const digest = "a".repeat(64), names = ["Read files", "Change files", "Run commands", "Open web pages", "Ask helpers", "Use tool programs"];
+const rules = { problem: null, digest, privateChats: true,
+  rows: names.map((title, i) => ({ id: String(i), title, on: i < 2, sentence: i === 5 ? "No. No tool program is connected." : `Sentence ${i}.`,
+    action: i === 5 ? { page: "integrations", label: "Connections" } : i === 2 ? null : { names: [`tool-${i}`], on: i > 1 } })),
+  tools: [{ name: "fs.read", label: "Read files", kind: "Reading", on: true, now: "Yes, without a question.", action: { names: ["fs.read"], on: false }, why: null, details: ["Closed: **/.env."] },
+    { name: "notes_<b>find</b>", label: "notes_<b>find</b>", kind: "Reading", on: true, now: "Only tried out in this folder, also after a yes.", action: { page: "integrations", label: "Change this in Connections" }, why: null, details: ["Why: <script>x</script>"] }] };
+const me = (role: string) => ({ userId: "u1", username: "mia", roles: [role], nativeCsrfToken: "t" });
+const draw = (state: object) => String(view({ me: me("OWNER"), rules, message: "", ...state }));
+
+test("six rows stand in the simple view, and the table of all tools under Pro", () => {
+  const page = draw({}), [simple, pro] = [page.slice(0, page.indexOf('<div class="pro">')), page.slice(page.indexOf('<div class="pro">'))];
+  for (const name of names) expect(simple).toContain(`<h2>${name}</h2>`);
+  expect(simple).not.toContain("All tools");
+  expect(simple.match(/data-act="switch"/g)).toHaveLength(4);
+  for (const words of ["All tools", "Closed: **/.env.", "Private chats: allowed", digest, "amc tools list", "Claude Code, Gemini CLI, pi and DeepSeek Harness"]) expect(pro).toContain(words);
+});
+
+test("words of a server or a file are text, and nobody but an owner sees a switch", () => {
+  expect(draw({})).toContain("notes_&lt;b&gt;find&lt;/b&gt;");
+  expect(draw({})).not.toMatch(/<b>|<script>/);
+  expect(String(review({ words: ["<i>one</i>"], weaker: ["<i>two</i>"], also: ["<i>three</i>"] }, true))).not.toContain("<i>");
+  const reader = draw({ me: me("VIEWER") });
+  expect(reader).not.toContain('data-act="switch"');
+  expect(reader).toContain("Only an owner can change them.");
+  expect(reader).toContain('href="./integrations"');
+  expect(draw({ rules: { ...rules, problem: "Somebody changed the list.", rows: [], tools: [] } })).toContain('role="alert">Somebody changed the list.');
+  expect(draw({ rules: null })).toContain("AMC could not read the rules now.");
+});
+
+test("Settings shows the same six sentences with the way to the page", () => {
+  const lines = part.lines(rules);
+  expect(lines.map(({ title }) => title)).toEqual(["What an AI may do", ...names]);
+  expect(String(lines[0]!.control)).toContain('href="./ai-rules"');
+  expect(part.lines(null)[0]!.text).toBe("AMC could not read the rules now.");
+  expect(part.lines(undefined)[0]!.text).toBe("Loading…");
+});
+
+const waits = { digest, words: ["Switched on: Ask helpers."], weaker: ["Agents may use one more tool: Ask helpers.", "A second point."], also: ["One open question ends."] };
+screen("ai-rules", ".i-rows", () => {
+  let signed = false, asked = false;
+  return { instead(path, method) {
+    if (path !== "/api/v1/policy/ai-rules") return false;
+    if (method === "GET") return data(signed ? { ...rules, rows: rules.rows.map((row) => row.id === "4" ? { ...row, on: true, sentence: "Yes, now.", action: { names: ["tool-4"], on: false } } : row) } : rules);
+    const first = !signed && !asked;
+    asked = !asked;
+    if (first) return data({ signed: false, ...waits });
+    signed = true;
+    return { status: 201, body: { ok: true, data: { signed: true, ...waits, eventId: "e", listDigest: digest } } };
+  } };
+}, async ({ page }) => {
+  expect(await page.locator(".i-row").count()).toBe(6);
+  await page.getByRole("button", { name: "Switch on: Ask helpers" }).click();
+  await page.getByText("One open question ends.").waitFor();
+  const request = page.waitForRequest((one) => one.method() === "POST" && one.url().endsWith("/policy/ai-rules"));
+  for (const box of await page.getByRole("checkbox", { name: "Yes, allow this" }).all()) await box.check();
+  await page.getByRole("button", { name: "Sign this change" }).click();
+  expect((await request).postDataJSON()).toEqual({ change: { names: ["tool-4"], on: true }, approve: digest, confirmed: waits.weaker });
+  await page.getByText("AMC signed the change.").waitFor();
+  await page.getByText("Yes, now.").waitFor();
+}, async (page) => { await page.locator(".i-row").first().waitFor(); });
+
+test("the acts are the two steps of a change", () => { expect(Object.keys(acts)).toEqual(["switch", "sign"]); });

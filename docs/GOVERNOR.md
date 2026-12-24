@@ -54,6 +54,19 @@ In a workspace that an earlier version of AMC made, a yes only leads to a simula
 - AMC keeps the earlier files in `.amc/rule-copies/`. It writes one signed row before it changes the first file (`WORKSPACE_RULES_SWITCH_STARTED`) and one at the end (`WORKSPACE_RULES_SWITCHED`), each with the owner and the digests. An owner can finish or take back a switch that stopped half-way.
 - Once somebody signs other rules after the switch, AMC does not put the old ones back.
 
+## What an AI may do here
+
+Open **Settings → What an AI may do → Open**, or **See tools** in House rules. Six sentences say what agents may do in this
+folder: read files, change files, run commands, open web pages, ask helpers and use tool programs. Everybody with an account
+can read them. With **Pro** on, a table shows every tool, what happens to a call now, and its limits.
+
+An owner switches a tool on or off there. AMC first shows what changes, what gets less strict, and how many questions and
+chats end. Nothing is written until the owner confirms each less strict point and chooses **Sign this change**. Remarks in
+`.amc/tools.yaml` stay. A tool that comes back has its last limits again. The page refuses to change a list that somebody
+edited without signing it, and a list that a signed plan fixes. Two signed records name the owner and both lists.
+
+The same list counts for Claude Code, Gemini CLI, pi and DeepSeek Harness when AMC's hooks control them in this folder.
+
 ## Stricter rules for one agent
 
 The rules of the workspace hold for every agent. An owner who is signed in to Studio can make them stricter for one agent, never looser:
