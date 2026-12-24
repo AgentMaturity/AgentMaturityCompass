@@ -1,6 +1,7 @@
 // The helpers of the last answer: who works, at what, and since when. One can be opened and stopped while the others go on.
 // Name, task and steps are words of an AI. They stand here as text and change nothing.
 import { apiNativeRequest } from "../api.js";
+import { bookmark } from "../look/boxes.js";
 import { fill, html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { now } from "./flow.js";
@@ -11,7 +12,7 @@ import { stepLine } from "./workFacts.js";
 import { steps } from "./workView.js";
 
 const LOOK_AGAIN = 4000; // milliseconds; AMC checks the whole record each time, so a slow look also waits longer
-const nothing = of => ({ of, list: null, open: false, done: false, steps: new Map() });
+const nothing = of => ({ of, list: null, open: false, done: false, steps: new Map(), drawn: "" });
 let last = nothing(""), timer = 0, asking = false;
 
 const keyOf = task => `${task.taskId} ${task.revision}`;
@@ -37,22 +38,30 @@ function one(helper, opened, canStop) {
     <div class="actions">${!unchecked && html`<button type="button" class="c-act" id="open-${id}" data-act="helper-open" data-val="${id}"
       aria-expanded="${String(Boolean(opened))}">${opened ? "Close" : "Open"}<span class="sr"> ${name}</span></button>`}
     ${canStop && state === "working" && html`<button type="button" class="c-act" id="stop-${id}" data-act="helper-stop" data-val="${id}">Stop<span class="sr"> ${name}</span></button>`}</div>
-    ${opened && (opened.length ? steps(opened) : html`<p>${state === "working" ? "No step yet." : "It took no step."}</p>`)}</li>`;
+    ${opened && (opened.length ? steps(opened, false, `step-${id}`) : html`<p>${state === "working" ? "No step yet." : "It took no step."}</p>`)}</li>`;
 }
 
-const content = canStop => last.list?.length ? html`<details class="c-work"${last.open && html` open`}><summary>${headline(last.list)}</summary>
+const content = canStop => last.list?.length ? html`<details class="c-work"${last.open && html` open`}><summary id="c-helpers-line">${headline(last.list)}</summary>
   <ul>${last.list.map(helper => one(helper, last.steps.get(helper.id), canStop))}</ul></details>` : html``;
 
 /** Stands under the last answer, also while it is written. */
 export const helpers = ({ task, readOnly }, turn) => task && !task.helperId && sentHelpers(turn) && html`<div id="c-helpers">${
   last.of === keyOf(task) && content(!readOnly)}</div>`;
 
-/** Draws only this part. The rest of the page, the place and what the person holds stay as they are. */
+/** Draws only this part, and only when something changed. Opened steps, their place and what the person holds stay as they are. */
 function show(api) {
-  const place = document.getElementById("c-helpers"), held = document.activeElement?.id;
-  if (!place) return;
-  fill(place, content(!api.state.readOnly));
-  if (held && place.querySelector(`[id="${CSS.escape(held)}"]`)) document.getElementById(held).focus({ preventScroll: true });
+  const place = document.getElementById("c-helpers"), next = content(!api.state.readOnly);
+  if (!place || last.drawn === String(next)) return;
+  const held = place.contains(document.activeElement) && bookmark(document.activeElement);
+  const opened = [...place.querySelectorAll("details[id][open]")].map(step => ({ id: step.id, at: step.querySelector("pre")?.scrollTop }));
+  fill(place, next);
+  last.drawn = String(next);
+  for (const { id, at } of opened) {
+    const step = document.getElementById(id), text = step?.querySelector("pre");
+    step?.setAttribute("open", "");
+    if (text && at) text.scrollTop = at;
+  }
+  if (held) (held() ?? document.getElementById("c-helpers-line"))?.focus({ preventScroll: true });
   watch(place);
 }
 const watch = place => place.querySelector("details")?.addEventListener("toggle", ({ target }) => { last.open = target.open; });
@@ -85,6 +94,7 @@ export function followHelpers(api) {
   if (!place || api.me?.thisComputer) return;
   const of = keyOf(task);
   if (last.of !== of) { clearTimeout(timer); last = nothing(of); }
+  last.drawn = ""; // the whole page was drawn
   watch(place);
   if (!last.done && turns.length) void look(api);
 }
