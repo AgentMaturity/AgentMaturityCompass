@@ -93,7 +93,7 @@ function doing({ scope, data, owner, done }) {
     <div class="h-all">${!data.working && btn("Let an AI review this", { act: "h-review", val: scope })}${
       canGoBack && owner && btn(data.files.length === 1 ? "Put it back" : "Put all back", { act: "h-back", val: "" })}${
       !data.working && owner && btn("Run my checks", { act: "h-checks" })}${
-      !data.working && owner && html`<span class="pro">${btn("Commit…", { act: "h-commit" })}</span>`}</div>
+      !data.working && owner && html`<span class="pro">${btn("Commit…", { act: "h-commit" })}</span><span class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</span>`}</div>
     ${!data.working && html`<p class="soft h-hint">AMC sends these changes to the AI of this chat as your next question.</p>`}
     ${data.files.some(({ text }) => text) && html`<p class="soft h-hint">Press the number of a line to write a remark for the AI.</p>`}
     ${canGoBack && !owner && html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command.</p>${cmd(command(data), null)}</div>`}`;

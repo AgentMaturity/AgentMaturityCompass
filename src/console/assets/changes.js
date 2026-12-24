@@ -7,6 +7,7 @@ import { checkActs } from "./changes/checks.js";
 import { commitActs } from "./changes/commit.js";
 import { filesPart } from "./changes/files.js";
 import { openActs } from "./changes/open.js";
+import { pullRequestActs } from "./changes/pullRequest.js";
 import { putBackActs, wordsOf } from "./changes/putBack.js";
 import { remarks } from "./changes/remarks.js";
 import { changesView } from "./changes/view.js";
@@ -78,6 +79,7 @@ void start({
     ...back,
     ...checkActs(steps),
     ...commitActs(steps),
+    ...pullRequestActs(steps),
     ...openActs(steps),
     ...folder.acts
   },

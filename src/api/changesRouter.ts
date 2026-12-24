@@ -19,6 +19,7 @@ import { openGitChanges } from "../toolhub/gitChanges.js";
 import { CheckRefused } from "../toolhub/personChecks.js";
 import { openInEditor, OpenRefused } from "../toolhub/openInEditor.js";
 import { LONGEST_MESSAGE, NO_COMMIT } from "../toolhub/personCommit.js";
+import { pullRequestDraft } from "../toolhub/pullRequestDraft.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiSuccess, bodyJsonSchema } from "./apiHelpers.js";
 import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
@@ -147,6 +148,14 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
         });
         if (done !== null) apiSuccess(res, done);
       } finally { input.password = ""; busy.delete(context.workspace); }
+      return true;
+    }
+    if (pathname === "/api/v1/changes/pull-request" && method === "GET") {
+      ownerOf(context);
+      const chat = folderChatOf(req, context, question(req, asked));
+      if (chat.sessionId === null) throw new StepRefusal(409, "CHANGES_NONE", "This chat has no answer yet.");
+      const draft = await pullRequestDraft(context.workspace, chat.sessionId);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, draft);
       return true;
     }
     if (pathname === "/api/v1/changes/checks" && method === "GET") {

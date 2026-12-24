@@ -147,7 +147,8 @@ export async function makeCommit(folder: string, list: CommitList, choice: Commi
   return (await git("rev-parse", "HEAD")).text.trim();
 }
 
-const quoted = (word: string): string => /^[\w@%+=:,./-]+$/.test(word) && !word.startsWith("-") ? word : `'${word.replaceAll("'", "'\\''")}'`;
+/** One word for the shell. */
+export const quoted = (word: string): string => /^[\w@%+=:,./-]+$/.test(word) && !word.startsWith("-") ? word : `'${word.replaceAll("'", "'\\''")}'`;
 /** The same step for the person's own terminal, where the checks of the project and the person's key count. */
 export function commitCommand({ files, words }: { readonly files: readonly { readonly path: string; readonly kind: string }[]; readonly words: readonly string[] }): string {
   const fresh = files.filter(({ kind }) => kind === "new").map(({ path }) => quoted(path)).join(" "), all = files.map(({ path }) => quoted(path)).join(" ");

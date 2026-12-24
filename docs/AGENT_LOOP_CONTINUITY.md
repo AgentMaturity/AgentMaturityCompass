@@ -303,6 +303,12 @@ In a chat that works in a folder, open the menu of the chat and choose "Files of
 
 This view only reads. It does not follow links and shows nothing outside the folder. Of a file that usually holds keys, such as `.env`, you see the name and not the text. The same goes for a file that the signed rules of the folder close to the AI. Text that looks like a key is hidden. In Pro, "Show hidden files" adds names that start with a dot and files that `.gitignore` names.
 
+### Prepare a pull request
+
+After a commit, an owner who chose Pro presses "Prepare a pull request…" on the page "Changes". In `amc chat`, type `/pr`. The title is the first line of the last commit. The text names what you asked for, the commits and files of the branch, and what the checks said after the last answer that changed files. Files that usually hold keys are not named, and text that looks like a key is hidden. You can change both and copy them.
+
+AMC reads the address of `origin` and says in words where the branch goes: the server, the owner and the repository. It shows `git push -u origin <branch>` to copy and, for GitHub and GitLab, a link to the page for a new pull request. Your own browser opens it; title and text are not part of the link. AMC sends nothing and never offers a forced push. A name or a password in the address of the server is not shown. On the main branch, without a server, and when Git reads from one server and sends to another, AMC says what to do instead of showing the link.
+
 ### Run your checks yourself
 
 On the page "Changes", an owner presses "Run my checks". In `amc chat`, type `/checks`; outside the chat, run `amc session checks [chat]`. AMC runs the checks of the signed list (`tools.afterEdits.checks` in `.amc/tools.yaml`) one after the other and shows which pass and the end of what they printed, without keys. When one fails, the checks of a later stage are left out, as after an answer. On the page, "Stop the checks" ends them.

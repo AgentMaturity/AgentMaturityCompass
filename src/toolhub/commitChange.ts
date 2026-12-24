@@ -40,6 +40,12 @@ function firstLine(workspace: string, rows: ReturnType<typeof chatHistory>, turn
   return `${space > LONGEST_FIRST_LINE / 2 ? cut.slice(0, space) : cut}…`;
 }
 
+/** What the person asked for: the first line of the last question of this chat that changed a file. */
+export function askedFor(workspace: string, sessionId: string): string {
+  const rows = chatHistory(workspace, sessionId);
+  return firstLine(workspace, rows, Math.max(0, ...changesOf(workspace, sessionId, rows, { lines: 1 }).files.flatMap(({ answers }) => answers)));
+}
+
 export interface CommitPlace {
   readonly workspace: string;
   /** The chat in the record. */

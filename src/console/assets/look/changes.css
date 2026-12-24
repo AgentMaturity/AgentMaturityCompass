@@ -30,7 +30,7 @@ button.h-entry:hover { background: var(--hover); }
 .h-fates li { display: grid; gap: 2px; }
 .h-fates strong { font: 500 15px/1.45 var(--mono); overflow-wrap: anywhere; }
 .h-fates span { color: var(--ink-2); }
-.ask form { margin-top: 18px; }
+.ask form, .h-pr { margin-top: 18px; }
 .h-pick { margin: 0 0 16px; padding: 0; border: 0; }
 .h-pick legend { margin-bottom: 8px; padding: 0; font-weight: 600; }
 .h-pick ul { display: grid; gap: 2px; max-height: 28vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
