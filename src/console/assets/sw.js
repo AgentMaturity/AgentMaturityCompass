@@ -318,6 +318,7 @@ function staticAssets() {
     assetPath("assets/look/frame.js"),
     assetPath("assets/look/html.js"),
     assetPath("assets/look/icons.js"),
+    assetPath("assets/look/keys.js"),
     assetPath("assets/look/kit.js"),
     assetPath("assets/look/light.js"),
     assetPath("assets/look/menus.js"),

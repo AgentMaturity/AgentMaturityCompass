@@ -43,6 +43,21 @@ Press **Command+K** on Mac or **Ctrl+K** elsewhere to find a page. Type its name
 
 In Chat, **Enter** sends and **Shift+Enter** starts a line.
 
+**Command+/** or **Ctrl+/** shows all shortcuts. They are also under your picture, **Keyboard shortcuts**. A shortcut that belongs to another page is grey there and names the page.
+
+| What | On a Mac | Elsewhere |
+| --- | --- | --- |
+| New chat | Command+Shift+O, in the Mac app Command+N | Ctrl+Shift+O |
+| Settings | Command+, | Ctrl+, |
+| Stop the answer | Escape | Escape |
+| Copy the last answer | Command+Shift+C | Ctrl+Shift+C |
+| Choose the AI | Command+Shift+I | Ctrl+Alt+I |
+| Next chat | Command+Shift+. | Ctrl+Shift+. |
+| Chat before | Command+Shift+, | Ctrl+Shift+, |
+| Next chat that waits for you | Command+Option+A | Ctrl+Alt+A |
+
+A shortcut presses the same button that you can press. Where that button is missing or switched off, nothing happens. No shortcut says yes to a request. A yes needs your eyes.
+
 ## Reference
 
 In a workspace, `amc up` starts AMC and prints the address. Use `amc status` to check it and `amc down` to stop it. To open Home, use `amc dashboard open`. The [offline report](DASHBOARD.md) is separate.

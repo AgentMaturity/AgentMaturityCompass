@@ -36,6 +36,7 @@ import { openFind } from "./find.js";
 import { fill, html } from "./html.js";
 import { ico, word } from "./icons.js";
 import { btn, face } from "./kit.js";
+import { APPLE, openKeys, pressed, run, spokenKeys } from "./keys.js";
 import { lightUp } from "./light.js";
 import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
 import { PLACES, workspaceName } from "./places.js";
@@ -134,8 +135,6 @@ async function linkOpened(page, keep) {
 
 /* ---- the bars around the page ---- */
 
-const APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
-
 const placeLink = (now) => ({ id, name, to }) => html`<a href="${to}" data-place="${id}"${id === now && html` aria-current="page"`}>${
   ico(id)}<span>${name}</span></a>`;
 
@@ -143,7 +142,7 @@ const topBar = (now) => html`<header class="top">
   <div class="brand"><a href="./home" aria-label="AMC, home">${word(19)}</a><span class="space">${workspaceName()}</span></div>
   <nav class="nav glass" aria-label="Places">${PLACES.map(placeLink(now))}</nav>
   <div class="top-end">
-    <button type="button" class="find" data-act="amc-find" aria-label="Find" aria-keyshortcuts="Meta+K Control+K">${
+    <button type="button" class="find" data-act="amc-find" aria-label="Find" aria-keyshortcuts="${spokenKeys("find")}">${
       ico("search", 20)}<span>Find</span><kbd>${APPLE ? "⌘K" : "Ctrl K"}</kbd></button>
     <button type="button" class="me" data-act="amc-person" aria-label="You and your settings">${face("")}</button>
   </div></header>`;
@@ -294,17 +293,18 @@ function listen(acts, api) {
     event.preventDefault();
     if (event.target.dataset.act) void press(event.target);
   });
-  document.addEventListener("keydown", keys, true);
+  document.addEventListener("keydown", (event) => {
+    keys(event);
+    const control = pressed(event);
+    if (control) void press(control); // not click(): the focus stays, for example in the message field
+  }, true);
+  acts["amc-key"] = (id) => { shut(); const control = run(id); return control && press(control); };
 }
 
 function keys(event) {
   delete document.documentElement.dataset.pointer;
   // A key that stays down does not press again. Else one long press would answer the question that it has just opened.
   if (event.repeat && ["Enter", " "].includes(event.key) && event.target.closest?.("button, a, summary")) event.preventDefault();
-  const find = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k";
-  if (!find) return;
-  event.preventDefault();
-  if (!document.getElementById("pop").open) openFind();
 }
 
 const frameActs = (api, frame, begin) => ({
@@ -315,6 +315,7 @@ const frameActs = (api, frame, begin) => ({
     : api.ask("Use AMC for real", html`Type <code>amc</code> in a terminal.`,
       btn("Copy command", { act: "amc-copy", val: "amc", icon: "copy" })),
   "amc-find": () => openFind(),
+  "amc-keys": () => openKeys(),
   "amc-tools": () => openFind({ typing: false }),
   "amc-person": () => openPersonMenu(api.me),
   "amc-more": () => openMoreMenu(api.me),
