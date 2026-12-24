@@ -58,6 +58,7 @@ async function write({ workspace, sessionId, say, log, question, amc }: ChatComm
 
 export const exportPage: ChatCommand = {
   name: "export",
+  changes: true,
   group: "see",
   needsChat: true,
   words: "[name.html]",

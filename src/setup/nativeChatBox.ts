@@ -187,7 +187,10 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
     if (asked) return;
     asked = true;
     const known = new Set(editor.history?.map(unfold));
-    editor.history?.push(...earlier().map(words => words.replace(CONTROLS, "")).filter(words => words !== "" && !known.has(words)).map(words => fold(words)));
+    const before = earlier().map(words => words.replace(CONTROLS, "")).filter(words => words !== "" && !known.has(words)).map(words => fold(words));
+    // The record does not say what was pasted. So an earlier question starts no command and attaches no file by itself.
+    for (const words of before) if (words.includes("@") || /^\s*[/?]/.test(words)) sentAs.set(words, asPasted(words));
+    editor.history?.push(...before);
   };
   const choose = async <T>(ask: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     const wanted = new AbortController();
