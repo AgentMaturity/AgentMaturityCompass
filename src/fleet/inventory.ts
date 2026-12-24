@@ -14,7 +14,7 @@ import { openLedger } from "../ledger/ledger.js";
 import { limitSnapshot } from "./limitSnapshot.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { qualifiedReleases, UNQUALIFIED_RELEASE_MARK } from "../adapters/hookProviders/releaseQualification.js";
-import { budgetForAgent, loadBudgetsConfig } from "../budgets/budgets.js";
+import { budgetForAgent, loadBudgetsConfig, type NearestLimit } from "../budgets/budgets.js";
 import { readDisplayEvents } from "../budgets/displayEvents.js";
 import { foldUsageReport } from "../observability/usageReport.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
@@ -52,7 +52,7 @@ export interface FleetInventoryRow extends QuietStatus {
   primaryTask: string | null;
   lastModel: string | null;
   watchedRuns: number | null;
-  limit: { ok: boolean; reasons: string[] } | null;
+  limit: { ok: boolean; reasons: string[]; nearest?: NearestLimit } | null;
   registered: boolean;
   /** true while an agent project for it has put nothing to work yet; null when AMC could not read the projects. */
   making: boolean | null;
@@ -293,7 +293,7 @@ export async function buildFleetInventory(workspace: string, options: { light?: 
     quietFor: (id, last) => quietStatus(workspace, id, last, now),
     limitFor: id => {
       const status = limits?.statuses.get(id);
-      return status ? { ok: status.ok, reasons: [...status.reasons] } : null;
+      return status ? { ok: status.ok, reasons: [...status.reasons], ...(status.nearest ? { nearest: status.nearest } : {}) } : null;
     },
     budgetFor: (agentId) => {
       const budget = budgets ? budgetForAgent(budgets, agentId) : null;

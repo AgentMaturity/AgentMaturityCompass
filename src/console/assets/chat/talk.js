@@ -12,6 +12,7 @@ import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer, PDF } from "
 import { beginning } from "./earlier.js";
 import { shortened } from "./memory.js";
 import { takesPlace } from "./shorten.js";
+import { longLine, nearLine } from "./near.js";
 import { stopLine } from "./stopAt.js";
 import { failCard } from "./fails.js";
 import { clock, costOf, over } from "./turns.js";
@@ -135,7 +136,7 @@ function answer(turn, index, now, last) {
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
-    ${last && usedLine(used)}${turn.say && foot(turn, index, now, last)}${last && everyTime(ask)}${takesPlace(turn, last, now)}</div>`;
+    ${longLine(task, turn)}${last && nearLine(now.near)}${last && usedLine(used)}${turn.say && foot(turn, index, now, last)}${last && everyTime(ask)}${takesPlace(turn, last, now)}</div>`;
 }
 
 const paper = (ai, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${nameOf(ai)}">

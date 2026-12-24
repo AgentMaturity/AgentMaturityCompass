@@ -192,6 +192,8 @@ export interface NativeTaskView {
   readonly turnEndReason: string | null; readonly error: string | null;
   /** The limit that the last answer reached. */
   readonly stop?: NativeTaskStop;
+  /** A limit that is nearly used up, after an answer that ended while this AMC runs. */
+  readonly near?: import("./nativeTaskNear.js").NativeTaskNear;
   /** "anchored-prefix" (P0-14): anchored, but over a verified prefix; never the same state as "externally-anchored". */
   /** Only present when every check except the recorder key admission succeeded at this exact head. */
   readonly verificationReason?: "MONITOR_PIN_REQUIRED";

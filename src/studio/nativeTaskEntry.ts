@@ -13,7 +13,7 @@ export interface Entry {
   descriptor: NativeTaskDescriptor; state: NativeTaskState; error: string | null;
   client?: AMCNativeClient; session?: AMCNativeSession; turn?: AMCNativeTurn; work?: Promise<void>;
   planStopsAt?: number; forgetPlan?: () => void;
-  silence?: string;
+  silence?: string; near?: import("./nativeTaskNear.js").NativeTaskNear;
   writerAtDispatch?: NativeTaskProjection["writer"];
   exitedWriter?: NativeTaskProjection["writer"];
   checkingStart?: boolean;

@@ -33,6 +33,7 @@ import { loadTrustContext } from "../trust/trustContext.js";
 import { answerStopWords, chatTimes, LONGEST_TIMES } from "./chatTimes.js";
 import { chatProgram } from "./nativeTaskLaunch.js";
 import { assertNoStop, goPast, stopOf } from "./nativeTaskStop.js";
+import { nearLimit } from "./nativeTaskNear.js";
 import { chosenSteps, recordedSize, settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
@@ -232,7 +233,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
-      createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(p?.stopCause ? { stop: stopOf(d, p.stopCause) } : {}), ...(unread ? { error: entry.error } : { ...verificationNotice(entry, p?.storeHeadEventHash),
+      createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(p?.stopCause ? { stop: stopOf(d, p.stopCause) } : {}), ...(entry.near ? { near: entry.near } : {}), ...(unread ? { error: entry.error } : { ...verificationNotice(entry, p?.storeHeadEventHash),
         completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"), plans: p?.plans ?? [], usage: p?.usage, ...(p ? { memory: { ...p.memory, size: p.memory.size ?? recordedSize(d) } } : {}) }),
       validationSelection: d.validation ?? null, validation,
       validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
@@ -393,7 +394,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     // History may have taken seconds to settle. Recheck the A4 head, hold, identity and context after that await.
     assertCurrent?.();
     if (entry.descriptor.detached) supervisor.beforeSend(entry.descriptor);
-    entry.silence = undefined;
+    entry.silence = entry.near = undefined;
     entry.writerAtDispatch = entry.projection.writer;
     entry.exitedWriter = undefined;
     const precedingEndingId = entry.projection.endingId;
@@ -413,6 +414,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const snapshot = entry.projection, reason = snapshot?.ending;
         if (!snapshot || !reason || snapshot.endingId === precedingEndingId) throw new Error("No new authenticated turn ending");
         if (entry.descriptor.revision !== revision) throw new NativeTaskServiceError("TASK_CHANGED", 409, "The task changed while its turn settled; no outcome was recorded from it.");
+        entry.near = nearLimit(workspace, entry.descriptor, snapshot.spentUsd);
         const failure = reason === "error" ? lastAiFailure(workspace, entry, precedingEndingId, revision) : null;
         const stopped = entry.state === "cancel-requested" && reason === "cancelled" ? entry.error : null;
         Object.assign(entry, endedTurnState({ workspace, ...entry.descriptor }, reason));

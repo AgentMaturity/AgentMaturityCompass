@@ -6,6 +6,7 @@ import { COMPANIES, PLAN, known, madeUp, offerOf, PDF, recall } from "./ais.js";
 import { draft, write } from "./bar.js";
 import { endedBadly } from "./fails.js";
 import { follow, pour, tail, writing } from "./live.js";
+import { tellOnce } from "./near.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
 import { withWork, workingRules } from "./setup.js";
@@ -91,7 +92,7 @@ export function stateFor(state, chat) {
     observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null, shortLeft: null
+    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null, shortLeft: null, near: null
   };
 }
 
@@ -248,6 +249,6 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
   leave();
   const wish = api.state.wishId && api.state.wishId === task.lastClientRequestId && !fail && task.turnEndReason === "complete";
   const offered = api.state.offered ?? (wish ? turnsOf(chat.events, task).at(-1)?.n : null);
-  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail, stopping: false });
+  api.draw({ chat, chats: all, sent, offered, near: tellOnce(task), wishId: null, times: task.helperId ? reported : times, fresh: true, fail, stopping: false });
   await learnMore(api);
 }

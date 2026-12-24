@@ -498,8 +498,15 @@ function budgetStatus(workspace: string, agentId: string, usageFor: (options?: B
     }
   }
 
+  const shares: [NearestLimit["what"], number, number | null | undefined][] = [["requests", usage.daily.llmRequests, budget.daily.maxLlmRequests],
+    ...(usage.daily.blockingUnknownLlmTokenRequests > 0 ? [] : [["tokens", usage.daily.llmTokens, budget.daily.maxLlmTokens] as ["tokens", number, number]]),
+    ...(usage.daily.llmUnreservedCostRequests > 0 ? [] : [["dollars", usage.daily.llmBudgetCostUsd, budget.daily.maxCostUsd] as ["dollars", number, number | null]]),
+    ...Object.entries(budget.daily.maxToolExecutes).map(([kind, most]): ["actions", number, number] => ["actions", usage.daily.toolExecutes[kind as ActionClass] ?? 0, most])];
+  const nearest = shares.flatMap(([what, used, most]) => most ? [{ what, percent: Math.floor(used / most * 100) }] : []).sort((one, two) => two.percent - one.percent)[0];
+
   return {
     ok: reasons.length === 0,
+    ...(nearest === undefined ? {} : { nearest }),
     reasons,
     next: budgetNextSteps(agentId, reasons, unknownBlocked),
     exceededActionClasses: [...new Set(exceededActionClasses)],
@@ -514,7 +521,12 @@ function budgetStatus(workspace: string, agentId: string, usageFor: (options?: B
 export const dailyToolBudgetRefusal = (status: Pick<BudgetStatus, "usedUpActionClasses">, actionClass: ActionClass): string | null =>
   status.usedUpActionClasses.includes(actionClass) ? `daily tool budget exhausted for ${actionClass}` : null;
 
+/** How much of a number of the day is used, in whole percent. A number that AMC cannot count is not among them. */
+export interface NearestLimit { readonly what: "requests" | "tokens" | "dollars" | "actions"; readonly percent: number }
+
 type BudgetStatus = {
+  /** The fullest limit of the day, when there is one. */
+  nearest?: NearestLimit;
   ok: boolean;
   reasons: string[];
   /** What to run or wait for to continue, in plain words; empty when nothing blocks. */

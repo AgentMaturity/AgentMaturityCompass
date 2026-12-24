@@ -368,6 +368,7 @@ function staticAssets() {
     assetPath("assets/chat/earlier.js"),
     assetPath("assets/chat/fails.js"),
   assetPath("assets/chat/memory.js"),
+  assetPath("assets/chat/near.js"),
   assetPath("assets/chat/shorten.js"),
   assetPath("assets/chat/stopAt.js"),
     assetPath("assets/chat/flow.js"),

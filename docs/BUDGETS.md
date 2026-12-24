@@ -122,6 +122,10 @@ To continue:
 
 A refusal for a real limit (requests or tokens per day or per minute) names the limit, how much is used and when it ends, and how to change the limit on purpose (edit `budgets.perAgent.<agent>` and run `amc budgets sign`). Waiting for the period to end is the other way on.
 
+An agent that AMC runs itself does this waiting for the limits of one minute. When admission refuses a request only for the last minute, AMC works out when the next request fits, records a signed `loop/retry` row with the wait, sleeps, and asks admission again, at most 10 times for one request. Admission keeps the last word. A stop ends the wait at once. The limits of a day, a request of unknown size, and a limit of zero still end the answer.
+
+`nearest: { what, percent }` in the budget status names the fullest limit of the day. A number that AMC cannot count is left out and is not shown as zero.
+
 An operator can explicitly set `budgets.perAgent.<agent>.unknownTokenUsage` to `ALLOW_WITH_WARNING` and sign the reviewed policy to allow further dispatch with incomplete usage. Request allowances still apply, uncertainty remains visible in status, and this setting does not provide a hard token or cost cap. `nativeAdmissionPolicy` reports the effective choice alongside the token and cost threshold semantics.
 
 Native reservations and their settlement are bound to the session and call identity in verified evidence. Invalid signatures, broken event chains or inconsistent reservation settlement cannot be used as trusted usage. Preserve the ledger and its trusted verification checkpoint when investigating a blocked session.

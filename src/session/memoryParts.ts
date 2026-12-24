@@ -22,7 +22,10 @@ export interface ChatMemory {
   readonly shortened: readonly ShortForm[];
   /** The message whose short form a person put in the place of the older part, the last one. */
   readonly placed: number | null;
+  /** The steps of the answers that took more than {@link LONG_STEPS}, by the number of their message. */
+  readonly long: readonly { readonly message: number; readonly steps: number }[];
 }
+const LONG_STEPS = 8;
 
 /** The page shows the last ones. All of them stay in the record. */
 const MOST_SHORT_FORMS = 200;
@@ -51,14 +54,17 @@ export function memoryOf(rows: readonly EvidenceEvent[], messages: ReadonlyMap<s
   const { turns, contextWindowTokens } = sessionContextAccounting(rows);
   const header = rows.filter(row => row.event_type === "request/header").at(-1);
   const shortened: ShortForm[] = [];
+  const steps = new Map<number, number>();
   let message: number | null = null, placed: number | null = null;
   for (const row of rows) {
     message = messages.get(row.id) ?? message;
+    if (row.event_type === "step/start" && message !== null) steps.set(message, (steps.get(message) ?? 0) + 1);
     if (row.event_type === "loop/compact") placed = placedBy(row) ?? placed;
     if (isShortForm(row)) shortened.push({ at: row.ts, summaryEventId: row.id, message });
   }
   return { used: turns.filter(turn => turn.lastPromptTokens !== null).at(-1)?.lastPromptTokens ?? null,
-    size: contextWindowTokens ?? (header && parseRequestHeaderMeta(header.meta_json)?.modelMetadata?.contextWindowTokens) ?? null, shortened: shortened.slice(-MOST_SHORT_FORMS), placed };
+    size: contextWindowTokens ?? (header && parseRequestHeaderMeta(header.meta_json)?.modelMetadata?.contextWindowTokens) ?? null, shortened: shortened.slice(-MOST_SHORT_FORMS), placed,
+    long: [...steps].flatMap(([one, count]) => count > LONG_STEPS ? [{ message: one, steps: count }] : []).slice(-MOST_SHORT_FORMS) };
 }
 
 export const MEMORY_PARTS = ["told", "mine", "answers", "tools", "pictures"] as const;

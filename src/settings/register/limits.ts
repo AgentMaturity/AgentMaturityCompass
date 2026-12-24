@@ -36,6 +36,12 @@ export const LIMIT_SETTINGS = {
     find: "context window length tokens ollama lm studio local model size memory", pro: true, chat: true, takesEffect: "chat",
     control: { kind: "map", most: 50, longest: 8, between: [4_000, 10_000_000], default: {} }
   },
+  "limit.notice": {
+    group: "messages", title: "Tell me before a limit",
+    help: "AMC says once a day in the chat when a limit for the day is nearly used up, and once when a chat comes near its price.",
+    find: "budget warning quota percent usage notice", page: true, takesEffect: "now",
+    control: { kind: "choice", values: { 50: "At 50 percent", 80: "At 80 percent", 95: "At 95 percent", never: "Never" }, default: "80" }
+  },
   "look.memory": {
     group: "look", title: "Ring for the memory of the AI",
     help: "The ring under the message box shows how full the memory of the AI is. Press it to see what fills it.",

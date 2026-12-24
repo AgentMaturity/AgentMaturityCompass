@@ -111,6 +111,8 @@ export interface NativeTaskProjection {
   readonly storeHeadEventHash: string;
   readonly validation: NativeValidationResult;
   readonly memory: ChatMemory;
+  /** What the chat cost so far, by the prices that AMC knows, or null. */
+  readonly spentUsd: number | null;
   readonly usage: NativeTaskUsage; readonly plans: readonly NativeTaskPlan[];
   readonly validationOutputs: readonly NativeTaskValidationOutput[];
   readonly events: readonly NativeTaskEvent[]; readonly nextCursor: number; readonly firstCursor: number;
@@ -260,7 +262,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     ...(requests.size || validationOutputs.length ? {} : { sameWhile: { historySha256: history.historySha256, builtAt: Date.now() } }),
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
-    storeHeadEventHash: history.storeHeadEventHash, validation, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,
+    storeHeadEventHash: history.storeHeadEventHash, validation, spentUsd: cost?.status === "complete" ? cost.attributedSubtotalUsd : null, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,
     memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), events, messages, web, writers, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn, ...(stopCause ? { stopCause } : {}),
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }
