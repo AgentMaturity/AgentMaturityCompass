@@ -148,7 +148,7 @@ export function renderInstructionContext(load: InstructionLoad): string {
 }
 
 /** HP-20: what the deterministic scan found in each included file and import; files with no finding are not listed. */
-function scanInstructionLoad(load: InstructionLoad): readonly UntrustedSourceFindings[] {
+export function scanInstructionLoad(load: InstructionLoad): readonly UntrustedSourceFindings[] {
   const sources = load.included.flatMap(file => [{ location: file.candidate.displayPath, content: file.content, sha256: file.sha256 },
     ...file.imports.map(entry => ({ location: entry.displayPath, content: entry.content, sha256: entry.sha256 }))]);
   return sources.flatMap(source => {

@@ -938,7 +938,7 @@ const GUARDRAILS_END = "<!-- AMC-GUARDRAILS-END -->";
  * Where AMC's part stands: from the first start mark to the end mark right after it, or null when there are no marks. What
  * stands around a mark without its partner may be the owner's, so AMC changes nothing in such a file.
  */
-function guardrailsPart(filePath: string, text: string): { from: number; to: number } | null {
+export function guardrailsPart(filePath: string, text: string): { from: number; to: number } | null {
   const expected = (i: number): string => (i % 2 === 0 ? GUARDRAILS_START : GUARDRAILS_END);
   const marks = [...text.matchAll(/<!-- AMC-GUARDRAILS-(?:START|END) -->/g)];
   const wrong = marks.findIndex((mark, i) => mark[0] !== expected(i));

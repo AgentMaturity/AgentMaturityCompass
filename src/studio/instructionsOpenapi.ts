@@ -1,0 +1,36 @@
+/** /api/v1/instructions in Studio's API description. src/api/instructionsRouter.ts answers it and docs/FOLDER_INSTRUCTIONS.md explains it. */
+import { flag, full, integer, list, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
+
+const orNull = (description: string) => ({ type: ["string", "null"], description });
+const name = { ...text, description: "The name in the list, for example AGENTS.md. Never a path of the computer." };
+const words = { ...text, description: "At most 64 KB. A key is refused by the number of its line." };
+
+const file = full({
+  name, state: { ...text, enum: ["counts", "too-long", "no-room", "same", "unreadable"] }, why: orNull("Why it does not count, in words. Null when it counts."),
+  sameAs: orNull("The file that holds the same text and counts."),
+  bytes: integer, sha256: orNull("Of the exact text that an AI gets."),
+  takesIn: { ...list(full({ name: text, bytes: integer, sha256: text })), description: "Files that it brings along with an @name line." },
+  notes: { ...stringList, description: "What a person should look at although the file counts." }
+});
+const view = {
+  trusted: { ...flag, description: "Whether a person trusted this folder on this computer. Until then no AI gets one of these files." }, why: orNull("Why the files do not count yet."),
+  files: { ...list(file), description: "Weakest first, as an AI gets them." }, findings: { ...stringList, description: "What amc harness audit says about these files together." },
+  searched: stringList, limits: full({ fileBytes: integer, allBytes: integer }), first: { ...stringList, description: "Files that do not exist yet and can be written here." }
+};
+const opened = full({
+  name, sha256: orNull("Of the file as it stands on the disk. Null when it does not exist yet: then the words are a beginning."), before: text,
+  amc: orNull("The part that AMC wrote between its two marks. It cannot be changed here."), after: text, changeable: flag
+});
+const refused = { "403": { description: "Not an owner with an account at this computer, AMC runs for agents, or the signed records do not verify." },
+  "404": { description: "This file is not in the list." } };
+
+export function instructionsOperations(): Paths {
+  return protectedEndpoints("Instructions of the folder", [
+    { method: "GET", path: "/instructions", summary: "Read which instruction files of the folder count, and why one does not", data: full(view) },
+    { method: "GET", path: "/instructions/file", summary: "Read one instruction file", query: { name }, requiredQuery: ["name"], data: opened, responses: refused },
+    { method: "PUT", path: "/instructions/file", sessionOnly: true, nativeIntent: true, summary: "Save one instruction file",
+      description: "sha256 is the checksum that the file had when the person opened it, null for a new one. Another checksum by now changes nothing. An open chat gets the new words with its next step. One signed row names the person, the file and both checksums, never the words.",
+      body: only({ name, text: words, sha256: { type: ["string", "null"], pattern: "^[a-f0-9]{64}$" } }), data: full({ ...view, file: opened }),
+      responses: { ...refused, "409": { description: "The file changed, is too long, holds what looks like a key, or the part that AMC wrote would change. The error says which." } } }
+  ]);
+}

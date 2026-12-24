@@ -39,7 +39,7 @@ const finding = (area: Area, level: Level, code: string, detail: string, path?: 
 const isPresent = (path: string): boolean => { try { lstatSync(path); return true; } catch { return false; } };
 const isDirectory = (path: string): boolean => { try { return lstatSync(path).isDirectory(); } catch { return false; } };
 
-function instructionFindings(workspace: string, model: string | undefined, notes: string[]): AuditFinding[] {
+export function instructionFindings(workspace: string, model: string | undefined, notes: string[]): AuditFinding[] {
   const { load } = workspaceRuleStatements(workspace);
   const out = load.omitted.map((file) => finding("instructions", "critical", "instruction-file-omitted",
     `${file.displayPath} is not loaded (${file.reason}: ${file.detail}); a native run does not see it.`, file.displayPath));

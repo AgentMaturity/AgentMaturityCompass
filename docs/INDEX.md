@@ -107,6 +107,7 @@ Start with a question, give an agent a job or check a signed record. Historical 
 - [Tool Output Redaction](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/TOOL_OUTPUT_REDACTION.md): secrets in tool output replaced before the model, the session and evidence see them
 - [Workspace Trust](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WORKSPACE_TRUST.md): a cloned workspace's signed configuration applies only after the operator trusts it on this machine
 - [About You](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ABOUT_YOU.md): what you tell AMC about yourself, which AI gets it, and what deleting does
+- [What this folder tells the AI](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/FOLDER_INSTRUCTIONS.md): which instruction files count, why one does not, and how to change them
 - [Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS.md): how you change the way AMC looks and works for you, where AMC keeps it, and which value counts
 - [List of Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS_LIST.md): every setting with its values
 

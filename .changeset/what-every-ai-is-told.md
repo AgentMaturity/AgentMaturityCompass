@@ -12,4 +12,7 @@ Choose how an AI answers: Normal, Short, Thorough, Explains, Teaches me, Formal 
 
 Start a chat in which the AI gets nothing that AMC knows about you: "Use what AMC knows about me" under "Tune", or the setting `chat.about-me` for all new chats.
 
+See what a folder tells the AI: which of `AGENTS.md`, `CLAUDE.md` and the other instruction files count, why one does not, and change them or write the first one. The page is "What this folder tells the AI". The terminal has `amc instructions` and `/instructions`. A chat says once when a file of its folder does not count.
+
 freeze-exception: SH-UI - `amc me always` writes the text for every AI in the terminal.
+freeze-exception: SH-UI - `amc instructions` shows which instruction files of a folder count.
