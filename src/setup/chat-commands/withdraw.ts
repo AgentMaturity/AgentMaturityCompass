@@ -4,15 +4,19 @@ import type { ChatCommand } from "./command.js";
 
 export const withdraw: ChatCommand = {
   name: "withdraw",
-  description: "List queued submissions and withdraw one not yet dispatched.",
+  group: "chat",
+  words: "[id]",
+  pro: true,
+  needsChat: true,
+  description: "Take back a message that waits",
   changes: true,
-  async run(_, chat) {
+  async run(words, chat) {
     const { workspace, sessionId, copyWaits, log } = chat;
-    if (sessionId === null || copyWaits) throw new Error("Run a task or select its recorded session before withdrawing a queued submission.");
+    if (sessionId === null || copyWaits) throw new Error("This chat goes on in a copy with your next question. Ask it first.");
     const queued = listNativeQueuedSubmissions(workspace, sessionId);
     log(queued.pending.length ? "Queued submissions not yet dispatched to a turn:" : "No queued submission is pending in this session.");
     for (const item of queued.pending) log(escapeTerminalControls(`  ${item.messageId} · ${item.target} · from ${item.origin}`));
-    const id = await chat.question("Message ID to withdraw (blank cancels): ");
+    const id = words || await chat.question("Message ID to withdraw (blank cancels): ");
     if (!id?.trim()) return;
     const outcome = withdrawNativeQueuedSubmission(workspace, sessionId, id.trim(), queued.headEventId);
     const shown = escapeTerminalControls(outcome.messageId);

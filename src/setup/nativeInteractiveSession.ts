@@ -27,9 +27,10 @@ import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
 import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
 import { describeTurnCheck, needsCheckWarning } from "../agent/turnVerification.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
-import { NATIVE_INTERACTIVE_COMMANDS, nativeInteractiveCompleter } from "./nativeInteractiveCommands.js";
+import { NATIVE_INTERACTIVE_NAMES, nativeInteractiveCompleter } from "./nativeInteractiveCommands.js";
 import { assertNativeInteractiveSelection, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
 import type { ChatChange, ChatCommandView } from "./chat-commands/command.js";
+import { readLine, unknownCommand } from "./chat-commands/find.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
 import { runNativeInteractiveCommand } from "./nativeInteractiveCommandAudit.js";
 import { createNativeInteractiveMcpView } from "./nativeInteractiveMcp.js";
@@ -95,9 +96,6 @@ export interface NativeChatIo {
   readonly error: (line: string) => void;
   readonly fail: () => void;
 }
-
-/** Commands that ask for what they need instead of taking words. */
-const WITHOUT_WORDS = new Set(["help", "status", "plan", "clear", "inspect", "verify", "compact", "fork", "sessions", "resume", "mcp", "extensions", "load", "unload", "exit"]);
 
 /** /status lines about the workspace tools, from this process's own readiness check. */
 function toolsetNotes(readiness: ToolsetReadiness): string[] {
@@ -166,7 +164,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   let extensions: NativeExtensionManager;
   try {
     extensions = loadNativeExtensions({ workspace: cwd, manifestPaths: options.extension, expectedDigests: options.extensionPin,
-      reservedCommands: [...NATIVE_INTERACTIVE_COMMANDS.map(command => command.name), ...skillNames()] });
+      reservedCommands: [...NATIVE_INTERACTIVE_NAMES, ...skillNames()] });
   } catch (error) {
     io.error(error instanceof Error ? error.message : "Native extensions could not be loaded."); io.fail(); return;
   }
@@ -373,19 +371,16 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (options.mcpConfigSha256 !== undefined && options.mcpConfig === undefined) {
       io.error("--mcp-config-sha256 requires --mcp-config."); io.fail(); return;
     }
+    /** The switches for these tool servers. The run child repeats the review against the forwarded pins before any server starts. */
+    const serverSwitches = (paths: readonly string[], pins: readonly string[] | undefined): string[] => {
+      if (tools !== "workspace" || approvalClass === undefined || !isActionClass(approvalClass)) {
+        throw new NativeMcpConfigError("MCP chat requires explicit --tools workspace and --approve-tools. Catalog discovery and grant review are separate explicit steps.");
+      }
+      return reviewNativeMcpConfigurations(paths, pins, cwd, approvalClass).flatMap(({ config }) => ["--mcp-config", config.path, "--mcp-config-sha256", config.sha256]);
+    };
     let mcpArgs: string[] = [];
-    if (options.mcpConfig !== undefined) {
-      if (options.tools !== "workspace" || approvalClass === undefined || !isActionClass(approvalClass)) {
-        io.error("MCP chat requires explicit --tools workspace and --approve-tools. Catalog discovery and grant review are separate explicit steps."); io.fail(); return;
-      }
-      try {
-        // The run child repeats this review against the forwarded pins before any server starts.
-        mcpArgs = reviewNativeMcpConfigurations(options.mcpConfig, options.mcpConfigSha256, cwd, approvalClass)
-          .flatMap(({ config }) => ["--mcp-config", config.path, "--mcp-config-sha256", config.sha256]);
-      } catch (error) {
-        io.error(error instanceof NativeMcpConfigError ? error.message : "MCP chat preflight refused before server startup."); io.fail(); return;
-      }
-    }
+    try { if (options.mcpConfig !== undefined) mcpArgs = serverSwitches(options.mcpConfig, options.mcpConfigSha256); }
+    catch (error) { io.error(error instanceof NativeMcpConfigError ? error.message : "MCP chat preflight refused before server startup."); io.fail(); return; }
     // Checked before the first task: each turn's run refuses a workspace that is not ready, and chat would stop there. MCP and
     // delegation add tools only the run knows, so those chats are left to the run's own check.
     const readiness = tools === "workspace" && mcpArgs.length === 0 && options.delegate !== true ? checkToolsetReadiness(cwd) : null;
@@ -465,17 +460,23 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (options.session !== undefined) io.log("The first answer includes earlier answers from this chat.");
     say("Ask a question, or type /exit to leave. Try: What is missing from a meeting invite with no time?");
     let leaving = false;
+    const waiting: string[] = [];
     /** What counts from the next question on. What a recorded chat was begun with changes only in a copy of it. */
     const change = (next: ChatChange): void => {
+      const goOnInCopy = () => { if (sessionId !== null && forkFrom === null) forkFrom = sessionId; };
       if (next.model !== undefined) {
         nativeRouteFor(provider!, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }) }, next.model);
         model = next.model;
         const fitting = usualThinking(cwd, typed, { provider: provider!, model, tools });
         options = { ...options, effort: typed.effort, ...fitting.flags };
         if (options.maxTokens === undefined) maxTokens = chatDefaults(cwd, provider!, model).maxTokens;
-        if (sessionId !== null && forkFrom === null) forkFrom = sessionId;
+        goOnInCopy();
         say(`Model set to ${escapeTerminalControls(model)}.${forkFrom === null ? "" : ` Your next task continues this conversation in a new session that uses it; session ${forkFrom} is kept as it is.`}`);
         if (fitting.note !== undefined) say(fitting.note);
+      }
+      if (next.servers !== undefined) {
+        mcpArgs = next.servers.length === 0 ? [] : serverSwitches(next.servers.map(one => one.path), next.servers.map(one => one.sha256));
+        goOnInCopy();
       }
       if (next.plan !== undefined) planMode = next.plan;
       if (next.chat !== undefined) {
@@ -493,31 +494,27 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     };
     const commandView: ChatCommandView = { workspace: cwd, agentId: guide.agentId, provider: provider!, tools,
       get model() { return model; }, get sessionId() { return sessionId ?? forkFrom; }, get copyWaits() { return forkFrom !== null; }, get summary() { return previousSummary; },
-      say, log: io.log, error: io.error, question, amc: execute, change,
+      say, log: io.log, error: io.error, question, amc: execute, switches: routeArgs, change,
+      pick: async (message, rows) => {
+        rows.forEach((row, at) => { io.log(`${at + 1}. ${escapeTerminalControls(row.name)}`); });
+        const taken = (await question(`${message} Type a number (Enter cancels): `))?.trim();
+        if (!taken) return null;
+        const row = /^[1-9][0-9]*$/.test(taken) ? rows[Number(taken) - 1] : undefined;
+        if (row === undefined) throw new Error("This number is not in the list.");
+        return row.value;
+      },
+      send: async (words, extra) => {
+        if (closed || leaving) throw new Error("This chat has ended.");
+        await ask(words, false, extra);
+      },
+      later: words => { waiting.push(words); },
       own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal }; },
         scope: scopeLines, status: statusLines, servers: () => mcpView.render(), leave: () => { leaving = true; } } };
-    while (!closed) {
-      const typedLine = await question("you> ");
-      if (typedLine === null) break;
-      let entered = typedLine, text = entered.trim();
-      if (text.length === 0) continue;
-      if (text.startsWith("/") && (entered[0] !== "/" || !/^\/[a-z][a-z0-9_-]{0,63}(?::[a-z0-9][a-z0-9_-]{0,63})?(?:[ \t]+[\s\S]*)?$/.test(text))) {
-        io.error("Slash commands must start at the first character and use lowercase names (ns:name for a namespaced command). /help lists commands."); continue;
-      }
-      const name = /^\/([^ \t]+)/.exec(text)?.[1];
-      const command = CHAT_COMMANDS.find(one => one.name === name);
-      if (command !== undefined) {
-        if (WITHOUT_WORDS.has(name!) && text !== `/${name}` && text !== "/fork cancel") { io.error(`/${name} prompts for its inputs; use /help.`); continue; }
-        try {
-          const done = await runNativeInteractiveCommand({ workspace: cwd, command: name!, sessionId }, () => command.run(text.slice(name!.length + 1).trim(), commandView));
-          if (leaving) break;
-          if (typeof done !== "string" || done.trim() === "") continue;
-          entered = done; text = done.trim(); // the command wrote the question
-        } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.")); io.fail(); continue; }
-      }
-      let prompt = entered;
-      if (!text.startsWith("/")) {
-        const attached = attachMentionedFiles(cwd, entered);
+    /** One question to the AI and its answer. `named`: the words begin with the /name of a skill or of an add-on. */
+    const ask = async (words: string, named: boolean, extra: readonly string[] = []): Promise<void> => {
+      let prompt = words;
+      if (!named) {
+        const attached = attachMentionedFiles(cwd, words);
         for (const note of attached.notes) say(note);
         prompt = attached.prompt;
       }
@@ -526,13 +523,19 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         const extensionTurn = extensions.prepareTurn();
         const skills = skillNames();
         if (extensionTurn.commands.some(command => skills.has(command.name))) {
-          io.error("An extension command now conflicts with an installed skill. Unload the conflicting extension before continuing."); continue;
+          io.error("An extension command now conflicts with an installed skill. Unload the conflicting extension before continuing."); return;
         }
-        if (text.startsWith("/")) {
-          const expanded = extensions.expandCommand(text);
+        if (named) {
+          const expanded = extensions.expandCommand(words.trim());
           if (expanded === null) {
-            const skill = prepareSkillTurn({ workspace: cwd, prompt: text, amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills });
-            if (!skill.ok) { io.error(skill.reason); continue; }
+            const skill = prepareSkillTurn({ workspace: cwd, prompt: words.trim(), amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills });
+            if (!skill.ok) {
+              const name = words.trim().slice(1).split(/\s/, 1)[0]!;
+              // "*" stands for skills that could not be looked up, so then the reason of the skills counts.
+              io.error(skills.has(name) || [...skills].some(one => one.startsWith("*")) ? skill.reason
+                : unknownCommand(name, [...NATIVE_INTERACTIVE_NAMES, ...skills, ...extensionTurn.commands.map(one => one.name)]));
+              return;
+            }
             // Preserve the slash command: the child resolves and records its own
             // skill context alongside workspace instructions and extensions.
           } else {
@@ -540,10 +543,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
             io.log(`Using signed command ${expanded.extensionId}/${expanded.command}; manifest ${expanded.manifestDigest}.`);
           }
         }
-      } catch (error) { io.error(error instanceof Error ? error.message : "The selected native composition changed."); io.fail(); continue; }
+      } catch (error) { io.error(error instanceof Error ? error.message : "The selected native composition changed."); io.fail(); return; }
       if (selectedHistory !== null) {
         try { assertNativeInteractiveSelection(cwd, guide.agentId, selectedHistory); }
-        catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session selection changed; use /resume again.")); continue; }
+        catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session selection changed; use /resume again.")); return; }
       }
       chatDisplay.beginTurn();
       // Once per chat, from this process's own readiness check (never from the child's output); not on a resumed session.
@@ -559,16 +562,16 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const pendingFork = forkFrom;
       const outcome = await execute(["agent-loop", "run", ...routeArgs(), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions),
         ...(approvalClass === undefined && !modeGated ? [] : ["--interactive-approvals"]), ...(tools === "workspace" ? ["--interactive-ask-user"] : []),
-        "--keep-open", "--json", "--stream",
+        "--keep-open", "--json", "--stream", ...extra,
         ...(forkFrom !== null ? ["--fork-from", forkFrom] : sessionId === null ? [] : ["--session", sessionId]), "--", "-"],
         { interactiveApprovals: approvalClass !== undefined || modeGated, askUser: tools === "workspace", stream: true, stdin: prompt });
       const result = parseNativeChatResult({ stdout: outcome.stdout, truncated: outcome.truncated,
         requestedSessionId: priorSession, forkFrom: pendingFork, previousSummary, childVaultLocked: outcome.vaultLocked });
       if (!result.ok) {
         unresolvedOutcome = true;
-        if (result.code === "VAULT_LOCKED") { io.error(result.message); io.fail(); break; }
+        if (result.code === "VAULT_LOCKED") { io.error(result.message); io.fail(); leaving = true; return; }
         io.error(`${result.code}: ${result.message} Chat has stopped without guessing a session ID or retrying the task. Inspect AMC's session evidence before continuing.`);
-        io.fail(); break;
+        io.fail(); leaving = true; return;
       }
       const summary = result.summary;
       const previous = pendingFork === null && previousSummary?.sessionId === summary.sessionId ? previousSummary : null;
@@ -613,6 +616,28 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // A request cancelled mid-flight leaves unknown token usage, which the signed default policy blocks (smoke H-2).
       const usageNotice = outcome.cancelRequested ? nativeUnknownUsageNotice(cwd, guide.agentId) : null;
       if (usageNotice !== null) io.error(`The next model request may be refused: ${usageNotice}`);
+    };
+    /** One line of the person: a command, or words for the AI. */
+    const hear = async (line: string): Promise<void> => {
+      if (line.trim() === "") return;
+      const typedLine = readLine(line, CHAT_COMMANDS);
+      if (typedLine.kind === "message") { await ask(line, false); return; }
+      if (typedLine.kind === "refused") { io.error(typedLine.why); return; }
+      const { command, words } = typedLine;
+      if (command === undefined) { await ask(line, true); return; }
+      if (command.needsChat === true && commandView.sessionId === null) { io.error("There is no chat yet. Ask something first."); return; }
+      let written: string | void;
+      try { written = await runNativeInteractiveCommand({ workspace: cwd, command: command.name, sessionId }, () => command.run(words, commandView)); }
+      catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.")); io.fail(); return; }
+      // The command wrote the question.
+      if (!leaving && typeof written === "string" && written.trim() !== "") await ask(written, readLine(written, CHAT_COMMANDS).kind === "command");
+    };
+    while (!closed && !leaving) {
+      const next = waiting.shift();
+      if (next !== undefined) io.log(`you> ${escapeTerminalControls(next)}`);
+      const line = next ?? await question("you> ");
+      if (line === null) break;
+      await hear(line);
     }
     if (forkFrom !== null) {
       if (unresolvedOutcome) io.error("The attempted fork has no admitted child result. Do not repeat it blindly; inspect the parent's recorded lineage before choosing a continuation.");

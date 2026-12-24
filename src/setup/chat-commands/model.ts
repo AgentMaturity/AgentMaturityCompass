@@ -3,7 +3,9 @@ import type { ChatCommand } from "./command.js";
 
 export const model: ChatCommand = {
   name: "model",
-  description: "Show the model; /model <name> uses another model from the next task.",
+  group: "ai",
+  words: "[name]",
+  description: "Show the AI, or take another one",
   async run(words, chat) {
     const now = `Model: ${chat.provider}/${chat.model}`;
     if (chat.provider === "stub") chat.say(`${now}, the stand-in model. It has no other models; start chat with a real provider to choose one.`);

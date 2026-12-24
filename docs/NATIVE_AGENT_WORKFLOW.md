@@ -79,25 +79,28 @@ Chat runs each turn through the existing governed `agent-loop run` path with `--
 
 Write `@path` in a task to attach a text file from this folder (up to 100 KB a file); environment, key and credential files, `.amc`, `.git` and `node_modules` are refused. On leaving, chat prints at most six lines: the session, its usage, a resume command and a verify command. `amc agent-loop chat --continue` (or `--session SESSION_ID`) resumes with the provider, model, tool level and limits the session was started with; any flag you pass overrides a saved one, and resume still refuses a session whose recorded settings differ. These choices are kept in your AMC home (`~/.config/amc/chat-sessions` unless `AMC_HOME` is set), not in the project folder, and are read only after you trust the folder. The model address (`--base-url`), the credential and credentials file, and approval settings are never saved: pass them again (the resume command chat prints includes the ones you passed).
 
+`/help`, or `?`, shows the commands that most people need, sorted. `/help all` shows every command. Words can stand behind a name at once, for example `/resume 2` or `/model claude-opus-5-6`. Tab completes a name. When a name is wrong, chat says which one is near. A line that begins with a path, such as `/Users/me/notes.txt`, is a message.
+
 | In chat | Behavior |
 |---|---|
-| `/status` | Shows the session, its settings, the workspace's limits (write scope, policy, shell sandbox), full usage and diagnostics, and the full resume command. |
-| `/cost` | Shows tokens used and the estimated cost of this session. Estimates come from AMC's price list; your provider's bill is what counts. |
+| `/clear`, `/new` | Clears the screen and starts a new chat with the next question. The earlier chat is kept and can be resumed. |
+| `/resume` | Lists the last chats, shows the one you choose and goes on with it. `/resume 2` takes the second one. |
+| `/fork`, `/branch` | The next question goes on in a copy of this chat. This chat stays as it is. `/fork cancel` takes it back. |
+| `/model` | Shows the AI. `/model NAME` uses another AI of the same company from the next question, which goes on in a copy of the chat; the stand-in AI has no others. |
+| `/plan` | Switches planning on or off: the AI only reads and hands you a plan. |
 | `/steer MESSAGE` | Adds a text instruction while your task is running. Chat reports whether the message reached a model request. |
-| `/model` | Shows the model. `/model NAME` uses another model of the same provider from the next task, which continues the conversation in a new session (a fork); the stand-in model has no other models. |
-| `/clear` | Clears the screen and starts a new conversation with the next task. The earlier session is kept and can be resumed. |
-| `/inspect` | Shows the current session's transcript (what the model saw), usage and diagnostics. It is not a verification verdict. |
-| `/verify` | Runs the native evidence verifier for the selected session. |
+| `/cost`, `/usage` | Shows the tokens used and the estimated cost of this chat. Estimates come from AMC's price list; the AI company's bill is what counts. |
+| `/status` | Shows the chat, its settings, the workspace's limits (write scope, policy, shell sandbox), full usage and diagnostics, and the full resume command. |
+| `/inspect` | Shows the current chat's transcript (what the model saw), usage and diagnostics. It is not a verification verdict. |
+| `/verify` | Runs the native evidence verifier for the selected chat. |
 | `/compact` | Lists current context origins, then asks for a reviewed range, your UTF-8 summary file and a reason. Records compaction while retaining raw evidence. |
-| `/extensions` | Lists loaded native extensions, their command names and reviewed digests. |
-| `/load` / `/unload` | Prompts for an already signed manifest path or a loaded extension ID. Changes future turns; existing history remains. |
-| `/fork` | Queues a child for the next task. No child is created until that task is submitted. The child has verified parent lineage and a new conversation; parent messages are not copied. |
-| `/exit` | Leaves chat; a successfully released, unsealed session can be resumed later. |
+| `/extensions`, `/load`, `/unload` | List the add-ons of this chat, add an already signed one by its file, or take one out. This changes future answers; existing history remains. |
+| `/exit`, `/quit` | Leaves the chat; a successfully released, unsealed chat can be resumed later. |
 | Ctrl-C | Requests cancellation of the active command, or exits at the input prompt. Read the resulting status; cancellation is not successful task completion. |
 
 While your task is running, type `/steer` followed by your message and press Enter. You can send four messages per turn, each up to 16 KiB of UTF-8 text. Chat treats `@path` in a steering message as literal text. Wait for any approval or agent question to finish before steering. The task screens steering with the same prompt hooks as your typed task. It applies accepted steering at the next model request in the same turn. If the turn ends first, chat reports that the message was unused. Use `/inspect` to see the recorded outcome. Ctrl-C still cancels the task.
 
-Between tasks, `/model` accepts a model name and other built-in commands prompt for their inputs. Loaded extension commands accept text arguments. Outside chat, use the actual session ID printed by the run with `amc session show SESSION_ID` (a readable transcript while the vault is unlocked; `--spine` also lists every recorded event) or `amc agent-loop verify SESSION_ID --expect-monitor <monitor sha256>` (the sha256 of `.amc/keys/monitor_ed25519.pub`, recorded outside the workspace; without it the verdict is UNANCHORED and the command exits 1). The `session` group is an explicit operator inspection/recovery surface and may be hidden from top-level help.
+Loaded extension commands accept text arguments. Outside chat, use the actual session ID printed by the run with `amc session show SESSION_ID` (a readable transcript while the vault is unlocked; `--spine` also lists every recorded event) or `amc agent-loop verify SESSION_ID --expect-monitor <monitor sha256>` (the sha256 of `.amc/keys/monitor_ed25519.pub`, recorded outside the workspace; without it the verdict is UNANCHORED and the command exits 1). The `session` group is an explicit operator inspection/recovery surface and may be hidden from top-level help.
 
 ## Interactive chat details
 

@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { appendHumanActionEventAsync } from "../auth/humanLog.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
-import { NATIVE_INTERACTIVE_COMMANDS } from "./nativeInteractiveCommands.js";
 
 const MUTATING_COMMANDS = new Set(CHAT_COMMANDS.filter(command => command.changes).map(command => command.name));
 
@@ -10,7 +9,7 @@ export async function runNativeInteractiveCommand<T>(input: {
   workspace: string; command: string; sessionId: string | null;
 }, run: () => Promise<T>): Promise<T> {
   const { workspace, command, sessionId } = input;
-  if (!NATIVE_INTERACTIVE_COMMANDS.some(item => item.name === command)) {
+  if (!CHAT_COMMANDS.some(item => item.name === command)) {
     throw new Error("Expected a canonical native chat command; no handler was dispatched.");
   }
   if (!MUTATING_COMMANDS.has(command)) return run();

@@ -1,5 +1,6 @@
 import { escapeTerminalControls } from "../../tools/builtin/askUserTool.js";
 import { assertNativeInteractiveSelection, listNativeInteractiveSessions, renderNativeInteractiveSession, type NativeInteractiveSessionSummary } from "../nativeInteractiveNavigation.js";
+import { escapeExceptColour } from "../../utils/terminalEscape.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 function list({ workspace, agentId, log }: ChatCommandView): NativeInteractiveSessionSummary[] {
@@ -18,24 +19,28 @@ const orSay = (work: (words: string, chat: ChatCommandView) => Promise<void>): C
 
 export const sessions: ChatCommand = {
   name: "sessions",
-  description: "Browse recorded sessions without acquiring a writer.",
+  group: "chat",
+  pro: true,
+  description: "List the last chats of this folder",
   run: orSay(async (_, chat) => { list(chat); })
 };
 
 export const resume: ChatCommand = {
   name: "resume",
-  description: "Inspect and select a recorded session to resume.",
-  run: orSay(async (_, chat) => {
+  group: "chat",
+  words: "[number]",
+  description: "Go on with an earlier chat",
+  run: orSay(async (words, chat) => {
     const { workspace, agentId, log, error, question, amc, change } = chat;
     const rows = list(chat);
     if (!rows.length) return;
-    const choice = await question("Session number to inspect (blank cancels): ");
+    const choice = words || await question("Session number to inspect (blank cancels): ");
     if (!choice?.trim()) { log("Session selection cancelled; no writer acquired."); return; }
     const selected = /^[1-9][0-9]*$/.test(choice.trim()) ? rows[Number(choice.trim()) - 1] : undefined;
     if (!selected) { error("Choose a listed session number; no writer acquired."); return; }
     log(renderNativeInteractiveSession(selected));
     const report = await amc(["session", "show", "--", selected.sessionId]);
-    if (report.stdout.trim()) log(escapeTerminalControls(report.stdout.trimEnd()));
+    if (report.stdout.trim()) log(escapeExceptColour(report.stdout.trimEnd()));
     if (report.code !== 0 || report.truncated || report.cancelRequested) { error("Session inspection did not settle completely; no selection was changed."); return; }
     assertNativeInteractiveSelection(workspace, agentId, selected);
     if (await question("Type resume to select this session (blank cancels): ") !== "resume") { log("Session selection cancelled; no writer acquired."); return; }

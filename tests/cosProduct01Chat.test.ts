@@ -283,12 +283,12 @@ describe("P01 connected native chat behavior", () => {
     seam.answers = ["/help", "/exit"];
     await run();
     expect(seam.commands).toEqual([]);
-    expect(logs.join("\n")).toContain("/resume — Inspect and select");
+    expect(logs.join("\n")).toMatch(/\/resume \[number\] +Go on with an earlier chat/);
     expect(logs.join("\n")).toContain("Tab completes");
     expect(fail).not.toHaveBeenCalled();
   });
 
-  it.each([" /exit", "/EXIT", "/help extra"])("refuses noncanonical slash input before dispatch: %s", async input => {
+  it.each([" /exit", "/EXIT", "/exot"])("refuses a command that is not written as it is called, before dispatch: %s", async input => {
     seam.answers = [input, "/exit"];
     await run();
     expect(seam.commands).toEqual([]);
@@ -596,7 +596,7 @@ describe("P01 connected native chat behavior", () => {
     seam.answers = ["/withdraw", "/exit"];
     await run();
     expect(seam.withdrawCalls).toEqual([]); expect(seam.commands).toEqual([]);
-    expect(errors.join("\n")).toContain("before withdrawing a queued submission");
+    expect(errors.join("\n")).toContain("There is no chat yet. Ask something first.");
   });
 
   it.each([

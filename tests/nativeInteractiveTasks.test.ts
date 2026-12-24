@@ -52,8 +52,9 @@ function seedSession(root: string): string {
   expect(summary.sessionId).toEqual(expect.any(String));
   return summary.sessionId;
 }
-async function terminal(root: string, args: string[], actions: Action[], options: { term?: string; nativeCommand?: "chat" | "run"; captureJson?: boolean } = {}): Promise<TerminalResult> {
-  const env = { ...environment(root), TERM: options.term ?? "dumb" };
+async function terminal(root: string, args: string[], actions: Action[], options: { term?: string; nativeCommand?: "chat" | "run"; captureJson?: boolean; colour?: boolean } = {}): Promise<TerminalResult> {
+  const env: NodeJS.ProcessEnv = { ...environment(root), TERM: options.term ?? "dumb" };
+  if (options.colour === true) { delete env.NO_COLOR; env.FORCE_COLOR = "1"; }
   const child = spawn("python3", [driver], { cwd: root, env, stdio: "pipe", shell: false });
   let stdout = "", stderr = "", failure: Error | undefined;
   const timer = setTimeout(() => { failure = new Error("PTY task exceeded 100 seconds"); child.kill("SIGTERM"); }, 100_000);
@@ -97,7 +98,7 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
       { waitFor: "you> ", send: "/fo" },
       { waitFor: "/fo", send: "\t" },
       { waitFor: "rk", send: "\r" },
-      { waitFor: "Run a task or resume a session before forking\\.", resize: [38, 12] },
+      { waitFor: "There is no chat yet\\.", resize: [38, 12] },
       { waitFor: "you> ", send: "\u0003" }
     ], { term: "xterm-256color" });
     expect(result.code, result.output).toBe(0);
@@ -241,4 +242,16 @@ test.skipIf(process.platform === "win32")("creates and navigates a signed bookma
   expect(result.output).toContain("no writer acquired");
   expect(result.output).not.toContain("Running stub/");
   expect(readNativeSessionEvents(root, id)).toEqual(before);
+}, 110_000);
+
+test.skipIf(process.platform === "win32")("a chat that is shown again keeps its colours and shows no signs in place of them", async () => {
+  const root = workspace(); seedSession(root);
+  const result = await terminal(root, route(root), [
+    { waitFor: "you> ", send: "/resume 1\r" },
+    { waitFor: "Type resume to select this session \\(blank cancels\\): ", send: "\r" },
+    { waitFor: "you> ", send: "/quit\r" }
+  ], { term: "xterm-256color", colour: true });
+  expect(result.code, result.output).toBe(0);
+  expect(result.output).toContain("Transcript (what the model saw)");
+  expect(result.output).not.toContain("\\u001b");
 }, 110_000);

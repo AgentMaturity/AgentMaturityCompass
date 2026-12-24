@@ -4,10 +4,13 @@ import type { ChatCommand } from "./command.js";
 
 export const compact: ChatCommand = {
   name: "compact",
-  description: "Review and summarize a recorded event range.",
+  group: "chat",
+  pro: true,
+  needsChat: true,
+  description: "Shorten what the AI reads of this chat",
   changes: true,
   async run(_, { workspace, sessionId, copyWaits, amc, question, log, error }) {
-    if (sessionId === null || copyWaits) { error("Run a task in the current session before compacting it."); return; }
+    if (sessionId === null || copyWaits) throw new Error("This chat goes on in a copy with your next question. Ask it first.");
     const listed = await amc(["session", "compact", sessionId, "--list", "--json"]);
     let head: string;
     try {

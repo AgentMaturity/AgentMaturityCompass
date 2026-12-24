@@ -2,7 +2,11 @@ import type { ChatCommand } from "./command.js";
 
 export const fork: ChatCommand = {
   name: "fork",
-  description: "Queue a child session; /fork cancel clears the queue.",
+  also: ["branch"],
+  group: "chat",
+  words: "[cancel]",
+  needsChat: true,
+  description: "Go on in a copy of this chat",
   changes: true,
   async run(words, chat) {
     if (words === "cancel") {
@@ -12,7 +16,6 @@ export const fork: ChatCommand = {
         : `Queued fork cleared. The next task resumes ${chat.sessionId}; no existing history was changed.`);
       return;
     }
-    if (chat.sessionId === null) { chat.error("Run a task or resume a session before forking."); return; }
     chat.change({ copy: true });
     chat.log(`Fork queued from ${chat.sessionId}. Your next task copies the verified conversation into a new signed session; unsupported history refuses. No child has been created yet.`);
   }

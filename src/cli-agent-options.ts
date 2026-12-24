@@ -741,12 +741,14 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
  * @returns the disposer that removes both listeners.
  */
 export function armTurnSignals(handle: ComposedTurnHandle, io: AgentLoopCliIo): () => void {
+  // The chat shows live text as it is, so a colour would stand there as letters.
+  const colour = process.env[LIVE_FRAME_ENV] === "1" ? String : chalk.yellow;
   const onSigint = (): void => {
-    io.error(chalk.yellow("\ncancelling the turn (cause: user)…"));
+    io.error(colour("\ncancelling the turn (cause: user)…"));
     handle.cancel({ kind: "user" });
   };
   const onSigterm = (): void => {
-    io.error(chalk.yellow("\ncancelling the turn (signal: SIGTERM)…"));
+    io.error(colour("\ncancelling the turn (signal: SIGTERM)…"));
     handle.cancel({ kind: "parent" }, { by: "signal:SIGTERM" });
     void handle.shutdown();
   };

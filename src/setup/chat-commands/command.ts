@@ -12,6 +12,8 @@ export interface ChatChange {
   readonly chat?: NativeInteractiveSessionSummary | null;
   /** Go on in a copy of this chat, or not after all. */
   readonly copy?: boolean;
+  /** The tool servers of the chat: reviewed files with their fingerprints. A recorded chat goes on in a copy. */
+  readonly servers?: readonly { readonly path: string; readonly sha256: string }[];
 }
 
 /** What a command of the terminal chat sees, and how it speaks. Every value is the one of this moment. */
@@ -37,8 +39,16 @@ export interface ChatCommandView {
   readonly question: (prompt: string) => Promise<string | null>;
   /** Runs another AMC command in this folder, as this agent, and gives back what it printed. */
   readonly amc: (words: readonly string[]) => Promise<{ readonly code: number | null; readonly stdout: string; readonly truncated: boolean; readonly cancelRequested: boolean }>;
+  /** The switches that the next question gets: the AI, the tools, the limits, what asks first. */
+  readonly switches: () => readonly string[];
   /** Changes what counts from the next question on, and tells the person about the AI. Throws when AMC refuses it. */
   readonly change: (next: ChatChange) => void;
+  /** Shows a numbered list and gives back what the person takes. Null when the person takes nothing. */
+  readonly pick: <T>(message: string, rows: readonly { readonly name: string; readonly value: T }[]) => Promise<T | null>;
+  /** Asks the AI one question now, with switches of its own, and shows the answer. Throws when the chat has ended. */
+  readonly send: (words: string, extra?: readonly string[]) => Promise<void>;
+  /** Puts a question into the row of waiting messages. It is sent before the person is asked again. */
+  readonly later: (words: string) => void;
   /** Only for the commands of the chat itself. */
   readonly own: ChatOwn;
 }
@@ -46,8 +56,18 @@ export interface ChatCommandView {
 /** A command that a person types in the terminal chat: `/name words`. One file each in this folder, joined in index.ts. */
 export interface ChatCommand {
   readonly name: string;
-  /** One sentence for /help. */
+  /** Other names that people know it by, without the slash. */
+  readonly also?: readonly string[];
+  /** Where it stands in /help; "tools" when left out. */
+  readonly group?: "chat" | "ai" | "files" | "see" | "tools";
+  /** What may stand behind the name, for /help: `[words]`, `<level>`. */
+  readonly words?: string;
+  /** For /help, at most 41 letters, so that a line fits 60. */
   readonly description: string;
+  /** Stands only in `/help all`. */
+  readonly pro?: true;
+  /** Refused before the first question of a chat. */
+  readonly needsChat?: true;
   /** It changes something, so AMC notes in its history that it ran. */
   readonly changes?: true;
   /** A text that comes back is the person's next question to the AI. An error that is thrown is shown to the person. */

@@ -11,7 +11,10 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { NativeChatOptions, runNativeInteractiveSession } from "../../src/setup/nativeInteractiveSession.js";
 
-const seam = { answers: [] as string[], commands: [] as string[][], questions: [] as string[] };
+const seam = { answers: [] as string[], commands: [] as string[][], questions: [] as string[], prints: (_words: readonly string[]): string | undefined => undefined };
+
+/** What another AMC command prints when the chat starts it; undefined leaves the usual answer. It counts for one test. */
+export function amcPrints(prints: (words: readonly string[]) => string | undefined): void { seam.prints = prints; }
 
 export const typedLines = (original: typeof import("node:readline")): object => ({ ...original, createInterface: () => {
   const terminal = new EventEmitter();
@@ -27,7 +30,7 @@ export const silentAi = (original: typeof import("node:child_process")): object 
   const sessionId = argv.includes("--session") ? argv[argv.indexOf("--session") + 1] : `session-${seam.commands.length}`;
   const end = (): void => {
     if (argv.includes("run")) seam.questions.push(sent);
-    child.stdout.end(JSON.stringify({ sessionId, driverStatus: "idle", assistantText: ["OK"], endings: [{ reason: "complete" }], validation: { status: "not-requested" } }));
+    child.stdout.end(seam.prints(argv) ?? JSON.stringify({ sessionId, driverStatus: "idle", assistantText: ["OK"], endings: [{ reason: "complete" }], validation: { status: "not-requested" } }));
     child.stderr.end();
     queueMicrotask(() => { child.emit("close", 0); });
   };
@@ -43,7 +46,7 @@ export function asTerminal(): void {
     for (const [stream] of screen) Object.defineProperty(stream, "isTTY", { configurable: true, value: true });
     vi.spyOn(process.stdout, "write").mockReturnValue(true); vi.spyOn(process.stderr, "write").mockReturnValue(true);
   });
-  afterEach(() => { for (const [stream, before] of screen) if (before) Object.defineProperty(stream, "isTTY", before); else Reflect.deleteProperty(stream, "isTTY"); });
+  afterEach(() => { seam.prints = () => undefined; for (const [stream, before] of screen) if (before) Object.defineProperty(stream, "isTTY", before); else Reflect.deleteProperty(stream, "isTTY"); });
 }
 
 export interface Talk {

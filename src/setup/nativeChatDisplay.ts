@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
-import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
+import { escapeExceptColour, escapeTerminalControls } from "../utils/terminalEscape.js";
 import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
 import { renderMarkdownLine, type MarkdownState } from "../utils/terminalMarkdown.js";
 
@@ -141,8 +141,7 @@ export function createChatDisplay(options: {
     if (/^turn \d+ ended: complete$/.test(text)) { clear(); return; }
     if (SETUP.some(pattern => pattern.test(text))) return;
     clear();
-    // Colour (SGR) stays; any other control character is shown as \uXXXX.
-    options.writeError(`${raw.split(/(\x1b\[[0-9;]*m)/).map((part, at) => at % 2 === 1 ? part : escapeTerminalControls(part)).join("")}\n`);
+    options.writeError(`${escapeExceptColour(raw)}\n`);
   };
 
   const outside = (text: string) => {
