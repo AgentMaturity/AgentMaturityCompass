@@ -47,7 +47,7 @@ A few things need more than one owner, or have a page that explains them better.
 
 ## In a chat
 
-**New chats begin with my folder** and **Way of working in new chats** press the two buttons of the message box for you when a chat begins. You can take both back in the chat. When the folder is not ready, or the AI cannot use one, the chat begins without it and says why. The rules of the folder stay as they are. In a terminal: `amc settings set start.way plan`.
+**New chats begin with my folder** and **Way of working in new chats** press the two buttons of the message box for you when a chat begins. You can take both back in the chat. When the folder is not ready, or the AI cannot use one, the chat begins without it and says why. The rules of the folder stay as they are. When new chats may also look things up on the web, the folder goes first, because one chat has the folder or the web. In a terminal: `amc settings set start.way plan`. `amc chat` takes **Plan first** and **Ask before everything** from there. **Only read** counts in the browser alone.
 
 The button with the sliders in the message bar shows the settings of this chat. A change there counts for this chat only. **Use for all new chats** makes it your usual choice.
 

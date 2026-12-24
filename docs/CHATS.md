@@ -157,6 +157,7 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 | `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words |
 | `amc session project 3f2a "North Clinic"` | Gives it a project. `""` takes the project off |
 | `amc usage --by project` | Shows what your projects cost |
+| `amc session plan 3f2a` | Says which files that the chat changed stood in its plan, and which did not |
 | `amc session delete 3f2a` | Deletes its words, after a question |
 | `amc session away 3f2a`, `amc session back 3f2a` | Puts it away, brings it back |
 | `amc session away --older-than 90d` | Puts away all that nobody used for 90 days |

@@ -12,16 +12,16 @@ When an AI in a folder needs a decision, it asks you in the chat, with choices t
 
 In `amc chat`, `/plan` with words after it sends them as a planned question. When the plan is ready, the terminal shows all of it and asks: 1 Do it, 2 Change it, 3 Keep it and do nothing.
 
-Under **Settings, Chat** you choose how a new chat begins: with your folder, and with your usual way of working. `amc chat` takes **Plan first** from there too.
+Under **Settings, Chat** you choose how a new chat begins: with your folder, and with your usual way of working. `amc chat` takes **Plan first** and **Ask before everything** from there too.
 
-If you do not know how to describe a task, press **Ask me first, then plan** under the message box of a new chat with a folder. The AI asks you one question at a time and then makes a plan.
+If you do not know how to describe a task, press **Ask me first, then plan** under the message box of a new chat with a folder. The AI asks you one question at a time and then makes a plan. A message that you wrote before a plan or a question came waits until you press **Send it**.
 
 With Pro you can give one chat fewer tools: **What may it use in this chat?**, **A folder**, **Choose the tools**. In the terminal: `amc chat --only-tools fs.read,ls,glob`, and the same for `amc agent-loop run`. The choice only takes tools away and holds for the whole chat.
 
 A chat that waits for you says so in the list: "asks you something" or "has a plan for you". Home shows these chats first, and `/resume` in `amc chat` says the same.
 
-Kept to the plan? Under finished work a chat says which changed files its plan had named, and which not. It compares names and does not judge the work.
+Kept to the plan? Under finished work a chat says which changed files its plan had named, and which not. It compares names and does not judge the work. In the terminal `amc session plan` says the same for a chat, by its number or its name.
 
-freeze-exception: SH-UI - `amc session plan` compares the files that a chat changed with the files that its plan named.
+freeze-exception: SH-UI - `amc session plan` lets a person at the terminal compare the files that a chat changed with the files that its plan named.
 
 Go on until the list is done. On the to-do list of a chat you can let AMC send "Go on with your list" by itself, up to 3, 5, 10 or 20 times. It stops when the list is done, when nothing gets done and when the AI needs you.

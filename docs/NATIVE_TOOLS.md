@@ -273,8 +273,8 @@ of a plan or a question stand only in the chat itself.
 
 **Kept to the plan?** Under finished work the console says which changed files
 the plan had named: "4 of 5 changed files were in the plan. Not in it:
-package.json." `amc session plan <chat>` says the same, with `--json` for a
-program. It compares names and asks no AI, so it does not say whether the work
+package.json." `amc session plan <chat>` says the same for one of your chats, by
+its number or its name, with `--json` for a program. It compares names and asks no AI, so it does not say whether the work
 is good.
 
 - The plan is the last one before the work. When you changed its words, your
