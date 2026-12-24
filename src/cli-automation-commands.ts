@@ -1,7 +1,8 @@
-/** Commands for work without a person in front of it: one question from a script, a review of a change, and AMC inside an editor. */
+/** Commands for work without a person in front of it: one question from a script, a review of a change, AMC inside an editor, and passes for programs. */
 import { Option, type Command } from "commander";
 import type { EditorOptions } from "./acp/editorSetup.js";
 import type { AskHost, AskOptions } from "./cli/ask/askRun.js";
+import type { MakeOptions } from "./cli/passCommand.js";
 import type { ReviewOptions } from "./review/reviewCommand.js";
 
 const collect = (value: string, previous: string[] = []): string[] => [...previous, value];
@@ -79,9 +80,31 @@ function registerReview(program: Command, setUp: AskHost["setUp"]): void {
     });
 }
 
+function registerPass(program: Command): void {
+  const pass = program.command("pass").description("Give a program of your own a pass that can only read.")
+    .addHelpText("after", "\nGuide: docs/PROGRAM_PASS.md");
+  pass.command("make")
+    .description("Make a pass. It is shown once.")
+    .requiredOption("--name <name>", "a short name, for example report")
+    .option("--days <number>", "how long it holds, up to 90 days", "30")
+    .option("--from <address>", "a web page that may use it, for example http://localhost:5173; repeat it for more", collect)
+    .option("--json", "print one JSON object for a program")
+    .addHelpText("after", "\nExample:\n  amc pass make --name report --days 30 > report.pass\n\nThe pass goes to the output, everything else to the error output.")
+    .action(async (opts: MakeOptions) => { await (await import("./cli/passCommand.js")).runPassMake(opts); });
+  pass.command("list")
+    .description("Show the passes, how long they hold and when they were used.")
+    .option("--json", "print one JSON object for a program")
+    .action(async (opts: { json?: boolean }) => { await (await import("./cli/passCommand.js")).runPassList(opts); });
+  pass.command("end")
+    .description("End a pass at once.")
+    .argument("<name>", "the name of the pass")
+    .action(async (name: string) => { await (await import("./cli/passCommand.js")).runPassEnd(name); });
+}
+
 export function registerAutomationCommands(program: Command, setUp: AskHost["setUp"]): void {
   process.argv = withShortForm(process.argv);
   registerAsk(program, setUp);
   registerReview(program, setUp);
   registerEditor(program);
+  registerPass(program);
 }

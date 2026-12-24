@@ -1,6 +1,7 @@
 import { apiError } from "../api/apiHelpers.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS } from "./clientAddress.js";
 import { localPlan } from "./nativePlanChat.js";
+import { PASS_HEADER, passAtDoor } from "./programPass.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { handleApiRoute, isPublicApiRoute } from "../api/index.js";
 import { resolveApiRolePolicy } from "../api/accessPolicy.js";
@@ -75,6 +76,20 @@ export function principalFromAuth(auth: StudioApiAuthContext): string | null {
   return username.length > 0 ? username : null;
 }
 
+/**
+ * A program that shows a pass: it gets the role VIEWER and a name of its own, and passes the same check of roles as a
+ * person. It has no principal id, because routers take one for a person, and no task service.
+ */
+async function withProgramPass({ req, res, workspace, pathname, method, json, requireRoles }: StudioApiDelegationParams): Promise<boolean> {
+  res.setHeader("Cache-Control", "no-store");
+  const door = () => passAtDoor({ workspace, method, pathname, headers: req.headers }), seen = door();
+  if (!seen.ok) { json(res, seen.status, { ok: false, error: seen.error, code: seen.code }); return true; }
+  const username = `program:${seen.name}`, roles: ReadonlySet<string> = new Set(["VIEWER"]);
+  if (!requireRoles({ auth: { isAdmin: false, agentId: null, username, roles }, res, workspace, roles: resolveApiRolePolicy(pathname, method).roles })) return true;
+  // The routers know GET only. Node leaves the body out of an answer to HEAD.
+  return handleApiRoute(pathname, "GET", req, res, workspace, undefined, username, undefined, () => door().ok, false, undefined, roles);
+}
+
 export async function handleStudioApiDelegation(params: StudioApiDelegationParams): Promise<boolean> {
   if (!params.pathname.startsWith("/api/v1/")) {
     return false;
@@ -92,6 +107,8 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
     else params.json(params.res, 429, { error: "API rate limit exceeded" });
     return true;
   }
+
+  if (params.req.headers[PASS_HEADER] !== undefined) return withProgramPass(params);
 
   const trigger = /^\/api\/v1\/triggers\/([a-z0-9][a-z0-9_-]{0,127})$/.exec(params.pathname);
   if (trigger) {

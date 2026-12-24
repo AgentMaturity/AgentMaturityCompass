@@ -20,8 +20,11 @@ Programs can ask one question: `ask()` in TypeScript and in Python gives back th
 
 A chat in the page has the line "Do this from a script" with Pro. It shows the last question as a command to copy, and a second one that goes on with the chat in a copy.
 
+`amc pass make` gives a small program of yours a pass that can only read: scores, records and what runs now, for up to 90 days. AMC shows it once and keeps its fingerprint. A web page can use it when the pass names the page. With Pro, "Let my program read" on the page Connections does the same.
+
 With Pro, the page that connects things shows the line that gives Claude Code, Codex, Cursor and four more assistants AMC's tools. `amc mcp config --ide codex` and `--ide zed` are new.
 
 freeze-exception: SH-UI - `amc ask` Ask one question and get only the answer.
 freeze-exception: SH-UI - `amc editor` Show the text that puts AMC into Zed or JetBrains.
+freeze-exception: SH-UI - `amc pass` Give a program of yours a pass that can only read.
 freeze-exception: SH-UI - `amc review` Let an AI look for mistakes in the changes of this folder.
