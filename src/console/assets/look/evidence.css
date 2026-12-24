@@ -779,3 +779,15 @@
 
 .e-front .e-reader { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .e-front:has(.e-reader) strong { -webkit-line-clamp: 2; }
+
+/* The box Save a summary. */
+#e-days {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  width: 100%;
+}
+
+#e-days .actions {
+  grid-column: 1 / -1;
+}

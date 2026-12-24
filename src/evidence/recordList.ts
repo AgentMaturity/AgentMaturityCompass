@@ -23,8 +23,8 @@ export const recordQuery = z.object({
   cursor: z.string().max(180).optional()
 }).strict().refine(q => q.since === undefined || q.until === undefined || q.since <= q.until);
 type Query = z.infer<typeof recordQuery>;
-type Summary = Pick<EvidenceEvent, "id" | "event_type" | "ts" | "meta_json" | "session_id" | "runtime" | "payload_sha256" | "event_hash" | "writer_sig"> & { rowid: number };
-const columns = "rowid,id,ts,event_type,session_id,runtime,payload_sha256,event_hash,writer_sig,meta_json";
+export type Summary = Pick<EvidenceEvent, "id" | "event_type" | "ts" | "meta_json" | "session_id" | "runtime" | "payload_sha256" | "event_hash" | "writer_sig"> & { rowid: number };
+export const columns = "rowid,id,ts,event_type,session_id,runtime,payload_sha256,event_hash,writer_sig,meta_json";
 const windowSize = 5000;
 
 export function opened(workspace: string, row: Summary): Summary {
@@ -36,7 +36,7 @@ export function opened(workspace: string, row: Summary): Summary {
   }
 }
 
-function typeOf(row: Summary): string {
+export function typeOf(row: Summary): string {
   return recordType(row.event_type, eventMeta(row));
 }
 
@@ -56,7 +56,7 @@ function act(row: Summary): string | null {
   return null;
 }
 
-function grouped(rows: Summary[]): Summary[][] {
+export function grouped(rows: Summary[]): Summary[][] {
   const groups: Summary[][] = [];
   const byAct = new Map<string, Summary[]>();
   for (const row of rows) {
@@ -82,7 +82,7 @@ export function signed(row: Summary): boolean {
   return Boolean(row.writer_sig && row.writer_sig !== "unsigned");
 }
 
-interface RecordDescription {
+export interface RecordDescription {
   id: string;
   at: number;
   type: string;

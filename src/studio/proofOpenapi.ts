@@ -40,4 +40,12 @@ function signingKeysOperations(): Paths {
   ]);
 }
 
-export const proofOperations = (): Paths => ({ ...leavesOperations(), ...settingChangesOperations(), ...signingKeysOperations() });
+function daysSummaryOperations(): Paths {
+  return protectedEndpoints("Evidence", [
+    { method: "GET", path: "/days-summary", summary: "Save one page about some days", description: "For owners and auditors. A page in HTML with decisions, refusals, changes and what went out. No words of chats.",
+      query: { from: { type: "string", format: "date", description: "The first day, in the time zone of the computer with AMC." }, to: { type: "string", format: "date", description: "The last day. At most 92 days." } },
+      requiredQuery: ["from", "to"], download: { "text/html": { schema: text } }, responses: { "400": { description: "The days do not fit." }, "403": { description: "Only an owner or an auditor can save this page." } } }
+  ]);
+}
+
+export const proofOperations = (): Paths => ({ ...leavesOperations(), ...settingChangesOperations(), ...signingKeysOperations(), ...daysSummaryOperations() });

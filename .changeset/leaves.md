@@ -10,5 +10,8 @@ The new page **What leaves this computer** and `amc leaves` show every way out t
 
 The page **Keys for signing** says in one sentence who signs the records. Owners and auditors see each key with its use and age, and save its public half to give to somebody who checks.
 
+**Save a summary** on the page Evidence and `amc evidence summary` make one readable page about some days: decisions, refusals, changes and what went out, without words of chats. `docs/EVIDENCE_SUMMARY.md` explains it.
+
 freeze-exception: SH-UI - `amc leaves` Show what AMC sends out of this computer, and to whom.
 freeze-exception: SH-UI - `amc settings history` Show who changed the settings of this workspace.
+freeze-exception: SH-UI - `amc evidence summary` Save one readable page about what happened on some days.
