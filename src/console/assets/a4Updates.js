@@ -34,7 +34,7 @@ function reading(source) {
 
 function notice(item, observations) {
   const publisher = observations.find(source => source.feedId === item.feedId);
-  const published = item.publishedDate == null ? "" : " · Published " + new Date(item.publishedDate).toISOString().slice(0, 10);
+  const published = item.publishedDate == null ? "" : " · Published " + day(`${new Date(item.publishedDate).toISOString().slice(0, 10)}T12:00`); // a day of the calendar, in no time zone
   return `<li>${link(item.title, item.source, publisher)}
     <span>${esc(publisher?.name ?? "Review publication")}${esc(published)}</span></li>`;
 }

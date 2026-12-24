@@ -588,11 +588,10 @@ main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] a {
 
   main :is(pre, .table-wrap, .scroll) {
     overflow: visible !important;
-    white-space: pre-wrap;
   }
 
-  main .table-wrap {
-    white-space: normal;
+  main pre {
+    white-space: pre-wrap !important;
   }
 
   thead {
