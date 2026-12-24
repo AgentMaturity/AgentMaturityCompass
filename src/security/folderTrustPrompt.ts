@@ -32,7 +32,7 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
   let complete = true;
   const list = (read: () => void): void => { try { read(); } catch { complete = false; } };
   list(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included) found.push(`instruction file ${file.candidate.displayPath}`); });
-  list(() => { for (const skill of governedSkillCatalog(workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true })).skills.filter(one => one.governance.scope === "amc" || one.governance.scope === "claude-project")) found.push(`${skill.kind} ${skill.name}`); });
+  list(() => { for (const skill of governedSkillCatalog(workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true })).skills.filter(one => (one.governance.scope === "amc" && one.governance.tier !== "builtin") || one.governance.scope === "claude-project")) found.push(`${skill.kind} ${skill.name}`); });
   list(() => { if (loadNativeCommandHooks(workspace).status !== "absent") found.push("hooks file .amc/hooks.json"); });
   // HL-24: trust also lets the folder's .env supply provider keys. Listed before the MCP servers, which can be many.
   list(() => { if (existsSync(join(workspace, ".env"))) found.push("credentials file .env"); });
