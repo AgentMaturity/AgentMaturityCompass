@@ -8,6 +8,7 @@ import type { SandboxBackend, SandboxOutcome, SandboxPolicy } from "./sandboxTyp
 import { rootOwnedDirectories } from "./rootOwnedPath.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
 import { NON_INTERACTIVE_ENV } from "../utils/providerKeys.js";
+import { commandCertificates } from "./egress/commandCertificates.js";
 import { EGRESS_MOUNT, RELAY_NODE, encodeBpf, linuxSocketEgressFilter, prepareRelayDirectory, refuseSocketFiles, relayCommand, socketDenyList, socketFilterHead } from "./bwrapEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
 
@@ -201,6 +202,7 @@ export function bwrapBackend(): SandboxBackend {
       if (policy.signal?.aborted) return { ...declined("The shell was cancelled before launch."), cancelled: true };
       let temporary: string | undefined;
       let proxy: ShellEgressProxy | null = null;
+      let certificates: Record<string, string> = {};
       let refusals = (stderr: string, _proxy: ShellEgressProxy | null): string => stderr;
       let launched = false;
       let leftoverCleanup: SandboxOutcome["leftoverCleanup"];
@@ -235,6 +237,7 @@ export function bwrapBackend(): SandboxBackend {
           catch (error) { return declined(error instanceof egress.EgressUnavailable ? error.message : "AMC's network filter could not start; nothing was run."); }
           refusals = egress.withRefusals;
           prepareRelayDirectory(egressDirectory);
+          certificates = commandCertificates(egressDirectory, EGRESS_MOUNT);
         }
         const arch = process.arch as "x64" | "arm64";
         writeFileSync(filterPath, proxy ? linuxSocketEgressFilter(arch) : linuxSocketDenyFilter(arch), { mode: 0o600 });
@@ -274,7 +277,7 @@ export function bwrapBackend(): SandboxBackend {
         // The limit goes on the launcher, before it creates the user namespace: the kernel then holds this user's
         // host-wide count to it. Set inside, a fresh namespace counts from zero and the cap never binds.
         const outcome = await runProcess({ argv: limit === null ? args : withProcessLimit(limit, args), cwd: workspace,
-          env: bwrapLaunchEnv(proxy?.token),
+          env: { ...bwrapLaunchEnv(proxy?.token), ...certificates },
           stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: 64_000,
           scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs, reapOnExit: true,
           ...(policy.onOutput ? { onOutput: policy.onOutput } : {}),
