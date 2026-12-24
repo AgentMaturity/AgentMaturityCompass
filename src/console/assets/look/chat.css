@@ -467,8 +467,12 @@
   display: none;
 }
 
-.c-later {
-  justify-self: end;
+@media (max-width: 640px) {
+  .c-change:has(.c-later) {
+    flex-wrap: wrap;
+    justify-content: end;
+    margin-bottom: 0;
+  }
 }
 
 .c-talk > .c-all {

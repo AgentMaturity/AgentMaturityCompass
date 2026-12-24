@@ -30,9 +30,9 @@ const times = n => n === 1 ? "once" : `${n} times`;
 
 /* ---- the AIs ---- */
 
-/** What a person can choose at once: the AIs of this browser that may answer alone, and those that the server names. */
-export function choices(ais, plan) {
-  const own = plan ? [known(plan)] : [], usable = recall().filter(ai => !madeUp(ai) && ais.some(row => row.id === ai.provider));
+/** What a person can choose at once: the AI of the chat that the question comes from, the AIs of this browser, both when they may answer alone, and those that the server names. */
+export function choices(ais, plan, asked) {
+  const own = plan ? [known(plan)] : [], usable = [...asked ? [known(asked)] : [], ...recall()].filter(ai => !madeUp(ai) && ais.some(row => row.id === ai.provider));
   const named = ais.flatMap(({ id, models }) => models.map(({ id: model, name }) => ({ ...known({ provider: id, model }), name })));
   return [...own, ...usable, ...named].filter((ai, index, all) => all.findIndex(one => same(one, ai)) === index);
 }

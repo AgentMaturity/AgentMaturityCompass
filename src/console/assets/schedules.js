@@ -12,10 +12,10 @@ import { aiOptions, formView, listView, password } from "./schedules/view.js";
 
 const query = new URLSearchParams(location.search), changing = query.get("change"), planning = query.get("new") === "1" || changing;
 
-/** The words of one question of the person's own chat, or null when AMC cannot read it. */
+/** One question of the person's own chat with the AI that answered it, or null when AMC cannot read it. */
 async function questionOf(id, turn) {
-  const { task, events } = await read(id);
-  return turnsOf(events, task).find(({ n }) => String(n) === turn)?.you || null;
+  const { task, events } = await read(id), found = turnsOf(events, task).find(({ n }) => String(n) === turn);
+  return found?.you ? { words: found.you, ai: { provider: found.provider ?? task.provider, model: found.model ?? task.model } } : null;
 }
 
 /** The questions, and beside them everything else that AMC does by itself. The second list never keeps the first one away. */
@@ -30,8 +30,8 @@ const load = ({ me }) => loadMine(me, "schedules", async () => {
   const plan = changing && data.plans.find(({ id }) => id === changing), question = chat ? await questionOf(chat, query.get("turn")).catch(() => null) : null;
   if (changing && !plan) return { ...data, result: "This plan is not here any more." };
   // A plan keeps its own AI at the head, also when AMC has no key for it now. The server says so when it is chosen.
-  const ais = choices(data.ais, plan || null);
-  return { ...data, form: { fields: fieldsOf(plan || null, question ?? "", agent), ais, digest: data.digest, missing: !!chat && !question, from: chat && "./chat?" + new URLSearchParams({ chat, agent }) } };
+  const ais = choices(data.ais, plan || null, question?.ai);
+  return { ...data, form: { fields: fieldsOf(plan || null, question?.words ?? "", agent), ais, digest: data.digest, missing: !!chat && !question, from: chat && "./chat?" + new URLSearchParams({ chat, agent }) } };
 });
 
 const planAt = (api, id) => api.state.plans.find(plan => plan.id === id);

@@ -27,9 +27,9 @@ function studioRow(free) {
   };
 }
 
-const testRow = free => ({ agentId, on, last, next, waits }) => row(on ? "on" : "paused", `Tests of ${agentId}`, "", [waits ?? (next && `Next time ${soon(next)}.`), last && lastWords(last)],
-  html`<div class="actions">${free && on && btn(html`Pause<span class="sr">: tests of ${agentId}</span>`, { act: "p-tests-pause", val: agentId })}
-    ${btn(html`Open<span class="sr"> the page of ${agentId}</span>`, { to: `./agent?agent=${encodeURIComponent(agentId)}#agentNight` })}</div>`);
+const testRow = free => ({ agentId, name = agentId, on, last, next, waits }) => row(on ? "on" : "paused", `Tests of ${name}`, "", [waits ?? (next && `Next time ${soon(next)}.`), last && lastWords(last)],
+  html`<div class="actions">${free && on && btn(html`Pause<span class="sr">: tests of ${name}</span>`, { act: "p-tests-pause", val: agentId })}
+    ${btn(html`Open<span class="sr"> the page of ${name}</span>`, { to: `./agent?agent=${encodeURIComponent(agentId)}#agentNight` })}</div>`);
 
 export function allView(s) {
   const all = s.all;

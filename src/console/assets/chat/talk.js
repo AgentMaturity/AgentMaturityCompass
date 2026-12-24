@@ -59,9 +59,9 @@ const question = ({ you, files, pictures, helperId }, index, now) => html`<div c
 
 /** The quiet buttons under an own question. */
 function under(you, index, now) {
-  const change = canChange(now, index), keep = you && !now.readOnly && !now.task?.helperId && !isPrivate(now) && canKeep();
-  return (change || keep) && html`<div class="c-change">${change && html`<button type="button" class="c-act" data-act="change-question" data-val="${index}" aria-label="Change question ${index + 1}">${ico("edit", 18)}<span>Change</span></button>`}${
-    keep && html`<button type="button" class="c-act" data-act="keep-question" data-val="${index}" aria-label="Keep question ${index + 1}">${ico("save", 18)}<span>Keep</span></button>`}</div>`;
+  const change = canChange(now, index), later = index === now.turns.length - 1 && !now.busy && atSetTimes(now, now.turns[index]), keep = you && !now.readOnly && !now.task?.helperId && !isPrivate(now) && canKeep();
+  return (change || keep || later) && html`<div class="c-change">${change && html`<button type="button" class="c-act" data-act="change-question" data-val="${index}" aria-label="Change question ${index + 1}">${ico("edit", 18)}<span>Change</span></button>`}${
+    keep && html`<button type="button" class="c-act" data-act="keep-question" data-val="${index}" aria-label="Keep question ${index + 1}">${ico("save", 18)}<span>Keep</span></button>`}${later}</div>`;
 }
 
 /** Under an answer: what to do with it on the left; who, when and what it cost on the right. */
@@ -183,7 +183,7 @@ const atSetTimes = ({ can, task, readOnly }, { n, you, files, pictures }) => can
 function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
   const said = turn.say || turn.steps.length > 0 || (last && now.task && cut(now.task, turn.say));
-  return html`${change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${last && !waits && atSetTimes(now, turn)}${
+  return html`${change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${
     waits ? writingNow(turn, index, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${

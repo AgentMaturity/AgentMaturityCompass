@@ -24,7 +24,7 @@ const lastTests = { ...ms("When they began."), type: ["integer", "null"] };
 const own = full({ id: text, state: { ...text, enum: ["on", "paused", "over", "damaged"] }, last: orNull("integer", "When it ran last."), next: orNull("integer", "When it runs next."), result: orNull("string", "How the last run ended: OK, ERROR or SKIPPED."), words: text });
 const outcome = { ...text, enum: ["running", "passed", "failed", "unfinished", "stopped"] }, why = { ...text, enum: ["night", "change"] };
 const everything = full({ studio: list(own), online: list(own), tests: full({ damaged: flag, seen: { ...digest, description: "The fingerprint of the signed list of tests by plan, empty when there is none." },
-  plans: list(full({ agentId: text, on: flag, next: orNull("integer", "When it tests next."), waits: orNull("string", "Why it waits, or null."),
+  plans: list(full({ agentId: text, name: { ...text, description: "What people call the agent." }, on: flag, next: orNull("integer", "When it tests next."), waits: orNull("string", "Why it waits, or null."),
     last: { oneOf: [object({ startedTs: integer, endedTs: lastTests, why, result: outcome, words: text }), { type: "null" }] } })) }) });
 const which = { ...text, enum: ["score", "short", "all"], description: "The score alone, the score and three attack tests, or the score and all attack tests." };
 const nightly = full({ damaged: flag, seen: digest, missing: orNull("string", "Why AMC cannot test this agent by itself yet."),

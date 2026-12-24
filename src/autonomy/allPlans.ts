@@ -8,6 +8,7 @@ import { loadAssuranceSchedulerState, verifyAssuranceSchedulerSignature } from "
 import { loadAuditSchedulerState, verifyAuditSchedulerSignature } from "../audit/auditPolicyStore.js";
 import { auditSchedulerSetEnabledAsync } from "../audit/auditScheduler.js";
 import { listOnlineSchedules } from "../eval/onlineProjectionSchedule.js";
+import { loadAgentConfig } from "../fleet/registry.js";
 import { forecastSchedulerSetEnabledForApiForAuthority } from "../forecast/forecastApi.js";
 import { loadForecastSchedulerState, verifyForecastSchedulerSignature } from "../forecast/forecastStore.js";
 import { nightLast, nightWaits, nextNight } from "../loop/nightRun.js";
@@ -56,6 +57,11 @@ function studioPlan(workspace: string, id: StudioPlanId): OwnPlan {
   } catch { return { id, state: "damaged", last: null, next: null, result: null, words: "" }; }
 }
 
+/** What people call the agent. Its inner name where its file does not read. */
+function nameOf(workspace: string, agentId: string): string {
+  try { return loadAgentConfig(workspace, agentId).agentName; } catch { return agentId; }
+}
+
 export function allPlans(workspace: string) {
   const night = readNightPlans(workspace);
   return {
@@ -63,7 +69,7 @@ export function allPlans(workspace: string) {
     /** `seen` is the fingerprint of the signed list of tests by plan. */
     tests: { damaged: night.damaged, seen: night.seen, plans: night.plans.map(plan => {
       const last = nightLast(workspace, plan);
-      return { agentId: plan.agentId, on: plan.on, last, next: plan.on ? nextNight(plan, last ?? undefined) : null, waits: plan.on ? nightWaits(workspace, plan) : null };
+      return { agentId: plan.agentId, name: nameOf(workspace, plan.agentId), on: plan.on, last, next: plan.on ? nextNight(plan, last ?? undefined) : null, waits: plan.on ? nightWaits(workspace, plan) : null };
     }) },
     online: listOnlineSchedules(workspace).map(({ id, state, lastMs, nextMs }): OwnPlan => ({ id, last: lastMs, next: nextMs, words: state === "retry-exhausted" ? "It got no result several times in a row." : "", result: null,
       state: state === null ? "damaged" : state === "running" ? "on" : state === "paused" ? "paused" : "over" }))

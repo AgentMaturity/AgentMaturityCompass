@@ -24,7 +24,7 @@ async function runScore(_, __, api) {
       ? "Two minutes passed. Check the records before trying again."
       : "AMC could not finish the score. Check the setup and the records." : failure(error);
   }
-  api.draw({ writing: false, message, assessment: undefined, scoreLimits: undefined });
+  api.draw({ writing: false, message, assessment: undefined, scoreLimits: undefined, nightTests: undefined });
   await refresh(api, ["assessment", ...(s.page === "score" ? ["sets"] : ["waiting", "rules"])]);
 }
 
