@@ -24,6 +24,8 @@ Save a whole chat from its menu: as text, as a page to print or to keep as a PDF
 
 A chat whose answer came while you were somewhere else gets a dot in the list, and a button above the list opens the next new answer. **Mark as unread** in the menu of a chat brings the dot back. Chats from before the update count as read.
 
+You can hide the list of chats beside a chat, bring it back, and make it narrow or wide. New settings: `list.hidden` and `list.width`.
+
 freeze-exception: SH-UI - `amc session open` Go on with one of your chats. Name it by its number or its name.
 freeze-exception: SH-UI - `amc session rename` Give one of your chats another name. An empty name ("") brings back its first words.
 freeze-exception: SH-UI - `amc session away` Put a chat away. It leaves the list and does not end.

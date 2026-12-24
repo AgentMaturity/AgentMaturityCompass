@@ -27,6 +27,10 @@ AMC keeps the order as the setting `list.order` (`amc settings set list.order na
 
 You can ask a question and open another chat while the AI writes. When the answer is there, the chat gets a dot in the list, and **1 new answer** above the list opens it. The dot goes when you have the answer in front of you. To read an answer later, choose **Mark as unread** in the menu of the chat. With **Pro**, **Show** has **Only new answers**. Chats of the terminal and of helpers get no dot.
 
+## Hide the list, or give it another width
+
+The small arrow beside **New chat** hides the list, so the chat has the window for itself. **Chats** above the chat brings it back. AMC keeps that. In **Settings**, under **Chat**, you can also make the list narrow or wide. In the terminal: `amc settings set list.hidden on` and `amc settings set list.width wide`. In a small window the list always opens with **Chats**.
+
 ## Tidy many chats
 
 Press **Tidy** above the list. Every chat gets a box to tick. **Tick what is older than 30 days** ticks the chats that nobody used for that long, without the pinned ones. A line below the list says how many you ticked, and what you can do with them:

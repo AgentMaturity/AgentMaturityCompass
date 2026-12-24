@@ -102,6 +102,9 @@ export function list({ archived, listNotice = "", ...state }, field = "c-find") 
 }
 const toTidy = (state) => !state.readOnly && state.sorted && tidyable(state).length > 1
   && html`<button type="button" class="c-act" data-act="tidy" data-val="on">${ico("list", 20)}<span>Tidy</span></button>`;
+/** The list beside the chat. A person can hide it and choose its width (list.hidden, list.width). */
+export const column = (state) => html`<aside class="c-list" aria-label="Your chats">${list(state)}<button type="button" class="c-hide" data-act="hide-list" aria-label="Hide the list of your chats">${ico("back", 18)}</button></aside>`;
+export const columnLook = ({ chats }) => html`${chosen("list.hidden") === true && chats.length > 0 && html` data-list="hidden"`}${["narrow", "wide"].includes(chosen("list.width")) && html` data-list-width="${chosen("list.width")}"`}`;
 /** The same list in a box, where the window has no room for the column. */
 export const listBox = (state) => html`<div class="c-listpop">${list(state, "c-find-box")}</div>`;
 

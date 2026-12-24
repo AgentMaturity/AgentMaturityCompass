@@ -3,6 +3,7 @@
 //
 // A chat that was put away comes back by itself with its next message: `away` holds the number of messages it had then.
 import { keepChoices } from "../api.js";
+import { chosen } from "../choices.js";
 import { line } from "../look/kit.js";
 import { html } from "../look/html.js";
 import { store } from "../shell.js";
@@ -102,7 +103,19 @@ export function shownAgain(api, patch, words) {
   api.say(words);
 }
 
+const ROOM = "(min-width: 981px) and (min-height: 561px)"; // where chat.css has room for the column
+/** Draws the page with or without the column. The keyboard goes on at the button that undoes it. */
+async function hideList(api, hidden) {
+  await keepChoices({ "list.hidden": hidden });
+  api.draw({});
+  document.querySelector(hidden ? ".c-all" : ".c-hide")?.focus();
+}
+
 export const markActs = {
+  /** The list comes back beside the chat. In a small window it opens in a box. */
+  chats: (_, __, api) => (chosen("list.hidden") === true && matchMedia(ROOM).matches ? hideList(api, false)
+    : api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" })),
+  "hide-list": (_, __, api) => hideList(api, true),
   "show-list": showList,
   async "show-order"(order, _, api) {
     await keepChoices({ "list.order": order });

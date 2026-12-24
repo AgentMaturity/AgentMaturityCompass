@@ -3,6 +3,53 @@
   position: relative;
 }
 
+/* The handle at the edge of the list hides it. The two widths are for a window that has the column. */
+.c-list {
+  position: relative;
+}
+
+.c-hide {
+  position: absolute;
+  top: 12px;
+  right: -34px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--ink-3);
+}
+
+.c-hide:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+@media (min-width: 981px) and (min-height: 561px) {
+  .c-room[data-list-width=narrow] {
+    grid-template-columns: 208px minmax(0, 1fr);
+  }
+
+  .c-room[data-list-width=wide] {
+    grid-template-columns: 348px minmax(0, 1fr);
+  }
+
+  .c-room[data-list=hidden] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .c-room[data-list=hidden] > .c-list {
+    display: none;
+  }
+
+  .c-room[data-list=hidden] .c-act.c-all {
+    display: inline-flex;
+  }
+}
+
 /* With a mouse the pin shows on the row under it. With the keyboard it shows when it has the focus. */
 .c-pin {
   position: absolute;
