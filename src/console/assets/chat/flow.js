@@ -91,7 +91,7 @@ export function stateFor(state, chat) {
     observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null
+    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null, shortLeft: null
   };
 }
 

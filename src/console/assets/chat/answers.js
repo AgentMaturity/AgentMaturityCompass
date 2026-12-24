@@ -12,6 +12,7 @@ import { nameOfChat } from "./list.js";
 import { menu } from "./menus.js";
 import { canAskBoth } from "./two.js";
 import { archive } from "./send.js";
+import { canShorten } from "./shorten.js";
 import { act, answerAsk, canForget, canMove, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { clock, over, wordsOnly } from "./turns.js";
@@ -139,6 +140,7 @@ function chatMenu(_, button, api) {
   const { task } = api.state.chat, out = GONE[wayOut(api.state)];
   menu(api, button, nameNow(api), html`${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
     ${!task.trial && task.memory && line("memory", "What the AI remembers", { act: "memory" })}
+    ${canShorten(api.state, task) && line("list", "Shorten now", { act: "shorten", text: "The AI writes a short form, and you choose" })}
     ${line("save", "Save it as a file", { act: "save-chat" })}${
       task.trial ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
         : !task.helperId && line("close", out.line, { act: "gone", text: out.small })}`, "c-right");

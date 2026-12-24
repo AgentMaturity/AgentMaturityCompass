@@ -251,6 +251,8 @@ export interface NativeTaskService {
   steer(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly text: string }): Promise<NativeTaskSteerResult>;
   cancel(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
   release(actor: NativeTaskActor, taskId: string, expectedRevision: number, intent?: "end-permission"): Promise<NativeTaskView>;
+  /** Puts the answer to `message`, a short form, in the place of the older part of the AI's memory. */
+  shorten(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly message: number }): Promise<NativeTaskView>;
   resume(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
   verify(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
   /** fork (P2-13): the child task's own request ID, and the parent's current revision. */

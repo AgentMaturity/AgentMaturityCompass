@@ -19,6 +19,8 @@ export interface ChatMemory {
   /** Tokens that the AI can hold, from the last shortening or from what AMC knows about the AI. Null when neither says it. */
   readonly size: number | null;
   readonly shortened: readonly ShortForm[];
+  /** The message whose short form a person put in the place of the older part, the last one. */
+  readonly placed: number | null;
 }
 
 /** The page shows the last ones. All of them stay in the record. */
@@ -30,18 +32,32 @@ export function isShortForm(row: EvidenceEvent): boolean {
   try { const receipt = compactionReceipt(row); return receipt.v === 2 && receipt.summarizer !== undefined; } catch { return false; }
 }
 
+const PLACED = /^A person put the short form of message (\d{1,7}) in its place, part (\d{1,7}) of (\d{1,7})$/;
+export const placedReason = (message: number, part: number, parts: number): string =>
+  `A person put the short form of message ${message} in its place, part ${part} of ${parts}`;
+/** The message whose short form is in its place, when this was the last part of it. */
+export function placedMessage(reason: string): number | null {
+  const [, message, part, parts] = PLACED.exec(reason) ?? [];
+  return message !== undefined && part === parts ? Number(message) : null;
+}
+
+function placedBy(row: EvidenceEvent): number | null {
+  try { const { mode, reason } = compactionReceipt(row); return mode === "drop" ? placedMessage(reason) : null; } catch { return null; }
+}
+
 /** `messages`: the numbers of the person's messages by their rows. */
 export function memoryOf(rows: readonly EvidenceEvent[], messages: ReadonlyMap<string, number | null> = new Map()): ChatMemory {
   const { turns, contextWindowTokens } = sessionContextAccounting(rows);
   const header = rows.filter(row => row.event_type === "request/header").at(-1);
   const shortened: ShortForm[] = [];
-  let message: number | null = null;
+  let message: number | null = null, placed: number | null = null;
   for (const row of rows) {
     message = messages.get(row.id) ?? message;
+    if (row.event_type === "loop/compact") placed = placedBy(row) ?? placed;
     if (isShortForm(row)) shortened.push({ at: row.ts, summaryEventId: row.id, message });
   }
   return { used: turns.filter(turn => turn.lastPromptTokens !== null).at(-1)?.lastPromptTokens ?? null,
-    size: contextWindowTokens ?? (header && parseRequestHeaderMeta(header.meta_json)?.modelMetadata?.contextWindowTokens) ?? null, shortened: shortened.slice(-MOST_SHORT_FORMS) };
+    size: contextWindowTokens ?? (header && parseRequestHeaderMeta(header.meta_json)?.modelMetadata?.contextWindowTokens) ?? null, shortened: shortened.slice(-MOST_SHORT_FORMS), placed };
 }
 
 export const MEMORY_PARTS = ["told", "mine", "answers", "tools", "pictures"] as const;

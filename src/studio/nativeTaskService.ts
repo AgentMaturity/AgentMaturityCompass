@@ -1,6 +1,7 @@
 import { endProgramChats } from "./programTasks.js";
 import { aiView, assertPersonal, endPlanChats, lastAiFailure, personalLaunch, runtimeEnd } from "./nativePlanChat.js";
 import type { Entry } from "./nativeTaskEntry.js";
+import { assertShortForm, placeShortForm } from "./nativeTaskShorten.js";
 import { nativeTaskLeases } from "./nativeTaskLeases.js";
 import { superviseNativeTasks, type InternalTaskService } from "./nativeTaskSupervisor.js";
 import { assertChosenAi, taskConnections, operatorRef } from "./nativeTaskConnections.js";
@@ -683,6 +684,20 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         return view(entry);
       }
       await stop(entry); return view(entry); },
+    async shorten(actor, taskId, { expectedRevision, message }) {
+      const entry = control(actor, taskId, expectedRevision), stillWriting = () => { throw new NativeTaskServiceError("TURN_BUSY", 409, "The AI is still writing. Wait, or stop it first."); };
+      assertPersonal(actor, entry.descriptor); assertContinuable(entry.descriptor);
+      if (entry.turn || entry.work || entry.preparation || entry.finishing || entry.state === "verifying") stillWriting();
+      if (!entry.descriptor.sessionId || entry.descriptor.closed) throw new NativeTaskServiceError("NOT_RESUMABLE", 409, "This chat is closed, so it cannot be shortened. Start a new chat to go on.");
+      if (!await settledRefresh(entry) || !entry.projection) throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, "AMC could not check the record of this chat, so it did not shorten it. Try again in a moment.");
+      if (assertShortForm(entry.projection, message)) return view(entry);
+      if (entry.turn || entry.work || entry.preparation) stillWriting();
+      if (entry.client) await stop(entry);
+      if (entry.descriptor.revision !== expectedRevision || inUse(entry) || entry.finishing) throw new NativeTaskServiceError("CHAT_WENT_ON", 409, "The chat went on. Shorten it again.");
+      placeShortForm(workspace, entry.descriptor.sessionId, entry.projection, message, operatorTrust());
+      entry.projectionAt = 0;
+      return view(entry);
+    },
     async resume(actor, taskId, expectedRevision) {
       const entry = control(actor, taskId, expectedRevision); assertPersonal(actor, entry.descriptor);
       assertContinuable(entry.descriptor);

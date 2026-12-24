@@ -4,6 +4,7 @@ import { chosen } from "../choices.js";
 import { fill, html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
+import { offerShort } from "./shorten.js";
 import { SMALL, madeUp } from "./ais.js";
 import { menu } from "./menus.js";
 import { partsOfMemory, shortForm } from "./server.js";
@@ -53,6 +54,7 @@ const bars = (parts) => html`<h3>What fills it</h3><ul class="c-shares">${shares
 async function memory(_, button, api) {
   const { task } = api.state.chat, forms = task.memory.shortened, title = "What the AI remembers";
   const content = html`<div class="c-memory">${state(task)}<div id="c-parts" aria-live="polite"><p>One moment. AMC adds up what fills it.</p></div>
+    ${offerShort(api.state)}
     ${forms.length > 0 && html`<p>AMC shortened this chat ${forms.length === 1 ? "once" : `${forms.length} times`}. The record has it all.</p>
       ${btn("Read the last short form", { act: "short-form", val: forms.at(-1).summaryEventId })}`}</div>`;
   if (button.closest("dialog")) api.show(html`<h2 class="menu-head" tabindex="-1">${title}</h2>${content}`, { label: title, look: "menu c-pop c-right" });
