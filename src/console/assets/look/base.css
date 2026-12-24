@@ -524,3 +524,8 @@ button {
   transition: none !important;
   scroll-behavior: auto !important;
 }
+
+/* The line of an organisation: on Home, in the settings and before the sign-in. */
+.org-line { max-width: 620px; margin-block: 22px 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.h-calm + .org-line { margin-inline: auto; text-align: center; }
+.org-line strong { color: var(--ink); font-weight: 600; }

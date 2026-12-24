@@ -60,7 +60,7 @@ function field(one, name, does) {
 const WIDE = ["text", "list", "map"];
 /** Where a value comes from, when the person can change it with one press or cannot change it at all. */
 const from = (one, does) => ({
-  organisation: html`<span>Your organisation set this for this computer.</span>`,
+  organisation: html`<span>Your organisation set this for this computer. <a href="./settings#rules">All its rules</a></span>`,
   chat: html`<button type="button" class="s-back" data-act="${does}-back" data-val="${one.id}" aria-label="As usual: ${one.title}">As usual</button>`,
   you: does === "set" && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`,
   workspace: !one.locked && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`

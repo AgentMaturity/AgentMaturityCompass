@@ -39,6 +39,9 @@ function draw(patch) {
 
 const api = { get state() { return state; }, draw, say };
 
+/** The line of the company. Nothing waits for it for long, and without it the page is as it was. */
+const ofCompany = () => host || team ? null : Promise.race([apiGet("/auth/organisation").then(({ message }) => message), new Promise((done) => setTimeout(done, 2000, null))]).catch(() => null);
+
 async function start() {
   document.body.insertAdjacentHTML("beforeend", String(BOXES));
   startBoxes();
@@ -47,7 +50,7 @@ async function start() {
   draw({ step: "loading" });
   const failed = await startReady;
   if (failed) return draw({ step: failed });
-  const code = takeOwnerCode();
+  const code = takeOwnerCode(), company = ofCompany();
   const me = await whoami();
   const full = me && !me.thisComputer;
   const prompt = demo || full || code ? null : await checkOwner();
@@ -55,7 +58,7 @@ async function start() {
   const owner = Boolean(code);
   if (team && full) return draw({ step: "workspaces", me, workspaces: (await apiGet("/host/api/workspaces")).workspaces });
   const step = loginState({ setup, me, owner, prompt, mac: state.mac });
-  draw({ step, me, prompt, owner, creating: step === "first" });
+  draw({ step, me, prompt, owner, company: await company, creating: step === "first" });
   if (owner && step === "first") document.getElementById("firstOwnerCode").value = code;
 }
 

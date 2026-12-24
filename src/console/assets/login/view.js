@@ -1,6 +1,7 @@
 import { html } from "../look/html.js";
 import { btn, face } from "../look/kit.js";
 import { seal } from "../look/parts/seal.js";
+import { companyLine } from "../look/parts/company.js";
 import { dial, startView } from "../look/parts/start.js";
 import { owner } from "../self/facts.js";
 import { loginHelp } from "../loginView.js";
@@ -46,7 +47,7 @@ const advanced = html`<details><summary>Emergency: use admin token</summary>
       Open this address on the other device and enter the pairing code.</p>
     <div id="pairQr"></div><p>Ask a signed-in owner to open their profile and choose Create pairing code.</p></details>`;
 
-function password({ step, host, demo, team }) {
+function password({ step, host, demo, team, company }) {
   const command = step === "command";
   return lock(command ? "Make your account" : "Welcome back.", html`
     ${command && html`<p>Keep AMC running. In another terminal in this workspace, type <code>amc account</code>.
@@ -57,7 +58,7 @@ function password({ step, host, demo, team }) {
     ${demo && html`<p>The local demo signs you in on this computer. If this page stays open, reload it once.</p>`}
     ${team && html`<p>Use the account your team gave you to open a workspace.</p>`}
     <form id="loginForm" method="post" data-act="login">${credentials(false, false, team)}</form>
-    <div class="w-help">${!command && !demo && loginHelp(host)}${!team && advanced}</div>`);
+    ${companyLine(company)}<div class="w-help">${!command && !demo && loginHelp(host)}${!team && advanced}</div>`);
 }
 
 const roleWord = role => role[0] + role.slice(1).toLowerCase();
@@ -78,7 +79,7 @@ function spaces({ me, workspaces }) {
     <div class="w-me">${face(me.username, 28)}<span>${me.username}</span>${signOut}</div></div>`;
 }
 
-function second({ step, host, prompt }) {
+function second({ step, host, prompt, company }) {
   const link = step === "link", recovery = step === "recovery";
   const label = link ? "Setup code" : recovery ? "Recovery code" : "Six-digit code";
   return html`<form id="ownerForm" method="post" data-act="check">
@@ -93,7 +94,7 @@ function second({ step, host, prompt }) {
         <small>Enter the six numbers your authenticator app shows for AMC.</small>`}</div>
     ${error}<button id="ownerContinue" type="submit" class="btn go">${link || step === "enroll" ? "Continue" : recovery ? "Replace authenticator" : "Sign in"}</button>
     ${!link && step !== "enroll" && html`<button type="button" class="btn quiet" id="ownerSwitch" data-act="switchCode">
-      ${recovery ? "Use my authenticator" : "Use a recovery code"}</button>`}${back}</form>`;
+      ${recovery ? "Use my authenticator" : "Use a recovery code"}</button>`}${back}${companyLine(company)}</form>`;
 }
 
 function folder({ step, codes }) {

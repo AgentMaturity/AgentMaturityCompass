@@ -28,7 +28,7 @@ function preview({ me, theme = "auto" }) {
 
 /** The groups that have something in them for this person. */
 const groupsOf = (s) => {
-  const used = new Set([...rowsOf(s), ...partsFor(s.me)].map(({ group }) => group));
+  const used = new Set([...rowsOf(s), ...partsFor(s)].map(({ group }) => group));
   return s.view.groups.filter(({ id }) => used.has(id));
 };
 /** The address names a group, or one setting of it. */
@@ -48,7 +48,7 @@ const lineWords = (line, group) => ({ ...line, group, line: true, name: line.tit
 
 /** What the page shows now, so that preferences.js reads only the parts that are on the screen. */
 export function shown(s) {
-  const rows = rowsOf(s), parts = partsFor(s.me), typed = (s.typed ?? "").trim();
+  const rows = rowsOf(s), parts = partsFor(s), typed = (s.typed ?? "").trim();
   // Who looks for a setting or changed it sees it, also when Simple leaves it out of its group.
   const whole = (hits) => hits.map((one) => ({ ...one, pro: false }));
   if (typed) {

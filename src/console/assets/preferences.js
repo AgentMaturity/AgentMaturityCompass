@@ -6,6 +6,7 @@ import { start } from "./look/frame.js";
 import { onReturn, stale } from "./self/reads.js";
 import { acts, asKept, changed, drawPart, followLook, open, readKept } from "./preferences/change.js";
 import { nameOf } from "./preferences/rows.js";
+import { EARLY } from "./preferences/parts.js";
 import { placeAt, shown, view } from "./preferences/view.js";
 
 const root = document.documentElement;
@@ -13,8 +14,8 @@ const choices = () => ({ theme: themeChoice(root.dataset), depth: root.dataset.d
 const read = ({ load }, me) => load(me).catch(() => null);
 
 async function load({ me }) {
-  const [settings, kept] = await Promise.all([apiNativeRequest("/api/v1/settings"), me.thisComputer ? undefined : readKept()]);
-  const state = { me, view: settings, kept, data: {}, here: me.settings ? {} : chosenHere(), origin: location.origin, ...choices() };
+  const [settings, kept, ...early] = await Promise.all([apiNativeRequest("/api/v1/settings"), me.thisComputer ? undefined : readKept(), ...EARLY.map((part) => read(part, me))]);
+  const state = { me, view: settings, kept, data: Object.fromEntries(EARLY.map(({ id }, at) => [id, early[at]])), here: me.settings ? {} : chosenHere(), origin: location.origin, ...choices() };
   return { ...state, at: placeAt(state, location.hash), read: Date.now() };
 }
 
@@ -29,7 +30,7 @@ function goTo(api) {
 }
 
 /** Each part reads its data when it comes on the screen for the first time. */
-const asked = new Set();
+const asked = new Set(EARLY.map(({ id }) => id));
 function readShown(api) {
   for (const part of shown(api.state).parts) {
     if (!part.load || asked.has(part.id)) continue;
@@ -73,8 +74,9 @@ function mount(main, api) {
     const [settings, kept, ...data] = await Promise.all([apiNativeRequest("/api/v1/settings").catch(() => null), readKept(), ...parts.map((part) => part.load ? read(part, me) : {})]);
     if (!settings || !kept || data.includes(null)) return api.toast(stale(api.state.read), { stay: true });
     asked.clear(); // the parts that are not on the screen read again when they come back
-    for (const { id } of parts) asked.add(id);
-    api.draw({ view: settings, kept, data: Object.fromEntries(parts.map(({ id }, at) => [id, data[at]])), read: Date.now() });
+    for (const { id } of [...EARLY, ...parts]) asked.add(id);
+    const early = Object.fromEntries(EARLY.map(({ id }) => [id, api.state.data[id]]));
+    api.draw({ view: settings, kept, data: { ...early, ...Object.fromEntries(parts.map(({ id }, at) => [id, data[at]])) }, read: Date.now() });
   });
   return () => {
     leave();
