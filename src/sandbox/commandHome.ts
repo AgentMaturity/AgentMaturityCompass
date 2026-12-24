@@ -30,14 +30,22 @@ export const isOwnFolder = (path: string): boolean => {
   return found !== undefined && found.isDirectory() && (process.getuid === undefined || found.uid === process.getuid());
 };
 
+/** What Git leaves out for commands. They may not open `.amc`, and `git add -A` would stop there. Git reads this file by itself. */
+export const gitLeavesOut = (home: string): string => join(home, ".config", "git", "ignore");
+
 /** The folder, made when it is not there. Null: a command then gets a new, empty home, as AMC's own calls do. */
 function madeHome(workspace: string, closed: readonly string[]): string | null {
   const home = commandHomePath(workspace), folders = [dirname(dirname(home)), dirname(home), home];
   if ([realOr(workspace), ...closed].some(place => within(place, home) || within(home, place))) return null;
   try {
-    mkdirSync(home, { recursive: true, mode: 0o700 });
+    const isNew = mkdirSync(home, { recursive: true, mode: 0o700 }) !== undefined;
     if (!folders.every(isOwnFolder)) return null;
     chmodSync(home, 0o700); chmodSync(dirname(home), 0o700);
+    // Only while no command was here yet: one could leave a link, and AMC would write behind it.
+    if (isNew) {
+      mkdirSync(dirname(gitLeavesOut(home)), { recursive: true, mode: 0o700 });
+      writeFileSync(gitLeavesOut(home), "/.amc/\n", { mode: 0o600, flag: "wx" });
+    }
     return home;
   } catch { return null; } // a full or closed drive never stops a command
 }

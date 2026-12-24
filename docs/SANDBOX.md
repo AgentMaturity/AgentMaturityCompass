@@ -316,6 +316,10 @@ A command can still add, commit, branch, stash, merge, rebase and tag. The file 
 an AI can still change the places in the last line, after your yes, where you see the
 text. A command that failed for this reason gets one line below its output that says so.
 
+Commands cannot open `.amc`, so Git leaves that folder out for them: `git add -A` takes
+your files and not AMC's. When you committed `.amc` yourself, it stays as you committed
+it, and Git lists its files as not permitted.
+
 **Your name in a commit.** Git does not see your own settings inside the fence. When this
 folder holds no name, a commit stops, and AMC says what to type in your own terminal:
 `git config user.name "Your name"` and `git config user.email "you@example.org"`.
@@ -385,7 +389,7 @@ amc settings set chat.command-time 5       # 1 to 10 minutes
 amc settings set chat.command-output 16    # 16, 32 or 64 KB
 ```
 
-Both count in new chats. For one chat, use the sliders in the message bar, or start `amc chat` or `amc agent-loop run` with `--command-minutes 5` and `--command-output-kb 16`. The numbers also count for the helpers of an AI. When a command reaches your time, the AI reads that this was the longest time in this chat. The checks of the workspace keep their own time.
+Both count in new chats and in `amc ask`. For one chat, use the sliders in the message bar, or start `amc chat` or `amc agent-loop run` with `--command-minutes 5` and `--command-output-kb 16`. For `amc ask`, type `--set chat.command-time=5`. The numbers also count for the helpers of an AI. When a command reaches your time, the AI reads that this was the longest time in this chat. The checks of the workspace keep their own time.
 
 ## A command of your own, and a try of the fence
 

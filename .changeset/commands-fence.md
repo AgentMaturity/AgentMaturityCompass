@@ -6,13 +6,13 @@ Commands that an AI runs inside AMC's fence now work in ordinary projects: with 
 
 On a Mac, tools such as `tsx` can use socket files in the temporary folder of their own command. On Linux, Node can read from a program that it started. Socket files and pipes of other programs stay closed.
 
-Commands cannot change Git's hooks and settings, the folder of hooks and the files that `core.hooksPath` and `include.path` name, or the folders from which an editor or another assistant starts programs. They can still commit, branch, merge and stash. When a folder holds no name for commits, AMC says what to type. A rebase that a command left unfinished is named. A rule against `git push` also stops `git -C . push`.
+Commands cannot change Git's hooks and settings, the folder of hooks and the files that `core.hooksPath` and `include.path` name, or the folders from which an editor or another assistant starts programs. They can still commit, branch, merge and stash. `git add -A` takes the files of the project and leaves `.amc` out. When a folder holds no name for commits, AMC says what to type. A rebase that a command left unfinished is named. A rule against `git push` also stops `git -C . push`.
 
 An AI can start a command that runs on, such as a development server or a long build, while it goes on changing files. One question starts it, it may run for up to 2 hours, and the checks after a change run beside it.
 
 Commands keep a home folder of their own for each workspace, so the second build is quick. AMC looks for Node from nvm or Volta, Python from pyenv, Ruby from rbenv, Rust from rustup, tools from asdf and mise, and the Java that `JAVA_HOME` names, and lets commands read them. `amc sandbox downloads` shows the space, `amc sandbox downloads empty` frees it, and Settings has both. New routes `GET /api/v1/fence/downloads` and `POST /api/v1/fence/downloads/empty`.
 
-You choose how long one command of an AI may run in your chats, 1 to 10 minutes, and how much of its output the AI sees, 16, 32 or 64 KB. Both are under Settings, Chat, with Pro on. `amc chat`, `amc agent-loop run` and `amc acp` take `--command-minutes` and `--command-output-kb`.
+You choose how long one command of an AI may run in your chats, 1 to 10 minutes, and how much of its output the AI sees, 16, 32 or 64 KB. Both are under Settings, Chat, with Pro on. `amc chat`, `amc agent-loop run` and `amc acp` take `--command-minutes` and `--command-output-kb`, and `amc ask` takes `--set chat.command-time=5`.
 
 In `amc chat`, a line that begins with `!` runs a command of your own inside the same fence, and its output goes along with your next message. With `!!` it stays out of the chat. `amc sandbox try -- npm test` does it from your shell. `amc sandbox try` and the button **Try the fence** under Settings run three harmless commands and show what the fence stopped. New route `POST /api/v1/fence/try`, which takes no command.
 

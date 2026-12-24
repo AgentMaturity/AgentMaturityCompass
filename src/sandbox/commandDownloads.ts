@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { ownerAlive } from "../actions/actionJournal.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { DeletionDenied, withDeletionGate } from "../residency/deletionGate.js";
-import { commandHomePath, isOwnFolder } from "./commandHome.js";
+import { commandHomePath, gitLeavesOut, isOwnFolder } from "./commandHome.js";
 import { assertCanSign, PersonCommandRefused } from "./personCommand.js";
 
 const LINK = "The folder for downloads of commands is a link, or it belongs to somebody else. AMC does not use it, so nothing stays there.";
@@ -25,6 +25,7 @@ const COUNT_MS = 1_500;
 
 /** The size of all files, or of those that AMC saw until then. With `open`, each folder also gets the right to be emptied: Go takes that right from its own. */
 async function sizeOf(folder: string, { open = false, until = Infinity } = {}): Promise<{ readonly bytes: number; readonly all: boolean }> {
+  const ours = gitLeavesOut(folder); // AMC wrote this one, no command did
   let bytes = 0;
   for (const left = [folder]; left.length > 0;) {
     if (performance.now() > until) return { bytes, all: false };
@@ -35,7 +36,7 @@ async function sizeOf(folder: string, { open = false, until = Infinity } = {}): 
         const path = join(here, entry.name);
         if (performance.now() > until) return { bytes, all: false };
         if (entry.isDirectory()) left.push(path); // a link to a folder is no folder here
-        else bytes += (await lstat(path)).size;
+        else if (path !== ours) bytes += (await lstat(path)).size;
       }
     } catch { /* something that went away or cannot be opened counts nothing */ }
   }
