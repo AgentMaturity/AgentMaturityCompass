@@ -23,6 +23,10 @@ Choose **You and your settings** beside **Find**. Under **Look**, choose **Light
 
 The menu shows your name, roles and workspace. Open **Your profile**, **About you**, **Skills**, **Bring your things**, **People and roles**, **House rules**, **Settings** or **All tools**. Choose **Sign out** when you finish.
 
+Before you share your screen, open the same menu and choose **I am showing my screen**, or type "screen" in **Find**. For one hour the pages of this browser show `[name]` in place of your name, of mail addresses and of the workspace, and `~` in place of a home folder. A field with such a word shows dots. The bar says until when. A press there ends it, and every open tab follows.
+
+While names are covered nobody can answer a question or change anything, because nobody could read what the yes is for. You can still start a chat without a folder, write in an open one, stop an answer, stop agents, change your own settings, and sign in or out. Look before you share: names of other people, pictures, files that you open, the address line, the pages about traces, the terminal and other programs are not covered. What you copy with a button in a chat has the true words. No record changes.
+
 ## Which AIs may answer
 
 After sign-off, the box on the plan asks **Switch these rules on?** Choose **Answer three questions**, then check the place and each AI on the paper before you ask the others. The list of AIs counts for every chat and agent as soon as you save it.

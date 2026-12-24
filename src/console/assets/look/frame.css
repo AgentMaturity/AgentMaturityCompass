@@ -83,6 +83,39 @@
   overflow-wrap: anywhere;
 }
 
+/* "Names are covered until 19:40" (cover.js), in the place of the name of the workspace. */
+#cover-sign {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--wait);
+  border-radius: var(--r-pill);
+  background: var(--wait-soft);
+  color: var(--wait);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#cover-sign[hidden],
+[data-covered] .space {
+  display: none;
+}
+
+/* A field with a covered word shows dots. Its value stays. */
+[data-cover] {
+  -webkit-text-security: disc;
+}
+
+@supports not (-webkit-text-security: disc) {
+  [data-cover],
+  [data-cover]::selection {
+    color: transparent !important;
+  }
+}
+
 .nav {
   display: flex;
   gap: 2px;
@@ -264,6 +297,7 @@ kbd {
 @media (max-width: 1180px) {
   .find span,
   .find kbd,
+  #cover-sign span,
   .space {
     display: none;
   }

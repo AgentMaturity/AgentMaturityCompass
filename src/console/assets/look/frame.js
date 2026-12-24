@@ -36,6 +36,8 @@ import { openFind } from "./find.js";
 import { fill, html } from "./html.js";
 import { ico, word } from "./icons.js";
 import { btn, face } from "./kit.js";
+import { coverActs, coverPerson, startCover } from "./cover.js";
+import { COVERED, hide } from "./coverRule.js";
 import { lightUp } from "./light.js";
 import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
 import { PLACES, workspaceName } from "./places.js";
@@ -140,7 +142,8 @@ const placeLink = (now) => ({ id, name, to }) => html`<a href="${to}" data-place
   ico(id)}<span>${name}</span></a>`;
 
 const topBar = (now) => html`<header class="top">
-  <div class="brand"><a href="./home" aria-label="AMC, home">${word(19)}</a><span class="space">${workspaceName()}</span></div>
+  <div class="brand"><a href="./home" aria-label="AMC, home">${word(19)}</a><span class="space">${workspaceName()}</span>
+    <button type="button" id="cover-sign" data-act="amc-uncover" hidden></button></div>
   <nav class="nav glass" aria-label="Places">${PLACES.map(placeLink(now))}</nav>
   <div class="top-end">
     <button type="button" class="find" data-act="amc-find" aria-label="Find" aria-keyshortcuts="Meta+K Control+K">${
@@ -156,6 +159,7 @@ const phoneBar = (now) => html`<nav class="tabs" aria-label="Places">${PLACES.fi
 /** Puts the bars, the light and the boxes around <main>. The page itself is drawn into .page, beside shared notices. */
 function drawFrame(now, keep) {
   document.documentElement.dataset.depth = chosen("look.depth") === "pro" ? "pro" : "simple";
+  startCover();
   const main = document.querySelector("main");
   const world = document.createElement("div");
   world.className = "world";
@@ -168,6 +172,7 @@ function drawFrame(now, keep) {
   document.body.insertAdjacentHTML("afterbegin", String(html`<a class="skip" href="#main">Skip to main content</a>`));
   document.body.insertAdjacentHTML("beforeend", String(BOXES));
   startBoxes();
+  startCover();
   const { redraw: redrawLand } = lightUp(world);
   new MutationObserver(redrawLand).observe(document.documentElement, { attributeFilter: ["data-theme", "data-look-accent"] });
   addEventListener("scroll", () => world.classList.toggle("scrolled", scrollY > 12), { passive: true });
@@ -179,6 +184,7 @@ function drawFrame(now, keep) {
 }
 
 function showPerson(world, me) {
+  coverPerson(me);
   world.querySelector("#roleGateNote")?.remove();
   if (me?.userId === "local-demo") {
     world.querySelector(".page").insertAdjacentHTML("beforebegin", String(html`<aside id="roleGateNote" class="demo-strip">
@@ -221,7 +227,7 @@ function redraw(page, content) {
   for (const id of opened) document.getElementById(id)?.setAttribute("open", "");
   scrollTo(0, at);
   const result = page.querySelector("[data-result]");
-  if (result && result.textContent !== told) {
+  if (result && result.textContent !== told && hide(result.textContent) !== told) { // "told" may stand there covered
     // A live result already has its own voice, including alerts and status messages.
     if (!result.closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]')) say(result.innerText);
     result.scrollIntoView({ block: "nearest" });
@@ -265,7 +271,7 @@ function listen(acts, api) {
     try {
       await acts[control.dataset.act](control.dataset.val, control, api);
     } catch (error) {
-      if (api.state.signedOut) return;
+      if (api.state.signedOut || error?.code === COVERED) return; // cover.js says it, with a button
       report(error);
       if (accountNeeded(error)) {
         const button = control.querySelector('button[type="submit"], button:not([type])') ?? control;
@@ -314,6 +320,7 @@ const frameActs = (api, frame, begin) => ({
       btn("Open My Workspace", { to: "./open-my-workspace", go: true }))
     : api.ask("Use AMC for real", html`Type <code>amc</code> in a terminal.`,
       btn("Copy command", { act: "amc-copy", val: "amc", icon: "copy" })),
+  ...coverActs,
   "amc-find": () => openFind(),
   "amc-tools": () => openFind({ typing: false }),
   "amc-person": () => openPersonMenu(api.me),

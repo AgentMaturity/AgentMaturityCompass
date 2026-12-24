@@ -3,6 +3,7 @@
 import { fill, html } from "./html.js";
 import { btn } from "./kit.js";
 import { ico } from "./icons.js";
+import { hide as covered, isCovered } from "./coverRule.js";
 
 export const BOXES = html`<dialog id="pop"><div class="pop-in"></div></dialog>
   <section id="toast" aria-label="Note" hidden></section><p id="live" class="sr" aria-live="polite"></p>`;
@@ -38,11 +39,12 @@ export function say(text) {
 }
 
 let hide = 0;
-/** A short note at the bottom of the window. `stay`: until the person closes it, for a failure or for words to act on. */
-export function toast(text, { stay = false } = {}) {
+/** A short note at the bottom of the window. `stay`: until the person closes it, for a failure or for words to act on.
+ *  `more`: a button from kit.js beside the words. */
+export function toast(text, { stay = false, more = null } = {}) {
   const note = part("toast");
   clearTimeout(hide);
-  fill(note, html`<span>${text}</span>${stay && html`<button type="button" class="icon-btn" data-act="amc-quiet"
+  fill(note, html`<span>${text}</span>${more}${stay && html`<button type="button" class="icon-btn" data-act="amc-quiet"
     aria-label="Close">${ico("close", 20)}</button>`}`);
   note.hidden = false;
   if (!stay) hide = setTimeout(quiet, NOTE_STAYS);
@@ -78,7 +80,7 @@ export async function copy(text, { button, rich } = {}) {
     toast("This window did not let AMC copy. Mark the text and copy it yourself.", { stay: true });
     return false;
   }
-  say("Copied");
+  if (isCovered() && covered(text) !== text) toast("Copied. The copy has the true words."); else say("Copied");
   const draw = (name) => { const icon = button?.querySelector(".ico"); if (icon) icon.outerHTML = String(ico(name, 18)); };
   draw("check");
   setTimeout(draw, 1400, "copy");

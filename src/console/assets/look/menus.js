@@ -3,6 +3,7 @@ import { accountName } from "../login/facts.js";
 import { plainCode } from "../plainError.js";
 import { themeChoice } from "../shell.js";
 import { show } from "./boxes.js";
+import { coverLine } from "./cover.js";
 import { html } from "./html.js";
 import { face, line, seg } from "./kit.js";
 import { PLACES, workspaceName } from "./places.js";
@@ -34,6 +35,7 @@ export function openPersonMenu(me) {
     ${line("list", "House rules", { to: "./house-rules" })}
     ${line("sliders", "Settings", { to: "./settings" })}
     ${line("toolbox", "All tools", { to: "./toolbox" })}
+    ${line("eye", ...coverLine())}
     ${me?.userId === "local-demo" && html`${line("agents", "Check my agent", { to: "./agent?agent=default" })}
       ${line("list", "How AMC works", { to: "./home?guide=1" })}`}
     ${freeze(me)}

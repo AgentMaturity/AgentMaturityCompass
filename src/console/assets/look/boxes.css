@@ -222,17 +222,21 @@ dialog::backdrop {
   font-weight: 600;
 }
 
-.found a {
+.found :is(a, button) {
   display: flex;
+  width: 100%;
   align-items: center;
   gap: 14px;
   min-height: 58px;
   padding: 8px 14px;
+  border: 0;
   border-radius: 14px;
+  background: none;
+  text-align: left;
   text-decoration: none;
 }
 
-.found a:hover,
+.found :is(a, button):hover,
 .found [aria-selected=true] {
   background: var(--hover);
 }
@@ -285,8 +289,14 @@ dialog::backdrop {
   padding: 12px 14px 12px 0;
 }
 
-#toast .icon-btn {
+#toast :is(.icon-btn, .btn) {
   color: inherit;
+}
+
+#toast .btn {
+  min-height: 44px;
+  border-color: currentColor;
+  background: none;
 }
 
 @media (max-width: 860px) {

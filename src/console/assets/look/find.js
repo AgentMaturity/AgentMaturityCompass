@@ -1,5 +1,6 @@
 // Find: every page of AMC in one box. Without words it shows all of them by section, which is also "All tools".
 import { say, show } from "./boxes.js";
+import { coverLine } from "./cover.js";
 import { fill, html } from "./html.js";
 import { ico } from "./icons.js";
 import { address } from "./kit.js";
@@ -16,13 +17,19 @@ export function search(typed, pages, limit = MOST) {
   return [...hits.filter((page) => has(page.name)), ...hits.filter((page) => !has(page.name))].slice(0, limit);
 }
 
-const row = (page) => html`<a role="option" aria-selected="false" tabindex="-1" id="hit-${page.to.slice(2)}" href="${address(page.to)}">${
+/** What a person can do from here, beside the pages. A press runs an act of the frame. */
+function doing() {
+  const [name, { act, text }] = coverLine();
+  return { name, act, text, icon: "eye", words: "cover hide names share screen call private uncover" };
+}
+const row = (page) => page.act ? html`<button type="button" role="option" aria-selected="false" tabindex="-1" id="hit-${page.act}" data-act="${page.act}">${
+  ico(page.icon)}<span><strong>${page.name}</strong><small>${page.text}</small></span></button>` : html`<a role="option" aria-selected="false" tabindex="-1" id="hit-${page.to.slice(2)}" href="${address(page.to)}">${
   ico(page.icon)}<span><strong>${page.name}</strong>${page.text && html`<small>${page.text}</small>`}</span></a>`;
 const group = ([title, pages]) => html`<div role="group" aria-label="${title}"><p aria-hidden="true">${title}</p>${pages.map(row)}</div>`;
 
 /** `typing`: the person wants to write at once. Without it a phone keeps its keyboard down and shows the whole list. */
 export function openFind({ typing = true } = {}) {
-  const all = sections();
+  const all = [...sections(), ["On this screen", [doing()]]];
   const pages = all.flatMap(([, own]) => own);
   show(html`<label class="find-in">${ico("search", 24)}<input id="find-in" type="text" role="combobox" enterkeyhint="go" autocomplete="off"
       autocapitalize="off" spellcheck="false" aria-label="Find a page" aria-expanded="true" aria-controls="found" aria-autocomplete="list"
