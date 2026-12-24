@@ -1,4 +1,4 @@
-// A link that opens AMC at one place: amc://chat/new, amc://chat/<number>, amc://approvals, amc://evidence, amc://settings.
+// A link that opens AMC at one place: amc://chat/new, amc://chat/<number>, amc://chat/<agent>/<number>, amc://approvals, amc://evidence, amc://settings.
 // AMC Preview has a name of its own, so the two never take the links of each other.
 #ifdef AMC_PREVIEW
 static NSString * const AMCLinkScheme = @"amc-preview";
@@ -15,13 +15,16 @@ static NSDictionary<NSString *, NSString *> *AMCLinkPlace(NSURL *url) {
   NSString *place = [link.percentEncodedHost stringByAppendingString:link.percentEncodedPath ?: @""];
   if (link.query) {
     NSURLQueryItem *text = link.queryItems.firstObject;
-    NSString *words = AMCCleanWords(text.value);
+    // Empty lines and rows of spaces would push words out of the sight of the person who is asked (questionAbout:).
+    NSString *words = AMCSwap(AMCSwap(AMCCleanWords(text.value), @"[\\s\\u2800&&[^\\n]]{40,}", @"    "), @"(?:[\\s\\u2800&&[^\\n]]*\\n){3,}", @"\n\n");
     if (![place isEqual:@"chat/new"] || link.queryItems.count != 1 || ![text.name isEqual:@"text"] || !words.length || !AMCFitsQuestion(words)) return nil;
     return @{@"page": @"chat?chat=new", @"words": words};
   }
   if ([place isEqual:@"chat/new"]) return @{@"page": @"chat?chat=new"};
   if ([@[@"approvals", @"evidence", @"settings"] containsObject:place]) return @{@"page": place};
-  NSString *chat = [place hasPrefix:@"chat/"] ? [@"chat?chat=" stringByAppendingString:[place substringFromIndex:5]] : nil;
+  NSArray<NSString *> *parts = [place componentsSeparatedByString:@"/"];
+  NSString *chat = ![parts[0] isEqual:@"chat"] ? nil : parts.count == 2 ? [@"chat?chat=" stringByAppendingString:parts[1]] :
+    parts.count == 3 ? [NSString stringWithFormat:@"chat?agent=%@&chat=%@", parts[1], parts[2]] : nil;
   return chat && AMCKnownPage(chat) ? @{@"page": chat} : nil;
 }
 
@@ -53,11 +56,14 @@ static NSDictionary<NSString *, NSString *> *AMCLinkPlace(NSURL *url) {
 - (NSAlert *)questionAbout:(NSString *)words {
   NSAlert *alert = [NSAlert new];
   alert.messageText = @"Another program wants to put these words into a new chat. Nothing is sent.";
+  NSUInteger lines = [words componentsSeparatedByString:@"\n"].count;
+  alert.informativeText = [NSString localizedStringWithFormat:@"%lu %@, %lu characters. Scroll to read all of them.", lines, lines == 1 ? @"line" : @"lines", words.length];
   [alert addButtonWithTitle:@"Cancel"];
   [alert addButtonWithTitle:@"Put Them In"];
   NSScrollView *scroll = [NSTextView scrollableTextView];
   scroll.frame = NSMakeRect(0, 0, 420, 180);
   scroll.borderType = NSBezelBorder;
+  scroll.scrollerStyle = NSScrollerStyleLegacy; // the bar is there when there is more, whatever the person chose for macOS
   NSTextView *text = scroll.documentView;
   text.string = words;
   text.editable = NO;

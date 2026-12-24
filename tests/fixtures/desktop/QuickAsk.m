@@ -58,6 +58,16 @@ int main(void) {
     assert([AMCCleanWords(@"  one\r\ntwo\rthree\u2028four\t5 \n") isEqual:@"one\ntwo\nthree\nfour\t5"]);
     assert([AMCCleanWords(@"a\u202Eb\u2066c\u200Bd\uFEFFe\U000E0041f\ag\302\233h") isEqual:@"abcdefgh"]);
     assert([AMCCleanWords(@"\U0001F468\u200D\U0001F469 \u0646\u0645\u06CC\u200C\u062E") isEqual:@"\U0001F468\u200D\U0001F469 \u0646\u0645\u06CC\u200C\u062E"]); // these need their joiners
+    // Each sign that nobody sees goes, wherever it stands. A picture made of several, a key, Hindi and Persian stay as they were.
+    for (NSNumber *sign in @[@0xAD, @0x34F, @0x61C, @0x115F, @0x1160, @0x17B4, @0x180B, @0x180E, @0x200B, @0x200C, @0x200D, @0x200E, @0x200F, @0x202E, @0x2060, @0x2066, @0x3164, @0xFE00, @0xFE0E, @0xFE0F, @0xFEFF, @0xFFA0, @0xFFF9, @0xE0100]) {
+      uint32_t code = sign.unsignedIntValue;
+      NSString *one = [[NSString alloc] initWithBytes:&code length:4 encoding:NSUTF32LittleEndianStringEncoding];
+      NSString *left = AMCCleanWords([NSString stringWithFormat:@"a%@b %@1%@ \u4E2D%@\u6587 \U0001F600%@%@", one, one, one, one, one, one]);
+      if (![[left stringByReplacingOccurrencesOfString:@"\U0001F600\uFE0F" withString:@"\U0001F600"] isEqual:@"ab 1 \u4E2D\u6587 \U0001F600"]) fprintf(stderr, "U+%04X stays\n", code), abort();
+    }
+    assert([AMCCleanWords(@"a\uFE0F\u200D\u2764") isEqual:@"a\u2764"]);
+    for (NSString *whole in @[@"\U0001F469\U0001F3FD\u200D\U0001F4BB \u2764\uFE0F\u200D\U0001F525 1\uFE0F\u20E3", @"\u0915\u094D\u200D\u0937 \u0646\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"])
+      assert([AMCCleanWords(whole) isEqual:whole]);
     assert(!AMCCleanWords(nil).length && !AMCCleanWords(@" \n\u200B").length);
     NSString *full = [@"" stringByPaddingToLength:5000 withString:@"word " startingAtIndex:0];
     assert(AMCFitsQuestion(full) && !AMCFitsQuestion([full stringByAppendingString:@"!"]));
@@ -113,7 +123,14 @@ int main(void) {
     [app refreshStatus];
     assert(page.words.count == 1); // once
 
-    // Marked text comes the same way. A page without a field gives the words back to the person.
+    // Marked text comes the same way, and half a question in the small field stays.
+    AMCQuickField.stringValue = @"Half a ques";
+    [app putIntoNewChat:@"marked before"];
+    [app refreshStatus];
+    [app refreshStatus];
+    assert([page.words.lastObject isEqual:@"marked before"] && [AMCQuickField.stringValue isEqual:@"Half a ques"]);
+    AMCQuickField.stringValue = @"";
+    // A page without a field gives the words back to the person.
     NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
     [board setString:@"marked \"); alert(1); (\"" forType:NSPasteboardTypeString];
     [app askAMC:board userData:nil error:NULL];

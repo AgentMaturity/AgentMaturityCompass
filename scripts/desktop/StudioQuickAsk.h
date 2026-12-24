@@ -13,13 +13,21 @@ static UInt32 AMCKeyModifiers(NSString *key) {
   return [@{@"option-space": @(optionKey), @"control-option-space": @(controlKey | optionKey), @"shift-option-space": @(shiftKey | optionKey)}[key ?: @""] unsignedIntValue];
 }
 
-// Without signs that nobody sees: control characters, marks that turn the direction of the text, and hidden letters.
+static NSString *AMCSwap(NSString *text, NSString *pattern, NSString *with) {
+  NSRegularExpression *find = [NSRegularExpression regularExpressionWithPattern:pattern options:NSRegularExpressionCaseInsensitive error:nil];
+  return [find stringByReplacingMatchesInString:text options:0 range:NSMakeRange(0, text.length) withTemplate:with];
+}
+
+// Without signs that nobody sees: control characters, marks that turn the direction of the text, and hidden letters. A joiner
+// stays where a script needs it (Persian, Hindi) or a picture is made of several, and the picture sign after a picture or a key.
 static NSString *AMCCleanWords(NSString *text) {
-  NSString *(^change)(NSString *, NSString *, NSString *) = ^(NSString *from, NSString *signs, NSString *to) {
-    return [from stringByReplacingOccurrencesOfString:signs withString:to options:NSRegularExpressionSearch range:NSMakeRange(0, from.length)];
-  };
-  NSString *lines = change(text ?: @"", @"\\r\\n|[\\r\\u2028\\u2029]", @"\n");
-  NSString *seen = change(lines, @"(?![\\n\\t])[\\p{Cc}\\u202A-\\u202E\\u2060-\\u206F\\u200B\\uFEFF\\x{E0000}-\\x{E0FFF}]", @"");
+  NSString *seen = AMCSwap(text ?: @"", @"\\r\\n|[\\r\\u2028\\u2029]", @"\n");
+  for (NSString *before = nil; ![seen isEqual:before];) { // a sign can lose the neighbor that it stood for
+    before = seen;
+    seen = AMCSwap(seen, @"((?<=[\\p{L}\\p{M}&&[^\\p{Latin}\\p{Greek}\\p{Cyrillic}\\p{Han}\\p{Hiragana}\\p{Katakana}\\p{Hangul}\\p{Inherited}]])[\\u200C\\u200D](?=[\\p{L}\\p{M}])"
+      "|(?<=[\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\uFE0F])\\u200D(?=\\p{Extended_Pictographic})|(?<=\\p{Extended_Pictographic})\\uFE0F|(?<=[0-9#*])\\uFE0F(?=\\u20E3))"
+      "|(?![\\n\\t])[\\p{Cc}\\p{Default_Ignorable_Code_Point}\\uFFF9-\\uFFFB]", @"$1");
+  }
   return [seen stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
 static BOOL AMCFitsQuestion(NSString *words) { return words.length <= 5000; }
@@ -125,7 +133,8 @@ static OSStatus AMCKeyPressed(EventHandlerCallRef next, EventRef event, void *ap
   AMCWaitingWords = nil;
   if (late) return;
   [self runScript:@"return desktopFill(expected,words);" with:@{@"words": words} done:^(id put) {
-    if ([put isEqual:@YES]) AMCQuickField.stringValue = @"";
+    // A half question that waits in the small field stays when other words went in.
+    if ([put isEqual:@YES]) { if ([AMCCleanWords(AMCQuickField.stringValue) isEqual:words]) AMCQuickField.stringValue = @""; }
     else [self tell:@"AMC could not put the words into a chat" detail:@"Look whether a new chat opens and an AI is connected. Then ask again."];
   }];
 }

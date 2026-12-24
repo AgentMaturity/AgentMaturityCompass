@@ -1,11 +1,6 @@
 // Help when AMC does not start: a report for somebody who helps, written without Node.js, and the lines for `amc` in the Terminal.
 #import <sys/sysctl.h>
 
-static NSString *AMCSwap(NSString *text, NSString *pattern, NSString *with) {
-  NSRegularExpression *find = [NSRegularExpression regularExpressionWithPattern:pattern options:NSRegularExpressionCaseInsensitive error:nil];
-  return [find stringByReplacingMatchesInString:text options:0 range:NSMakeRange(0, text.length) withTemplate:with];
-}
-
 // Takes out what opens something: links that sign in, keys, passwords. It rather takes out too much. Names of folders stay.
 static NSString *AMCCleanLog(NSString *log, NSString *home) {
   NSString *out = @"[taken out]";
