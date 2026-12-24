@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SignInReport, SignInState } from "../src/setup/agentSignIn.js";
 import {
   chatArgs,
@@ -27,9 +27,22 @@ function state(over: Partial<FrontDoorState> = {}): FrontDoorState {
     hasRun: false, lastChoice: null, ...over };
 }
 
+it("offers to go on with the last chat only when there is one, by its first words, and starts it", async () => {
+  expect(menuOptions(state()).map(option => option.value)).not.toContain("last-chat");
+  expect(menuOptions(state({ lastChat: null })).map(option => option.value)).not.toContain("last-chat");
+  expect(menuOptions(state({ lastChat: "The March invoice\u001b[2J" }))[1]).toEqual({ value: "last-chat", name: "Go on with your last chat: The March invoice\\u001b[2J" });
+  expect(menuOptions(state({ lastChat: "" }))[1]!.name).toBe("Go on with your last chat");
+  const f = fake(["last-chat"]);
+  await runFrontDoor(f.io);
+  expect(f.amc).toEqual([["(chat env)", "agent-loop", "chat", "--continue"]]);
+});
+
 const values = (s: FrontDoorState): FrontDoorChoice[] => menuOptions(s).map((option) => option.value);
 
 describe("front door gate", () => {
+  // The settings of whoever runs this test do not count.
+  beforeEach(() => { vi.stubEnv("AMC_HOME", join(tmpdir(), "amc-front-door-no-home")); });
+  afterEach(() => { vi.unstubAllEnvs(); });
   const terminal = { args: [] as string[], env: {}, stdinTTY: true, stdoutTTY: true, operatorOk: true };
   it("shows the menu only for a bare amc in a terminal run by a person", () => {
     expect(shouldShowFrontDoor(terminal)).toBe(true);

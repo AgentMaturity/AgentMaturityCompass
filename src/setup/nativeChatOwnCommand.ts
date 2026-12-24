@@ -17,27 +17,30 @@ interface OwnCommandIo {
 interface ChatOwnCommands {
   /** Whether this line is a command of the person. Only a `!` at its very start counts. */
   readonly is: (line: string) => boolean;
-  readonly run: (line: string, signal: AbortSignal) => Promise<void>;
+  readonly run: (line: string) => Promise<void>;
   /** The message with the output of the commands before it. After that they are sent. */
   readonly goAlong: (message: string) => string;
 }
 
-/** `limits` is for tests. */
-export function chatOwnCommands(at: { readonly workspace: string; readonly agentId: string }, io: OwnCommandIo, limits: Pick<PersonCommand, "backend" | "timeoutMs"> = {}): ChatOwnCommands {
+/** `onStop` gets what stops the running command, and null when it has ended. `limits` is for tests. */
+export function chatOwnCommands(at: { readonly workspace: string; readonly agentId: string }, io: OwnCommandIo, onStop: (stop: (() => void) | null) => void, limits: Pick<PersonCommand, "backend" | "timeoutMs"> = {}): ChatOwnCommands {
   let waiting: { readonly command: string; readonly text: string }[] = [];
   return {
     is: line => line.startsWith("!"),
-    run: async (line, signal) => {
+    run: async line => {
       const stays = line.startsWith("!!"), command = line.slice(stays ? 2 : 1).trim();
       if (command === "") { io.say(OWN_COMMAND_HELP); return; }
-      io.say("Running inside the fence. Ctrl-C stops it. A program that asks you something gets no answer here.");
+      io.say("Running inside the fence. Ctrl+C stops it. A program that asks you something gets no answer here.");
+      const stop = new AbortController();
+      onStop(() => { stop.abort(); });
       try {
-        const { text } = await runPersonCommand({ ...at, command, via: "chat", person: terminalPerson(at.workspace), signal, ...limits });
+        const { text } = await runPersonCommand({ ...at, command, via: "chat", person: terminalPerson(at.workspace), signal: stop.signal, ...limits });
         for (const part of (text === "" ? "(no output)" : text).split("\n")) io.log(escapeTerminalControls(part));
         if (stays) { io.say("This stays out of the chat."); return; }
         waiting = [...waiting, { command, text }];
         io.say("The output goes along with your next message.");
       } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "The command did not run.")); }
+      finally { onStop(null); }
     },
     goAlong: message => {
       if (waiting.length === 0) return message;

@@ -1,21 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { NATIVE_INTERACTIVE_COMMANDS, nativeInteractiveCompleter } from "../src/setup/nativeInteractiveCommands.js";
+import { CHAT_COMMANDS } from "../src/setup/chat-commands/index.js";
+import { NATIVE_INTERACTIVE_NAMES, nativeInteractiveCompleter } from "../src/setup/nativeInteractiveCommands.js";
 
 describe("native interactive command discovery", () => {
   it("shares canonical built-ins and descriptions for help and reservation", () => {
-    const names = NATIVE_INTERACTIVE_COMMANDS.map(command => command.name);
-    expect(names).toEqual(["help", "status", "model", "plan", "steer", "clear", "inspect", "verify", "compact", "fork", "sessions", "resume", "mcp", "extensions", "load", "unload", "cost", "withdraw", "bookmark", "bookmarks", "exit"]);
-    expect(new Set(names).size).toBe(names.length);
-    expect(NATIVE_INTERACTIVE_COMMANDS.every(command => command.description.length > 0)).toBe(true);
+    const names = CHAT_COMMANDS.map(command => command.name);
+    expect(names).toEqual(["help", "status", "model", "effort", "mode", "plan", "steer", "queue", "edit", "btw", "clear", "show", "copy", "export", "receipt", "inspect", "verify", "context", "compact", "fork", "resume", "mcp", "extensions", "load", "unload", "cost", "withdraw", "bookmark", "bookmarks", "exit"]);
+    expect(NATIVE_INTERACTIVE_NAMES).toEqual(expect.arrayContaining([...names, "new", "quit", "usage", "branch", "sessions"]));
+    expect(new Set(NATIVE_INTERACTIVE_NAMES).size).toBe(NATIVE_INTERACTIVE_NAMES.length);
+    expect(CHAT_COMMANDS.every(command => command.description.length > 0)).toBe(true);
   });
 
   it("completes /fo to /fork and preserves the readline replacement text", () => {
     expect(nativeInteractiveCompleter("/fo", [])).toEqual([["/fork"], "/fo"]);
   });
 
+  it("completes another name only when no command begins that way", () => {
+    expect(nativeInteractiveCompleter("/ne")).toEqual([["/new"], "/ne"]);
+    expect(nativeInteractiveCompleter("/us")).toEqual([["/usage"], "/us"]);
+    expect(nativeInteractiveCompleter("/")[0]).not.toContain("/new");
+  });
+
   it("offers available extension and skill names alongside built-ins without duplicates", () => {
     const [commands, text] = nativeInteractiveCompleter("/", ["review", "/review", "home_skill", "help"]);
-    expect(commands).toEqual([...NATIVE_INTERACTIVE_COMMANDS.map(command => `/${command.name}`), "/review", "/home_skill"]);
+    expect(commands).toEqual([...CHAT_COMMANDS.map(command => `/${command.name}`), "/review", "/home_skill"]);
     expect(text).toBe("/");
     expect(nativeInteractiveCompleter("/rev", ["review"])).toEqual([["/review"], "/rev"]);
   });

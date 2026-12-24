@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { join, resolve } from "node:path";
 import { escapeTerminalControls, signAskUserAnswer, type AskUserAnswerer, type AskUserItem, type AskUserQuestion, type AskUserQuestionRecord, type SignedAskUserAnswer } from "../tools/builtin/askUserTool.js";
 import { readSignedRecord, sessionRecordDir } from "../tools/builtin/nativeToolBreadth/signedSessionRecords.js";
+import { ownSentence } from "../utils/terminalMarkdown.js";
 
 /**
  * `ask_user` in native chat (DXC-24).
@@ -85,6 +86,8 @@ export interface NativeAskUserPromptOptions {
   readonly child: ChildProcess;
   readonly workspace: string;
   readonly question: (prompt: string, signal?: AbortSignal) => Promise<string | null>;
+  /** Comes back when the person does not type anything else. */
+  readonly ready?: (signal: AbortSignal) => Promise<void>;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
 }
@@ -105,11 +108,13 @@ export function createNativeInteractiveAskUser(options: NativeAskUserPromptOptio
       throw new Error("the question has no matching signed record");
     }
     const question: AskUserQuestion = { ...file.record, questionSha256: file.digestSha256 };
-    options.log(`The agent asks (${question.questionId}, signed question sha256 ${question.questionSha256}):`);
+    await options.ready?.(signal);
+    if (closed || signal.aborted) return null;
+    options.log(ownSentence(`The agent asks (${question.questionId}, signed question sha256 ${question.questionSha256}):`));
     const answers: string[][] = [];
     for (const [index, item] of question.questions.entries()) {
       // Escaped again here: the signed record is the tool's, but the terminal must never interpret what the model wrote.
-      options.log(`${question.questions.length === 1 ? "" : `${index + 1}/${question.questions.length} `}${escapeTerminalControls(item.question)}`);
+      options.log(ownSentence(`${question.questions.length === 1 ? "" : `${index + 1}/${question.questions.length} `}${escapeTerminalControls(item.question)}`));
       item.choices?.forEach((choice, at) => options.log(`  ${at + 1}. ${escapeTerminalControls(choice)}`));
       const hint = item.choices === null ? "your answer" : `${item.multiSelect ? "numbers separated by commas" : "a number"}${item.allowOther ? " or your own text" : ""}`;
       for (;;) {

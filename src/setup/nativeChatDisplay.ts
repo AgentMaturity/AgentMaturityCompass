@@ -1,8 +1,9 @@
 import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
-import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
+import { escapeExceptColour, escapeTerminalControls } from "../utils/terminalEscape.js";
 import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
-import { renderMarkdownLine, type MarkdownState } from "../utils/terminalMarkdown.js";
+import { endMarkdown, inline, lastBreak, renderMarkdownLine, wrapLine, type MarkdownState } from "../utils/terminalMarkdown.js";
+import { readStepLine, stepLines, stepNow, type StepFrame } from "./nativeChatSteps.js";
 
 /**
  * What chat shows of a turn child's stderr. The child (`agent-loop run --json --stream`) prints its progress lines and
@@ -20,22 +21,36 @@ export interface ChatDisplay {
   end(): void;
   /** Show the spinner (a terminal that can redraw) with this label until the next output. */
   busy(label: string): void;
-  /** Remove the spinner line, if shown. */
+  /** Remove the spinner line, if shown, and end a half line, so that something else can stand here. */
   clear(): void;
-  /** While a person answers a question, keep what the child says and show it afterwards: the AI goes on beside a question about a command in the background. */
-  hold(on: boolean): void;
+  /** AMC says something in the middle: what the AI wrote before comes first, and the spinner goes on below. While a question of AMC is open, the text of the AI stays back. */
+  aside(write: () => void): void;
+  /** Keep new text back while the person types, or answers a question of AMC, or let it out again. */
+  hold(on: boolean, why?: "question"): void;
+  /** Whether text is kept back. */
+  held(): boolean;
+  /** Show what is kept back so far, and go on keeping new text back. */
+  flush(): void;
   /** Start a new turn: forget the last turn's live text and context reading. */
   beginTurn(): void;
   /** The live reply text streamed in this turn, unrendered. */
   liveText(): string;
+  /** The code of the fault that ended this turn, as the child named it, or null. */
+  failure(): string | null;
   /** The last context reading the child reported in this turn. */
   context(): ChatContextReading | null;
+  /** The steps whose end the person saw in this turn, by the number of their call. */
+  steps(): ReadonlySet<string>;
+  /** The record of the chat that is being answered, once the program named it. Null when the steps of it could not be shown. */
+  record(): string | null;
 }
 
 const LIVE_HEADER = new RegExp(`^${LIVE_FRAME}Live reply · session \\S+ · provisional`);
 const LIVE_END = `\n${LIVE_FRAME}[Live preview `;
 const LIVE_CLOSED = new RegExp(`^${LIVE_FRAME}\\[Live preview (ended|truncated)`);
-const SETUP = [/^tool writes are scoped to: /, /^action policy: /, /^approval mode [a-z-]+: /, /^File tools are limited by /, /^this process is not OS-confined/];
+const SETUP = [/^tool writes are scoped to: /, /^action policy: /, /^approval mode [a-z-]+: /, /^Approval mode none \(unset\)\. This run adds no human approval gate\./, /^File tools are limited by /, /^this process is not OS-confined/];
+/** A line about the set-up of a run, which the chat says itself at its start. */
+export const isSetupLine = (line: string): boolean => { const text = stripVTControlCharacters(line).trimEnd(); return SETUP.some(pattern => pattern.test(text)); };
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 /** Streams one reply: plain prose word by word (wrapped), Markdown block lines (headings, lists, code) once complete. */
@@ -54,7 +69,12 @@ class LiveMarkdown {
     });
   }
 
-  flush(): void { if (this.pending !== "" || this.col > 0) this.newline(); }
+  /** Something else stands behind the words now, so the next ones begin a line. */
+  broke(): void { this.col = 0; }
+
+  flush(): void { if (this.pending !== "" || this.col > 0) this.newline(); this.endTable(); }
+
+  private endTable(): void { for (const line of endMarkdown(this.state, this.width())) this.write(`${line}\n`); }
 
   private limit(): number {
     const width = this.width();
@@ -65,24 +85,22 @@ class LiveMarkdown {
     if (this.state.inCode) { this.mode = "block"; return; }
     const text = this.pending;
     if (/^\s*(#{0,6}|[-*+_]{0,3}|\d{0,9}[.)]?|>|`{0,3}|~{0,3})$/.test(text)) return;
-    this.mode = /^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|```|~~~|([-*_])\s*\2)/.test(text) ? "block" : "prose";
+    this.mode = /^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|```|~~~|\||([-*_])\s*\2)/.test(text) ? "block" : "prose";
+    if (this.mode === "prose") this.endTable();
   }
 
   private progress(): void {
     if (this.mode === "undecided") this.decide();
     if (this.mode !== "prose") return;
-    const cut = this.pending.lastIndexOf(" ");
+    const cut = lastBreak(this.pending);
     if (cut < 0) return;
     this.words(this.pending.slice(0, cut));
     this.pending = this.pending.slice(cut + 1);
   }
 
   private words(text: string): void {
-    for (const word of text.split(" ")) {
-      if (word === "") continue;
-      const shown = escapeTerminalControls(word);
-      const styled = /^`[^`]+`[.,;:!?)]*$/.test(shown) ? shown.replace(/`([^`]+)`/, (_m, code: string) => chalk.cyan(code))
-        : /^\*\*[^*]+\*\*[.,;:!?)]*$/.test(shown) ? shown.replace(/\*\*([^*]+)\*\*/, (_m, bold: string) => chalk.bold(bold)) : shown;
+    for (const styled of inline(escapeTerminalControls(text)).split(" ")) {
+      if (styled === "") continue;
       const length = stripVTControlCharacters(styled).length;
       if (this.col > 0 && this.col + 1 + length > this.limit()) { this.write("\n"); this.col = 0; }
       else if (this.col > 0) { this.write(" "); this.col += 1; }
@@ -113,39 +131,72 @@ export function createChatDisplay(options: {
   let timer: NodeJS.Timeout | null = null;
   let label = "";
   let started = 0;
-  let frame = 0;
-  let held: string | null = null;
-  const draw = () => { options.write(`\r\x1b[K${chalk.cyan(SPINNER[frame++ % SPINNER.length])} ${label} ${chalk.dim(`· ${Math.floor((Date.now() - started) / 1000)}s · Ctrl-C cancels`)}`); };
+  let turn = 0;
+  let mid = false; // the last line has words and no end yet
+  let kept: string | null = null;
+  let keptLabel: string | null = null;
+  const holding = new Set<"typing" | "question">();
+  // Steps that began and did not end yet, each with its words, and the ones that ended.
+  const open = new Map<string, string>();
+  let failing = false; // the line behind it says what to do, and belongs to it
+  let failure: string | null = null;
+  let ended = new Set<string>(), record: string | null = null;
+  // It has to stay one line, or the next drawing would leave the first half behind.
+  const short = () => { const room = Math.max(12, (options.columns() ?? 200) - 24); return label.length <= room ? label : `${label.slice(0, room - 1)}…`; };
+  const draw = () => { options.write(`\r\x1b[K${chalk.cyan(SPINNER[turn++ % SPINNER.length])} ${short()} ${chalk.dim(`· ${Math.floor((Date.now() - started) / 1000)}s · Esc stops`)}`); };
   const clear = () => {
     if (timer === null) return;
     clearInterval(timer); timer = null;
     options.write("\r\x1b[K");
   };
-  const out = (text: string) => { clear(); options.write(text); };
+  const out = (text: string) => { clear(); options.write(text); mid = !text.endsWith("\n"); };
+  const endLine = () => { clear(); if (mid) { out("\n"); region?.markdown.broke(); } };
   const busy = (next: string) => {
+    if (kept !== null) { keptLabel = next; return; }
     if (!options.spinner) return;
     label = next;
     if (timer === null) { started = Date.now(); timer = setInterval(draw, 100); timer.unref(); }
     draw();
   };
 
+  const onStep = (step: StepFrame) => {
+    if (step.kind === "chat") { record = step.sessionId; return; }
+    if (step.kind === "lost") record = null;
+    if (step.kind === "begun") { open.set(step.id, stepNow(step)); started = Date.now(); busy(stepNow(step)); return; }
+    const lines = stepLines(step, options.columns());
+    let before = timer === null ? null : label;
+    if (step.kind === "ended") { if (before === open.get(step.id)) before = "Working"; ended.add(step.id); open.delete(step.id); }
+    if (lines.length > 0) { endLine(); out(`${lines.join("\n")}\n`); }
+    const next = [...open.values()].at(-1) ?? before;
+    if (next !== null) busy(next);
+  };
+
   const onLine = (raw: string) => {
+    const frame = readStepLine(raw);
+    if (frame !== null) { onStep(frame); return; }
     const text = stripVTControlCharacters(raw).trimEnd();
-    if (LIVE_HEADER.test(text)) { clear(); region = { markdown: new LiveMarkdown(out, options.columns), tail: "" }; return; }
+    // The record keeps the words before a step and after it apart, and so does the live text that is held against it.
+    if (LIVE_HEADER.test(text)) { clear(); if (live !== "") live += "\n"; region = { markdown: new LiveMarkdown(out, options.columns), tail: "" }; return; }
     if (text.trim() === "" || LIVE_CLOSED.test(text)) {
       if (text.includes("truncated")) out(`${chalk.dim("(The live text was cut short; the recorded reply follows.)")}\n`);
       return;
     }
     if (/^turn \d+ started$/.test(text)) { busy("Working"); return; }
     const step = /^step (\d+\.\d+) → model$/.exec(text.trim());
-    if (step) { busy(`step ${step[1]} · waiting for the model`); return; }
+    if (step) { busy("Waiting for the AI"); return; }
+    // The chat says the reason in its own words when the answer ended.
+    const tried = /^ {2}step \S+ attempt (\d+) failed; (not )?retrying/.exec(text);
+    if (tried && options.spinner) { if (tried[2] === undefined) busy(`The AI did not answer. AMC asks again, try ${Number(tried[1]) + 1}`); return; }
+    const fault = /^ {2}native error at turn \d+, step \d+: (\w+)/.exec(text);
+    if (fault) { failing = true; failure = fault[1]!; return; }
+    if (failing && text.startsWith("  Next: ")) { failing = false; return; }
     const context = /^step \d+\.\d+ context: prompt (\d+|unmeasured) tokens(?: of (\d+))?/.exec(text.trim());
     if (context) { reading = { promptTokens: context[1] === "unmeasured" ? null : Number(context[1]), windowTokens: context[2] === undefined ? null : Number(context[2]) }; return; }
-    if (/^turn \d+ ended: complete$/.test(text)) { clear(); return; }
-    if (SETUP.some(pattern => pattern.test(text))) return;
+    if (/^turn \d+ ended: (complete|error)$/.test(text)) { clear(); return; }
+    if (isSetupLine(text)) return;
+    if (text.startsWith("plan mode: only ")) { clear(); wrapLine("Plan first: the AI only reads for this answer. /mode usual lets it work again.", options.columns()).forEach(part => { out(`${chalk.dim(part)}\n`); }); return; }
     clear();
-    // Colour (SGR) stays; any other control character is shown as \uXXXX.
-    options.writeError(`${raw.split(/(\x1b\[[0-9;]*m)/).map((part, at) => at % 2 === 1 ? part : escapeTerminalControls(part)).join("")}\n`);
+    options.writeError(`${wrapLine(escapeExceptColour(raw), options.columns()).join("\n")}\n`);
   };
 
   const outside = (text: string) => {
@@ -176,25 +227,49 @@ export function createChatDisplay(options: {
     live += reply; current.markdown.feed(reply);
   };
 
-  const child = (text: string) => { if (held !== null) held += text; else if (region === null) outside(text); else inside(text); };
-  const hold = (on: boolean) => {
-    if (on) { clear(); held ??= ""; return; }
-    const kept = held ?? "";
-    held = null;
-    if (kept !== "") child(kept);
+  const child = (text: string) => { if (kept !== null) kept += text; else if (region === null) outside(text); else inside(text); };
+  const hold = (on: boolean, why: "typing" | "question" = "typing") => {
+    if (on) holding.add(why); else holding.delete(why);
+    keep(holding.size > 0);
   };
-
+  const keep = (on: boolean) => {
+    if (on) {
+      if (kept !== null) return;
+      if (timer !== null) keptLabel = label;
+      endLine(); kept = "";
+      return;
+    }
+    const text = kept, next = keptLabel;
+    kept = null; keptLabel = null;
+    if (next !== null) busy(next);
+    if (text) child(text);
+  };
+  const flush = () => { if (kept !== null) { keep(false); keep(true); } };
   return {
-    child, hold,
+    child, hold, flush,
+    held: () => kept !== null && kept !== "",
+    aside: write => {
+      if (!holding.has("question")) flush();
+      const turning = timer !== null, since = started;
+      endLine();
+      write();
+      if (turning) { busy(label); started = since; }
+    },
     end: () => {
-      hold(false);
+      const typing = kept !== null;
+      keep(false);
       if (region !== null) { const current = region; region = null; live += current.tail; current.markdown.feed(current.tail); current.markdown.flush(); }
       if (line !== "") { const rest = line; line = ""; onLine(rest); }
-      clear();
+      endLine();
+      keptLabel = null;
+      if (typing) kept = "";
     },
-    busy, clear,
-    beginTurn: () => { live = ""; reading = null; },
+    busy, clear: endLine,
+    beginTurn: () => { live = ""; reading = null; record = null; failure = null; failing = false; ended = new Set(); open.clear(); },
     liveText: () => live,
-    context: () => reading
+    failure: () => failure,
+    context: () => reading,
+    steps: () => ended,
+    record: () => record
   };
 }
