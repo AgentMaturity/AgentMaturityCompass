@@ -13,6 +13,19 @@ export const opsKeeper = keeper<OpsPolicy>({
       at: "opsPolicy.retention.privateChats", group: "rules", title: "Private chats", pro: true, help: "Whether people may open a chat whose words AMC deletes when they end it.",
       find: "private incognito temporary chat delete history", takesEffect: "now", control: { kind: "switch", default: true }
     },
+    "ai.highest-thinking": {
+      at: "opsPolicy.ais.highestThinking", group: "ai", title: "Highest level of thinking",
+      help: "Nobody here can ask an AI to think harder than this. When nobody chooses a level, AMC asks for this one where the AI would think harder by itself.",
+      careful: "AMC cannot limit how hard an AI thinks when it cannot set its level, for example with a ChatGPT plan. The list of allowed AIs decides whether such an AI may be used.",
+      find: "effort thinking reasoning level limit maximum cost", pro: true, takesEffect: "now",
+      control: { kind: "choice", values: { any: "Any level", low: "A little", medium: "Medium", high: "Hard", xhigh: "Very hard" }, default: "any" }
+    },
+    "ai.fast-way": {
+      at: "opsPolicy.ais.fastWay", group: "ai", title: "Faster, for more money",
+      help: "Some companies answer faster for two times the usual price or more. While this is on, a person can choose that for one chat.",
+      find: "fast mode speed priority service tier price cost", pro: true, takesEffect: "now",
+      control: { kind: "switch", default: true }
+    },
     "records.copy-warning": {
       at: "opsPolicy.backups.maxBackupAgeDaysWarning", group: "records", title: "When a copy is too old",
       help: "AMC says so when the last copy of this workspace is older than this.", find: "backup copy old warning remind age", takesEffect: "now",

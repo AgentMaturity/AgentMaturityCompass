@@ -54,6 +54,8 @@ import type { RequestEncoderRegistry } from "../request/requestEncoder.js";
 import type { ToolSchema } from "../request/requestSpec.js";
 import { LlmRouteError, type AdapterRegistry, type PinnedRoute, type VirtualRouteSelection } from "./adapterRegistry.js";
 import { classifyResponseFailure } from "./responseFailure.js";
+import { sessionPayloadCap } from "../../session/sessionPayloadCap.js";
+import { StreamFit } from "./streamFit.js";
 import { StreamRecorder } from "./streamRecorder.js";
 import type { SettledStream } from "./streamRecorder.js";
 import { fetchTransport, readBodyText } from "./transport.js";
@@ -70,6 +72,9 @@ import { checkEgress, EgressBlocked } from "../../residency/checkEgress.js";
 import { KillSwitchDenied } from "../../runtime/killSwitch.js";
 import { detectProtectedRequest } from "../../dataflow/detectors.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
+import { assertOpenaiRequest, isOpenai } from "../providers/openaiLevels.js";
+import { withinFast } from "../fastRules.js";
+import { withinHighest } from "../highestEffort.js";
 import { assertAnthropicThinkingParams } from "../providers/anthropicThinkingDefaults.js";
 import { protectedRequestAdmission } from "../../dataflow/providerAdmission.js";
 import { decodeResponses } from "../providers/openaiResponsesAdapter.js";
@@ -111,6 +116,8 @@ export interface LlmRuntimeInit {
   readonly encoders?: RequestEncoderRegistry;
   readonly now?: () => number;
   readonly onLiveText?: (event: LiveTextPreviewEvent) => void;
+  /** The level of thinking and the speed come from the signed record of a chat (src/llm/{highestEffort,fastRules}.ts). */
+  readonly levelFromRecord?: boolean;
 }
 
 /** Thrown when a call cannot be prepared or dispatched twice. */
@@ -235,7 +242,8 @@ export class LlmRuntime {
    * way, which is correct: AMC decided to ask the model that, and a request
    * prepared and abandoned is a fact worth having.
    */
-  prepare(spec: LlmCallSpec): PreparedCall {
+  prepare(asked: LlmCallSpec): PreparedCall {
+    let spec = asked;
     if (spec.pinned !== undefined && (spec.pinned.providerId !== spec.providerId || spec.pinned.model !== spec.model)) {
       throw new LlmRouteError("AMC_LLM_ROUTE_UNKNOWN", `the step pinned ${spec.pinned.providerId}/${spec.pinned.model}, not ${spec.providerId}/${spec.model}`);
     }
@@ -255,8 +263,14 @@ export class LlmRuntime {
     if (Object.hasOwn(spec.params, "cacheRetention")) {
       throw new LlmRouteError("AMC_LLM_ROUTE_INVALID", "cacheRetention is a route setting; it cannot be passed as a request param");
     }
+    // The highest level of thinking here, also for a typed flag. Where nobody chose a level, the request may get one.
+    const workspace = this.init.session.workspace ?? undefined;
+    spec = { ...spec, params: withinHighest(workspace, route.providerId, spec.model, spec.params, this.init.levelFromRecord) };
+    // The faster way costs more, and the owner can switch it off. The limit in dollars checks the request on its own.
+    spec = { ...spec, params: withinFast(workspace, undefined, route.providerId, spec.model, spec.params, this.init.levelFromRecord) };
     // Review M6: a thinking or effort setting Anthropic documents as a 400 for this model is refused before any row.
     if (route.providerId === "anthropic") assertAnthropicThinkingParams(spec.model, spec.params);
+    if (isOpenai(route.providerId)) assertOpenaiRequest(route.providerId, spec.model, spec.params, (spec.tools ?? []).length > 0);
     // Before anything durable: an adapter that cannot carry these params says so
     // now, rather than after a signed header row commits to bytes it will refuse.
     route.adapter.assertParams?.(spec.params);
@@ -440,6 +454,7 @@ export class LlmRuntime {
         record: meta => this.init.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }) });
       recorder.observeSettlement(settlement => preview.settled(settlement));
       const binding = toolNames === null ? null : new ProviderToolBinding(toolNames);
+      const fit = new StreamFit(sessionPayloadCap(this.init.session.workspace));
       try {
         const web: WebReply = { sources: [], failed: false };
         const limit = searchLimit({ ...route, params: spec.params });
@@ -451,7 +466,8 @@ export class LlmRuntime {
           // A decoder may salvage already reported usage while unwinding a
           // failed read. Retain that subtotal, but publish no content after abort.
           if (decoded.type !== "usage") response.assertActive();
-          const chunk = binding?.bind(decoded) ?? decoded;
+          const chunk = fit.fit(binding?.bind(decoded) ?? decoded);
+          if (chunk === null) continue;
           // Folded and grammar-checked BEFORE the consumer sees it: a chunk that
           // breaks the contract must not reach a caller who might act on it.
           // The preview shows text only after a signed row commits to it (HP-27).

@@ -11,7 +11,7 @@ type Recorded = Pick<NativeTaskDescriptor, "settings">;
 
 function recorded(ai: ChatAi, kept: Pick<Settings, "get" | "source">, asked: Choices | undefined, tried = false): Recorded {
   try {
-    const settings = recordedChoices(chatChoices(ai, kept, asked, tried));
+    const settings = recordedChoices(chatChoices({ ...ai, private: asked?.["chat.private"] === true }, kept, asked, tried));
     return Object.keys(settings).length === 0 ? {} : { settings };
   } catch (error) {
     throw error instanceof SettingsError ? new NativeTaskServiceError(error.code, error.statusCode, error.message) : error;
@@ -23,13 +23,15 @@ export const settingsForChat = (principal: string, ai: ChatAi, asked: Choices | 
 
 /**
  * A chat that goes on from another one works as that one did, except for the new choices. A value that only the AI
- * before needed stays behind: there the person's own choice counts again. The copy of a private chat is private too.
+ * before needed stays behind: there the person's own choice counts again. A level that the person keeps for the next AI
+ * (`ai.effort`) counts there too. The copy of a private chat is private too.
  */
 export function settingsForNext(parent: Pick<NativeTaskDescriptor, "principalId" | "settings" | "provider" | "model" | "tools">, ai: ChatAi, asked: Choices | undefined): Recorded {
   const secret = isPrivate(parent);
   if (asked?.["chat.private"] === true && !secret) throw new NativeTaskServiceError("PRIVATE_NEW_ONLY", 409, "Only a new chat can be private, because the words of this one stand in another chat already.");
   const before = settingsFrom(parent.settings ?? {}), usual = settingsOf(browserPerson(parent.principalId));
-  const forced = new Set(chatChoices(parent, before).filter(({ from }) => from === "ai").map(({ id }) => id));
+  const forced = new Set<SettingId>(chatChoices(parent, before).filter(({ from }) => from === "ai").map(({ id }) => id));
+  if (parent.provider !== ai.provider || parent.model !== ai.model) forced.add("ai.effort");
   const kept: Pick<Settings, "get" | "source"> = {
     get: <K extends SettingId>(id: K) => (forced.has(id) ? usual : before).get(id),
     source: id => (forced.has(id) ? usual : before).source(id)

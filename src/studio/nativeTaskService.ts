@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { AMCNativeClient, AMCNativeRefusedError } from "../sdk/nativeAgentClient.js";
 import { bindStudioSteeringLaunch, bindStudioTurn } from "../sdk/nativeSdkLaunch.js";
 import { CHAT_MAX_TOKENS, chatMaxTokens } from "../llm/chatOutputLimit.js";
+import { whyNotFast } from "../llm/fastRules.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -229,7 +230,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       recheckFailures: entry.receipts?.recheckFailures ?? [],
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
-    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
+    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(running && p?.waiting ? { waiting: p.waiting } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
@@ -528,7 +529,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           task.trial?.approvedPlan && task.trial.projectId === trial.binding.projectId))
           throw new NativeTaskServiceError("APPROVED_EXAMPLE_BUSY", 409, "This project is already running an example. Wait for it to finish.");
         if (tasks.length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
-        const ai = { provider: input.provider, model: input.model ?? null, tools: input.tools };
+        const slow = input.fast ? whyNotFast(input.provider, input.model ?? "", workspace, actor.agentId) : null;
+        if (slow !== null) throw new NativeTaskServiceError("FAST_UNAVAILABLE", 409, slow);
+        const ai = { provider: input.provider, model: input.model ?? null, tools: input.tools, background: input.detached === true, workspace, agentId: actor.agentId };
         const chosen = actor.pageChat ? checkedPrivate(workspace, actor.principalId, ai, settingsForChat(actor.principalId, ai, input.settings)) : {};
         assertPrivateInput(workspace, chosen, inputBytes(preparedInput));
         const now = Date.now();
@@ -536,11 +539,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
           ...(!trial && !source && !input.detached && input.tools === "workspace" ? folderChatMode(workspace, actor) : {}),
           ...(admittedNames ? { toolNames: admittedNames } : {}),
-          ...chosen,
+          ...chosen, ...(input.fast ? { fast: true as const } : {}),
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
-          maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.provider === "ondevice" ? 1024 : input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null),
+          maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.provider === "ondevice" ? 1024 : input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null, { effort: chosen.settings?.["chat.effort"], workspace, agentId: actor.agentId }),
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: true, closed: false,
           submissions: [{ clientRequestId: input.clientRequestId, bodyHash, revision: 1 }] };
         if (input.detached) supervisor.accept(actor.principalId, input, source);

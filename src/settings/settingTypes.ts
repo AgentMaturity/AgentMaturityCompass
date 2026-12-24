@@ -31,8 +31,9 @@ export type SettingControl =
   /** `null` as the default means that AMC or the AI chooses. */
   | { readonly kind: "number"; readonly min: number; readonly max: number; readonly step?: number; readonly unit?: string; readonly default: number | null }
   | { readonly kind: "text"; readonly longest: number; readonly lines?: true; /** Shown as a name: nothing in it may turn the direction of the words around it. */ readonly name?: true; readonly default: string }
-  /** `values`: only these entries, each with the word a person reads. The page shows them as ticks. */
-  | { readonly kind: "list"; readonly most: number; readonly longest: number; readonly values?: Readonly<Record<string, string>>; readonly default: readonly string[] }
+  /** `values`: only these entries, each with the word a person reads. The page shows them as ticks. `line`: how each entry looks, as a pattern, and one that fits. */
+  | { readonly kind: "list"; readonly most: number; readonly longest: number; readonly values?: Readonly<Record<string, string>>;
+      readonly line?: { readonly shape: string; readonly example: string }; readonly default: readonly string[] }
   /** One word for each name, for example the keys of an action. */
   | { readonly kind: "map"; readonly most: number; readonly longest: number; readonly default: Readonly<Record<string, string>> };
 
@@ -105,7 +106,8 @@ export function valueSchema(control: SettingControl): z.ZodType<SettingValue> {
     }
     case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : control.name ? NO_CONTROLS_NOR_TURNS : NO_CONTROLS);
     case "list": return z.array(z.string().min(1).max(control.longest).regex(NO_CONTROLS)).max(control.most)
-      .refine(items => new Set(items).size === items.length && (control.values === undefined || items.every(one => Object.hasOwn(control.values!, one))));
+      .refine(items => new Set(items).size === items.length && (control.values === undefined || items.every(one => Object.hasOwn(control.values!, one)))
+        && (control.line === undefined || items.every(item => new RegExp(control.line!.shape, "u").test(item))));
     case "map": return z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/), z.string().max(control.longest).regex(NO_CONTROLS))
       .refine(value => Object.keys(value).length <= control.most);
   }

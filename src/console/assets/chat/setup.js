@@ -5,7 +5,7 @@ import { fill, html } from "../look/html.js";
 import { composeNativeTaskInput, nativeTaskMediaCapabilities } from "../nativeTaskSubmission.js";
 import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
 import { refused } from "../look/parts/aiRules.js";
-import { offerOf } from "./ais.js";
+import { modelOf, noFolderHere, offerOf, whyOlder } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { keepChoices, staying } from "./kept.js";
 import { agent, agentName, chatLocation } from "./taskAddress.js";
@@ -75,6 +75,7 @@ export function setupProblem(view) {
     if (!can.scope.ready || can.demo || (task?.toolsDigest ?? folder) !== can.scope.digest)
       return "The folder permissions changed. Review the settings in a new chat.";
     if (offer?.tools === false) return "Choose an AI that can use a folder.";
+    if (ai && noFolderHere(ai)) return `This chat uses OpenAI's older way, and ${modelOf(ai)} cannot use a folder there. ${whyOlder(can, ai) ? "Choose another AI." : "Start a new chat."}`;
     if (pin && (!can.validation?.ready || can.validation.configSha256 !== pin.configSha256
       || !pin.checkIds.every(id => can.validation.checks.some(c => c.id === id && allowed(can, task, c)))))
       return "The checks changed. Review them in a new chat.";

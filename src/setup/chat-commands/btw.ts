@@ -33,7 +33,7 @@ async function ask(chat: ChatCommandView, sessionId: string, words: string): Pro
   if (pictures.length > 0) throw new Error("A picture cannot go along with a side question. Nothing was sent.");
   notes.forEach(say);
   const ran = await amc(["agent-loop", "run", "--fork-from", sessionId, ...(copy === "words" ? ["--fork-words"] : []), "--tools", "none", "--json",
-    ...taken(ROUTE), ...(tools === "none" ? taken(THINKING) : provider === "deepseek" ? ["--effort", "off"] : []), "--", "-"], /^\s*\//.test(prompt) ? `Question:\n${prompt}` : prompt);
+    ...taken(ROUTE), ...(tools === "none" ? taken(THINKING) : []), "--", "-"], /^\s*\//.test(prompt) ? `Question:\n${prompt}` : prompt);
   if (ran.cancelRequested) { say(`Stopped. ${AS_IT_WAS}`); return; }
   const result = parseNativeChatResult({ stdout: ran.stdout, truncated: ran.truncated, requestedSessionId: null, forkFrom: sessionId });
   const answer = ran.code === 0 && result.ok ? answerText(workspace, result.summary.sessionId) : null;

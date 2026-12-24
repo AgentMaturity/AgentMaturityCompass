@@ -19,6 +19,7 @@ const words = {
   OLD_SPENDING_LIMIT: "Your spending limit was signed for an older form of this request. Look at it and sign it again: amc budgets sign.",
   DEVICE_LENGTH: "This is too long for the small AI. Ask in fewer words or choose another AI.",
   DEVICE_MARK: "The small AI cannot read the signs <| . Take them out and send it again.",
+  SUMMARY_REFUSED: "OpenAI gives summaries only to organisations that it has checked. Ask without a summary, or have yours checked at OpenAI.",
   THINKING_LIMIT: "The AI used the whole length for thinking. Ask a smaller question.",
   PROXY_UNREADABLE: "AMC cannot use the proxy that this computer names. Nothing was sent. In the terminal, amc doctor says why.",
   PROXY_AWAY: "AMC does not reach the proxy of your company. Nothing was sent. Ask whoever looks after your network.",
@@ -73,7 +74,7 @@ export function recordedAiFailure(plan: boolean, code: string, message: string):
     case "QUOTA": return plan ? "PLAN_USED_UP" : "QUOTA";
     case "CONTEXT_WINDOW_EXCEEDED": return "CHAT_TOO_LONG";
     case "REFUSAL": return "AI_REFUSED";
-    case "INVALID_REQUEST": return message?.endsWith(words.DEVICE_LENGTH) ? "DEVICE_LENGTH" : message === words.THINKING_LIMIT ? "THINKING_LIMIT" : "AI_CANNOT";
+    case "INVALID_REQUEST": return message?.endsWith(words.DEVICE_LENGTH) ? "DEVICE_LENGTH" : message === words.THINKING_LIMIT ? "THINKING_LIMIT" : message?.endsWith(words.SUMMARY_REFUSED) ? "SUMMARY_REFUSED" : "AI_CANNOT";
     case "TRANSPORT": case "TIMEOUT": return "NO_CONTACT";
     case "RATE_LIMIT": case "SERVER": return "AI_BUSY";
     case "PROXY_UNREADABLE": case "PROXY_AWAY": case "PROXY_SIGN_IN": case "PROXY_REFUSES":

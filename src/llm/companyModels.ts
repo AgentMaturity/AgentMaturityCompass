@@ -8,6 +8,8 @@
  * xAI docs.grok.com/developers/rest-api-reference/inference/models; Ollama docs.ollama.com/api/tags.
  */
 import { z } from "zod";
+import type { ModelAbilities } from "./modelAbilities.js";
+import { EFFORT_LEVELS } from "./reasoningParams.js";
 
 type Row = Readonly<Record<string, unknown>>;
 type Query = Readonly<Record<string, string>>;
@@ -33,6 +35,11 @@ interface Facts {
   readonly maxOutput: number | null;
   readonly reads: number | null;
   readonly ends: string | true | null;
+  /** How hard it can think, and whether it can answer without thinking. */
+  readonly levels: ModelAbilities["levels"];
+  readonly stops: boolean | null;
+  /** The level it takes when nobody chooses. */
+  readonly usual: ModelAbilities["usual"];
   readonly leaves: boolean | null;
   /** The higher, the newer: the day it came out, or the number in its name where the company gives no day. */
   readonly rank: number;
@@ -79,6 +86,23 @@ const endOn = (value: unknown): string | true | null => {
 const numberIn = (name: unknown): number => Number(/\d+(?:\.\d+)?/.exec(text(name) ?? "")?.[0] ?? 0);
 
 const bearer = (key: string): Record<string, string> => ({ authorization: `Bearer ${key}` });
+/** `capabilities.effort` of Anthropic: one entry with `supported` for each level, and null where a model has no such level. */
+const claudeEffort = (row: Row): ModelAbilities["levels"] => {
+  const effort = at(row, "capabilities", "effort");
+  if (!isRow(effort) || flag(effort.supported) === null) return null;
+  return effort.supported === true ? EFFORT_LEVELS.filter((level) => at(effort, level, "supported") === true) : [];
+};
+/** The words of a list for levels. "none" means that the model can stop. A word that AMC does not know is left out. */
+const levelsIn = (value: unknown): Pick<ModelAbilities, "levels" | "stops"> => Array.isArray(value)
+  ? { levels: EFFORT_LEVELS.filter((level) => level !== "off" && value.includes(level)), stops: value.includes("none") } : { levels: null, stops: null };
+const usualIn = (value: unknown): ModelAbilities["usual"] => value === "none" ? "off" : EFFORT_LEVELS.find((level) => level !== "off" && level === value) ?? null;
+/** OpenRouter: `supported_efforts` null means every level, and no such field means none. "none" is refused for a `mandatory` one. */
+const openRouterEffort = (row: Row): Pick<ModelAbilities, "levels" | "stops" | "usual"> => {
+  const thinks = row.reasoning;
+  if (!isRow(thinks)) return { levels: has(row.supported_parameters, "reasoning") === false ? [] : null, stops: null, usual: null };
+  const { levels } = thinks.supported_efforts === null ? { levels: EFFORT_LEVELS.filter((level) => level !== "off") } : levelsIn(thinks.supported_efforts ?? []);
+  return { levels, stops: thinks.mandatory === true ? false : flag(thinks.mandatory) === false, usual: thinks.default_enabled === false ? "off" : usualIn(thinks.default_effort) };
+};
 /** `has_more` with the last row's name, under the parameter the company calls it by; null: its list has one page. */
 const after = (parameter: string | null) => (answer: Row): Query | null => {
   if (answer.has_more !== true) return null;
@@ -108,7 +132,8 @@ const COMPANY_LISTS: Readonly<Record<string, CompanyList>> = {
   anthropic: { protocols: ["anthropic-messages"], path: "/v1/models", query: { limit: "1000" }, rows: "data", next: after("after_id"),
     headers: (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }),
     facts: (row) => ({ name: text(row.display_name), rank: day(row.created_at), maxOutput: count(row.max_tokens),
-      pictures: flag(at(row, "capabilities", "image_input", "supported")), ends: (text(row.lifecycle) ?? "active") !== "active" ? true : null, line: text(row.line) }),
+      pictures: flag(at(row, "capabilities", "image_input", "supported")), ends: (text(row.lifecycle) ?? "active") !== "active" ? true : null, line: text(row.line),
+      levels: claudeEffort(row), stops: flag(at(row, "capabilities", "thinking", "types", "disabled", "supported")) }),
     strongest: [/^opus$/, /^sonnet$/] },
   openai: { protocols: [...chatDialect, "openai-responses"], path: "/v1/models", query: {}, headers: bearer, rows: "data", next: after("after"),
     facts: (row) => ({ rank: count(row.created) ?? 0, ends: endOn(row.shutdown_date),
@@ -123,7 +148,7 @@ const COMPANY_LISTS: Readonly<Record<string, CompanyList>> = {
     strongest: [/^gemini-\d+(?:\.\d+)?-carbon$/, /^gemini-\d+(?:\.\d+)?-neon$/, /^gemini-\d+(?:\.\d+)?-flash$/] },
   deepseek: { protocols: ["deepseek-chat-completions"], path: "/models", query: {}, headers: bearer, rows: "data", next: onePage,
     facts: (row) => ({ name: text(row.name), rank: numberIn(row.id), maxOutput: count(row.max_output_tokens), pictures: has(row.input_modalities, "image"),
-      chats: has(row.output_modalities, "text") !== false }),
+      chats: has(row.output_modalities, "text") !== false, levels: levelsIn(at(row, "effort", "supported_levels")).levels, usual: usualIn(at(row, "effort", "default_level")) }),
     strongest: [/^deepseek-v\d+(?:\.\d+)?-pro$/, /^deepseek-(?:v\d+(?:\.\d+)?-)?flash$/] },
   groq: { protocols: chatDialect, path: "/openai/v1/models", query: {}, headers: bearer, rows: "data", next: onePage,
     facts: (row) => ({ rank: count(row.created) ?? 0, chats: row.active !== false }),
@@ -133,13 +158,14 @@ const COMPANY_LISTS: Readonly<Record<string, CompanyList>> = {
       chats: at(row, "capabilities", "completion_chat") !== false, ends: endOn(row.deprecation) ?? (row.archived === true ? true : null) }),
     strongest: [/^mistral-large-\d/, /^mistral-medium-\d/] },
   xai: { protocols: chatDialect, path: "/v1/language-models", query: {}, headers: bearer, rows: "models", next: onePage,
-    facts: (row) => ({ rank: count(row.created) ?? 0, pictures: has(row.input_modalities, "image"), chats: has(row.output_modalities, "text") !== false }),
+    facts: (row) => ({ rank: count(row.created) ?? 0, pictures: has(row.input_modalities, "image"), chats: has(row.output_modalities, "text") !== false,
+      ...levelsIn(at(row, "capabilities", "reasoning_effort")), usual: usualIn(at(row, "capabilities", "default_reasoning_effort")) }),
     strongest: [/^grok-\d+(?:\.\d+)?$/] },
   openrouter: { protocols: chatDialect, path: "/api/v1/models", checkPath: "/api/v1/key", query: { limit: "200", output_modalities: "text" }, headers: bearer, rows: "data",
     // The next page is counted here. The address the answer offers for it is not followed: AMC asks fixed addresses only.
     next: (answer, seen) => text(at(answer, "links", "next")) === null ? null : { offset: String(seen) },
     facts: (row) => ({ name: text(row.name), rank: count(row.created) ?? 0, maxOutput: count(at(row, "top_provider", "max_completion_tokens")),
-      pictures: has(at(row, "architecture", "input_modalities"), "image"), ends: endOn(row.expiration_date), reads: count(row.context_length),
+      pictures: has(at(row, "architecture", "input_modalities"), "image"), ends: endOn(row.expiration_date), reads: count(row.context_length), ...openRouterEffort(row),
       chats: has(at(row, "architecture", "input_modalities"), "text") !== false && has(at(row, "architecture", "output_modalities"), "text") !== false }),
     strongest: [/^anthropic\/claude-opus-\d+(?:\.\d+)?$/, /^openai\/gpt-\d+(?:\.\d+)?-astra$/, /^google\/gemini-\d+(?:\.\d+)?-carbon$/] }
 };
@@ -177,10 +203,29 @@ const NO_CHAT = new RegExp("embed|minilm|whisper|moderation|transcri|(?:^|[-_./:
 const PREVIEW = /(?:^|[-_./:])(?:preview|exp|experimental|alpha|beta|free)(?:$|[-_./:\d])/i;
 
 /** The models of a list that can chat, newest first, and the one AMC suggests: never a preview, never one that is about to end. */
-export function chatModels(list: CompanyList, listed: readonly { readonly id: string; readonly row: Row }[]): { readonly models: readonly CompanyModel[]; readonly suggested: string | null } {
-  const models = listed.map(({ id, row }) => ({ id, rank: 0, pictures: null, maxOutput: null, reads: null, ends: null, chats: true, passing: false, line: null, ...list.facts(row) }))
+export function chatModels(list: CompanyList, listed: readonly { readonly id: string; readonly row: Row }[]): { readonly models: readonly CompanyModel[]; readonly suggested: string | null;
+  readonly abilities: readonly (ModelAbilities & { readonly id: string })[] } {
+  const models = listed.map(({ id, row }) => ({ id, rank: 0, pictures: null, maxOutput: null, reads: null, ends: null, levels: null, stops: null, usual: null, chats: true, passing: false, line: null, ...list.facts(row) }))
     .filter((model) => model.chats && !NO_CHAT.test(model.id)).sort((left, right) => right.rank - left.rank);
   const settled = models.filter((model) => !model.passing && model.ends === null && !PREVIEW.test(model.id));
   const suggested = list.strongest.map((line) => settled.find((model) => line.test(model.line ?? model.id))).find((model) => model !== undefined);
-  return { models: models.map(({ id, name, pictures, maxOutput, reads, ends, leaves }) => ({ id, name: name ?? id, pictures, maxOutput, reads, ends, leaves })), suggested: suggested?.id ?? null };
+  return { models: models.map(({ id, name, pictures, maxOutput, reads, ends, leaves }) => ({ id, name: name ?? id, pictures, maxOutput, reads, ends, leaves })), suggested: suggested?.id ?? null,
+    abilities: models.map(({ id, levels, stops, usual, maxOutput }) => ({ id, levels, stops, usual, longest: maxOutput })) };
 }
+
+/**
+ * What a model server on this computer says about the thinking of one model. Ollama: `POST /api/show`, `thinking` with
+ * `values` (yes, no or levels) and `default` (docs.ollama.com/api/show). llama.cpp: `GET /props`, `chat_template_caps`
+ * of the model that it holds (its server README). Both read 2026-12-25.
+ */
+export const ONE_LOCAL_MODEL: Readonly<Record<string, { readonly path: string; readonly body?: (model: string) => Row; readonly says: (answer: Row) => ModelAbilities | null }>> = {
+  ollama: { path: "/api/show", body: (model) => ({ model }), says: ({ thinking }) => {
+    if (!isRow(thinking) || !Array.isArray(thinking.values)) return null;
+    const { values } = thinking, { levels } = levelsIn(values), thinks = values.some((value) => value !== false);
+    return { levels, stops: thinks && values.includes(false), usual: thinks ? thinking.default === false ? "off" : usualIn(thinking.default) : null, longest: null };
+  } },
+  llamacpp: { path: "/props", says: (answer) => {
+    const said = levelsIn(at(answer, "chat_template_caps", "reasoning_effort_levels"));
+    return said.levels === null ? null : { ...said, usual: null, longest: null };
+  } }
+};

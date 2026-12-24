@@ -50,6 +50,8 @@ export function best(s) {
         html`${nameOf(known(one))}${nameOf(known(one)) !== modelOf(known(one)) && html`<br><small class="soft">${modelOf(known(one))}</small>`}`,
         one.answers, one.noAnswer, wait(one.waitMs), onThisComputer(one) ? "No key needed" : amount({ ...one, requests: one.answers + one.noAnswer }),
         !s.best.takenKnown ? "AMC cannot check it" : one.asked < FEW ? "Too few to say" : `${one.taken} of ${one.asked} times`]))}</div>
+        ${s.best.harder?.asked > 0 && html`<p>Was harder worth it? When the same AI answered again and thought harder, you took ${s.best.harder.asked === 1
+          ? s.best.harder.taken ? "the harder answer" : "the first answer" : `the harder answer ${s.best.harder.taken} of ${s.best.harder.asked} times`}.</p>`}
         <p>These numbers come from your chats. They do not say which AI is better for others. "No answer" also counts the ones that you stopped. In a folder, one question can take several answers.</p>
         <details><summary>The newest chats with each AI</summary><ul>${ais.filter((one) => one.chats.length).map((one) => html`<li>${nameOf(known(one))}:
           ${one.chats.map(({ chat, at }, i) => html`${i > 0 && ", "}<a class="link" href="./chat?chat=${chat}">${when(at, s.now)}</a>`)}</li>`)}</ul></details>`}

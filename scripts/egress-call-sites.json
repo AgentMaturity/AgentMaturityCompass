@@ -781,9 +781,9 @@
       "reason": "LlmRuntime dispatch uses the workspace and route pinned at preparation. checkEgress admits the pinned provider URL before dispatchWithTimeouts calls the native or injected transport with serialized request bytes and redirects disabled. Injection must honor the transport contract."
     },
     {
-      "siteId": "src/llm/adapter/transport.ts:fetch:f57de9ebcc3140b7:1",
+      "siteId": "src/llm/adapter/transport.ts:fetch:d81988f95cdeba9c:1",
       "path": "src/llm/adapter/transport.ts",
-      "line": 137,
+      "line": 157,
       "call": "fetch",
       "source": "const response = await fetch(request.url, {",
       "status": "gated",

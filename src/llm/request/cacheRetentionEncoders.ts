@@ -23,6 +23,11 @@ export function isCacheRetention(value: unknown): value is CacheRetention {
   return value === "short" || value === "long";
 }
 
+/** The models that OpenAI's page names for "24h" (https://developers.openai.com/api/docs/guides/prompt-caching, read 2026-12-25). From GPT 5.6 on it is another field. */
+const OPENAI_24H = /^gpt-(?:4\.1|5(?:-codex)?|5\.1(?:-codex(?:-max|-mini)?|-chat-latest)?|5\.2|5\.4|5\.5(?:-pro)?)(?:-\d{4}-\d\d-\d\d)?$/;
+/** Can AMC ask this model to keep the beginning of a chat for longer than usual? */
+export const canKeepLonger = (provider: string, model: string): boolean => provider === "anthropic" || (provider === "openai" || provider === "openai-responses") && OPENAI_24H.test(model);
+
 type Body = Record<string, unknown>;
 
 /** The retention version for each active encoder that has one; any other encoder cannot carry the option. */

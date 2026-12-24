@@ -1,7 +1,7 @@
 import { AI_COMPANIES } from "../../llm/aiCompanies.js";
 import { nativeRouteDefaults } from "../../llm/nativeRouteDefaults.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../../llm/studioProviders.js";
-import { aiName } from "../../you/aboutYouCompanies.js";
+import { aiName, mainAi } from "../../you/aboutYouCompanies.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { listChats } from "../nativeInteractiveNavigation.js";
 import { aiList, sameAi, type AiChoice } from "./aiList.js";
@@ -19,7 +19,7 @@ async function fromList(chat: ChatCommandView, only?: string): Promise<AiChoice 
   const asked = await own.until("Asking the companies for their AIs", aiList(chat));
   if (asked === null) return null;
   asked.problems.forEach(say);
-  const rows = asked.ais.filter(ai => (only === undefined || ai.provider === only) && !sameAi(ai, now));
+  const rows = asked.ais.filter(ai => (only === undefined || ai.provider === only || mainAi(ai.provider) === only) && !sameAi(ai, now));
   if (rows.length === 0 && only !== undefined) { say(`AMC has no list of the AIs of ${companyName(only)}. Type the name too, as in /model mistral mistral-large-latest.`); return null; }
   if (rows.length === 0) { say("There is no other AI to choose. AMC lists the AIs of each company whose key it has, and of the programs that run on this computer. amc credentials set ANTHROPIC_API_KEY saves a key. If you know the name, type it: /model <name>."); return null; }
   return pick("Which AI?", rows.map(({ provider: from, model: id, called }) => ({ name: `${called === undefined ? "" : `${called} · `}${id} · ${companyName(from)}`, value: { provider: from, model: id } })));

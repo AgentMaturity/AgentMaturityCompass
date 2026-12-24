@@ -254,7 +254,7 @@ export function providerTrialRunner(workspace: string, agentId: string, selectio
     executorIdentity: `native:${route.providerId}/${model}`,
     runTrial: nativeTrialRunner({ workspace, agentId, harnessVersion: amcVersion,
       makeLlm: (session) => new LlmRuntime({ session, credentials, registry, ...(transport === undefined ? {} : { transport }) }),
-      route: { providerId: route.providerId, model, params: paramsFor(route.providerId, selection.maxTokens ?? DEFAULT_TRIAL_MAX_TOKENS, { baseUrl: route.baseUrl }) },
+      route: { providerId: route.providerId, model, params: paramsFor(route.providerId, selection.maxTokens ?? DEFAULT_TRIAL_MAX_TOKENS, { baseUrl: route.baseUrl, model }) },
       ...(selection.maxSteps === undefined ? {} : { maxSteps: selection.maxSteps }),
       ...(selection.leaseToken === undefined ? {} : { leaseToken: selection.leaseToken }), ...extra })
   };

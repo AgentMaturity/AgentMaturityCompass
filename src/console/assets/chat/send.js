@@ -48,15 +48,18 @@ const copied = (task, { copy, ai, upTo, beside, tune, web, takeOver }) => withRo
   clientRequestId: copy, words: true, provider: ai.provider, ...(ai.model && { model: ai.model }), ...tuned(tune),
   ...(webMoves(web, task) && { tools: web ? "web" : "none" }), ...(!beside && { replaces: true }), ...(takeOver && { takeOver: true }), ...(upTo !== undefined && { upTo })
 }), task.taskId);
-/** The choices for this chat (tune.js), as AMC takes them. */
-const tuned = (tune) => tune && Object.keys(tune).length > 0 && { settings: tune };
+/** The choices for this chat (tune.js), as AMC takes them. The faster way is no setting: only a new chat gets it, never a copy. */
+function tuned(tune) {
+  const { fast: _, ...settings } = tune ?? {};
+  return Object.keys(settings).length > 0 && { settings };
+}
 
 /** True when the web goes on or off with the next message. A chat with a folder keeps what it has. */
 export const webMoves = (web, task) => typeof web === "boolean" && task.tools !== "workspace" && web !== (task.tools === "web");
 
 /** Only the two numeric limits apply to company searches, even after switching from folder work. */
 export function startOptions({ web = false, folder, settings = {}, tune = undefined }) {
-  if (!web) return { tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...settings, ...tuned(tune) };
+  if (!web) return { tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...settings, ...tuned(tune), ...(tune?.fast && !settings.detached && { fast: true }) };
   const { maxSteps, maxTokens } = settings;
   return { tools: "web", ...tuned(tune), ...(maxSteps != null && { maxSteps }), ...(maxTokens != null && { maxTokens }) };
 }
@@ -69,7 +72,8 @@ export function startOptions({ web = false, folder, settings = {}, tune = undefi
  *   beside: the old chat goes on too, for two answers to one question
  *   takeOver: nobody pressed, the settings of the person allow it. AMC checks that again
  *   web: the web on or off, for a chat that runs already too
- *   tune: what the person set for this chat. A chat that runs already goes on in a copy with it
+ *   tune: what the person set for this chat. A chat that runs already goes on in a copy with it, and so does one that forgets
+ *   its last question (upTo)
  * @param {object | null} task the chat as the page shows it, null for a new one
  * @returns the chat as AMC sees it now
  */
@@ -89,7 +93,7 @@ export async function deliver({ id, copy, upTo, beside, words, ai, folder, setti
   now = ours ?? now;
   if (now.lastClientRequestId === id) return now; // it had arrived, only the answer of AMC was lost
   if (!ours && now.revision !== task.revision) throw movedOn();
-  return turn(ours || (same(ai, now) && !tuned(tune) && !webMoves(web, now)) ? now : await copied(now, { copy, ai, upTo, beside, tune, web, takeOver }), { clientRequestId: id, ...words });
+  return turn(ours || (upTo === undefined && same(ai, now) && !tuned(tune) && !webMoves(web, now)) ? now : await copied(now, { copy, ai, upTo, beside, tune, web, takeOver }), { clientRequestId: id, ...words });
 }
 
 const wait = (time) => new Promise((done) => setTimeout(done, time));

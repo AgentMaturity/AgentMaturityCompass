@@ -410,6 +410,7 @@ function staticAssets() {
     assetPath("assets/chat/usual.js"),
     assetPath("assets/chat/aiFacts.js"),
     assetPath("assets/chat/web.js"),
+    assetPath("assets/chat/waits.js"),
     assetPath("about-you"),
     assetPath("skills"),
     assetPath("changes"),

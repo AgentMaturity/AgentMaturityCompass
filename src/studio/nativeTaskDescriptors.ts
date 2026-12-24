@@ -29,6 +29,8 @@ export const taskDescriptorSchema = z.object({
   toolNames: recordedToolNamesSchema.optional(),
   // The settings the chat started with (src/settings/chatSettings.ts); omitted likewise.
   settings: chosenForChat.optional(),
+  // The person chose the faster way, for more money, when this chat started. A copy of the chat does not have it.
+  fast: z.literal(true).optional(),
   approvalMode: z.literal("default").optional(),
   trial: trialBinding.optional(),
   dispatchSession: z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),

@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { Command } from "commander";
 import inquirer from "inquirer";
 import { resolveAgentId } from "../../fleet/paths.js";
-import { chatCommandLimits, chatDefaults, usualThinking } from "../../setup/nativeChatDefaults.js";
+import { chatCommandLimits, chatDefaults, chatRoom, usualThinking } from "../../setup/nativeChatDefaults.js";
 import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { homeFolder } from "../../setup/homeFolder.js";
@@ -15,6 +15,7 @@ import { openKeptFolder } from "../../vault/keptFolder.js";
 import { rememberNobodyHere } from "../../vault/nobodyHere.js";
 import { interactiveOperator } from "../../vault/operatorContext.js";
 import { unlockWithPassphraseFile } from "../../vault/passphraseFile.js";
+import { learnLocalModel } from "../../llm/companyRequest.js";
 import { unlockVault, vaultExists, vaultStatus } from "../../vault/vault.js";
 import { registerAgentCommands } from "../../cli-agent-commands.js";
 import type { AgentLoopCliIo } from "../../cli-agent-options.js";
@@ -180,10 +181,11 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const address = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
     ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...address }, setupDeps(host.error, person()));
     assertWayOut(folder, ai);
-    const { tools, maxTokens } = chatDefaults(folder, ai.provider, ai.model);
-    assertForOneStart(opts.set, { thinking: false }, { ...ai, tools });
+    await learnLocalModel(folder, ai.provider, ai.model);
+    const { tools } = chatDefaults(folder, ai.provider, ai.model), which = { ...ai, tools, workspace: folder, agentId };
+    assertForOneStart(opts.set, { thinking: false }, which);
     const start = { ...(earlier === null ? {} : { forkFrom: earlier.id }), ...(opts.set === undefined ? {} : { set: opts.set }) };
-    const { flags } = usualThinking(folder, start, { ...ai, tools });
+    const { flags } = usualThinking(folder, start, which), maxTokens = chatRoom(folder, agentId, ai, flags);
     if (shape !== null) {
       const { value, problem, result: end } = await askForShape({ folder, agentId, ai, question, shape, route: address, maxTokens: Number(maxTokens),
         flags, ...(images.length === 0 ? {} : { images }) });

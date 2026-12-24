@@ -9,6 +9,7 @@ import { projectNativeRunUsage } from "../agent/nativeRunUsage.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import { readNativeTaskValidationOutputs } from "./nativeTaskValidation.js";
+import { waitingOf, type NativeTaskWaiting } from "./nativeTaskWaiting.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { validateAcpCommittedTail } from "../acp/acpCommittedUpdates.js";
@@ -108,7 +109,7 @@ export interface NativeTaskProjection {
   readonly history: NativeTaskHistory;
   readonly storeHeadEventHash: string;
   readonly validation: NativeValidationResult;
-  readonly usage: NativeTaskUsage; readonly plans: readonly NativeTaskPlan[];
+  readonly usage: NativeTaskUsage; readonly plans: readonly NativeTaskPlan[]; readonly waiting?: NativeTaskWaiting;
   readonly validationOutputs: readonly NativeTaskValidationOutput[];
   readonly events: readonly NativeTaskEvent[]; readonly nextCursor: number; readonly firstCursor: number;
   /** Each recorded part of a message of the person, with the number of the message that begins there or null. */
@@ -243,12 +244,12 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const validation = projectNativeValidation(workspace, history.stored);
   const { requestReports: _reports, cost, issues, ...usage } = projectNativeRunUsage(rows, sessionId);
   const apiCost = usage.status === "recorded" && usage.syntheticRequests === 0 ? singleRequestPrice(cost) : undefined;
-  const last = history.stored.at(-1)!;
+  const last = history.stored.at(-1)!, waiting = interrupted ? waitingOf(rows) : undefined;
   return { writer: readSessionWriter(last), ...(interrupted ? { interruptedAt: last.ts } : {}),
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs: readNativeTaskValidationOutputs(workspace, rows, validation),
-    ...(leftOut ? { leftOut } : {}), events, messages, web, writers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
+    ...(leftOut ? { leftOut } : {}), ...(waiting ? { waiting } : {}), events, messages, web, writers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }
 

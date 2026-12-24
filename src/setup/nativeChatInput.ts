@@ -1,3 +1,4 @@
+import { FINE_NAMES } from "../llm/fineValues.js";
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -114,7 +115,7 @@ function readBounded(workspace: string, path: string, size: number): Buffer {
  * extensions, presets and validation are never restored either.
  */
 const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget", "commandMinutes", "commandOutputKb",
-  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold"] as const;
+  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "patience", "contextWindow", "compactThreshold", ...FINE_NAMES] as const;
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
 export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false };
 
@@ -157,7 +158,7 @@ export function loadChatSettings(workspace: string, sessionId: string, amcHome =
 
 /** The choices of the chat before go when an old chat brings its own. */
 export const withoutChatSettings = <T extends object>(options: T): T =>
-  ({ ...options, ...Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact"].map(key => [key, undefined])) });
+  ({ ...options, ...Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact", "fast"].map(key => [key, undefined])) });
 
 /**
  * Fill in what the person did not pass from a session's saved settings; anything passed on the command line wins. The tool

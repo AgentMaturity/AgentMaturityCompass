@@ -36,9 +36,13 @@ export const openaiResponsesEncoderV5: RequestEncoder = {
         return { kind: "text" as const, text: "" };
       }) };
     });
-    const bytes = openaiResponsesEncoderV3.encode({ ...request, messages });
-    if (!replacements.size) return bytes;
-    const body = JSON.parse(bytes.toString()) as { input: Record<string, unknown>[] };
+    // Version 3 knows no thinking. The check above let `reasoning` through, so it goes back where it stood. Before that
+    // every request with it was refused, so no recorded one changes.
+    const { reasoning, ...params } = request.params;
+    const bytes = openaiResponsesEncoderV3.encode({ ...request, params, messages });
+    if (!replacements.size && reasoning === undefined) return bytes;
+    const body = JSON.parse(bytes.toString()) as { input: Record<string, unknown>[]; reasoning?: unknown };
+    if (reasoning !== undefined) body.reasoning = reasoning;
     for (const [index, item] of replacements) body.input[index] = item;
     const encoded = Buffer.from(canonicalize(body));
     if (encoded.length > 32 * 1024 * 1024) throw new RequestEncodingError("OpenAI request exceeds the local size limit.");

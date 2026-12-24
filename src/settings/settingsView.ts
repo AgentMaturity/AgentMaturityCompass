@@ -1,4 +1,6 @@
 /** What the settings page, `amc settings` and the API show: every setting with its words, its value and where the value comes from. */
+import { whyNotFast } from "../llm/fastRules.js";
+import { fastTimes } from "../llm/providers/fastWays.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { mainAi } from "../you/aboutYouCompanies.js";
 import { readAboutYou } from "../you/aboutYouStore.js";
@@ -48,9 +50,23 @@ export function settingsView(person: string | null, options: PersonalFileOptions
   return { groups, settings, keeps: person !== null && mine.problem === null, problem: mine.problem };
 }
 
+/** The faster way of an AI. It is no setting, because a setting can be kept for all new chats, and this one costs more each time. */
+export interface FastWay {
+  /** How many times the usual price. */
+  readonly times: number;
+  /** Why it cannot be chosen here. */
+  readonly why?: string;
+}
+function fastWay({ provider, model, tools, workspace, agentId }: ChatAi): { readonly fast?: FastWay } {
+  const times = model === null ? null : fastTimes(provider, model);
+  if (model === null || times === null) return {};
+  const why = tools === "web" ? "A chat with the web keeps the usual speed." : whyNotFast(provider, model, workspace, agentId);
+  return { fast: { times, ...(why === null ? {} : { why }) } };
+}
+
 /** What a new chat with this AI can choose, and what it starts with when nobody chooses. */
-export function chatView(person: string | null, ai: ChatAi): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string })[] } {
-  return { settings: chatChoices(ai, settingsOf(person)).filter(({ id }) => !settingAt(id).once).map(choice => {
+export function chatView(person: string | null, ai: ChatAi): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string })[]; readonly fast?: FastWay } {
+  return { ...fastWay(ai), settings: chatChoices(ai, settingsOf(person)).filter(({ id, never }) => never !== true && !settingAt(id).once).map(choice => {
     const setting = settingAt(choice.id);
     return { ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] };
   }) };

@@ -1,7 +1,9 @@
+import { pricedOlderWay } from "../budgets/answerRoom.js";
 import { nativeRouteFor } from "../cli-agent-options.js";
 import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
 import { ON_DEVICE_ORIGIN, ON_DEVICE_PATH, onDeviceTransport } from "../llm/providers/onDevice.js";
 import { credentialOptionalOrigin } from "../llm/providers/openaiCompatibleRoutes.js";
+import { newChatWay } from "../llm/providers/openaiLevels.js";
 import { managedModelRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { checkEgress, refusedProviders } from "../residency/checkEgress.js";
@@ -50,6 +52,25 @@ export function refusedChatRoutes(workspace: string, ids: readonly NativeTaskPro
   }));
 }
 
+/**
+ * Which of OpenAI's two ways a new chat takes in this folder (src/llm/providers/openaiLevels.ts), by the signed rules and
+ * the signed prices here. They are read once, and only when somebody asks. An AI that a person put in their order stays
+ * as they saved it, and an open chat keeps its way. The page has the same rule in chat/ais.js (`forNew`).
+ */
+export function openaiWays(workspace: string, agentId = "default"): (model: string) => ReturnType<typeof newChatWay> {
+  let here: { readonly refused: boolean; readonly priced: readonly string[] } | undefined;
+  return model => {
+    here ??= { refused: refusedChatRoutes(workspace, ["openai-responses"]).size > 0, priced: pricedOlderWay(workspace, agentId) };
+    return newChatWay(model, { refused: here.refused, priced: here.priced.includes(model) });
+  };
+}
+
+/** An AI as a new chat takes it here. */
+export function forNewChat(workspace: string, agentId?: string): <T extends { readonly provider: string; readonly model: string }>(ai: T) => T {
+  const way = openaiWays(workspace, agentId);
+  return ai => ai.provider === "openai" ? { ...ai, provider: way(ai.model).provider } : ai;
+}
+
 /** Recheck the original personal context before copying words. A finished answer can repeat a private line. */
 export function wordsDestination(workspace: string, chat: NativeTaskDescriptor, rows: readonly EvidenceEvent[],
   provider: NativeTaskProvider, model: string): { online: boolean } | null {
@@ -79,8 +100,9 @@ export function nextAi(workspace: string, chat: NativeTaskDescriptor, actor: Nat
   const rows = authenticatedHistory(workspace, chat.sessionId, chat.agentId).events;
   const copy = prepareForkWords(workspace, rows, {});
   if (copy.openTurn || !copy.messages) return null;
-  const current = prefs.order.findIndex(choice => choice.provider === chat.provider && choice.model === chat.model);
-  for (const choice of prefs.order.slice(current + 1)) {
+  const current = prefs.order.findIndex(choice => mainAi(choice.provider) === mainAi(chat.provider) && choice.model === chat.model);
+  const forNew = forNewChat(workspace, chat.agentId);
+  for (const choice of prefs.order.slice(current + 1).map(forNew)) {
     const offered = config.providers.find(p => p.id === choice.provider), model = choice.model;
     if (!offered || offered.id === "stub" || offered.credential?.configured === false || (chat.tools === "web" && !offered.web?.available)
       || (offered.models && !offered.models.some(m => m.id === model)) || mainAi(offered.id) === mainAi(chat.provider)) continue; // the same company has the same trouble

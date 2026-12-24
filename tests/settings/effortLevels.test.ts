@@ -1,6 +1,6 @@
 /** How hard an AI can think: what AMC offers for each AI, what it takes as known, and which flag each level becomes. */
 import { describe, expect, test } from "vitest";
-import { effortLevels, mustNotThink } from "../../src/llm/effortLevels.js";
+import { effortLevels } from "../../src/llm/effortLevels.js";
 import { effortFlags, reasoningParamsFor } from "../../src/llm/reasoningParams.js";
 
 const ALL = ["off", "low", "medium", "high", "max"], THINKS = ALL.slice(1), GEMINI = ALL.slice(0, 4);
@@ -29,11 +29,7 @@ describe("the levels of an AI", () => {
     ...["openai", "openai-responses", "chatgpt", "codex", "lmstudio", "openrouter", "ondevice", "stub", "constructor"]
       .map((provider): [string, string, string, string[], string[]] => [provider, "a-model", "none", [], []])
   ])("%s with %s and %s tools", (provider, model, tools, offered, known) => {
-    expect(effortLevels(provider, model, tools)).toEqual({ offered, known });
-  });
-
-  test("only DeepSeek without a folder must not think", () => {
-    expect([mustNotThink("deepseek", "none"), mustNotThink("deepseek", "workspace"), mustNotThink("anthropic", "none")]).toEqual([true, false, false]);
+    expect(effortLevels(provider, model)).toEqual({ offered, known });
   });
 });
 

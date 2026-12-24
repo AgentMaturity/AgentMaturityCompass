@@ -4,6 +4,7 @@ import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
 import { NATIVE_TASK_MAX_MESSAGES, STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
 import { WORK_KINDS } from "../you/aboutYouStore.js";
+import { WAITING_REASONS } from "./nativeTaskWaiting.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -156,7 +157,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
       prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: 8 },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS, description: "The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model." },
-      settings: { ...chatSettings, description: "Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones the person keeps." }
+      settings: { ...chatSettings, description: "Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones the person keeps." },
+      fast: { type: "boolean", const: true, description: "The faster way of this AI for this one chat, at a higher price. GET /settings/chat says whether the AI has it and what it costs. Not with the web and not for detached work." }
     }, ["clientRequestId", "agentId", "provider", "tools"]), oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }],
       anyOf: [{ properties: { tools: { enum: ["none", "workspace"] } } }, {
         properties: { tools: { const: "web" }, provider: { enum: ["anthropic", "openai-responses"] } }, required: ["model"],
@@ -233,6 +235,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       plans: { type: "array", maxItems: 2, items: ref("NativeTaskPlan") },
       usage: { type: "object", description: "Bounded NativeRunUsage recorded-session aggregates with issueCount and optional apiCost for one complete request, without per-request reports or issue arrays. Missing usage stays unavailable; it is never filled from configured limits." },
       maxSteps: integer, maxTokens: integer, settings: { ...chatSettings, description: "The settings the chat started with. One that has its default is not here." },
+      fast: { type: "boolean", const: true, description: "The chat asks for the faster way, at a higher price. The record of each answer says which speed ran." },
       state: { type: "string", enum: ["starting", "idle", "running", "cancel-requested", "releasing", "released", "failed", "verifying", "closed"] },
       pendingLeaseRetirement: { type: "boolean", const: true, description: "Release can end a provisional permission after an interrupted start without sending the prompt." },
       pendingExampleStart: { type: "boolean", const: true, description: "This approved example is pending with no model session attached." },
@@ -245,12 +248,14 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       approvals: { type: "array", items: ref("NativeTaskApproval") }, approvalError: nullableString,
       nextCursor: integer, firstCursor: integer, droppedEvents: integer, canResume: bool,
       failure: object({ code: { type: "string", enum: aiCodes }, returnsAt: integer }, ["code"]),
+      waiting: { description: "Only while an answer is being written: since when AMC waits for the AI, or when it asks again.", oneOf: [object({ since: integer }),
+        object({ again: integer, reason: { type: "string", enum: [...WAITING_REASONS] }, attempt: integer, of: { type: ["integer", "null"] } })] },
       leftOut: { type: "integer", minimum: 1, description: "Messages omitted from the latest request to the small AI." },
       resumeBlockedReason: nullableString, runtimeStopsAt: { type: ["integer", "null"] }, history: ref("NativeTaskHistory"),
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver"]),
+    }, undefined, ["settings", "fast", "failure", "waiting", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
@@ -320,6 +325,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       }) }, message: string }),
     NativeTaskOptions: object({ schemaVersion: { type: "string", const: "2026-09-08" }, agentId: agent, demo: bool,
       providers: { type: "array", items: object({ id: provider, local: bool, refused: { const: "rules" },
+        olderOnly: { ...strings, description: "The models whose signed price names only the older of OpenAI's two ways. A new chat with one of them takes openai and not openai-responses." },
         web: object({ available: bool, message: string, cost: string }, ["available", "message"]),
         plan: { type: "boolean", const: true }, tools: { type: "boolean", const: false },
         models: { type: "array", items: object({ id: string, name: string }) }, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [

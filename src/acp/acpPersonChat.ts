@@ -2,6 +2,7 @@ import { webCompany, webRefusal } from "../studio/nativeWeb.js";
 import type { AcpStdioInit } from "./acpStdioMain.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { NativeTaskDescriptors } from "../studio/nativeTaskDescriptors.js";
+import { answersOf, type Answers } from "../settings/chat/answers.js";
 import { agentMarker } from "../vault/operatorContext.js";
 
 /** The task ID comes exclusively from takeNativeTaskSteeringId's Studio launch pipe.
@@ -20,6 +21,15 @@ export function personTask(init: AcpStdioInit, sessionId?: string): boolean {
       && task.provider === init.providerId && task.model === init.model
       && (sessionId === undefined || (task.sessionId === sessionId && task.pendingTurn));
   } catch { return false; }
+}
+
+/** What the signed record of a chat says about its answers. Null outside a chat of AMC: there nobody chose anything. */
+export function chatAnswers(init: Pick<AcpStdioInit, "workspace" | "steeringTaskId" | "trialReview">): (Answers & { readonly fast: boolean }) | null {
+  if (!init.steeringTaskId || init.trialReview !== undefined) return null;
+  try {
+    const task = new NativeTaskDescriptors(init.workspace).read(init.steeringTaskId);
+    return task && !task.trial ? { ...answersOf(task.settings ?? {}), fast: task.fast === true } : null;
+  } catch { return null; } // Without a record that verifies the chat itself does not start.
 }
 
 export function personTransport(init: AcpStdioInit, sessionId: string, send: HttpTransport): HttpTransport {

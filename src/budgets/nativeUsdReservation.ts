@@ -8,12 +8,14 @@ import type { BudgetsConfig } from "./budgets.js";
 
 export interface NativeBudgetDispatch { readonly url: string; readonly body: Buffer }
 type Budget = BudgetsConfig["budgets"]["perAgent"][string];
-const PARAMETERS = new Set(["max_tokens", "max_completion_tokens", "max_output_tokens", "temperature", "top_p", "stop", "seed",
-  "frequency_penalty", "presence_penalty", "logit_bias", "response_format", "user", "parallel_tool_calls", "tool_choice", "stream", "stream_options"]);
+const PARAMETERS = new Set(["max_tokens", "max_completion_tokens", "max_output_tokens", "temperature", "top_p", "top_k", "stop", "seed", "random_seed",
+  "frequency_penalty", "presence_penalty", "logit_bias", "response_format", "user", "parallel_tool_calls", "tool_choice", "stream", "stream_options",
+  // Thinking is billed as output and stays under the output limit, which the bound covers.
+  "thinking", "output_config", "reasoning", "reasoning_effort", "reasoning_format"]);
 const TEXT_PARTS: Readonly<Record<string, ReadonlySet<string>>> = {
   "openai-chat": new Set(["text"]),
   "openai-responses": new Set(["input_text", "output_text"]),
-  "anthropic-messages": new Set(["text", "tool_use", "tool_result"])
+  "anthropic-messages": new Set(["text", "tool_use", "tool_result", "thinking", "redacted_thinking"])
 };
 function isCacheMarker(value: unknown): boolean {
   return !!value && typeof value === "object" && !Array.isArray(value)
@@ -41,6 +43,9 @@ function textOnlyContent(value: unknown, encoderId: string): boolean {
     if (row.type === "tool_result") return textOnlyContent(row.content, "openai-chat");
     if (row.type === "tool_use") return !!row.input && typeof row.input === "object" && !Array.isArray(row.input)
       && (row.content === undefined || textOnlyContent(row.content, "openai-chat"));
+    // The thinking of Claude goes back beside its tool calls: as words with a signature, or as closed data.
+    if (row.type === "thinking") return typeof row.thinking === "string" && typeof row.signature === "string";
+    if (row.type === "redacted_thinking") return typeof row.data === "string";
     return typeof row.text === "string";
   }) && !hasMedia(value, allowed);
 }

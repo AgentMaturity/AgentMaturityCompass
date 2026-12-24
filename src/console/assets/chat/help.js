@@ -9,15 +9,31 @@ import { now, openChat, put } from "./flow.js";
 import { stopWaiting, waitFor, wentOut } from "./later.js";
 import { pinAlong } from "./marks.js";
 import { leavesNow, plainChat, take } from "./menus.js";
-import { setupProblem, webAccess } from "./setup.js";
+import { setupProblem, webAccess, withWork } from "./setup.js";
 import { takesOver } from "./takeOver.js";
 import { moveList } from "./waiting.js";
 
 /** The question begins a new chat, with the same AI. */
-async function inNewChat(api, folder) {
+async function inNewChat(api, folder, tune = {}) {
   const { text, files, lost } = question(api), { ai } = api.state;
-  if (!await plainChat(api, { ai, folder, work: Boolean(folder) }, lost ? text : "")) return undefined;
+  if (!await plainChat(api, { ai, folder, work: Boolean(folder), tune }, lost ? text : "")) return undefined;
   return lost ? refuse(api, "Add the file again, then send your words. AMC does not keep files for a second try.") : ask(api, text, files);
+}
+
+/** The same question without the wish for a summary, which OpenAI refused. A chat that keeps its settings cannot go on so. */
+function withoutSummary(_, __, api) {
+  const { task, folder } = now(api.state), tune = { ...api.state.tune, "chat.summary": "never" };
+  if (task && withWork(task)) return inNewChat(api, folder ? api.state.can.scope.digest : null, tune);
+  api.set({ tune });
+  return again(api, api.state.ai, true);
+}
+
+/** The same question at the usual speed. A chat keeps the speed it started with, so it goes on in a copy or in a new chat. */
+function slower(_, __, api) {
+  const { task, folder } = now(api.state), { fast: _fast, ...tune } = api.state.tune ?? {};
+  if (task && withWork(task)) return inNewChat(api, folder ? api.state.can.scope.digest : null, { ...task.settings, ...tune });
+  api.set({ tune });
+  return again(api, api.state.ai, true);
 }
 
 /** The words go back into the field, so that the person can change them. */
@@ -104,5 +120,7 @@ export const acts = {
   back,
   "ask-other": (_, __, api) => take(api, api.state.fail.other),
   "ask-new": (_, __, api) => inNewChat(api, now(api.state).folder ? api.state.can.scope.digest : null),
+  "ask-bare": withoutSummary,
+  "ask-slow": slower,
   "ask-plain": (_, __, api) => inNewChat(api, null)
 };

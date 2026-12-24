@@ -82,6 +82,8 @@ const managedFloorSchema = z.strictObject({
     // Review M4-3: the gateway's forward proxy refuses model-provider hosts (the default) or every host.
     proxyTraffic: z.enum(["refuse-provider-hosts", "refuse-all"]).optional()
   }).optional(),
+  // The highest level of thinking for every AI on this machine. The lower one of this and the workspace's own counts (src/llm/highestEffort.ts).
+  thinking: z.strictObject({ highest: z.enum(["low", "medium", "high", "xhigh"]) }).optional(),
   shell: z.strictObject({ allowUnconfined: z.boolean() }).optional(),
   extensions: z.strictObject({ workspaceCommandHooks: z.boolean().optional(), workspaceMcpServers: z.boolean().optional(), unreviewedSkills: z.boolean().optional(), mcpSampling: z.boolean().optional() }).optional(),
   // What a person tells AMC about themselves (src/you/): false keeps it from every AI on this machine, true also lets a

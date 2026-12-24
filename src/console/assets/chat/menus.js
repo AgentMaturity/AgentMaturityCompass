@@ -5,7 +5,7 @@ import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import {
-  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, pickName, remember, same, sees, stays
+  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, forNew, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, pickName, remember, same, sees, stays
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
@@ -65,10 +65,11 @@ const houseOf = (provider) => (provider === PLAN ? "your ChatGPT plan" : company
 export function choices({ can, ai: now }, { without, pick = take } = {}) {
   offered = [];
   picked = pick;
-  const listed = inMenu(can, without), here = !without && now && !listed.some((one) => same(one, now)) && !madeUp(now) && now.model && !now.helperId;
+  const listed = inMenu(can, without, without ?? now), here = !without && now && !listed.some((one) => same(one, now)) && !madeUp(now) && now.model && !now.helperId;
   const known = here ? [...listed, now] : listed, own = small(can).filter((ai) => !offerOf(can, ai)?.refused && !known.some((one) => same(one, ai)));
   const ais = [...known, ...own].filter((ai) => !without || !same(ai, without));
-  const more = can.providers.filter(p => !p.refused).filter(({ id, credential }) => id === PLAN || ((Object.hasOwn(COMPANIES, id) || id === "openai-responses") && credential?.configured)
+  const more = can.providers.filter(p => !p.refused).filter(({ id, credential }, _, open) => id === PLAN || (Object.hasOwn(COMPANIES, id) && credential?.configured)
+    || (id === "openai-responses" && credential?.configured && !open.some((one) => one.id === "openai" && one.credential?.configured)) // the list of OpenAI holds the same AIs
     || (Object.hasOwn(PROGRAMS, id) && ais.some(({ provider }) => provider === id)));
   return html`${unavailable(can)}${ais.map((ai) => offer(ai, without ? null : now))}${more.length > 0 && html`<hr>`}${more.map(({ id }) =>
     line("list", id === "openai-responses" ? "OpenAI Responses" : `All AIs of ${houseOf(id)}`, { act: "models", val: id }))}`;
@@ -102,7 +103,7 @@ async function models(provider, _, api) {
   const { ai } = api.state, first = ({ id }) => id !== found.suggested;
   const all = [...found.models].sort((one, two) => first(one) - first(two));
   api.show(html`${head}${all.length > 12 && seekField()}${all.map(({ id, ...facts }) =>
-    offer({ leaves: null, pictures: null, ...facts, provider, model: id }, ai))}${pricesNote(all)}`, look);
+    offer(forNew(api.state.can, { leaves: null, pictures: null, ...facts, provider, model: id }, ai), ai))}${pricesNote(all)}`, look);
 }
 
 /** Filters the lines below it (`seek` in chat.js). `skill`: the letters after a slash. */
@@ -117,7 +118,8 @@ const nameField = (provider) => html`<form class="c-name" data-act="named" data-
 function named(provider, _, api) {
   const box = document.getElementById("c-model");
   if (!box.reportValidity()) return undefined;
-  return picked(api, known({ provider, model: box.value.trim() }));
+  const ai = forNew(api.state.can, known({ provider, model: box.value.trim() }), api.state.ai);
+  return picked(api, known(ai));
 }
 
 /** True when every answer so far came from a program on this computer. */

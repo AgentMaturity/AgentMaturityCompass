@@ -5,7 +5,7 @@ import { fileReview, RESTS, setupProblem } from "./setup.js";
 import { agent } from "./taskAddress.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
-import { goesTo, madeUp, modelOf, nameOf, pickName } from "./ais.js";
+import { goesTo, madeUp, modelOf, nameOf, pickName, whyOlder } from "./ais.js";
 import { codex, scope } from "./programView.js";
 import { newRules } from "./whole.js";
 import { withoutPrivate } from "./private.js";
@@ -63,6 +63,10 @@ const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="b
   aria-label="${label}">${
   icon && ico(icon, 20)}<span>${name}</span>${ico("down", 16)}</button>`;
 
+/** The way to the settings of the chat. It says the level that somebody chose, and carries a dot for another choice.
+ *  No aria-label: the open box finds its button again by that (look/boxes.js), and the level changes under it. */
+const tuneButton = ({ tune, level = "" }) => html`<button type="button" class="${level ? "c-pill" : `c-round${Object.keys(withoutPrivate(tune)).length > 0 ? " on" : ""}`}" data-act="tune">${ico("sliders", level ? 20 : 22)}<span class="sr">How the AI works in this chat${level && ":"}</span>${level && html`<span>${level}</span>`}</button>`;
+
 const round = (busy, stopping, blocked) => (busy
   ? html`<button type="button" id="nativeTaskCancel" class="c-send stop" data-act="stop" aria-label="Stop"${stopping && html` disabled`}><i></i></button>`
   : html`<button class="c-send" id="nativeTaskSubmit"${blocked && html` title="Requires OPERATOR or OWNER and a ready chat"`} aria-label="Send"${blocked && html` disabled`}>${ico("send", 24)}</button>`);
@@ -97,11 +101,11 @@ export const bar = (view, big) => {
     ${ai?.helperId ? html`<i></i>` : html`${folder ? pill("may", "A folder", "What it may use: a folder", { icon: "folder" })
     : view.web ? pill("may", "The web", "What it may use: the web", { icon: "globe" })
     : pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" })}
-    <button type="button" class="c-round${Object.keys(withoutPrivate(view.tune)).length > 0 ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
+    ${tuneButton(view)}<i></i>`}
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? pickName(ai) : "Choose an AI", `Which AI answers: ${ai ? pickName(ai) : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : line(ai, folder, view.web)}</p>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(ai, folder, view.web)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}</p>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 

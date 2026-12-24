@@ -41,17 +41,19 @@ export const valueWords = ({ control, value }) => control.kind === "choice" ? co
   : control.kind === "list" && control.values ? value.map((key) => control.values[key]).join(", ") || "Nothing ticked" : "";
 
 function field(one, name, does) {
-  const { control, id, value } = one, off = (one.locked || ["organisation", "ai"].includes(one.from)) && html` disabled`;
+  const { control, id, value } = one, fixed = control.kind === "number" && one.offered?.length === 0; // AMC decides it for this AI
+  const off = (one.locked || ["organisation", "ai"].includes(one.from) || fixed) && html` disabled`;
   const what = html`id="${name}" name="words" data-setting="${id}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}`;
   if (control.kind === "switch") return html`<button type="button" class="s-sw" role="switch" id="${name}" data-act="${does}-switch" data-val="${id}"
     aria-checked="${String(value)}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}><i></i>${value ? "On" : "Off"}</button>`;
   if (control.kind === "choice") {
-    const choices = Object.entries(control.values).filter(([key]) => !one.offered || key === control.default || key === value || one.offered.includes(key));
+    // A browser puts numbers before words, and "AMC decides" stands first.
+    const choices = Object.entries(control.values).sort(([a], [b]) => (b === "auto") - (a === "auto")).filter(([key]) => !one.offered || key === control.default || key === value || one.offered.includes(key));
     if (choices.length <= 3 && !off) return seg(`${does}-choice`, id + NAMED + value, choices.map(([key, words]) => [id + NAMED + key, words]), one.title);
     return html`<select ${what}>${choices.map(([key, words]) => html`<option value="${key}"${key === value && html` selected`}>${words}</option>`)}</select>`;
   }
   if (control.kind === "number") return html`<span class="s-number"><input type="number" inputmode="decimal" ${what} min="${control.min}" max="${control.max}" step="${control.step ?? 1}"
-    value="${value ?? ""}" placeholder="${control.default === null ? "Automatic" : control.default}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
+    value="${fixed ? "" : value ?? ""}" placeholder="${fixed || control.default === null ? "Automatic" : control.default}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
   if (control.kind === "list" && control.values) {
     const ticks = Object.entries(control.values).filter(([key]) => !one.offered || one.offered.includes(key) || value.includes(key));
     return html`<div class="pills" role="group" id="${name}" tabindex="-1" aria-labelledby="${name}-title" aria-describedby="${name}-help">${ticks.map(([key, words]) =>

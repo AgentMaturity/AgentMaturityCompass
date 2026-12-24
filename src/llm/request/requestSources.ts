@@ -43,7 +43,7 @@ import { DEEPSEEK_CHAT_ID } from "../providers/deepseekContract.js";
 import { OLLAMA_CHAT_ID } from "../providers/ollamaContract.js";
 import { OLLAMA_CALL_KEY_PREFIX, readOllamaCallKey } from "../providers/ollamaToolIdentity.js";
 import type { HistoryRule } from "../../session/historyRule.js";
-import { historyRuleTwo, replayedAnthropicThinking, replayedOpenAIItem, skippedByRuleTwo } from "./historyRuleTwo.js";
+import { historyRuleTwo, leftOutThoughts, replayedAnthropicThinking, replayedOpenAIItem, skippedByRuleTwo } from "./historyRuleTwo.js";
 import type { EncodableMessage, EncodablePart, EncodableRequest, ToolSchema } from "./requestSpec.js";
 
 /** Why an assembly could not be completed. Each kind means something different. */
@@ -404,6 +404,7 @@ function assembleRequestSources(input: RequestSourceInput,
   }
   const producers = blockProducers(prefix);
   const ruleTwo = input.historyRule === 2 ? historyRuleTwo(prefix) : null;
+  const leftOut = leftOutThoughts(prefix, input);
   const wholeThoughts = input.encoderId === OLLAMA_CHAT_ID || (input.encoderId === DEEPSEEK_CHAT_ID && input.toolSchemaEventId !== null);
   const thoughtsOf = wholeThoughts ? input.providerId ?? null : null;
   for (const entry of entries) {
@@ -423,6 +424,7 @@ function assembleRequestSources(input: RequestSourceInput,
     }
     // HP-54/HP-53 under rule 2: a partial reply the loop asked again, and Anthropic thinking of an earlier turn.
     if (ruleTwo !== null && skippedByRuleTwo(ruleTwo, row, entry.part.kind, thoughtsOf)) continue;
+    if (entry.part.kind === "thinking" && leftOut.has(row.id)) continue;
     const bytes = readInto(row);
     if (!Buffer.isBuffer(bytes)) {
       return bytes;
