@@ -26,7 +26,7 @@ function below() {
 }
 const toNewest = () => { document.querySelector(".c-scroll")?.scrollBy({ top: below(), behavior: "instant" }); };
 
-let goes = true, stood = 0, answering = ""; // whether the reader goes along, where the page stood, and for which answer
+let shownChat = "", goes = true, stood = 0, answering = ""; // whether the reader goes along, where the page stood, and for which answer
 /** Puts new words on the page. Who goes along sees the end of them when the settings say so. */
 export function along(put) {
   put();
@@ -47,13 +47,40 @@ function showNewest() {
 
 /* ---- a question about a passage ---- */
 
-let marked = "";
+let marked = "", mark = null; // the marked words, and where they stand: { open, at, from, to, words } in letters of the answer
+const answers = () => [...document.querySelectorAll(".c-scroll .c-text")];
 /** The words that the person marked, when they stand in one answer. */
 function markedWords() {
   const picked = getSelection();
+  mark = null;
   if (!picked || picked.isCollapsed || picked.rangeCount === 0 || !field()) return "";
-  const at = picked.getRangeAt(0).commonAncestorContainer, place = at.nodeType === Node.ELEMENT_NODE ? at : at.parentElement;
-  return place?.closest(".c-scroll .c-text") ? picked.toString().trim() : "";
+  const range = picked.getRangeAt(0), at = range.commonAncestorContainer, answer = (at.nodeType === Node.ELEMENT_NODE ? at : at.parentElement)?.closest(".c-scroll .c-text");
+  if (!answer) return "";
+  const before = document.createRange();
+  before.setStart(answer, 0);
+  before.setEnd(range.startContainer, range.startOffset);
+  const from = before.toString().length;
+  mark = { open: shownChat, at: answers().indexOf(answer), from, to: from + range.toString().length, words: range.toString() };
+  return picked.toString().trim();
+}
+/** A new drawing of the page takes the mark away, for example when the price of the answer comes. It is put back on the same words. */
+function markAgain() {
+  const answer = mark?.open === shownChat && getSelection()?.isCollapsed !== false ? answers()[mark.at] : null;
+  if (!answer) return;
+  const range = document.createRange(), texts = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
+  let left = mark.from, started = false;
+  for (let end = mark.to; texts.nextNode(); end -= texts.currentNode.length) {
+    const { currentNode: text } = texts, { length } = text;
+    if (!started && left < length) { range.setStart(text, left); started = true; }
+    if (started && end <= length) {
+      range.setEnd(text, end);
+      if (range.toString() !== mark.words) return;
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      return;
+    }
+    left -= length;
+  }
 }
 function showQuote() {
   marked = markedWords();
@@ -67,6 +94,7 @@ function quote(_, __, api) {
   const box = field(), before = box.value.trimEnd(), lines = marked.replace(/\n{3,}/g, "\n\n").split("\n").map((one) => (one.trim() ? `> ${one}` : ">"));
   const text = `${before ? `${before}\n\n` : ""}${lines.join("\n")}\n\n`;
   getSelection()?.removeAllRanges();
+  mark = null;
   write(text);
   keepDraft(api.state.open, text);
   api.set({ typed: text });
@@ -167,6 +195,8 @@ export function reading(api) {
   stood = area?.scrollTop ?? 0;
   area?.addEventListener("scroll", moved, { passive: true });
   along(() => undefined);
+  shownChat = api.state.open;
+  markAgain();
   showQuote();
   showSilence();
 }
