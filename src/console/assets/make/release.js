@@ -138,7 +138,7 @@ export function dressRelease(ctx, pieces, { quarters, proPart, step, slot, rules
   return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./a4", "Your agents")}
     <p class="m-where">${ico(here ? "check" : "stopped", 18)}<span>${here ? "This server can do all of it: the parts, the test place and real work." : "This computer can do Job, Setup and Rules. The test place and real work need a server."}</span></p>
     ${lead(quiet, loud, text)}${originOf(ctx)}<div class="m-bar">${quarters(ctx)}${number && html`<strong>${number}</strong>`}${slot("notices")}</div>
-    <div class="m-live">${here || pieces.move.act?.href ? html`<section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${openGate(ctx)?.kind === "direction" && openGate(ctx)?.status === "QUORUM_MET" && rulesOf(ctx)}${releaseStep(ctx, pieces, at, slot, votePlace) ?? step(ctx, pieces)}</section>` : cannot(ctx)}${way(ctx, at)}</div>
+    <div class="m-live">${here || pieces.move.act?.href && !pieces.move.questions ? html`<section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${openGate(ctx)?.kind === "direction" && openGate(ctx)?.status === "QUORUM_MET" && rulesOf(ctx)}${releaseStep(ctx, pieces, at, slot, votePlace) ?? step(ctx, pieces)}</section>` : cannot(ctx)}${way(ctx, at)}</div>
     <p class="m-where"><span>${safetyWords(ctx.project.safetyTest)} ${TEST_SCOPE}</span></p>
     ${releaseFacts(ctx.stageRevision?.spec)}${historyOf(ctx)}${proPart(ctx)}<div class="m-tools">${slot("tools")}</div></div>`;
 }
