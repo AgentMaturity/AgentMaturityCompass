@@ -264,6 +264,10 @@
   margin: 2px 0 -46px;
 }
 
+.c-change:has(+ .c-fail) {
+  margin-bottom: 0; /* a card takes the whole line, where an answer leaves the right side free */
+}
+
 .c-turn > :has(+ .c-change) {
   margin-bottom: -22px; /* the gap of the row that Change adds */
 }
@@ -423,6 +427,7 @@
   color: var(--ink-2);
   font-size: 15px;
   font-weight: 600;
+  text-decoration: none; /* one of them can be a link */
   white-space: nowrap;
 }
 
@@ -798,8 +803,9 @@
 
 /* On paper stands the talk alone, in black. Safari cuts a line in two where a page ends inside a grid. */
 @media print {
-  [data-page=chat] main { --ink: black; --ink-2: #444; color: var(--ink); }
-  [data-page=chat] :is(.sky, .top, .tabs), .c-room > .c-list, .c-talk > .c-dock, .c-room .c-head button, .c-do { display: none; }
+  [data-page=chat] main { --ink: black; --ink-2: #444; --ink-3: var(--ink-2); --code-word: var(--ink); --code-text: var(--ink); --code-number: var(--ink); --code-mark: var(--ink); color: var(--ink); }
+  [data-page=chat] :is(.sky, .field, .top, .tabs), .c-room > .c-list, .c-talk > .c-dock, .c-room .c-head button, .c-do { display: none; }
+  .c-talk :is(.c-change, .c-reading, .w-show, .w-wrap, .icon-btn) { display: none; }
   .c-room, .c-turns, .c-turn { display: block; }
   .c-turn > * { margin-top: 22px; }
   .c-turn > .c-you { width: fit-content; margin-left: auto; }

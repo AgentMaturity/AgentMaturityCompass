@@ -237,6 +237,10 @@
   padding-right: 0;
 }
 
+.c-you .c-files {
+  align-items: flex-start;
+}
+
 /* The own picture, small: beside its name in the bar, and as itself in a question. */
 .c-own {
   flex: none;
@@ -254,7 +258,7 @@
 
 .c-you .c-own {
   width: auto;
-  max-width: min(220px, 100%);
+  max-width: 220px;
   height: auto;
   max-height: 170px;
   object-fit: contain;

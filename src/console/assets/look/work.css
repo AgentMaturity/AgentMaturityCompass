@@ -33,6 +33,7 @@
   unicode-bidi: plaintext;
 }
 .c-work pre {
+  font: 14px/1.6 var(--mono);
   max-height: 30vh;
   overflow: auto;
   padding: 12px 0;

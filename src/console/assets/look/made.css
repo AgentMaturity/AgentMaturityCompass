@@ -207,8 +207,21 @@ main > .c-made {
   }
 }
 
-/* Only the document is printed. */
+/* "Print" below a document prints it alone. The chat is printed without what stands beside it. */
 @media print {
+  main:has(> .c-made) {
+    display: block;
+  }
+
+  main:has(> .c-made) > .page {
+    visibility: visible;
+  }
+
+  html:not([data-print-made]) main > .c-made,
+  main:has(> .c-made) .c-head .c-act.c-all {
+    display: none;
+  }
+
   [data-print-made] {
     color-scheme: light;
   }

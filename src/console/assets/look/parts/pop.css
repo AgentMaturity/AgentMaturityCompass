@@ -42,6 +42,11 @@
   }
 }
 
+/* A line that only Pro shows is a line like the others. */
+[data-depth=pro] .c-pop button.pro {
+  display: flex !important;
+}
+
 .menu-head {
   padding: 10px 12px 6px;
   overflow: hidden;
