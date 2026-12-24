@@ -11,6 +11,7 @@ import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
  * arguments hash to the digest the signed request binds (`callMatchesRequest`); otherwise it says why it is not shown.
  */
 import type { ToolHubService } from "../toolhub/toolhubServer.js";
+import { AI_REVIEW_TOOL, aiReviewFor } from "../residency/aiReview.js";
 import { studioRule } from "../approvals/approvalEligibility.js";
 import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
 import { isToolhubCommand, privateCommandOption } from "../toolhub/commandArguments.js";
@@ -324,8 +325,17 @@ function recordedCall(workspace: string, request: ApprovalRequestRecord): null |
  */
 export function approvalCallFor(workspace: string, request: ApprovalRequestRecord, status: string):
   ShownCall | { readonly unavailable: string; readonly approveHere?: false } | { readonly withheld: readonly string[]; readonly digest: string; readonly approveHere: false } {
-  if (status !== "PENDING") return { unavailable: "this request is no longer pending; see the session record (Records, Agent sessions) for any recorded outcome" };
+  if (status !== "PENDING" && request.toolName !== AI_REVIEW_TOOL) return { unavailable: "this request is no longer pending; see the session record (Records, Agent sessions) for any recorded outcome" };
   try {
+    if (request.toolName === AI_REVIEW_TOOL) {
+      const review = aiReviewFor(workspace, request);
+      if (!review) return { unavailable: "It changed while you were reading. Open it again.", approveHere: false };
+      const digest = request.boundHashes.intentHash;
+      const kinds = secretKinds(canonicalize(review.paper), request.toolName);
+      if (kinds.length) return { withheld: kinds, digest, approveHere: false };
+      return { title: review.paper.title, complete: true, digest, approveHere: status === "PENDING", folder: ".",
+        lines: [review.askedBy + " asked to change the list."], aiReview: canonicalize(review) };
+    }
     if (request.toolName === FULL_REPORT_EXPORT) {
       const intent = reviewedExport(workspace, request), digest = request.boundHashes.intentHash;
       const kinds = secretKinds(JSON.stringify(intent), request.toolName);
@@ -367,7 +377,7 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
   }
 }
 
-type ShownCall = { readonly paper?: ReturnType<typeof callPaper>; readonly title: string; readonly lines: readonly string[]; readonly complete: boolean; readonly folder: string;
+type ShownCall = { readonly aiReview?: string; readonly paper?: ReturnType<typeof callPaper>; readonly title: string; readonly lines: readonly string[]; readonly complete: boolean; readonly folder: string;
   /** The digest of the exact arguments the signed request binds: what the approval covers, not this rendering. */
   readonly digest?: string;
   /** Whether a console card may offer Approve: only for a call shown whole and with nothing secret-shaped in it. */
@@ -461,7 +471,7 @@ export function approvalCallField(workspace: string, request: ApprovalRequestRec
   // A pending ToolHub command comes from memory. Only a local user who can
   // sign this request may open it. The list and admin views never carry it.
   const liveCommand = source && status === "PENDING" && isToolhubCommand(request) ? source : null;
-  if (liveCommand || request.toolName === FULL_REPORT_EXPORT) {
+  if (liveCommand || request.toolName === FULL_REPORT_EXPORT || request.toolName === AI_REVIEW_TOOL) {
     if (viewer.isAdmin || !viewer.userId || (liveCommand && viewer.sessionAuthSource !== "LOCAL_USER")) return {};
     const { policy } = loadVerifiedApprovalPolicy(workspace);
     if (!policy) return {};

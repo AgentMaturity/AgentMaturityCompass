@@ -16,9 +16,10 @@ import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { reviewedDeviceModel } from "../residency/deviceDestination.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { assertOwnerMode, getMode } from "../mode/mode.js";
-import { aiDestinations, aiRoute, AiRuleError, aisSchema, declaredAis, ownerAi, pageList } from "../residency/allowedAis.js";
+import { aiChanges, aiDeclarationsOf, aiRoute, AiRuleError, aisSchema, declaredAis, pageList } from "../residency/allowedAis.js";
+import { aiReplacement, approvedAis, listChanged as changed, requestAis, reviewOpen, useAiApproval, waitingForAis, withdrawStaleAiReview } from "../residency/aiReview.js";
 import { registryStatus } from "../residency/admissionWords.js";
-import { chatRouteAllowed } from "../studio/chatNext.js";
+import { refusedChatRoutes } from "../studio/chatNext.js";
 import { loadDestinationRegistrySnapshot, replaceAiRegistry } from "../residency/destinationRegistry.js";
 import { OFFLINE_REHEARSAL, type DestinationRegistryV1 } from "../residency/types.js";
 import { isDirectPerson } from "../studio/directPerson.js";
@@ -27,8 +28,9 @@ import { readAboutYou } from "../you/aboutYouStore.js";
 import { apiError, apiRequestError, apiSuccess, bodyWithoutQuery } from "./apiHelpers.js";
 import type { ApiRouteContext } from "./index.js";
 
-const update = z.strictObject({ expectedRegistrySha256: z.string().regex(/^[a-f0-9]{64}$/), ais: aisSchema, clientRequestId: clientRequestIdSchema });
-const changed = () => new AiRuleError("AI_LIST_CHANGED", "It changed while you were reading. Open it again.");
+const pins = { expectedRegistrySha256: z.string().regex(/^[a-f0-9]{64}$/), clientRequestId: clientRequestIdSchema };
+const update = z.union([z.strictObject({ ...pins, ais: aisSchema }),
+  z.strictObject({ ...pins, approvalRequestId: z.string().regex(/^apprreq_[a-f0-9]{32}$/) })]);
 const manual = "An operator wrote this list. Change it with amc residency init.";
 const placeOf = (registry: DestinationRegistryV1) => registry.destinations.find(d => d.destinationId === "a4-local")?.region?.jurisdiction ?? null;
 
@@ -60,20 +62,22 @@ async function choices(ctx: ApiRouteContext, project?: string) {
 function view(ctx: ApiRouteContext, owner: boolean, known?: Awaited<ReturnType<typeof choices>>) {
   const snapshot = loadDestinationRegistrySnapshot(ctx.workspace);
   const registry = snapshot.state === "verified" ? snapshot.registry : null;
-  const state = registry && !pageList(registry) ? "byHand" : registryStatus(ctx.workspace).held ? "held" : registry ? "ready" : "none";
+  const status = registryStatus(ctx.workspace);
+  const state = registry && !pageList(registry) ? "byHand" : status.held ? "held" : registry ? "ready" : "none";
+  const canChange = owner && state === "ready" && getMode(ctx.workspace) === "owner";
   const ais = !registry ? [] : state === "byHand" ? registry.destinations.filter(d => d.channels.includes("provider") && d.destinationId !== OFFLINE_REHEARSAL)
     .map(d => ({ id: d.destinationId, name: d.destinationId, provider: null, place: d.region?.jurisdiction ?? null,
-      basisKind: d.transferBasis?.kind ?? null, onThisComputer: false })) : declaredAis(registry);
+      basisKind: d.transferBasis?.kind ?? null, onThisComputer: false })) : declaredAis(registry, canChange);
   const ids = new Set([...(known?.ids ?? []), ...ais.map(a => a.provider).filter((id): id is string => !!id)]);
+  const routes = [...ids].flatMap(id => aiRoute(id) ?? []);
+  const refused = refusedChatRoutes(ctx.workspace, routes.map(row => row.provider));
   return { state, vocabulary: catalogTerms()?.jurisdictions ?? [], place: registry ? placeOf(registry) : null, registrySha256: snapshot.state === "verified" ? snapshot.digestSha256 : null,
     deviceModel: registry && placeOf(registry) ? reviewedDeviceModel(registry, placeOf(registry)!) : null,
     ais, practice: registry?.destinations.some(row => row.destinationId === OFFLINE_REHEARSAL) ?? false,
-    canChange: owner && state === "ready" && getMode(ctx.workspace) === "owner",
-    choices: [...ids].flatMap(id => {
-      const route = aiRoute(id);
-      return route ? [{ provider: id, name: route.name, onThisComputer: route.onThisComputer,
-        allowed: chatRouteAllowed(ctx.workspace, route.provider), project: id === known?.selected }] : [];
-    }) };
+    canChange, needsYes: status.planActive === true,
+    waiting: state === "ready" && snapshot.state === "verified" ? waitingForAis(ctx.workspace, snapshot, canChange) : null,
+    choices: routes.map(({ provider, name, onThisComputer }) => ({ provider, name, onThisComputer,
+      allowed: !refused.has(provider), project: provider === known?.selected })) };
 }
 
 // Hold the same ledger write transaction as opening an effect, through publication of the new pair.
@@ -87,12 +91,12 @@ function checkReviews(store: A4Store, digest: string): void {
       const state = loadA4State(store, project.project_id, Date.now());
       const { plan } = boundPlanOf(state, { revision_no: link.revisionNo });
       if (link.body.intentHash === sha256Hex(canonicalize(planReviewIntent(plan, digest).intentPayload)))
-        throw new AiRuleError("AI_REVIEW_OPEN", "Two people are deciding about these settings. Wait for their answer.");
+        throw reviewOpen();
     }
   }
 }
 
-function change(ctx: ApiRouteContext, owner: string, input: z.infer<typeof update>): void {
+function change(ctx: ApiRouteContext, owner: string, input: z.infer<typeof update>): number {
   const { workspace } = ctx;
   assertOwnerMode(workspace, "residency init");
   const active = loadActiveCompiledPolicy(workspace)?.profileSha256 ?? null;
@@ -109,17 +113,34 @@ function change(ctx: ApiRouteContext, owner: string, input: z.infer<typeof updat
   const { registry } = snapshot;
   if (!pageList(registry)) throw new AiRuleError("AI_LIST_MANUAL", manual);
   if (registryStatus(workspace).held) throw changed();
-  const rows = aiDestinations(input.ais, placeOf(registry)!, catalogTerms()?.jurisdictions ?? []);
-  const next = { ...registry, destinations: [...registry.destinations.filter(d => !ownerAi(d)), ...rows],
-    rules: registry.rules.map(rule => ({ ...rule, acceptsTransferBasis: rows.some(row => !!row.transferBasis) })) };
   const store = openA4Store(workspace);
   try {
-    store.ledger.db.transaction(() => {
+    return store.ledger.db.transaction(() => {
+      assertCurrent();
+      const live = loadDestinationRegistrySnapshot(workspace);
+      if (live.state !== "verified" || live.digestSha256 !== snapshot.digestSha256) throw changed();
       checkReviews(store, snapshot.digestSha256);
-      replaceAiRegistry(workspace, snapshot.digestSha256, next, active, assertCurrent, digest =>
+      const approved = "approvalRequestId" in input ? approvedAis(workspace, snapshot, input.approvalRequestId) : null;
+      const ais = "ais" in input ? input.ais : approved!.payload.ais;
+      const next = aiReplacement(registry, ais, catalogTerms()?.jurisdictions ?? []);
+      const { added, changed: revised } = aiChanges(aiDeclarationsOf(registry), ais);
+      const needsYes = active !== null && (added.length > 0 || revised.length > 0);
+      const record = (registrySha256: string, approvalRequestId: string | null) =>
         appendHumanActionEvent({ workspace, type: "ALLOWED_AIS_REQUESTED", username: user.username,
-          payload: { principal: ctx.principalId, clientRequestId: input.clientRequestId, previous: snapshot.digestSha256, registrySha256: digest,
-            before: declaredAis(registry), ais: declaredAis(next) } }));
+          payload: { principal: ctx.principalId, clientRequestId: input.clientRequestId, previous: snapshot.digestSha256,
+            registrySha256, before: declaredAis(registry), ais: declaredAis(next), needsYes, approvalRequestId } });
+      if (needsYes && !approved) {
+        requestAis(workspace, snapshot, next, { initiator: owner, askedBy: user.username, clientRequestId: input.clientRequestId, ais },
+          assertCurrent, record);
+        return 202;
+      }
+      if (approved && !needsYes) throw changed();
+      replaceAiRegistry(workspace, snapshot.digestSha256, next, active, assertCurrent, digest => {
+        if ("approvalRequestId" in input) useAiApproval(workspace, input.approvalRequestId, approved!.payload, digest);
+        else if (digest !== snapshot.digestSha256) withdrawStaleAiReview(workspace, snapshot);
+        record(digest, "approvalRequestId" in input ? input.approvalRequestId : null);
+      });
+      return 200;
     }).immediate();
   } finally { store.close(); }
 }
@@ -145,8 +166,8 @@ export async function handleAllowedAisRoute(pathname: string, method: string, re
     } else if (method !== "POST" || !owner || !ctx.browserOwnerId || person !== "session:LOCAL_USER:" + ctx.browserOwnerId || !ctx.revalidateAuthority) {
       apiError(res, 403, "Only an owner can change this.", "OWNER_REQUIRED");
     } else if (pathname === "/api/v1/policy/allowed-ais" && method === "POST") {
-      change(ctx, ctx.browserOwnerId, await bodyWithoutQuery(req, update));
-      apiSuccess(res, view(ctx, true));
+      const status = change(ctx, ctx.browserOwnerId, await bodyWithoutQuery(req, update));
+      apiSuccess(res, view(ctx, true), status);
     }
   } catch (error) {
     if (res.headersSent) return true;

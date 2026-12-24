@@ -17,6 +17,7 @@ import { listHeldReasoningMemory, noteShownWhole, studioMemoryDecisions, studioR
 import { itemIntegrityProblem } from "../learning/reasoningMemoryGate.js";
 import { secretRegions } from "../shield/redaction/redactSecrets.js";
 import { isToolhubCommand } from "../toolhub/commandArguments.js";
+import { AI_REVIEW_TOOL, aiReviewFor } from "../residency/aiReview.js";
 import { inCheckPass } from "../utils/checkPass.js";
 import { countedApprovalDecisions, inspectApprovalActivityInventory, type ApprovalDecisionRecord } from "./approvalChainStore.js";
 import { alreadyApproved, requesterExcluded, studioRule } from "./approvalEligibility.js";
@@ -101,10 +102,12 @@ function approval(reader: Reader, inbox: WaitingApproval, toolhub: ApiRouteConte
   };
   if (inbox.status === "PENDING") reader.eligible.set(r.approvalRequestId, reader.people.filter(p =>
     !requesterExcluded(r, p, () => rule.requireDistinctUsers) && !alreadyApproved(votes, p) && ["decide", "terminal"].includes(offer(p).you)));
-  const call = /^(apr_|hook-|intent_)/.test(r.intentId);
+  const ai = r.toolName === AI_REVIEW_TOOL;
+  const call = ai || /^(apr_|hook-|intent_)/.test(r.intentId);
   const step = needsPlanReview(r) || /^(a4-|catalog-refresh-)/.test(r.intentId);
   return { status: inbox.status, id: r.approvalRequestId, ...reader.agent(r.agentId), kind: call ? "call" : step ? "step" : "other",
     ...(secretRegions(r.toolName).length ? {} : { toolName: r.toolName }), actionClass: r.actionClass, riskTier: r.riskTier,
+    ...(ai && { summary: aiReviewFor(workspace, r)?.paper.title ?? "Change the AIs allowed here" }),
     askedBy: asker(reader, r.initiator), createdTs: r.createdTs, expiresTs: r.expiresTs,
     required: quorum.required, received: quorum.received, rolesAllowed, needsSignature,
     decided: votes.map(v => ({ username: v.username, decision: v.decision, ts: v.decisionTs })),
@@ -236,7 +239,7 @@ export const waitingList: (workspace: string, context?: ApiRouteContext, forecas
         const row = approval(reader, inbox, context?.toolhub);
         requests.set(row.id, inbox);
         const stopped = frozen.actionClasses.includes(r.actionClass);
-        result.items.push(row.kind === "call" ? { ...row, stopped, afterYes: forecast?.(r) } : row);
+        result.items.push(row.kind === "call" ? { ...row, stopped, afterYes: r.toolName === AI_REVIEW_TOOL ? "next_step" : forecast?.(r) } : row);
       }
     } catch { reader.problem("approvals", ["APPROVAL_UNAVAILABLE"], { agentId }); }
   }
