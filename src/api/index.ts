@@ -61,6 +61,7 @@ import { handleDomainProofRoute } from './domainProofRouter.js';
 import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleInstructionsRoute } from './instructionsRouter.js';
+import { handleToldRoute } from './toldRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
@@ -208,6 +209,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleInstructionsRoute
+  },
+  {
+    id: 'told',
+    description: 'What the AI was told for one answer in a chat of the signed-in person, read from its signed record (docs/WHAT_AN_AI_WAS_TOLD.md)',
+    prefixes: ['/api/v1/told'],
+    methods: ['GET'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleToldRoute
   },
   {
     id: 'settings',

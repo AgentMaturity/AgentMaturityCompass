@@ -7,6 +7,7 @@ import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
 import { projectTraceEndpoints, projectTraceSchemas } from "./projectTraceOpenapi.js";
 import { keptSettingsOperations, settingsOperations } from "./settingsOpenapi.js";
 import { skillsOperations } from "./skillsOpenapi.js";
+import { toldOperations } from "./toldOpenapi.js";
 
 export function studioExtensionPaths() {
   return {
@@ -18,6 +19,7 @@ export function studioExtensionPaths() {
     ...bringOperations(),
     ...aboutYouOperations(),
     ...instructionsOperations(),
+    ...toldOperations(),
     ...settingsOperations(),
     ...keptSettingsOperations(),
   };

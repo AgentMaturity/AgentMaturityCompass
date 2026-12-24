@@ -67,7 +67,7 @@ export function isNativeStudioPath(pathname: string): boolean {
     || pathname === "/api/v1/a4" || pathname.startsWith("/api/v1/a4/")
     || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/")
     || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/")
-    || pathname === "/api/v1/instructions" || isOwnerPath(pathname);
+    || pathname === "/api/v1/told" || pathname === "/api/v1/instructions" || isOwnerPath(pathname);
 }
 
 /** The skills of this computer, bringing things from another program, and the text of the folder's instruction files: Studio hands these routers the owner who signed in. */
