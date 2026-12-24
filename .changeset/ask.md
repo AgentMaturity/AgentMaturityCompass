@@ -16,6 +16,8 @@ A ready workflow in `amc-action/review` lets an AI review each new pull request 
 
 Programs can ask one question: `ask()` in TypeScript and in Python gives back the answer, an object with `shape`, and the signed record. `watchApprovals()` and `watch_approvals()` start an agent and call a function when a step waits for the yes of a person. The function only tells. `denyApproval()` and `agent.deny()` record the no of a person.
 
+A chat in the page has the line "Do this from a script" with Pro. It shows the last question as a command to copy, and a second one that goes on with the chat in a copy.
+
 freeze-exception: SH-UI - `amc ask` Ask one question and get only the answer.
 freeze-exception: SH-UI - `amc editor` Show the text that puts AMC into Zed or JetBrains.
 freeze-exception: SH-UI - `amc review` Let an AI look for mistakes in the changes of this folder.

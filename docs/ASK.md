@@ -71,6 +71,10 @@ Up to 100 KB for one file and 256 KB together. AMC never sends its own folder, `
 `amc ask --continue "And how do I repair it?"` goes on with the newest question of this folder. AMC makes a copy and
 leaves the earlier record as it was. `--from 1f2e3d4c` goes on with one certain record. Its first letters are enough.
 
+You can also take the command from the page. Choose "Pro" for the detail, open the menu of a chat and choose "Do this
+from a script". The box shows two commands to copy: one asks the last question again, the other goes on with the chat
+in a copy. The commands hold the words of your question.
+
 ## The record
 
 After the answer comes one line:
