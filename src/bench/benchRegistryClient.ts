@@ -130,18 +130,32 @@ async function fetchBenchRegistryIndex(baseRaw: string, workspace?: string): Pro
   };
 }
 
+/** A source that is signed with another key than the one the owner saved, or with one that nobody may trust. */
+export class BenchSourceKeyError extends Error {
+  readonly code = "BENCH_SOURCE_KEY";
+}
+
+/** `pinnedFingerprint`: the key that the owner saved for this source. Without it the caller only learns which key signed. */
 export async function browseBenchRegistry(params: {
   base: string;
   query?: string;
+  pinnedFingerprint?: string;
 }): Promise<{
   registryId: string;
   registryFingerprint: string;
   benches: BenchRegistryIndex["benches"];
 }> {
-  const { base: baseRaw, query: queryRaw } = params;
+  const { base: baseRaw, query: queryRaw, pinnedFingerprint } = params;
   const rawWorkspace = getWorkspaceScope();
   const workspace = typeof rawWorkspace === "string" && rawWorkspace.trim() ? resolve(rawWorkspace) : rawWorkspace;
   const fetched = await fetchBenchRegistryIndex(baseRaw, workspace);
+  if (pinnedFingerprint !== undefined) {
+    if (pinnedFingerprint !== fetched.registryFingerprint) {
+      throw new BenchSourceKeyError("This source is signed with another key than the one you saved. Ask its people for the fingerprint again.");
+    }
+    try { admitRegistryKey(fetched.pubRaw, pinnedFingerprint, loadTrustContext()); }
+    catch (cause) { throw new BenchSourceKeyError("AMC does not trust the key of this source, so it shows nothing from it. Ask its people which key they use now.", { cause }); }
+  }
   const query = (queryRaw ?? "").trim().toLowerCase();
   const benches =
     query.length === 0
