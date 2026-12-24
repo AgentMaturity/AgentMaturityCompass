@@ -56,6 +56,10 @@ In Chat, **Enter** sends and **Shift+Enter** starts a line. Under **Settings**, 
 | Chat before | Command+Shift+, | Ctrl+Shift+, |
 | Next chat that waits for you | Command+Option+A | Ctrl+Alt+A |
 
+You can give each action other keys, or none: open **Settings**, **Keyboard**, **Shortcuts** with Pro, or press **Change shortcuts** in the list of all shortcuts. Press **Change**, then the keys. Your keys need Command, Ctrl or Alt, so that a letter alone still writes a letter. AMC refuses keys that your browser keeps, such as Command+W, and the ones for copying and pasting. When another action has the keys already, AMC names it, and **Use it here** moves them. Then the other action has no key.
+
+In a terminal, one command writes the whole list: `amc settings set keys.own new-chat=mod+shift+y copy-answer=`. `mod` is Command on a Mac and Ctrl elsewhere, `alt` is Option on a Mac, and nothing after `=` means no key. The names stand beside the actions on the settings page. A name that AMC does not know, or keys that it refuses on the page, change nothing.
+
 A shortcut presses the same button that you can press. Where that button is missing or switched off, nothing happens. No shortcut says yes to a request. A yes needs your eyes.
 
 ## Notices

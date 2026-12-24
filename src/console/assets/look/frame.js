@@ -36,7 +36,7 @@ import { openFind } from "./find.js";
 import { fill, html } from "./html.js";
 import { ico, word } from "./icons.js";
 import { btn, face } from "./kit.js";
-import { APPLE, openKeys, pressed, run, spokenKeys } from "./keys.js";
+import { markFind, openKeys, pressed, run } from "./keys.js";
 import { lightUp } from "./light.js";
 import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
 import { noticeActs, startNotices, tabWaits } from "./notices.js";
@@ -147,8 +147,8 @@ const topBar = (now) => html`<header class="top">
   <div class="brand"><a href="./home" aria-label="AMC, home">${word(19)}</a><span class="space">${workspaceName()}</span></div>
   <nav class="nav glass" aria-label="Places">${PLACES.map(placeLink(now))}</nav>
   <div class="top-end">
-    <button type="button" class="find" data-act="amc-find" aria-label="Find" aria-keyshortcuts="${spokenKeys("find")}">${
-      ico("search", 20)}<span>Find</span><kbd>${APPLE ? "⌘K" : "Ctrl K"}</kbd></button>
+    <button type="button" class="find" data-act="amc-find" aria-label="Find">${
+      ico("search", 20)}<span>Find</span><kbd></kbd></button>
     <button type="button" class="me" data-act="amc-person" aria-label="You and your settings">${face("")}</button>
   </div></header>`;
 
@@ -166,6 +166,7 @@ function drawFrame(now, keep) {
   main.before(world);
   fill(world, html`<div class="sky" aria-hidden="true"></div><canvas class="field" aria-hidden="true"></canvas>
     ${topBar(now)}${phoneBar(now)}`);
+  markFind();
   world.querySelector(".tabs").before(main);
   main.tabIndex = -1;
   if (!keep) fill(main, html`<div class="page"></div>`);
