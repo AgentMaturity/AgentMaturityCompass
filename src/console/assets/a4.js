@@ -680,7 +680,8 @@ function mountProject(projectId, options, session, make = null) {
       case "invite-member": {
         const username = value("inviteUsername");
         if (!username) throw new Error("Write their user name first. Nothing was sent.");
-        const auditor = scope.querySelector('[name="inviteAuditor"]')?.checked === true;
+        const box = scope.querySelector('[name="inviteAuditor"]'), auditor = box?.checked === true;
+        if (box?.dataset.needed !== undefined && !auditor) throw new Error("This step needs somebody who may audit. Tick the box first. Nothing was sent.");
         // Each person added stays listed with their first password until the page is left, so adding a second keeps the first's.
         const link = `${location.origin}${location.pathname}?project=${encodeURIComponent(projectId)}&stage=${encodeURIComponent(stage)}`;
         return post("Invite", projectPath("/members/invite"), { username, workspaceRoles: auditor ? ["APPROVER", "AUDITOR"] : ["APPROVER"], ...headBinding() }, [`${card}:inviteUsername`, `${card}:inviteAuditor`],

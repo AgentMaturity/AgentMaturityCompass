@@ -407,30 +407,28 @@ function addReviewer(ctx) {
 }
 
 const aRole = (role) => `${/^[AO]/.test(role) ? "an" : "a"} ${role.toLowerCase()}`;
+const several = (count) => ({ 1: "One", 2: "Two", 3: "Three" })[count] ?? String(count);
 /** Adding anyone ends solo self-approval. Count the other people the step will then need. */
 function peopleMove(ctx, { required, eligible, recorded = 0, rolesAllowed = [], roleVote, missingRoleVotes, open }) {
   const solo = ctx.readiness?.selfApprovalAllowed === true;
   const more = Math.max(solo ? required : required - eligible, 0);
-  const owner = canInvite(ctx);
-  const missing = list(missingRoleVotes);
-  const known = owner ? knownReviewers(ctx, missing.length ? missing : list(rolesAllowed).length ? rolesAllowed : ["APPROVER", "OWNER"]) : [];
-  const available = Math.max(eligible - recorded, 0);
-  const gap = (recorded ? `${recorded} ${recorded === 1 ? "approval" : "approvals"} recorded. ` : "")
-    + (missing.length ? `Nobody here can answer as ${missing.map(aRole).join(" or ")} yet. ` : "")
-    + (available > 0 && !solo ? (missing.length ? "" : `Only ${available} can approve it now. `) : "Nobody else here can approve it yet. ");
-  const how = missing.length ? (owner ? "Look at the roles under People, or add another person there." : "Ask an owner to look at the roles under People.")
-    : owner ? `Add ${more} ${more === 1 ? "person" : "people"} below.` : "Ask a workspace owner to add them.";
-  const now = `This approval needs ${required} ${required === 1 ? "person" : "different people"} other than whoever wrote, built or asked for this step`
-    + `${roleVote ? `, and one of them must be ${aRole(roleVote)}` : ""}. ${gap}${how}`
-    + (list(rolesAllowed).length ? ` Each of them must be ${rolesAllowed.map(aRole).join(" or ")}.` : "")
-    + (required === 1 ? " Later steps need two reviewers." : "");
+  const owner = canInvite(ctx), missing = list(missingRoleVotes), roles = missing.length ? missing : list(rolesAllowed);
+  const known = owner ? knownReviewers(ctx, roles.length ? roles : ["APPROVER", "OWNER"]) : [];
   const why = [solo ? "Adding a person ends self-approval on this workspace for good, so from then on others approve your steps." : "",
-    open ? "Adding a person cancels this request. Ask for approval again after adding them." : ""].filter(Boolean).join(" ");
+    open ? "Adding a person cancels this request. Ask for approval again after adding them." : "", owner ? `${NOT_INDEPENDENT}.` : ""].filter(Boolean).join(" ");
   if (known.length) return { people: true, known, why, now: `${more <= 1 ? "One other person has" : `${more} other people have`} to say yes. Add who may decide on this plan.${
     missing.length ? ` AMC needs ${missing.map(aRole).join(" and ")}.` : ""}${open ? " Then ask for approval again." : ""}` };
-  const act = missing.length ? { label: "Look at the roles", href: "./users" }
-    : { label: "Add a person", focus: '.a4-start [name="inviteUsername"]' };
-  return { now, ...(why ? { why } : {}), ...(owner ? { people: true, act } : {}) };
+  // The form in the box makes approvers and auditors. Any other role is given under People.
+  const form = owner && (!roles.length || roles.some((role) => ["APPROVER", "AUDITOR"].includes(role)));
+  const add = missing.length ? missing.map(aRole).join(" and ") : form ? more === 1 ? "one person" : `${more} people` : "somebody";
+  const left = Math.max(required - recorded, 1);
+  const which = list(rolesAllowed).map((role) => (left === 1 ? aRole(role) : `${role.toLowerCase()}s`)).join(" or ");
+  const now = `${recorded ? `${recorded} of ${required} said yes. ` : ""}${left > 1 ? `${several(left)} other people have` : recorded ? "One other person has" : "Somebody else has"} to say yes${
+    which && `: ${which}`}${which && roleVote && left > 1 ? `, at least one of them ${aRole(roleVote)}` : ""}. ${
+    form ? `Add ${add} below.` : owner ? "Give somebody this role under People." : `Ask an owner of this workspace to add ${add}.`}${
+    required === 1 ? " Later parts need two people." : ""}`;
+  return { now, ...(why && { why }), ...(form ? { people: true, known, audit: roles.length > 0 && !roles.includes("APPROVER") }
+    : owner ? { act: { label: "Open People", href: "./users" } } : {}) };
 }
 
 /** The primary action: one button (or link) per screen; a4.js moves to or presses the page control it names. */
@@ -523,7 +521,7 @@ export function renderStartHere(ctx, dress = null) {
         </div></div>`
       : second ? `<div class="a4-second-people" data-a4-second="${esc(second)}"><div hidden data-a4-second-fallback>${firstPeople}</div></div>` : firstPeople,
     buttons: `${primary(move.act, move.also, "a4-primary", hold)}${primary(move.other, null, "secondary")}`,
-    invite: move.people ? `${inviteForm(ctx, "people", move.known)}<p class="muted">${NOT_INDEPENDENT}.</p>` : "",
+    invite: move.people ? inviteForm(ctx, "people", move.known, move.audit) : "",
     folds: `${move.how ? fold("How to release it", `<p class="muted">${esc(move.how).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`, "how") : ""}
       ${move.why ? fold("Tell me more", `<p class="muted">${esc(move.why)}</p>`, "why") : ""}
       ${live && !move.effect ? fold("Who must approve?", renderWhoApproves(ctx, live, move.people === true), "who") : ""}

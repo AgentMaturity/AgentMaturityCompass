@@ -12,7 +12,10 @@ const draw = (patch: object = {}) => dress({ ...ctx, ...patch }, { move: { act: 
 test("the request shows the current rule and opens the rest, including separate votes", () => {
   const page = draw();
   expect(page).toContain("&lt;b&gt; or you can decide.");
-  expect(page).toMatch(/<summary>[^<]*1 person[^<]*approver or owner[^<]*4 days[^<]*second/i);
+  expect(page).toContain("<summary>1 person (approver or owner) · 4 days.</summary>");
+  const signOff = (regulated: boolean) => draw({ stage: "adapt", project: { ...ctx.project, stage: "adapt", step: "reviewed", regulated } });
+  expect(signOff(true)).toContain("<summary>2 people (auditor or owner), including an auditor · 1 day. Then a second yes.</summary>");
+  expect(signOff(false)).toContain("including an auditor · 1 day.</summary>");
   expect(page).toContain("including an auditor");
   expect(page).toContain("1 day.");
   expect(page).toContain("3 people");

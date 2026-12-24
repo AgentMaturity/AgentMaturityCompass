@@ -273,6 +273,16 @@
   display: block;
 }
 
+.m-q .a4-invite [type="checkbox"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.m-q .a4-invite [data-a4-action="invite-member"] {
+  margin: 10px 0 14px;
+}
+
 .m-origin {
   margin: 16px 0 0;
   color: var(--ink-2);

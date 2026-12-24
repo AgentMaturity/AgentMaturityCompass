@@ -80,7 +80,7 @@ describe("the press and what it does", () => {
     pending.readiness.deciders = { gate: "direction", gateId: "g", count: 2, people: ["Mia", "Jon"] };
     expect(boxText(pending, {})).toContain("One person still has to say yes: Mia or Jon.");
     pending.readiness.gates.direction.approvals = 0;
-    expect(boxText(pending, {})).toContain("Two people still have to say yes: Mia or Jon.");
+    expect(boxText(pending, {})).toContain("Two people still have to say yes: Mia and Jon.");
     pending.readiness.deciders.gateId = "other";
     expect(boxText(pending, {})).not.toContain("Mia");
     expect(boxText(waiting(), {})).toMatch(/^1 of 2 said yes\. The request ends on 24 December/);

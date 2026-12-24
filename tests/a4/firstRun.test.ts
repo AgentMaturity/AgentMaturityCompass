@@ -87,7 +87,7 @@ describe("What to do now: one next step per screen", () => {
       expect(move(c).act).toBeUndefined();
       expect(start.renderStartHere(c as never)).not.toContain('name="inviteUsername"');
     }
-    expect(move(ctx({ project: p }, lone)).now).toContain("Ask a workspace owner");
+    expect(move(ctx({ project: p }, lone)).now).toContain("Ask an owner of this workspace");
     const withCandidate = move(ctx({ ...owner, members: { candidates: [{ principalKey: "LOCAL_USER:u2", username: "alice" }] } }, lone));
     expect(withCandidate.act?.focus).toBe("li[data-principal] select");
     expect(move(ctx({ project: p })).act).toMatchObject({ label: "Ask for plan approval", press: "request-direction" });
@@ -110,8 +110,7 @@ describe("What to do now: one next step per screen", () => {
     const readiness = { gates: { completion: { gateId: "g4", status: "PENDING", approvals: 0, required: 2 } },
       items: [item("sod", { reasonCodes: ["QUORUM_UNREACHABLE", "ELIGIBLE:1", "REQUIRED:2"] })] };
     const m = move(ctx({ stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }), gates: [{ gateId: "g4", request: { rolesAllowed: ["APPROVER", "OWNER"] } }] }, readiness));
-    expect(m.now).toContain("needs 2 different people other than whoever wrote, built or asked for this step");
-    expect(m.now).toContain("Only 1 can approve it now");
+    expect(m.now).toBe("Two other people have to say yes: approvers or owners. Ask an owner of this workspace to add somebody.");
   });
   test("a requirement that holds the step comes first, with its own button when a card has one", () => {
     const readiness = { gates: { completion: { gateId: "g5", status: "QUORUM_MET" } },
@@ -314,7 +313,7 @@ describe("starting an agent project from an Industry Pack (2026-11-14)", () => {
     const waiting = { items: [alone], allowed: { requestGate: { reasonCodes: ["sod.self_provisioned"] } } };
     const p = project({ step: "proposed" });
     const m = move(ctx({ project: p }, waiting));
-    expect(m.now).toContain("Ask a workspace owner");
+    expect(m.now).toContain("Ask an owner of this workspace");
     expect(m.now).not.toContain("acknowledges");
     expect(m.act).toBeUndefined();
     const ready = ctx({ project: p, me: { roles: ["OWNER"] }, allowed: { addMember: { allowed: true } } }, waiting);

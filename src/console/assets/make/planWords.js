@@ -200,8 +200,8 @@ export function whoCan(ctx, gate = null) {
   const { count } = row;
   if (!Number.isSafeInteger(count)) return "AMC cannot say who may decide here right now.";
   if (!count) return "Nobody can decide here right now.";
-  const names = listed(voters(ctx), "or");
   const left = gate ? gate.required - gate.approvals : 0;
+  const names = listed(voters(ctx), left === count ? "and" : "or");
   if (names && left > 0 && left <= count) {
     const need = left === 1 ? "One person still has" : `${left === 2 ? "Two" : left} people still have`;
     return `${need} to say yes: ${names}.`;
@@ -225,16 +225,16 @@ export function approvalRules({ stage, project }) {
   const rules = list(project.gateRules);
   const kind = ["built", "reviewed", "completion_approved"].includes(project.step) ? "completion" : "direction";
   const active = rules.find(row => row.stage === stage && row.gate === kind);
-  const live = rules.find(row => row.stage === "activate" && row.gate === "direction");
   if (!active) return null;
   const line = row => {
     const role = row.roleVote?.toLowerCase();
     const include = role ? `, including ${/^[aeiou]/.test(role) ? "an" : "a"} ${role}` : "";
     return `${peopleNeeded(row)}${include} · ${row.days} ${row.days === 1 ? "day" : "days"}.`;
   };
-  const liveLine = live && live !== active ? (live.second ? " Go live needs a second yes." : " Go live has no second request.") : "";
+  // Every other step stands in the list below this line, with its own second yes.
+  const twice = active.second && (active.second.when !== "strict" || project.regulated !== false);
   return {
-    summary: `${line(active)}${active.second ? " " + secondWords(active) : ""}${liveLine}`,
+    summary: `${line(active)}${twice ? " Then a second yes." : ""}`,
     all: rules.map(row => `${QUARTERS[row.stage]} ${row.gate === "direction" ? "plan" : "sign-off"} · ${line(row)} ${secondWords(row)}`)
   };
 }

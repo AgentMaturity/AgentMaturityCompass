@@ -164,21 +164,23 @@ function step(ctx, { move, plain }) {
   const votes = here && (second === "vote" || Boolean(move.act?.focus?.startsWith(".a4-approvals")));
   const reason = closed && list(closed.decisions).at(-1), asks = second === "wait" || gate?.status === "PENDING" && !votes && askedByMe(ctx, gate);
   const paused = ctx.project.hold && ctx.project.stage !== "retired";
-  const title = paused ? "Paused" : here && (run?.title ?? SECOND[second] ?? (move.known ? "Who says yes?" : own?.[0] ?? (votes ? "Say yes or no" : TITLES[gate?.status]) ?? (reason?.reason ? "What was said" : gaps.brief ? "These answers are still missing"
+  const title = paused ? "Paused" : here && (run?.title ?? SECOND[second] ?? (move.people ? "Who says yes?" : own?.[0] ?? (votes ? "Say yes or no" : TITLES[gate?.status]) ?? (reason?.reason ? "What was said" : gaps.brief ? "These answers are still missing"
     : ctx.project.step !== "asked" ? "" : move.act?.press === "understand" && !ctx.stageRevision ? "Start this part" : move.act ? "" : "Somebody else is next")));
   const again = closed && ctx.stage === "aspire" && move.act?.focus?.startsWith("form[data-a4-answers]");
   const text = paused ? "Nothing can change until an owner starts it again, with a reason." : own?.[1] ?? (again ? "A new answer makes a new plan. Then you ask for approval again." : (here && boxText(ctx, move)) || move.now);
+  const rules = here && (press?.chain.some(name => name.startsWith("request-")) || move.act?.press === "open-effect" || ctx.readiness?.nextGate) && rulesOf(ctx);
   return html`<h2 id="a4StartTitle" tabindex="-1">${title || plain}</h2>
     ${reason?.reason && html`<blockquote dir="auto"><p>${reason.reason}</p><footer>${reason.username ?? "A person"}, ${day(reason.ts)}</footer></blockquote>`}
     <p class="a4-now"${move.keep && html` data-a4-keep="${move.keep}"`}>${gaps.brief ? gaps.ids.length > 3 ? "Nobody can say yes before AMC knows more. It asks you one short question after the other."
       : `Nobody can say yes before you have said it: ${gaps.ids.map((id) => QUESTION_LABELS[id]?.[0] ?? id).join(" ")}` : text}</p>
-    ${here && !press && !move.known && !second && gate?.status !== "PENDING" && ctx.readiness?.deciders && html`<p>${whoCan(ctx)}</p>`}
-    ${here && (press?.chain.some(name => name.startsWith("request-")) || move.act?.press === "open-effect" || ctx.readiness?.nextGate) && rulesOf(ctx)}
+    ${here && !press && !move.known?.length && !second && gate?.status !== "PENDING" && ctx.readiness?.deciders && html`<p>${whoCan(ctx)}</p>`}
+    ${!move.people && rules}
     ${slot("saved")}${slot("access")}${slot("people")}
     ${asks && html`<p class="m-msg" dir="auto">${message(ctx)}</p><p class="tiny">AMC cannot send plan requests to Teams or by mail yet. Send this yourself.</p>`}
+    ${move.people && slot("invite")}
     ${votes ? votePlace(second && move.act.focus) : run ? runActs(move) : html`<div class="actions">${gaps.brief || again ? btn(again ? "Change my answers" : "Answer them", { to: briefOf(ctx), go: true }) : press && here ? chainButton(press)
       : asks ? btn("Copy the message", { act: "m-copy", go: true }) : slot("buttons")}${editPart(ctx)}</div>`}
-    ${slot("invite")}${!own && slot("folds")}`;
+    ${move.people && rules}${!own && slot("folds")}`;
 }
 
 /** Where the field for the reason and the answers go. `from`: the field of a second question, in the card that owns it. */

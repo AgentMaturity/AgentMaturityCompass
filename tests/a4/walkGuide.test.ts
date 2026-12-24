@@ -93,17 +93,15 @@ describe("an approval the project's people cannot reach is said before anyone as
     const c = ctx({ stage: "adapt", project: project({ stage: "adapt", step: "reviewed" }), allowed: { addMember: { allowed: true, reasonCodes: [] } } },
       { nextGate: { gate: "completion", required: 2, rolesAllowed: ["OWNER", "AUDITOR"], roleVote: "AUDITOR", eligible: 0 } });
     const m = move(c);
-    expect(m.now).toContain("needs 2 different people other than whoever wrote, built or asked for this step");
-    expect(m.now).toContain("one of them must be an auditor");
-    expect(m.now).toContain("Add 2 people below");
-    expect(m.now).toContain("an owner or an auditor");
-    expect(m.act?.label).toBe("Add a person");
+    expect(m.now).toBe("Two other people have to say yes: owners or auditors, at least one of them an auditor. Add 2 people below.");
+    expect(m).toMatchObject({ people: true, known: [], audit: true });
+    expect(m.act).toBeUndefined();
     const html = start.renderStartHere(c as never);
     expect(html).toContain('name="inviteUsername"');
     expect(html).toContain('name="inviteAuditor"');
     expect(html).not.toMatch(/name="inviteAuditor"[^>]*checked/);
-    expect(html).toContain("Also let this person audit the workspace");
-    expect(html).toContain('data-a4-action="invite-member"');
+    expect(html).toContain("This person may audit this workspace. Without that, their yes does not count here.");
+    expect(html).toContain('data-a4-action="invite-member" class="a4-primary"');
     expect(html).not.toContain("Ask for sign-off");
   });
 
@@ -118,7 +116,8 @@ describe("an approval the project's people cannot reach is said before anyone as
     const readiness = { gates: { completion: { gateId: "g4", status: "PENDING", approvals: 0, required: 2 } },
       items: [{ id: "sod", status: "WAITING", reasonCodes: ["QUORUM_UNREACHABLE", "ELIGIBLE:1", "REQUIRED:2"], mandatory: true, acknowledged: null, nextAction: null }] };
     const m = move(ctx({ allowed: { addMember: { allowed: true } }, stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }), gates: [{ gateId: "g4", request: { rolesAllowed: ["APPROVER"] } }] }, readiness));
-    expect(m.now).toContain("Only 1 can approve it now. Add 1 person below.");
+    expect(m.now).toBe("Two other people have to say yes: approvers. Add one person below.");
+    expect(m.audit).toBe(false);
     expect(m.why).toContain("cancels this request");
   });
 
@@ -148,7 +147,7 @@ describe("an approval the project's people cannot reach is said before anyone as
 
   test("someone who is not an owner is told to ask one, with no form", () => {
     const c = ctx({ me: { userId: "u2", roles: ["APPROVER"] } }, { nextGate: { gate: "direction", required: 1, rolesAllowed: ["APPROVER"], roleVote: null, eligible: 0 } });
-    expect(move(c).now).toContain("Ask a workspace owner to add them");
+    expect(move(c).now).toContain("Ask an owner of this workspace to add somebody.");
     expect(start.renderStartHere(c as never)).not.toContain("inviteUsername");
   });
 
@@ -194,11 +193,12 @@ describe("an approval the project's people cannot reach is said before anyone as
     const c = ctx({ stage: "adapt", project: project({ stage: "adapt", step: "reviewed" }), allowed: { addMember: { allowed: true } } },
       { nextGate: { gate: "completion", required: 2, rolesAllowed: ["OWNER", "AUDITOR"], roleVote: "AUDITOR", eligible: 2, missingRoleVotes: ["AUDITOR"] } });
     const m = move(c);
-    expect(m.now).toContain("Nobody here can answer as an auditor yet.");
-    expect(m.now).toContain("People");
-    expect(m.people).toBe(true);
-    expect(m.act?.href).toBe("./users");
-    expect(m.now).not.toContain("Add 1 person");
+    expect(m.now).toBe("Two other people have to say yes: owners or auditors, at least one of them an auditor. Add an auditor below.");
+    expect(m).toMatchObject({ people: true, audit: true });
+    const owners = move({ ...c, readiness: { ...c.readiness, nextGate: { gate: "completion", required: 1, rolesAllowed: ["OWNER"], roleVote: null, eligible: 0 } } } as never);
+    expect(owners.now).toContain("Give somebody this role under People.");
+    expect(owners.act?.href).toBe("./users");
+    expect(owners.people).toBeUndefined();
   });
 
   test("a recorded vote does not count as another available reviewer", () => {
@@ -206,7 +206,7 @@ describe("an approval the project's people cannot reach is said before anyone as
       decisions: [{ username: "sam", decision: "APPROVE_EXECUTE" }] };
     const c = ctx({ stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }), gates: [gate], me: { roles: ["APPROVER"] } },
       { gates: { completion: gate }, items: [{ id: "sod", status: "WAITING", reasonCodes: ["QUORUM_UNREACHABLE", "ELIGIBLE:1", "REQUIRED:2"] }] });
-    expect(move(c).now).toContain("1 approval recorded. Nobody else here can approve it yet.");
+    expect(move(c).now).toBe("1 of 2 said yes. One other person has to say yes: an approver or an owner. Ask an owner of this workspace to add somebody.");
     expect(start.renderWhoApproves(c as never, gate)).toContain("0 other reviewers can approve");
   });
 
@@ -238,7 +238,7 @@ describe("an approval the project's people cannot reach is said before anyone as
     const html = start.renderWhoApproves(c as never, gate);
     expect(html).not.toContain("1 other reviewer can approve");
     expect(html).toContain("An auditor still needs to approve");
-    expect(move(c).now).toContain("as an auditor");
+    expect(move(c).now).toMatch(/^1 of 2 said yes\..* add an auditor\.$/);
   });
 
   test("an available request includes the number of reviewers before the user sends it", () => {
@@ -376,8 +376,7 @@ test("Adapt's context probe comes before the completion request, so it never can
 
 test("a one-approval step says that later steps need two such people", () => {
   const m = move(ctx({ allowed: { addMember: { allowed: true } } }, { nextGate: { gate: "direction", required: 1, rolesAllowed: ["APPROVER", "OWNER"], roleVote: null, eligible: 0 } }));
-  expect(m.now).toContain("Add 1 person below.");
-  expect(m.now).toContain("Later steps need two reviewers.");
+  expect(m.now).toBe("Somebody else has to say yes: an approver or an owner. Add one person below. Later parts need two people.");
 });
 
 test("a regulated plan with unknown facts sends the person to the first fact to answer, in words", () => {

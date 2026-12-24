@@ -375,7 +375,7 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    one must hold AUDITOR), who cannot approve this one under separation of duties and who has approved so far.
    Before you ask for approval, the panel shows how many reviewers you need. A workspace owner with permission to add
    members can invite people right there. AMC adds the person to the project. A new account gets approval access and
-   a first password shown once. Select **Also let this person audit the workspace** only if that person should have
+   a first password shown once. Select **This person may also audit this workspace** only if that person should have
    audit access too. The last approval in **Fit it to your rules** needs two eligible owners or auditors, including
    at least one auditor. Existing accounts keep their roles and password. Owners can review roles in **Users**.
    An approver's Home opens with "An approval waits for you" and a button to it. On a practice project, while self-approval is open, the panel and the
@@ -589,7 +589,7 @@ person can sign in, the risk level governs again and nobody approves their own w
 The project view reports `practice` (opened as practice), `practiceActive` and `regulated`. Do not use a practice
 project for real work. Self-approval counts once, so with the default policy one person alone gets as far as building in
 Assemble (Aspire's two approvals and Assemble's direction approval): Assemble's completion and every later gate need two
-approvers, and the panel beside the plan then says how many people the approval needs and offers Add a person right there.
+approvers, and the panel beside the plan then says how many people the approval needs and lets an owner add them right there.
 
 **Adding the second person.** A signed-in workspace OWNER can use `POST /api/v1/a4/people` with a `clientRequestId`,
 a `username`, an optional `fullName` and `workspaceRoles`. Choose `["OPERATOR"]` for chat and agent work, `["VIEWER"]` for somebody who only looks, or `["APPROVER"]`, `["AUDITOR"]` or both for reviews. AMC shows the first password once.

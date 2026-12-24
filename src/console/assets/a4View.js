@@ -837,8 +837,8 @@ export function knownReviewers(ctx, rolesAllowed) {
     .filter((person) => !members.has(person.principalKey) && person.workspaceRoles?.some((role) => rolesAllowed.includes(role)));
 }
 
-/** Each new account can approve. Audit access is a separate choice. An existing account always keeps its roles. */
-export function inviteForm(ctx, card, known = []) {
+/** Each new account can approve. Audit access is a separate choice, also where a step cannot do without it (`audit`). An existing account always keeps its roles. */
+export function inviteForm(ctx, card, known = [], audit = false) {
   if (!canInvite(ctx)) return "";
   const quick = card === "people";
   const rows = list(known.map((person) => `<li data-principal="${esc(person.principalKey)}"><input type="hidden" name="role" value="approver" />
@@ -848,10 +848,10 @@ export function inviteForm(ctx, card, known = []) {
     ${known.length ? `${rows}<details class="more-info" data-a4-open="invite:new"><summary>Somebody without an account here</summary>` : ""}
     ${quick ? "" : "<h4>Invite someone new</h4>"}
     <label>Their user name <input name="inviteUsername" autocomplete="off" maxlength="64" /></label>
-    <p class="muted">New accounts can approve steps. AMC shows the first password once. Existing accounts keep their roles and password.</p>
-    <label><input type="checkbox" name="inviteAuditor" /> Also let this person audit the workspace (new accounts only)</label>
-    <p class="muted">${AUDIT_RULE}</p>
-    ${actionButton(quick ? "Add this person" : "Invite", "invite-member", ctx.allowed.addMember)}${known.length ? "</details>" : ""}</div>`;
+    <label><input type="checkbox" name="inviteAuditor"${audit ? " data-needed" : ""} /> ${audit ? "This person may audit this workspace. Without that, their yes does not count here." : "This person may also audit this workspace."}</label>
+    ${audit ? "" : `<p class="muted">${AUDIT_RULE}</p>`}
+    ${actionButton(quick ? "Add this person" : "Invite", "invite-member", ctx.allowed.addMember, quick && !known.length ? 'class="a4-primary"' : "")}
+    <p class="muted">AMC makes an account and shows its first password once. An account that is already here keeps its roles and its password.</p>${known.length ? "</details>" : ""}</div>`;
 }
 
 export function renderMembers(ctx) {
