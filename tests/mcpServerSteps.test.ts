@@ -79,7 +79,7 @@ test("the owner tries, switches and removes a program on the page, and nobody el
       request(`/api/v1/mcp/servers/${encodeURIComponent(name)}/${what}`, { body, ...more });
 
     // Nobody else, from nowhere else, and not from a page of somebody else.
-    for (const [what, body] of [["try", { sha256 }], ["switch", { sha256, to: "off" }], ["remove", { sha256, password }]] as const) {
+    for (const [what, body] of [["try", { sha256 }], ["switch", { sha256, to: "off" }], ["remove", { sha256, password }], ["sign-out", { sha256 }]] as const) {
       expect((await step(what, body, { identity: "other" })).status, what).toBe(403);
       expect((await step(what, body, { headers: { "x-forwarded-for": "10.0.0.9" } })).status, what).toBe(403);
       expect((await step(what, body, { headers: { origin: undefined } })).status, what).toBe(403);

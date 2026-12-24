@@ -102,4 +102,33 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Tool programs", { tim
       }, { colorScheme }, { instead: (path, method, ...rest) => path === "/api/v1/mcp/servers" ? { status: 200, body: { ok: true, data: base.mcp } } : answer(path, method, ...rest) });
     } finally { await browser.close(); }
   });
+
+  test("sign out names the other program first, and Stay signed in changes nothing", async () => {
+    const browser = await startBrowser(), sent: unknown[] = [];
+    const service = (id: string) => ({ ...notes, id, transport: "streamable-http", runs: "https://notion.example/mcp", keys: [], signedIn: true });
+    try {
+      await withLook(browser, async ({ page: tab, console: home, trouble }) => {
+        await tab.route("**/api/v1/mcp/servers/**", (route) => {
+          const body = route.request().postDataJSON() as { sure?: boolean };
+          sent.push(body);
+          return route.fulfill({ json: { ok: true, data: { state: body.sure ? "signed-out" : "asks", others: ["wiki"], ...(body.sure ? { recorded: true } : {}) } } });
+        });
+        await tab.goto(`${home}/integrations?view=servers&name=user%3Apages`);
+        const out = tab.getByRole("button", { name: "Sign out" }), box = tab.getByRole("dialog");
+        await out.press("Enter");
+        await box.getByText("wiki uses the same sign-in, so it ends there too.").waitFor();
+        await box.getByRole("button", { name: "Stay signed in" }).press("Enter");
+        await box.waitFor({ state: "hidden" });
+        expect(sent).toEqual([{ sha256 }]);
+        await out.press("Enter");
+        await box.getByRole("button", { name: "Sign out" }).press("Enter");
+        await tab.getByText("You are signed out of pages on this computer.").first().waitFor();
+        await tab.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+        expect(sent).toEqual([{ sha256 }, { sha256 }, { sha256, sure: true }]);
+        await tab.getByRole("link", { name: "Tool programs" }).click();
+        await tab.getByText("Wants a sign-in.").nth(1).waitFor();
+        expect(trouble).toEqual([]);
+      }, { colorScheme: "dark" }, { instead: (path, method, ...rest) => path === "/api/v1/mcp/servers" ? { status: 200, body: { ok: true, data: { servers: [service("pages"), service("wiki")].map((one) => ({ ...one, signedIn: !sent.some((body) => (body as { sure?: boolean }).sure) })), problems: [] } } } : answer(path, method, ...rest) });
+    } finally { await browser.close(); }
+  });
 });

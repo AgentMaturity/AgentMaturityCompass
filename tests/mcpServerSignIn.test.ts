@@ -114,6 +114,25 @@ it("a service that wants more rights later says which, and one that knows only i
   await nativeMcpSignIns({ workspace: folder }).remove(new URL(service.address));
   service.knowsOnlyItsOwn();
   expect((await page.post("sign-in", { word: await wanted(page, "other"), tell: true })).data).toMatchObject({ state: "failed", why: expect.stringContaining("signs in only programs that it knows") });
+  // What goes wrong inside the protocol is told in plain words, without a command of the terminal.
+  service.breaks();
+  expect((await page.post("sign-in", { word: await wanted(page, "third"), tell: true })).data).toMatchObject({ state: "failed",
+    why: "AMC and this service could not agree on a way to sign in. Nothing changed. Ask the service for a key, and add it with that key." });
+}, 120_000);
+
+it("two programs share a sign-in, so signing out names the other one before anything ends", async () => {
+  const folder = f.folder("a"), page = mcpPage(folder);
+  for (const name of ["pages", "wiki"]) {
+    const open = (await page.post("sign-in", { word: await wanted(page, name), tell: true })).data;
+    await browser(open.address);
+    const { word, seen } = await news(page, open.word, open.address);
+    expect((await page.post("allow", { word, seen, tools: [{ name: "find_page", kind: "WRITE_LOW" }] })).data).toMatchObject({ name: `user:${name}`, on: true });
+  }
+  const { sha256 } = (await page.list()).find(({ id }) => id === "pages"), both = async () => (await page.list()).map(({ id, signedIn }) => [id, signedIn]).sort();
+  expect((await page.post("user%3Apages/sign-out", { sha256 })).data).toEqual({ state: "asks", others: ["wiki"] });
+  expect(await both()).toEqual([["pages", true], ["wiki", true]]);
+  expect((await page.post("user%3Apages/sign-out", { sha256, sure: true })).data).toEqual({ state: "signed-out", others: ["wiki"], recorded: true });
+  expect(await both()).toEqual([["pages", false], ["wiki", false]]);
 }, 120_000);
 
 it("nobody comes back in five minutes", async () => {

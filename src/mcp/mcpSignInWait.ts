@@ -23,14 +23,17 @@ interface Job { readonly look: McpLook; readonly name: string; readonly userId: 
 const jobs = new Map<string, Job>();
 
 const AGAIN = "Press Sign in to start again.";
-/** Why it did not work, for the page. These are AMC's own sentences (oauth/authorize.ts), which name the parts of the protocol. */
+/** Why it did not work, for the page. AMC's own sentences (src/mcp/oauth) name parts of the protocol and commands, so none of them goes on as it is. */
 function why(error: unknown): string {
   const said = whyMcpFailed(error instanceof McpReviewStopped ? error.cause : error);
   if (/not completed in time/.test(said)) return `Nobody finished the sign-in, so nothing changed. ${AGAIN}`;
   if (/did not grant access/.test(said)) return `The service did not let AMC in, or you said no there. Nothing changed. ${AGAIN}`;
   if (/expected state|issuer \(iss\)|no authorization code/.test(said)) return `The answer did not belong to the sign-in that you started, so AMC threw it away. ${AGAIN}`;
   if (/no dynamic client registration/.test(said)) return "This service signs in only programs that it knows, and it does not know AMC. Ask the service for a key, and add it with that key.";
-  return `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+  if (/failed or timed out|could not be read/.test(said)) return `AMC could not reach the sign-in of this service. Check your internet connection. ${AGAIN}`;
+  if (/private or non-public/.test(said)) return "The sign-in of this service leads to an address inside a private network, so AMC did not go there. Nothing changed.";
+  if (/request refused|token was refused|with its tools/.test(said)) return `The service did not show its tools after the sign-in. ${AGAIN}`;
+  return "AMC and this service could not agree on a way to sign in. Nothing changed. Ask the service for a key, and add it with that key.";
 }
 
 /** Begins, and comes back as soon as there is something for the person: the address, the question about the name, or an end. */

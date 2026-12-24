@@ -5,13 +5,14 @@ import type { AddressInfo } from "node:net";
 export const ACCESS = "synthetic-access-for-the-practice-service", REFRESH = "synthetic-refresh-for-the-practice-service";
 export async function practiceService() {
   const seen: string[] = [];
-  let origin = "", registers = true, more = false, given = ["read_pages", "write_pages"];
+  let origin = "", registers = true, more = false, broken = false, given = ["read_pages", "write_pages"];
   const wrong: Record<string, string> = {};
   const server: Server = createServer((request, response) => {
     void (async () => {
       let body = ""; for await (const chunk of request) body += String(chunk);
       const url = new URL(request.url ?? "/", origin), at = `${request.method} ${url.pathname}`; seen.push(at);
       const reply = (status: number, value?: unknown, headers: Record<string, string> = {}) => { response.writeHead(status, { connection: "close", ...(value === undefined ? {} : { "content-type": "application/json" }), ...headers }); response.end(value === undefined ? undefined : JSON.stringify(value)); };
+      if (broken && at.startsWith("GET /.well-known")) return reply(500);
       if (at === "GET /prm") return reply(200, { resource: `${origin}/mcp`, authorization_servers: [`${origin}/issuer`] });
       if (at === "GET /.well-known/oauth-authorization-server/issuer") return reply(200, { issuer: `${origin}/issuer`, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`,
         ...(registers ? { registration_endpoint: `${origin}/register` } : {}), response_types_supported: ["code"], code_challenge_methods_supported: ["S256"], authorization_response_iss_parameter_supported: true });
@@ -36,7 +37,7 @@ export async function practiceService() {
   });
   await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { address: `${origin}/mcp`, seen, knowsOnlyItsOwn: () => { registers = false; }, wantsMore: () => { more = true; },
+  return { address: `${origin}/mcp`, seen, knowsOnlyItsOwn: () => { registers = false; }, wantsMore: () => { more = true; }, breaks: () => { broken = true; },
     /** What the way back carries instead: another state, or an error. */
     answersWith: (instead: Record<string, string>) => { for (const name of Object.keys(wrong)) delete wrong[name]; Object.assign(wrong, instead); }, close: () => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }) };
 }

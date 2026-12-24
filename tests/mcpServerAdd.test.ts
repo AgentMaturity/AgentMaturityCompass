@@ -114,7 +114,7 @@ test("nobody else starts or saves anything, and no other command gets in between
   try {
     const plan = { ...mine, keys: [] }, { word } = (await post("plan", plan)).data;
     for (const more of [{ identity: "other" }, { identity: "nobody" }, { headers: { "x-forwarded-for": "10.0.0.9" } }, { headers: { origin: undefined } }, { headers: { "x-amc-native-csrf": undefined } }]) {
-      for (const [step, body] of [["plan", plan], ["text", { text: "{}" }], ["key", { word, name: "A", value: "b" }], ["look", { word, password }], ["allow", { word, seen: "x", tools: [] }]] as const) {
+      for (const [step, body] of [["plan", plan], ["text", { text: "{}" }], ["key", { word, name: "A", value: "b" }], ["look", { word, password }], ["allow", { word, seen: "x", tools: [] }], ["sign-in", { word, tell: true }], ["waiting", { word }]] as const) {
         expect([401, 403], step).toContain((await post(step, body, more)).status);
       }
     }
@@ -122,6 +122,8 @@ test("nobody else starts or saves anything, and no other command gets in between
     expect((await studio.request("/api/v1/mcp/servers/look", { method: "GET" })).status).toBe(404);
     expect((await post("look", { word, password, command: "sh" })).status).toBe(400);
     expect((await post("look", { word: "A".repeat(32), password })).code).toBe("MCP_LOOK_ENDED");
+    expect((await post("sign-in", { word })).code).toBe("MCP_NO_SIGN_IN");
+    expect((await post("waiting", { word })).code).toBe("MCP_SIGN_IN_ENDED");
     expect(existsSync(join(workspace, "starts.log"))).toBe(false);
     const twice = await Promise.all([post("look", { word, password }), post("look", { word, password })]);
     expect(twice.map(({ status }) => status).sort()).toEqual([200, 409]);
