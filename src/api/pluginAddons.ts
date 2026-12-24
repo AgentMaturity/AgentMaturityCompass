@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { SKILLS_COUNT } from "../extensions/whenItCounts.js";
+import { readNativeAddons } from "../plugins/nativeAddons.js";
 import { fetchFrom, readAddress, type GitAddress } from "../skills/gitAddress.js";
 import { fetchRow, NOTHING, planPluginKeeping, planPluginRemoval, planPluginSwitch, readPlugins, refuseAddonDecisions, whatIsIn, type AddonStep, type FoundPlugin } from "../skills/pluginDesk.js";
 import type { FetchedPlugin, PickedFiles } from "../skills/pluginGitFetch.js";
@@ -19,7 +20,7 @@ const from = { address: z.string().min(1).max(2_200), version: z.string().max(10
 const lookBody = z.strictObject({ ...from, password }), addBody = z.strictObject({ ...from, mark, password });
 const decisionBody = z.strictObject({ decision: z.enum(["on", "off", "remove"]), name, mark, password });
 
-const overview = async (workspace: string): Promise<Record<string, unknown>> => ({ plugins: await readPlugins(workspace), counts: SKILLS_COUNT });
+const overview = async (workspace: string): Promise<Record<string, unknown>> => ({ plugins: await readPlugins(workspace), native: readNativeAddons(workspace), counts: SKILLS_COUNT });
 
 /** Rows and steps in the name of one owner, for add-ons and for skills from an address. `carryOut` is false when the sign-in ended. */
 export function addonDecisions(context: OwnerRouteContext, owner: LocalOwner) {

@@ -30,6 +30,9 @@ export const pluginRegistryIndexSchema = z.object({
   plugins: z.array(
     z.object({
       id: pluginIdSchema,
+      /** Words for a person to choose by. A place writes them only when asked: an AMC from before them refuses its list then. */
+      name: z.string().min(1).max(200).optional(),
+      about: z.string().min(1).max(2_000).optional(),
       versions: z
         .array(
           z.object({

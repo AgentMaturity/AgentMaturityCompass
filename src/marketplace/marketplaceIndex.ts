@@ -10,6 +10,7 @@ import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
 import { listPolicyPacks } from "../policyPacks/builtInPacks.js";
 import { browseRegistry, registryTrust } from "../plugins/pluginRegistryClient.js";
 import { listInstalledPlugins, loadSignedPluginRegistriesConfig } from "../plugins/pluginApi.js";
+import { resolvePluginRegistryBase } from "../plugins/pluginStore.js";
 import {
   getRatingStats,
   getFeatured,
@@ -84,7 +85,7 @@ function mapRiskTier(tier: string): "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" {
 
 export async function buildCatalog(
   workspace: string,
-  opts?: { includeRemote?: boolean }
+  opts?: { includeRemote?: boolean; /** Hears of each place that gave no list. */ onUnreachable?: (place: string) => void }
 ): Promise<MarketplaceCatalogEntry[]> {
   ensureMarketplaceStore(workspace);
 
@@ -138,7 +139,7 @@ export async function buildCatalog(
 
       for (const reg of registriesConfig.pluginRegistries.registries) {
         try {
-          const index = await withWorkspaceScope(workspace, () => browseRegistry({ registryBase: reg.base, trust: registryTrust(reg.pinnedRegistryPubkeyFingerprint) }));
+          const index = await withWorkspaceScope(workspace, () => browseRegistry({ registryBase: resolvePluginRegistryBase(reg.base, workspace), trust: registryTrust(reg.pinnedRegistryPubkeyFingerprint) }));
           for (const plugin of index.plugins) {
             const latestVersion = plugin.versions[plugin.versions.length - 1];
             if (!latestVersion) continue;
@@ -147,9 +148,9 @@ export async function buildCatalog(
             const inst = installedMap.get(plugin.id);
             const entry: MarketplaceCatalogEntry = {
               id: entryId,
-              name: plugin.id,
+              name: plugin.name ?? plugin.id,
               version: latestVersion.version,
-              description: `Plugin ${plugin.id} from registry ${reg.id}`,
+              description: plugin.about ?? "This place says nothing about it.",
               category: "other" as PackCategory,
               source: "registry",
               riskCategory: latestVersion.riskCategory,
@@ -173,7 +174,8 @@ export async function buildCatalog(
             catalog.push(entry);
           }
         } catch {
-          // individual registry failure is non-fatal
+          // The others may answer. Whoever asked says which one did not.
+          opts?.onUnreachable?.(reg.id);
         }
       }
     } catch {
@@ -189,8 +191,9 @@ export async function buildCatalog(
 export async function searchCatalog(
   workspace: string,
   params: MarketplaceSearchParams
-): Promise<{ entries: MarketplaceCatalogEntry[]; total: number }> {
-  let catalog = await buildCatalog(workspace);
+): Promise<{ entries: MarketplaceCatalogEntry[]; total: number; unreachable: string[] }> {
+  const unreachable: string[] = [];
+  let catalog = await buildCatalog(workspace, { includeRemote: params.source !== "builtin", onUnreachable: place => unreachable.push(place) });
 
   // Filter
   if (params.query) {
@@ -243,7 +246,7 @@ export async function searchCatalog(
   const limit = params.limit ?? 50;
   const entries = catalog.slice(start, start + limit);
 
-  return { entries, total };
+  return { entries, total, unreachable };
 }
 
 /* ── Resolve a pack by name (for `amc pack install <name>`) ───── */

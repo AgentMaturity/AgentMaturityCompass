@@ -5,6 +5,7 @@ import { onReturn } from "../self/reads.js";
 import { takePassword } from "../skills/actions.js";
 import { confirmAdd, confirmLook } from "./add.js";
 import { hostOf } from "./facts.js";
+import { nativeActs } from "./native.js";
 import { confirmRemoval, confirmSwitch } from "./view.js";
 
 export const loadAddons = ({ me }) => loadMine(me, "plugins", () => get("addons"));
@@ -12,6 +13,7 @@ const one = (api, name) => api.state.plugins.find(plugin => plugin.name === name
 const ask = (api, box) => api.show(box, { label: "Confirm your decision", look: "ask" });
 
 export const addonActs = {
+  ...nativeActs,
   "p-switch": (name, _, api) => ask(api, confirmSwitch(one(api, name), one(api, name).state === "on")),
   "p-remove": (name, _, api) => ask(api, confirmRemoval(one(api, name))),
   ...writes({

@@ -77,6 +77,7 @@ export function pluginRegistryPublishCli(params: {
   dir: string;
   pluginFile: string;
   registryKeyPath: string;
+  words?: boolean;
 }) {
   return publishPluginToRegistry(params);
 }

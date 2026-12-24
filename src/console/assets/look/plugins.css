@@ -11,6 +11,11 @@ body[data-page=plugins] [data-result] { margin-bottom: 14px; }
 .p-card h3 .s-sw { flex: none; font-size: 16px; letter-spacing: 0; }
 .p-card .actions { margin-top: auto; }
 .lede + :is(p, .facts), .lede + p + .facts { margin-top: 28px; }
+#p-native > * + * { margin-top: 18px; }
+#p-native > h2 + * { margin-top: 8px; }
+#p-native > * + h3 { margin-top: 32px; }
+#p-native > .p-cards + .group { margin-top: 32px; }
+#p-native > .group + .group { margin-top: 0; }
 .p-form { display: grid; gap: 18px; max-width: 760px; margin-top: 32px; }
 .p-form .field-in { display: grid; gap: 6px; font-weight: 600; }
 .p-form .field-in small { font-size: 15px; font-weight: 400; color: var(--ink-2); }

@@ -46,10 +46,13 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+/** A place that does not answer must not keep the others waiting. */
+const LIST_MS = 20_000;
+
 async function readTextFromRegistry(base: string, relPath: string, workspace?: string): Promise<string> {
   if (isHttp(base)) {
     const url = joinUrl(base, relPath);
-    const request: RequestInit = { method: "GET", redirect: "manual" };
+    const request: RequestInit = { method: "GET", redirect: "manual", signal: AbortSignal.timeout(LIST_MS) };
     checkScopedEgress(workspace, "network-tool", url, { dataClasses: null, purpose: null });
     const response = await fetch(url, request);
     if (!response.ok) {

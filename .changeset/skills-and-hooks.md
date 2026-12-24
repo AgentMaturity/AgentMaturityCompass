@@ -22,6 +22,8 @@ The page **Add-ons** shows the plugins for Claude Code that you added: where eac
 
 On the page Skills an owner gets skills from an address at an exact version, or takes one from a folder or a single file of this computer. Each copy waits until somebody reads it. **Save it as a file** gives one away as a `SKILL.md` or a ZIP; AMC refuses when it sees a key in it, and names places that look like a person's address first. New routes: `POST /api/v1/skills/look`, `/skills/take`, `/skills/folder` and `/skills/{name}/file`.
 
+Under Pro, the page **Add-ons** also shows the add-ons for AMC itself as cards: maker, version, place, and what each one changes. **Look for new ones** asks your places and names one that does not answer. You press **Upgrade**, **Remove it** or **Ask to add it** instead of typing names, and **Finish it** appears when enough people said yes in Approvals. `GET /api/v1/addons` has them under `native`, and `GET /api/v1/marketplace/search` returns `unreachable`. `amc plugin registry publish --words` writes a name and a description into the list of a place; an older AMC refuses such a list.
+
 freeze-exception: SH-UI - `amc skills accept` Accept several skills at once, only where AMC read every file and found nothing.
 freeze-exception: SH-UI - `amc skills by-itself` Let an AI start skills by itself, or only when you type a name; for all skills, or for one.
 freeze-exception: SH-UI - `amc skills get` Take skills from a repository at one exact version; each one waits until you read it.

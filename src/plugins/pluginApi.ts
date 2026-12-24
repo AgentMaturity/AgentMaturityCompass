@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { copyFileSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
@@ -7,6 +7,7 @@ import { consumeApprovedExecution, createApprovalForIntent, verifyApprovalForExe
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
 import { assertDistinctPath } from "../utils/pathSafety.js";
 import {
   browseRegistry,
@@ -29,6 +30,7 @@ import {
   pluginInstalledPackagePath,
   pluginsInstalledDir,
   pluginsInstalledLockPath,
+  pluginsPendingDir,
   pluginsRegistriesPath,
   saveInstalledPluginsLock,
   verifyInstalledPluginsLock,
@@ -57,6 +59,24 @@ const pendingPluginActionSchema = z.object({
 });
 
 export type PendingPluginAction = z.infer<typeof pendingPluginActionSchema>;
+
+/** What people say yes to. Their yes holds for these words and for no others. */
+type AskedFor = Omit<PendingPluginAction, "v" | "approvalRequestId" | "intentId" | "agentId" | "createdTs">;
+const askedFor = ({ requestId, action, registryId, registryFingerprint, pluginId, version, packageSha256, publisherFingerprint, riskCategory }: AskedFor): Record<string, unknown> =>
+  action === "install" || action === "upgrade"
+    ? { requestId, action, registryId, registryFingerprint, pluginId, version, sha256: packageSha256, publisherFingerprint, riskCategory }
+    : { requestId, action, pluginId, version };
+
+/** Whether this very request may be carried out now. */
+const approvalOf = (workspace: string, pending: PendingPluginAction): ReturnType<typeof verifyApprovalForExecution> => verifyApprovalForExecution({
+  workspace,
+  approvalId: pending.approvalRequestId,
+  expectedAgentId: pending.agentId,
+  expectedIntentId: pending.intentId,
+  expectedIntentHash: sha256Hex(canonicalize(askedFor(pending))),
+  expectedToolName: `plugin.${pending.action}`,
+  expectedActionClass: "SECURITY"
+});
 
 export function initPluginWorkspace(params: {
   workspace: string;
@@ -358,17 +378,7 @@ export async function requestPluginInstall(params: {
       requestedMode: "EXECUTE",
       effectiveMode: "EXECUTE",
       riskTier: resolved.riskCategory === "CRITICAL" ? "critical" : "high",
-      intentPayload: {
-        requestId,
-        action,
-        registryId,
-        registryFingerprint: resolved.registryFingerprint,
-        pluginId: resolved.pluginId,
-        version: resolved.version,
-        sha256: resolved.sha256,
-        publisherFingerprint: resolved.publisherFingerprint,
-        riskCategory: resolved.riskCategory
-      },
+      intentPayload: askedFor({ ...resolved, requestId, action, registryId, packageSha256: resolved.sha256 }),
       leaseConstraints: {
         routeAllowlist: [],
         modelAllowlist: [],
@@ -489,14 +499,7 @@ export function executePluginRequest(params: {
   outcome: "installed-not-loaded" | "restart-required";
 } {
   const pending = loadPendingAction(params.workspace, params.approvalRequestId);
-  const approvalCheck = verifyApprovalForExecution({
-    workspace: params.workspace,
-    approvalId: pending.approvalRequestId,
-    expectedAgentId: pending.agentId,
-    expectedIntentId: pending.intentId,
-    expectedToolName: `plugin.${pending.action}`,
-    expectedActionClass: "SECURITY"
-  });
+  const approvalCheck = approvalOf(params.workspace, pending);
   if (!approvalCheck.ok) {
     throw new Error(`plugin action approval not executable: ${approvalCheck.error ?? approvalCheck.status ?? "unknown"}`);
   }
@@ -609,4 +612,26 @@ export function pendingPluginRequest(params: {
   } catch {
     return null;
   }
+}
+
+export interface PluginRequest {
+  readonly pending: PendingPluginAction;
+  /** `ready`: enough people said yes. `late`: nobody decided in time. `broken`: its records do not fit together. */
+  readonly state: "waiting" | "ready" | "no" | "late" | "broken";
+  readonly said: number;
+  readonly needed: number;
+}
+
+/** The requests that nobody has finished, newest first. */
+export function listPluginRequests(workspace: string): PluginRequest[] {
+  const dir = pluginsPendingDir(workspace);
+  if (!pathExists(dir)) return [];
+  return readdirSync(dir).filter(file => file.endsWith(".json")).flatMap((file): PluginRequest[] => {
+    const id = file.slice(0, -".json".length), pending = pendingPluginRequest({ workspace, approvalRequestId: id });
+    if (pending === null || pending.approvalRequestId !== id) return [];
+    const { ok, status, quorum } = approvalOf(workspace, pending);
+    if (status === "CONSUMED" || status === "CANCELLED") return [];
+    const state = ok ? "ready" : status === "PENDING" ? "waiting" : status === "DENIED" ? "no" : status === "EXPIRED" ? "late" : "broken";
+    return [{ pending, state, said: quorum?.received ?? 0, needed: quorum?.required ?? 0 }];
+  }).sort((a, b) => b.pending.createdTs - a.pending.createdTs);
 }

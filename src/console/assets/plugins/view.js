@@ -4,6 +4,7 @@ import { facts, lede, link } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
 import { counted, secret } from "../skills/view.js";
 import { day, heading, short, stateWords } from "./facts.js";
+import { nativeSection } from "./native.js";
 
 const toggle = ({ name, state }) => html`<button type="button" class="s-sw" role="switch" id="p-on-${name}" data-act="p-switch" data-val="${name}" aria-checked="${String(state === "on")}"
   aria-label="Use ${name}"><i></i>${state === "on" ? "On" : "Off"}</button>`;
@@ -29,6 +30,7 @@ export function addonsView(s) {
     ${!s.readOnly && html`<div class="actions"${none && html` data-lamp`}>${btn("Add a plugin", { to: "./plugins?add=1", icon: "plus", go: none })}</div>`}
     ${!none && html`<section><h2 class="sr">Plugins for Claude Code</h2><ul class="p-cards">${s.plugins.map(one => card(one, s))}</ul></section>`}
     ${!none && counted(s, "p-again")}
+    ${nativeSection(s)}
     <section class="pro"><h2>In a terminal</h2>${cmd("amc skills plugins", "The same as here")}${cmd("amc skills add-plugin <folder>", "Add one from a folder of this computer")}</section>`;
 }
 

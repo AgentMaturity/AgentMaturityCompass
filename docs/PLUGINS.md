@@ -248,7 +248,20 @@ amc plugin execute --approval-request <id>
 
 ## Console
 
-In **Connections**, switch to **Pro** and choose **Plugins** (`/console/plugins`). Enter the registry and search text, then choose **Browse**. An owner can request **Install**, **Upgrade** or **Remove**. After review in **Approvals**, enter the request ID and choose **Run approved action**. The terminal equivalent is `amc plugin execute --approval-request <id>`. **Show local diff hint** does not check compatibility.
+In **Connections**, open **Add-ons** (`/console/plugins`) and switch to **Pro**. The part **Add-ons for AMC** has one card for each add-on that you have. The card names its maker, its version, the place that it came from and what it changes in AMC.
+
+1. Press **Look for new ones**. AMC asks the places in your signed list then, and not before. A place that gives no answer is named.
+2. Press **Ask to add it**, or on a card **Upgrade** or **Remove it**. AMC fetches the package, checks it and writes a request. Nothing changes yet.
+3. The people who approve decide in **Approvals**. The request on the page Add-ons says what the add-on changes and how many people said yes.
+4. When enough people said yes, press **Finish it**.
+
+In a terminal, step 4 is `amc plugin execute --approval-request <id>`.
+
+What a card says about changes covers only what AMC uses today: ways to start an outside agent, kinds of agents and fields of work, and code. AMC checks the rules, tests, templates and other texts of an add-on, and does not use them yet.
+
+You set the places from a file, with `amc plugin registries-apply --file <file>`. **Show what comes with AMC** lists the tests and rules that AMC brings itself.
+
+A card shows a name and a description when the place writes them into its list: `amc plugin registry publish --words`. An AMC from before this option refuses such a list, so use it once everybody who reads the place has a newer one. Without it, the card shows the short name.
 
 ### Connect a tool or message channel
 
