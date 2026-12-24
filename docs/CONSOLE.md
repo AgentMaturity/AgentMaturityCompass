@@ -83,6 +83,12 @@ AMC opens Home. Under **Settings**, **This computer** you can choose another pag
 
 A press on Home is always Home, and a link that names a page opens that page. Approvals needs an account. Without one, AMC opens Home instead. In a terminal: `amc settings set start.page last-chat`.
 
+## Since you were here
+
+When you come back after more than four hours, Home tells you in a few lines what happened: answers that are ready, requests that ran out of time, what agents changed and what was refused, and a score that moved. Each line opens the place it was counted from. AMC counts these numbers from the records. No AI writes them, and no words of a chat stand there. Answers of Codex are not counted. **Got it** puts the lines away.
+
+Your browser keeps the time of your last key press or pointer move in AMC, and nothing else. You need an account for these lines. When AMC could not read every record, it says so.
+
 ## Reference
 
 In a workspace, `amc up` starts AMC and prints the address. Use `amc status` to check it and `amc down` to stop it. To open Home, use `amc dashboard open`. The [offline report](DASHBOARD.md) is separate.

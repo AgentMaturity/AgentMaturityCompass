@@ -42,6 +42,7 @@ import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
 import { noticeActs, startNotices, tabWaits } from "./notices.js";
 import { openedByItself, rememberPage } from "./startPage.js";
 import { PLACES, workspaceName } from "./places.js";
+import { startVisits } from "./visit.js";
 
 /** When a session ends, the frame empties every page. Decision pages handle their own cleanup. */
 const EMPTY_THEMSELVES = ["approvals", "memory"];
@@ -102,6 +103,7 @@ export async function start({ page, title, place = page, load = async () => ({})
       }
       if (me && !telling) {
         startNotices(me);
+        startVisits(me);
         telling = true;
       }
       const byItself = openedByItself(), notHere = (view) => byItself ? location.replace("./home") : accountPage(view);
