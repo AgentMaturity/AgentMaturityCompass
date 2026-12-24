@@ -80,7 +80,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the pages of Evidence
     await page.getByRole("status").getByText("The file and the code fit.").waitFor();
     expect(await page.locator("#check").evaluate((button) => getComputedStyle(button).backgroundColor)).toBe("rgb(74, 239, 121)");
     await picture(page, "studio-checker");
-    expect(await page.getByRole("link", { name: "Back to Build an agent" }).getAttribute("href")).toBe("../a4?try=1");
     expect(trouble).toEqual([]);
+    await page.getByRole("link", { name: "Back to AMC" }).click();
+    await page.getByRole("link", { name: "Evidence" }).first().waitFor(); // a page of AMC with its bar, for whoever came here from the Finder
+    expect(new URL(page.url()).pathname).toMatch(/^\/console\/(home|chat)?$/);
   }));
 });

@@ -14,7 +14,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat on paper", { t
     await page.getByRole("textbox", { name: "Your message" }).fill("A long answer, please.");
     await page.getByRole("textbox", { name: "Your message" }).press("Enter");
     await page.locator(".is-busy").waitFor({ state: "detached" });
-    await page.getByText(LINES.at(-1)!).waitFor();
+    await page.getByText(LINES.at(-1)!, { exact: true }).waitFor();
     const hidden = () => page.evaluate(() => [".c-list", ".c-dock", ".sky", ".top", ".tabs", ".c-head button"].map((name) => getComputedStyle(document.querySelector(name)!).display));
     const seen = await hidden();
     for (const width of [1440, 700]) { // the window, and about the width of a sheet of paper
