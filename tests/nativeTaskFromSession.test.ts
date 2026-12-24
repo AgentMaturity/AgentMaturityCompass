@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, test } from "vitest";
+import { canonicalToolSchemaBytes } from "../src/llm/request/requestSpec.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { NativeTaskDescriptors } from "../src/studio/nativeTaskDescriptors.js";
@@ -24,7 +25,7 @@ function terminalChat(workspace: string, more: { readonly provider?: string; rea
   const prompt = session.recordSystemPrompt("You help.");
   session.startTurn({ trigger: "user" }); const question = session.recordUserMessage("What stands in the long file?"); session.startStep();
   session.recordRequestHeader({ providerId: provider, model: "fixture", encoderId: "openai-chat", encoderVersion: 3, params: { max_tokens: 20 }, systemPromptEventId: prompt.eventId,
-    toolSchema: null, projectionCutoffEventId: question.eventId, projectionDigest: sha256Hex("projection"), sourceEventIds: [], requestBytes: Buffer.from("{}") });
+    toolSchema: session.recordToolSchema(canonicalToolSchemaBytes(["bash", "fs.read"].map(name => ({ name, description: name, parameters: { type: "object" } })))), projectionCutoffEventId: question.eventId, projectionDigest: sha256Hex("projection"), sourceEventIds: [], requestBytes: Buffer.from("{}") });
   session.recordToolCall({ toolCallId: "read-1", toolName: "bash", args: '{"command":"cat long.txt"}', dispatch: "native", parentToken: null });
   session.recordToolResult({ toolCallId: "read-1", content: LONG, outcome: "OK", exitCode: 0, timedOut: false, denied: false });
   session.recordAssistantBlock({ blockIndex: 0, blockKind: "text", content: "The same line many times.", stopReason: "end_turn" });

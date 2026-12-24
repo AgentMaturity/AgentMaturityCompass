@@ -695,7 +695,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
      * parent's pinned tools digest, checks and limits (equal grants, re-checked at start), with its own runtime lease and
      * limits, and starts with nothing or with the words so far (nativeTaskFork.ts). A parent that does not verify is refused.
      */
-    ...nativeTaskFork({ workspace, descriptors, control, assertOwner, assertUniqueSubmission, assertOffered, assertToolPin, toolsNow, capacity, remember, prepare, stop, endFor, carryName: names.carry, view }),
+    ...nativeTaskFork({ workspace, maxSteps: LIMITS.maxSteps, descriptors, control, assertOwner, assertUniqueSubmission, assertOffered, assertToolPin, toolsNow, capacity, remember, prepare, stop, endFor, carryName: names.carry, view }),
     archive(actor, taskId, expectedRevision) {
       owned(actor, taskId);
       return descriptors.lock(() => {

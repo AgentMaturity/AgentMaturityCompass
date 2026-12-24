@@ -65,7 +65,7 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
 }).transform(({ acceptanceChecks, ...value }) => ({ ...value, ...(acceptanceChecks ? { validation: acceptanceChecks } : {}) }) as NativeTaskStartRequest);
 /** Messages are counted from 1, so this is also the number of the last one a caller has seen (`expectedRevision`). */
 export const messageNumber = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
-/** `whole` copies all of the chat with its steps, `newTools` lets the copy begin with today's signed list of tools.
+/** `whole` copies all of the chat with its steps, `newTools` lets the copy begin under today's signed list of tools, with those of its own that are still in it.
  * Without `words` or `whole` the new chat only names the old one. The other fields say what to copy, and who goes on. */
 export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(), expectedRevision: messageNumber, words: z.literal(true).optional(),
   upTo: forkWordsSchema.shape.upTo, provider: providerName.optional(), model: modelName.optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(),

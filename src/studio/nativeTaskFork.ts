@@ -4,9 +4,12 @@
  * the middle, asks again, or changes an earlier message. With `whole` it begins with all of it, the steps too
  * (src/session/forkConversation.ts): a chat with a folder goes on that way, and so does a chat of the terminal.
  */
+import { eligibleStudioTools } from "../agent/nativeToolSelection.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
+import { parseToolSchemas } from "../llm/request/requestSources.js";
 import { STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
 import { AMCNativeRefusedError } from "../sdk/nativeAgentErrors.js";
+import { readEventPayload } from "../session/eventPayload.js";
 import { prepareForkConversation, selectForkPrefix } from "../session/forkConversation.js";
 import { prepareForkWords, type ForkWords, type PreparedForkWords } from "../session/forkWords.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
@@ -47,8 +50,17 @@ export function wholeCopy(workspace: string, rows: readonly EvidenceEvent[]): Pi
   }
 }
 
+/** The tools that the AI was offered with the last question that had any. A chat's record says no more about a list that somebody chose for it. */
+function offeredTools(workspace: string, rows: readonly EvidenceEvent[]): readonly string[] {
+  const cited = rows.flatMap(row => row.event_type === "request/header" ? parseRequestHeaderMeta(row.meta_json)?.toolSchemaEventId ?? [] : []).at(-1);
+  const row = rows.find(({ id }) => id === cited), read = row && readEventPayload(workspace, row);
+  return (read?.status === "ok" ? parseToolSchemas(read.bytes) ?? [] : []).map(tool => tool.name);
+}
+
 export interface ForkHooks {
   readonly workspace: string;
+  /** The steps that an answer of a new chat may take. */
+  readonly maxSteps: number;
   readonly descriptors: NativeTaskDescriptors;
   control(actor: NativeTaskActor, taskId: string, expectedRevision: number): Entry;
   assertOwner(actor: NativeTaskActor, d: NativeTaskDescriptor): void;
@@ -74,6 +86,17 @@ const answering = (entry: Entry): boolean => !!entry.turn || !!entry.work || ["s
 
 export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork" | "fromTerminal"> {
   const { workspace, descriptors } = hooks;
+
+  /**
+   * Today's signed list for a copy, with only the tools that the old chat had. A plan or a signed set-up can have given it
+   * fewer than the folder allows, and the record cannot tell that from a full list. So a copy never gets more.
+   */
+  function toolsToday(had: readonly string[]): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
+    const { toolsDigest, toolNames = [] } = hooks.toolsNow();
+    // A tool that needs another one goes with it. The shell was looked at already in `toolsNow`.
+    const kept = eligibleStudioTools(toolNames.filter(name => had.includes(name)).map(name => ({ name })), "confined").map(({ name }) => name);
+    return kept.length > 0 ? { toolsDigest, toolNames: kept } : null;
+  }
 
   /** The checked record of the old chat. While other work is written to the same store, a read waits for a quiet moment. */
   async function recordOf(sessionId: string, agentId: string): Promise<readonly EvidenceEvent[]> {
@@ -157,7 +180,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     const ai = { provider: provider ?? parent.provider, model: model ?? (sameCompany ? parent.model : null), tools: parent.tools };
     assertChosenAi(actor, { ...ai, model: ai.model ?? undefined }); assertPersonal(actor, ai);
     const words: ForkWords | undefined = parsed.data.words && (upTo === undefined ? {} : { upTo });
-    let copy: Pick<CopyMode, "whole" | "words"> = words ? { words } : {};
+    let copy: Pick<CopyMode, "whole" | "words"> = words ? { words } : {}, tools: ReturnType<typeof toolsToday> = null;
     const childId = nativeTaskId(actor.principalId, clientRequestId), bodyHash = taskBodyHash({ fork: taskId, ...parsed.data });
     if (!descriptors.read(childId)) { // An exact retry of an admitted request starts nothing.
       if (replaces && parent.continuedBy !== undefined) throw goesOnElsewhere();
@@ -166,7 +189,15 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       await hooks.assertOffered(actor, ai);
       if (whole && answering(old)) unfinished();
       if (words) await assertCopyable(old, sessionId, words, ai);
-      else if (whole) copy = wholeCopy(workspace, await recordOf(sessionId, parent.agentId));
+      else if (whole) {
+        const rows = await recordOf(sessionId, parent.agentId);
+        copy = wholeCopy(workspace, rows);
+        // The person pressed "Go on under the new rules": the signed record of the copy names the old list and the one of today.
+        if (newTools && parent.tools === "workspace") {
+          tools = toolsToday(parent.toolNames ?? offeredTools(workspace, rows));
+          if (tools === null) throw new NativeTaskServiceError("TOOLS_GONE", 409, "The rules of this folder allow none of the tools that this chat had, so it cannot go on. Start a new chat.");
+        }
+      }
       else await recordOf(sessionId, parent.agentId);
     }
     let admitted = false;
@@ -180,15 +211,13 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       }
       hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
       if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
-      // The person pressed "Go on under the new rules": the signed record of the copy names the old list and the one of today.
-      const changed = newTools && parent.tools === "workspace";
       const now = Date.now(), sameAi = ai.provider === parent.provider && ai.model === parent.model;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
-        sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...(changed && hooks.toolsNow()),
+        sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...tools,
         ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...checkedPrivate(workspace, actor.principalId, ai, settingsForNext(parent, ai, parsed.data.settings)),
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: parent.maxSteps,
         maxTokens: maxTokens ?? (sameAi ? parent.maxTokens : chatMaxTokens(ai.provider, ai.model)),
-        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(changed && { toolsDigest: parent.toolsDigest! }) },
+        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }) },
         submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); admitted = true; return descriptor;
     });
@@ -214,7 +243,9 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     if (!provider) throw new NativeTaskServiceError("AI_NOT_HERE", 409, "The AI of this chat works only in the terminal.");
     const rows = await recordOf(sessionId, actor.agentId), copy = wholeCopy(workspace, rows);
     const asked = parseRequestHeaderMeta(rows.filter(row => row.event_type === "request/header").at(-1)?.meta_json ?? "{}");
-    const folder = asked?.toolSchemaEventId != null || rows.some(row => row.event_type === "tool/call");
+    const worked = rows.some(row => row.event_type === "tool/call");
+    const today = asked?.toolSchemaEventId != null || worked ? toolsToday(offeredTools(workspace, rows)) : null, folder = today !== null;
+    if (worked && !folder) throw new NativeTaskServiceError("TOOLS_GONE", 409, "This chat used tools, and the page can use none of them in this folder now. Go on with it in the terminal.");
     const ai = { provider, model: provider === "stub" ? null : used!.model, tools: folder ? "workspace" as const : "none" as const };
     assertChosenAi(actor, { ...ai, model: ai.model ?? undefined }); assertPersonal(actor, ai); admit(ai);
     await hooks.assertOffered(actor, ai);
@@ -224,8 +255,8 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
       const now = Date.now();
       const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId, demo: actor.demo,
-        sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...hooks.toolsNow(), ...folderChatMode(workspace, { ...actor, pageChat: true }) } : {}),
-        ...settingsForChat(actor.principalId, ai, undefined), maxSteps: 8, maxTokens: chatMaxTokens(provider, ai.model),
+        sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }) } : {}),
+        ...settingsForChat(actor.principalId, ai, undefined), maxSteps: hooks.maxSteps, maxTokens: chatMaxTokens(provider, ai.model),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); return descriptor;
     });

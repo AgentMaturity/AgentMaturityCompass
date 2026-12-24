@@ -185,7 +185,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       settings: { ...chatSettings, description: "Choices that change with the new chat. The others stay as they are in the old one." },
       replaces: { type: "boolean", const: true, description: "The new chat takes the place of the old one, which ends, names the new one in continuedBy and leaves the list." },
       whole: { type: "boolean", const: true, description: "Copy the whole conversation with its steps, for the same AI. Of a very long result the copy has the short form that the AI saw." },
-      newTools: { type: "boolean", const: true, description: "With whole: the copy begins with the signed list of tools of today. Its record names the old list too." }
+      newTools: { type: "boolean", const: true, description: "With whole: the copy begins under the signed list of tools of today, with the tools of the old chat that are still in it. Its record names the old list too." }
     }, ["clientRequestId", "expectedRevision"]),
       anyOf: [{ required: ["words"] }, { required: ["whole"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "replaces", "newTools"].map(key => ({ required: [key] })) } }],
       description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true, or whole: true for replaces and newTools. The child keeps the parent's pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model. Without words and whole it starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
