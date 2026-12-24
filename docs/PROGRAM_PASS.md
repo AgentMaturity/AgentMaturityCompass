@@ -69,6 +69,7 @@ const answer = await fetch("http://127.0.0.1:3212/api/v1/score/latest", { header
 | "This pass has ended." | Make a new one. It also ends when the owner who made it has left |
 | "Send the pass alone" | Leave out the cookie, the key or the other pass |
 | "This pass does not name the web page that uses it." | Make a pass with `--from` and the address of the page |
+| "Others in your network could read this pass here." | Use it on the computer where AMC runs, or reach AMC through HTTPS |
 | "CORS origin denied" | No pass that still works names this page, or it asked for more than reading |
 | "The list of passes does not match its signature" | Somebody changed `.amc/program-passes.json`. Move it and its `.sig` file to another folder and make new passes |
 
