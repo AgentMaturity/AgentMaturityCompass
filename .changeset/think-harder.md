@@ -4,7 +4,7 @@
 
 The newest Claude models take every level of "How hard the AI thinks", and there is a new level, "Very hard" (`--effort xhigh`). A Claude that comes out later takes them on its first day. AMC keeps what Anthropic's list of models says about levels and answer length, so the chat offers what a model really has.
 
-An answer has more room when the AI thinks harder: up to 32,768 tokens from "Hard" on, and up to 64,000 at the highest level, as far as the model and the signed numbers of the folder allow. A signed limit in dollars covers a Claude that thinks and works with tools. Stopping an answer of a thinking Claude or Gemini lets the next question through.
+An answer has more room when the AI thinks harder: up to 32,768 tokens from "Hard" on, and up to 64,000 at the highest level, as far as the model and the signed numbers of the folder allow. A signed limit in dollars covers a Claude that thinks and works with tools. Stopping an answer of a thinking Claude or Gemini lets the next question through. An answer longer than one signed record can hold (64 KiB by default) keeps its beginning and ends as "reached its limit", so you can go on.
 
 AMC gives the whole answer of a thinking AI from every company it knows: Mistral, Groq, Fireworks, Together, OpenRouter, and the programs vLLM, llama.cpp and LM Studio on your own computer. The thinking stands apart from the answer in the signed record and is not sent again. DeepSeek can think in a chat that uses no folder.
 

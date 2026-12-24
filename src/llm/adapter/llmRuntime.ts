@@ -54,6 +54,8 @@ import type { RequestEncoderRegistry } from "../request/requestEncoder.js";
 import type { ToolSchema } from "../request/requestSpec.js";
 import { LlmRouteError, type AdapterRegistry, type PinnedRoute, type VirtualRouteSelection } from "./adapterRegistry.js";
 import { classifyResponseFailure } from "./responseFailure.js";
+import { sessionPayloadCap } from "../../session/sessionPayloadCap.js";
+import { StreamFit } from "./streamFit.js";
 import { StreamRecorder } from "./streamRecorder.js";
 import type { SettledStream } from "./streamRecorder.js";
 import { fetchTransport, readBodyText } from "./transport.js";
@@ -452,6 +454,7 @@ export class LlmRuntime {
         record: meta => this.init.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }) });
       recorder.observeSettlement(settlement => preview.settled(settlement));
       const binding = toolNames === null ? null : new ProviderToolBinding(toolNames);
+      const fit = new StreamFit(sessionPayloadCap(this.init.session.workspace));
       try {
         const web: WebReply = { sources: [], failed: false };
         const limit = searchLimit({ ...route, params: spec.params });
@@ -462,7 +465,8 @@ export class LlmRuntime {
           // A decoder may salvage already reported usage while unwinding a
           // failed read. Retain that subtotal, but publish no content after abort.
           if (decoded.type !== "usage") response.assertActive();
-          const chunk = binding?.bind(decoded) ?? decoded;
+          const chunk = fit.fit(binding?.bind(decoded) ?? decoded);
+          if (chunk === null) continue;
           // Folded and grammar-checked BEFORE the consumer sees it: a chunk that
           // breaks the contract must not reach a caller who might act on it.
           // The preview shows text only after a signed row commits to it (HP-27).
