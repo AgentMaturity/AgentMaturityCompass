@@ -58,3 +58,51 @@
 .c-days li[data-below="3"] {
   margin-left: 48px;
 }
+
+/* Tidy: a tick on every row, and below the list what can be done with the ticked chats. */
+.c-tick {
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.c-tick input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--lume);
+}
+
+.c-tick > span {
+  display: grid;
+  min-width: 0;
+}
+
+.c-tick:has(:checked) {
+  background: var(--hover);
+}
+
+.c-ticked {
+  padding: 14px 6px 20px;
+  border-top: 1px solid var(--line-2);
+}
+
+.c-ticked p {
+  margin: 0 8px;
+}
+
+.c-ticked .actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.c-ticked .btn {
+  justify-content: flex-start;
+}
+
+.c-kept {
+  display: block;
+  margin-top: 8px;
+}

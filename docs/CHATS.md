@@ -23,6 +23,20 @@ With **Pro** a button above the list says what it shows. Press it to choose:
 
 AMC keeps the order as the setting `list.order` (`amc settings set list.order name`). Which chats you see counts until you load the page again.
 
+## Tidy many chats
+
+Press **Tidy** above the list. Every chat gets a box to tick. **Tick what is older than 30 days** ticks the chats that nobody used for that long, without the pinned ones. A line below the list says how many you ticked, and what you can do with them:
+
+- **Put away** takes them out of the list. The next message brings each one back.
+- **Close for good** ends them, after a question. This makes room when you have 256 chats. The message that says so has the button **Choose chats to close**: it ticks the oldest chats that you put away.
+- **Delete the words** deletes them as [below](#delete-a-chat), after a question with the number.
+
+AMC takes one chat after the other and says how far it is. You can stop in between, also by closing the box: what is done stays done, the rest stays as it was. A chat that AMC has to keep does not stop the others. At the end AMC names it, with the reason.
+
+Left out, and said in the question: chats that are writing or wait for a yes, and when you delete or close, the chats of the terminal and of a helper. The words of a chat that worked in a folder or on the web stay in the record.
+
+In the terminal `amc session away --older-than 90d` puts away what nobody used for 90 days, without the pinned ones.
+
 ## Copy a whole chat
 
 A chat that worked with a folder can go on in a copy that has everything: your words, the answers, and each step with its result. The old chat stays as it is.
@@ -90,6 +104,7 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 | `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words |
 | `amc session delete 3f2a` | Deletes its words, after a question |
 | `amc session away 3f2a`, `amc session back 3f2a` | Puts it away, brings it back |
+| `amc session away --older-than 90d` | Puts away all that nobody used for 90 days |
 
 In place of the letters you can type the name, or words from it. When two chats fit, AMC asks for more letters and changes nothing.
 

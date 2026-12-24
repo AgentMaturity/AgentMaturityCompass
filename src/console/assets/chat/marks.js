@@ -40,7 +40,7 @@ export const isPinned = (task, sorted) => sorted?.marks[task.taskId]?.pinned ===
 export const shown = ({ chats: all, sorted }) => all.filter((task) => !task.archived && !task.continuedBy && alive(task) && !isAway(task, sorted));
 
 /** The box with the chats on a small window shows what the page behind it shows. */
-function drawList(api, patch) {
+export function drawList(api, patch) {
   const boxed = document.querySelector(".c-listpop");
   api.draw(patch);
   if (boxed) api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" });
@@ -96,7 +96,7 @@ const showList = (_, button, api) => menu(api, button, "Order of your chats", ht
   line(ORDER_ICONS[order], words, { act: "show-order", val: order, on: order === orderNow() }))}<h2 class="menu-head">Which chats</h2>${
   Object.entries(FILTERS).map(([only, words]) => line(FILTER_ICONS[only], words, { act: "show-only", val: only, on: only === (api.state.only ?? "all") }))}`);
 /** Where the window has no room for the column, the list stood in a box, and it opens again with the choice. */
-function shownAgain(api, patch, words) {
+export function shownAgain(api, patch, words) {
   api.shut();
   api.draw(patch);
   if (!document.querySelector(".c-list")?.getClientRects().length) api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" });
@@ -130,12 +130,17 @@ export const markActs = {
   /** The list, or the chats that are not in it. */
   async "history-list"(_, __, api) {
     if (!document.querySelector(".c-listpop")) api.shut();
-    const archived = !api.state.archived, token = {};
-    api.set({ readingList: token });
-    const read = await chats(archived), mine = api.state.chat?.task;
-    if (api.state.readingList !== token || api.state.signedOut) return;
-    // The open chat can have gone on while the list was on its way.
-    const list = read.map((task) => (task.taskId === mine?.taskId && task.revision < mine.revision ? mine : task));
-    drawList(api, { archived, chats: [...list, ...api.state.chats.filter((task) => task.helperId || task.terminal)].sort((a, b) => b.updatedAt - a.updatedAt) });
+    await listAgain(api, { archived: !api.state.archived, tidy: null });
   }
 };
+
+/** Reads the list anew, or the other one of the two. */
+export async function listAgain(api, patch) {
+  const { archived } = { ...api.state, ...patch }, token = {};
+  api.set({ readingList: token });
+  const read = await chats(archived), mine = api.state.chat?.task;
+  if (api.state.readingList !== token || api.state.signedOut) return;
+  // The open chat can have gone on while the list was on its way.
+  const list = read.map((task) => (task.taskId === mine?.taskId && task.revision < mine.revision ? mine : task));
+  drawList(api, { ...patch, chats: [...list, ...api.state.chats.filter((task) => task.helperId || task.terminal)].sort((a, b) => b.updatedAt - a.updatedAt) });
+}

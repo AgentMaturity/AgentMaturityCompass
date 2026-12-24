@@ -18,6 +18,8 @@ Chats that the usual clean-up moved into the signed archive stay in bookmarks, i
 
 You can delete a chat. Its words, their files and its name go from this computer, and AMC signs a note with the number of messages, the time and the account. The record still verifies. Legal holds and the keeping times of your rules count, and AMC says why when it keeps a chat. On the page it is in the menu of the chat, in the terminal it is `amc session delete`. New routes: `GET` and `POST /api/v1/chats/<number>/delete-words`.
 
+Tidy many chats: press "Tidy" above the list, tick chats or all that are older than 30 days, and put them away, close them for good or delete their words. AMC asks with the number, says which chats are left out and why, and can be stopped in between. When there is no room for another chat, a button opens "Tidy" with the oldest ones ticked. In the terminal `amc session away --older-than 90d` puts away what nobody used for 90 days.
+
 freeze-exception: SH-UI - `amc session open` Go on with one of your chats. Name it by its number or its name.
 freeze-exception: SH-UI - `amc session rename` Give one of your chats another name. An empty name ("") brings back its first words.
 freeze-exception: SH-UI - `amc session away` Put a chat away. It leaves the list and does not end.

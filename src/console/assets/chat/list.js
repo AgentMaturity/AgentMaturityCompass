@@ -11,6 +11,7 @@ import { fitSaid, saidPart } from "./finder.js";
 import { writing } from "./live.js";
 import { isAway, isPinned, shown } from "./marks.js";
 import { FILTERS, groupsOf, ORDERS } from "./order.js";
+import { tidyable, tidyList } from "./tidy.js";
 import { alive, clock, dayOf } from "./turns.js";
 
 const LONGEST = 60; // characters, as many as AMC gives to a name
@@ -33,14 +34,19 @@ export function nameOfChat({ title, taskId, ...ai }, names) {
 
 const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(time) : day(time));
 
-function entry(task, { names, open, chat, decisions, stale }, more = "", below = 0) {
+/** The two lines of a chat in the list: its name, and who answers in it and when. */
+function about(task, { names, open, chat, decisions, stale }) {
   const current = task.taskId === open;
   const wait = waitingLine(current && chat ? chat.task : task, decisions, current && stale);
   const resting = task.archived || !task.queue && ["idle", "released"].includes(task.state);
   const status = resting ? when(task.updatedAt) : withWork(task)
     ? taskStateLabel(task) + " · " + when(task.updatedAt) : writing(task) ? "is writing" : when(task.updatedAt);
+  return { wait, lines: html`<strong>${nameOfChat(task, names)}</strong><small>${[task.helperId && "Helper", task.terminal && "Terminal", nameOf(known(task)), wait || status].filter(Boolean).join(" · ")}</small>` };
+}
+function entry(task, state, more = "", below = 0) {
+  const { wait, lines } = about(task, state);
   return html`<li${below > 0 && html` data-below="${Math.min(below, 3)}"`}><button type="button" class="c-open" data-native-task-id="${task.taskId}"${wait && html` data-waiting`} data-act="open" data-val="${task.taskId}"${
-  task.taskId === open && html` aria-current="true"`}><strong>${nameOfChat(task, names)}</strong><small>${[task.helperId && "Helper", task.terminal && "Terminal", nameOf(known(task)), wait || status].filter(Boolean).join(" · ")}</small></button>${more}</li>`;
+  task.taskId === state.open && html` aria-current="true"`}>${lines}</button>${more}</li>`;
 }
 
 const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", folder: ({ tools }) => tools === "workspace" };
@@ -88,10 +94,12 @@ export function list({ archived, listNotice = "", ...state }, field = "c-find") 
   return html`${!state.readOnly && btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${
   archived && html`<button type="button" class="c-act" data-act="history-list">${ico("back", 20)}<span>Back to your chats</span></button>`}${
   notice && html`<p class="c-off" role="status">${notice}</p>`}${archived || all.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
-      <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>${!archived && showing(state)}
-    <div class="c-days">${archived ? elsewhere(state) : html`${only !== "all" && html`${chats.length === 0 && html`<p class="c-none">No chat fits this choice.</p>`}${showAll}`}${groups(chats, state)}${toElsewhere(state)}${state.terminalNotes?.map((note) => html`<p class="c-none pro">${note}</p>`)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p>${saidPart(state)}</div>`
+      <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>${state.tidy ? tidyList({ ...state, archived }, (task) => about(task, state).lines) : html`${!archived && showing(state)}${toTidy({ ...state, archived })}
+    <div class="c-days">${archived ? elsewhere(state) : html`${only !== "all" && html`${chats.length === 0 && html`<p class="c-none">No chat fits this choice.</p>`}${showAll}`}${groups(chats, state)}${toElsewhere(state)}${state.terminalNotes?.map((note) => html`<p class="c-none pro">${note}</p>`)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p>${saidPart(state)}</div>`}`
     : html`<p class="c-none">Your chats stand here. Nobody else sees this list.</p>${toElsewhere(state)}`}`;
 }
+const toTidy = (state) => !state.readOnly && state.sorted && tidyable(state).length > 1
+  && html`<button type="button" class="c-act" data-act="tidy" data-val="on">${ico("list", 20)}<span>Tidy</span></button>`;
 /** The same list in a box, where the window has no room for the column. */
 export const listBox = (state) => html`<div class="c-listpop">${list(state, "c-find-box")}</div>`;
 

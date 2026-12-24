@@ -7,6 +7,7 @@ import { registerSessionListCommands } from "../src/cli-session-list-commands.js
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { lockVault } from "../src/vault/vault.js";
+import { chatMarks, markChats } from "../src/studio/nativeTaskLocalData.js";
 import { account, at, browserChat, COMPUTER_ACCOUNT, identity, ownFolder, terminalChat } from "./helpers/keptChats.js";
 
 ownFolder();
@@ -55,6 +56,18 @@ it("puts a chat away, shows it on request, and brings it back", async () => {
   expect((await amc("sessions", "list", "--away")).out).toMatch(/Write the March invoice .* put away/);
   expect(await amc("session", "back", id.slice(0, 4))).toMatchObject({ failed: false, out: "Back in the list: “Write the March invoice”" });
   expect((await amc("sessions", "list")).out).toContain("invoice");
+});
+
+it("puts away what nobody used for some days, but no pinned chat, and asks for one or the other", async () => {
+  const me = account(COMPUTER_ACCOUNT), [invoice, tax] = [terminalChat(["Write the March invoice"]), terminalChat(["What the tax office wants"])], { taskId } = browserChat(me, ["How do I water tomatoes?", "And in winter?"]);
+  markChats(me, { [tax]: { pinned: true } });
+  expect((await amc("session", "away", "--older-than", "90d")).out).toBe("No chat in the list is older than 90 days.");
+  vi.useFakeTimers({ now: Date.now() + 91 * 86_400_000, toFake: ["Date"] });
+  try {
+    expect(await amc("session", "away", "--older-than", "90d")).toMatchObject({ failed: false, out: "Put away: 2 chats. To see them, type: amc sessions list --away" });
+    expect(chatMarks(me).marks).toEqual({ [tax]: { pinned: true }, [invoice]: { away: 1 }, [taskId]: { away: 2 } });
+    for (const wrong of [["session", "away"], ["session", "away", "tax", "--older-than", "9"], ["session", "away", "--older-than", "a while"]]) expect(await amc(...wrong)).toMatchObject({ failed: true });
+  } finally { vi.useRealTimers(); }
 });
 
 it("renames a chat of the browser also when the vault was locked, and shows control letters in a name as text", async () => {

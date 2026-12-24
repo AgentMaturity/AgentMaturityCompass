@@ -18,7 +18,7 @@ import type { ChatToDelete } from "./studio/nativeTaskDelete.js";
 import { NativeTaskDescriptors } from "./studio/nativeTaskDescriptors.js";
 import { noCopyWords } from "./studio/nativeTaskFork.js";
 import { searchChats, searchWords } from "./studio/nativeTaskSearch.js";
-import { markChats } from "./studio/nativeTaskLocalData.js";
+import { chatMarks, markChats } from "./studio/nativeTaskLocalData.js";
 import { isPersonOnlyProvider, type NativeTaskProvider } from "./studio/nativeTaskTypes.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { unlockVault, vaultExists, vaultStatus } from "./vault/vault.js";
@@ -139,6 +139,18 @@ async function findSaid(workspace: string, list: ChatList, words: string, tell: 
   for (const note of list.notes) tell(note);
 }
 
+/** Puts away what nobody used for some days: not a pinned chat, and not one in which an answer is being written. */
+function awayOlder(workspace: string, list: ChatList, olderThan: string): string {
+  const days = Number(/^([1-9]\d{0,4})d?$/.exec(olderThan.trim())?.[1]);
+  if (Number.isNaN(days)) throw new Error("Type the number of days, for example: --older-than 90d");
+  if (list.person === null) throw new Error(list.notes[0]);
+  const { marks } = chatMarks(list.person), before = Date.now() - days * 86_400_000;
+  const old = list.rows.filter(row => row.at < before && !row.away && row.state !== "busy" && !marks[row.number]?.pinned);
+  if (old.length === 0) return `No chat in the list is older than ${days === 1 ? "1 day" : `${days} days`}.`;
+  markChats(list.person, Object.fromEntries(old.map(row => [row.number, { away: row.messages }])), { workspace });
+  return `Put away: ${old.length === 1 ? "1 chat" : `${old.length} chats`}. To see them, type: amc sessions list --away`;
+}
+
 export function registerSessionListCommands(session: Command, start: StartAmc = startAmc, ask: AskPerson = askPerson): void {
   const withList = async (command: Command, act: (list: ChatList, workspace: string) => Promise<void> | void): Promise<void> => {
     const workspace = process.cwd(), { agent } = command.opts<{ agent?: string }>();
@@ -170,9 +182,15 @@ export function registerSessionListCommands(session: Command, start: StartAmc = 
   person(session.command("rename <chat> <name>").description("Give one of your chats another name. An empty name (\"\") brings back its first words."), (list, row, workspace, name) => {
     say(`The chat is now called: “${renameChat(workspace, list, row, name)}”`);
   });
-  person(session.command("away <chat>").description("Put a chat away. It leaves the list and does not end."), (list, row, workspace) => {
-    say(`Put away: “${row.name}”. Its next message brings it back, or type: amc session back ${mark(list, row, workspace, row.messages)}`);
-  });
+  session.command("away [chat]").description("Put a chat away. It leaves the list and does not end.")
+    .option("--older-than <days>", "Put away all chats without a message for so many days, for example 90d. Pinned ones stay.")
+    .option("--agent <id>", "Choose which agent's chats to use.")
+    .action((chat: string | undefined, { olderThan }: { olderThan?: string }, command: Command) => withList(command, (list, workspace) => {
+      if ((chat === undefined) === (olderThan === undefined)) throw new Error("Name one chat, or say how old: amc session away --older-than 90d");
+      if (olderThan !== undefined) return say(awayOlder(workspace, list, olderThan));
+      const row = chatBy(list.rows, chat!);
+      say(`Put away: “${row.name}”. Its next message brings it back, or type: amc session back ${mark(list, row, workspace, row.messages)}`);
+    }));
   person(session.command("back <chat>").description("Bring a chat that you put away back into the list."), (list, row, workspace) => {
     mark(list, row, workspace, null);
     say(`Back in the list: “${row.name}”`);
