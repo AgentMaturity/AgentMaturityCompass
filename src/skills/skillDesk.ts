@@ -286,7 +286,7 @@ function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: Sk
 function entryOfRemoved(removed: RemovedSkill, memory: Memory, reading: SkillReading): SkillEntry {
   const files: SkillFolderFile[] = [], { skill } = removed, place = placeBefore(removed);
   const tree = skillTreeDigest(skill, files, reading.read), digest = tree === TREE_CHANGED ? null : tree;
-  const inspection = reading.name === undefined ? undefined : { files, scan: scanSkillFiles(files),
+  const inspection = reading.name === undefined ? undefined : { files, scan: scanSkillFiles(files, basename(skill.sourcePath)),
     instructions: scanSkill(skill, files.find(file => file.path === basename(skill.sourcePath))?.bytes.toString("utf8") ?? "") };
   return { place, decided: null, skill, removed, ...(inspection && { inspection }), card: { name: skill.name, about: oneLine(skill.description), from: memory.from(skill.name, place, digest, "amc"),
     state: "refused", why: "It was removed. AMC keeps its files, and accepting it brings it back.", start: null, hint: hintOf(skill),

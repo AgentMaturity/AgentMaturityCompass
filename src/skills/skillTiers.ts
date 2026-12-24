@@ -196,7 +196,7 @@ function govern(read: Skill, layer: SkillScope, ctx: Context, source?: string): 
   const inspect = !legacy || ctx.reading !== undefined;
   const main = files.find(file => file.path === basename(skill.sourcePath));
   const inspection = {
-    scan: inspect && tree !== null && skill.directory !== undefined ? scanSkillFiles(files) : null,
+    scan: inspect && tree !== null ? scanSkillFiles(files, basename(skill.sourcePath)) : null,
     instructions: inspect ? scanSkill(skill, main?.bytes.toString("utf8") ?? "") : null,
     files
   };

@@ -2,7 +2,7 @@ import { registerSkillCarryCommands } from "./cli-skills-carry.js";
 import { houseChanged } from "./org/houseEvents.js";
 import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { writeContained } from "./utils/containedFs.js";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import type { Command } from "commander";
 import { resolveAmcHome } from "./credentials/credentialsPaths.js";
 import { describeUntrustedFindings } from "./shield/injection/untrustedTextScan.js";
@@ -12,7 +12,8 @@ import { planByItself, planOneByItself } from "./skills/skillByItself.js";
 import { readClaudePluginManifest } from "./skills/claudePlugins.js";
 import { checkGitPluginSource, withFetchedPlugin, type GitPluginSource } from "./skills/pluginGitFetch.js";
 import { scanSkill } from "./skills/skillPrompt.js";
-import { scanSkillTree } from "./skills/skillTreeScan.js";
+import { StepRefusal } from "./studio/localOwner.js";
+import { scanSkillFiles, scanSkillTree } from "./skills/skillTreeScan.js";
 import { skillSignatureText } from "./skills/skillSignature.js";
 import { governedSkillCatalog, type GovernedSkill, type GovernedSkillCatalog, type HeldSkill } from "./skills/skillTiers.js";
 import { SKILL_SIGNATURE_FILE } from "./skills/skillTree.js";
@@ -107,7 +108,7 @@ function showForReview(skill: NonNullable<HeldSkill["skill"]>, entry: GovernedSk
   const scan = scanSkill(skill);
   const findings = scan === null ? "none" : describeUntrustedFindings(scan.findings);
   const tree = entry.governance.treeSha256;
-  const files = scanSkillTree(skill)?.files ?? [];
+  const files = (skill.directory === undefined ? scanSkillFiles([{ path: basename(skill.sourcePath), bytes: readFileSync(skill.sourcePath) }], basename(skill.sourcePath)) : scanSkillTree({ directory: skill.directory }))?.files ?? [];
   if (json) { console.log(JSON.stringify({ ...summary(entry), scan: findings, files, description: skill.description, body: skill.body }, null, 2)); return; }
   console.log(line(entry));
   console.log(`Scan findings: ${findings}`);
@@ -138,6 +139,15 @@ async function sign(name: string, opts: { key: string; pubkey: string }, person:
 
 const writeRow = ({ auditType, payload }: { readonly auditType: string; readonly payload: Record<string, unknown> }): unknown =>
   appendOpsAuditEvent({ workspace: process.cwd(), auditType, severity: "MEDIUM", payload: { by: "terminal", username: null, ...payload } });
+
+/** The row, then the step. A step that does not work out leaves a row of its own, as on the page. */
+export async function carryOut<T>(row: { readonly auditType: string; readonly payload: Record<string, unknown> }, failed: string, run: () => T | Promise<T>): Promise<T> {
+  writeRow(row);
+  try { return await run(); } catch (error) {
+    writeRow({ auditType: failed, payload: { ...row.payload, step: row.auditType, reason: error instanceof StepRefusal ? error.code : "UNKNOWN" } });
+    throw error;
+  }
+}
 
 interface AddPluginOptions { readonly json?: boolean; readonly git?: string; readonly commit?: string }
 interface FetchedFrom { readonly source: GitPluginSource; readonly check: (name: string) => void; readonly place: (name: string) => string }
@@ -213,8 +223,7 @@ async function onePlugin(what: string, name: string, person: PersonCheck): Promi
   const refused = await person(workspace, what, `${what === "remove" ? "remove" : `switch ${what}`} the plugin ${clean(name)}`, `amc skills plugin ${what}`);
   if (refused !== null) throw new Error(refused);
   const { row, run } = plan();
-  writeRow(row);
-  run();
+  await carryOut(row, "ADDON_DECISION_FAILED", run);
   console.log(what === "off" ? `${clean(name)} is off. No chat uses its skills until you switch it on again.` : what === "on" ? `${clean(name)} is on again. Its skills work in the next chat.`
     : `${clean(name)} is removed. No chat uses its skills.`);
 }
@@ -235,11 +244,13 @@ async function acceptMany(names: readonly string[], person: PersonCheck): Promis
   const refused = await person(workspace, "accept", `accept ${wanted.length === 1 ? "this skill" : `these ${wanted.length} skills`}`);
   if (refused !== null) throw new Error(refused);
   const { accepted, left } = await acceptBatch(workspace, wanted, async (skill, step) => {
-    appendOpsAuditEvent({ workspace, auditType: "SKILL_DECIDED", severity: "MEDIUM", payload: { by: "terminal", username: null, skill, decision: "accept", treeSha256: step.digest, places: step.places, textOpened: false } });
-    for (const sourcePath of step.places) recordSkillReview({ name: skill, sourcePath, treeSha256: step.digest, decision: "accepted" }, workspace);
+    await carryOut({ auditType: "SKILL_DECIDED", payload: { skill, decision: "accept", treeSha256: step.digest, places: step.places, textOpened: false } }, "SKILL_DECISION_FAILED", () => {
+      for (const sourcePath of step.places) recordSkillReview({ name: skill, sourcePath, treeSha256: step.digest, decision: "accepted" }, workspace);
+    });
+    console.log(`Accepted: ${clean(skill)}`);
     return true;
   });
-  if (accepted.length > 0) console.log(`Accepted: ${accepted.map(clean).join(", ")}. A change to any of their files needs a new review.`);
+  if (accepted.length > 0) console.log("A change to any of their files needs a new review.");
   for (const { why } of left) fail(clean(why));
 }
 
@@ -256,8 +267,7 @@ async function byItself(choice: string, name: string | undefined, person: Person
     if (refused !== null) throw new Error(refused);
   }
   for (const { row, run } of plan()) {
-    appendOpsAuditEvent({ workspace, auditType: row.auditType, severity: "MEDIUM", payload: { by: "terminal", username: null, ...row.payload } });
-    await run();
+    await carryOut(row, "SKILL_DECISION_FAILED", run);
   }
   console.log(on ? `An AI may start ${what} by itself now, in the next chat that uses this folder.`
     : `An AI starts ${name === undefined ? "a skill" : what} only when you type ${name === undefined ? "its name" : `/${what}`} now. This counts at once.`);
