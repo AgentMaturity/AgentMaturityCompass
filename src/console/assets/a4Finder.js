@@ -4,7 +4,7 @@ import { connectPackKeys, matchIndustryPacks } from "./industrySearch.js";
 import { icon } from "./iconSet.js";
 
 const destinations = [
-  ["Agent projects", "./a4", "build", "agents test score tune deploy"],
+  ["All plans", "./a4", "build", "agents projects test score tune deploy"],
   ["A chat with files", "./native-tasks", "run", "tools run a task"],
   ["Approvals", "./approvals", "approvals", "review"],
   ["Evidence", "./evidence", "records", "records"],
@@ -30,7 +30,7 @@ export function findDestinations({ demo, builder, owner, projects, packs }, quer
     result(`./a4Project?project=${p.projectId}&tool=${verb}`, `${action[1]} · ${p.name}`, "Open panel · " + p.agentId, action[2])) : [];
   // A named action must never send Enter to an unrelated fuzzy pack match.
   if (action && q !== verb) return panels.join("");
-  const links = demo ? [["A4 practice", "./a4", "build", "try"]] : destinations;
+  const links = demo ? [["Try one task", "./a4", "build", "practice"]] : destinations;
   const pages = links.filter(([label, , , hint]) => (label + " " + hint).toLowerCase().includes(q))
     .map(([label, href, glyph]) => result(href, label, "Page", glyph));
   const tasks = !demo && !builder ? [] : matchIndustryPacks(packs, query).map(({ item }) =>

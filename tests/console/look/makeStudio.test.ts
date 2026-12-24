@@ -76,7 +76,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("an agent plan in the 
     await picture(page, "studio-release-1440-light");
 
     // The list of the agents, and the trial of one task: pages of a4.js inside the new look.
-    for (const [address, words, name] of [["a4", "The agents you are making.", "list"], ["a4?try=1", "Try one task.", "try"]] as const) {
+    for (const [address, words, name] of [["a4", "All plans.", "list"], ["a4?try=1", "Try one task.", "try"]] as const) {
       await page.goto(`${base}/console/${address}`);
       await page.getByRole("heading", { level: 1, name: words }).waitFor();
       await page.locator("#app :is(a, button):visible").first().waitFor({ timeout: 30_000 });

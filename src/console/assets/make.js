@@ -17,16 +17,16 @@ const list = page === "a4";
 
 const part = list && params.has("new") && params.has("project") && Object.hasOwn(STAGES, params.get("part"));
 const source = !part && list && params.has("new") && takeChat();
-const inside = () => html`<p id="status" hidden></p><p id="a4Notice" class="m-told" role="status"></p><div class="m-find"></div>
-  ${list && html`<h1 class="m-title">${params.has("try") ? "Try one task." : "The agents you are making."}</h1>`}
+const inside = demo => html`<p id="status" hidden></p><p id="a4Notice" class="m-told" role="status"></p><div class="m-find"></div>
+  ${list && html`<h1 class="m-title">${demo || params.has("try") ? "Try one task." : "All plans."}</h1>`}
   <div id="app"${list && html` data-lamp`}></div>`;
 
 void start({
   page,
   title: list ? "Build an agent" : "Agent plan",
   place: "agents",
-  load: async ({ me }) => part ? loadPart(me, params) : (list && await loadBrief(me, params, source)) || { view: "app" },
-  render: (state) => part ? renderPart(state) : (state.view === "app" ? inside() : renderBrief(state)),
+  load: async ({ me }) => part ? loadPart(me, params) : (list && await loadBrief(me, params, source)) || { view: "app", demo: me.userId === "local-demo" },
+  render: (state) => part ? renderPart(state) : (state.view === "app" ? inside(state.demo) : renderBrief(state)),
   acts: part ? partActs : { ...briefActs, ...planActs, ...releaseActs },
   mount: part ? mountPart : (main, api) => {
     if (api.state.view !== "app") return mountBrief(main, api);

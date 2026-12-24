@@ -98,7 +98,7 @@ An exception or review is a recorded human decision, never a certification or a 
 
 Open **Approvals** and choose **For you**. Open the plan or sign-off request. Read the exact version and check who must decide. If you can decide, choose **Yes, approve**, **No** or **Ask for a change** when available. Write the required reason without secrets and choose **Record my answer**. Check **Decided** for your answer.
 
-For a request to switch on the rules, choose **Review plan and storage**. Check the project, the data it handles and the destinations at the displayed fingerprint before you decide. If AMC cannot match the request to a plan, choose **Check the current plan in Agent projects**. Ask the owner if the request has been replaced. [A4 Forge](A4_FORGE.md) explains changed settings and failed activations.
+For a request to switch on the rules, choose **Review plan and storage**. Check the project, the data it handles and the destinations at the displayed fingerprint before you decide. If AMC cannot match the request to a plan, choose **Check the current plan**. Ask the owner if the request has been replaced. [A4 Forge](A4_FORGE.md) explains changed settings and failed activations.
 
 When an electronic signature is required, choose **Sign decision** in the current project review. Read the statement and re-enter your password to sign. Each reviewer uses their own account. Check the recorded votes after a network interruption. A changed plan, replaced request or change in project membership can require another review. See [Signing in Studio](ELECTRONIC_SIGNATURES.md#signing-in-studio).
 

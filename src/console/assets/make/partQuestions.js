@@ -207,7 +207,7 @@ export function partMove(ctx, missing = []) {
     || (listed < 32 ? listed : 0);
   const rules = count === 1 ? "1 rule depends" : count ? `${count} rules depend` : "Some rules depend";
   const why = strict ? "This plan is strict, so AMC needs the answer." : acknowledge ? "" : "Only a project owner can go on without the answer.";
-  return { questions: true, acknowledge, title: `Some rules need ${ids.length === 1 ? "one more answer" : ids.length + " more answers"}`,
+  return { questions: true, open: ids.length, acknowledge, title: `Some rules need ${ids.length === 1 ? "one more answer" : ids.length + " more answers"}`,
     now: `${rules} on something AMC does not know yet: ${ids.map(factQuestion).join(" ")}`,
     why: [!change && waiting, why].filter(Boolean).join(" "),
     ...(change ? { act: { label: "Answer", href: href + "&ask=" + ids.join(",") } } : { waits: true }) };

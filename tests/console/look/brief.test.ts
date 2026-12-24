@@ -106,7 +106,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the five questions ab
     await page.getByRole("button", { name: "Low", exact: true }).click();
     await page.getByRole("button", { name: "Write the plan" }).click();
     await page.getByRole("heading", { name: "AMC does not answer." }).waitFor();
-    expect(await page.getByRole("link", { name: "Look at your agents" }).getAttribute("href")).toBe("./a4");
+    expect(await page.getByRole("link", { name: "Look at your agents" }).getAttribute("href")).toBe("./fleet");
     await picture(page, "brief-no-answer-1440-dark");
     gone = false;
     await page.getByRole("button", { name: "Try again" }).click();

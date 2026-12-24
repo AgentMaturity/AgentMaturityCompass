@@ -205,9 +205,9 @@ export function renderProjectList(projects, readinessOf = new Map(), trialOwner 
   const where = (project) => routeTrack(STAGES.map((name, index) => ({ label: STAGE_SHORT[name], hint: STAGE_PLAIN[name],
     state: index < STAGES.indexOf(project.stage) ? "done" : name === project.stage ? projectState(project, readinessOf.get(project.projectId) ?? null) : "todo" })),
   { label: `Where ${project.name} is`, className: "a4-mini-route" });
-  return `<section class="card" id="a4ProjectList"><h3>Your agent projects</h3><ul class="a4-project-list">${projects.map((project) => `<li class="a4-project-row">
+  return `<section class="card" id="a4ProjectList"><h3>Every agent with a plan</h3><ul class="a4-project-list">${projects.map((project) => `<li class="a4-project-row">
     <div class="a4-project-words"><a href="./a4Project?project=${encodeURIComponent(project.projectId)}"><strong>${esc(project.name)}</strong></a>
-    <span class="muted">${esc(STAGE_PLAIN[project.stage] ?? stageTitle(project.stage))}: ${esc(STEP_PLAIN[project.step] ?? project.step)}</span>
+    <span class="muted">${esc(STAGE_SHORT[project.stage] ?? stageTitle(project.stage))}: ${esc(STEP_PLAIN[project.step] ?? project.step)}</span>
     <small class="a4-code">${project.readiness ? `${sayCode("readinessStatus", project.readiness.status)} · ` : ""}agent <code>${esc(project.agentId)}</code> · r${esc(project.revisionNo)}</small>${holdBanner(project)}</div>
     ${where(project)}${trialOwner && project.createdByKey === trialOwner && activeDraft(project) ? `<a href="./a4?try=1&amp;project=${encodeURIComponent(project.projectId)}">Try this draft</a>` : ""}</li>`).join("")}</ul></section>`;
 }

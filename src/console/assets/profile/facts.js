@@ -6,7 +6,7 @@ export function identity(me) {
   if (account(me) && me.roles?.some(role => ["APPROVER", "AUDITOR", "OWNER"].includes(role)))
     may.push(["say yes or no to requests your role covers", "./approvals"]);
   if (owner(me)) may.push(["set the rules for every agent", "./house-rules"],
-    ["carry out a plan that others approved", "./a4"], ["freeze one agent at a time", "./fleet"],
+    ["carry out a plan that others approved", "./fleet"], ["freeze one agent at a time", "./fleet"],
     ["invite people and take them out", "./users"]);
   const start = time(me.issuedTs), end = time(me.expiresTs);
   const hours = (me.expiresTs - me.issuedTs) / 3600000;

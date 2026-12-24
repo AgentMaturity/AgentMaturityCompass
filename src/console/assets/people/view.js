@@ -79,7 +79,7 @@ export function view(s) {
     ${!account(s.me) && html`<p>Sign in with your own account.</p>`}`;
   const buttons = html`<div class="actions y-add">${invite ? btn("Invite someone", { act: "invite", go: !ready, icon: "plus" })
     : write ? btn("Add a person", { act: "add", go: true }) : btn("Your profile", { to: "./profile", go: true })}
-    ${btn(start ? "Describe the job first" : "Open the plan", { to: "./a4", quiet: !ready, go: ready })}</div>`;
+    ${btn(start ? "Describe the job first" : "See the agents", { to: start ? "./a4?new=1" : "./fleet", quiet: !ready, go: ready })}</div>`;
   return html`${groups.length ? html`<div class="title-row"><div>${heading}</div>${buttons}</div>` :
     html`<div class="y-alone"><div>${heading}${buttons}</div>
       ${chosen && html`<div class="y-one" data-lamp="1.1">${chairs(active, chosen.username, invite)}</div>`}</div>`}

@@ -97,6 +97,12 @@ test("answers are shown as words, never with the brackets of a file", () => {
   expect([say("riskTier", "med"), say("languages", ["en", "pt-BR", "plain English"]), say("markets", ["EU"]), say("providers", "stub"), say("providers", "anthropic:claude-opus-5-6")])
     .toEqual(["Medium", "English, Brazilian Portuguese, plain English", "The European Union", "Made-up answers. No AI runs.", "Anthropic, claude-opus-5-6"]);
 });
+test("a plan that waits for a fact does not call itself ready", () => {
+  const ctx = base({ stage: "adapt", step: "proposed" });
+  expect(headline(ctx, { open: 1 })).toEqual(["The plan is nearly ready.", "AMC asks one more thing."]);
+  expect(headline(ctx, { open: 3 })[1]).toBe("AMC asks 3 more things.");
+  expect(headline(ctx, {})).toEqual(["The plan is ready.", "Now somebody else reads it."]);
+});
 test("questions of a later part are counted in the words of this page", () => {
   const ctx = base({ stage: "activate" }, { readiness: { items: [{ id: "ask_complete", reasonCodes: ["ANSWER_MISSING:target", "ANSWER_MISSING:onCall"] }] } });
   expect(boxText(ctx, { act: { label: "Answer the first question" } })).toBe("AMC needs 2 answers for this part. It takes about a minute.");

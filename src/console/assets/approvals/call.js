@@ -22,10 +22,10 @@ function destination(s, r) {
   const q = s.q;
   if (activation(r) && (q?.kind === "step" || r.planReview === "project")) {
     if (q?.projectId) return rowFacts(q, s.now, s.plans);
-    return { button: "Check the current plan in Agent projects", to: "./a4" };
+    return { button: "Check the current plan", to: "./fleet" };
   }
   if (q?.kind === "step" || /^(a4-|catalog-refresh-|resolve:)/.test(r.intentId))
-    return { button: "Open the project", to: q?.projectId ? planUrl(q) : "./a4" };
+    return { button: "Open the project", to: q?.projectId ? planUrl(q) : "./fleet" };
   if (r.toolName === "audit.request.fulfill") return { button: "Open requests for evidence", to: "./auditRequests" };
 }
 

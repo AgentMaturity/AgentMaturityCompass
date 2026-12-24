@@ -1033,7 +1033,7 @@ async function main() {
     return mountTrial(session);
   }
   if (!projectIdFromUrl) {
-    root.innerHTML = `<section class="card"><p>Choose a project from <a href="./a4">agent projects</a>.</p></section>`;
+    root.innerHTML = `<section class="card"><p>Choose one of <a href="./fleet">your agents</a>.</p></section>`;
     return;
   }
   return mountProject(projectIdFromUrl, options, session, await import("./make/plan.js"));
@@ -1085,6 +1085,13 @@ async function showStorageHold(error, { stage = params.get("stage"), projectId =
 function pageLoadError(error) {
   if (notice) notice.hidden = false;
   if (root && root.querySelector(".skeleton")) {
+    const { sentence, next, code } = start.explainError(error);
+    // Nothing on this page can help here, and trying again would say the same.
+    if (["A4_NOT_A_MEMBER", "A4_PROJECT_NOT_FOUND"].includes(code)) {
+      root.innerHTML = `<section class="m-empty" data-lamp><header class="m-lead"><h1>${view.esc(sentence)}</h1><p>${view.esc(next)}</p></header>
+        <div class="actions"><a class="btn go" href="./fleet">See the agents</a></div></section>`;
+      return;
+    }
     root.innerHTML = `<section class="card"><h3>This page did not load</h3><p>${start.errorHtml(error)}</p>
       <p><button type="button" data-a4-reload>Retry</button></p></section>`;
     root.querySelector("[data-a4-reload]")?.addEventListener("click", () => location.reload());

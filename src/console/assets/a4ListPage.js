@@ -141,8 +141,8 @@ export async function renderListPage(options) {
   const catalog = canCreate(me, options) ? listOf(await apiGet("/industry-packs/list").catch(() => null), "packs") : [];
   const creating = params.has("new") || projects.length === 0;
   const trialOwner = isOwner(me) && canCreate(me, options) ? "LOCAL_USER:" + me.userId : null;
-  const guide = trialOwner ? `<section class="try-entry"><div><div class="a4-eyebrow">A4 Forge · Guided test</div><h2>Try one task</h2>
-    <p>Pick a fictional example, test a reply and tune the instructions. Start without a key.</p></div>
+  const guide = trialOwner ? `<section class="try-entry"><div><h2>Try one task</h2>
+    <p>Take a made-up example, test a reply and improve the instructions. No key needed.</p></div>
     <a class="button" href="./a4?try=1">Choose a task</a></section>` : "";
   root.innerHTML = `${guide}${start.renderIntro({ creating, canAdd: isOwner(me) })}${canCreate(me, options) ? view.renderCreateForm(creating,
     packs.packSelectHtml(catalog, packs.packIdOf(params.get("pack")), { fold: true, cards: true }), { start: options?.workspace?.start ?? null })

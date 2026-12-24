@@ -505,7 +505,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       await page.goto(server.url + `/console/approvals?agent=${agent}`);
       await check(row).toBeVisible({ timeout: 15_000 });
       await check(row.locator("[data-approve], [data-deny], [data-esign]")).toHaveCount(0);
-      await check(row).toContainText("Check the current plan in Agent projects");
+      await check(row).toContainText("Check the current plan");
       await page.unroute(projectList);
       await page.reload();
       await check(row.getByRole("link", { name: "Review plan and storage" })).toBeVisible({ timeout: 15_000 });

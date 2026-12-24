@@ -106,8 +106,8 @@ describe("Home's build card", () => {
 describe("A4 start page", () => {
   test("Build an agent: the four steps in human words with the A4 names small, the approver notice, terminal commands folded", () => {
     const html = start.renderIntro({ creating: true, canAdd: true });
-    expect(html).toContain("<h2>A4 project workflow</h2>");
-    expect(html).toContain("Review the evidence");
+    expect(html).toContain("<h2>Four parts, one after the other</h2>");
+    expect(html).toContain("Other people say yes before anything goes live.");
     for (const [plain, name] of [["1. Say what it is for", "Aspire"], ["2. Build it", "Assemble"], ["3. Fit it to your rules", "Adapt"], ["4. Release it", "Activate"]]) {
       expect(html).toContain(`<strong>${plain}</strong><small class="muted">${name}</small>`);
     }

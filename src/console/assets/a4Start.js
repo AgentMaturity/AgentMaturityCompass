@@ -562,11 +562,11 @@ function introStepperHtml() {
  */
 export function renderIntro({ creating = true, canAdd = false } = {}) {
   const steps = STAGES.map((name, index) => `<li><strong>${index + 1}. ${esc(STAGE_PLAIN[name])}</strong><small class="muted">${esc(title(name))}</small></li>`).join("");
-  return `<section class="card a4-intro"><h2>A4 project workflow</h2>
-    <p class="first-use-lead">Define the job, build the agent and set its rules. Review the evidence and approvals before deployment.</p>
+  return `<section class="card a4-intro"><h2>Four parts, one after the other</h2>
+    <p class="first-use-lead">Say the job, choose the setup and set the rules. Other people say yes before anything goes live.</p>
     ${introStepperHtml()}
     <div class="row wrap">${canAdd ? '<button type="button" class="secondary" data-a4-add-person aria-expanded="false" aria-controls="a4AddPerson">Add a person</button>' : ""}
-      ${creating ? "" : '<button type="button" class="secondary" data-a4-show-create>Start another project</button>'}</div>
+      ${creating ? "" : '<a class="button secondary" href="./a4?new=1">Make another agent</a><button type="button" class="secondary" data-a4-show-create>Use an agent you already have</button>'}</div>
     ${canAdd ? `<form id="a4AddPerson" class="a4-form a4-add-person" hidden novalidate>
       <label>Their user name <input name="username" autocomplete="off" required maxlength="64" /></label>
       <p class="muted">AMC makes a first password for them and shows it here once. Give it to them yourself.</p>
@@ -604,14 +604,13 @@ export function previewOffHtml() {
 /** The demo workspace is view-only: projects need your own workspace. */
 export function demoHtml() {
   return `<section class="card a4-lab">
-    <div class="a4-eyebrow">A4 Forge · Practice</div>
     <h2>Test a reply</h2>
-    <p>This view-only demo checks fictional replies on your device. No model runs and nothing is saved.</p>
+    <p>AMC checks a made-up reply on this computer. No AI runs and nothing is saved.</p>
     <div id="a4Practice" aria-busy="true">Loading practice examples…</div>
     <details class="more-info"><summary>How do I test my own agent?</summary>
       <p>${esc(WHAT_IS_A_PROJECT)}</p>
       ${desktopPreview() && !windowsPreview() ? "<p>In the Studio menu, choose <strong>Open My Workspace</strong>. Then choose an industry pack on Home.</p>" : ""}
-      <p>From a terminal in an empty folder, run ${code("amc init")}, then ${code("amc user init")} to create your sign-in, then ${code("amc up")}. Sign in to open your workspace.</p>
+      <p>Type ${code("amc")} in a terminal. AMC opens your own workspace. With an account you can make agents there.</p>
     </details></section>`;
 }
 
@@ -624,8 +623,8 @@ const ERROR_TEXT = {
   A4_NOT_READY: [null, "See Missing requirements on this page."],
   SOD_VIOLATION: ["You cannot approve your own work (separation of duties).", "Ask another approver to decide it."],
   PRINCIPAL_ROLE_INSUFFICIENT: ["Your workspace role cannot decide this.", "Ask an owner to look at your role under People."],
-  A4_NOT_A_MEMBER: ["You are not an approver on this project.", "A project owner adds you on the Members card with the approver role."],
-  DEMO_REFUSED: ["The demo workspace cannot hold agent projects.", "Use your own workspace: amc init, amc user init, then amc up."],
+  A4_NOT_A_MEMBER: ["This plan is not shared with you.", "Its owner can add you. Ask them."],
+  DEMO_REFUSED: ["The demo workspace cannot hold agent projects.", "Open your own AMC for that. Type amc in a terminal."],
   A4_AUTH_REQUIRED: ["Your sign-in has ended.", "Sign in again, then retry."],
   NATIVE_CSRF_REQUIRED: ["Studio needs a fresh page before it accepts changes.", "Reload the page and try again."],
   A4_ON_HOLD: ["The project is on hold.", "A project owner resumes it under Approvals, More."],

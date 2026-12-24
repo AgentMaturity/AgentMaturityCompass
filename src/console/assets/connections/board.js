@@ -140,7 +140,7 @@ export function board(s, { ai, watched, places, channels, missing, known }) {
     <div class="l-mid"><div class="l-hub" aria-hidden="true"><span class="l-lamp" data-lamp="1"></span>${needle(112)}</div>
     <p class="l-under">${s.me.thisComputer ? "For your chats" : s.usage === undefined ? "Checking cost…" : amount(s.usage?.total)}</p></div>
     <div class="l-bank">${[1,2,3].map(i => group(i, groupsNow[i], known[i], s))}</div>${ai.length > 0 && strip(ai)}</div>
-    <div class="actions">${chat && btn(ai.length ? "Ask it something" : "Ask a question", { to: "./chat?chat=new" })}${chat && !s.me.thisComputer && btn("Give an agent a job", { to: "./a4" })}
+    <div class="actions">${chat && btn(ai.length ? "Ask it something" : "Ask a question", { to: "./chat?chat=new" })}${chat && !s.me.thisComputer && btn("Give an agent a job", { to: "./a4?new=1" })}
     ${!s.me.thisComputer && btn("Messages to people", { to: "./integrations?view=messages" })}</div>
     ${keepMyWork(s.me)}
     ${!s.me.thisComputer && html`${s.status?.signature?.reason === "integrations config missing" && html`<p class="pro">To set up messages, run <code>amc integrations init</code> in this workspace.</p>`}

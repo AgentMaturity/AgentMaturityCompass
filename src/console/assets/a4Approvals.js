@@ -96,7 +96,7 @@ export async function planReviewLinks(rows, projects, defaultAgent) {
     row.planReview !== "catalog" && (row.planReview === "project" || row.toolName === "catalog.plan.activate" || /^control-plan-[a-f0-9]{32}$/.test(row.intentId)));
   if (!pending.length) return links;
   // Missing membership, lookup errors and superseded requests must never reveal a generic decision action.
-  for (const row of pending) links.set(row.approvalRequestId, '<a class="button secondary" href="./a4">Check the current plan in Agent projects</a>');
+  for (const row of pending) links.set(row.approvalRequestId, '<a class="button secondary" href="./fleet">Check the current plan</a>');
   const unique = new Map(projects.map(project => [project.projectId, project]));
   for (const { projectId, agentId } of unique.values()) {
     const related = pending.filter(row => (row.agentId || defaultAgent) === agentId);

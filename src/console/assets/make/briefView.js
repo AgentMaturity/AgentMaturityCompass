@@ -100,7 +100,7 @@ export const stuck = ({ stuck: { words, sure, wrong }, sent, answers, part }) =>
   ${made && html`<p>The agent exists already. AMC goes on where it stopped.${!sent.answered && countAnswered(answers) > 0 && " If you open it now, the answers on this page are lost."}</p>`}
   <div class="actions">${part ? html`${btn(sure ? "Change an answer" : "Try again", { act: sure ? "unstick" : "write", go: true })}${btn("Back to the plan", { act: "leave", quiet: true })}` : html`${change && btn("Change an answer", { act: "unstick", go: true })}${
   made || !sure ? btn("Try again", { act: "write", go: !change }) : btn("Go back", { act: "unstick", go: true })}${
-  sure && made && !change && btn("Change an answer", { act: "unstick" })}${made ? btn("Open what is there", { act: "leave", quiet: true }) : !sure && btn("Look at your agents", { to: "./a4", quiet: true })}`}</div></div>`;
+  sure && made && !change && btn("Change an answer", { act: "unstick" })}${made ? btn("Open what is there", { act: "leave", quiet: true }) : !sure && btn("Look at your agents", { to: "./fleet", quiet: true })}`}</div></div>`;
 };
 export const writing = ({ busy, project }) => html`<div class="pane m-ask" data-result><h2>${project ? "AMC saves the change." : "AMC writes the plan."}</h2><p>${project ? "" : `Step ${busy} of 3. `}Nothing runs yet.</p></div>`;
 export const planAddress = (id) => `./a4Project?project=${encodeURIComponent(id)}&stage=aspire`;
@@ -139,13 +139,13 @@ const pane = (state) => (state.busy ? writing(state) : state.stuck ? stuck(state
   : state.at < LAST ? html`<div class="pane m-ask">${box(state)}${sayWhy(state)}${row(state)}</div>`
     : isSettled(state) ? html`<div class="actions">${btn("Back to the plan", { to: planAddress(state.project.projectId), go: true })}</div>` : state.project ? rest(state) : finish(state));
 
-export const renderBrief = (state) => (state.view === "no" ? notAllowed(state) : html`${state.project ? backTo(planAddress(state.project.projectId), "The plan") : backTo("./a4", "Your agents")}
+export const renderBrief = (state) => (state.view === "no" ? notAllowed(state) : html`${state.project ? backTo(planAddress(state.project.projectId), "The plan") : backTo("./fleet", "Your agents")}
   <div class="m-brief" id="a4CreateForm"><div>${headline(state)}
     ${isSettled(state) && state.mayChange && html`<p id="m-job-note" class="m-hint" role="status"${state.jobDraft === undefined && html` hidden`}>Its job · Not saved yet</p>`}${pane(state)}</div>${folder(state)}</div>${needs(state)}`);
 
-const notAllowed = ({ workspace }) => html`${backTo("./a4", "Your agents")}<section class="m-empty" data-lamp>${lead(workspace.readOnly ? "This workspace only shows its records." : "Your role can read plans.",
+const notAllowed = ({ workspace }) => html`${backTo("./fleet", "Your agents")}<section class="m-empty" data-lamp>${lead(workspace.readOnly ? "This workspace only shows its records." : "Your role can read plans.",
   workspace.readOnly ? "Nothing new can start here." : "An owner or an operator starts a new agent.", "Ask one of them, or look at the agents that are here already.")}
-  <div class="actions">${btn("See the agents", { to: "./a4", go: true })}</div></section>`;
+  <div class="actions">${btn("See the agents", { to: "./fleet", go: true })}</div></section>`;
 
 /** Every idea of AMC's list by field, in a box in front of the page. */
 export const allIdeas = (ideas) => html`<h2>Ideas for an agent</h2><p>Each one brings a first sentence, its field and its risk. You can change the words.</p>

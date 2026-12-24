@@ -37,7 +37,7 @@ const privacy = "Use made-up details only. AMC keeps a record of this run. Leave
 export function frame(step, heading, content, project) {
   const steps = project?.approvedExample ? ["Project", "Plan", "Example", "Review", "Result"] : ["Choose", "Define", "Connect", "Review", "Result"];
   return `<section class="try-forge" aria-labelledby="tryHeading"${desktopPreview() ? " data-desktop" : ""}>
-    <div class="try-top"><div class="a4-trial-path"><a href="./a4">Your agents</a>${project?.name ? `<span>${esc(project.name)}</span>` : ""}</div>${step === 0 ? desktopCheckLink() : ""}${project ? `<a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Open full A4 Forge</a>` : ""}</div>
+    <div class="try-top"><div class="a4-trial-path"><a href="./fleet">Your agents</a>${project?.name ? `<span>${esc(project.name)}</span>` : ""}</div>${step === 0 ? desktopCheckLink() : ""}${project ? `<a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Open full A4 Forge</a>` : ""}</div>
     <ol class="try-progress" aria-label="Build and try">${steps.map((name, index) =>
       `<li ${index === step ? 'aria-current="step"' : ""} class="${index < step ? "past" : ""}"><span>${index + 1}</span>${name}</li>`).join("")}</ol>
     <h2 tabindex="-1" id="tryHeading">${esc(heading)}</h2>
@@ -389,7 +389,7 @@ export function pastPack(project, runs, poll, catalog = "changed", report) {
   const checked = verified && task.trial.checksDigest && report?.replyRulesSha256 === task.trial.checksDigest && report.replyCheck;
   const sample = task?.provider === "stub";
   return `<section class="try-forge" aria-labelledby="tryHeading">
-    <div class="try-top"><a href="./a4">Agent projects</a><a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Open project</a></div>
+    <div class="try-top"><a href="./fleet">Your agents</a><a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Open project</a></div>
     <h2 id="tryHeading" tabindex="-1">${esc(project.name)}</h2>
     <div id="trialAlert" role="alert" hidden></div><p id="trialStatus" role="status"></p>
     <p class="try-warn"><strong>Read-only test history.</strong>

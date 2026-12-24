@@ -260,6 +260,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the plan of an agent"
     await picture(page, "plan-pro-1440-dark");
   }));
 
+  test("a plan of somebody else says so once, and leads to the agents", () => withLook(browser, async ({ page, console: at }) => {
+    const id = worlds.checks!.id;
+    await page.goto(`${at}/a4Project?project=${id}`);
+    await page.getByRole("heading", { level: 1, name: "This plan is not shared with you." }).waitFor();
+    expect(await page.locator("#main").innerText()).not.toMatch(/A4_|Retry|Members card/);
+    expect(await page.getByRole("link", { name: "See the agents" }).getAttribute("href")).toBe("./fleet");
+  }, {}, { me: worlds.checks!.me, instead: inWorld(worlds.checks!, (path) => path.includes(`/projects/${worlds.checks!.id}`) && no(403, "A4_NOT_A_MEMBER")) }));
+
   test("without an answer the page says what to do", () => withLook(browser, async (look) => {
     await look.page.goto(`${look.console}/a4Project?project=${worlds.checks!.id}`);
     await look.page.locator("main").getByText("AMC did not answer. Check that it is running", { exact: false }).waitFor();

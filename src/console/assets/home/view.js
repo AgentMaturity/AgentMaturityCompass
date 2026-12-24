@@ -190,7 +190,7 @@ function more(s, d) {
   const doors = ["quiet", "partial"].includes(d.kind);
   return html`${doors && shelf(s)}<details id="homeOptions" class="h-extra"><summary>More</summary><div class="h-links">
     ${d.kind !== "first" && !doors && html`<a id="homeRunTile" href="${sample(s)}">See an agent at work</a>${builder(s) && build()}`}
-    ${s.options && html`<a id="a4NavLink" href="./a4">View agent projects</a>`}
+    ${s.options && html`<a id="a4NavLink" href="./a4">All plans</a>`}
     ${builder(s) && owner(s.me) && html`<a id="homeTrial" href="./a4?try=1">Try a guided example</a>`}
     ${builder(s) && html`<a href="./industrypacks">Explore industry packs</a>`}
     <a href="${agentUrl(s.id)}">Check my agent</a><a id="guideOpenLink" href="./home?guide=1">How AMC works</a>

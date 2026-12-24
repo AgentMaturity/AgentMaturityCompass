@@ -73,10 +73,10 @@ export function rowFacts(q, now, plans = {}, reader) {
     to = "./approvals?project=" + encodeURIComponent(q.projectId) + "&gate=" + id;
   } else if (activation(q) && q.status === "PENDING") {
     const verified = plans[q.id] === q.projectId && q.projectId;
-    button = verified ? "Review plan and storage" : "Check the current plan in Agent projects";
-    to = verified ? planUrl({ ...q, stage: "adapt" }) + "&card=activation&review=" + id : "./a4";
+    button = verified ? "Review plan and storage" : "Check the current plan";
+    to = verified ? planUrl({ ...q, stage: "adapt" }) + "&card=activation&review=" + id : "./fleet";
   } else if (q.kind === "step") {
-    to = q.projectId ? planUrl(q) : "./a4";
+    to = q.projectId ? planUrl(q) : "./fleet";
     button = "Open the project";
   } else if (q.kind === "call" && q.you === "decide" && !q.stopped) button = "See the call to decide";
   const end = closed[q.status];
