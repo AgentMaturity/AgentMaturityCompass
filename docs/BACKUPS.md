@@ -17,9 +17,15 @@ AMC supports signed, encrypted, offline-verifiable workspace backups.
   - verifies decrypted file hashes
 - For encrypted copies, AMC first reads the file named by `AMC_BACKUP_PASSPHRASE_FILE`. If no path is set, it reads `AMC_BACKUP_PASSPHRASE`. It trims surrounding whitespace. There is no password prompt. Use the same password to make, check and restore the copy.
 
-## Find the backup instructions
+## Make a copy on the settings page
 
-Sign in with a named account. Open **Settings** (`/console/settings`) and choose **Records and copies**. Owners and operators can see when AMC last found a copy among the last 500 seals. **How to make a copy** shows commands to run in a terminal on the computer running AMC. The page cannot create, check or restore the file. A local chat without a named sign-in has no **Copies** section.
+Sign in as an owner on the computer where AMC runs. Open **Settings** (`/console/settings`), choose **Records and copies** and press **Make a copy**. Type a password twice, at least 10 letters or numbers. AMC locks the copy with it, keeps it nowhere and writes it into no record.
+
+The copy goes into the folder `AMC copies` in your home folder, always under a new name with the day and the time. A page cannot choose another place. To keep copies on another disk, make that folder a link to it yourself. AMC then opens the copy again and compares every file in it with its signed list. It says that the copy is ready only when all of them match.
+
+An operator sees when AMC last made a copy, and that it is older than the days in **When a copy is too old**. AMC makes no copy while it is locked, while it only reads, or while an AI agent runs the command. `GET` and `POST /api/v1/keeping/copies` answer the page.
+
+In a terminal, a copy goes to any place that you name.
 
 Keep the password file private and outside the workspace. Store the copy separately. To check who signed it, pass `--pubkey` with the auditor key you recorded independently.
 

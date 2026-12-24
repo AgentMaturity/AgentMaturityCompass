@@ -118,7 +118,8 @@ function cleanupScratch(workspace: string, path: string, executor: string, failu
   }
 }
 
-export function createBackup(params: { workspace: string; outFile: string; operatorWorkspace?: string }): {
+/** `passphrase`: what a person typed for this copy. Without it AMC takes the one that the environment names. */
+export function createBackup(params: { workspace: string; outFile: string; operatorWorkspace?: string; passphrase?: string }): {
   outFile: string;
   manifestPath: string;
   backupId: string;
@@ -131,7 +132,7 @@ export function createBackup(params: { workspace: string; outFile: string; opera
   if (policy.opsPolicy.backups.requireEncryptedBackups && policy.opsPolicy.backups.defaultBackupEncryption !== "PASSPHRASE_AES_256_GCM") {
     throw new Error("unsupported backup encryption policy");
   }
-  const passphrase = backupPassphraseFromEnv();
+  const passphrase = params.passphrase?.trim() || backupPassphraseFromEnv();
   if ((protectedLedger || policy.opsPolicy.backups.requireEncryptedBackups) && !passphrase) {
     throw new Error("AMC_BACKUP_PASSPHRASE_FILE (or AMC_BACKUP_PASSPHRASE) is required for encrypted backups");
   }
@@ -314,7 +315,7 @@ class BackupArchivePublicationError extends Error {
     this.name = "BackupArchivePublicationError";
   }
 }
-class BackupPublicationIncompleteError extends Error {
+export class BackupPublicationIncompleteError extends Error {
   readonly code = "BACKUP_PUBLICATION_INCOMPLETE";
   constructor(readonly publication: ReturnType<typeof createBackup>, readonly archiveSha256: string,
     readonly phase: "ops-audit" | "transparency", readonly opsAudit: ReturnType<typeof appendOpsAuditEvent> | null,
@@ -356,7 +357,7 @@ export async function createBackupAsync(input: Parameters<typeof createBackup>[0
   const policy = opsPolicySchema.parse(YAML.parse(policyBytes.bytes.toString("utf8")));
   const protectedLedger = pinProtectedLedger(workspace);
   if (policy.opsPolicy.backups.requireEncryptedBackups && policy.opsPolicy.backups.defaultBackupEncryption !== "PASSPHRASE_AES_256_GCM") throw new Error("unsupported backup encryption policy");
-  const passphraseFile = process.env.AMC_BACKUP_PASSPHRASE_FILE, passphrase = backupPassphraseFromEnv();
+  const typed = input.passphrase?.trim(), passphraseFile = typed ? undefined : process.env.AMC_BACKUP_PASSPHRASE_FILE, passphrase = typed || backupPassphraseFromEnv();
   if ((protectedLedger || policy.opsPolicy.backups.requireEncryptedBackups) && !passphrase)
     throw new Error("AMC_BACKUP_PASSPHRASE_FILE (or AMC_BACKUP_PASSPHRASE) is required for encrypted backups");
   const assertPolicyCurrent = () => {
@@ -579,7 +580,7 @@ export function verifyBackup(params: VerifyBackupInput): {
   return result;
 }
 
-function inspectBackup(params: VerifyBackupInput, purpose: "recovery" | "replacement" = "recovery") {
+export function inspectBackup(params: VerifyBackupInput, purpose: "recovery" | "replacement" = "recovery") {
   const errors: string[] = [];
   const signatures: IssuerAdmission[] = [];
   const bytes = boundedFile(params.backupFile, AMC_ARCHIVE_LIMITS.maxCompressedBytes);
@@ -771,7 +772,7 @@ export async function restoreBackup(params: {
   }
 }
 
-function backupReplacementTrust(workspace: string): TrustContext {
+export function backupReplacementTrust(workspace: string): TrustContext {
   const trust = workspaceSelfTrust(workspace);
   const signer = describePolicySigner(workspace, "BACKUP_MANIFEST");
   return signer.mode === "NOTARY"

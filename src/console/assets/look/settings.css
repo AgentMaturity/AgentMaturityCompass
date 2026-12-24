@@ -33,6 +33,11 @@
 .s-where { color: var(--ink-2); }
 .s-problem { margin-top: 22px; padding: 14px 18px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sunk); }
 
+/* A form in a question. */
+.s-form { flex: 1 1 100%; min-width: 0; }
+.s-form p { color: var(--ink-2); }
+.s-form .actions { margin-top: 20px; }
+
 @media (max-width: 900px) {
   .s-cols { grid-template-columns: minmax(0, 1fr); }
   .s-parts { position: static; display: flex; gap: 6px; max-height: none; margin-inline: -16px; padding: 4px 16px; overflow-x: auto; scrollbar-width: none; }
