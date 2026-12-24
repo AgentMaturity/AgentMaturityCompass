@@ -74,7 +74,7 @@ function actorFor(workspace: string, context: NativeTaskApiContext, rawAgent?: s
     agentId: resolveAgentId(workspace, explicit) };
 }
 
-function sendFailure(res: ServerResponse, error: unknown): void {
+export function sendFailure(res: ServerResponse, error: unknown): void {
   if (isRequestBodyError(error)) { apiError(res, error.statusCode, error.message); return; }
   if (error instanceof z.ZodError) { apiError(res, 400, "AMC did not understand this request. Load the page again."); return; }
   // Native service errors are explicitly public, unlike provider/process/credential exceptions.
