@@ -25,3 +25,5 @@ The line under each answer says how long it took and what it cost, also from the
 You choose how much of the work of an agent stands above its answer: only the answer, short steps, or every step. A step that failed or was not allowed stands there with every choice. With Pro, What it was thinking opens the words that the AI wrote for itself before it answered, when its company gives them.
 
 Type `/` in an empty message to see what the chat can do, the questions that you keep, and your skills. Keep under an own question puts it into that list. A word in square brackets is a blank: AMC marks the first one, Tab goes to the next, and AMC asks once when a blank is still open.
+
+Reading a long answer got easier: a button goes to the newest line, a setting follows the new words, and Ask about these words quotes the passage that you marked. Read it aloud uses only a voice of this computer, and leaves out code and tables.

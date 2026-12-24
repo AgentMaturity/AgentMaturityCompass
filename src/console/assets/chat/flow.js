@@ -11,6 +11,7 @@ import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
 import { webAccess, withWork, workingRules } from "./setup.js";
 import { chatLocation } from "./taskAddress.js";
+import { along } from "./reading.js";
 import { alive, endsOf, timesOf, turnsOf } from "./turns.js";
 
 /* ---- the state, and what is drawn of it ---- */
@@ -117,9 +118,11 @@ let following = null; // { id, stop, look, broke }: the answer that this page fo
 const poured = pour((text, more) => {
   const place = document.getElementById("c-live");
   if (!place) return;
-  if (following?.id.startsWith("program:")) place.textContent = text;
-  else grow(place, text, true);
-  tail(place, more);
+  along(() => {
+    if (following?.id.startsWith("program:")) place.textContent = text;
+    else grow(place, text, true);
+    tail(place, more);
+  });
 });
 
 export function leave() {

@@ -258,6 +258,12 @@ them. They stand there with Pro, or when **How much of the work you see** in the
 and returns `thoughts` with `{text, cut, gone}`. AMC hides keys and passwords that it recognises. `cut` says that the text was longer
 than 256 KB, and `gone` that a part is not kept any more. The words of the chat, a copy of it and a saved file stay without them.
 
+While an answer is written and its end is out of sight, **To the newest line** goes there. With **Follow the new words** in the
+settings the page goes along by itself until you scroll up. Mark words of an answer and choose **Ask about these words** to put them
+into your message as a quote, up to 2,000 characters. **Read it aloud** stands under **More** at an answer. It takes only a voice that
+works on this computer, so the answer does not leave it. Code and tables are left out, and the voice says so. The settings `look.follow`,
+`look.voice` and `look.voice-speed` belong to this. AMC does not record that you listened or scrolled.
+
 After a recorded AI connection, key or allowance failure, read `GET /api/v1/native-tasks/{taskId}/next?agentId=…`.
 It returns one choice from your order in About you, or null. This checks local settings
 and rules. It cannot tell whether a server will answer. No message goes out on this read.

@@ -11,6 +11,7 @@ import { field, keepDraft, write } from "./bar.js";
 import { now, openChat, refresh } from "./flow.js";
 import { nameOfChat } from "./list.js";
 import { menu } from "./menus.js";
+import { aloudLines } from "./reading.js";
 import { carried } from "./tune.js";
 import { canAskBoth } from "./two.js";
 import { archive } from "./send.js";
@@ -72,6 +73,7 @@ function more(index, button, api) {
     ${line("retry", "Try again", { act: "wish", val: "again", text: "Another answer to the same question" })}
     ${canAskBoth(view) && line("agents", "Ask another AI", { act: "other", text: "Two answers side by side" })}`}
     ${brief && line("agents", "Let an agent do this", { to: brief })}
+    ${view.turns[index].say && aloudLines(index)}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
     ${from && line("chat", "Start a new chat from here", { act: "branch", val: index, text: "This one stays as it is" })}
     ${could && !from && html`<p class="tiny">This chat used a folder or a picture. AMC can copy only words.</p>`}`);

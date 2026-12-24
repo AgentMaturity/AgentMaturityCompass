@@ -24,6 +24,7 @@ import { leaveSlash, wordsOf } from "./chat/slash.js";
 import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
 import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
+import { reading, readingActs, readingButtons, silence, startReading } from "./chat/reading.js";
 import { decide, readRequests } from "./chat/requests.js";
 import { followMade, madeActs, shutMade } from "./chat/made.js";
 import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
@@ -130,7 +131,7 @@ const menuButton = work => html`<button type="button" class="c-round" data-act="
 const titleOf = view => view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you);
 const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && (view.task.helperId ? html`<button type="button" class="c-round" data-act="save-chat" aria-label="Save this chat as a file">${ico("save", 22)}</button>` : menuButton(view.work))}${projectLink(view)}</header>
   <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${!view.stale && talk(view)}${!view.pending && record(view)}</div>
-  <div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
+  ${readingButtons()}<div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
@@ -183,6 +184,7 @@ function mount(main, api) {
   readRequests(api);
   void suggest(api);
   followOpen(api);
+  reading(api);
   followMade(api);
   twoAgain(state);
   if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
@@ -196,6 +198,7 @@ function mount(main, api) {
   const visit = new AbortController();
   const { signal } = visit;
   observe(api, signal);
+  startReading(signal);
   dropFiles(main, { ready: () => Boolean(field()) && !api.state.readOnly && !document.getElementById("pop").open,
     take: (files) => { void takeFiles(api, files); }, refuse: (why) => api.toast(why, { stay: true }) }, signal);
   addEventListener("amc-session-ended", () => {
@@ -206,6 +209,7 @@ function mount(main, api) {
     forgetPictures();
     forgetThoughts();
     forgetQuestions();
+    silence();
     shutMade();
     person = null;
   }, { once: true });
@@ -214,7 +218,7 @@ function mount(main, api) {
     leave();
     api.draw({ readingStatus: null, stale: true, notice: "Connection lost. Refresh status before acting. Work may still be running." });
   }, { signal });
-  addEventListener("pagehide", () => { leaveProgram(api); leave(); stopSecond(); }, { signal });
+  addEventListener("pagehide", () => { silence(); leaveProgram(api); leave(); stopSecond(); }, { signal });
   addEventListener("pageshow", event => { if (event.persisted) location.reload(); }, { signal });
   addEventListener("popstate", () => {
     api.shut();
@@ -315,6 +319,7 @@ const acts = {
   ...atActs,
   ...madeActs,
   ...questionActs,
+  ...readingActs,
   slash: (act, _, api) => acts[act](undefined, leaveSlash(act, api), api),
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   async send(_, form, api) {

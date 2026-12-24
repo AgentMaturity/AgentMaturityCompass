@@ -34,6 +34,23 @@ export const PAGE_SETTINGS = {
     find: "tool calls verbose thinking reasoning details compact", pro: true, page: true, takesEffect: "now",
     control: { kind: "choice", values: { answer: "Only the answer", short: "Short steps", every: "Every step, and what the AI was thinking" }, default: "short" }
   },
+  "look.follow": {
+    group: "look", title: "While an answer is written",
+    help: "What the page does when new words come. When you scroll up, it stays where you read.",
+    find: "auto scroll autoscroll jump newest", pro: true, page: true, takesEffect: "now",
+    control: { kind: "choice", values: { stay: "Stay at my question", follow: "Follow the new words" }, default: "stay" }
+  },
+  "look.voice": {
+    group: "look", title: "Voice",
+    help: "The name of the voice that reads an answer aloud. Empty takes the usual one of this computer. More at an answer has the list.",
+    find: "read aloud speech listen speak", pro: true, page: true, takesEffect: "now",
+    control: { kind: "text", longest: 120, default: "" }
+  },
+  "look.voice-speed": {
+    group: "look", title: "Speed of the voice", help: "How fast an answer is read aloud. 1 is the usual speed.",
+    find: "read aloud speech rate faster slower", pro: true, page: true, takesEffect: "now",
+    control: { kind: "number", min: 0.5, max: 2, step: 0.1, default: 1 }
+  },
   "start.questions": {
     group: "chat", title: "Your questions",
     help: "Questions that you keep in the chat, one on each line. Type / in an empty message to use one. A word in square brackets is a blank.",

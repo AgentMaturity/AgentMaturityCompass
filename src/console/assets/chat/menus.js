@@ -102,7 +102,7 @@ async function models(provider, _, api) {
 }
 
 /** Filters the lines below it (`seek` in chat.js). `skill`: the letters after a slash. */
-const seekField = (skill) => html`<input type="search" data-seek="${skill === undefined ? "name" : "skill"}" value="${skill ?? ""}"
+export const seekField = (skill) => html`<input type="search" data-seek="${skill === undefined ? "name" : "skill"}" value="${skill ?? ""}"
   placeholder="${skill === undefined ? "Find a name" : "Find it by name"}" aria-label="Find a name" autocomplete="off" spellcheck="false" autofocus>`;
 
 const nameField = (provider) => html`<form class="c-name" data-act="named" data-val="${provider}">

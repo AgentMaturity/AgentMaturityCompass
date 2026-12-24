@@ -563,6 +563,23 @@
   padding: 4px 0 18px;
 }
 
+/* Buttons for reading. They stand over the end of the conversation and take no height. */
+.c-reading {
+  display: flex;
+  z-index: 2;
+  flex-wrap: wrap;
+  align-items: end;
+  align-content: end;
+  justify-content: center;
+  gap: 8px;
+  height: 0;
+}
+
+.c-reading .btn {
+  margin-bottom: 10px;
+  background: var(--solid);
+}
+
 .c-recap {
   display: flex;
   flex-wrap: wrap;
