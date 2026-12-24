@@ -9,7 +9,7 @@ import { field, keepDraft, write } from "./bar.js";
 import { agent, agentName, chatLocation } from "./taskAddress.js";
 import { over } from "./turns.js";
 
-export const withWork = task => Boolean(task && !task.helperId && (task.tools === "workspace" || task.queue || task.trial
+export const withWork = task => Boolean(task && !task.helperId && !task.terminal && (task.tools === "workspace" || task.queue || task.trial
   || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default"));
 
 // Older Studio versions report the same missing rule through the terminal command.

@@ -149,7 +149,7 @@ function chatMenu(_, button, api) {
   const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
   menu(api, button, nameNow(api), html`${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
     ${!task.trial && !task.archived && pinLine(api.state, task)}${line("save", "Save it as a file", { act: "save-chat" })}${
-      away}${task.trial ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
+      away}${task.trial || task.terminal ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
         : !task.helperId && html`${!task.archived && out("archive")}${canDelete(api.state) && out("forget")}`}`, "c-right");
 }
 

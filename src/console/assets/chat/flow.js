@@ -120,7 +120,7 @@ export const look = () => following?.look();
 /** The times of older answers, and what went along with the last one. They come after the words, so nobody waits. */
 export async function learnMore(api) {
   const { chat } = api.state;
-  if (!chat || writing(chat.task)) return;
+  if (!chat || chat.task.terminal || writing(chat.task)) return;
   const id = chat.task.taskId, turns = turnsOf(chat.events, chat.task);
   if (chat.task.helperId) {
     const times = api.state.times.slice();
@@ -149,7 +149,7 @@ export async function openChat(api, id, how = "pushState") {
   if (api.state.signedOut || request !== opening || api.state.sent && api.state.sent !== original || api.state.changing || api.state.pending) return;
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
   const next = stateFor(api.state, chat);
-  if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId) next.work = true;
+  if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId && !chat.task.terminal) next.work = true;
   leave();
   write(""); // else the frame would carry the words into the next chat
   api.draw(next);

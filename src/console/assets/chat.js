@@ -29,7 +29,7 @@ import { plans } from "./chat/workView.js";
 import { talk } from "./chat/talk.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
-import { wholeActs } from "./chat/whole.js";
+import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
@@ -72,7 +72,7 @@ async function load() {
     const folder = id === "new" && params.get("folder") === "1";
     const chosen = folder && can.scope?.ready && !can.demo && can.scope.digest;
     return { ...state, ...stateFor(state, chat), ...(id === "codex" && { ai: helper }),
-      work: folder || Boolean(chat && (withWork(chat.task) || params.has("agent"))), ...(chosen && { folder: chosen }),
+      work: folder || Boolean(chat && (withWork(chat.task) || params.has("agent") && !chat.task.terminal)), ...(chosen && { folder: chosen }),
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
@@ -87,7 +87,7 @@ const firstName = ({ events, task }) => firstWords(turnsOf(events, task)[0]?.you
 async function learnNames(api) {
   for (const task of api.state.chats.slice(0, NAMES_READ)) {
     if (api.state.signedOut) return;
-    if (canMove(task) || api.state.names[task.taskId]) continue;
+    if (canMove(task) || task.terminal || api.state.names[task.taskId]) continue;
     const name = await read(task.taskId).then(firstName).catch(() => "");
     if (api.state.signedOut) return;
     if (!name) continue;
@@ -130,8 +130,8 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
     ${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
-      <button class="btn" data-act="new">New chat</button>` : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
-      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}`}</div>`;
+      <button class="btn" data-act="new">New chat</button>` : view.task?.terminal ? terminalEnd(view) : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
+      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
 
 let person = null;
 function render(state) {
@@ -181,6 +181,7 @@ function mount(main, api) {
   if (matchMedia("(hover: hover)").matches) box?.focus({ preventScroll: true });
   void learnMore(api);
   void learnNames(api);
+  void addTerminal(api);
   // Skills belong to an account.
   if (!api.me?.thisComputer) void skills().then((ready) => { if (ready.length > 0) api.draw({ skilled: true }); });
   const visit = new AbortController();
