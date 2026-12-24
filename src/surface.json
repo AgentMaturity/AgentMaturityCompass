@@ -379,6 +379,7 @@
       "session export",
       "session latest",
       "session note-draft",
+      "session plan",
       "session proof",
       "session recover",
       "session replay-request",

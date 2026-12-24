@@ -179,6 +179,8 @@ export interface NativeTaskView {
   readonly plans?: readonly NativeTaskPlan[];
   /** The way of the last message, and what its answer handed to the person (src/studio/handedOver.ts). A row of the list only has the kind. */
   readonly way?: NativeTaskWay; readonly handed?: import("./handedOver.js").HandedOver | Pick<import("./handedOver.js").HandedOver, "kind">;
+  /** Which changed files the plan of this chat had named (src/studio/keptToPlan.ts). */
+  readonly kept?: import("./keptToPlan.js").KeptView;
   readonly usage?: NativeTaskUsage;
   readonly maxSteps: number; readonly maxTokens: number;
   /** The settings the chat started with, except for plain defaults. */

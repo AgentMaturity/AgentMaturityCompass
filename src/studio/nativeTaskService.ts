@@ -232,7 +232,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
       createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(unread ? { error: entry.error, ...(d.handed ? { handed: { kind: d.handed } } : {}) } : { ...verificationNotice(entry, p?.storeHeadEventHash),
-        completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"), plans: p?.plans ?? [], usage: p?.usage, ...handedView(d, p) }),
+        completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"), plans: p?.plans ?? [], usage: p?.usage, ...(p?.kept && !d.pendingTurn ? { kept: p.kept } : {}), ...handedView(d, p) }),
       validationSelection: d.validation ?? null, validation,
       validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
       // Only the original, solitary missing-pin verdict at the same authenticated head is actionable as setup.

@@ -9,6 +9,7 @@ import type { InboxSteeringMeta } from "./session/loopEventMeta.js";
  */
 import type { Command } from "commander";
 import { registerSessionNoteDraftCommand } from "./cli-session-note-draft-command.js";
+import { registerSessionPlanCommand } from "./cli-session-plan-command.js";
 import { hostname } from "node:os";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -121,6 +122,7 @@ export function registerSessionCommands(program: Command): void {
 
   registerSessionCompactionCommands(session);
   registerSessionNoteDraftCommand(session); // HL-22
+  registerSessionPlanCommand(session);
   registerSessionContinuityCommands(session);
   registerSessionSpillReadCommand(session);
   registerSessionExportCommands(session);

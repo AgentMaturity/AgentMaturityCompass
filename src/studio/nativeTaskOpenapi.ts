@@ -223,6 +223,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
           items: object({ question: string, choices: { type: ["array", "null"], items: string }, allowOther: { type: "boolean" }, multiSelect: { type: "boolean" } }) },
         unconfirmed: { type: "boolean", const: true, description: "The answer was asked to plan, and its record does not say that it only read." },
         answered: { type: "boolean", const: true, description: "A message came after it." } }, ["kind"]), description: "The plan or the questions that the last answer put in front of the person. In the list of chats it only has the kind." },
+      kept: { ...object({ line: string, named: strings, outside: strings, before: strings, commands: integer }), description: "The files that the work after a plan changed: the ones that the plan names, the ones that it does not name, and the ones that were changed before there was a plan. It compares names and does not judge the work. Commands are only counted." },
       usage: { type: "object", description: "Bounded NativeRunUsage recorded-session aggregates with issueCount and optional apiCost for one complete request, without per-request reports or issue arrays. Missing usage stays unavailable; it is never filled from configured limits." },
       maxSteps: integer, maxTokens: integer, settings: { ...chatSettings, description: "The settings the chat started with. One that has its default is not here." },
       state: { type: "string", enum: ["starting", "idle", "running", "cancel-requested", "releasing", "released", "failed", "verifying", "closed"] },
@@ -242,7 +243,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "failure", "leftOut", "plans", "way", "handed", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
+    }, undefined, ["settings", "failure", "leftOut", "plans", "way", "handed", "kept", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
