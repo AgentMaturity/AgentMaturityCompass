@@ -48,6 +48,7 @@ import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatBox } from "./nativeChatBox.js";
 import { createChatDisplay } from "./nativeChatDisplay.js";
+import { CHAT_NEXT_RUN_ENV, createNextRun } from "./nativeChatNextRun.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
 import { earlierQuestions, searchQuestions } from "./nativeChatHistory.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines } from "./nativeChatSummary.js";
@@ -246,31 +247,38 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (!stopping) io.log(`${why === undefined ? "" : `${why} `}It waits until the answer is there.`);
   };
 
+  interface Display { readonly interactiveApprovals?: boolean; readonly askUser?: boolean; readonly stream?: boolean; readonly stdin?: string }
   // The child sees exactly the same installed/source CLI, environment and cwd.
   // No shell, alternate runner, approval bypass, or background session writer.
+  const programFor = (args: readonly string[], display: Display): { readonly command: readonly string[]; readonly start: (early?: boolean) => ChildProcess } => {
+    const stream = display.stream === true;
+    const steer = stream && interactiveOperator({ workspace: cwd }).ok;
+    const ipc = display.interactiveApprovals === true || display.askUser === true || steer;
+    const command = [...process.execArgv, resolve(entry), ...(selectedAgentId === null ? [] : ["--agent", selectedAgentId]), ...(steer ? [...args.slice(0, 2), "--interactive-steer", ...args.slice(2)] : args)];
+    return { command, start: (early = false) => {
+      // Consent is recorded at chat admission. Later turns must never approve a changed workspace themselves.
+      // The piped child follows this terminal's colour decision (chalk honours NO_COLOR, --no-color, TERM=dumb).
+      const env: NodeJS.ProcessEnv = { ...runtimeChildEnv(process.env, true), ...(vaultPassphrase === null ? {} : { AMC_VAULT_PASSPHRASE: vaultPassphrase }),
+        ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream ? { [LIVE_FRAME_ENV]: "1" } : {}), ...(early ? { [CHAT_NEXT_RUN_ENV]: "1" } : {}) };
+      if (args[0] === "agent-loop" && args[1] === "run") delete env[TRUST_WORKSPACE_ENV];
+      return spawn(process.execPath, command, { cwd, env, shell: false,
+        stdio: [early || display.stdin !== undefined ? "pipe" : "ignore", "pipe", "pipe", ...(ipc ? ["ipc" as const] : [])] });
+    } };
+  };
+  const nextRun = createNextRun();
   // `display.stdin` is written to the child's stdin and closed (the turn prompt: `run -` reads it, so the entered text
   // is never an argv word and a bare "-" is a prompt, not a flag); without it the child's stdin is closed from the start.
-  const execute = (args: readonly string[], display: { interactiveApprovals?: boolean; askUser?: boolean; stream?: boolean; stdin?: string } = {}): Promise<{ code: number | null; stdout: string; truncated: boolean; cancelRequested: boolean; vaultLocked: boolean }> => new Promise(resolveResult => {
+  const execute = (args: readonly string[], display: Display = {}): Promise<{ code: number | null; stdout: string; truncated: boolean; cancelRequested: boolean; vaultLocked: boolean }> => new Promise(resolveResult => {
     let vaultLocked = false;
     let stdout = "";
     let truncated = false;
     let cancelRequested = false;
     const interactiveApprovals = display.interactiveApprovals === true;
     const stream = display.stream === true;
-    const steer = stream && interactiveOperator({ workspace: cwd }).ok;
-    const ipc = interactiveApprovals || display.askUser === true || steer;
     let running: ChildProcess;
     try {
-      // Consent is recorded at chat admission. Later turns must never approve a changed workspace themselves.
-      // The piped child follows this terminal's colour decision (chalk honours NO_COLOR, --no-color, TERM=dumb).
-      const env: NodeJS.ProcessEnv = { ...runtimeChildEnv(process.env, true), ...(vaultPassphrase === null ? {} : { AMC_VAULT_PASSPHRASE: vaultPassphrase }),
-        ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream ? { [LIVE_FRAME_ENV]: "1" } : {}) };
-      if (args[0] === "agent-loop" && args[1] === "run") delete env[TRUST_WORKSPACE_ENV];
-      const command = steer ? [...args.slice(0, 2), "--interactive-steer", ...args.slice(2)] : args;
-      running = spawn(process.execPath, [...process.execArgv, resolve(entry), ...(selectedAgentId === null ? [] : ["--agent", selectedAgentId]), ...command], {
-        cwd, env, shell: false,
-        stdio: [display.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe", ...(ipc ? ["ipc" as const] : [])]
-      });
+      const { command, start } = programFor(args, display);
+      running = (stream ? nextRun.take(command) : null) ?? start();
     } catch { io.error("Could not start the AMC command."); resolveResult({ code: 1, stdout, truncated, cancelRequested, vaultLocked }); return; }
     child = running;
     if (display.stdin !== undefined) {
@@ -545,6 +553,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       later: words => { waiting.add(plainMessage(words)); },
       own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal }; },
         scope: scopeLines, status: statusLines, servers: () => mcpView.render(), waiting: waiting.show, leave: () => { leaving = true; } } };
+    const runDisplay: Display = { interactiveApprovals: approvalClass !== undefined || modeGated, askUser: tools === "workspace", stream: true };
+    const runArgs = (extra: readonly string[] = []): string[] => ["agent-loop", "run", ...routeArgs(), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions),
+      ...(approvalClass === undefined && !modeGated ? [] : ["--interactive-approvals"]), ...(tools === "workspace" ? ["--interactive-ask-user"] : []),
+      "--keep-open", "--json", "--stream", ...extra,
+      ...(forkFrom !== null ? ["--fork-from", forkFrom] : sessionId === null ? [] : ["--session", sessionId]), "--", "-"];
     /**
      * One question to the AI and its answer. `named`: the words begin with the /name of a skill or of an add-on. `whole`
      * puts pasted text in place of its marks, after the files that the person named are attached.
@@ -600,11 +613,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       else chatDisplay.busy(`Working · ${provider}/${model}`);
       const priorSession = sessionId;
       const pendingFork = forkFrom;
-      const outcome = await execute(["agent-loop", "run", ...routeArgs(), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions),
-        ...(approvalClass === undefined && !modeGated ? [] : ["--interactive-approvals"]), ...(tools === "workspace" ? ["--interactive-ask-user"] : []),
-        "--keep-open", "--json", "--stream", ...extra,
-        ...(forkFrom !== null ? ["--fork-from", forkFrom] : sessionId === null ? [] : ["--session", sessionId]), "--", "-"],
-        { interactiveApprovals: approvalClass !== undefined || modeGated, askUser: tools === "workspace", stream: true, stdin: prompt });
+      const outcome = await execute(runArgs(extra), { ...runDisplay, stdin: prompt });
       const result = parseNativeChatResult({ stdout: outcome.stdout, truncated: outcome.truncated,
         requestedSessionId: priorSession, forkFrom: pendingFork, previousSummary, childVaultLocked: outcome.vaultLocked });
       if (!result.ok) {
@@ -699,6 +708,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (stopping) { stopping = false; returned = waiting.takeAll().map(message => message.back()); }
       const next = waiting.next();
       if (next !== undefined) { io.log(`you> ${escapeTerminalControls(next.line)}`); await hear(next.typed, next.whole); continue; }
+      const { command, start } = programFor(runArgs(), runDisplay);
+      nextRun.prepare(command, () => start(true));
       asksMessage = true;
       const asked = question("you> ");
       if (!box.open(returned)) for (const line of notSent(returned.map(words => firstWords(plainMessage(words))))) io.log(line);
@@ -722,6 +733,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       for (const line of renderExitSummary({ sessionId, summary: previousSummary, resume, verify: renderNativeVerifyHint(cwd, sessionId) })) io.log(line);
     }
   } finally {
+    nextRun.stop();
     extensions.unloadAll();
     box.close();
     process.removeListener("SIGINT", cancel);

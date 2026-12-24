@@ -32,7 +32,7 @@ import { readLine } from "../src/setup/chat-commands/find.js";
 import { helpLines } from "../src/setup/chat-commands/help.js";
 import { CHAT_COMMANDS } from "../src/setup/chat-commands/index.js";
 import { initWorkspace } from "../src/workspace.js";
-import { amcPrints, asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
+import { amcPrints, asTerminal, earlyPrograms, flagIn, talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 asTerminal();
@@ -106,6 +106,17 @@ test("/fork, /model and /new decide where the next question goes", async () => {
   expect(flagIn(talked, "--session")).toEqual([undefined, "session-1", undefined, undefined, undefined]);
   expect(flagIn(talked, "--fork-from")).toEqual([undefined, undefined, "session-1", "session-3", undefined]);
   expect(flagIn(talked, "--model")).toEqual(["claude-opus-5", "claude-opus-5", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-5"]);
+}, 60_000);
+
+test("the program for the next question waits with its switches, another choice stops it, and none is left at the end", async () => {
+  const early = earlyPrograms();
+  const talked = await chat("One", "/status", "Two", "/model claude-sonnet-5", "Three");
+  expect(talked.questions).toEqual(["One", "Two", "Three"]);
+  // Before One, before Two (once, also after /status), with the AI from before, with the new AI, and before /exit.
+  expect(early.map(program => program.asked)).toEqual([true, true, false, true, false]);
+  expect(early.map(program => program.killed)).toEqual([false, false, true, false, true]);
+  expect(early.map(program => program.argv[program.argv.indexOf("--model") + 1])).toEqual(["claude-opus-5", "claude-opus-5", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-5"]);
+  expect(talked.runs).toHaveLength(3);
 }, 60_000);
 
 test("/inspect and /verify show the colours of AMC and no other control sign", async () => {

@@ -58,6 +58,7 @@ vi.mock("node:child_process", async importOriginal => {
   const { EventEmitter } = await import("node:events");
   const { PassThrough } = await import("node:stream");
   return { ...actual, spawn: (_executable: string, argv: string[], options: SpawnOptions) => {
+    if (options.env?.AMC_CHAT_NEXT_RUN === "1") throw new Error("This chat starts no program before its question.");
     seam.commands.push([...argv]);
     const connected = Array.isArray(options.stdio) && options.stdio.includes("ipc");
     seam.ipc.push(connected);

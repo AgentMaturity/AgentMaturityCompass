@@ -7,3 +7,5 @@ The commands of the terminal chat (`amc chat`) are easier to find. `/help` or `?
 The message box of the terminal chat takes several lines (Ctrl+J, Alt+Enter, `\` and Enter, or Shift+Enter where the terminal sends it), and a pasted text is one message. The up arrow and Ctrl+R bring back earlier questions of the folder, also from earlier chats. Ctrl+C empties a box with words in it.
 
 You can type while the AI works. Enter gives your words to the AI before its next step, Tab lets them wait until the answer is there, `/queue` shows what waits, and Esc stops the AI. After a stop your waiting words come back into the box, and one line replaces the long report.
+
+The first word of an answer comes sooner, because the chat loads the program for the next question while it waits for you.
