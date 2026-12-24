@@ -5,6 +5,7 @@ import { html } from "../look/html.js";
 import { btn, cmd, seg } from "../look/kit.js";
 import { back, lede } from "../look/parts/facts.js";
 import { pairsOf, rowsOf } from "./lines.js";
+import { firstLine, openButtons } from "./open.js";
 import { placeOf } from "./remarks.js";
 
 const OPEN_AT_ONCE = 8;
@@ -48,7 +49,8 @@ export function behind(file, facts) {
 }
 
 const KIND = { new: "New file", removed: "Removed", changed: "" };
-function fileView(file, at, { data, side, scope, owner }) {
+function fileView(file, at, { data, side, scope, owner, opens }) {
+  const goesBack = owner && scope !== "git" && data.files.length > 1, there = file.kind !== "removed";
   const words = behind(file, data.facts ?? []);
   return html`<li><details class="h-file" id="h-file-${at}"${data.files.length <= OPEN_AT_ONCE && html` open`}>
     <summary><h2><bdi>${file.path}</bdi></h2>${KIND[file.kind] && html`<span class="h-kind">${KIND[file.kind]}</span>`}${counts(file)}</summary>
@@ -57,7 +59,7 @@ function fileView(file, at, { data, side, scope, owner }) {
     ${file.why && html`<p>${file.why}</p>`}
     ${file.text && linesView(file, side, at)}
     ${file.cut && html`<p class="soft">More lines changed than AMC shows here. Open the file to see them all.</p>`}
-    ${owner && scope !== "git" && data.files.length > 1 && html`<div class="h-do">${btn(html`Put back<span class="sr"> ${file.path}</span>`, { act: "h-back", val: file.path })}</div>`}
+    ${(goesBack || there) && html`<div class="h-do">${there && openButtons(file.path, firstLine(file.text), opens)}${goesBack && btn(html`Put back<span class="sr"> ${file.path}</span>`, { act: "h-back", val: file.path })}</div>`}
   </details></li>`;
 }
 

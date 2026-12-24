@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Browser } from "@playwright/test";
 import { pairsOf, rowsOf } from "../../../src/console/assets/changes/lines.js";
+import { firstLine } from "../../../src/console/assets/changes/open.js";
 import { putBackView } from "../../../src/console/assets/changes/putBack.js";
 import { behind, changesView, linesView } from "../../../src/console/assets/changes/view.js";
 import { changedFiles, summary } from "../../../src/console/assets/chat/workFacts.js";
@@ -72,6 +73,15 @@ test("the chat links to the changes of an answer that changed a file, and to no 
   expect(diff).not.toContain('">--- a/');
 });
 
+test("a file has a button for the program that the person chose, at the first new line, and a removed file has none", () => {
+  expect([firstLine(file.text), firstLine("@@ -2,2 +2,1 @@\n a\n-b"), firstLine(null)]).toEqual([4, 2, 1]);
+  const first = String(changesView(state));
+  expect(first).toContain('data-val="4:notes/a.txt"');
+  expect(first).toContain("Show in folder");
+  expect(String(changesView({ ...state, opens: "code" }))).toContain("Open in VS Code");
+  expect(String(changesView({ ...state, data: { ...state.data, files: [{ ...file, kind: "removed" }] } }))).not.toContain("h-open");
+});
+
 test("an owner sees Put back, and everybody else reads whom to ask and the command", () => {
   const page = String(changesView({ ...state, data: { ...state.data, files: [file, { ...file, path: "b.txt" }] } }));
   expect(page).toContain("Put all back");
@@ -130,6 +140,21 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
       expect(said).toEqual(["chats", "release quiet-chat-0001", "plan", sent, sent]);
       expect(await page.evaluate(() => Object.values(sessionStorage).join("|"))).toContain("I put this file back to the state before your answer 3: notes/a.txt.");
       expect(trouble.filter((line) => !line.includes("403"))).toEqual([]);
+    });
+  });
+
+  test("the button opens the file, and a refusal says what to do", { timeout: BUSY_MAC }, async () => {
+    const sent: object[] = [];
+    await withLook(browser, async ({ page, console: base }) => {
+      await page.route(/\/api\/v1\/changes\?/, (route) => route.fulfill({ json: { ok: true, data: state.data } }));
+      await page.route("**/api/v1/changes/open", (route) => { sent.push(route.request().postDataJSON());
+        return sent.length === 1 ? route.fulfill({ json: { ok: true, data: { opensIn: "zed" } } }) : route.fulfill({ status: 409, json: { ok: false, code: "CHANGES_OPEN_NO_PROGRAM", error: "AMC did not find this program. Choose another one in Settings." } }); });
+      await page.goto(`${base}/changes?chat=${state.chat}&answer=3`);
+      await page.getByRole("button", { name: "Show in folder notes/a.txt" }).click();
+      await page.getByText("Zed opens the file.").first().waitFor();
+      await page.getByRole("button", { name: "Show in folder notes/a.txt" }).click();
+      await page.getByText("AMC did not find this program. Choose another one in Settings.").first().waitFor();
+      expect(sent).toEqual([1, 2].map(() => ({ chat: state.chat, path: "notes/a.txt", line: 4 })));
     });
   });
 

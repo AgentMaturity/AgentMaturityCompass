@@ -4,9 +4,11 @@ import { newNumber } from "./chat/ask.js";
 import { deliver } from "./chat/send.js";
 import { read as readChat } from "./chat/server.js";
 import { commitActs } from "./changes/commit.js";
+import { openActs } from "./changes/open.js";
 import { putBackActs, wordsOf } from "./changes/putBack.js";
 import { remarks } from "./changes/remarks.js";
 import { changesView } from "./changes/view.js";
+import { chosen } from "./choices.js";
 import { start } from "./look/frame.js";
 import { owner } from "./self/facts.js";
 
@@ -55,14 +57,15 @@ const steps = { chat, agent, reload: () => show(scopeNow) }, back = putBackActs(
 
 void start({
   page: "changes", title: "Changes", place: "chat", render: changesView,
-  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), side: pro() && wide.matches, done: null, made: null, ...await show(scopeNow) }),
+  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), opens: chosen("code.editor"), side: pro() && wide.matches, done: null, made: null, ...await show(scopeNow) }),
   acts: {
     "h-scope": async (scope, _, api) => { api.draw({ ...await show(scope), done: null, made: null }); api.say(document.querySelector(".lede h1")?.innerText ?? ""); },
     "h-side": (side, _, api) => api.draw({ side: side === "two" }),
     "h-review": review,
     ...notes.acts,
     ...back,
-    ...commitActs(steps)
+    ...commitActs(steps),
+    ...openActs(steps)
   },
   // Two columns belong to Pro. Whoever goes back to Simple gets one column again.
   mount: (main, api) => {

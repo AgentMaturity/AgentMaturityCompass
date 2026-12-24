@@ -4,6 +4,7 @@ import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
 import { pathsDeniedByPolicy } from "../session/sessionRewind.js";
 import { ChangesRefused } from "../session/sessionRewindChanges.js";
+import { settingsOf } from "../settings/settingsStore.js";
 import { directChatPerson, personalChat } from "../studio/chatDraft.js";
 import { chatChanges, forPage, stillWorking } from "../studio/chatChanges.js";
 import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
@@ -13,8 +14,10 @@ import type { NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { commitChange, commitPlan, type CommitPlace } from "../toolhub/commitChange.js";
 import { GitRefused, SHOWN_ANYWAY } from "../toolhub/fencedGit.js";
 import { openGitChanges } from "../toolhub/gitChanges.js";
+import { openInEditor, OpenRefused } from "../toolhub/openInEditor.js";
 import { LONGEST_MESSAGE, NO_COMMIT } from "../toolhub/personCommit.js";
-import { apiSuccess } from "./apiHelpers.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
+import { apiSuccess, bodyJsonSchema } from "./apiHelpers.js";
 import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
 
 /**
@@ -34,6 +37,7 @@ const commit = z.strictObject({
   chat: asked.shape.chat, agentId: asked.shape.agentId, message: z.string().min(1).max(LONGEST_MESSAGE), password: putBack.shape.password,
   files: z.array(z.strictObject({ path: z.string().min(1).max(4_096), mark: z.string().regex(/^[a-f0-9]{32}$/) })).min(1).max(300)
 });
+const opening = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, path: z.string().min(1).max(4_096), line: z.number().int().min(1).max(9_999_999).optional() });
 const STATUS = { UNKNOWN: 404, ANSWER_UNKNOWN: 404, UNREADABLE: 409, CHANGED: 409 } as const;
 
 function question(req: IncomingMessage): z.infer<typeof asked> {
@@ -48,6 +52,13 @@ function chatOf(req: IncomingMessage, { workspace, nativeTasks }: OwnerRouteCont
   const found = personalChat(workspace, chat, { principalId, demo, agentId: resolveAgentId(workspace, agentId), ...(admissionActor.thisComputer ? { thisComputer: true } : {}) });
   if (found === null) throw new StepRefusal(404, "CHAT_UNKNOWN", "AMC could not find this chat. Open the chat list again.");
   return found;
+}
+
+/** Only a chat that works in the folder opens its files. */
+function folderChatOf(...[req, context, which]: Parameters<typeof chatOf>): NativeTaskDescriptor {
+  const chat = chatOf(req, context, which);
+  if (chat.tools !== "workspace") throw new StepRefusal(409, "CHAT_NO_FOLDER", "This chat does not work in the folder.");
+  return chat;
 }
 
 /** The folder of the chat, for a commit in the name of the person who runs this computer. */
@@ -73,6 +84,14 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
       const denied = pathsDeniedByPolicy(context.workspace), closed = (path: string): boolean => denied("fs.read", join(context.workspace, path));
       const open = await openGitChanges(context.workspace, { lines: 5_000, closed }).catch((error: unknown) => { throw new StepRefusal(409, "CHANGES_NO_GIT", error instanceof GitRefused ? error.message.replace(SHOWN_ANYWAY, "Press Whole chat to see what this chat changed.") : "AMC could not read the Git folder."); });
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, { files: forPage(open.files), more: open.more });
+      return true;
+    }
+    if (pathname === "/api/v1/changes/open" && method === "POST") {
+      const input = await bodyJsonSchema(req, opening);
+      folderChatOf(req, context, input);
+      const opensIn = settingsOf(browserPerson(context.nativeTasks?.principalId), { workspace: context.workspace }).get("code.editor");
+      await openInEditor(context.workspace, { path: input.path, line: input.line, opensIn });
+      apiSuccess(res, { opensIn });
       return true;
     }
     if (pathname === "/api/v1/changes/put-back" && method === "GET") {
@@ -113,6 +132,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     return false;
   } catch (error) {
     answerRefusal(res, error instanceof ChangesRefused ? new StepRefusal(STATUS[error.code], `CHANGES_${error.code}`, error.message)
+      : error instanceof OpenRefused ? new StepRefusal(409, `CHANGES_OPEN_${error.code}`, error.message)
       : error instanceof GitRefused ? new StepRefusal(409, "CHANGES_NO_COMMIT", error.message)
       : error instanceof NativeTaskServiceError ? new StepRefusal(409, "CHAT_UNREADABLE", "AMC could not check this chat. Open the chat again.") : error);
     return true;

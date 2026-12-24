@@ -86,6 +86,20 @@ test("the number of an answer is the one that the page gives to its question", a
   expect((await read(`chat=${chat}&answer=${turns[1].n}`)).body.data.files.map(({ path }: { path: string }) => path)).toEqual(["workspace/output/b.txt"]);
 }, 120_000);
 
+test("a file of the folder opens in the program that the person chose, and only for the person of the chat", async () => {
+  const open = (body: object, options = {}) => f.request("/api/v1/changes/open", { identity: "other", body: { chat, path: "workspace/output/a.txt", line: 2, ...body }, ...options });
+  process.env.SSH_CONNECTION = "1"; // so that nothing opens on the computer of the tests
+  try {
+    expect(await open({})).toMatchObject({ status: 409, body: { code: "CHANGES_OPEN_ELSEWHERE", error: "Your editor runs on the other computer. Copy the path." } });
+    for (const path of ["../x", "/etc/hosts", ".amc/vault"]) expect(await open({ path }), path).toMatchObject({ status: 409, body: { code: "CHANGES_OPEN_OUTSIDE", error: "This file is not in the folder of this chat." } });
+    for (const odd of [{ line: 0 }, { line: 1.5 }, { line: "1" }, { path: "" }, { program: "sh" }]) expect((await open(odd)).status, JSON.stringify(odd)).toBe(400);
+    expect(await open({}, { identity: "owner" })).toMatchObject({ status: 404 });
+    expect((await open({}, { headers: { "x-amc-native-csrf": undefined } })).status).toBe(403);
+    process.env.CLAUDECODE = "1";
+    try { expect((await open({})).status).toBe(403); } finally { delete process.env.CLAUDECODE; }
+  } finally { delete process.env.SSH_CONNECTION; }
+}, 120_000);
+
 test("nobody else reads it: another person, a program, or somebody at another computer", async () => {
   expect(await read(`chat=${chat}`, { identity: "owner" })).toMatchObject({ status: 404, body: { code: "CHAT_UNKNOWN" } });
   expect((await read(`chat=${chat}`, { identity: "viewer" })).status).toBe(403);

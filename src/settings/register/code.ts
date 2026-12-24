@@ -13,5 +13,11 @@ export const CODE_SETTINGS = {
     careful: "Everybody who can read the commit sees the number, but not the chat.",
     find: "git commit message session record trailer", pro: true, takesEffect: "now",
     control: { kind: "switch", default: false }
+  },
+  "code.editor": {
+    group: "computer", title: "Files open in",
+    help: "The page with the changes of a chat has a button for each file. Choose what it does.",
+    find: "editor ide vscode visual studio code cursor zed sublime xcode jetbrains intellij finder explorer open", pro: true, page: true, takesEffect: "now",
+    control: { kind: "choice", values: { folder: "Show in folder", code: "VS Code", cursor: "Cursor", zed: "Zed", sublime: "Sublime Text", xcode: "Xcode", jetbrains: "JetBrains" }, default: "folder" }
   }
 } as const satisfies Record<string, Setting>;

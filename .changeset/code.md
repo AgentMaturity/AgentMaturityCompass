@@ -14,5 +14,7 @@ You can write remarks on single lines. On the page "Changes", press the number o
 
 You can make a commit of your change. On the page "Changes", an owner presses "Commit…" in Pro, chooses files, writes the words and gives the password. In `amc chat`, type `/commit`. Only the chosen files go in, in your own name, and nothing is sent anywhere. AMC does not start the checks of your project and does not touch your key for signing; it says so and gives you the command to copy. The settings `code.commit-line` and `code.commit-record` add a line of your own and the number of the chat. A line that claims that a person checked the change is refused.
 
+A file opens in your own editor. Each file on the page "Changes" has a button "Show in folder". Under Settings, "Files open in" (`code.editor`), choose VS Code, Cursor, Zed, Sublime Text, Xcode or a JetBrains program, and the file opens there at the first new line.
+
 freeze-exception: SH-UI - `amc session changes` Show what a chat changed in your files, line by line.
 freeze-exception: SH-UI - `amc session commit` Make a Git commit of the files a chat changed; you choose the files and the words.
