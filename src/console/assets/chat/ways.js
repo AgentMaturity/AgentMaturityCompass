@@ -14,7 +14,7 @@ const WAYS = [
     under: "It only reads in the folder of this workspace and shows you a plan." },
   { way: "read", icon: "eye", name: "Only read", text: "The AI looks around and answers. It changes nothing.",
     under: "It only reads in the folder of this workspace and changes nothing." },
-  { way: "ask-all", icon: "lock", name: "Ask before everything", text: "The AI asks you before every step, also before it reads a file.", pro: true,
+  { way: "ask-all", icon: "lock", name: "Ask before everything", short: "Ask always", text: "The AI asks you before every step, also before it reads a file.", pro: true,
     under: "It asks you before every step in the folder of this workspace, also before it reads." }
 ];
 const wayOf = (way) => WAYS.find((one) => one.way === (way ?? "usual"));

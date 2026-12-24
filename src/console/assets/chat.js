@@ -255,7 +255,10 @@ function mount(main, api) {
   }, { signal });
   document.addEventListener("input", ({ target }) => { seek(target, api); onTick(target, api, fill); }, { signal });
   document.addEventListener("keydown", stepThrough, { signal });
-  document.addEventListener("toggle", (event) => { void readThoughts(event, api); }, { signal, capture: true }); // it does not bubble
+  document.addEventListener("toggle", (event) => { // it does not bubble
+    void readThoughts(event, api);
+    if (event.target.id === "c-kept" && event.target.open) event.target.scrollIntoView({ block: "nearest" }); // it is the last thing of the chat
+  }, { signal, capture: true });
   document.addEventListener("keydown", (event) => {
     enterLooks(event, api);
     if (event.key !== "Enter" || event.isComposing || !event.target.matches?.("[data-seek]")) return;

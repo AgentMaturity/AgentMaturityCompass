@@ -50,6 +50,7 @@ ol.c-work { padding-inline-start: 0; }
 #c-review { max-height: 22vh; overflow: auto; }
 .c-plan { max-height: 26vh; overflow: auto; }
 .c-plan summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-kept p:has(+ ul) { margin-block-start: 14px; font-weight: 650; }
 .c-dock > .c-note { margin-block: 6px 10px; }
 .c-todo { padding-inline-start: 0; }
 .c-todo li { display: flex; gap: 10px; padding-block: 4px; }
@@ -74,6 +75,10 @@ ol.c-work { padding-inline-start: 0; }
 
 .c-dock:has(.c-work, #nativeTaskNotice) { max-height: 50vh; overflow-y: auto; }
 .c-dock:has(.c-work, #nativeTaskNotice) .c-tools { flex-wrap: wrap; }
+/* An open list gives way, so the message box stays in view, also with messages that wait. */
+.c-dock:has(#c-plan[open], #c-plan-done[open], #c-plan-before[open]) { display: flex; flex-direction: column; max-height: 62vh; }
+.c-dock:has(#c-plan[open], #c-plan-done[open], #c-plan-before[open]) > * { flex: none; }
+.c-dock:has(#c-plan[open], #c-plan-done[open], #c-plan-before[open]) > .c-plan { flex: 0 1 auto; min-height: 88px; }
 .c-example { min-height: 60vh; }
 .c-example .c-scroll { container-type: normal; }
 .c-example .c-turns { width: 100%; }
