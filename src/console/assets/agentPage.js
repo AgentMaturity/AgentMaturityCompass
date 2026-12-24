@@ -4,6 +4,7 @@ import { agentUrl, owner } from "./home/facts.js";
 import { view } from "./agentPage/view.js";
 import { stopActs } from "./agentPage/actions.js";
 import { detailsActs } from "./agentPage/details.js";
+import { loadNightTests, nightActs } from "./agentPage/nightTests.js";
 import { scoreView } from "./agentPage/score.js";
 import { scoreActs } from "./agentPage/scoreActions.js";
 import { mountLifecycle } from "./lifecycle.js";
@@ -17,7 +18,7 @@ const more = tab ? ["config", "sets", "options"] : ["config", "waiting", "option
 void start({
   page: "agent", title: tab ? "Agent score" : "My agent", place: "agents",
   load: api => load(api, tab ? "score" : "agent", tab ? [...main, "assessment"] : main),
-  render: tab ? scoreView : view, acts: { ...stopActs, ...scoreActs, ...detailsActs },
+  render: tab ? scoreView : view, acts: { ...stopActs, ...scoreActs, ...detailsActs, ...nightActs },
   mount(root, api) {
     const picker = root.querySelector("#agentPicker");
     if (picker) picker.onchange = () => location.assign(agentUrl(picker.value) + (tab ? "&tab=score" : ""));
@@ -29,6 +30,7 @@ void start({
       mountLifecycle(panel, api.state.id, owner(api.me));
       bindPresetProposal(panel, api.me);
     };
+    if (!tab) void loadNightTests(api);
     return watch(api, more, tab ? ["kill", "freeze"] : ["kill", "freeze", "waiting"]);
   }
 });

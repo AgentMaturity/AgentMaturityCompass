@@ -26,6 +26,11 @@
 .p-plan pre { max-width: 100%; margin: 0; padding: 14px 16px; overflow-x: auto; border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--sunk); font-size: 14px; }
 .p-know { max-width: 760px; margin-top: 56px; }
 .p-know .points { margin: 16px 0 20px; }
+.p-all { margin-top: 56px; }
+.p-own { margin: 20px 0; border-top: 1px solid var(--line-2); }
+.p-own li { display: grid; grid-template-columns: minmax(0, 1fr) auto 11em; gap: 8px 20px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.p-own .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.p-own p { margin-top: 4px; }
 
 .p-form { max-width: 820px; margin-top: 32px; padding: clamp(20px, 3vw, 36px); }
 .p-form > * + * { margin-top: 24px; }

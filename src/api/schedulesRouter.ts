@@ -9,6 +9,7 @@ import { assertPlanChange, changePlans, draftPlan, MOST_RUNS, planBody, readPlan
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
 import { apiSuccess } from "./apiHelpers.js";
 import type { ApiRouteHandler } from "./index.js";
+import { handleNightTestsRoute } from "./nightTestsRouter.js";
 import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
 
 /**
@@ -42,6 +43,7 @@ async function record<T>(workspace: string, owner: LocalOwner, about: Record<str
 }
 
 export const handleSchedulesRoute: ApiRouteHandler = async (pathname, method, req, res, context) => {
+  if (pathname === "/api/v1/schedules/all") return handleNightTestsRoute(pathname, method, req, res, context);
   res.setHeader("cache-control", "no-store");
   try {
     const owner = ownerOf(context), { workspace } = context, native = context.nativeTasks!; // the owner first, before anything is read

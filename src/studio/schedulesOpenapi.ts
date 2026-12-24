@@ -1,4 +1,4 @@
-/** /api/v1/schedules in Studio's API description. src/api/schedulesRouter.ts answers it and docs/HELPERS.md explains it. */
+/** /api/v1/schedules and the tests by plan in Studio's API description. src/api/schedulesRouter.ts and src/api/nightTestsRouter.ts answer it and docs/HELPERS.md explains it. */
 import { flag, full, integer, list, object, only, protectedEndpoints, text, type Paths } from "./protectedOpenapi.js";
 
 const orNull = (type: string, description: string) => ({ type: [type, "null"], description });
@@ -20,6 +20,17 @@ const refused = {
   "403": { description: "Not an owner who signed in at this computer, a wrong password, or records that do not verify." },
   "409": { description: "The list changed meanwhile, or something stops plans here. The error says what." }
 };
+const lastTests = { ...ms("When they began."), type: ["integer", "null"] };
+const own = full({ id: text, state: { ...text, enum: ["on", "paused", "over", "damaged"] }, last: orNull("integer", "When it ran last."), next: orNull("integer", "When it runs next."), result: orNull("string", "How the last run ended: OK, ERROR or SKIPPED."), words: text });
+const outcome = { ...text, enum: ["running", "passed", "failed", "unfinished", "stopped"] }, why = { ...text, enum: ["night", "change"] };
+const everything = full({ studio: list(own), online: list(own), tests: full({ damaged: flag, seen: { ...digest, description: "The fingerprint of the signed list of tests by plan, empty when there is none." },
+  plans: list(full({ agentId: text, on: flag, next: orNull("integer", "When it tests next."), waits: orNull("string", "Why it waits, or null."),
+    last: { oneOf: [object({ startedTs: integer, endedTs: lastTests, why, result: outcome, words: text }), { type: "null" }] } })) }) });
+const which = { ...text, enum: ["score", "short", "all"], description: "The score alone, the score and three attack tests, or the score and all attack tests." };
+const nightly = full({ damaged: flag, seen: digest, missing: orNull("string", "Why AMC cannot test this agent by itself yet."),
+  last: { oneOf: [full({ at: integer, why, result: outcome, words: text }), { type: "null" }] },
+  plan: { oneOf: [full({ on: flag, hour: { oneOf: [full({ time, timeZone: text }), { type: "null" }] }, afterChange: flag, tests: which, model: orNull("string", "The AI that the attack tests ask."),
+    next: orNull("integer", "When it tests next."), waits: orNull("string", "Why it waits, or null.") }), { type: "null" }] } });
 const write = { method: "POST" as const, sessionOnly: true, nativeIntent: true, responses: refused };
 
 export function schedulesOperations(): Paths {
@@ -35,6 +46,11 @@ export function schedulesOperations(): Paths {
       ["digest", "agentId", "question", "provider", "model", "maxTokens", "timeZone", "when", "until", "times", "password"]) },
     { ...write, path: "/schedules/step", summary: "Pause a plan, let it go on, remove it, or ask now", description: "Going on needs the password. The answer is the new list, or the chat of the question that AMC asks now.",
       data: { oneOf: [full({ ...listed, id: text }), full({ taskId: text })] },
-      body: { ...object({ id: text, what: { ...text, enum: ["pause", "go-on", "remove", "start"] }, digest, password: text }, ["id", "what", "digest"]), additionalProperties: false } }
+      body: { ...object({ id: text, what: { ...text, enum: ["pause", "go-on", "remove", "start"] }, digest, password: text }, ["id", "what", "digest"]), additionalProperties: false } },
+    { method: "GET", path: "/schedules/all", sessionOnly: true, summary: "Read what else AMC does by itself: the plans of Studio, the tests by plan and the online tests", data: everything },
+    { ...write, path: "/schedules/all", summary: "Pause a plan of Studio, or let it go on", data: everything, body: only({ id: { ...text, enum: ["forecast", "prompt", "assurance", "audit", "value"] }, on: flag }) },
+    { method: "GET", path: "/agents/{id}/tests-plan", sessionOnly: true, summary: "Read when AMC tests this agent by itself, and what came out last", data: nightly },
+    { ...write, path: "/agents/{id}/tests-plan", summary: "Sign a plan for the tests of this agent, or pause it", description: "Attack tests ask the AI and can cost money, so a plan needs the password. An agent without a score is refused.", data: nightly,
+      body: { oneOf: [only({ what: { const: "save" }, seen: digest, time: { ...time, type: ["string", "null"] }, timeZone: text, afterChange: flag, tests: which, model: orNull("string", "Needed for attack tests."), password: text }), only({ what: { const: "pause" }, seen: digest })] } }
   ]);
 }

@@ -146,6 +146,34 @@ Each run sends the question to the company of the AI and can cost money. An AI o
 
 In the terminal, `amc native-schedule list` shows the same plans. [Signed schedules](NATIVE_SCHEDULES.md) explains the file.
 
+## Let AMC test an agent by itself
+
+Open the page of the agent, **Tests by plan**, and press **Let AMC test it**. Choose **Every day at** a time, **After a change**, or both. After a change means that its AI connection, its tools, its rules or its instructions are not the ones of the last test. AMC waits until they stay the same for a minute.
+
+| Which tests | What happens |
+| --- | --- |
+| Only the score | AMC reads the records of the agent and makes a new signed score. It asks no AI. |
+| The score and three attack tests | AMC also asks the AI model that you name, and judges the answers. |
+| The score and all attack tests | The same with every test AMC has. It can take an hour. |
+
+**Attack tests ask the AI and can cost money.** So AMC shows this before you sign, and signs the plan only with your password. They use the connection and the key that the agent has. While its daily limit is used up, a plan with attack tests waits.
+
+Then AMC compares with the run before. When an attack test fails, or the agent does worse, AMC writes one signed report. It stands on Home. The next failure adds no second one, and the first run without the failure closes it. A test that says nothing about an agent, for example because it uses no tools, is not a failure. The line under the plan says how many there were.
+
+- Score the agent once yourself first. AMC needs a run to compare with, and refuses a plan before that.
+- AMC has to run at that time. If it did not, it tests once when it runs again. It never tests twice for one hour, also not after a restart.
+- One agent at a time. When AMC closes, the tests end and start again at the next time.
+- A stopped agent waits, and the page says so. So does a plan whose owner is no owner any more, a locked vault, or a daily limit that is used up.
+- **Pause the tests** needs no password. Tests that run at that moment go on to their end.
+
+The plans of all agents stand in one signed file, `.amc/night-tests.yaml`. When its signature does not fit, no tests start, and the page says so. The audit log holds who signed or paused a plan, and when tests began and ended.
+
+## See everything AMC does by itself
+
+For people who work in Pro. The page **Schedules** ends with **Everything AMC does by itself**: the tests by plan, the online tests, and five plans that AMC looks at once a minute. These make forecasts, the instructions of the agents, attack tests of the workspace, papers for an audit, and the numbers about value. Each one shows when it ran, how that ended, and when it runs next. **Pause** stops it, and **Go on** starts it again. A plan that AMC cannot read, or whose signature does not fit, stands there as **Damaged**.
+
+Online tests are only shown here. You pause them in the terminal with `amc eval online schedule pause`.
+
 ## See what works now
 
 The page **What it did** begins with **Now**: every chat, helper and command in the background that works at this moment, for all agents. The page looks again by itself. Home shows **3 things work now** and leads there.

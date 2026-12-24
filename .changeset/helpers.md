@@ -17,3 +17,7 @@ An owner can make kinds of helper under **Settings**, **Helpers and schedules**:
 **What it did** begins with **Now**: every chat, helper and command in the background that works at this moment. **Stop** ends your own work there, one helper or all of a chat. Home says how many things work now, and `amc status` has a line about it.
 
 An owner can give an agent another name on its page with **Change its name**. The inner name stays, so old records stay with the agent. Pro sets there how long the new notes of this agent last.
+
+**Tests by plan** on the page of an agent lets AMC score it every day or after a change, and run attack tests when an owner chose them. The form says that tests ask the AI and can cost money, and the plan needs a password. A failure writes one signed report, which stands on Home until the tests run without it. AMC refuses a plan for an agent that nobody scored yet, and a stopped agent waits.
+
+The page Schedules lists in Pro **Everything AMC does by itself**: tests by plan, online tests, forecasts, instructions, attack tests of the workspace, audit papers and value, with the last and the next time of each. An owner can pause them there, and the audit log holds who did it. A damaged plan is shown as damaged.

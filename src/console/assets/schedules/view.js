@@ -4,6 +4,7 @@ import { btn, cmd } from "../look/kit.js";
 import { back, facts, group, lede } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
 import { known } from "../chat/ais.js";
+import { allView } from "./all.js";
 import { aiName, costWords, dayWords, every, HOURS, KINDS, WEEKDAYS, whenWords } from "./facts.js";
 
 const STATES = { on: "On", paused: "Paused", asking: "Asking now", over: "Finished", failed: "Stopped", look: "Look at it" };
@@ -76,7 +77,8 @@ export function listView(s) {
       <li>Each run sends the question to the company of the AI and can cost money. An AI on this computer costs nothing.</li>
       <li>Each result is a chat and stays as long as your other chats.</li>
       <li>A plan can ask a question. It cannot open files yet.</li></ul>
-      ${cmd("amc native-schedule list", "The same plans in the terminal")}</section>`;
+      ${cmd("amc native-schedule list", "The same plans in the terminal")}</section>
+    ${allView(s)}`;
 }
 
 /* ---- the form ---- */

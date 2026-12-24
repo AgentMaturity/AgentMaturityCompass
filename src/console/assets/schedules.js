@@ -18,8 +18,14 @@ async function questionOf(id, turn) {
   return turnsOf(events, task).find(({ n }) => String(n) === turn)?.you || null;
 }
 
+/** The questions, and beside them everything else that AMC does by itself. The second list never keeps the first one away. */
+async function lists() {
+  const [data, all] = await Promise.all([get("schedules"), get("schedules/all").catch(() => null)]);
+  return { ...data, all };
+}
+
 const load = ({ me }) => loadMine(me, "schedules", async () => {
-  const data = await get("schedules"), chat = query.get("chat"), agent = query.get("agent") || "default";
+  const data = await lists(), chat = query.get("chat"), agent = query.get("agent") || "default";
   if (!planning) return data;
   const plan = changing && data.plans.find(({ id }) => id === changing), question = chat ? await questionOf(chat, query.get("turn")).catch(() => null) : null;
   if (changing && !plan) return { ...data, result: "This plan is not here any more." };
@@ -76,6 +82,14 @@ const acts = writes({
     api.shut();
     show(api, data, "Removed. The chats that it made stay.");
   },
+  // These rows stand far down on the page, so a short message comes to the person instead of a line at the top.
+  async "p-own-pause"(id, _, api) { api.draw({ all: await change(api, "schedules/all", { id, on: false }) }); api.toast("Paused."); },
+  async "p-own-go"(id, _, api) { api.draw({ all: await change(api, "schedules/all", { id, on: true }) }); api.toast("It goes on."); },
+  async "p-tests-pause"(id, _, api) {
+    await change(api, `agents/${encodeURIComponent(id)}/tests-plan`, { what: "pause", seen: api.state.all.tests.seen });
+    api.draw({ all: await get("schedules/all") });
+    api.toast("Paused. Tests that run now go on to their end.");
+  },
   async "p-start"(id, _, api) {
     await step(api, id, "start");
     show(api, await get("schedules"), "AMC asks now. The answer comes as a chat.");
@@ -116,7 +130,7 @@ function mount(main, api) {
     if (document.hidden || api.state.busy || document.querySelector("dialog[open]")) { timer = setTimeout(again, 5000); return; }
     const before = api.state;
     try {
-      const data = await get("schedules");
+      const data = await lists();
       if (api.state === before) return api.draw({ ...data, result: "" }); // else the person did something meanwhile, and that answer is newer
     } catch { /* The next look comes by itself. */ }
     timer = setTimeout(again, 30_000);
@@ -124,7 +138,7 @@ function mount(main, api) {
   // While a plan asks, its answer is near. Otherwise the page looks again when the next time has come.
   const next = Math.min(...api.state.plans.filter(plan => plan.state === "on" && plan.next).map(plan => plan.next - Date.now()));
   let timer = setTimeout(again, api.state.plans.some(({ state }) => state === "asking") ? 4000 : Math.min(Math.max(next + 5000, 5000), 300_000));
-  const stop = onReturn(api, async (_, safe) => { const data = await get("schedules"); if (safe()) api.draw({ ...data, result: "" }); });
+  const stop = onReturn(api, async (_, safe) => { const data = await lists(); if (safe()) api.draw({ ...data, result: "" }); });
   return () => { clearTimeout(timer); stop?.(); };
 }
 
