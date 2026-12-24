@@ -6,6 +6,7 @@ tests
 whitepaper
 website/**
 !website/tokens.css
+!website/look/fonts/OFL.txt
 .serena
 coverage
 *.tgz
@@ -35,4 +36,5 @@ sdk/python/*.egg-info
 sdk/python/.venv
 sdk/python/**/__pycache__
 sdk/python/.pytest_cache
-sdk/python/tests
+sdk/python/tests/**
+!sdk/python/tests/test_amc_client.py

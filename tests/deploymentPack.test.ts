@@ -203,6 +203,24 @@ describe("deployment pack assets", () => {
     expect(dockerfile).toContain("HEALTHCHECK");
   });
 
+  it("sends every file the image copies into the build context", () => {
+    const rules = read(".dockerignore").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#")).map(line => {
+      const glob = line.replace(/^!/, "").replace(/[.+^${}()|[\]\\]/g, "\\$&")
+        .replace(/\*\*\/|\*\*|\*/g, star => star === "**/" ? "(?:.*/)?" : star === "**" ? ".*" : "[^/]*");
+      return { kept: line.startsWith("!"), matches: new RegExp(`^${glob}(?:/|$)`) };
+    });
+    const left = (path: string): boolean => rules.reduce((out, rule) => rule.matches.test(path) ? !rule.kept : out, false);
+    const copied = read("Dockerfile").split("\n").filter(line => line.startsWith("COPY ") && !line.includes("--from="))
+      .flatMap(line => line.split(/\s+/).slice(1, -1).filter(part => !part.startsWith("--")));
+
+    expect(left("website/index.html")).toBe(true);
+    expect(left("sdk/python/tests/test_bridge_redaction.py")).toBe(true);
+    // The generated Python package carries this one test.
+    expect(left("sdk/python/tests/test_amc_client.py")).toBe(false);
+    expect(copied.length).toBeGreaterThan(20);
+    expect(copied.filter(path => left(path) || !existsSync(resolve(workspace, path)))).toEqual([]);
+  });
+
   it("does not advertise unverified GHCR quickstart images as published", () => {
     const readme = read("README.md");
     const publishing = read("docs/PUBLISHING.md");

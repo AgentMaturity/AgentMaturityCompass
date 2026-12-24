@@ -30,7 +30,8 @@ import { verifyPackedRun } from "./packed-evidence-verification.mjs";
 
 function run(label, cmd, args, opts) {
   const started = Date.now();
-  const result = spawnSync(cmd, args, { encoding: "utf8", ...opts });
+  // `npm pack --json` names every file: more than the 1 MB that Node keeps by default.
+  const result = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });
   const ok = result.status === 0;
   console.log(`${ok ? "ok  " : "FAIL"} ${label} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
   if (!ok) console.error(`${result.stdout ?? ""}\n${result.stderr ?? ""}`.trim().split("\n").slice(-25).join("\n"));

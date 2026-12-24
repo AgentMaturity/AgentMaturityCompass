@@ -581,7 +581,7 @@
       "reason": "AMC smoke issues a lease in the prepared workspace and POSTs a synthetic chat turn and that lease to its selected gateway host/port. The call has no final-hop residency check even though its main use is local qualification."
     },
     {
-      "siteId": "src/e2e/smoke.ts:fetch:a01f52bffcd39fe3:1",
+      "siteId": "src/e2e/smoke.ts:fetch:4a52dc692d23440e:1",
       "path": "src/e2e/smoke.ts",
       "line": 202,
       "call": "fetch",
@@ -593,7 +593,7 @@
     {
       "siteId": "src/e2e/smoke.ts:fetch:3216c835a2a0a501:1",
       "path": "src/e2e/smoke.ts",
-      "line": 223,
+      "line": 224,
       "call": "fetch",
       "source": "const execRes = await fetch(`http://${host}:${apiPort}/toolhub/execute`, {",
       "status": "blocked-pending",

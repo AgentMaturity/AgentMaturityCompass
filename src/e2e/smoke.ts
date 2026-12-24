@@ -207,8 +207,9 @@ async function runLocalSmoke(params: SmokeParams): Promise<SmokeReport> {
           },
           body: JSON.stringify({
             agentId: "default",
-            toolName: "git.status",
-            args: {},
+            // One of the tools every new workspace starts with (startingToolsConfig). SIMULATE opens no file.
+            toolName: "fs.read",
+            args: { path: "smoke.txt" },
             requestedMode: "SIMULATE"
           })
         });
