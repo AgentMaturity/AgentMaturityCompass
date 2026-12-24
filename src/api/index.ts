@@ -68,6 +68,7 @@ import { handleExampleRoute } from '../studio/exampleRuns.js';
 import { handleA4Route } from '../a4/a4Router.js';
 import { handleSkillsRoute } from './skillsRouter.js';
 import { handleBringRoute } from './bringRouter.js';
+import { handleKeepingRoute } from './keepingRouter.js';
 import { handleProgramPassRoute } from './programPassRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
@@ -205,6 +206,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleProgramPassRoute
+  },
+  {
+    id: 'keeping',
+    description: 'Records and copies: copies of the workspace, and what an owner decides about how records are kept (docs/BACKUPS.md)',
+    prefixes: ['/api/v1/keeping'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleKeepingRoute
   },
   {
     id: 'about-you',

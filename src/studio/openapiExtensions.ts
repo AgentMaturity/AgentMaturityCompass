@@ -2,6 +2,7 @@ import { a4Endpoints, a4Schemas } from "./a4Openapi.js";
 import { bringOperations } from "./bringOpenapi.js";
 import { chatsOperations } from "./chatsOpenapi.js";
 import { aboutYouOperations } from "./aboutYouOpenapi.js";
+import { keepingOperations } from "./keepingOpenapi.js";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "./nativeTaskOpenapi.js";
 import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
 import { programPassOperations } from "./programPassOpenapi.js";
@@ -22,6 +23,7 @@ export function studioExtensionPaths() {
     ...chatsOperations(),
     ...settingsOperations(),
     ...keptSettingsOperations(),
+    ...keepingOperations(),
   };
 }
 
