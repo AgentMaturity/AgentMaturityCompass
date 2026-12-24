@@ -1,14 +1,16 @@
 /** `amc backup list` and `amc backup open`: the copies that lie on this computer, and the files out of one (docs/BACKUPS.md). */
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import chalk from "chalk";
 import type { Command } from "commander";
 import inquirer from "inquirer";
 import { openKey } from "./cli/ask/askRun.js";
 import { AskRefusal } from "./cli/ask/askWords.js";
-import { inspectable, promptCopyPassword } from "./cli/copyPassword.js";
-import { copyFolder, listCopies } from "./ops/backup/copyDesk.js";
+import { copyPassword, inspectable, newCopyPassword, nobodyToAsk } from "./cli/copyPassword.js";
+import { copyFolder, listCopies, newPlace, readBack } from "./ops/backup/copyDesk.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { interactiveOperator } from "./vault/operatorContext.js";
+import { vaultExists } from "./vault/vault.js";
 
 const out = (line: string): void => { console.log(escapeTerminalControls(line)); };
 const wrong = (line: string): void => { console.error(escapeTerminalControls(line)); process.exitCode = 1; };
@@ -19,7 +21,7 @@ function list(opts: { json?: boolean }): void {
   if (copies.length === 0) { out(`There is no copy of this workspace in ${folder}. To make one: amc backup create`); return; }
   out(`Copies of this workspace in ${folder}`);
   for (const { file, madeTs, bytes } of copies) out(`  ${new Date(madeTs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}  ${(bytes / 1_000_000).toFixed(1)} MB  ${file}`);
-  out("To see whether one opens: amc backup verify <name>. To read its files: amc backup open <name>");
+  out("To see whether one opens: amc backup try <name>. To read its files: amc backup open <name>");
 }
 
 /** A name from the list, or a path to a copy anywhere. */
@@ -63,9 +65,8 @@ async function open(file: string, opts: { to?: string; pubkey?: string }): Promi
     if (!go) { out("AMC took nothing out of the copy."); return; }
     trust = loadTrustContext({ allowUnpinned: true });
   }
-  if (!await opensKey(workspace)) return;
-  const passphrase = await promptCopyPassword();
-  if (passphrase === null) return;
+  if (nobodyToAsk() || !await opensKey(workspace)) return;
+  const passphrase = await copyPassword();
   const toDir = resolve(opts.to ?? join(dirname(backupFile), `${basename(backupFile).replace(/\.amcbackup$/i, "")}-files`));
   if (existsSync(toDir)) return wrong(`${toDir} is there already. AMC writes over nothing. Name a new folder with --to <folder>.`);
   try {
@@ -79,7 +80,38 @@ async function open(file: string, opts: { to?: string; pubkey?: string }): Promi
   } catch (error) { wrong(inspectable(error)); }
 }
 
+/** Without --out the copy goes into the folder of the settings page, under a new name, and AMC reads it back. */
+async function create(opts: { workspace?: string; out?: string }): Promise<void> {
+  const workspace = resolve(opts.workspace ?? process.cwd());
+  if (!vaultExists(workspace)) return wrong(`AMC is not set up in ${workspace}. Go to the folder of your workspace, or name it with --workspace <folder>.`);
+  if (!await opensKey(workspace)) return;
+  const passphrase = await newCopyPassword();
+  const { createBackupAsync } = await import("./ops/backup/backupEngine.js");
+  const made = await createBackupAsync({ workspace, outFile: opts.out ?? newPlace(workspace), passphrase }, { retryInputDrift: true });
+  console.log(chalk.green(`Backup created: ${made.outFile}`));
+  console.log(`backupId=${made.backupId}`);
+  if (opts.out === undefined) say(readBack(workspace, made.outFile, passphrase));
+}
+
+function say(back: ReturnType<typeof readBack>): void {
+  if (!back.whole) return wrong(back.wrongPassword ? "This is not the password of this copy." : "AMC cannot read this copy back: it is damaged, or another workspace signed it. Do not count on it.");
+  out(`The copy of ${new Date(back.madeTs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} is whole. AMC opened it and compared all ${back.files} files.`);
+  if (!back.current) out("It is older than the rules or holds that count now, so AMC gives its files back for reading only: amc backup open <name>");
+}
+
+async function tryOne(file: string): Promise<void> {
+  const place = placeOf(file);
+  if (!existsSync(place)) return wrong(`There is no file ${place}. To see the copies on this computer: amc backup list`);
+  if (nobodyToAsk() || !await opensKey(process.cwd())) return;
+  say(readBack(process.cwd(), place, await copyPassword()));
+}
+
 export function registerCopyCommands(backup: Command): void {
+  backup.command("create").description("Create signed encrypted backup bundle")
+    .option("--workspace <dir>", "the workspace to copy; without it, the folder you are in")
+    .option("--out <file>", "where the copy goes; without it, a new name in the folder AMC copies in your home folder")
+    .action(create);
+  backup.command("try").description("See whether a copy of this workspace opens and is whole").argument("<file>", "a name from amc backup list, or a path to a copy").action(tryOne);
   backup.command("list").description("List the copies of this workspace on this computer").option("--json", "print JSON", false).action(list);
   backup.command("open").description("Take the files out of a copy into a new folder, to read them")
     .argument("<file>", "a name from amc backup list, or a path to a copy")
