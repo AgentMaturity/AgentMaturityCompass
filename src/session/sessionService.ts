@@ -17,7 +17,7 @@ import { buildStepEndMeta, buildTurnEndMeta } from "./turnLifecycleMeta.js";
 import { buildApprovalRow } from "./approvalEventMeta.js";
 import { buildLoopEventRow } from "./loopEventMeta.js";
 import { buildSessionOpenMeta } from "./sessionOpenMeta.js";
-import { assertNativeImageBytes, snapshotNativeImages } from "../attachments/nativeImageInput.js";
+import { assertNativeFileBytes, snapshotNativeImages } from "../attachments/nativeImageInput.js";
 import { stripNativeImageMetadata } from "../attachments/imageMetadataStrip.js";
 import { assertNativeAudioBytes, snapshotNativeAudio, NATIVE_AUDIO_INPUT_FORMAT } from "../attachments/nativeAudioInput.js";
 import { snapshotRecordedGeminiPart } from "./geminiPartMeta.js";
@@ -25,7 +25,7 @@ import { readOpenAIItem } from "./openaiItemMeta.js";
 import { anthropicThinkingRowMeta } from "./anthropicThinkingMeta.js";
 import type { LoopEventRecord } from "./loopEventMeta.js";
 import { SessionSpillPolicy } from "./spill/spillPolicy.js";
-import { attachmentPayloadRoute } from "./sessionPayloadCap.js";
+import { attachmentPayloadRoute, queuedInputPayloadRoute } from "./sessionPayloadCap.js";
 import { SPILL_COMMITMENT_EVENT_TYPE, spillCommitmentMeta, spillCommitmentNameSeed, type SpillCommitmentSubject } from "./spill/spillInput.js";
 import { SessionSpillStore } from "./spill/spillStore.js";
 import { SPILL_META_KEY, type SpillPolicyConfig, type SpillRef } from "./spill/spillTypes.js";
@@ -403,15 +403,17 @@ export class SessionService extends SessionEventWriter {
         || !Number.isSafeInteger(provenance.sourceContentIndex) || provenance.sourceContentIndex < 0)) {
       throw new Error("Ordered text provenance requires its source inbox, format and nonnegative content index.");
     }
+    const bytes = Buffer.from(text, "utf8"), route = queuedInputPayloadRoute(this.workspace, "A message", bytes.byteLength);
+    const retained = route.spill ? this.retainOversizeInput("A message", bytes, route.cap, { subject: "user/message" }) : null;
     return this.recordContent({
       eventType: "user/message",
-      content: text,
+      content: retained?.descriptor ?? text,
       slot: "user",
       role: "user",
       kind: "text",
       buildMeta: () => ({ ...(provenance === undefined ? {} : { sourceInputEventId: provenance.sourceInputEventId,
         sourceInputFormat: provenance.sourceInputFormat, sourceContentIndex: provenance.sourceContentIndex }),
-      ...(sourceSteeringMessageId === undefined ? {} : { sourceSteeringMessageId }) }),
+      ...(sourceSteeringMessageId === undefined ? {} : { sourceSteeringMessageId }), ...(retained && { [SPILL_META_KEY]: retained.ref }) }),
       turn: this.currentTurn,
       step: this.currentStep
     });
@@ -486,7 +488,7 @@ export class SessionService extends SessionEventWriter {
     const what = `Attachment ${JSON.stringify(params.filename)}`;
     const route = attachmentPayloadRoute(this.workspace, what, params.kind, bytes.byteLength);
     if (params.kind === "image") {
-      assertNativeImageBytes(bytes, params.mimeType);
+      assertNativeFileBytes(bytes, params.mimeType);
       snapshotNativeImages([{ filename: params.filename, bytes, mediaType: params.mimeType }]);
     }
     if (params.kind === "audio") {

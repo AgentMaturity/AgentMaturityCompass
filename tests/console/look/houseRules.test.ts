@@ -38,7 +38,7 @@ screen("house-rules", ".y-pill", () => {
     if (path === "/api/v1/a4/options") return data({ workspace: { readOnly: false, start: { approvalSetup: "new" } } });
 
     if (path === "/budgets/apply" && method === "POST") {
-      config = change(config, "asks", config.budgets.perAgent.default.daily.maxLlmRequests === 500 ? 250 : 500);
+      config = change(config, "asks", config.budgets.perAgent.default.daily.maxLlmRequests === 500 ? 1000 : 500);
       digest = (digest.startsWith("a") ? "e" : "a").repeat(64);
       return ok({ path: "budgets.yaml", digest, changed: [], auditEventId: "event" });
     }
@@ -49,8 +49,8 @@ screen("house-rules", ".y-pill", () => {
   } };
 }, async ({ page }) => {
   await page.locator('[data-val="asks"]').first().click();
-  const [request] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/budgets/apply")), press(page, "250")]);
-  expect(request.postDataJSON().config.budgets.perAgent.default.daily.maxLlmRequests).toBe(250);
+  const [request] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/budgets/apply")), press(page, "1,000")]);
+  expect(request.postDataJSON().config.budgets.perAgent.default.daily.maxLlmRequests).toBe(1000);
   expect(request.postDataJSON().expectedDigest).toBe("a".repeat(64));
   await press(page, "Put it back");
   await page.getByText("It is 500 again.").waitFor();

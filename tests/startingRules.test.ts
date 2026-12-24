@@ -5,6 +5,8 @@ import { join, resolve } from "node:path";
 import inquirer from "inquirer";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { runBootstrap } from "../src/bootstrap/bootstrap.js";
+import { defaultBudgets, loadBudgetsConfig } from "../src/budgets/budgets.js";
+import { startingBudgets } from "../src/budgets/startingBudgets.js";
 import { runDiagnostic } from "../src/diagnostic/runner.js";
 import { runQuickSetup } from "../src/setup/quickSetup.js";
 import { runStudioForeground } from "../src/studio/studioSupervisor.js";
@@ -54,6 +56,7 @@ describe("amc init --coding and --regulated sign what they always signed", () =>
   ])("--%s, byte for byte", (kind, files) => {
     const dir = command(tempDir(`amc-start-${kind}-`), ["init", `--${kind}`]);
     for (const [name, digest] of Object.entries(files)) expect(sha256Hex(readFileSync(join(dir, ".amc", name))), name).toBe(digest);
+    expect(loadBudgetsConfig(dir), "the regulated start keeps the careful numbers").toEqual(kind === "coding" ? startingBudgets() : defaultBudgets());
   }, 90_000);
 });
 
@@ -104,6 +107,7 @@ describe("a new workspace starts with rules under which a yes works", () => {
   it.each(SETUP_PATHS)("%s", async (_name, make) => {
     const dir = realpathSync(await make(tempDir("amc-start-")));
     expect(loadVerifiedToolsConfigSnapshot(dir).config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "ls", "glob", "grep", "skill.load", "delegate"]);
+    expect(loadBudgetsConfig(dir), "a long task gets through").toEqual(startingBudgets());
     switchOn(dir, ["test.send"]);
     // The first score run cannot verify, because nobody pinned the recorder's key yet. A yes has to work after it too.
     const run = await runDiagnostic({ workspace: dir, agentId: "default", window: "14d", targetName: "default", claimMode: "auto" });

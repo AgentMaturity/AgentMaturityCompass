@@ -6,7 +6,7 @@
 import { extractEnvelope } from "../../session/sessionTypes.js";
 import type { EvidenceEvent } from "../../types.js";
 
-export const SUMMARY_PROMPT_VERSION = 2;
+export const SUMMARY_PROMPT_VERSION = 3;
 /** The signed `step/start` kind of an automatic compaction summary step. */
 export const COMPACTION_SUMMARY_STEP = "compaction-summary";
 
@@ -34,12 +34,15 @@ export const SUMMARY_SECTIONS = Object.freeze([
 
 /**
  * @param completedTurns how many completed requests the summary covers.
+ * @param inProgress the summary covers the first steps of the answer that is still being written, not completed requests.
  * @param mergesPreviousSummary an earlier model-written summary is in the range: merge it, do not restate from scratch.
  */
-export function summaryPrompt(completedTurns: number, mergesPreviousSummary = false): string {
+export function summaryPrompt(completedTurns: number, mergesPreviousSummary = false, inProgress = false): string {
   return [
     `[AMC automatic compaction, summary prompt v${SUMMARY_PROMPT_VERSION}]`,
-    `Summarize the work done for the first ${completedTurns} completed request(s) of this conversation, up to the request that is still in progress. `
+    (inProgress ? "Summarize the work done so far for the request that is still in progress. The work goes on after your summary, in the middle of the task: "
+        + "keep the path of every changed file and the result of every check. The newest steps stay in your context as they are. "
+      : `Summarize the work done for the first ${completedTurns} completed request(s) of this conversation, up to the request that is still in progress. `)
       + "The user's own messages stay in your context word for word: summarize only your replies, tool calls and tool results. "
       + "Your summary replaces them, labelled as model-written; the original signed messages stay in AMC's evidence log.",
     ...(mergesPreviousSummary ? ["Part of that work is already a previous summary, marked \"[amc: model-written summary of earlier turns ...]\". "

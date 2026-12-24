@@ -11,8 +11,9 @@ import { close } from "../self/parts.js";
 import { answerOwnYes } from "../aiRules/ownYes.js";
 import { issue, houseRules, stillHere, workspace } from "../self/reads.js";
 import { previewKind, signKind } from "./kinds.js";
+import { takeLarger } from "./larger.js";
 import { addSignatures, previewSignatures } from "./signatures.js";
-import { change, limits, rules, validDiff } from "./facts.js";
+import { change, limits, number, rules, validDiff } from "./facts.js";
 
 
 const compare = (id, agentId = "default") => apiPost(`/policy-packs/${encodeURIComponent(id)}/diff`, { agentId })
@@ -45,14 +46,15 @@ async function save(api, key, value, back) {
   if (!digest) return api.draw({ digest: null, message: changed, undo: null });
   const everyAgent = { ...house.limits.everyAgent };
   if (key === "asks") everyAgent.questionsPerDay = value;
+  else if (key === "tokens") everyAgent.tokensPerDay = value;
   else everyAgent.actionsPerDay = config.budgets.perAgent.default.daily.maxToolExecutes;
-  const updated = { ...house, limits: { ...house.limits, everyAgent, digest } };
+  const updated = { ...house, limits: { ...house.limits, everyAgent, digest, largerNumbers: null } };
   if (house.ruleSet) {
     const latest = await houseRules();
     updated.ruleSet = latest?.ruleSet ?? null;
   }
   api.draw({ config, digest, house: updated, open: "", draft: null,
-    message: back ? `It is ${value} again.` : `${rules[key].title} changed from ${before} to ${value} at ${clock(Date.now())}.`,
+    message: back ? `It is ${number(value)} again.` : `${rules[key].title} changed from ${number(before)} to ${number(value)} at ${clock(Date.now())}.`,
     undo: back ? null : { key, value: before } });
 }
 
@@ -178,6 +180,10 @@ export const acts = {
   },
   limit: write((value, api) => save(api, api.state.open, Number(value), false)),
   customLimit: write((_, api, form) => save(api, api.state.open, Number(new FormData(form).get("number")), false)),
+  larger: write(async (_, api) => {
+    const message = await takeLarger(api.state) ? "AMC uses the larger numbers now." : changed;
+    api.draw({ ...await load(api), message });
+  }),
   undo: write((_, api) => save(api, api.state.undo.key, api.state.undo.value, true)),
   compare: preview,
   apply: write(apply),

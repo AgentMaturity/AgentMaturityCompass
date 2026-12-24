@@ -151,7 +151,7 @@ export function prepareSurfaceCompaction(workspace: string, stored: readonly Evi
   const payload = Buffer.from(params.mode === "drop" ? ""
     : modelSummary ? fenceModelSummary(params.replacement!, randomBytes(6).toString("hex")) : params.replacement!, "utf8");
   const replacedBytes = sources.reduce((sum, source) => sum + source.bytes, 0);
-  if (!Number.isSafeInteger(replacedBytes) || payload.byteLength >= replacedBytes || payload.byteLength > 1_000_000) {
+  if (!Number.isSafeInteger(replacedBytes) || (params.mode !== "drop" && payload.byteLength >= replacedBytes) || payload.byteLength > 1_000_000) {
     throw new Error(`compaction replacement must be smaller than the ${replacedBytes} measured current payload bytes`);
   }
   const measured = { mode: params.mode, reason: params.reason,

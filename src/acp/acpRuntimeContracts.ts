@@ -97,6 +97,8 @@ export function nativeAcpCapabilities(options: {
   readonly route?: AcpPromptRoute;
   readonly orderedImageInput?: boolean;
   readonly audioInput?: boolean;
+  /** The longest frame this runtime was started to read. */
+  readonly inputBytes?: number;
   readonly loadSession: boolean;
   readonly forkSession: boolean;
   /** `--keep-chats`: `session/list` and `session/close` (./acpSessionList.ts). */
@@ -133,7 +135,7 @@ export function nativeAcpCapabilities(options: {
       ...(options.personWaits ? { personWaits: PERSON_WAIT_FORMAT } : {}),
       verification: "not-verified" as const,
       cancellation: "prompt-scoped" as const,
-      limits: ACP_RUNTIME_LIMITS,
+      limits: options.inputBytes === undefined ? ACP_RUNTIME_LIMITS : Object.freeze({ ...ACP_RUNTIME_LIMITS, inputFrameBytes: options.inputBytes }),
       ...(options.loadSession ? { releaseSession: true } : {}),
       ...(options.forkSession ? { forkContext: "authenticated-parent-history" as const } : {}),
       ...(options.lineageFork ? { lineageFork: ACP_LINEAGE_FORK, forkWords: ACP_FORK_WORDS } : {}),

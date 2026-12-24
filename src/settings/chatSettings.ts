@@ -9,6 +9,7 @@
 import { COMMANDS } from "./chat/commands.js";
 import { HELPERS } from "./chat/helpers.js";
 import type { ChatAi, ChatOptions, Choices, ProgramOptions } from "./chat/option.js";
+import { LONG_CHATS } from "./chat/limits.js";
 import { THINKING } from "./chat/thinking.js";
 import { isSettingId, settingAt, SETTING_IDS, type SettingId } from "./register.js";
 import { assertValue, knownSetting, settingsFrom, SettingsError, type Settings, type SettingSource } from "./settingsStore.js";
@@ -17,7 +18,7 @@ import { inWords, type SettingValue } from "./settingTypes.js";
 export type { ChatAi, Choices } from "./chat/option.js";
 
 /** What each setting of a chat does. Every subject has its file in src/settings/chat. */
-const OPTIONS: ChatOptions = { ...THINKING, ...COMMANDS, ...HELPERS };
+const OPTIONS: ChatOptions = { ...THINKING, ...COMMANDS, ...HELPERS, ...LONG_CHATS };
 
 /** One setting of one chat. */
 export interface ChatChoice {
@@ -44,6 +45,11 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
   }
   const limits = takes === undefined ? {} : { offered: takes.values, known: takes.known };
   if (takes?.needs !== undefined) return { id, value: takes.needs, from: "ai", ...limits, note: takes.why };
+  const narrow = OPTIONS[id]?.narrow as ((ai: ChatAi, value: SettingValue) => SettingValue | null) | undefined;
+  if (narrow !== undefined) {
+    const part = narrow(ai, asked ?? kept.get(id)!);
+    return part === null ? { id, value: control.default, from: "default" } : { id, value: part, from: asked === undefined ? kept.source(id) : "chat" };
+  }
   if (asked !== undefined) return { id, value: asked, from: "chat", ...limits };
   const mine: SettingValue | null = kept.get(id), from = kept.source(id);
   if (!has(mine, tried ? takes?.values : takes?.known)) {
@@ -70,5 +76,8 @@ export function recordedChoices(choices: readonly ChatChoice[]): Choices {
 export function programOptions(provider: string, recorded: Choices): ProgramOptions {
   const chosen = settingsFrom(recorded, {});
   const optionsOf = <K extends SettingId>(id: K): ProgramOptions => OPTIONS[id]?.program(provider, chosen.get(id)) ?? {};
-  return Object.assign({}, ...CHAT_IDS.map(id => optionsOf(id))) as ProgramOptions;
+  const parts = CHAT_IDS.map(id => optionsOf(id)), stop = parts.flatMap(part => part.stop ?? []);
+  const { contextWindow, ...options } = Object.assign({}, ...parts, stop.length === 0 ? {} : { stop }) as ProgramOptions;
+  // Without shortening the size means nothing, and the program refuses both together.
+  return contextWindow === undefined || options.autoCompact === false ? options : { ...options, contextWindow };
 }

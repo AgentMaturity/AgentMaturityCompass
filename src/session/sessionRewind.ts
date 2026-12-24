@@ -26,6 +26,7 @@ import { prepareForkConversation, selectForkPrefix } from "./forkConversation.js
 import { loadCompleteSessionEventHistory } from "./sessionEventHistory.js";
 import { assertSessionOwnerAvailable, readSessionWriter } from "./sessionOwnership.js";
 import { extractEnvelope } from "./sessionTypes.js";
+import { readPersonWords } from "./spill/spillInput.js";
 import { inspectSpillObject } from "./spill/spillStore.js";
 import { extractSpillRef } from "./spill/spillTypes.js";
 
@@ -100,7 +101,10 @@ const unreadable = (row: EvidenceEvent): SessionRewindRefused =>
 export function wordsOf(workspace: string, row: EvidenceEvent): string {
   const read = readEventPayload(workspace, row);
   if (read.status !== "ok" || sha256Hex(read.bytes) !== row.payload_sha256) throw unreadable(row);
-  return read.bytes.toString("utf8");
+  if (row.event_type !== "user/message") return read.bytes.toString("utf8");
+  const words = readPersonWords(workspace, row, undefined, read); // a long message stands in the encrypted store
+  if (words.status !== "ok") throw unreadable(row);
+  return words.bytes.toString("utf8");
 }
 export function payloadOf(workspace: string, row: EvidenceEvent): Record<string, unknown> {
   const words = wordsOf(workspace, row);

@@ -23,6 +23,14 @@ function partsOf({ text, skill }) {
   return skill ? { ...parts, you: `/${skill.name}${skill.alone ? "" : ` ${parts.you}`}` } : parts;
 }
 
+/** The parts of one chat that the page has already, put in front of what AMC sent now. Nothing is left out in between. */
+export function joined(have, chat) {
+  const first = chat.events[0]?.cursor;
+  if (first === undefined || have?.task.taskId !== chat.task.taskId) return chat;
+  const older = have.events.filter(({ cursor }) => cursor < first);
+  return older.at(-1)?.cursor === first - 1 ? { ...chat, events: [...older, ...chat.events], noMore: have.noMore } : chat;
+}
+
 /** A chat that takes no more words: closed, put away, gone on in a newer chat, led by AMC itself, or begun in the terminal. */
 export const over = task => Boolean(task && (task.trial || task.queue || task.terminal || task.archived || task.continuedBy || task.state === "closed"));
 
@@ -65,7 +73,7 @@ export function turnsOf(events, task) {
         provider: event.provider ?? task.provider, model: event.model ?? task.model, answered: event.answered, costUsd: event.costUsd ?? null
       });
     } else if (event.kind.startsWith("tool")) {
-      if (!turn) turns.push({ n: null, you: "Earlier question unavailable", files: [], pictures: [], say: "", steps: [] });
+      if (!turn) turns.push({ n: null, lost: true, you: "Earlier question unavailable", files: [], pictures: [], say: "", steps: [] });
       change({ steps: step(turns.at(-1), event) });
     }
   }

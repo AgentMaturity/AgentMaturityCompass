@@ -4,6 +4,7 @@
  * saw. Every value comes from the signed file (src/presets/agentPresets.ts), never from the page. One chat can be stricter
  * than its set-up and never looser. The words are read again whenever the program of the chat starts.
  */
+import { MOST_STEPS } from "../agent/answerSteps.js";
 import { STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { parseSubagentStopConditions } from "../agent/subagentStopConditions.js";
 import { EFFORT_LEVELS } from "../llm/reasoningParams.js";
@@ -14,12 +15,11 @@ import { settingAt, type SettingId } from "../settings/register.js";
 import { inWords, type SettingValue } from "../settings/settingTypes.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { NATIVE_DEFAULT_SYSTEM_PROMPT } from "./nativeTaskContext.js";
+import { chosenSteps } from "./nativeTaskSettings.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskStartRequest } from "./nativeTaskTypes.js";
 
 /** AMC writes these names by itself, for agents that it builds. */
 export const MANAGED_SETUP = /^(?:evolve-|a4-)/;
-/** What one answer of a chat may take at most (nativeTaskInput.ts). */
-export const SETUP_MOST_STEPS = 8;
 const READS = "READ_ONLY", MINUTE = 60_000;
 
 /** A set-up as a chat of the browser uses it. `words` goes to its owner and to the AI, and to nobody else. */
@@ -48,7 +48,7 @@ export function chatSetup(preset: AgentPreset): ChatSetup | null {
     maxSteps: preset.maxSteps ?? null, maxTokens: preset.maxTokens ?? null, words: preset.persona ?? null,
     // approveTools alone asks before every tool, so that is what a chat does too.
     asking: tools !== "workspace" ? null : preset.approvalMode ?? (preset.approveTools === undefined ? null : "untrusted"),
-    settings: { ...(preset.effort === undefined ? {} : { "chat.effort": preset.effort }), "chat.helpers": helpers,
+    settings: { ...limit("chat.steps", preset.maxSteps), ...(preset.effort === undefined ? {} : { "chat.effort": preset.effort }), "chat.helpers": helpers,
       ...(helpers ? { "chat.helpers.may": may!, ...limit("chat.helpers.at-once", delegate.maxActiveChildren), ...limit("chat.helpers.minutes", stops.ok && stops.timeoutMs !== undefined ? stops.timeoutMs / MINUTE : undefined) } : {}) } };
 }
 
@@ -94,7 +94,7 @@ export function startWithSetup(workspace: string, actor: NativeTaskActor, input:
     const { title, control } = settingAt(id as SettingId);
     throw refuse("SETUP_LOOSER", `The set-up "${name}" has "${inWords(control, signed)}" for "${title}". A chat can be stricter than its set-up, not looser.`);
   }
-  const names = input.toolNames ?? toolNames ?? undefined, maxSteps = most(input.maxSteps, setup.maxSteps === null ? null : Math.min(setup.maxSteps, SETUP_MOST_STEPS), "steps"),
+  const names = input.toolNames ?? toolNames ?? undefined, maxSteps = most(input.maxSteps ?? chosenSteps(input.settings), setup.maxSteps === null ? null : Math.min(setup.maxSteps, MOST_STEPS), "steps"),
     maxTokens = most(input.maxTokens, setup.maxTokens, "output tokens");
   return { input: { ...input, settings: { ...setup.settings, ...input.settings }, ...(names === undefined ? {} : { toolNames: [...names] }), ...(maxSteps === undefined ? {} : { maxSteps }), ...(maxTokens === undefined ? {} : { maxTokens }) },
     record: { setup: { ...input.setup }, ...(setup.asking === null || setup.asking === "default" ? {} : { approvalMode: setup.asking }) } };

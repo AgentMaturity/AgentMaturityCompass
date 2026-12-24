@@ -53,6 +53,10 @@ export function registerUsageCommand(program: Command): void {
           ...(explicitAgent === undefined ? {} : { agentId: explicitAgent }) });
         const taken = by === "model" ? (await import("./llm/aiReport.js")).takenAnswers(process.cwd(), { since, until }) : undefined;
         console.log(opts.json ? JSON.stringify(taken === undefined ? report : { ...report, taken: taken && Object.fromEntries(taken) }, null, 2) : renderUsageReport(report, taken));
+        if (opts.json) return;
+        const { monthLine } = await import("./studio/personMonth.js"), { terminalPerson } = await import("./you/aboutYouPerson.js");
+        const month = monthLine(process.cwd(), terminalPerson(process.cwd()));
+        if (month !== null) console.log(month);
       } catch (error) {
         await reportVerifiedReadError("Usage", error);
       }

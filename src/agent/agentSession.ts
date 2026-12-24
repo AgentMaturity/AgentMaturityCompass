@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { applyToolRouting, switchCompositionProblem, type HarnessSwitchName } from "./harnessSwitches.js";
 import type { CompactionRule } from "./compaction/promptPressure.js";
 import { withWorkspaceScope } from "../enforce/evidenceEmitter.js";
+import { describeRunLimit } from "./runLimits.js";
 import type { AgentDriver, AgentShutdownResult } from "./agentDriver.js";
 import { shutdownTimeoutMs } from "./agentShutdown.js";
 import { composeNativeAgent, settleFailedComposition, type NativeAgent } from "./nativeAgentComposition.js";
@@ -146,6 +147,8 @@ export interface AgentSessionInit {
   readonly webSearchProvider?: AgentToolsetOptions["webSearchProvider"];
   readonly nativeTerminal?: AgentToolsetOptions["nativeTerminal"];
   readonly maxSteps?: number;
+  /** Limits of this run, and what the session used before it. In no digest. */
+  readonly runLimits?: import("./agentDriver.js").AgentDriverInit["runLimits"];
   /** Automatic compaction defaults to reviewed route metadata; an explicit null window disables it. */
   readonly compaction?: Partial<CompactionConfig>;
   readonly validation?: NativeValidationPlan;
@@ -445,6 +448,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
           compositionDigest: init.compositionDigest, tools: init.tools ?? "workspace", surface: tools,
           ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }) }) }); },
         driver: {
+          ...(init.runLimits === undefined ? {} : { runLimits: init.runLimits }),
           ...(init.validation === undefined ? {} : { validation: init.validation }),
           ...(init.verifyOnStop === false ? { verifyOnStop: false as const } : {}),
           ...(trial.compactionRule === undefined ? {} : { compactionRule: trial.compactionRule }),
@@ -518,6 +522,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         running = true;
         try {
           if (resumed !== null) await reconcileOnResume();
+          const limit = driver.runLimitEnding;
+          if (limit !== null) return { ok: false, reason: `the session reached its limit ${describeRunLimit(limit)}; resume it with a larger --stop to go on` };
           const previous = clientRequestId === undefined ? undefined : driver.inbox.requestReceipt(clientRequestId);
           const receipt = await enqueue();
           if (typeof receipt === "string") return { ok: false, reason: receipt };

@@ -1,6 +1,7 @@
 import type { ChildProcess, StdioOptions } from "node:child_process";
 import { ACP_FORK_WORDS, ACP_RUNTIME_META_KEY, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_LEASE_FD, NATIVE_TASK_LEASE_FD_ENV,
   NATIVE_TASK_STEERING_FD, NATIVE_TASK_STEERING_FD_ENV } from "../acp/acpRuntimeContracts.js";
+import { parseRunLimits } from "../agent/runLimits.js";
 import type { PersonWait } from "../acp/acpRuntimeContracts.js";
 import { admitLiveText, LIVE_TEXT_FORMAT, LIVE_TEXT_METHOD, type LiveTextNotice } from "../acp/acpLiveText.js";
 import type { ForkWords } from "../session/forkWords.js";
@@ -89,7 +90,7 @@ export function bindStudioSteeringLaunch(options: AMCNativeClientOptions, taskId
 export function nativeSdkLaunch(options: AMCNativeClientOptions): {
   readonly env: NodeJS.ProcessEnv;
   readonly stdio: StdioOptions;
-  readonly mcpArgs: readonly string[];
+  readonly moreArgs: readonly string[];
   handoff(child: ChildProcess, fail: (error: Error) => void): void;
 } {
   if (options.approvalMode !== undefined && (options.approveTools !== undefined || options.approveRisk !== undefined))
@@ -106,10 +107,17 @@ export function nativeSdkLaunch(options: AMCNativeClientOptions): {
   const send = (child: ChildProcess, fd: number, value: string, label: string, fail: (error: Error) => void): void => {
     (child.stdio[fd] as NodeJS.WritableStream).once("error", () => fail(new AMCNativeProtocolError(label))).end(value);
   };
-  return { env, stdio, mcpArgs: mcpConfigArgv(options.mcpConfig, options.mcpConfigSha256), handoff: (child, fail) => {
+  return { env, stdio, moreArgs: [...mcpConfigArgv(options.mcpConfig, options.mcpConfigSha256), ...stopArgv(options.stop)], handoff: (child, fail) => {
     if (lease !== undefined) send(child, NATIVE_TASK_LEASE_FD, lease, "native agent lease pipe failed", fail);
     if (taskId !== undefined) send(child, NATIVE_TASK_STEERING_FD, taskId, "native task steering pipe failed", fail);
   } };
+}
+
+function stopArgv(stop: readonly string[] | undefined): string[] {
+  if (stop === undefined) return [];
+  const limits = parseRunLimits(stop);
+  if (!limits.ok) throw new AMCNativeInputError(limits.reason);
+  return limits.conditions.flatMap(condition => ["--stop", condition]);
 }
 
 /** Pair each config with its pin before spawn; the runtime still reviews and refuses every one. */

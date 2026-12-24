@@ -25,6 +25,32 @@ export function taskView(value) {
   return value;
 }
 
+/** As many parts as AMC shows at once (MOST_EVENTS, src/studio/nativeTaskProjection.ts). */
+const MOST_EVENTS = 2048, MOST_BYTES = 8 * 1024 * 1024;
+const tooMany = (events, most, bytes) => events.length > most
+  || new TextEncoder().encode(JSON.stringify(events)).byteLength > bytes + events.length * 2 + 2;
+
+/** One part of a chat has the form that this page can draw. */
+const whole = event => object(event) && integer(event.cursor) && EVENT_KINDS.has(event.kind) && event.evidence === "committed" && typeof event.text === "string"
+  && (event.toolCallId === undefined || (typeof event.toolCallId === "string" && event.toolCallId && event.toolCallId.length <= 256))
+  && (event.status === undefined || (typeof event.status === "string" && event.status.length <= 128))
+  && (event.attachment === undefined || (object(event.attachment) && event.kind === "user"
+    && integer(event.attachment.byteLength) && event.attachment.byteLength >= 1
+    && typeof event.attachment.sha256 === "string" && /^[a-f0-9]{64}$/.test(event.attachment.sha256)
+    && (event.attachment.type === "image" && ["image/png","image/jpeg","image/gif","image/webp","application/pdf"].includes(event.attachment.mimeType)
+      || event.attachment.type === "audio" && event.attachment.mimeType === "audio/wav")));
+
+/** The parts of the same chat that stand before `before`, in their order. Throws when one of them does not belong there. */
+export function earlierParts(value, current, before) {
+  const view = taskView(value?.task), { events } = value;
+  if (view.taskId !== current.taskId || view.agentId !== current.agentId || view.history.status !== "authenticated"
+    || typeof value.truncated !== "boolean" || !Array.isArray(events) || tooMany(events, MOST_EVENTS, MOST_BYTES)
+    || events.some((event, index) => !whole(event) || event.cursor >= before || event.cursor < 1 || (index > 0 && event.cursor <= events[index - 1].cursor))) {
+    throw new Error("AMC could not show the earlier answers. Load the page again.");
+  }
+  return { events, more: value.truncated };
+}
+
 /**
  * Validate the whole page before touching the DOM or advancing the committed cursor.
  * @param {unknown} value The raw poll response; nothing in it is trusted until validated here.
@@ -50,9 +76,7 @@ export function validateNativeTaskPoll(value, current, cursor, limits = {}) {
   if (view.taskId !== current.taskId || view.agentId !== current.agentId || view.revision < current.revision) {
     throw new Error("Task identity or revision changed unexpectedly. No updates were applied.");
   }
-  const maximumEvents = Math.max(1, Math.min(limits.maxEvents || 512, 512));
-  const maximumBytes = Math.max(1, Math.min(limits.maxEventBytes || 2 * 1024 * 1024, 2 * 1024 * 1024));
-  if (value.events.length > maximumEvents || new TextEncoder().encode(JSON.stringify(value.events)).byteLength > maximumBytes + value.events.length * 2 + 2) {
+  if (tooMany(value.events, Math.max(1, Math.min(limits.maxEvents || MOST_EVENTS, MOST_EVENTS)), Math.max(1, Math.min(limits.maxEventBytes || MOST_BYTES, MOST_BYTES)))) {
     throw new Error("The task event page exceeded its display bound. No partial page was applied.");
   }
   if (view.history.status !== "authenticated") {
@@ -64,15 +88,8 @@ export function validateNativeTaskPoll(value, current, cursor, limits = {}) {
   }
   let previous = page === undefined ? 0 : cursor, observed = cursor;
   for (const event of value.events) {
-    if (!object(event) || !integer(event.cursor) || event.cursor <= previous || event.cursor < (page?.firstSeq ?? view.firstCursor)
-      || event.cursor >= (page?.nextSeq ?? view.nextCursor + 1) || !EVENT_KINDS.has(event.kind) || event.evidence !== "committed" || typeof event.text !== "string"
-      || (event.toolCallId !== undefined && (typeof event.toolCallId !== "string" || !event.toolCallId || event.toolCallId.length > 256))
-      || (event.status !== undefined && (typeof event.status !== "string" || event.status.length > 128))
-      || (event.attachment !== undefined && (!object(event.attachment) || event.kind !== "user"
-        || !integer(event.attachment.byteLength) || event.attachment.byteLength < 1
-        || typeof event.attachment.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(event.attachment.sha256)
-        || !(event.attachment.type === "image" && ["image/png","image/jpeg","image/gif","image/webp"].includes(event.attachment.mimeType)
-          || event.attachment.type === "audio" && event.attachment.mimeType === "audio/wav")))) {
+    if (!whole(event) || event.cursor <= previous || event.cursor < (page?.firstSeq ?? view.firstCursor)
+      || event.cursor >= (page?.nextSeq ?? view.nextCursor + 1)) {
       throw new Error("Unsupported or out-of-order committed task update. No partial page was displayed.");
     }
     previous = event.cursor;

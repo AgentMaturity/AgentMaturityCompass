@@ -24,7 +24,7 @@ const configuration: NativeTaskConfiguration = { schemaVersion: "2026-09-08", ag
   providers: [{ id: "stub", local: true, model: "fixed", credential: null }],
   validation: { ready: false, configSha256: null, checks: [], message: "No operator checks configured." },
   scope: { ready: false, digest: null, approvalRequired: true, tools: [], message: "Review signed tools first." },
-  limits: { maxActive: 4, maxMessages: 100, maxSteps: 8, maxTokens: 1024, turnTimeoutMs: 1000, idleTimeoutMs: 1000, lifetimeMs: 5000,
+  limits: { maxActive: 4, maxMessages: 100, maxSteps: 256, steps: 64, maxTokens: 1024, turnTimeoutMs: 1000, idleTimeoutMs: 1000, lifetimeMs: 5000,
     maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 }, boundary: "Native governed execution." };
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
@@ -63,7 +63,8 @@ function fakeService() {
     resume: vi.fn<NativeTaskService["resume"]>(async () => view),
     archive: vi.fn<NativeTaskService["archive"]>(() => ({ ...view, state: "closed", archived: true, canResume: false })), title: vi.fn<NativeTaskService["title"]>(() => view),
     verify: vi.fn<NativeTaskService["verify"]>(async () => view), fork: vi.fn<NativeTaskService["fork"]>(async () => view),
-    fromTerminal: vi.fn<NativeTaskService["fromTerminal"]>(async () => view), stopHelper: vi.fn<NativeTaskService["stopHelper"]>(), close: vi.fn<NativeTaskService["close"]>(async () => {})
+    fromTerminal: vi.fn<NativeTaskService["fromTerminal"]>(async () => view), stopHelper: vi.fn<NativeTaskService["stopHelper"]>(), close: vi.fn<NativeTaskService["close"]>(async () => {}),
+    goPast: vi.fn<NativeTaskService["goPast"]>(async () => view), shorten: vi.fn<NativeTaskService["shorten"]>(async () => view)
   } satisfies NativeTaskService;
 }
 

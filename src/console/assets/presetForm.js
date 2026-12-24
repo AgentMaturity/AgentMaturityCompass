@@ -63,7 +63,7 @@ function draw({ before, can, ais }, one) {
       ${field("preset-asking", "With the folder, it asks you", "", select("preset-asking", "asking", one.asking ?? "default", Object.entries(ASKING)))}
       ${names.length > 0 && html`<fieldset><legend>Tools with the folder</legend><small>All of them, or only the ones you choose. With only some of them it cannot have helpers.</small>
         ${names.map(name => pick("tools", name, one.toolNames?.includes(name) ?? true, TOOLS[name] ?? name))}</fieldset>`}
-      ${field("preset-steps", "Most steps for one answer", "1 to 8. Empty: AMC chooses.", number("preset-steps", "steps", one.maxSteps, 8, html` aria-describedby="preset-steps-help"`))}
+      ${field("preset-steps", "Most steps for one answer", "1 to 256. Empty: as the person who chats has it.", number("preset-steps", "steps", one.maxSteps, 256, html` aria-describedby="preset-steps-help"`))}
       ${field("preset-effort", "How hard it thinks", "", select("preset-effort", "effort", effort, [["", "As the person who chats has it"], ...Object.entries(LEVELS)]))}
       <fieldset><legend>Helpers</legend>${pick("helpers", "yes", helps === true, "It may send out helpers", "They need the folder, and all of its tools.")}
         ${field("preset-may", "Helpers may", "", select("preset-may", "may", mayDo, [["read", "Only read"], ["chat", "Do what the chat may do, and ask the same way"]]))}

@@ -132,9 +132,11 @@ describe("where a value comes from", () => {
 
   test("without an account the choices of this browser stand over what AMC says, but never over the organisation", () => {
     const view = settingsView(null), here = { "look.depth": "pro", "look.glass": true, "chat.effort": "max", "look.gone": "x" };
-    const mine = view.settings.filter(({ id }) => ["look.theme", "look.depth", "look.glass", "look.motion", "chat.effort"].includes(id));
-    const now = (rows: readonly object[]) => settingsNow({ view: { settings: rows }, here }).filter(({ id }: Shown) => ["look.theme", "look.depth", "look.glass", "look.motion", "chat.effort"].includes(id)).map(({ id, value, from }: Shown) => [id, value, from]);
-    expect(now(mine)).toEqual([["look.theme", "auto", "default"], ["look.depth", "pro", "you"], ["look.glass", true, "default"], ["look.motion", true, "default"], ["chat.effort", "max", "you"]]);
+    const now = (rows: readonly object[]) => settingsNow({ view: { settings: rows }, here }).map(({ id, value, from }: Shown) => [id, value, from]);
+    const all: unknown[][] = now(view.settings);
+    expect(all.filter(([, , from]) => from !== "default")).toEqual([["look.depth", "pro", "you"], ["chat.effort", "max", "you"]]);
+    expect(all).toHaveLength(view.settings.length);
+    expect(all).toContainEqual(["look.glass", true, "default"]); // the same value as AMC came with is no choice
     expect(now(view.settings.filter(({ id }) => id === "chat.effort").map((setting) => ({ ...setting, value: "low", from: "organisation" })))).toEqual([["chat.effort", "low", "organisation"]]);
   });
 

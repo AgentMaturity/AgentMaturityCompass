@@ -135,7 +135,8 @@ that evidence, never a caller file, captured HTTP oracle or synthesized image.
 
 The image encoder rechecks original bytes, supported MIME and committed SHA-256.
 Count and aggregate raw-byte bounds apply across the complete projected request
-history: eight images, 4 MiB per image and 8 MiB total. Image-bearing Chat requests
+history: 100 images, 5 MiB per image and 20 MiB total. Before a message with an image goes out, AMC takes the oldest
+images out of the model's context until the new ones fit, with a signed `loop/compact` row for each. Image-bearing Chat requests
 are bounded to 32 MiB serialized. PNG/JPEG/GIF/WebP header/container admission is
 not full codec validation, malware detection, animation/dimension compatibility,
 prompt-injection protection or proof of provider receipt. Existing lower signed

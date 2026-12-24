@@ -11,9 +11,10 @@ import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL } from "../agent/stubProvider.js"
 import { EFFORT_LEVELS } from "../llm/reasoningParams.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { keyLineIn } from "../skills/skillSteps.js";
+import { MOST_STEPS } from "../agent/answerSteps.js";
 import { chatChoices, type ChatAi } from "../settings/chatSettings.js";
 import { settingsFrom, SettingsError } from "../settings/settingsStore.js";
-import { chatSetup, MANAGED_SETUP, SETUP_MOST_STEPS, type ChatSetup } from "../studio/chatSetup.js";
+import { chatSetup, MANAGED_SETUP, type ChatSetup } from "../studio/chatSetup.js";
 import { changedMeanwhile, StepRefusal } from "../studio/localOwner.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -92,7 +93,7 @@ function presetOf(form: SetupForm, before: AgentPreset | undefined, offer: Setup
   if (words.length > WORDS) throw refuse("SETUP_WORDS", `The words may have ${WORDS.toLocaleString("en")} letters at most.`);
   if (/[\r\n\u2028\u2029]/.test(about)) throw refuse("SETUP_WORDS", "Say in one line when to use it.");
   if (!offer.connected({ provider: form.provider, model: form.model })) throw refuse("SETUP_AI_NOT_CONNECTED", "This AI is not connected. Connect it in Connections, or choose another one.", 409);
-  if (form.steps !== null && form.steps > SETUP_MOST_STEPS) throw refuse("SETUP_STEPS", `One answer may take at most ${SETUP_MOST_STEPS} steps.`);
+  if (form.steps !== null && form.steps > MOST_STEPS) throw refuse("SETUP_STEPS", `One answer may take at most ${MOST_STEPS} steps.`);
   const preset: AgentPreset = { id: name, description: about, providerId: form.provider, model: form.provider === STUB_PROVIDER_ID ? STUB_PROVIDER_MODEL : form.model!, toolMode: "native",
     ...(form.steps === null ? {} : { maxSteps: form.steps }), ...(before?.maxTokens === undefined ? {} : { maxTokens: before.maxTokens }),
     ...toolsOf(form, offer), ...(words === "" ? {} : { persona: words }), ...(form.effort === null ? {} : { effort: form.effort }),

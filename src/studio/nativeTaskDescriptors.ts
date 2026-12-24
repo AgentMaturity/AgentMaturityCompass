@@ -9,6 +9,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { acquireControlFileLock, ControlFileLockError, withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
+import { MOST_STEPS } from "../agent/answerSteps.js";
 import { chosenForChat } from "../settings/settingTypes.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
@@ -31,6 +32,8 @@ export const taskDescriptorSchema = z.object({
   toolNames: recordedToolNamesSchema.optional(),
   // The settings the chat started with (src/settings/chatSettings.ts); omitted likewise.
   settings: chosenForChat.optional(),
+  // What one "Go on for … more" adds to a limit of the chat (src/studio/nativeTaskStop.ts); omitted likewise.
+  stopSteps: z.strictObject({ "chat.stop-usd": z.number().positive().optional(), "chat.stop-tokens": z.number().positive().optional() }).optional(),
   approvalMode: z.enum(["default", "untrusted", "plan"]).optional(),
   // The set-up the chat started with (src/studio/chatSetup.ts): its name and its fingerprint, never its words.
   setup: setupPin.optional(),
@@ -39,7 +42,7 @@ export const taskDescriptorSchema = z.object({
     signerIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).optional() }).optional(),
   detached: z.literal(true).optional(),
   validation: nativeTaskValidationSelectionSchema.optional(),
-  maxSteps: z.number().int().min(1).max(8), maxTokens: z.number().int().min(1).max(CHAT_MAX_TOKENS),
+  maxSteps: z.number().int().min(1).max(MOST_STEPS), maxTokens: z.number().int().min(1).max(CHAT_MAX_TOKENS),
   createdAt: z.number().int().nonnegative(), updatedAt: z.number().int().nonnegative(),
   revision, pendingTurn: z.boolean(), closed: z.boolean(),
   // As with validation, omission must preserve the body of existing signed descriptors.

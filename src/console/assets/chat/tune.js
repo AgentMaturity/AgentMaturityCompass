@@ -1,11 +1,11 @@
 // The settings of one chat (docs/SETTINGS.md). The server knows what each AI takes, so the box shows only what works with
 // the AI that answers. A choice here counts for this chat. A chat that runs already goes on in a new one with the same words.
 import { apiNativeRequest, getCurrentUser, keepChoices } from "../api.js";
-import { chosenHere } from "../choices.js";
+import { chosen, chosenHere } from "../choices.js";
 import { fill, html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { controlOf, row, typedValue, valueWords } from "../preferences/rows.js";
-import { nameOf, same } from "./ais.js";
+import { nameOf, onThisComputer, PLAN, same } from "./ais.js";
 import { now } from "./flow.js";
 import { menu } from "./menus.js";
 import { withoutPrivate } from "./private.js";
@@ -34,6 +34,12 @@ export async function chosenFor({ tune = {}, web, folder, setup }, ai) {
   if (!withoutAccount() || !keptHere()) return tune;
   const usual = (await rowsFor(ai, toolsOf({ web, folder }))).filter(({ from, id }) => from === "you" && !(id in (setup?.settings ?? {}))).map(({ id, value }) => [id, value]);
   return { ...Object.fromEntries(usual), ...tune };
+}
+
+/** Whether the person has a limit for a month and AMC cannot add up this AI. Nobody pays by use for one on this computer or in a plan. */
+export async function uncounted({ web, folder }, ai) {
+  if (typeof chosen("limit.month-usd") !== "number" || ai.provider === PLAN || onThisComputer(ai)) return false;
+  return (await rowsFor(ai, toolsOf({ web, folder }))).find(({ id }) => id === "chat.stop-usd")?.offered?.length === 0;
 }
 
 /** Another AI takes over. A choice that it does not have goes, and the person hears it. */
@@ -91,8 +97,9 @@ async function tune(_, button, api) {
   const { ai, task, settings, ...view } = now(api.state);
   // Work in the background goes on without the person, and helpers are not part of it.
   const rows = (await rowsFor(ai, toolsOf(view))).filter(({ group }) => !settings?.detached || group !== "helpers"), has = task && await carried(task, ai);
+  // The record of every chat names its steps, also when nobody chose them.
   const signed = api.state.setup?.settings ?? {};
-  open = has ? rows.map((one) => recorded(one, has)) : rows.map((one) => one.id in signed && !isFixed(one) ? { ...one, value: signed[one.id], from: "default", note: "" } : one);
+  open = has ? rows.map((one) => recorded(one, { ...has, "chat.steps": task.maxSteps })) : rows.map((one) => one.id in signed && !isFixed(one) ? { ...one, value: signed[one.id], from: "default", note: "" } : one);
   menu(api, button, `How ${nameOf(api.state.ai)} works here`, html`<div id="c-tune">${content(now(api.state), open)}</div>`, "c-tune");
   document.getElementById("c-tune")?.addEventListener("change", ({ target }) => {
     const one = open.find(({ id }) => id === target.dataset?.setting);

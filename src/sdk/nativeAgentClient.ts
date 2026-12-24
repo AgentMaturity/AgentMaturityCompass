@@ -11,7 +11,7 @@ import { NATIVE_ORDERED_INPUT_FORMAT, type NativeInputPart } from "../attachment
 import type { NativeImageInput } from "../attachments/nativeImageInput.js";
 import { NATIVE_AUDIO_INPUT_FORMAT, type NativeAudioPart } from "../attachments/nativeAudioInput.js";
 import { advertisesNativeAudio, materializeAcpAudio, nativeAudioPartsToAcp } from "../acp/acpAudioInput.js";
-import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
+import { inputFrameBytes, MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { forwardNativeShellWarnings } from "./nativeShellWarnings.js";
 import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { validClientRequestId } from "../session/loopEventMeta.js";
@@ -89,13 +89,13 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
   readonly maxTokens?: number;
   /** Reasoning controls, provider-honest (src/llm/reasoningParams.ts): refused for a provider that has no decoded reasoning wire. */
   readonly thinking?: "enabled" | "disabled";
-  readonly reasoningEffort?: string; readonly thinkingBudget?: number;
+  readonly reasoningEffort?: string; readonly thinkingBudget?: number; /** When the older part of a long chat gets a short form: see the same options of `amc acp`. */ readonly contextWindow?: number; readonly compactThreshold?: number; readonly keepRecentSteps?: number; readonly autoCompact?: boolean;
   /** The longest time of one command, 1 to 10, and how much of its output the agent sees: 16, 32 or 64 (src/agent/commandLimits.ts). */
   readonly commandMinutes?: number; readonly commandOutputKb?: number;
   readonly cacheRetention?: "short" | "long";
   readonly maxRetries?: number; readonly retryMaxDelayMs?: number;
   /** Ceiling on a provider-requested wait. Defaults to the local ceiling here (not the CLI's 60 s): this client's prompt deadline is `timeoutMs`, and the child cannot see it. */ readonly retryMaxProviderDelayMs?: number;
-  readonly maxSteps?: number;
+  readonly maxSteps?: number; /** Room for one line to the agent, 262144 (the default) to 12582912. */ readonly inputBytes?: number; /** Limits over the whole session, as `amc acp --stop` takes them: `max-cost-usd:5`, `max-tokens:100000`. */ readonly stop?: readonly string[];
   /** Defaults to the CLI shipped in this same installed package. Never resolves another AMC from PATH. */
   readonly command?: readonly [string, ...string[]];
   /**
@@ -266,7 +266,7 @@ export class AMCNativeClient {
       ["--credentials-home", options.credentialsHome], ["--credentials-file", options.credentialsFile], ["--credentials-mode", options.credentialsMode],
       ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget], ["--command-minutes", options.commandMinutes], ["--command-output-kb", options.commandOutputKb],
       ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelayMs], ["--retry-max-provider-delay", options.retryMaxProviderDelayMs ?? options.retryMaxDelayMs ?? 10_000],
-      ["--max-tokens", options.maxTokens], ["--max-steps", options.maxSteps]] as const) {
+      ["--max-tokens", options.maxTokens], ["--max-steps", options.maxSteps], ["--input-bytes", options.inputBytes], ["--context-window", options.contextWindow], ["--compact-threshold", options.compactThreshold], ["--keep-recent-steps", options.keepRecentSteps]] as const) {
       if (value !== undefined) args.push(flag, String(value));
     }
     if (options.toolNames !== undefined) {
@@ -275,8 +275,8 @@ export class AMCNativeClient {
         throw new AMCNativeInputError("Select one or more distinct tools from a pinned workspace policy.");
       for (const name of names.data) args.push("--workspace-tool", name);
     }
-    args.push(...launch.mcpArgs);
-    for (const [flag, on] of [["--unsafe-unconfined-shell", options.allowUnconfinedShell], ["--trust-workspace", options.trustWorkspace]] as const) if (on === true) args.push(flag);
+    args.push(...launch.moreArgs);
+    for (const [flag, on] of [["--unsafe-unconfined-shell", options.allowUnconfinedShell], ["--trust-workspace", options.trustWorkspace], ["--no-auto-compact", options.autoCompact === false]] as const) if (on === true) args.push(flag);
     if (options.validate !== undefined) {
       if (!Array.isArray(options.validate) || options.validate.length < 1 || options.validate.length > 8
         || new Set(options.validate).size !== options.validate.length
@@ -372,8 +372,8 @@ export class AMCNativeClient {
     this.sessions.add(result.sessionId);
     return new AMCNativeSession(this, result.sessionId, [], orphanSessions);
   }
-  /** A peer must advertise verified loading. Never substitute a new session for a failed resume. */
-  async resumeSession(sessionId: string): Promise<AMCNativeSession> {
+  /** A peer must advertise verified loading. Never substitute a new session for a failed resume. `withoutHistory`: checked, and not sent. */
+  async resumeSession(sessionId: string, options: { readonly withoutHistory?: boolean } = {}): Promise<AMCNativeSession> {
     this.assertAvailable();
     if (this.negotiatedCapabilities.loadSession !== true) throw new AMCNativeRefusedError(-32601,
       "This installed ACP runtime does not support session loading. Use the native CLI resume workflow.");
@@ -384,7 +384,7 @@ export class AMCNativeClient {
     const history = { updates: [] as AMCNativeUpdate[], bytes: 0 };
     this.loading.set(sessionId, history);
     try {
-      const loaded = await this.request("session/load", { sessionId, cwd: this.workspace, mcpServers: [] });
+      const loaded = await this.request("session/load", { sessionId, cwd: this.workspace, mcpServers: [], ...(options.withoutHistory ? { _meta: { "dev.agentmaturity.amc": { withoutHistory: true } } } : {}) });
       this.assertAvailable();
       const orphanSessions = readSessionOrphanNotice(loaded);
       this.sessions.add(sessionId);
@@ -598,8 +598,8 @@ export class AMCNativeClient {
   private write(frame: JsonObject): void {
     this.assertAvailable();
     const line = JSON.stringify(frame) + "\n";
-    const bytes = Buffer.byteLength(line);
-    if (bytes - 1 > MAX_WIRE_LINE_BYTES) throw new AMCNativeProtocolError("native request exceeds the ACP ingress frame limit (256 KiB including JSON/base64 overhead)");
+    const bytes = Buffer.byteLength(line), most = inputFrameBytes(this.extension().limits);
+    if (bytes - 1 > most) throw new AMCNativeProtocolError(`native request exceeds the ACP ingress frame limit (${most / 1024} KiB including JSON/base64 overhead)`);
     if (this.outbound.length >= MAX_WRITE_QUEUE_FRAMES) throw new AMCNativeLimitError("write-queue", MAX_WRITE_QUEUE_FRAMES);
     if (this.outboundBytes + this.child.stdin.writableLength + bytes > MAX_WRITE_QUEUE_BYTES) {
       throw new AMCNativeLimitError("write-queue", MAX_WRITE_QUEUE_BYTES);

@@ -17,12 +17,13 @@ import { helpers } from "./parts/helpers.js";
 import { here } from "./parts/here.js";
 import { mac } from "./parts/mac.js";
 import { models } from "./parts/models.js";
+import { month } from "./parts/month.js";
 import { places } from "./parts/places.js";
 import { programs } from "./parts/programs.js";
 import { rules } from "./parts/rules.js";
 import { stranger } from "./parts/stranger.js";
 
-export const PARTS = [rules, fence, stranger, copies, helpers, programs, mac, here, models, code, places];
+export const PARTS = [rules, fence, stranger, copies, helpers, programs, mac, here, models, month, code, places];
 export const partsFor = (me) => me.thisComputer ? PARTS.filter(({ everybody }) => everybody) : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

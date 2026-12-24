@@ -114,7 +114,7 @@ export interface NativeAgentInit {
   readonly hasOwnedWork?: () => boolean;
   /** Runs after the prompt row and before the driver: admission checks and control rows. A throw fails composition. */
   readonly admit?: (composed: { readonly systemPrompt: string; readonly tools: AgentToolSeam; readonly hooks: LoopHooks; readonly harnessDigest: () => string | null }) => void;
-  readonly driver?: Pick<AgentDriverInit, "validation" | "verifyOnStop" | "config" | "compactionRule">;
+  readonly driver?: Pick<AgentDriverInit, "validation" | "verifyOnStop" | "config" | "compactionRule" | "runLimits">;
   readonly resourceStatus?: () => NativeResourceStatus;
   readonly compositionSources?: readonly CompositionSource[];
   /** HP-35: the caller's harness inputs (credentials home, run extras such as a sub-agent's definition). */
@@ -178,11 +178,12 @@ export function composeNativeAgent(init: NativeAgentInit): NativeAgent {
     const route = pinned === undefined ? init.route : { ...init.route, pinned };
     const systemPromptEventId = session.recordSystemPrompt(systemPrompt).eventId;
     const evidence = prepareCompositionEvidence(session, () => recordNativeComposition(session, promptAssembly, tools, init.route, init.compositionSources, undefined,
-      { settings: { ...init.approvalSettings, ...(init.driver?.verifyOnStop === false ? { verifyOnStop: false as const } : {}), ...(init.driver?.validation === undefined ? {} : { validation: init.driver.validation }) },
+      { settings: { ...init.approvalSettings, ...(init.driver?.runLimits === undefined ? {} : { runLimits: init.driver.runLimits.limits }), ...(init.driver?.verifyOnStop === false ? { verifyOnStop: false as const } : {}), ...(init.driver?.validation === undefined ? {} : { validation: init.driver.validation }) },
         ...(init.harness === undefined ? {} : { caller: init.harness }) }));
     init.admit?.({ systemPrompt, tools, hooks, harnessDigest: evidence.harnessDigest });
     evidence.record();
     const driver = new AgentDriver({ session, llm, route, systemPromptEventId, tools, hooks,
+      ...(init.driver?.runLimits === undefined ? {} : { runLimits: init.driver.runLimits }),
       ...(init.driver?.validation === undefined ? {} : { validation: init.driver.validation }),
       ...(init.driver?.verifyOnStop === undefined ? {} : { verifyOnStop: init.driver.verifyOnStop }),
       ...(init.driver?.config === undefined ? {} : { config: init.driver.config }),
