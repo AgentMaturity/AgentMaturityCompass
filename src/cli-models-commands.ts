@@ -16,6 +16,7 @@ import { aiName, mainAi } from "./you/aboutYouCompanies.js";
 import { terminalPerson } from "./you/aboutYouPerson.js";
 import { changeAboutYou, choiceSchema } from "./you/aboutYouStore.js";
 import { THIS_COMPUTER } from "./you/personalFile.js";
+import { ranThroughProxy } from "./cli/throughProxy.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
@@ -29,10 +30,10 @@ async function listAction(opts: ListOptions): Promise<void> {
   const { provider } = opts;
   if (provider === undefined) throw new Error("Name the company too, for example: --provider anthropic");
   const { enumerateRemoteModels } = await import("./llm/modelEnumeration.js");
-  const { openStore } = await import("./cli-credentials-commands.js");
+  const { openStoreForPerson } = await import("./cli-credentials-commands.js");
   const result = await enumerateRemoteModels({ workspace: process.cwd(), providerId: provider, protocol: opts.protocol ?? companyListFor(provider)?.protocols[0] ?? provider,
     ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credentialRef: credentialRef(opts.credential) }),
-    credentials: openStore(opts.credentialsHome === undefined ? {} : { home: opts.credentialsHome }) });
+    credentials: await openStoreForPerson(opts.credentialsHome === undefined ? {} : { home: opts.credentialsHome }) });
   if (opts.json === true) { console.log(JSON.stringify(result, null, 2)); return; }
   console.log(chalk.bold(`${result.models.length} model(s) from ${show(result.source)}`));
   console.log(chalk.gray(`  trust ${result.trust}, model support ${result.modelSupport}, coverage ${result.coverage}, retrieved ${result.retrievedAt}: the provider's list, not checked by AMC`));
@@ -52,8 +53,9 @@ function companyId(written: string): string {
 async function firstAction(company: string, model: string): Promise<string[]> {
   const provider = companyId(company), workspace = process.cwd(), person = terminalPerson(workspace);
   if (person === null) throw new Error("AMC cannot check the accounts of this folder, so it does not know which order is yours. Look at them with: amc user verify");
-  const choice = choiceSchema.parse({ provider, model: model.trim() });
-  if (/\p{Cc}/u.test(choice.model)) throw new Error("The name of a model has no control characters.");
+  const name = choiceSchema.safeParse({ provider, model: model.trim() });
+  if (!name.success || /\p{Cc}/u.test(name.data.model)) throw new Error("Write the name of the model as its company does, for example: amc models first anthropic claude-opus-5-6");
+  const choice = name.data;
   changeAboutYou(person, value => withFirst(value, choice), { workspace });
   const { inspectNativeFirstUse } = await import("./setup/nativeFirstUseGuide.js");
   const { status, credential } = await inspectNativeFirstUse({ workspace, provider, model: choice.model });
@@ -61,7 +63,8 @@ async function firstAction(company: string, model: string): Promise<string[]> {
     person === THIS_COMPUTER
       ? `${aiName(provider)} (${choice.model}) answers first in every new chat of this terminal now. Your account in the browser has its own order.`
       : `${aiName(provider)} (${choice.model}) answers first in every new chat of your account now, in the terminal and in the browser.`,
-    ...(status === "needs-credential" && credential !== null ? [`AMC has no key for it yet. Add one: amc credentials set ${credential.ref}`] : [])
+    ...(status === "needs-credential" && credential !== null ? [`AMC has no key for it yet. Add one: amc credentials set ${credential.ref}`] : []),
+    `AMC did not check this name. To see the names: amc models list --provider ${mainAi(provider)}`
   ];
 }
 
@@ -107,9 +110,9 @@ function listLines(ais: readonly MyAis[], words: readonly string[]): string[] {
 /** Without the flags of the technical list, `--provider` only narrows the list down. */
 async function myAisAction(words: readonly string[], opts: ListOptions): Promise<void> {
   const { myAis } = await import("./llm/myAis.js");
-  const { openStore } = await import("./cli-credentials-commands.js");
+  const { openStoreForPerson } = await import("./cli-credentials-commands.js");
   const only = opts.provider === undefined ? undefined : mainAi(companyId(opts.provider)) as MyAis["provider"];
-  const store = openStore(opts.credentialsHome === undefined ? {} : { home: opts.credentialsHome });
+  const store = await openStoreForPerson(opts.credentialsHome === undefined ? {} : { home: opts.credentialsHome });
   try {
     const ais = await myAis({ workspace: process.cwd(), credentials: store, only });
     if (opts.json === true) { console.log(JSON.stringify(ais, null, 2)); return; }
@@ -131,6 +134,7 @@ export function registerModelsCommands(program: Command): void {
     .option("--json", "print the list as JSON; with --provider, the company's own list as it is")
     .action(async (words: string[], opts: ListOptions) => {
       try {
+        if (ranThroughProxy(process.cwd())) return;
         const technical = [opts.protocol, opts.baseUrl, opts.credential].some((flag) => flag !== undefined) || (opts.json === true && opts.provider !== undefined);
         if (technical && words.length > 0) throw new Error("Leave the words out when you use --protocol, --base-url or --credential, or --provider with --json.");
         await (technical ? listAction(opts) : myAisAction(words, opts));

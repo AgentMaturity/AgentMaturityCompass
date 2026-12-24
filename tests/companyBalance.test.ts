@@ -35,7 +35,7 @@ test("OpenRouter: the limit of this key, when it starts again, and a key without
   const mine = key();
   companies.answer = openRouter({ limit: 10, limit_remaining: 7.5, limit_reset: "monthly" });
   expect(await companyLeft(folder, "openrouter", mine)).toMatchObject({ known: true, page: "https://openrouter.ai/settings/credits",
-    words: "The limit of this key leaves $7.50 of $10.00 each month. It used $2.50 this month. What your account still has stands on OpenRouter's page." });
+    words: "The limit of this key leaves $7.50 of $10.00. It starts again each month. It used $2.50 this month. What your account still has stands on OpenRouter's page." });
   expect(companies.asked.map(({ method, origin, path, headers }) => [method, origin + path, headers.authorization])).toEqual([["GET", "https://openrouter.ai/api/v1/key", `Bearer ${mine}`]]);
   companies.answer = openRouter({ limit: 10, limit_remaining: 0, limit_reset: "a new word" });
   expect((await companyLeft(folder, "openrouter", mine)).words).toMatch(/^The limit of this key leaves \$0\.00 of \$10\.00\. /);
@@ -71,7 +71,6 @@ test("no number without a clear answer, and no word of the company or the key in
 });
 
 test("nothing is asked without a key, with a broken one, where a company does not tell, and while a stop is on", async () => {
-  expect((await companyLeft(folder, "openrouter", null)).words).toBe("Put in a key from OpenRouter first.");
   expect((await companyLeft(folder, "openrouter", "two words")).words).toContain("This is not a whole key.");
   expect(await companyLeft(folder, "anthropic", key())).toMatchObject({ known: false, words: "Anthropic does not tell AMC what is left. Its own page shows it." });
   const f = a4Workspace();

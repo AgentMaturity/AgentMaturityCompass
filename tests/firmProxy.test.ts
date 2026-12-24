@@ -27,7 +27,7 @@ test("the names of the shell count, the small letters first, and a program on th
   expect(env).toEqual({ HTTPS_PROXY: "http://ann:secret@proxy.example.org:8080", https_proxy: "http://ann:secret@proxy.example.org:8080",
     HTTP_PROXY: "http://ann:secret@proxy.example.org:8080", http_proxy: "http://ann:secret@proxy.example.org:8080",
     NO_PROXY: "intranet.example.org,localhost,127.0.0.1,::1", no_proxy: "intranet.example.org,localhost,127.0.0.1,::1", NODE_USE_ENV_PROXY: "1" });
-  expect([through, problem, words]).toEqual(["proxy.example.org:8080", null, "Requests to AI companies go through proxy.example.org:8080."]);
+  expect([through, problem, words]).toEqual(["proxy.example.org:8080", null, "Requests to AI companies go through proxy.example.org:8080, except to the names in NO_PROXY."]);
   expect(seen({ HTTP_PROXY: "proxy.example.org:3128" })).toMatchObject({ through: "proxy.example.org:3128", env: { HTTPS_PROXY: "http://proxy.example.org:3128" } });
 });
 

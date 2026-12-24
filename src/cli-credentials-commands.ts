@@ -26,7 +26,7 @@ import type { CredentialDescription } from "./credentials/credentialSources.js";
 import { CredentialsError } from "./credentials/credentialsErrors.js";
 import type { CredentialsPathsInput } from "./credentials/credentialsPaths.js";
 import { CredentialVaultLockedError } from "./credentials/credentialsVault.js";
-import { interactiveOperator } from "./vault/operatorContext.js";
+import { interactiveOperator, unlockSavedForReading } from "./vault/operatorContext.js";
 import { vaultExists, vaultStatus } from "./vault/vault.js";
 import { LocalCredentialsService } from "./credentials/localCredentialsService.js";
 import { projectEnvAdmitted, skippedProjectEnvWords } from "./security/workspaceTrust.js";
@@ -167,6 +167,28 @@ function withStoreOptions(command: Command): Command {
     .option("--project-dir <path>", "workspace supplying the project .env layer (default: cwd)");
 }
 
+/**
+ * The store for a person at a terminal. A passphrase that AMC made for this folder is used as `amc chat` uses it, because
+ * nobody was ever shown it; one that a person chose is asked for. Construction asserts the store's permissions, so a
+ * world-readable file fails here with the chmod that fixes it rather than being listed as fine.
+ */
+export async function openStoreForPerson(options: StoreOptions, writes = false): Promise<LocalCredentialsService> {
+  const cwd = process.cwd();
+  const canAsk = () => !process.env.AMC_CREDENTIALS_PASSPHRASE_FILE?.trim() &&
+    !process.env.AMC_VAULT_PASSPHRASE && !process.env.AMC_VAULT_PASSPHRASE_FILE?.trim() &&
+    interactiveOperator({ workspace: cwd }).ok && vaultExists(cwd) && !vaultStatus(cwd).unlocked;
+  const unlock = async () => (await import("./vault/vaultCli.js")).unlockVaultInteractive(cwd);
+  if (canAsk()) await unlockSavedForReading(cwd);
+  if (writes && canAsk()) await unlock();
+  try {
+    return openStore(options);
+  } catch (error) {
+    if (!(error instanceof CredentialVaultLockedError) || !canAsk()) throw error;
+    await unlock();
+    return openStore(options);
+  }
+}
+
 async function runWithStore(
   io: CredentialsCliIo,
   options: StoreOptions,
@@ -175,21 +197,7 @@ async function runWithStore(
 ): Promise<void> {
   let store: LocalCredentialsService;
   try {
-    // Construction asserts the store's permissions, so a world-readable file
-    // fails here with the chmod that fixes it rather than being listed as fine.
-    const cwd = process.cwd();
-    const canAsk = () => !process.env.AMC_CREDENTIALS_PASSPHRASE_FILE?.trim() &&
-      !process.env.AMC_VAULT_PASSPHRASE && !process.env.AMC_VAULT_PASSPHRASE_FILE?.trim() &&
-      interactiveOperator({ workspace: cwd }).ok && vaultExists(cwd) && !vaultStatus(cwd).unlocked;
-    const unlock = async () => (await import("./vault/vaultCli.js")).unlockVaultInteractive(cwd);
-    if (writes && canAsk()) await unlock();
-    try {
-      store = openStore(options);
-    } catch (error) {
-      if (!(error instanceof CredentialVaultLockedError) || !canAsk()) throw error;
-      await unlock();
-      store = openStore(options);
-    }
+    store = await openStoreForPerson(options, writes);
   } catch (error) {
     reportError(io, error);
     return;
@@ -316,6 +324,7 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       .argument("<ref>", "credential reference, e.g. OPENAI_API_KEY")
       .option("--json", "Output as JSON")
   ).action(async (raw: string, opts: StoreOptions & { json?: boolean }) => {
+    if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return; // the key is tested at its company
     await runWithStore(io, opts, async (store) => {
       const ref = parseRef(io, raw);
       if (ref === null) return;

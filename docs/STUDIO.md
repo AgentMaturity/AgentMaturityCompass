@@ -39,9 +39,9 @@ Some firms let requests out only through a proxy. `amc up` takes the names that 
 
 Set them before `amc up`. When AMC runs already, type `amc down` first. Chats in the browser and AMC's own questions to AI companies, such as the list of models, then use the proxy. With "Pro", the page Connections says so under **Your AIs**. It never shows a user name or a password of the proxy.
 
-A chat never goes around a proxy that is set. When AMC cannot use it, nothing is sent and the chat says why. AMC takes proxies that begin with `http://` or `https://`, and needs Node 22.21 or Node 24. There is no switch that ignores certificates.
+A chat never goes around a proxy that is set. When AMC cannot use it, nothing is sent and the chat says why. AMC takes proxies that begin with `http://` or `https://`, and needs Node 22.21 or Node 24. AMC has no switch that ignores certificates. A ChatGPT plan does not work behind a proxy yet: use an AI with a key there.
 
-`amc studio start` and commands in the terminal, such as `amc chat` and `amc models list`, run in your own shell. Set `NODE_USE_ENV_PROXY=1` there too, so that Node uses these names. Without it, these commands ask directly. Tools that open web pages do not use the proxy yet.
+`amc chat`, `amc models list`, `amc usage --left` and `amc credentials set` use the proxy in the same way. `amc studio start` and the other commands run in your own shell as it is. Set these two names there too: `NODE_USE_ENV_PROXY=1`, so that Node uses the proxy, and `NO_PROXY=localhost,127.0.0.1,::1` together with what you have there already, so that the questions for an AI on this computer do not go to the proxy. Do not set `NODE_TLS_REJECT_UNAUTHORIZED` there: Node would accept every certificate. Tools that open web pages do not use the proxy yet.
 
 ## Local API
 

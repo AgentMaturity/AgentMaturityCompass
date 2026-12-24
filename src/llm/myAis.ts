@@ -48,7 +48,7 @@ export async function myAis({ workspace, credentials, only }: MyAisQuestion): Pr
       const { models, complete } = await modelsOf({ workspace }, one.provider, key);
       return { ...nothing, models, complete, problem: null };
     } catch (error) {
-      return { ...nothing, problem: toErrorMessage(error), silent: one.local && error instanceof Error && error.cause !== undefined };
+      return { ...nothing, problem: toErrorMessage(error).replace(/^[A-Z0-9_]+: /, ""), silent: one.local && error instanceof Error && error.cause !== undefined };
     }
   }));
   return answers.filter((one) => one !== null);

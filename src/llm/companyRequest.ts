@@ -13,6 +13,7 @@ import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import { containsCredential } from "./adapter/credentialGuard.js";
 import { chatModels, companyListFor, keepEnds, readListPage, type CompanyList, type CompanyModel, type ListPage } from "./companyModels.js";
 import { nativeRouteDefaults } from "./nativeRouteDefaults.js";
+import { studioProxyProblem } from "../studio/firmProxy.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "./providers/ollamaContract.js";
 
 export const modelId = z.string().min(1).max(512).refine(value => !/[\s\u0000-\u001f\u007f]/u.test(value));
@@ -44,10 +45,15 @@ interface CompanyRequest {
   readonly key: string | null; readonly signal: AbortSignal;
 }
 
-/** Throws when a rule or the stop switch forbids this address. */
+/** The proxy of a firm that this program cannot use, or was started without. */
+export class ProxyUnusable extends Error {}
+
+/** Throws when a rule or the stop switch forbids this address, or when the question would go around the proxy of a firm. */
 export function assertMayAsk(workspace: string, providerId: string, url: string): void {
   assertManagedDirectModel(loadManagedState(), { providerId, model: null, url, listing: true }); // HP-22
   checkEgress({ workspace, channel: "provider", url, providerId });
+  const around = studioProxyProblem(workspace, process.env, providerId);
+  if (around !== null) throw new ProxyUnusable(around);
 }
 
 /** The one way out: nothing is sent where `assertMayAsk` throws, and no answer can send AMC to another address. */

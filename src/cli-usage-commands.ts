@@ -38,7 +38,7 @@ export function registerUsageCommand(program: Command): void {
     .option("--utc", "bucket days in UTC instead of the local calendar day budgets use")
     .option("--expect-monitor <sha256>", "pin the monitor key (ledger-row) by a fingerprint recorded outside what is verified")
     .option("--include-eval", "also count requests from sessions stamped as case executions (caseExecution)")
-    .option("--left", "ask your AI companies what is left; only --json goes with it")
+    .option("--left", "ask your AI companies what is left; only --json goes with it, and then prints a plain list")
     .option("--json", "Output as JSON (schema amc.usage-report/v2)")
     .action(async (opts: UsageOptions, command: Command) => {
       if (opts.left === true) return (await import("./cli/usageLeft.js")).usageLeft(command, opts.json === true);

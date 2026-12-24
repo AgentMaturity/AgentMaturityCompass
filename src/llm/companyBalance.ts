@@ -8,6 +8,7 @@ import { z } from "zod";
 import { aiCompany, type AiCompanyId } from "./aiCompanies.js";
 import { assertRulesHere, notAllowed } from "./companyKeys.js";
 import { askPath, BrokenKeyError } from "./companyRequest.js";
+import { toErrorMessage } from "../utils/errors.js";
 
 export interface CompanyLeft {
   readonly provider: AiCompanyId;
@@ -23,7 +24,7 @@ export interface CompanyLeft {
 
 const money = z.number().min(-1e9).max(1e9);
 /** When a limit starts again, as OpenRouter writes it. */
-const AGAIN = { daily: " each day", weekly: " each week", monthly: " each month" };
+const AGAIN = { daily: " It starts again each day.", weekly: " It starts again each week.", monthly: " It starts again each month." };
 const openRouterKey = z.object({ data: z.object({ limit: money.nullable(), limit_remaining: money.nullable(), usage_monthly: money,
   limit_reset: z.enum(Object.keys(AGAIN) as [keyof typeof AGAIN]).nullable().catch(null) }) });
 const amount = z.string().regex(/^-?\d{1,9}(?:\.\d{1,12})?$/).transform(Number);
@@ -39,7 +40,7 @@ const READERS: Partial<Record<AiCompanyId, { readonly path: string; readonly rea
     const { limit, limit_remaining: left, limit_reset: again, usage_monthly: used } = parsed.data.data;
     const rest = `It used ${say(used)} this month. What your account still has stands on OpenRouter's page.`;
     if (limit === null) return `This key has no limit of its own. ${rest}`;
-    return left === null ? null : `The limit of this key leaves ${say(Math.max(0, left))} of ${say(limit)}${again === null ? "" : AGAIN[again]}. ${rest}`;
+    return left === null ? null : `The limit of this key leaves ${say(Math.max(0, left))} of ${say(limit)}.${again === null ? "" : AGAIN[again]} ${rest}`;
   } },
   deepseek: { path: "/user/balance", read: answer => {
     const parsed = deepSeekBalance.safeParse(answer);
@@ -50,13 +51,12 @@ const READERS: Partial<Record<AiCompanyId, { readonly path: string; readonly rea
   } }
 };
 
-/** `key` null: none is saved. Nothing is asked then, and nothing where the company does not tell it. */
-export async function companyLeft(workspace: string, id: AiCompanyId, key: string | null): Promise<CompanyLeft> {
+/** Nothing is asked where the company does not tell it. */
+export async function companyLeft(workspace: string, id: AiCompanyId, key: string): Promise<CompanyLeft> {
   const { name, usagePage: page } = aiCompany(id), reader = READERS[id];
   const says = (words: string, known = false): CompanyLeft => ({ provider: id, name, known, words, page, askedAt: new Date().toISOString() });
   if (reader === undefined) return says(`${name} does not tell AMC what is left. Its own page shows it.`);
-  if (key === null) return says(`Put in a key from ${name} first.`);
-  assertRulesHere(workspace, name);
+  try { assertRulesHere(workspace, name); } catch (error) { return says(toErrorMessage(error)); }
   try {
     const { status, answer } = await askPath(workspace, id, key, reader.path);
     if (status === 401 || status === 403) return says(`${name} did not accept this key, so AMC does not know what is left. Test the key.`);
