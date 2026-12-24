@@ -63,6 +63,7 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
     NSInteger now = lround(self.webView.pageZoom * 100);
     return seen && AMCPageSize(now, item.tag) != now;
   }
+  if (action == @selector(printPage:)) return seen;
   if (action == @selector(openInBrowser:) || action == @selector(keepMyWork:)) return [self pageReady];
   if (action == @selector(clearRecent:)) return self.recentMenu.numberOfItems > 1;
   if (action == @selector(openWorkspace:)) item.state = self.folder ? NSControlStateValueOff : NSControlStateValueOn;
@@ -113,6 +114,8 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
   NSMenu *fileMenu = add(@"File");
   [self addPage:@"chat?chat=new" title:@"New Chat" key:@"n" to:fileMenu];
   [self addFoldersTo:fileMenu];
+  [fileMenu addItem:NSMenuItem.separatorItem];
+  [self addItem:@"Print…" action:@selector(printPage:) key:@"p" to:fileMenu];
   [fileMenu addItem:NSMenuItem.separatorItem];
   [fileMenu addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
 

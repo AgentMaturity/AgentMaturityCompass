@@ -215,7 +215,7 @@ int main(void) {
     app.stopLabel = (id)[NSView new];
     app.stopLabel.hidden = YES;
     app.busy = YES;
-    NSArray *needs = @[@"New Chat", @"Settings…", @"Back", @"Forward", @"Bigger", @"Smaller", @"Open in Browser", @"Reload", @"Stop AMC", @"Try the Demo"];
+    NSArray *needs = @[@"New Chat", @"Settings…", @"Back", @"Forward", @"Bigger", @"Smaller", @"Open in Browser", @"Print…", @"Reload", @"Stop AMC", @"Try the Demo"];
     for (NSString *title in needs) assert(![app validateMenuItem:find(menu, title)]);
     for (NSMenuItem *item in [app applicationDockMenu:NSApp].itemArray) assert(!item.enabled);
 
@@ -225,7 +225,7 @@ int main(void) {
     app.overlay.hidden = YES;
     window.visible = YES;
     page.URL = [NSURL URLWithString:@"http://127.0.0.1:3232/console/home"];
-    for (NSString *title in @[@"New Chat", @"Settings…", @"Bigger", @"Smaller", @"Open in Browser", @"Reload", @"Stop AMC"])
+    for (NSString *title in @[@"New Chat", @"Settings…", @"Bigger", @"Smaller", @"Open in Browser", @"Print…", @"Reload", @"Stop AMC"])
       assert([app validateMenuItem:find(menu, title)]);
     for (NSMenuItem *item in [app applicationDockMenu:NSApp].itemArray) assert(item.enabled);
     window.attachedSheet = app;

@@ -7,3 +7,5 @@ The Mac app takes files on every page: pictures and documents for a chat, and a 
 The menu bar of the Mac app has what a Mac app has: a new chat with Command-N, the settings with Command-comma, back and forward, a bigger or smaller page, full screen, and a window that stays on top. **Open in Browser** moved to Shift-Command-O. The Dock icon offers a new chat, what needs you, and the stop for every agent.
 
 The Mac app works in your own project folder: **File**, **Open Folder** (Command-O). It keeps the chats and records of each folder inside it, leaves the rights of your files as they are, and finds the programs that your terminal finds. **Open Recent** has the last five folders and **My Workspace** leads back. AMC asks before it stops running work to open another folder or the demo.
+
+**Print** under an answer works in the Mac app, and Command-P prints every page. Questions and warnings of a page appear in the window. Before, the app answered each one with "No".

@@ -132,7 +132,7 @@ test("Windows qualification refuses an unsupported host before any packaging or 
   expect(run.stderr).toContain("requires native Windows");
 });
 
-function compileMacFixture(home: string, name: "FilePicker" | "MainMenu" | "PreviewJourney") {
+function compileMacFixture(home: string, name: "FilePicker" | "MainMenu" | "PageDialogs" | "PreviewJourney") {
   const program = join(home, name);
   execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=13.3", "-framework", "Cocoa",
     "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-o", program, "tests/fixtures/desktop/" + name + ".m"]);
@@ -182,6 +182,10 @@ test.skipIf(process.platform !== "darwin")("every page of the Mac app may ask fo
 test.skipIf(process.platform !== "darwin")("the menu of the Mac app opens a new chat and the settings, goes back, and makes the page bigger", () => {
   expect(execFileSync(compileMacFixture(testHome(), "MainMenu"), { encoding: "utf8" })).toBe("The menu is right\n");
 }, 45_000);
+
+test.skipIf(process.platform !== "darwin")("a page of the Mac app can ask, warn and print, and nobody else can", () => {
+  expect(execFileSync(compileMacFixture(testHome(), "PageDialogs"), { encoding: "utf8" })).toBe("The dialogs are right\n");
+}, 60_000);
 
 test.skipIf(process.platform !== "darwin")("the Mac app saves names in every language and rejects unsafe ones", () => {
   const home = testHome(), program = join(home, "check");

@@ -77,6 +77,10 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)restoreView;
 @end
 
+@interface AMCStudioDelegate (PageDialogs) <WKScriptMessageHandler>
+- (void)hearPrint:(WKWebViewConfiguration *)configuration;
+@end
+
 @interface AMCStudioDelegate (Folders)
 - (void)readFolder;
 - (void)addFoldersTo:(NSMenu *)menu;
@@ -589,6 +593,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   // Choose a text worksheet in this window. The download policy still checks every file independently.
   configuration.applicationNameForUserAgent = @"AMCStudio/1";
   configuration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
+  [self hearPrint:configuration];
   self.webView = [[WKWebView alloc] initWithFrame:[[self.window contentView] bounds] configuration:configuration];
   [self.webView setNavigationDelegate:self];
   [self.webView setUIDelegate:self];
@@ -697,6 +702,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 #import "StudioFiles.h"
 #import "StudioMainMenu.h"
 #import "StudioFolders.h"
+#import "StudioPageDialogs.h"
 
 int main(int argc, const char * argv[]) {
   @autoreleasepool {
