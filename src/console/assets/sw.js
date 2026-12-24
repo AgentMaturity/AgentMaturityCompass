@@ -452,6 +452,7 @@ function staticAssets() {
     assetPath("assets/self/reads.js"),
     assetPath("assets/agentPage.js"),
     assetPath("assets/agentPage/actions.js"),
+    assetPath("assets/agentPage/details.js"),
     assetPath("assets/agentPage/facts.js"),
     assetPath("assets/agentPage/score.js"),
     assetPath("assets/agentPage/scoreActions.js"),
