@@ -178,6 +178,27 @@ Then AMC compares with the run before. When an attack test fails, or the agent d
 
 The plans of all agents stand in one signed file, `.amc/night-tests.yaml`. When its signature does not fit, no tests start, and the page says so. The audit log holds who signed or paused a plan, and when tests began and ended.
 
+## Hand a task to another program
+
+For people who work in Pro. Another AI program on your computer can do one task, when it speaks the Agent Client Protocol (ACP). An owner opens **Settings**, **Helpers and schedules**, and goes to **Other programs**.
+
+1. Press **Add a program**. Give it a name, and say where it is, for example `/opt/example/agent`. The guide of the program names the words to start it with, for example `acp`.
+2. Press **Look at it**. AMC reads the program and starts nothing. You see its place, what it is started with, how long one task may take, and in which folder it works.
+3. Press **Sign the program** and type your password.
+
+AMC knows the program by its fingerprint. After an update it does not start it, and the list says so. Press **Change**, look at it, and sign again. A script, or a program that starts other code such as `npx`, is refused. Name the program that it starts. For an agent in JavaScript that is `node`, with the file as the first word.
+
+| Who starts it | What happens |
+| --- | --- |
+| You, with **Copy the command** | `amc acp delegate <name> --prompt "Your task"` starts it once and shows its answer. |
+| The AI of a chat, with **Copy the words that call it** | A person has to say yes to the task. The rules of the workspace decide how many people, and whether a yes runs it at all. The list says what holds in your workspace. |
+
+**With the usual rules of a new workspace, a chat only simulates this, also after a yes.** The command works. A chat also needs the tool `acp_delegate`. The page shows the lines for it.
+
+**Such a program has your rights on this computer.** What it does with its own tools stands outside AMC's rules and records. It may use an account of yours that costs money. In a chat, everything it asks for itself is answered with no. AMC gives its answer to the AI as text, never as an order.
+
+**Remove** takes it off the list. The program stays on your computer. AMC names no programs, loads none from the web, and signs in nowhere for you. The list is the signed file `.amc/hosts.yaml`, which [ACP delegates](ACP_DELEGATES.md) explains with everything else it can hold.
+
 ## Hear of a worse score
 
 An owner opens the page of an agent, **Watch the score**, and presses **Warn me**. Three numbers say which drop counts:
