@@ -9,6 +9,8 @@ import { z } from "zod";
 import { activeUserRecord } from "../../auth/authApi.js";
 import { isoTimeSchema } from "../../contracts/v1/common.js";
 import { readAndVerifyArtifactFileSignature } from "../../lifecycle/artifactSignature.js";
+import { loadInstructionFiles } from "../../prompt/context/instructionFiles.js";
+import { INSTRUCTION_FILE_NAMES, LOCAL_OVERLAY_FILE_NAMES } from "../../prompt/context/instructionPrecedence.js";
 import { INSTRUCTION_FILES } from "../../shield/agentConfigScanner.js";
 import { foldName } from "../../toolhub/protectedPaths.js";
 import { pathExists } from "../../utils/fs.js";
@@ -19,22 +21,39 @@ import { endStandingYes, permissionId, standingDir, standingYesEnded } from "./r
 const FILE_TOOLS = new Set(["fs.write", "fs.edit", "apply_patch"]);
 
 /** Folders and files that decide what programs start, or what an AI is told. Compared without capital letters. */
-const FOLDERS = new Set([".github", ".gitlab", ".circleci", ".githooks", ".husky", ".vscode", ".idea", ".devcontainer", ".claude", ".codex", ".cursor", ".gemini", "amc-control-plans"]);
-const FILES = new Set(["amcconfig.yaml", "amc-bom.json", ".gitlab-ci.yml", "jenkinsfile", ".envrc", ".mcp.json", "mcp.json", ".gitattributes", ".gitmodules", ".npmrc", ".pre-commit-config.yaml", "lefthook.yml",
-  "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "pnpm-workspace.yaml", "deno.json", "pyproject.toml", "setup.py", "setup.cfg", "tox.ini", "conftest.py",
-  "cargo.toml", "build.rs", "go.mod", "pom.xml", "gemfile", "rakefile", "makefile", "gnumakefile", "cmakelists.txt", "justfile", "taskfile.yml", "skill.md"]);
-const NAMES = [/^\.env(\.|$)/, /^\.yarnrc(\.|$)/, /^\.pnpmfile\./, /^(docker|container)file(\.|$)/, /^(docker-)?compose.*\.ya?ml$/, /\.config\.[cm]?[jt]s$/, /^(build|settings)\.gradle/, /^(gradlew|mvnw)(\.|$)/, /\.mdc$/];
+const FOLDERS = new Set([".github", ".gitlab", ".circleci", ".buildkite", ".githooks", ".husky", ".vscode", ".idea", ".devcontainer", ".cargo", ".mvn", ".yarn",
+  ".agents", ".claude", ".codex", ".cursor", ".gemini", ".windsurf", ".clinerules", ".pi", ".opencode", "amc-control-plans"]);
+const FILES = new Set([...INSTRUCTION_FILES, ...[...INSTRUCTION_FILE_NAMES, ...LOCAL_OVERLAY_FILE_NAMES].map(foldName), "skill.md",
+  "amcconfig.yaml", "amc-bom.json", ".mcp.json", "mcp.json", ".gitattributes", ".gitmodules",
+  ".gitlab-ci.yml", ".travis.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml", "jenkinsfile", ".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml",
+  "package.json", "npm-shrinkwrap.json", "pnpm-workspace.yaml", "deno.json", "deno.jsonc", "bunfig.toml", "nodemon.json",
+  "pyproject.toml", "setup.py", "setup.cfg", "tox.ini", "pytest.ini", "conftest.py", "noxfile.py", "pipfile",
+  "cargo.toml", "build.rs", "go.mod", "go.sum", "go.work", "pom.xml", "composer.json", "gemfile", "rakefile", "makefile", "gnumakefile", "cmakelists.txt", "justfile", "taskfile.yml", "taskfile.yaml", "procfile", "vagrantfile"]);
+const NAMES = [/^\.env(\.|$)/, /^\..*rc(\.|$)/, /^\.pnpmfile\./, /[.-]lock(b|file|\.(json|ya?ml|hcl))?$/, /^requirements.*\.txt$/, /^(docker|container)file(\.|$)/, /^(docker-)?compose.*\.ya?ml$/,
+  /\.config\.[cm]?[jt]s$/, /^(gulp|grunt)file\./, /\.gradle(\.kts)?$/, /^gradle.*\.properties$/, /^(gradlew|mvnw)(\.|$)/, /\.(mk|cmake|mdc)$/];
 
 /** `path` stands in the signed question: inside this folder, with every link and `..` followed. */
 export function asksEachTime(path: string): boolean {
   const parts = path.split("/").map(foldName), name = parts.at(-1)!;
-  return parts.some((part) => FOLDERS.has(part)) || FILES.has(name) || INSTRUCTION_FILES.has(name) || NAMES.some((pattern) => pattern.test(name));
+  return parts.some((part) => FOLDERS.has(part)) || FILES.has(name) || NAMES.some((pattern) => pattern.test(name));
 }
 
 /** A new or changed file of AMC's own tools. Deleting and moving ask, and so does every file of the lists above. */
 export function isSmallChange({ toolName, actionClass, files }: Pick<ApprovalRequestRecord, "toolName" | "actionClass" | "files">): boolean {
   return FILE_TOOLS.has(toolName) && actionClass === "WRITE_LOW" && files !== undefined && files.length > 0
     && files.every(({ op, path }) => op !== "delete" && !asksEachTime(path));
+}
+
+/**
+ * Whether one of these files is brought in by the instruction files of this folder, or of the folders above the file, with a
+ * line `@path`. A file that is not there yet counts too. Only text files can be brought in. In doubt it is one.
+ */
+export function instructsAnAi(workspace: string, files: ApprovalRequestRecord["files"]): boolean {
+  const texts = (files ?? []).filter(({ path }) => /\.(mdx?|txt)$/.test(foldName(path)));
+  if (texts.length === 0) return false;
+  const { included, omitted } = loadInstructionFiles({ workspace, workspaceOnly: true, touchedPaths: texts.map(({ path }) => ({ path, eventId: "small-change" })) });
+  const brought = new Set([...included.flatMap(({ imports }) => imports), ...omitted].map(({ displayPath }) => foldName(displayPath)));
+  return omitted.some(({ reason }) => reason === "discovery-limit") || texts.some(({ path }) => brought.has(foldName(path)));
 }
 
 const permissionSchema = z.strictObject({

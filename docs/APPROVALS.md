@@ -81,8 +81,8 @@ An agent that writes code changes one file after another. With **Yes, and all sm
 **When AMC still asks.**
 
 - Commands, sending, deleting and moving, and tools of a server.
-- Files that decide what programs start: `package.json` and files like it, lock files, build and test settings such as `Makefile`, `Dockerfile` and `*.config.js`, and the folders `.github`, `.vscode`, `.husky` and others.
-- Files that tell an AI what to do, such as `CLAUDE.md` and `AGENTS.md`.
+- Files that decide what programs start: `package.json` and files like it, lock files, build and test settings such as `Makefile`, `Dockerfile`, `*.config.js` and `.eslintrc.js`, and the folders `.github`, `.vscode`, `.husky` and others.
+- Files that tell an AI what to do: `CLAUDE.md`, `AGENTS.md`, `AMC.md` and files like them, skills and commands in `.agents`, and the text files that such a file brings in with a line like `@docs/rules.md`. For these text files AMC reads the instruction files of the main folder and of the folders above the text file.
 - Everything, when the rules ask more than one person about each change or the chat asks before every step.
 
 If you also allow a command for the same chat, such as `npm test`, the agent can change a test and run it without a question.

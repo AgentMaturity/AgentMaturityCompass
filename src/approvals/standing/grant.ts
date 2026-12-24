@@ -18,7 +18,7 @@ import { decideApprovalForIntent } from "../approvalEngine.js";
 import { approvalRuleForAction, loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
 import { oneYesIsEnough, plainQuestion, voteOfStandingYes } from "./match.js";
-import { isSmallChange, smallChangesPermission } from "./smallChanges.js";
+import { instructsAnAi, isSmallChange, smallChangesPermission } from "./smallChanges.js";
 import { endStandingYes, listStandingYes, parseStandingYes, rulesFingerprint, standingDir, STANDING_YES_MS, type StandingYes } from "./record.js";
 
 /** A step as the chat asked about it. */
@@ -43,7 +43,7 @@ export const ASK_OWNER = "An owner can allow this in House rules.";
 export type Covers = StandingYes["covers"];
 
 /** Programs that delete, send, or act on something outside this folder, whatever words follow them. */
-const ALWAYS = new Set(["rm", "rmdir", "unlink", "shred", "dd", "truncate", "trash", "curl", "wget", "nc", "scp", "sftp", "ftp", "rsync", "ssh", "mail",
+const ALWAYS = new Set(["rm", "rmdir", "rimraf", "unlink", "shred", "dd", "truncate", "trash", "curl", "wget", "http", "https", "nc", "ncat", "netcat", "socat", "telnet", "scp", "sftp", "ftp", "rsync", "ssh", "mail",
   "gh", "glab", "kubectl", "helm", "terraform", "aws", "gcloud", "az", "fly", "vercel", "netlify", "heroku", "sudo", "doas"]);
 /** Words that make a program of the second kind delete or send, wherever they stand. Too many is only one more question. */
 const WITH_WORD: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -93,7 +93,7 @@ export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord
 
 /** The same for all small changes of the chat. `allows`: an owner allows them for this folder together with this yes. */
 export function smallChangesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean, allows = false): string | null {
-  if (!plainQuestion(request) || !isSmallChange(request)) return NOT_SMALL;
+  if (!plainQuestion(request) || !isSmallChange(request) || instructsAnAi(workspace, request.files)) return NOT_SMALL;
   if (!oneYesIsEnough(request, terminal) || !oneYesIsEnough(approvalRuleForAction(loadApprovalPolicy(workspace), request.actionClass), terminal)) return MORE_PEOPLE;
   if (!asked.mayStand) return STRICT;
   return allows || smallChangesPermission(workspace) !== null ? null : ASK_OWNER;
