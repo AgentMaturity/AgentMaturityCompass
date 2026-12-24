@@ -144,6 +144,7 @@ function readSettings(source: string): { settings: ConfigImportReport["settings"
     const allow = strings(permissions.allow);
     if (allow.length > 0) settings.push({ file, finding: `${allow.length} allow rule(s) reported and NOT applied: AMC never loosens its policy from another tool's settings` });
     deny.push(...strings(permissions.deny));
+    if (strings(permissions.deny).length + strings(permissions.ask).length > 0) settings.push({ file, finding: `deny and ask rules can come along, each after your yes: amc rules bring ${join(source, file)}` });
     for (const key of ["hooks", "mcpServers", "env", "model", "apiKeyHelper"]) {
       if (parsed[key] !== undefined) settings.push({ file, finding: `${key}: no equivalent applied (set it up in AMC directly if you want it)` });
     }

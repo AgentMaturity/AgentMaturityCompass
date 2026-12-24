@@ -88,7 +88,7 @@ export function createNativeSandboxBash(options: {
     const permit = admissions.get(execution);
     admissions.delete(execution);
     const admission = permit && permits.get(permit);
-    let outcome: SandboxOutcome;
+    let outcome: SandboxOutcome, dispatched = false;
     try {
       if (!admission || selectedToolDefinitionFor(execution) !== tool || executionJson(execution) !== admission.executionJson || execution.signal !== admission.signal ||
           !nativeSandboxPermitMatches(permit, workspace, admission.tool, execution.arguments)) {
@@ -118,6 +118,7 @@ export function createNativeSandboxBash(options: {
       }
       // HP-17: the signed policy alone may send the admitted command to a remote execution backend instead.
       const remote = admission.tool.nativeSandbox?.remote;
+      dispatched = true;
       if (remote !== undefined) outcome = await runRemoteShell(remote, { script: command, workspace, cwd, policy });
       else {
         const backend = process.platform === "darwin" ? seatbeltNativeShell() : bwrapBackend();
@@ -129,7 +130,7 @@ export function createNativeSandboxBash(options: {
     } catch (error) {
       outcome = { confined: false, backend: "none", failure: { kind: "runner-failure",
         reason: error instanceof Error ? error.message : "The native shell policy or launcher did not finish; execution and confinement are unconfirmed." },
-        exitCode: null, timedOut: false, cancelled: execution.signal?.aborted ?? false, stdout: "", stderr: "", writableRoots: [], treeExitProven: false };
+        exitCode: null, timedOut: false, cancelled: execution.signal?.aborted ?? false, stdout: "", stderr: "", writableRoots: [], treeExitProven: false, ...(dispatched ? {} : { notStarted: true as const }) };
     } finally {
       if (permit) permits.delete(permit);
     }

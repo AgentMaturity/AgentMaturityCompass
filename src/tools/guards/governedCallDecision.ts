@@ -3,6 +3,7 @@ import { activeFreezeStatus } from "../../drift/freezeEngine.js";
 import type { GovernorDecision } from "../../governor/actionPolicyEngine.js";
 import { agentNumbers } from "../../governor/agentDailyLimit.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
+import type { ToolsConfig } from "../../toolhub/toolsSchema.js";
 import type { ActionClass } from "../../types.js";
 import { freezeToolArguments } from "../toolArguments.js";
 import type { LabelledToolGuard, ToolExecution, ToolMode } from "../toolTypes.js";
@@ -73,15 +74,16 @@ function sharedGuards(workspace: string, readTools: () => VerifiedToolsConfigSna
 /**
  * The first denial for `call`, or null. `omit` names checks a plane already decides with more context than this call
  * carries (ToolHub's Action Policy decision uses the work order); omitting one never allows what it would deny elsewhere.
+ * `tools` is a list that nobody signed yet, for the question what it would change (src/rules/tryCall.ts). No plane passes it.
  */
-export function governedCallDenial(workspace: string, call: GovernedCall, omit: readonly string[] = []): GovernedCallDenial | null {
+export function governedCallDenial(workspace: string, call: GovernedCall, omit: readonly string[] = [], tools?: ToolsConfig): GovernedCallDenial | null {
   const execution: ToolExecution = {
     token: "governed-call", callId: "governed-call", rootCallId: "governed-call", name: call.name, agentId: call.agentId, workspace,
     actionClass: call.actionClass, requestedMode: call.requestedMode, effectiveMode: call.requestedMode,
     arguments: freezeToolArguments(call.arguments), parentToken: null
   };
   let snapshot: VerifiedToolsConfigSnapshot | null = null;
-  const readTools = (): VerifiedToolsConfigSnapshot => (snapshot ??= loadVerifiedToolsConfigSnapshot(workspace));
+  const readTools = (): VerifiedToolsConfigSnapshot => (snapshot ??= tools === undefined ? loadVerifiedToolsConfigSnapshot(workspace) : { ...loadVerifiedToolsConfigSnapshot(workspace), config: tools });
   for (const { label, guard } of sharedGuards(workspace, readTools)) {
     if (omit.includes(label)) continue;
     let reason: string | undefined;

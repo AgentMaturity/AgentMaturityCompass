@@ -7,7 +7,7 @@ import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { initWorkspace } from "../src/workspace.js";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { fixtureSessionCookie } from "./helpers/ownerFactor.js";
-import { approvalPolicyPath, initApprovalPolicy, loadVerifiedApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
+import { approvalPolicyPath, defaultApprovalPolicy, initApprovalPolicy, loadVerifiedApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { ACTION_CLASSES } from "../src/governor/actionCatalog.js";
 import { setMode } from "../src/mode/mode.js";
 
@@ -79,4 +79,16 @@ test("an owner previews one class, cannot weaken a quorum, and must confirm the 
   expect(await edit({ ...low, expectedDigest: updated.digest, requiredApprovals: 1 })).toMatchObject({ code: "APPROVAL_FLOOR" });
   appendFileSync(approvalPolicyPath(workspace), "\n");
   expect(await edit({ ...low, expectedDigest: updated.digest })).toMatchObject({ status: 409, code: "RULES_CHANGED" });
+}, 60000);
+
+test("another number for bigger changes ends the rule that one yes is enough for a command", async () => {
+  const policy = defaultApprovalPolicy(), rule = policy.approvalPolicy.actionClasses.WRITE_HIGH!;
+  initApprovalPolicy(workspace, { approvalPolicy: { ...policy.approvalPolicy, actionClasses: { ...policy.approvalPolicy.actionClasses, WRITE_HIGH: { ...rule, ownYesFor: ["bash"] } } } });
+  for (const requiredApprovals of [2, 3]) {
+    const { digest: expectedDigest } = loadVerifiedApprovalPolicy(workspace);
+    const change = { actionClass: "WRITE_HIGH", requiredApprovals, rolesAllowed: rule.rolesAllowed, ttlMinutes: rule.ttlMinutes - requiredApprovals, expectedDigest };
+    const preview = await edit(change);
+    expect(await edit({ ...change, confirmDigest: preview.data!.previewDigest, confirmWeaker: true })).toMatchObject({ status: 200, data: { applied: true } });
+    expect(loadVerifiedApprovalPolicy(workspace).policy!.approvalPolicy.actionClasses.WRITE_HIGH!.ownYesFor).toEqual(requiredApprovals === 2 ? ["bash"] : undefined);
+  }
 }, 60000);

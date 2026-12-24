@@ -12,7 +12,9 @@ const field = z.string().min(1).max(400).refine(visibleApprovalName);
 const body = z.string().refine(value => visibleApprovalName(value.replaceAll("\n", "")));
 const message = z.strictObject({ to: field.regex(/^[^,;\s]+$/), subject: field, text: body });
 const command = z.strictObject({ command: field, workdir: field.optional() });
-const web = z.strictObject({ method: field.regex(/^[A-Z]+$/), address: field.url().regex(/^https?:\/\//), text: body });
+const web = z.strictObject({ method: field.regex(/^[A-Z]+$/), address: z.string().max(4096).refine(visibleApprovalName).pipe(z.url().regex(/^https?:\/\//)), text: body });
+/** How much of a page web_fetch returns, and in which form, sends nothing away. The address does, so it is always shown whole. */
+const fetched = z.strictObject({ url: z.string(), maxBytes: z.number().optional(), format: z.enum(["markdown", "text", "html"]).optional() });
 const edit = z.strictObject({ find: body, replace: body, replaceAll: z.boolean().optional() });
 const file = z.strictObject({ path: field, content: body });
 const change = z.union([edit.extend({ path: field }), z.strictObject({ path: field, edits: z.array(edit).min(1) })]);
@@ -49,7 +51,7 @@ function one(tool: string, row: Record<string, unknown>, shown: Preview): Paper 
   }
   if (["web_fetch", "http_request", "http.request"].includes(tool)) {
     // web_fetch only reads an address. A method or a text in its call would not be sent.
-    const input = tool === "web_fetch" ? Object.keys(row).join() === "url" && { method: "GET", address: row.url } : aliases(row, { url: "address", body: "text" });
+    const input = tool === "web_fetch" ? fetched.safeParse(row).success && { method: "GET", address: row.url } : aliases(row, { url: "address", body: "text" });
     const result = web.safeParse({ text: "", ...input });
     if (result.success && plainAddress(result.data.address)) return { kind: "web", ...result.data, text: text(result.data.text) };
   }
