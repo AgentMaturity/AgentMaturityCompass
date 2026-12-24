@@ -3,21 +3,25 @@ import { createInterface, type Interface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createChatBox, type ChatBox } from "../src/setup/nativeChatBox.js";
+import type { EditedWords } from "../src/setup/nativeChatEditor.js";
 
 const open: { readonly terminal: Interface; readonly box: ChatBox }[] = [];
 beforeEach(() => { vi.stubEnv("TERM", "xterm-256color"); });
 afterEach(() => { vi.unstubAllEnvs(); for (const { terminal, box } of open.splice(0)) { box.close(); terminal.close(); } });
 
-function chat(more: { readonly earlier?: () => string[]; readonly writing?: () => "message" | "between" | null; readonly waiting?: string[]; readonly kept?: () => (() => void) | null; readonly withoutKeys?: boolean; readonly search?: (questions: readonly string[], signal: AbortSignal) => Promise<string | null> } = {}) {
+function chat(more: { readonly earlier?: () => string[]; readonly writing?: () => "message" | "between" | null; readonly waiting?: string[]; readonly kept?: () => (() => void) | null; readonly withoutKeys?: boolean; readonly edit?: (words: string) => EditedWords; /** What Tab puts in place of these words. */ readonly tab?: Record<string, string>; readonly search?: (questions: readonly string[], signal: AbortSignal) => Promise<string | null> } = {}) {
   const input = new PassThrough(), output = new PassThrough(), said: string[] = [];
   let raw = 0;
   let shown = "";
   output.on("data", (part: Buffer) => { shown += part.toString("utf8"); });
-  const terminal = createInterface({ input, output, terminal: true, escapeCodeTimeout: 20 });
+  const tab = (words: string) => more.tab?.[words] ?? words;
+  const terminal = createInterface({ input, output, terminal: true, escapeCodeTimeout: 20, completer: (words: string): [string[], string] => [[tab(words)], words] });
   if (more.withoutKeys === true) Object.assign(terminal, { _ttyWrite: undefined });
   const box = createChatBox({ terminal, output, writing: more.writing ?? (() => "message"),
     shown: on => { said.push(on ? "held" : "free"); }, kept: more.kept ?? (() => null), takeBack: () => more.waiting?.pop(), stop: () => { said.push("stop"); }, earlier: more.earlier ?? (() => []),
-    search: (questions, signal) => { input.resume(); /* as the list does */ return more.search === undefined ? Promise.resolve(null) : more.search(questions, signal); }, setRaw: () => { raw += 1; }, say: line => { said.push(line); } });
+    search: (questions, signal) => { input.resume(); /* as the list does */ return more.search === undefined ? Promise.resolve(null) : more.search(questions, signal); }, setRaw: on => { if (on) raw += 1; },
+    edit: words => { input.resume(); return Promise.resolve(more.edit === undefined ? { text: null } : more.edit(words)); }, completes: words => tab(words) !== words,
+    picture: text => text === "/pictures/cat.png" ? { path: text, name: "cat.png" } : null, say: line => { said.push(line); } });
   open.push({ terminal, box });
   const sent: string[] = [];
   if (more.writing?.() === "between") terminal.on("line", line => { sent.push(line); });
@@ -175,12 +179,12 @@ test("while the AI works, the box stands on the screen only as long as it holds 
 });
 
 test("Tab lets a message wait, and completes a command or a file name as always", async () => {
-  const { type, terminal, box, sent } = between();
+  const { type, terminal, box, sent } = between({ tab: { "/x": "/xray" } });
   const waits: boolean[] = [];
   terminal.on("line", line => { waits.push(box.read(line).wait); });
   await type("later", "\t", "now", "\r", "/x", "\t", "\r");
   expect(sent.slice(0, 2)).toEqual(["later", "now"]);
-  expect(sent[2]!.startsWith("/x")).toBe(true);
+  expect(sent[2]).toBe("/xray");
   expect(waits).toEqual([true, false, false]);
 });
 
@@ -233,4 +237,47 @@ test("new text comes out above the box when no key was pressed for five seconds"
     vi.advanceTimersByTime(2000);
     expect(written).toBeGreaterThan(0);
   } finally { vi.useRealTimers(); }
+});
+
+test("Ctrl+G hands the words to the editor, and what comes back counts as typed", async () => {
+  const given: string[] = [], back = [{ text: `${rows(20)} @notes.txt` }, { text: null, problem: "The editor ended with a fault. Your words are still here." }, { text: "/help\u0007" }];
+  const { type, sent, said, box, raw } = chat({ edit: words => { given.push(words); return back.shift()!; } });
+  await type("one", "\u0007", "\r");
+  expect(sent).toEqual(["[your text 1, 20 lines]"]);
+  expect(box.read(sent[0]!).typed).toBe(`${rows(20)} @notes.txt`);
+  await type("\u001b[A", "\u0007", " more", "\r"); // a fault leaves the words
+  expect(sent[1]).toBe("[your text 1, 20 lines] more");
+  expect(said).toEqual(["The editor ended with a fault. Your words are still here."]);
+  await type("x", "\u0007", "\r");
+  expect(sent[2]).toBe("/help");
+  expect(given).toEqual(["one", `${rows(20)} @notes.txt`, "x"]);
+  expect(raw()).toBe(3);
+});
+
+test("what was pasted stays pasted when the person goes on in the editor", async () => {
+  const { type, sent, box } = chat({ edit: words => ({ text: `${words}\n@mine.txt\n${rows(9)}` }) });
+  await type(paste(`/exit\n${rows(12)}\n@theirs.txt`), "\u0007", "\r");
+  const { typed, whole } = box.read(sent[0]!);
+  expect(typed).toContain("@mine.txt");
+  expect(typed).not.toContain("@theirs.txt");
+  expect(typed.startsWith("/exit")).toBe(false);
+  expect(whole(typed)).toBe(`/exit\n${rows(12)}\n@theirs.txt\n@mine.txt\n${rows(9)}`);
+});
+
+test("a dropped picture stands in the box by its name and goes along; without its name it stays here", async () => {
+  const { type, sent, box } = chat();
+  await type("What is ", paste("/pictures/cat.png"), "?", "\r");
+  expect(sent[0]).toBe("What is [picture 1: cat.png] ?");
+  expect(box.read(sent[0]!)).toMatchObject({ typed: sent[0], pictures: ["/pictures/cat.png"] });
+  await type(paste("/pictures/cat.png"), "\u007f", "\u007f", "\r");
+  expect(box.read(sent[1]!).pictures).toEqual([]);
+});
+
+test("while the AI works the editor waits, and Tab completes a name or lets the message wait", async () => {
+  const { type, sent, said } = chat({ writing: () => "between", tab: { "see @no": "see @notes.txt", "@no": "@notes.txt" } });
+  await type("\u0007", "see @no", "\t");
+  expect(sent).toEqual([]);
+  await type("\t", "@no\t", "\r"); // the last keys arrive at once, as on a busy computer
+  expect(sent).toEqual(["see @notes.txt", "@notes.txt"]);
+  expect(said).toContain("The editor opens when the answer is there.");
 });

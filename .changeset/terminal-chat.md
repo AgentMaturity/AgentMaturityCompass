@@ -19,3 +19,5 @@ The terminal chat shows each step of the AI while it happens: the file it reads,
 freeze-exception: SH-UI - `amc agent-loop run --fork-words` Copy only the words of a chat, so that another AI can go on.
 
 `/context` shows what fills a chat, and `/compact` makes a long chat short: the AI writes a short form, you read it, and after your yes the next question goes on from it in a new chat. `/compact keep the numbers` says what has to stay, `/compact @short.md` takes a short form that you wrote, and `/compact parts` is the way with single ids. From 60 percent on, the line under an answer names `/compact`.
+
+`/edit` or Ctrl+G opens your own editor for a long message. Tab completes a file name behind `@`, also one with blanks (`@"my notes.md"`), and `@src/` gives the AI the names in a folder. A picture goes along with a question: write `@photo.png` or drop it into the window. When an AI takes no pictures, chat says so before anything is sent and your words come back.

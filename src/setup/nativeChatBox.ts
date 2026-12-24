@@ -1,4 +1,5 @@
 import type { Interface } from "node:readline";
+import type { EditedWords } from "./nativeChatEditor.js";
 import { TERMINAL_CONTROLS } from "../utils/terminalEscape.js";
 
 interface Key { readonly name?: string; readonly sequence?: string; readonly ctrl?: boolean; readonly meta?: boolean }
@@ -13,6 +14,8 @@ interface Editor {
   prevRows?: number;
   history?: string[];
   historyIndex?: number;
+  /** Node switches this off when several keys arrive at once, which also happens on a busy computer. */
+  isCompletionEnabled?: boolean;
   _ttyWrite?: (text: string | undefined, key?: Key) => void;
   _insertString: (text: string) => void;
   _moveCursor: (by: number) => void;
@@ -34,6 +37,8 @@ export interface SentLine {
   readonly whole: (text: string) => string;
   /** The words as they stood in the box. What was pasted counts as pasted again. */
   readonly back: () => string;
+  /** The pictures whose names stand in the words, as whole paths. */
+  readonly pictures: readonly string[];
   /** The person pressed Tab: the message waits until the answer is there. */
   readonly wait: boolean;
 }
@@ -47,6 +52,8 @@ export interface ChatBox {
   readonly above: (write: () => void) => void;
   /** Gives every key to a list until the person has chosen; Esc ends the signal. Null when this terminal shows no such list. */
   readonly choose: <T>(ask: (signal: AbortSignal) => Promise<T>) => Promise<T> | null;
+  /** Opens these words in the editor of the person. Gives back what stands in the box for them afterwards. */
+  readonly write: (words: string) => Promise<string>;
   /** Tells the terminal again to say what is pasted; an approval switches that off. */
   readonly listen: () => void;
   readonly close: () => void;
@@ -55,8 +62,8 @@ export interface ChatBox {
 export interface ChatBoxOptions {
   readonly terminal: Interface;
   readonly output: { write(text: string): unknown };
-  /** Lets every key through at once again. */
-  readonly setRaw: () => void;
+  /** Lets every key through at once, or gives the terminal back as other programs expect it. */
+  readonly setRaw: (on: boolean) => void;
   /**
    * "message": the chat asks for a message. "between": the AI works, and the person may type all the same; then the box
    * stands on the screen as long as it holds words. Null: a question of AMC gets every key as it is.
@@ -74,28 +81,45 @@ export interface ChatBoxOptions {
   readonly earlier: () => readonly string[];
   /** Lets the person choose one of these questions. The signal ends it. */
   readonly search: (questions: readonly string[], signal: AbortSignal) => Promise<string | null>;
+  /** Lets the person change these words in an editor of their own. */
+  readonly edit: (words: string) => Promise<EditedWords>;
+  /** The picture whose path this pasted text is, or null. */
+  readonly picture: (text: string) => { readonly path: string; readonly name: string } | null;
+  /** Whether Tab has something to add behind these words. */
+  readonly completes: (words: string) => boolean;
   readonly say: (line: string) => void;
 }
 
+/** Words that stand in the box in short, or that count as pasted. */
+interface Part {
+  readonly shown: string;
+  readonly text: string;
+  readonly folded: boolean;
+  /** "own": the person wrote it in an editor, so it counts as typed. "picture": `text` is the path. */
+  readonly as?: "own" | "picture";
+  /** What was pasted before the person went on in the editor. */
+  readonly pasted?: readonly Part[];
+}
+
 /** A message of several lines, pasting, and the way back to earlier questions, in the line editor that the chat has. */
-export function createChatBox({ terminal, output, setRaw, writing, shown, kept: keptBack, takeBack, stop, earlier, search, say }: ChatBoxOptions): ChatBox {
+export function createChatBox({ terminal, output, setRaw, writing, shown, kept: keptBack, takeBack, stop, earlier, search, edit, picture, completes, say }: ChatBoxOptions): ChatBox {
   const editor = terminal as unknown as Editor;
   // A terminal that cannot move its cursor (TERM=dumb) cannot draw several lines either.
   const base = process.env.TERM === "dumb" ? undefined : editor._ttyWrite?.bind(terminal);
   let paste: string | null = null, lastKey = 0, folded = 0, asked = false, searching: AbortController | null = null;
   // While the AI works: whether the box stands on the screen, and what shows new text when the person pauses.
   let drawn = false, waits = false, idle: NodeJS.Timeout | undefined;
-  let pasted: { readonly shown: string; readonly text: string; readonly folded: boolean }[] = [];
-  const fold = (text: string): string => {
+  let pasted: Part[] = [], seen = 0;
+  const fold = (text: string, own?: readonly Part[]): string => {
     const lines = text.split("\n").length;
     if (lines <= SHOWN_LINES && text.length <= SHOWN_LETTERS) return text;
-    const known = pasted.find(one => one.folded && one.text === text);
+    const known = pasted.find(one => one.folded && one.text === text && (one.as === "own") === (own !== undefined));
     if (known !== undefined) return known.shown;
-    const shown = `[pasted text ${folded += 1}, ${lines} line${lines === 1 ? "" : "s"}]`;
-    pasted.push({ shown, text, folded: true });
+    const shown = `[${own === undefined ? "pasted" : "your"} text ${folded += 1}, ${lines} line${lines === 1 ? "" : "s"}]`;
+    pasted.push({ shown, text, folded: true, ...(own === undefined ? {} : { as: "own", pasted: own }) });
     return shown;
   };
-  const unfold = (line: string): string => pasted.reduce((words, one) => one.folded ? words.replace(one.shown, () => one.text) : words, line);
+  const unfold = (line: string): string => pasted.reduce((words, one) => one.folded && one.as !== "picture" ? words.replace(one.shown, () => one.text) : words, line);
   const set = (words: string) => { editor.line = words; editor.cursor = words.length; editor._refreshLine(); };
   const fill = (words: string) => { set(fold(words)); };
   const erase = () => {
@@ -120,14 +144,21 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
   const leave = () => { if (drawn) { drawn = false; clearInterval(idle); shown(false); } };
   const put = (text: string) => { if (writing() === "between" && !drawn) { draw(); set(text); } else editor._insertString(text); };
 
+  /** A pasted text and the names in it count by themselves as well, for the person may change the text before sending it. */
+  const asPasted = (text: string): Part[] => [text, ...text.match(/@("[^"\n]+"|\S+)/g) ?? []].map(part => ({ shown: part, text: part, folded: false }));
   const insertPasted = (raw: string) => {
     let left = 0;
     const text = raw.replace(/\r\n?/g, "\n").replace(CONTROLS, () => { left += 1; return ""; });
     if (left > 0) above(() => { say(`${left} control sign${left === 1 ? " was" : "s were"} left out of the pasted text.`); });
+    const image = picture(text);
+    if (image !== null) {
+      const known = pasted.find(one => one.as === "picture" && one.text === image.path), label = known?.shown ?? `[picture ${seen += 1}: ${image.name.replace(CONTROLS, "")}]`;
+      if (known === undefined) pasted.push({ shown: label, text: image.path, folded: true, as: "picture" });
+      put(`${label} `); return;
+    }
     const shown = fold(text);
     // Short text without a sign that could start a command or attach a file is like typed text.
-    // The names count by themselves as well, for the person may change the pasted text before sending it.
-    if (shown === text && (text.includes("@") || /^\s*[/?]/.test(text))) pasted.push(...[text, ...text.match(/@\S+/g) ?? []].map(part => ({ shown: part, text: part, folded: false })));
+    if (shown === text && (text.includes("@") || /^\s*[/?]/.test(text))) pasted.push(...asPasted(text));
     put(shown);
   };
   /** Up and down inside a message of several lines. False when there is no such line. */
@@ -149,14 +180,14 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
     if (asked) return;
     asked = true;
     const known = new Set(editor.history?.map(unfold));
-    editor.history?.push(...earlier().map(words => words.replace(CONTROLS, "")).filter(words => words !== "" && !known.has(words)).map(fold));
+    editor.history?.push(...earlier().map(words => words.replace(CONTROLS, "")).filter(words => words !== "" && !known.has(words)).map(words => fold(words)));
   };
   const choose = async <T>(ask: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     const wanted = new AbortController();
     searching = wanted;
     try { terminal.pause(); return await ask(wanted.signal); }
     // The list switched the keys of the terminal back; without this the next Enter is lost.
-    finally { setRaw(); terminal.resume(); editor.prevRows = 0; searching = null; }
+    finally { setRaw(true); terminal.resume(); editor.prevRows = 0; searching = null; }
   };
   const find = async () => {
     load();
@@ -166,13 +197,24 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
     const taken = await choose(signal => search(questions, signal));
     if (taken === null) editor._refreshLine(); else fill(taken);
   };
+  const write = async (line: string): Promise<string> => {
+    const { text, problem } = await choose(() => { setRaw(false); output.write(PASTE_OFF); return edit(unfold(line)); });
+    output.write(PASTE_ON);
+    if (problem !== undefined) above(() => { say(problem); });
+    if (text === null) return line;
+    const before = pasted.filter(one => one.as === undefined && line.includes(one.shown)).flatMap(one => asPasted(one.text));
+    const own = text.replace(CONTROLS, ""), shown = fold(own, before);
+    if (shown === own) pasted.push(...before);
+    return shown;
+  };
 
   /** A key while the AI works. True when it is done with. */
   const between = (text: string | undefined, key: Key): boolean => {
     if (key.name === "escape") { stop(); return true; }
     if (key.ctrl === true && key.name === "r") return true;
+    if (key.ctrl === true && key.name === "g") { above(() => { say("The editor opens when the answer is there."); }); return true; }
     if (editor.line !== "") {
-      if (key.name !== "tab" || editor.line.startsWith("/") || /(?:^|\s)@\S*$/.test(editor.line.slice(0, editor.cursor))) return false;
+      if (key.name !== "tab" || completes(editor.line.slice(0, editor.cursor))) return false;
       waits = true; base!("\r", { name: "return" }); waits = false;
       return true;
     }
@@ -197,11 +239,13 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
         return;
       }
       if (key.name === "paste-start") { paste = ""; return; }
+      if (key.name === "tab" && completes(editor.line.slice(0, editor.cursor))) editor.isCompletionEnabled = true;
       if (key.name === "enter" || (key.name === "return" && key.meta === true) || key.sequence === SHIFT_ENTER) { put("\n"); return; }
       if (key.name === "return" && editor.line.slice(0, editor.cursor).endsWith("\\")) { base("", { name: "backspace" }); editor._insertString("\n"); return; }
       if (key.ctrl === true && key.name === "c" && editor.line !== "") { if (drawn) erase(); set(""); return; }
       if (writing() === "between" && between(text, key)) return;
       if (key.ctrl === true && key.name === "r") { void find(); return; }
+      if (key.ctrl === true && key.name === "g") { const words = editor.line; erase(); set(""); erase(); void write(words).then(set); return; }
       if (key.name === "up" && moveRow(false)) return;
       if (key.name === "down" && moveRow(true)) return;
       if (key.name === "up" && (editor.historyIndex ?? 0) >= (editor.history?.length ?? 0) - 1) load();
@@ -222,7 +266,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
   process.once("exit", off); process.once("SIGTERM", stopped);
   listen();
   return {
-    above, listen,
+    above, listen, write,
     choose: ask => base === undefined ? null : choose(ask),
     open: words => {
       if (base === undefined) return words.length === 0;
@@ -240,10 +284,12 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
       return () => { if (writing() === "between") { draw(); set(words); } else editor.line = words; };
     },
     read: line => {
-      const kept = pasted.filter(one => line.includes(one.shown));
-      const typed = kept.reduce((words, one, at) => words.replace(one.shown, () => `\uE000${at}\uE001`), line);
+      const own = pasted.filter(one => one.as === "own" && line.includes(one.shown)), written = own.reduce((words, one) => words.replace(one.shown, () => one.text), line);
+      const kept = [...pasted, ...own.flatMap(one => one.pasted ?? [])].filter(one => one.as === undefined && written.includes(one.shown));
+      const typed = kept.reduce((words, one, at) => words.replace(one.shown, () => `\uE000${at}\uE001`), written);
+      const pictures = pasted.filter(one => one.as === "picture" && written.includes(one.shown)).map(one => one.text);
       pasted = pasted.filter(one => one.folded); // Up brings a folded one back later
-      return { typed, wait: waits, back: () => { pasted = [...new Set([...pasted, ...kept])]; return line; }, whole: text => text.replace(/\uE000(\d+)\uE001/g, (mark, at: string) => kept[Number(at)]?.text ?? mark) };
+      return { typed, pictures, wait: waits, back: () => { pasted = [...new Set([...pasted, ...kept])]; return line; }, whole: text => text.replace(/\uE000(\d+)\uE001/g, (mark, at: string) => kept[Number(at)]?.text ?? mark) };
     },
     close: () => { clearInterval(idle); process.removeListener("exit", off); process.removeListener("SIGTERM", stopped); off(); }
   };

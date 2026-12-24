@@ -50,8 +50,9 @@ function goOn({ own, say }: ChatCommandView, path: string): void {
 function fromFile(chat: ChatCommandView, sessionId: string, name: string): void {
   const { workspace, say, error } = chat, path = resolve(workspace, name);
   if (!/^\.amc[\\/]handoff[\\/][^\\/]+\.md$/.test(relative(workspace, path))) {
-    const { prompt, notes } = attachMentionedFiles(workspace, `@${name}`);
-    if (prompt === `@${name}`) { error(`${notes[0] ?? `There is no file ${escapeTerminalControls(name)} in this folder.`} ${NOTHING}`); return; }
+    const { notes, pictures } = attachMentionedFiles(workspace, `@"${name}"`);
+    if (pictures.length > 0 || name.endsWith("/")) { error(`A short form is a text file. ${NOTHING}`); return; }
+    if (!notes[0]?.startsWith("Attached ")) { error(`${notes[0] ?? `There is no file ${escapeTerminalControls(name)} in this folder.`} ${NOTHING}`); return; }
   }
   try { if (handoffFlags({ continueFrom: sessionId, note: path }, workspace)!.note.trim() === "") { say(`This file is empty. ${NOTHING}`); return; } }
   catch (refused) { error(`${escapeTerminalControls(toErrorMessage(refused))} ${NOTHING}`); return; }
@@ -107,7 +108,7 @@ export const compact: ChatCommand = {
     const { sessionId } = chat;
     if (sessionId === null || chat.copyWaits) throw new Error("This chat goes on in a copy with your next question. Ask it first.");
     if (words === "parts") await parts(chat, sessionId);
-    else if (/^@\S+$/.test(words)) fromFile(chat, sessionId, words.slice(1));
+    else if (/^@("[^"\n]+"|[^\s"]+)$/.test(words)) fromFile(chat, sessionId, words.slice(1).replaceAll("\"", ""));
     else await byTheAi(chat, sessionId, words);
   }
 };

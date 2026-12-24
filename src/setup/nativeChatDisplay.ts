@@ -44,7 +44,7 @@ export interface ChatDisplay {
 const LIVE_HEADER = new RegExp(`^${LIVE_FRAME}Live reply · session \\S+ · provisional`);
 const LIVE_END = `\n${LIVE_FRAME}[Live preview `;
 const LIVE_CLOSED = new RegExp(`^${LIVE_FRAME}\\[Live preview (ended|truncated)`);
-const SETUP = [/^tool writes are scoped to: /, /^action policy: /, /^approval mode [a-z-]+: /, /^File tools are limited by /, /^this process is not OS-confined/];
+const SETUP = [/^tool writes are scoped to: /, /^action policy: /, /^approval mode [a-z-]+: /, /^Approval mode none \(unset\)\. This run adds no human approval gate\./, /^File tools are limited by /, /^this process is not OS-confined/];
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 /** Streams one reply: plain prose word by word (wrapped), Markdown block lines (headings, lists, code) once complete. */

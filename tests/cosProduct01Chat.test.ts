@@ -384,6 +384,20 @@ describe("P01 connected native chat behavior", () => {
     expect(logs.join("\n")).toContain("The AI got this: focus on @notes.txt");
   });
 
+  it("lets a plain line with a file of the folder wait, because the running program takes only words", async () => {
+    const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-chat-between-")));
+    writeFileSync(join(workspace, "notes.txt"), "of mine\n");
+    terminalSteering("focus on @notes.txt", { status: "consumed", turn: 1, requestEventId: "request-1" });
+    seam.results = [{ code: 0, body: summary() }, { code: 0, body: summary() }];
+    const send = seam.duringTurn!;
+    seam.duringTurn = child => { seam.duringTurn = undefined; send(child); };
+    try { await run({ workspace, tools: "none" }); } finally { rmSync(workspace, { recursive: true, force: true }); }
+    expect(seam.steerFrames).toEqual([]);
+    await vi.waitFor(() => expect(seam.stdins).toHaveLength(2));
+    expect(seam.stdins[1]).toContain("focus on @notes.txt\n\nAttached file notes.txt:\n```\nof mine\n```");
+    expect(logs.join("\n")).toContain("A file or a picture goes along with a question of its own. It waits until the answer is there.");
+  });
+
   it("gives a plain line to the running program, and sends it as a question when the program does not take it", async () => {
     terminalSteering("focus on the notes", { status: "consumed", turn: 1, requestEventId: "request-1" });
     await run({ tools: "none" });

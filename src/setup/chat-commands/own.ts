@@ -41,5 +41,7 @@ export interface ChatOwn {
   readonly fill: () => ChatContextReading | null;
   /** From the next question on a new chat, which begins with the short form in this file. */
   readonly goOnFrom: (note: string) => void;
+  /** Opens these words in the editor of the person. What the person saves stands in the box afterwards. */
+  readonly write: (words: string) => Promise<void>;
   readonly leave: () => void;
 }

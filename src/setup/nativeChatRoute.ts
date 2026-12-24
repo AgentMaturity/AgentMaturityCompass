@@ -33,6 +33,8 @@ export interface ChatRoute {
   readonly modeGated: boolean;
   readonly gateActive: boolean;
   readonly mcpArgs: readonly string[];
+  /** This AI takes pictures. */
+  readonly sees: boolean;
   /** Words for the person about this choice. */
   readonly notes: readonly string[];
   readonly thinkingNote: string | undefined;
@@ -78,7 +80,7 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   if (![maxTokens, maxSteps].every(value => /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value)))) throw new Error("--max-tokens and --max-steps must be positive integers.");
   // Each turn's run child applies the same rules; checked here so a refusal comes before the first turn, not during it.
   paramsFor(provider, Number(maxTokens), { ...options, tools });
-  nativeRouteFor(provider, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }), ...(guide.credential === null ? {} : { credential: guide.credential.ref }) }, guide.model ?? undefined);
+  const to = nativeRouteFor(provider, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }), ...(guide.credential === null ? {} : { credential: guide.credential.ref }) }, guide.model ?? undefined);
   if (provider === "deepseek" && tools === "none" && options.thinking !== "disabled" && options.effort !== "off") {
     throw new Error("Tools-free DeepSeek chat requires --thinking disabled from its first turn. Signed reasoning is never discarded; select tools explicitly for thinking replay.");
   }
@@ -137,5 +139,5 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
     contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
     autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined
   }).filter(([, value]) => value !== undefined)) as ChatSettings;
-  return { options, guide, provider, model, tools, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, notes, thinkingNote: usual.note, args, validationArgs, settings };
+  return { options, guide, provider, model, tools, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, sees: to.adapter.capabilities?.features["image-input"] === "supported", notes, thinkingNote: usual.note, args, validationArgs, settings };
 }

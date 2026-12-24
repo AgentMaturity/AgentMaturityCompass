@@ -48,6 +48,8 @@ import { createChatDisplay } from "./nativeChatDisplay.js";
 import { CHAT_NEXT_RUN_ENV, createNextRun } from "./nativeChatNextRun.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
 import { earlierQuestions, searchList, searchQuestions } from "./nativeChatHistory.js";
+import { editWords } from "./nativeChatEditor.js";
+import { droppedPicture, picturesRefusal } from "./nativeChatFiles.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines } from "./nativeChatSummary.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
@@ -97,6 +99,9 @@ export interface NativeChatIo {
   readonly error: (line: string) => void;
   readonly fail: () => void;
 }
+
+/** What a line of the person brings along beside its words. */
+type Sent = Pick<WaitingMessage, "whole" | "pictures" | "back">;
 
 /** /status lines about the workspace tools, from this process's own readiness check. */
 function toolsetNotes(readiness: ToolsetReadiness): string[] {
@@ -171,16 +176,20 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   } catch (error) {
     io.error(error instanceof Error ? error.message : "Native extensions could not be loaded."); io.fail(); return;
   }
+  const complete = (line: string): [string[], string] => {
+    try { return nativeInteractiveCompleter(line, [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)], cwd); }
+    catch { return nativeInteractiveCompleter(line, [], cwd); }
+  };
   const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 500, escapeCodeTimeout: 100,
-    completer: (line: string) => {
-      try { return nativeInteractiveCompleter(line, [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)]); }
-      catch { return nativeInteractiveCompleter(line); }
-    } });
+    completer: complete });
   let asksMessage = false;
   let stopping = false;
   let talk: ChatSteering | null = null;
   const waiting = createChatWaiting();
-  const box = createChatBox({ terminal, output: process.stdout, setRaw: () => { process.stdin.setRawMode(true); }, search: searchQuestions, say: plainIo.log,
+  const box = createChatBox({ terminal, output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: searchQuestions, say: line => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); },
+    completes: words => { const [found, word] = complete(words); return found.some(one => one !== word); }, picture: droppedPicture,
+    // Ctrl+C belongs to the editor while it is open.
+    edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
     writing: () => pendingAnswer === null ? "between" : asksMessage ? "message" : null,
     shown: chatDisplay.hold, kept: () => chatDisplay.held() ? chatDisplay.flush : null,
     takeBack: () => waiting.takeBack()?.back(), stop: () => { cancelActiveCommand?.(); },
@@ -244,7 +253,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   /** This message goes out when the answer is there. */
   const wait = (message: WaitingMessage, why?: string): void => {
     waiting.add(message);
-    if (!stopping) io.log(`${why === undefined ? "" : `${why} `}It waits until the answer is there.`);
+    if (!stopping) wrapLine(`${why === undefined ? "" : `${why} `}It waits until the answer is there.`, process.stdout.columns ?? null).forEach(io.log);
   };
 
   interface Display { readonly interactiveApprovals?: boolean; readonly askUser?: boolean; readonly stream?: boolean; readonly stdin?: string }
@@ -523,6 +532,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         fill: chatDisplay.context, goOnFrom: note => { const id = sessionId ?? forkFrom; if (id !== null) copyOf(id, here(), { note }); },
         get asking() { return { mode: route.approvalMode, refusal: explicitApproval.tools !== undefined || explicitApproval.risk !== undefined ? "This chat was started with --approve-tools, so what asks first stays as it is. Start a new chat to change it."
           : profile.presetId !== null ? "This chat follows a signed preset, so what asks first stays as it is. Start a new chat to change it." : null }; },
+        write: async words => { if (process.env.TERM === "dumb") throw new Error("This terminal cannot put the words back into the box, so AMC opens no editor here."); returned = [await box.write(words)]; },
         leave: () => { leaving = true; } } };
     const asksHere = () => route.approvalClass !== undefined || route.modeGated;
     const runDisplay = (): Display => ({ interactiveApprovals: asksHere(), askUser: route.tools === "workspace", stream: true });
@@ -531,18 +541,21 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       "--keep-open", "--json", "--stream", ...extra,
       ...(forkFrom !== null ? typeof forkCopy === "object" ? ["--continue-from", forkFrom, "--note", forkCopy.note] : ["--fork-from", forkFrom, ...(forkCopy === "words" ? ["--fork-words"] : [])] : sessionId === null ? [] : ["--session", sessionId]), "--", "-"];
     /**
-     * One question to the AI and its answer. `named`: the words begin with the /name of a skill or of an add-on. `whole`
+     * One question to the AI and its answer. `named`: the words begin with the /name of a skill or of an add-on. `sent`
      * puts pasted text in place of its marks, after the files that the person named are attached.
      */
-    const ask = async (words: string, named: boolean, extra: readonly string[] = [], whole = (text: string) => text): Promise<void> => {
-      let prompt = whole(words);
+    const ask = async (words: string, named: boolean, extra: readonly string[] = [], sent: Sent = plainMessage(words)): Promise<void> => {
+      let prompt = sent.whole(words), pictures = sent.pictures ?? [], notes: readonly string[] = [];
       if (!named) {
         // The program that answers would take these words for the /name of a skill.
         if (prompt !== words && /^\s*\//.test(prompt)) prompt = `Pasted text:\n${prompt}`;
         const attached = attachMentionedFiles(cwd, words);
-        for (const note of attached.notes) say(note);
         prompt += attached.prompt.slice(words.length);
+        pictures = [...pictures, ...attached.pictures]; ({ notes } = attached);
       }
+      const blind = picturesRefusal(pictures, route.sees);
+      if (blind !== null) { wrapLine(blind, process.stdout.columns ?? null).forEach(io.error); returned = [sent.back()]; return; }
+      notes.forEach(say);
       try {
         assertNativeChatProfileCurrent(profile);
         const extensionTurn = extensions.prepareTurn();
@@ -585,7 +598,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       else chatDisplay.busy(`Working · ${route.provider}/${route.model}`);
       const priorSession = sessionId;
       const pendingFork = forkFrom, asked = Date.now();
-      const outcome = await execute(runArgs(extra), { ...runDisplay(), stdin: prompt });
+      const outcome = await execute(runArgs([...extra, ...pictures.flatMap(path => ["--image", path])]), { ...runDisplay(), stdin: prompt });
       if (before !== null && outcome.code !== 0 && !outcome.vaultLocked && nothingWasSent(cwd, asked)) {
         if (!outcome.cancelRequested) {
           back();
@@ -653,13 +666,13 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (usageNotice !== null) io.error(`The next model request may be refused: ${usageNotice}`);
     };
     /** One line of the person: a command, or words for the AI. */
-    const hear = async (line: string, whole = (text: string) => text): Promise<void> => {
+    const hear = async (line: string, sent: Sent): Promise<void> => {
       if (line.trim() === "") return;
       const typedLine = readLine(line, CHAT_COMMANDS);
-      if (typedLine.kind === "message") { await ask(line, false, [], whole); return; }
+      if (typedLine.kind === "message") { await ask(line, false, [], sent); return; }
       if (typedLine.kind === "refused") { io.error(typedLine.why); return; }
-      const { command } = typedLine, words = whole(typedLine.words);
-      if (command === undefined) { await ask(line, true, [], whole); return; }
+      const { command } = typedLine, words = sent.whole(typedLine.words);
+      if (command === undefined) { await ask(line, true, [], sent); return; }
       if (command.needsChat === true && commandView.sessionId === null) { io.error("There is no chat yet. Ask something first."); return; }
       let written: string | void;
       try { written = await runNativeInteractiveCommand({ workspace: cwd, command: command.name, sessionId }, () => command.run(words, commandView)); }
@@ -681,15 +694,18 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       const said = (text: string) => read.kind === "command" ? text.replace(/^\/steer\s*/, "") : text;
       if (said(sent.typed) === "") return;
-      const message: WaitingMessage = { line: said(line), typed: said(sent.typed), whole: sent.whole, back: () => said(sent.back()) };
-      if (sent.wait || stopping || talk === null) wait(message); else talk.say(message);
+      const message: WaitingMessage = { line: said(line), typed: said(sent.typed), whole: sent.whole, pictures: sent.pictures, back: () => said(sent.back()) };
+      const named = attachMentionedFiles(cwd, message.typed);
+      if (sent.wait || stopping || talk === null) wait(message);
+      else if (read.kind === "message" && (sent.pictures.length + named.pictures.length > 0 || named.prompt !== message.typed)) wait(message, "A file or a picture goes along with a question of its own.");
+      else talk.say(message);
     };
     terminal.on("line", between);
     while (!closed && !leaving) {
       // After a stop nothing goes out by itself.
       if (stopping) { stopping = false; returned = waiting.takeAll().map(message => message.back()); }
       const next = waiting.next();
-      if (next !== undefined) { io.log(`you> ${escapeTerminalControls(next.line)}`); await hear(next.typed, next.whole); continue; }
+      if (next !== undefined) { io.log(`you> ${escapeTerminalControls(next.line)}`); await hear(next.typed, next); continue; }
       const { command, start } = programFor(runArgs(), runDisplay());
       nextRun.prepare(command, () => start(true));
       asksMessage = true;
@@ -699,8 +715,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const line = await asked;
       asksMessage = false;
       if (line === null) break;
-      const { typed, whole } = box.read(line);
-      await hear(typed, whole);
+      const sent = box.read(line);
+      await hear(sent.typed, sent);
     }
     for (const line of notSent(waiting.show())) io.log(line);
     if (forkFrom !== null) {

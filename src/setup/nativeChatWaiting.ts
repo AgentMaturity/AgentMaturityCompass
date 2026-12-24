@@ -7,6 +7,8 @@ export interface WaitingMessage {
   /** The words with a mark for each pasted text, and what puts the pasted text in (nativeChatBox.ts). */
   readonly typed: string;
   readonly whole: (text: string) => string;
+  /** The pictures that the person dropped into the window. */
+  readonly pictures?: readonly string[];
   /** The words for the box, when the person takes them back. */
   readonly back: () => string;
 }

@@ -1,12 +1,13 @@
 import { fuzzyMatch } from "../repl/replParser.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
+import { completeFileName } from "./nativeChatFiles.js";
 
 /** Every name that a command of the chat answers to, so no skill or add-on can take one. */
 export const NATIVE_INTERACTIVE_NAMES: readonly string[] = CHAT_COMMANDS.flatMap(command => [command.name, ...(command.also ?? [])]);
 
-/** Complete command names only; task text and command arguments remain untouched. */
-export function nativeInteractiveCompleter(line: string, dynamicNames: readonly string[] = []): [string[], string] {
-  if (!/^\/[a-z0-9_-]*$/.test(line)) return [[], line];
+/** Completes the name of a command, or the file name behind an @ when there is a folder to look in. Other words stay as they are. */
+export function nativeInteractiveCompleter(line: string, dynamicNames: readonly string[] = [], workspace?: string): [string[], string] {
+  if (!/^\/[a-z0-9_-]*$/.test(line)) return workspace === undefined ? [[], line] : completeFileName(workspace, line);
   const commands = [...new Set([
     ...CHAT_COMMANDS.map(command => `/${command.name}`),
     ...dynamicNames.map(name => name.startsWith("/") ? name : `/${name}`)
