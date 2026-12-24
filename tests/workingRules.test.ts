@@ -95,7 +95,7 @@ describe("an owner switches the working rules on, and back", () => {
       `Saving or changing a file (fs.write, fs.edit). Until now: ${off} From now on: It asks first. One person says yes, then it runs.`,
       `Sending, deleting or running a command. Until now: ${off} From now on: ${data!.kinds[2]!.then}`,
       "Sending, deleting or running a command no longer needs a ticket from an owner.",
-      "AMC replaces the list of tools with its safer one, because nobody had changed the old one. Files that usually hold secrets are closed."
+      "AMC replaces the list of tools with its safer one, because nobody had changed the old one. Files that usually hold secrets are closed, and AMC refuses to write a key into a file."
         + " No longer offered: apply_patch, grep, bash, git.status, git.commit, git.push, http.fetch, process.spawn.",
       "A chat that is open now may have to be started again, because the list of tools changes.",
     ]);

@@ -40,12 +40,13 @@ function command(folder: string, args: readonly string[]): string {
 }
 
 describe("amc init --coding and --regulated sign what they always signed", () => {
-  // The digests of the three files as commit cca8ffe2e wrote them, before the starting rules had a place of their own.
+  // The digests of the three files as commit cca8ffe2e wrote them, before the starting rules had a place of their own. The tool lists
+  // are those of 25 December 2026, since AMC refuses to write a key into a file.
   it.each([
-    ["coding", { "tools.yaml": "604a85a24e1cc16e5b6ee14ea6b13d5921680f2afb5289d934824e9c145d2886",
+    ["coding", { "tools.yaml": "daf8b5a0769fc101e4a72a36822c8e783c6e14883772fcdc5d6aa770359079ff",
       "action-policy.yaml": "65ad938c8614d1e6a0ed21cc5bc5bac7f4ecc3557d83f55532c724755d7ff80d",
       "approval-policy.yaml": "c0dc1c25be964d9726e1887ffa8522ea135f62b5abc163e816c85f6a57c98134" }],
-    ["regulated", { "tools.yaml": "35835144b0c00c697831ce01ec4d97b58f647cabf5286dbfa1c048d8ee2f1e66",
+    ["regulated", { "tools.yaml": "48e0741491b0ee5158df206b731ea0e87a8ca48a88f7742f20556dacf13e2c5c",
       "action-policy.yaml": "9c8c51f1a6162459d67eb349abbbc3ac7e1253eea1ae7975a41bd4b2c87fa104",
       "approval-policy.yaml": "93ef1da8d337a78d448e44917146604909da4b5b6c518f2a6a7a230fac6b2a97" }],
   ])("--%s, byte for byte", (kind, files) => {

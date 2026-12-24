@@ -89,7 +89,7 @@ export function codingAdoptionBlockers(workspace: string): string[] {
     }
   }
   // As this version starts a workspace, or as earlier ones did.
-  asWritten(toolsConfigPath(workspace), (v) => toolsConfigSchema.parse(v), [startingToolsConfig(), defaultToolsConfig()], "its tool list", blockers);
+  asWritten(toolsConfigPath(workspace), (v) => toolsConfigSchema.parse(v), [startingToolsConfig(), startingToolsConfig(false), defaultToolsConfig()], "its tool list", blockers);
   asWritten(actionPolicyPath(workspace), (v) => actionPolicySchema.parse(v), [withWorkingYes(defaultActionPolicy()), defaultActionPolicy()], "its Action Policy", blockers);
   try { if (loadAMCConfig(workspace).profile !== "dev") blockers.push("its settings use another profile (.amc/amc.config.yaml)"); }
   catch { blockers.push("its settings cannot be read (.amc/amc.config.yaml)"); }
