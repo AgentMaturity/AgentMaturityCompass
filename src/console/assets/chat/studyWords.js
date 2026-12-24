@@ -23,8 +23,8 @@ const short = (text, most) => (text.length > most ? `${text.slice(0, most)}…` 
 /* ---- the plan ---- */
 
 export const planAsk = (question) => HEAD + question.trim() + PLAN;
-/** The words that the person wrote, when this question asks for a plan. Else "". */
-export const plannedIn = (you) => (you.startsWith(HEAD) && you.endsWith(PLAN) ? you.slice(HEAD.length, -PLAN.length) : "");
+/** The words that the person wrote, when this question asks for a plan. Else "". Words for the whole chat may stand behind it. */
+export const plannedIn = (you) => (you.startsWith(HEAD) && you.includes(PLAN) ? you.slice(HEAD.length, you.indexOf(PLAN)) : "");
 
 /** The lines of a list that an AI wrote. */
 export function partsIn(answer) {
@@ -116,7 +116,7 @@ export function studyIn(turns, whole) {
 /** What a question of a search says to a person, and the rest, which is meant for the AI. null for every other question. */
 export function shownAs(you) {
   const question = plannedIn(you);
-  if (question) return { text: HEAD + question, rest: PLAN.trim() };
+  if (question) return { text: HEAD + question, rest: you.slice(HEAD.length + question.length).trim() };
   if (isReport(you)) return { text: "Write the report.", rest: you };
   const [first, ...rest] = you.split("\n\n");
   return /^Part \d of \d: /.test(first) && Object.values(HOW).some((how) => rest[0]?.startsWith(how)) ? { text: first, rest: rest.join("\n\n") } : null;
