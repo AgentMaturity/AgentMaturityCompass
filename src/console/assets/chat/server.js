@@ -2,7 +2,7 @@
 import { apiGet, apiNativeRequest, getCurrentUser, withBase } from "../api.js";
 import { owner } from "../self/facts.js";
 import { askRecord } from "../evidence/ask.js";
-import { PLAN } from "./ais.js";
+import { PLAN, useNames } from "./ais.js";
 import { programProblem } from "./programView.js";
 
 import { agent } from "./taskAddress.js";
@@ -19,6 +19,7 @@ export async function options() {
   checkSession(data);
   if (data.agentId && data.agentId !== agent()) throw new Error("AMC returned setup for another agent.");
   proof = data.nativeCsrfToken;
+  useNames(data.start?.ais);
   const me = getCurrentUser();
   return { ...data, owner: owner(me) && !me.isAdmin };
 }
@@ -231,6 +232,11 @@ const QUESTIONS = "start.questions";
 export const keptQuestions = async () => (await apiNativeRequest("/api/v1/settings")).settings.find(({ id }) => id === QUESTIONS)?.value ?? [];
 export const keepQuestions = (list) => change("/api/v1/settings", { values: { [QUESTIONS]: list.length > 0 ? list : null } }, "PATCH");
 export const signal = (name, id) => maybe("about", async () => (await change(`${ABOUT}/signals`, { signal: name, chat: id })).ask, null);
+/** The AIs of the person, first one first. `was`: the order that this page has read. */
+export const saveOrder = (was, is) => change(ABOUT, { order: { was, is } }, "PATCH");
+/** Which of two answers the person took, for "Which AI works best for me?" on Connections. */
+export const tookAnswer = (took, left) => change(`${ABOUT}/ais`, { took, left });
+export const myAis = () => apiNativeRequest(`${ABOUT}/ais`);
 export const answerAsk = (id, body) => change(`${ABOUT}/asked/${id}`, body);
 export const forgetLine = (id) => change(`${ABOUT}/lines/${id}`, {}, "DELETE");
 /** One sentence that the person told an AI in a chat: for every chat, or for the folder. The error of a refusal is for the person. */

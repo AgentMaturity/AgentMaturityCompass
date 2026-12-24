@@ -22,6 +22,8 @@ export const providerId = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/);
 const signalId = z.string().regex(/^[a-z]+(?:\.[a-z0-9_-]+){1,2}$/).max(100);
 const chatId = z.string().regex(/^[A-Za-z0-9_-]{8,128}$/);
 export const choiceSchema = z.strictObject({ provider: providerId, model: z.string().min(1).max(200) });
+/** `called`: the person's own name for this AI. It is for the pages only: no AI and no record of a chat ever gets it. */
+export const menuSchema = choiceSchema.extend({ called: z.string().trim().min(1).max(40).regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u).optional() });
 const lineSchema = z.strictObject({
   /** A random number, never made from the words: a checksum of a short sentence can be guessed after it is deleted. */
   id: randomNumber,
@@ -54,7 +56,7 @@ const fileSchema = z.strictObject({
   /** The highest number a line ever had here. */
   lastNumber: z.number().int().min(0),
   /** The person's AIs, first one first, and the AI they want first for a kind of work. */
-  order: z.array(choiceSchema).max(40),
+  order: z.array(menuSchema).max(40),
   /** `line`: the choice came with this line (src/you/aboutYouSignals.ts) and holds while it is there, unchanged and on. */
   work: z.partialRecord(z.enum(WORK_KINDS), choiceSchema.extend({ line: randomNumber.optional() })),
   /** AI companies that never get the lines. */
@@ -73,6 +75,7 @@ export type AboutYouLine = z.infer<typeof lineSchema>;
 export type AboutYouKind = typeof ABOUT_YOU_KINDS[number];
 export type WorkKind = typeof WORK_KINDS[number];
 export type AiChoice = z.infer<typeof choiceSchema>;
+export type MenuAi = z.infer<typeof menuSchema>;
 export type AboutYouOptions = PersonalFileOptions;
 
 /** A refusal with a sentence for the person. The words of a line are never part of it. */

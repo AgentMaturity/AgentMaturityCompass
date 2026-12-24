@@ -5,7 +5,7 @@
 import type { Command } from "commander";
 import chalk from "chalk";
 
-interface UsageOptions { since?: string; until?: string; by?: string; agent?: string; utc?: boolean; json?: boolean; expectMonitor?: string; includeEval?: boolean }
+interface UsageOptions { since?: string; until?: string; by?: string; agent?: string; utc?: boolean; json?: boolean; expectMonitor?: string; includeEval?: boolean; left?: boolean }
 
 /** `7d`, `12h`, `30m` relative to now, or an ISO timestamp. */
 export function parseSince(value: string, now: number): number {
@@ -38,8 +38,10 @@ export function registerUsageCommand(program: Command): void {
     .option("--utc", "bucket days in UTC instead of the local calendar day budgets use")
     .option("--expect-monitor <sha256>", "pin the monitor key (ledger-row) by a fingerprint recorded outside what is verified")
     .option("--include-eval", "also count requests from sessions stamped as case executions (caseExecution)")
+    .option("--left", "ask your AI companies what is left; only --json goes with it, and then prints a plain list")
     .option("--json", "Output as JSON (schema amc.usage-report/v2)")
-    .action(async (opts: UsageOptions) => {
+    .action(async (opts: UsageOptions, command: Command) => {
+      if (opts.left === true) return (await import("./cli/usageLeft.js")).usageLeft(command, opts.json === true);
       const { buildUsageReport, renderUsageReport } = await import("./observability/usageReport.js");
       try {
         const by = opts.by ?? "day";
@@ -49,7 +51,8 @@ export function registerUsageCommand(program: Command): void {
         const report = buildUsageReport({ workspace: process.cwd(), since, until, by: by as "day", utc: opts.utc === true, includeEval: opts.includeEval === true,
           ...(opts.expectMonitor === undefined ? {} : { expectedMonitorFingerprint: opts.expectMonitor }),
           ...(explicitAgent === undefined ? {} : { agentId: explicitAgent }) });
-        console.log(opts.json ? JSON.stringify(report, null, 2) : renderUsageReport(report));
+        const taken = by === "model" ? (await import("./llm/aiReport.js")).takenAnswers(process.cwd(), { since, until }) : undefined;
+        console.log(opts.json ? JSON.stringify(taken === undefined ? report : { ...report, taken: taken && Object.fromEntries(taken) }, null, 2) : renderUsageReport(report, taken));
       } catch (error) {
         await reportVerifiedReadError("Usage", error);
       }

@@ -7,6 +7,7 @@ import { clock, owner, planUrl } from "../home/facts.js";
 import { blocked, notices, summary, update } from "../home/common.js";
 import { workLink } from "../home/routes.js";
 import { lanes } from "../home/view.js";
+import { answeredBy, endWarning } from "../chat/aiFacts.js";
 import { plainCode } from "../plainError.js";
 import { answer, nextStep, runButton, scoreUrl, selected } from "./facts.js";
 import { coverageFor } from "./scoreFacts.js";
@@ -73,9 +74,12 @@ function works(a, s) {
   const ai = answer(s.assemble, "providers");
   const name = a.project ? ai || (s.revisions && s.assemble !== null ? "No AI chosen yet" : "Choice unknown") : a.lastModel || "Unknown";
   const maker = a.project?.members?.find(m => m.principalKey === a.project.createdByKey)?.username;
+  const last = { provider: a.lastProvider, model: a.lastModel, answered: a.lastAnswered, ends: a.lastModelEnds };
   return html`<div class="a-with"><h2>What it works with</h2>
     <div class="a-plate pane"><span>${a.project ? "Chosen for the build" : "Last model"}</span>
     <strong>${name === "stub" ? "Made-up answers. No AI ran." : name}</strong>
+    ${last.ends && html`<p>${ico("alert", 18)} ${endWarning(last)}</p>`}
+    ${last.provider && last.answered !== undefined && html`<p class="pro">Last answer. ${answeredBy(last)}</p>`}
     ${maker && html`<span>Built by ${maker}</span>`}
     ${a.project && html`<p>Changing the AI in Setup can require new approvals.</p>${btn("Open the plan", { to: planUrl(a.project) })}`}</div>
     <div class="actions">${btn("See every part", { to: "./harness?agent=" + encodeURIComponent(a.agentId) })}

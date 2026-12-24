@@ -1,5 +1,7 @@
 /** What the settings page, `amc settings` and the API show: every setting with its words, its value and where the value comes from. */
 import { browserPerson } from "../you/aboutYouPerson.js";
+import { mainAi } from "../you/aboutYouCompanies.js";
+import { readAboutYou } from "../you/aboutYouStore.js";
 import { OWN_WAY, ownWay, ownWayStaysOut } from "../you/ownWay.js";
 import type { PersonalFileOptions } from "../you/personalFile.js";
 import { chatChoices, type ChatAi, type ChatChoice } from "./chatSettings.js";
@@ -13,6 +15,10 @@ export interface SettingView extends Omit<Setting, "takesEffect"> {
   readonly from: SettingSource;
   readonly takesEffect: string;
   readonly own?: OwnChoice;
+  /** The values that make sense for this person now. */
+  readonly offered?: readonly SettingValue[];
+  /** Why there is nothing to choose yet. */
+  readonly note?: string;
 }
 /** What stands beside a choice whose words the person writes. */
 interface OwnChoice {
@@ -43,11 +49,19 @@ function withOwnWay<T extends { readonly id: string; readonly control: Setting["
   return { ...row, control: { ...row.control, values }, ...(way === null ? {} : { reads: { ...reads, [OWN_WAY]: way.text } }), own: { written: way !== null, note } };
 }
 
+/** Only an AI in the person's order can take over, so the page offers no other company. */
+function mayTakeOver(person: string | null, options: PersonalFileOptions): Pick<SettingView, "offered" | "note"> {
+  if (person === null) return { offered: [], note: "This needs an account, because AMC keeps your order of AIs there." };
+  const kept = readAboutYou(person, options), order = kept === "damaged" ? [] : kept.order;
+  const offered = [...new Set(order.map(({ provider }) => mainAi(provider)))];
+  return order.length > 1 ? { offered } : { offered, note: "First put two AIs in your order on Connections." };
+}
+
 export function settingsView(person: string | null, options: PersonalFileOptions = {}): SettingsView {
   const mine = settingsOf(person, options);
   const settings = SETTING_IDS.filter(id => !settingAt(id).once).map(id => {
     const setting = settingAt(id);
-    return withOwnWay({ id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect] }, person, options, ownWayStaysOut(person, options));
+    return withOwnWay({ id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect], ...(id === "ai.fallback" ? mayTakeOver(person, options) : {}) }, person, options, ownWayStaysOut(person, options));
   });
   const groups = (Object.keys(SETTING_GROUPS) as SettingGroup[]).map(id => ({ id, ...SETTING_GROUPS[id] }));
   return { groups, settings, keeps: person !== null && mine.problem === null, problem: mine.problem };

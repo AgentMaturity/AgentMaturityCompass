@@ -69,7 +69,7 @@ const recorded = (one, has) => isFixed(one) ? one : { ...one, value: has[one.id]
 const shown = ({ tune = {} }, rows) => rows.map((one) => one.id in tune && !isFixed(one) ? { ...one, value: tune[one.id], from: "chat", note: "" } : one);
 
 /** Why this chat keeps the settings that it started with, or "". */
-function fixed(view) {
+export function fixed(view) {
   if (view.busy) return "The AI is writing. You can change this after the answer.";
   if (!view.task && !view.pending) return ""; // a new chat, or a first question that did not arrive
   return view.canCopyChat === false || !view.task || withWork(view.task) || !canMove(view.task) || !wordsOnly(view.turns)

@@ -27,7 +27,7 @@ type PlanState = "disconnected" | "waiting" | "connected" | "denied" | "expired"
 const UNTESTED = ["together", "fireworks"];
 export const MODEL_SERVERS: Record<string, string> = { ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", llamacpp: "llama.cpp" };
 const PORTS: Record<string, number> = { ollama: 11434, lmstudio: 1234, vllm: 8000, llamacpp: 9931 };
-const FIELDS: Record<string, string[]> = { status: [], save: ["provider", "key", "confirmed"], test: ["provider"], models: ["provider"], remove: ["provider", "confirmed"],
+const FIELDS: Record<string, string[]> = { status: [], left: ["provider"], save: ["provider", "key", "confirmed"], test: ["provider"], models: ["provider"], remove: ["provider", "confirmed"],
   begin: ["provider", "limitUsd", "days", "confirmed"] };
 const ENDED = { connected: "OpenRouter accepts this key.", denied: "You said no on OpenRouter's page, so nothing was connected.",
   expired: "The time for the sign-in with OpenRouter is over.", failed: "OpenRouter gave no key to AMC." };
@@ -108,6 +108,8 @@ export function answerKeys(store: KeyStore, body: Body, role: string): [number, 
   const fields = FIELDS[body.action];
   if (!fields || Object.keys(body).some((field) => field !== "action" && !fields.includes(field))) return no(400, "A4_INVALID_REQUEST", "The request has a wrong form.");
   if (body.action === "status") return ok(status(store));
+  if (body.action === "left") return ok({ provider: body.provider, name: nameOf(body.provider!), known: true, words: "The limit of this key leaves $7.50 of $10.00 each month.",
+    page: AI_COMPANIES.find(({ id }) => id === body.provider)!.usagePage, askedAt: new Date().toISOString() });
   const id = body.provider ?? "";
   if (store.locked && !MODEL_SERVERS[id]) return no(423, "A4_KEY_STORE_LOCKED", LOCKED);
   const kept = ["save", "begin"].includes(body.action) && replaces(store, id, body, role === "OWNER");

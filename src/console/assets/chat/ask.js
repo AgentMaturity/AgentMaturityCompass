@@ -14,7 +14,7 @@ import { pinAlong } from "./marks.js";
 import { askProgram, stopProgram } from "./program.js";
 import { confirmControl } from "./record.js";
 import { dropChoices } from "./kept.js";
-import { archive, deliver } from "./send.js";
+import { archive, deliver, webMoves } from "./send.js";
 import { act, modelsOf } from "./server.js";
 import { carried, chosenFor, fitTo } from "./tune.js";
 import { turnsOf } from "./turns.js";
@@ -119,7 +119,7 @@ async function go(api, sent) {
       return;
     }
     const before = api.state.chat?.task;
-    const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before));
+    const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before) && !webMoves(sent.web, before));
     const chosen = { ...sent, ai, tune: before ? sent.tune : await chosenFor(sent, ai) };
     if (!stillHere(api, sent)) return;
     if (exact) api.set({ sent: { ...api.state.sent, ai } });
@@ -202,10 +202,12 @@ export async function halt(api) {
 
 /* ---- the same question once more ---- */
 
+/** Whether this window asked the last question of the chat. */
+export const askedHere = (task) => Boolean(last && last.taskId === task?.taskId && last.id === task.lastClientRequestId);
+
 /** The files of a question that is asked again. After a reload AMC knows only their names. Then the person adds them again. */
 function filesOf(turn, task) {
-  const own = last && last.taskId === task?.taskId && last.id === task.lastClientRequestId;
-  const files = own && last.text === turn.you ? last.files : [];
+  const files = askedHere(task) && last.text === turn.you ? last.files : [];
   return files.length === turn.files.length + turn.pictures.length ? files : null;
 }
 
@@ -237,8 +239,8 @@ async function onceMore(api, sent, ai) {
   if (no) return refuse(api, no);
   if (!same(ai, sent.ai)) await fitTo(api, ai).catch(() => undefined); // when AMC is away, sending it says so
   if (!stillHere(api, sent)) return false;
-  const { tune } = api.state, known = same(ai, sent.ai) && tune === sent.tune;
-  const next = { ...sent, stop: false, ai, body, tune, ...(!known && { id: newNumber(), copy: newNumber() }) };
+  const { tune, web } = api.state, known = same(ai, sent.ai) && tune === sent.tune && web === sent.web;
+  const next = { ...sent, stop: false, ai, body, tune, web, ...(!known && { id: newNumber(), copy: newNumber() }) };
   api.draw({ sent: next, ai, fail: null });
   await go(api, next);
   return true;
@@ -250,7 +252,7 @@ async function afresh(api, ai, { you }, files) {
   if (state.open !== task.taskId) return false;
   leave();
   moveList(task.taskId, "new"); // before the question goes: the person can open another chat meanwhile
-  api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, work: Boolean(state.folder), settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
+  api.set({ ...stateFor(state, null), ai, web: state.web, folder: state.folder, work: Boolean(state.folder), settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
   const went = await ask(api, you, files);
   // When this fails the chat stands in the list again after a reload. Nothing is lost, so nobody has to hear about it.
   if (went) void pinAlong(api, task.taskId, api.state.open).then(() => archive(task)).catch(() => undefined);

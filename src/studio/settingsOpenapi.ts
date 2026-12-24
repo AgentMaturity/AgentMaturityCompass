@@ -14,7 +14,9 @@ const words = {
 };
 const always = ["id", "group", "title", "help", "value", "from", "takesEffect", "control"];
 const setting = object({ ...words,
-  from: { ...text, enum: ["default", "you", "organisation"], description: "organisation: the administrator of this computer set it, so it cannot be changed here." }
+  from: { ...text, enum: ["default", "you", "organisation"], description: "organisation: the administrator of this computer set it, so it cannot be changed here." },
+  offered: { ...list(value), description: "The entries that make sense for this person now." },
+  note: { ...text, description: "Why there is nothing to choose yet." }
 }, always);
 const chatSetting = object({ ...words,
   from: { ...text, enum: ["default", "you", "organisation", "ai"], description: "ai: this AI works no other way in this chat." },

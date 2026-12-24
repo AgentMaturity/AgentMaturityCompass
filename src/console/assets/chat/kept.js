@@ -2,6 +2,7 @@
 // of "How the AI works". It stands beside the draft (bar.js) in this window only, so a reload loses nothing.
 import { windowKey } from "./bar.js";
 import { same } from "./ais.js";
+import { usualWeb } from "./setup.js";
 
 const key = () => windowKey("amc-chat-choices", "new");
 const filled = (part) => Object.keys(part ?? {}).length > 0 && part;
@@ -16,8 +17,10 @@ export const staying = ({ maxSteps, maxTokens, ...ofFolder } = {}, folder = null
 export function keepChoices({ open, chat, can, ai, web, folder, settings, tune }, usual) {
   const id = key();
   if (!id || open !== "new" || chat || can?.demo || ai?.helperId) return;
+  // web: null stands for "wanted, and this AI cannot search". It is a choice only when it is not what this person usually wants.
+  const wanted = web !== false, choseWeb = !folder && wanted !== (usualWeb(can, ai) !== false);
   const kept = {
-    ...(ai && (filled(tune) || !usual || !same(ai, usual)) && { ai }), ...(web && { web }), ...(folder && { folder }),
+    ...(ai && (filled(tune) || !usual || !same(ai, usual)) && { ai }), ...(choseWeb && { web: wanted }), ...(folder && { folder }),
     ...(filled(staying(settings)) && { settings: staying(settings) }), ...(filled(tune) && { tune })
   };
   try {

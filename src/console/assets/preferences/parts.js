@@ -1,7 +1,8 @@
 // The settings page has more than settings: copies, a check of AMC, the way to the pages of the workspace. These are its
-// parts. An area of AMC adds a file in parts/ and its name in the list below. Only people with an account see them.
+// parts. An area of AMC adds a file in parts/ and its name in the list below. Without an account a person sees only the parts with `everybody: true`.
 //
 //   id      its name, and the start of the names of its acts, for example "copies-measure"
+//   everybody   true when it also counts for a person without an account
 //   group   where it stands (SETTING_GROUPS in src/settings/settingTypes.ts)
 //   lines   (data, s) => [{ title, text, control, find, result }]. `find` holds more words for the search. `result` is what
 //           the button found out: it stands in place of the text and is read aloud
@@ -13,10 +14,11 @@ import { code } from "./parts/code.js";
 import { copies } from "./parts/copies.js";
 import { here } from "./parts/here.js";
 import { mac } from "./parts/mac.js";
+import { models } from "./parts/models.js";
 import { places } from "./parts/places.js";
 import { told } from "./parts/told.js";
 
-export const PARTS = [told, copies, mac, here, code, places];
-export const partsFor = (me) => me.thisComputer ? [] : PARTS;
+export const PARTS = [told, copies, mac, here, models, code, places];
+export const partsFor = (me) => me.thisComputer ? PARTS.filter(({ everybody }) => everybody) : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

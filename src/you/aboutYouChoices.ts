@@ -3,9 +3,10 @@
  * they want first for a kind of work. The order and the work list only fill in the first choice of a chat.
  */
 import { isDeepStrictEqual } from "node:util";
-import { mainAi } from "./aboutYouCompanies.js";
+import { AI_COMPANIES } from "../llm/aiCompanies.js";
+import { AI_IDS, aiName, mainAi } from "./aboutYouCompanies.js";
 import { forgetLine } from "./aboutYouLines.js";
-import { AboutYouError, type AboutYou, type AiChoice, type WorkKind } from "./aboutYouStore.js";
+import { AboutYouError, type AboutYou, type AiChoice, type MenuAi, type WorkKind } from "./aboutYouStore.js";
 
 /** A whole list as the person leaves it, and the list they had read. */
 interface NewList<T> { readonly was: readonly T[]; readonly is: readonly T[] }
@@ -15,7 +16,7 @@ export interface Choices {
   /** Whether AMC counts which buttons the person presses. */
   readonly notice?: boolean;
   readonly hiddenFrom?: NewList<string>;
-  readonly order?: NewList<AiChoice>;
+  readonly order?: NewList<MenuAi>;
   /** Only the kinds named here change. null takes the choice for that kind away. */
   readonly work?: Readonly<Partial<Record<WorkKind, AiChoice | null>>>;
 }
@@ -32,7 +33,23 @@ function listNow<T>(now: readonly T[], next: NewList<T> = { was: now, is: now })
   return next.is;
 }
 
+const plain = (name: string): string => name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+
+/** Two AIs never answer to one name, and no AI stands there under the name of another one. */
+function assertNames(order: readonly MenuAi[]): void {
+  const named = order.filter(({ called }) => called !== undefined).map(ai => ({ ...ai, name: plain(ai.called!) }));
+  if (new Set(named.map(({ name }) => name)).size !== named.length) throw new AboutYouError("NAME_TAKEN", 409, "You have an AI with this name already.");
+  const isOther = ({ provider, model, name }: typeof named[number]): boolean => {
+    const own = mainAi(provider);
+    return order.some(ai => plain(ai.model) === name && (ai.model !== model || ai.provider !== provider))
+      || AI_COMPANIES.some(({ id, name: company, ais }) => id !== own && [company, ais].some(real => plain(real) === name))
+      || AI_IDS.some(id => mainAi(id) !== own && plain(aiName(id)) === name);
+  };
+  if (named.some(isOther)) throw new AboutYouError("NAME_TAKEN", 409, "Another AI has this name. Choose another one.");
+}
+
 export function changeChoices(value: AboutYou, { on = value.on, notice = value.notice !== false, hiddenFrom, order, work = {} }: Choices): AboutYou {
+  if (order !== undefined) assertNames(order.is);
   const { notice: _, ...chosen } = (Object.entries(work) as [WorkKind, AiChoice | null][]).reduce(chooseFor, value);
   return { ...chosen, on, ...(notice ? {} : { notice }), hiddenFrom: [...new Set(listNow(value.hiddenFrom, hiddenFrom))], order: [...listNow(value.order, order)] };
 }
