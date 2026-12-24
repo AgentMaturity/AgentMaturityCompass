@@ -1,6 +1,7 @@
 // What the page knows about its chat, and how an answer comes back. The frame holds the state of the page (api.state), and
 // `now` makes of it what the parts draw. ask.js sends the questions.
 import { btn } from "../look/kit.js";
+import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { COMPANIES, PLAN, known, madeUp, offerOf, recall } from "./ais.js";
 import { draft, write } from "./bar.js";
@@ -185,7 +186,7 @@ export function followOpen(api) {
   }
   if (api.state.pending || api.state.stale || !chat || !writing(chat.task) || following?.id === open) return;
   leave();
-  following = { id: open, ...follow(open, {
+  following = { id: open, began: Date.now(), ...follow(open, {
     words: (text) => poured.to(text),
     waiting: (yes) => { following.waiting = yes; showNote("c-complete", yes); },
     held: (yes) => showNote("c-held", yes),
@@ -244,9 +245,18 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
   // A question that never got into the record has no answer either, and nobody says why.
   const nobodySays = !task.helperId && sent && task.turnEndReason !== "cancelled";
   const fail = task.trial || task.queue ? null : badEnd(api.state, chat, ai) ?? (nobodySays ? failOf(api.state, "unknown", ai, { text: sent.text }) : null);
+  const began = following?.began, stoppedHere = api.state.halted && api.state.halted === task.lastClientRequestId;
+  const ok = !fail && !["stopped", "failed"].includes(task.state) && task.turnEndReason !== "cancelled";
   leave();
   const wish = api.state.wishId && api.state.wishId === task.lastClientRequestId && !fail && task.turnEndReason === "complete";
   const offered = api.state.offered ?? (wish ? turnsOf(chat.events, task).at(-1)?.n : null);
-  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail, stopping: false });
+  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail, stopping: false,
+    telling: ok && !stoppedHere && shallAsk(began) ? task.taskId : null });
+  // Nobody waits for an answer that they stopped, or that the next message has followed already.
+  if (!stoppedHere) setTimeout(() => { if (api.state.open !== task.taskId || !now(api.state).busy) tell(task, ok); }, 500);
   await learnMore(api);
 }
+
+/** For look/notices.js. The name goes along only when a person gave it: any other one holds words of the chat. */
+const tell = (task, ok) => dispatchEvent(new CustomEvent("amc-answer-ready", { detail: { id: task.taskId, revision: task.revision, ok,
+  needs: Boolean(task.handed), path: `./chat${chatLocation(task.taskId)}`, name: task.named === true ? task.title : "" } }));
