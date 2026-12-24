@@ -132,7 +132,7 @@ const GONE = {
 /** A chat that used a folder has a record of real work. Its words cannot go. */
 const canDelete = ({ sorted, chat: { task } }) => canForget(sorted) && !task.helperId && task.tools === "none";
 /** "Put it away" and the way back. The box closes nothing: a new message brings the chat back. */
-const awayLine = ({ sorted }, task) => (isAway(task, sorted) ? line("back", "Bring it back", { act: "bring-back", val: task.taskId, text: "Into the list" })
+const awayLine = (state, task) => (isAway(task, state) ? line("back", "Bring it back", { act: "bring-back", val: task.taskId, text: "Into the list" })
   : line("folder", "Put it away", { act: "put-away", val: task.taskId, text: "A new message brings it back" }));
 
 const pinLine = ({ sorted }, { taskId }) => { const on = isPinned({ taskId }, sorted); return line("pin", on ? "Take the pin off" : "Pin it to the top", { act: "pin", val: taskId, text: on ? "Back to its place in the list" : "It stays at the top of the list" }); };
@@ -213,7 +213,7 @@ async function afterGone(api, { taskId }, words, closed, stay = false) {
   const { sorted } = api.state;
   api.shut();
   api.set({ archived: false, chats: api.state.chats.filter((one) => one.taskId !== taskId && !one.archived), sorted: { ...sorted, closed: sorted.closed + closed } });
-  if (sorted.marks[taskId]) await keep(api, { [taskId]: { away: null, pinned: null, seen: null } });
+  if (sorted.marks[taskId]) await keep(api, { [taskId]: { away: null, pinned: null, seen: null, back: null } });
   // The person can have closed the box and opened another chat while AMC was at work.
   if (api.state.chat.task?.taskId === taskId) await openChat(api, nextOpen(api.state), "replaceState"); else api.draw({});
   api.toast(words, { stay });
