@@ -165,6 +165,7 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "retention run",
     "backup create",
     "backup restore",
+    "backup open",
     "maintenance vacuum",
     "maintenance reindex",
     "maintenance rotate-logs",

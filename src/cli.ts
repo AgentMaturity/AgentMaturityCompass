@@ -254,6 +254,7 @@ import { printArchivedStoreNote, runVerifyRepair } from "./cli-verify-repair.js"
 import { relabelLegacyArtifacts, type RelabelOptions } from "./migration/legacy/scan.js";
 import { loadTrustContext } from "./trust/trustContext.js";
 import { registerSessionCommands } from "./cli-session-commands.js";
+import { registerCopyCommands } from "./cli-copy-commands.js";
 import { registerDsarCommands } from "./cli-subject-rights-commands.js";
 import { registerMemoryCommands } from "./cli-memory-commands.js";
 import { registerAboutYouCommands } from "./cli-about-you-commands.js";
@@ -7058,6 +7059,7 @@ const ops = program.command("ops").description("Operational hardening policy con
 const blobs = program.command("blobs").description("Encrypted evidence blob operations");
 const retention = program.command("retention").description("Retention/archive payload lifecycle operations");
 const backup = program.command("backup").description("Signed encrypted backup/restore operations");
+registerCopyCommands(backup);
 const maintenance = program.command("maintenance").description("Operational maintenance operations");
 const metrics = program.command("metrics").description("Prometheus metrics endpoint helpers");
 const lifecycle = program.command("lifecycle").description("Agent lifecycle responsibility and governance mapping");

@@ -102,6 +102,8 @@
       "audit-packet",
       "backup",
       "backup create",
+      "backup list",
+      "backup open",
       "backup print",
       "backup restore",
       "backup verify",
