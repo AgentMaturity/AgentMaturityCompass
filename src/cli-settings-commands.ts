@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Command } from "commander";
 import { registerSettingsSetsCommands } from "./cli-settings-sets-commands.js";
 import { changeKept, keptSetting, keptView, type KeptSettingView } from "./settings/keptSettings.js";
+import { nearestSettings } from "./settings/nearestSetting.js";
 import { isSettingId, settingAt } from "./settings/register.js";
 import { changeSettings, resetSettings, SettingsError } from "./settings/settingsStore.js";
 import { settingsView, type SettingView } from "./settings/settingsView.js";
@@ -42,6 +43,12 @@ export function typed({ control }: Pick<Setting, "control">, words: readonly str
     case "map": return words.every(word => word.includes("=")) ? Object.fromEntries(words.map(word => [word.split("=", 1)[0]!, word.slice(word.indexOf("=") + 1)])) : text;
     default: return text;
   }
+}
+
+/** The way to the right name. */
+function maybe(typed: string, all: readonly { readonly id: string }[]): string {
+  const near = nearestSettings(typed, all.map(({ id }) => id));
+  return near.length > 0 ? `Did you mean ${near.join(" or ")}?` : "See all of them: amc settings list";
 }
 
 /** A person's own setting, or one that counts for everybody in the workspace of this folder. */
@@ -89,7 +96,7 @@ export function registerSettingsCommands(program: Command): void {
   const rows = (person: string, workspace: string): readonly Row[] => [...settingsView(person).settings, ...(existsSync(join(workspace, ".amc")) ? keptView(workspace).settings : [])];
   const one = (person: string, workspace: string, id: string): Row => {
     const row = rows(person, workspace).find(setting => setting.id === id);
-    if (row === undefined) throw new SettingsError("SETTING_UNKNOWN", 404, keptSetting(id) === undefined ? `AMC has no setting ${id}.` : `${id} belongs to a workspace. Go to the folder of the workspace first.`);
+    if (row === undefined) throw new SettingsError("SETTING_UNKNOWN", 404, keptSetting(id) === undefined ? `AMC has no setting ${id}. ${maybe(id, rows(person, workspace))}` : `${id} belongs to a workspace. Go to the folder of the workspace first.`);
     return row;
   };
   const change = (id: string, value: SettingValue | null, yes = false): Promise<void> => answer(async (person, { workspace }) => {

@@ -1,12 +1,14 @@
 import type { Command } from "commander";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { forgetSet, keepSet, settingsSets } from "./settings/profiles.js";
 import { isSettingId, settingAt, type SettingId } from "./settings/register.js";
-import { changeSettings, lastChange, SettingsError, settingsOf } from "./settings/settingsStore.js";
+import { changeSettings, lastChange, SettingsError, settingsOf, settingsPath } from "./settings/settingsStore.js";
+import { settingsFromText, settingsText } from "./settings/handEdit.js";
 import { inWords, type SettingValue } from "./settings/settingTypes.js";
 import { PROGRAM_FILES, readAnySettings } from "./settings/otherPrograms.js";
 import { bringLines, MOST_FILE_CHARACTERS, settingsFile } from "./settings/transfer.js";
 import { assertAboutYouAllowed } from "./you/aboutYouPerson.js";
+import { editWords } from "./setup/nativeChatEditor.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
 /** The commands of `amc settings` that change several settings at once, or take a change back (docs/SETTINGS.md). */
@@ -59,6 +61,23 @@ export function registerSettingsSetsCommands(settings: Command, { answer, row }:
       if (set === undefined) throw new SettingsError("SET_UNKNOWN", 404, `AMC has no set called ${name}. See them all: amc settings sets`);
       return useValues(person, workspace, set.values, { yes, done: `You use ${set.title} now.`, again: `amc settings use ${JSON.stringify(set.id)}` });
     }));
+  settings.command("edit").description("Change all your settings as text in your own editor").action(() => answer(async (person, { workspace }) => {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) throw new SettingsError("NO_TERMINAL", 409, "This opens your editor, so type it yourself in a terminal. For one setting: amc settings set look.theme dark");
+    let text = settingsText(person);
+    for (;;) {
+      const edited = await editWords(text, process.env, "amc-settings.jsonc");
+      if (edited.problem !== undefined) console.log(escapeTerminalControls(edited.problem.replace("Your words are still here.", "Nothing changed.")));
+      if (edited.text === null) return "Your settings stay as they are.";
+      text = edited.text;
+      try { return await useValues(person, workspace, settingsFromText(text, person), { yes: false, done: "Your settings are changed.", again: "amc settings edit" }); } catch (error) {
+        if (!(error instanceof SettingsError) || !["TEXT_REFUSED", "SETTING_UNKNOWN", "VALUE_REFUSED"].includes(error.code)) throw error;
+        console.log(escapeTerminalControls(error.message));
+      }
+      const { default: inquirer } = await import("inquirer");
+      if (!(await inquirer.prompt<{ again: boolean }>([{ type: "confirm", name: "again", message: "Open the editor again with your text?", default: true }])).again) return "Nothing changed. Your settings stay as they are.";
+    }
+  }));
+  settings.command("path").description("Show the file with your settings").action(() => answer(person => `${settingsPath(person)}\n${existsSync(settingsPath(person)) ? "" : "It is not there yet, because you changed nothing. "}AMC writes this file itself. Change your settings with: amc settings edit`));
   settings.command("export [file]").description("Save your settings in a file, or show them").option("--about-me", "also take your lines of About you")
     .action((path: string | undefined, { aboutMe = false }: { aboutMe?: boolean }) => answer(person => {
       const text = settingsFile(person, aboutMe);

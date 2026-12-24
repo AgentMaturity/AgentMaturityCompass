@@ -102,6 +102,8 @@ amc settings get chat.effort          # shows one with everything it can be
 amc settings set chat.effort high     # changes one
 amc settings reset chat.effort        # puts one back
 amc settings reset --all              # puts all of yours back
+amc settings edit                     # opens all of yours as text in your editor
+amc settings path                     # says where the file with them is
 amc settings sets                     # shows the ready sets and your own
 amc settings sets --keep evening      # keeps your settings as they are now as a set
 amc settings use careful              # shows what a set changes, asks, and changes it
@@ -110,6 +112,10 @@ amc settings import mine.json         # shows what a file changes, asks, and cha
 amc settings import --from codex      # does the same with the settings of Codex here, or of claude or pi
 amc settings undo                     # takes back your last change, and after it the one before
 ```
+
+`amc settings edit` starts the editor that `VISUAL` or `EDITOR` names, or nano. Each setting stands on a line of its own, with what it can be above it. When a line does not fit, AMC names it and opens your text again. Then it shows what would change and asks you. Until your yes the old settings stay.
+
+When you mistype a name, AMC says which setting you can have meant.
 
 The terminal uses the account of the folder that has the name of your computer account. Without one, the terminal has settings of its own, and the browser does not show them. `amc chat` takes the settings of the part **Chat** for a new session. A flag that you type wins over them. A session that you open again keeps the way it worked. `--about-me` takes your lines of About you along, with `export` and with `import`. `import` leaves out a setting that costs something or sends words to a company, and it names each one.
 

@@ -5,7 +5,9 @@
  * The file is not signed and gives nobody a right. Rules for agents stay in the signed files of the workspace. A chat
  * signs the settings it started with (src/settings/chatSettings.ts).
  */
+import { join } from "node:path";
 import { z } from "zod";
+import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { PersonalFile, type PersonalFileOptions, type PersonalFileRefusal } from "../you/personalFile.js";
 import { beforeLastChange, noteChange, type Before } from "./lastChanges.js";
@@ -34,6 +36,9 @@ const REFUSED: Readonly<Record<PersonalFileRefusal, readonly [403 | 409 | 503, s
 };
 const refusal = (why: PersonalFileRefusal): SettingsError => new SettingsError(why, REFUSED[why][0], REFUSED[why][1]);
 const file = new PersonalFile<StoredSettings>({ folder: "settings", maxBytes: 128 * 1024, schema: fileSchema, nothing: NOTHING_CHANGED, refused: refusal });
+
+/** Where the file with these settings is. It can be missing, when the person changed nothing yet. */
+export const settingsPath = (person: string): string => join(resolveAmcHome(), file.path(person));
 
 /** Where a value comes from. `organisation` cannot be changed here. */
 export type SettingSource = "default" | "you" | "organisation";
