@@ -91,6 +91,10 @@ When you come back after more than four hours, Home tells you in a few lines wha
 
 Your browser keeps the time of your last key press or pointer move in AMC, and nothing else. You need an account for these lines. When AMC could not read every record, it says so.
 
+## A tip on Home
+
+When nothing needs you, one line at the end of Home names something small that you can use, such as "Cmd+/ shows all shortcuts." The day chooses it, and AMC keeps no list of the tips you saw. **No more tips** ends them. Under **Settings**, **Look and reading** you can switch them on again. In a terminal: `amc settings set start.tips off`.
+
 ## Reference
 
 In a workspace, `amc up` starts AMC and prints the address. Use `amc status` to check it and `amc down` to stop it. To open Home, use `amc dashboard open`. The [offline report](DASHBOARD.md) is separate.

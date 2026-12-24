@@ -486,6 +486,7 @@ function staticAssets() {
     assetPath("assets/home/read.js"),
     assetPath("assets/home/routes.js"),
     assetPath("assets/home/since.js"),
+    assetPath("assets/home/tips.js"),
     assetPath("assets/home/view.js"),
     assetPath("assets/lifecycle.js"),
     assetPath("assets/look/agentPage.css"),
