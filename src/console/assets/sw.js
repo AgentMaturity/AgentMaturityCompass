@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v68";
+const CACHE_NAME = "amc-console-v69";
 importScripts("./look/noticeWorker.js");
 
 function scopeBasePath() {
@@ -383,7 +383,12 @@ function staticAssets() {
     assetPath("assets/chat/sources.js"),
     assetPath("assets/chat/bar.js"),
     assetPath("assets/chat/connect.js"),
+    assetPath("assets/chat/earlier.js"),
     assetPath("assets/chat/fails.js"),
+  assetPath("assets/chat/memory.js"),
+  assetPath("assets/chat/near.js"),
+  assetPath("assets/chat/shorten.js"),
+  assetPath("assets/chat/stopAt.js"),
     assetPath("assets/chat/flow.js"),
     assetPath("assets/chat/help.js"),
     assetPath("assets/chat/list.js"),
@@ -504,6 +509,7 @@ function staticAssets() {
     assetPath("assets/preferences/parts/mac.js"),
     assetPath("assets/preferences/parts/models.js"),
     assetPath("assets/preferences/parts/note.js"),
+    assetPath("assets/preferences/parts/month.js"),
     assetPath("assets/preferences/parts/notices.js"),
     assetPath("assets/preferences/ownFields.js"),
     assetPath("assets/preferences/quietHours.js"),
@@ -530,6 +536,7 @@ function staticAssets() {
     assetPath("assets/houseRules.js"),
     assetPath("assets/houseRules/acts.js"),
     assetPath("assets/houseRules/facts.js"),
+    assetPath("assets/houseRules/larger.js"),
     assetPath("assets/houseRules/view.js"),
     assetPath("assets/self/facts.js"),
     assetPath("assets/self/signature.js"),

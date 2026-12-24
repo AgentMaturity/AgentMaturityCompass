@@ -12,8 +12,9 @@ export const writing = (task) => task?.queue ? task.queue.teardown === null : WR
  * every few seconds in between: a stream can break, and then the page must still learn how the answer ended.
  * @param {string} id
  * @param {{ words: (text: string) => void, held: (yes: boolean) => void, seen: (chat: object) => void,
- *   waiting?: (yes: boolean) => void, lost: (error: Error) => void, broke?: () => void, mismatch?: () => void }} on
+ *   waiting?: (yes: boolean) => void, have?: () => object, lost: (error: Error) => void, broke?: () => void, mismatch?: () => void }} on
  *   words: the whole answer so far. held: AMC keeps the rest back until the answer is complete.
+ *   have: what the page shows of the chat already.
  *   seen: the chat was read, complete or not. lost: AMC does not answer; it is asked again all the same.
  *   broke: the stream ended before the answer did.
  * @param {number} [revision] The revision sent to the AI, independent of the message count in a copied chat.
@@ -51,7 +52,7 @@ export function follow(id, on, revision = 1) {
     reading = true;
     clearTimeout(timer);
     try {
-      const chat = await read(id);
+      const chat = await read(id, 0, on.have?.());
       if (ended) return;
       soon ||= chat.task.state === "cancel-requested";
       if (!writing(chat.task) || chat.task.revision > revision) stop();

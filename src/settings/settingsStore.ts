@@ -90,7 +90,7 @@ function accepts({ control }: { readonly control: SettingControl }): string {
     case "number": return `It can be a number from ${control.min} to ${control.max}${control.step === undefined || control.step === 1 ? "" : ` in steps of ${control.step}`}.`;
     case "text": return control.form?.words ?? `It can have ${control.longest} characters.`;
     case "list": return control.values !== undefined ? `It can have any of ${Object.keys(control.values).join(", ")}.` : `It can have ${control.most} different entries of ${control.longest} characters.`;
-    case "map": return `It can have ${control.most} entries of ${control.longest} characters.`;
+    case "map": return control.between ? `Choose a number from ${control.between.map(number => number.toLocaleString("en-US")).join(" to ")}, for example qwen3:8b = 32000.` : `It can have ${control.most} entries of ${control.longest} characters.`;
   }
 }
 

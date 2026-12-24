@@ -4,9 +4,27 @@ AMC budgets control model requests and tool execution per agent using signed pol
 
 ## Change a limit in AMC
 
-As an owner, open your picture and choose **House rules**. Press a daily number for questions to an AI, small changes or bigger changes. Check the limits first. Choosing a preset saves and signs the whole file immediately. To enter your own number, use **Another number**, then **Save limit**. **Put it back** restores the previous value when offered. Agents with their own limits keep them.
+As an owner, open your picture and choose **House rules**. Press a daily number for questions to an AI, tokens, small changes, or commands and bigger changes. Check the limits first. Choosing a preset saves and signs the whole file immediately. To enter your own number, use **Another number**, then **Save limit**. **Put it back** restores the previous value when offered. Agents with their own limits keep them.
 
 For one agent, open **Budgets** with **Find**. Check the agent name. Edit the fields or open **Edit as JSON**. Review the full file before you choose **Apply budgets**. The page shows limits only. Run `amc budgets status --agent <id>` for usage. After a manual file edit, review it and run `amc budgets sign`.
+
+## The first numbers
+
+A new folder starts with numbers that let a long task through. For one agent they are:
+
+| Limit | A day | A minute |
+| --- | --- | --- |
+| Questions to an AI | 5,000 | 120 |
+| Tokens | 100,000,000 | 10,000,000 |
+| Small changes (`WRITE_LOW`) | 1,000 | |
+| Commands and bigger changes (`WRITE_HIGH`) | 300 | |
+| Calls to the network (`NETWORK_EXTERNAL`) | 200 | |
+| Going live (`DEPLOY`), files sent out (`DATA_EXPORT`), identity (`IDENTITY`) | 3, 2, 2 | |
+| Security, money | 0 | |
+
+These numbers do not replace a yes. A command that has to wait for a person still waits. When you pay an AI by use, a higher number can cost more. You can lower each number in **House rules**.
+
+A folder from an earlier version has smaller numbers: 500 questions, 5,000,000 tokens, 50 small changes and 5 commands a day, 60 questions and 200,000 tokens a minute. While nobody changed one of them, **House rules** offers an owner **Use the larger numbers**, and `amc budgets init` writes them. When somebody chose a number, or a rule set or a signed plan came with the numbers, AMC offers nothing and leaves the file alone. `amc init --regulated`, rule packs, operating profiles and signed plans keep the smaller numbers.
 
 ## Config
 
@@ -48,7 +66,7 @@ amc budgets reset --agent <id> --day 2026-02-11
 
 `BUDGET_EXCEEDED` lowers the integrity index of a diagnostic run. Neither audit can change a level.
 
-`budgets sign` validates and signs the existing file without rewriting its limits or comments. Missing or invalid policy is refused without replacing an existing signature. Use `--json` for signature metadata. `budgets init` creates default limits; use it only when those defaults are intended.
+`budgets sign` validates and signs the existing file without rewriting its limits or comments. Missing or invalid policy is refused without replacing an existing signature. Use `--json` for signature metadata. `budgets init` writes the first numbers of a new folder. It writes over numbers that AMC itself wrote, and never over numbers that somebody chose or a file whose signature is not right. Then it says what to do and exits with 1.
 
 `budgets reset` writes an audit record. It does **not** erase recorded usage, restore allowance, settle a pending request, or clear unknown usage. To change an allowance, review the existing YAML, edit it intentionally, then sign it.
 
@@ -90,7 +108,7 @@ The signed per-agent `unknownTokenUsage` setting defaults to `BLOCK` when omitte
 
 - **Nothing was sent.** A request refused before the transport, or one whose connection never opened (nothing listening, no such host: `ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, `EHOSTUNREACH`, `ENETUNREACH`, recorded as `connectFailed` on the request's failure row), counts as a request that used no tokens. The same holds for the gateway: when no attempt to reach the upstream got an answer and every attempt failed before connecting, its `request_error` row carries `connectFailed`. Once the upstream has answered, a later failure is never counted as "nothing sent".
 - **The stand-in model.** A request to the built-in stand-in model (`--provider stub`) goes nowhere and costs nothing, so it counts as zero, and unknown usage elsewhere never stops it. The request and token limits still apply to it.
-- **A request that was sent but never reported usage** (a Ctrl-C mid-answer, a dropped stream, a timeout) counts at its upper estimate, recorded on its reservation as `tokenCeiling`: the bytes sent, plus a fixed allowance of 4,096 tokens for the provider's own prompt wrapping, plus the request's output limit. AMC's native agent sets an output limit (`--max-tokens`) on every request; AMC reads it from the request body (`max_tokens`, `max_completion_tokens`, `max_output_tokens`, Ollama's `options.num_predict` or Gemini's `generationConfig.maxOutputTokens`), and a request whose body carries none is not bounded. No estimate is taken either when the body asks for more than one answer (`n`, `best_of` or Gemini's `candidateCount` above 1), sets a field AMC does not know, asks for thinking of no stated size, or points at content kept elsewhere (`previous_response_id`, cached content, a file or a web address), because the bytes sent do not bound those. The gateway takes no estimate at all: it forwards the client's own body, and nothing shows that the limit in it is the one the provider enforces, so a gateway request with no usage report blocks. This estimate counts against `maxLlmTokens`, so the token limits stay enforced, and the request is still listed as unknown (`unknownLlmTokenRequests`, `llmTokenUsageComplete: false`).
+- **A request that was sent but never reported usage** (a Ctrl-C mid-answer, a dropped stream, a timeout) counts at its upper estimate, recorded on its reservation as `tokenCeiling`: the bytes sent, plus a fixed allowance of 4,096 tokens for the provider's own prompt wrapping, plus the request's output limit. In a request to Anthropic, OpenAI or Gemini each picture counts as 4,784 tokens, the highest number that one of them names, in place of its bytes. A PDF counts as its bytes on the way, and as 1.8 million tokens at most (600 pages with 3,000 tokens). A limit in dollars does not cover pictures or PDFs, and AMC refuses them there. AMC's native agent sets an output limit (`--max-tokens`) on every request; AMC reads it from the request body (`max_tokens`, `max_completion_tokens`, `max_output_tokens`, Ollama's `options.num_predict` or Gemini's `generationConfig.maxOutputTokens`), and a request whose body carries none is not bounded. No estimate is taken either when the body asks for more than one answer (`n`, `best_of` or Gemini's `candidateCount` above 1), sets a field AMC does not know, asks for thinking of no stated size, or points at content kept elsewhere (`previous_response_id`, cached content, a file or a web address), because the bytes sent do not bound those. The gateway takes no estimate at all: it forwards the client's own body, and nothing shows that the limit in it is the one the provider enforces, so a gateway request with no usage report blocks. This estimate counts against `maxLlmTokens`, so the token limits stay enforced, and the request is still listed as unknown (`unknownLlmTokenRequests`, `llmTokenUsageComplete: false`).
 - **An answer whose length AMC cannot set.** A ChatGPT plan and the Codex program choose the length themselves. When such an answer ends without a usage report, for example because a person pressed Stop, it counts as the bytes sent plus 50,000 tokens, also recorded as `tokenCeiling`. This number is an assumption, not a bound. The request stays listed as unknown.
 - **HTTP 401, 403 and 429 refusals** consume request allowance and keep their usage unknown, but do not block.
 
@@ -103,6 +121,12 @@ To continue:
 - `amc budgets reset --day <yyyy-mm-dd>` only records a reset; it does not restore allowance.
 
 A refusal for a real limit (requests or tokens per day or per minute) names the limit, how much is used and when it ends, and how to change the limit on purpose (edit `budgets.perAgent.<agent>` and run `amc budgets sign`). Waiting for the period to end is the other way on.
+
+An agent that AMC runs itself does this waiting for the limits of one minute. When admission refuses a request only for the last minute, AMC works out when the next request fits, records a signed `loop/retry` row with the wait, sleeps, and asks admission again, at most 10 times for one request. Admission keeps the last word. A stop ends the wait at once. The limits of a day, a request of unknown size, and a limit of zero still end the answer.
+
+A person can also set an own limit for a month (setting `limit.month-usd`, in dollars). It is a wish and no signed rule: it never lifts a limit of this file. AMC adds up the catalog prices in the signed requests since the first day of the month, by the calendar of the computer, for the chats of that person in this workspace. A chat of the page belongs to the account that started it, and one of the terminal to the owner of the computer. A chat takes no message once the month is used up, and an answer stops after the step that passes what was left when its program started. Several chats at once can pass the limit by their last answers. Chats with an AI on this computer or in a plan are not counted and go on. Work without a person and `amc acp` in an editor are not held by it.
+
+`nearest: { what, percent }` in the budget status names the fullest limit of the day. A number that AMC cannot count is left out and is not shown as zero.
 
 An operator can explicitly set `budgets.perAgent.<agent>.unknownTokenUsage` to `ALLOW_WITH_WARNING` and sign the reviewed policy to allow further dispatch with incomplete usage. Request allowances still apply, uncertainty remains visible in status, and this setting does not provide a hard token or cost cap. `nativeAdmissionPolicy` reports the effective choice alongside the token and cost threshold semantics.
 

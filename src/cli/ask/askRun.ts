@@ -7,10 +7,12 @@ import { join, resolve } from "node:path";
 import { Command } from "commander";
 import inquirer from "inquirer";
 import { resolveAgentId } from "../../fleet/paths.js";
-import { chatCommandLimits, chatDefaults, usualThinking } from "../../setup/nativeChatDefaults.js";
+import { chatCommandLimits, chatDefaults, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
 import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { homeFolder } from "../../setup/homeFolder.js";
+import { monthStop, withMonth } from "../../studio/personMonth.js";
+import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { openKeptFolder } from "../../vault/keptFolder.js";
 import { rememberNobodyHere } from "../../vault/nobodyHere.js";
 import { interactiveOperator } from "../../vault/operatorContext.js";
@@ -180,10 +182,10 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const address = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
     ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...address }, setupDeps(host.error, person()));
     assertWayOut(folder, ai);
-    const { tools, maxTokens } = chatDefaults(folder, ai.provider, ai.model);
+    const { tools, maxTokens } = chatDefaults(folder, ai.provider, ai.model, opts.set);
     assertForOneStart(opts.set, { thinking: false }, { ...ai, tools });
-    const start = { ...(earlier === null ? {} : { forkFrom: earlier.id }), ...(opts.set === undefined ? {} : { set: opts.set }) };
-    const { flags } = usualThinking(folder, start, { ...ai, tools });
+    const chosen = { ...(earlier === null ? {} : { forkFrom: earlier.id }), ...(opts.set === undefined ? {} : { set: opts.set }), ...(opts.stop === undefined ? {} : { stop: opts.stop }) };
+    const { flags } = usualThinking(folder, chosen, { ...ai, tools }), limits = usualLimits(folder, chosen, { ...ai, tools });
     if (shape !== null) {
       const { value, problem, result: end } = await askForShape({ folder, agentId, ai, question, shape, route: address, maxTokens: Number(maxTokens),
         flags, ...(images.length === 0 ? {} : { images }) });
@@ -197,8 +199,8 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     }
     const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
       ...(opts.baseUrl === undefined ? [] : ["--base-url", opts.baseUrl]), ...(opts.credential === undefined ? [] : ["--credential", opts.credential]),
-      "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, start) }),
-      ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...images.flatMap(file => ["--image", file]), ...(opts.stop ?? []).flatMap(limit => ["--stop", limit])],
+      "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches({ ...flags, ...chatCommandLimits(folder, chosen), ...limits, maxSteps: usualSteps(folder, opts.set === undefined ? {} : { set: opts.set }, ai.provider), stop: withMonth(limits.stop, monthStop(folder, terminalPerson(folder), ai, null)) }),
+      ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...images.flatMap(file => ["--image", file])],
       question, opts, host, answer, agentId);
     result = answer.result(exitCode);
     if (opts.json) host.write(askJson(ai, result, undefined, answer.notes(exitCode).join(" ") || null));

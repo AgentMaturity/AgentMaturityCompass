@@ -24,7 +24,11 @@ import { AdapterRegistry, type LlmRouteConfig } from "../llm/adapter/adapterRegi
 import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
 import { DEFAULT_MAX_DELAY_MS } from "../llm/retryPolicy.js";
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
+import { parseRunLimits, priorTokensOf } from "../agent/runLimits.js";
+import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { sessionTokenCounts } from "../session/sessionTokenCounts.js";
 import type { AgentSessionInit } from "../agent/agentSession.js";
+import { recordedSteps, USUAL_STEPS } from "../agent/answerSteps.js";
 import { resolveCompactionConfig } from "../agent/compaction/promptPressure.js";
 import type { CompactionConfig } from "../agent/loopTypes.js";
 import { isActionClass } from "../governor/actionCatalog.js";
@@ -52,6 +56,7 @@ import { forkSession } from "../session/sessionResume.js";
 import { nativeStartNotice } from "../session/nativeSessionService.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { ACP_MAX_TURN_UPDATE_BYTES } from "./acpCommittedUpdates.js";
+import { MAX_CHAT_LINE_BYTES, MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import type { AcpSink } from "./acpConnection.js";
 import { acpAskUserAnswerer } from "./acpAskUser.js";
 import { keptChats } from "./acpSessionList.js";
@@ -133,6 +138,8 @@ export interface AcpStdioInit {
   readonly baseUrl?: string;
   readonly credential?: string;
   readonly systemPrompt: string;
+  /** `--input-bytes`: the longest line the client may send. Studio asks for more room, for long messages and pictures. */
+  readonly inputBytes?: number;
   /** Review digest for the one-turn Studio example. Only the two reviewed messages may be model-visible. */
   readonly trialReview?: string;
   readonly detachedTask?: string;
@@ -189,6 +196,8 @@ export interface AcpStdioInit {
   readonly retryMaxDelay?: string;
   readonly retryMaxProviderDelay?: string;
   readonly maxSteps?: number;
+  /** `--stop`: limits of the run, in no digest (src/agent/runLimits.ts). A chat that goes on counts what it used before. */
+  readonly stop?: readonly string[];
   /** Operator-declared automatic compaction, fixed at startup like the step bound. */
   readonly compaction?: Partial<CompactionConfig>;
   /** Operator composition only: must implement authenticated inherited model context. */
@@ -298,8 +307,13 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const toolScope = init.expectedToolsDigest === undefined ? {} :
     { expectedToolsDigest: init.expectedToolsDigest, ...(toolNames ? { toolNames } : {}) };
   const maxTokens = init.maxTokens ?? 512;
-  const maxSteps = init.maxSteps ?? (init.providerId === STUB_PROVIDER_ID ? 2 : 8);
+  const maxSteps = init.maxSteps ?? (init.providerId === STUB_PROVIDER_ID ? 2 : USUAL_STEPS);
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000 || !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 1024) throw new Error("ACP token/step limits are outside the supported positive integer bounds.");
+  const stop = parseRunLimits(init.stop);
+  if (!stop.ok) throw new Error(stop.reason);
+  if (stop.conditions.length > 0 && (init.trialReview !== undefined || init.detachedTask !== undefined)) throw new Error("--stop needs an interactive chat.");
+  if (init.inputBytes !== undefined && (!Number.isSafeInteger(init.inputBytes) || init.inputBytes < MAX_WIRE_LINE_BYTES || init.inputBytes > MAX_CHAT_LINE_BYTES))
+    throw new Error(`--input-bytes must be a whole number from ${MAX_WIRE_LINE_BYTES} to ${MAX_CHAT_LINE_BYTES}.`);
   if (init.trialReview !== undefined && (!/^[0-9a-f]{64}$/.test(init.trialReview) || !init.steeringTaskId ||
     !init.initiator?.startsWith("LOCAL_USER:") || init.credentialsMode !== "operator-only" || tools !== "none" ||
     maxSteps !== 1 || maxTokens !== 1024 || init.maxRetries !== "0" || init.compaction || init.askUser || init.webSearchSearxng ||
@@ -389,9 +403,20 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     ...(init.trialReview ? { review: { digest: init.trialReview, provider: route.providerId, model: init.model ?? null,
       initiator: init.initiator!, systemPrompt: init.systemPrompt } } : {}),
     ...(init.steeringTaskId === undefined ? {} : { taskId: init.steeringTaskId }) });
+  const compositionWith = (steps: number): string => sha256Hex(JSON.stringify({ surface: "acp-native", provider: route.providerId, model: route.models?.[0], tools: init.tools ?? tools, maxTokens, maxSteps: steps, approval, ...modeIdentity, mcp: mcpIdentity,
+    ...(init.trialReview === undefined ? {} : { trialReview: init.trialReview }),
+    ...(init.detachedTask === undefined ? {} : { detachedTask: init.detachedTask, recovery: "text-only", journal: "all", literalTask: true,
+      approvalFloor: "surface-and-tool", failedCall: "halt", system: sha256Hex(init.systemPrompt) }),
+    ...(init.askUser === true ? { askUser: "acp-client" } : {}), ...(webSearchProvider === undefined ? {} : { webSearch: webSearchProvider.origin }),
+    ...(route.providerId === "deepseek" ? { params: requestParams } : {}),
+    ...(validation === undefined ? {} : { validation }), ...(compaction === undefined ? {} : { compaction }),
+    ...toolScope }));
+  // A chat that began before AMC had the larger number goes on with its own. A number that somebody named stands as it is.
+  const stepsOf = (sessionId: string): number => init.maxSteps !== undefined || route.providerId === STUB_PROVIDER_ID ? maxSteps
+    : recordedSteps(init.workspace, sessionId, "compositionDigest", compositionWith) ?? maxSteps;
   /** A private chat gets no lines. The check of lines that a chat was given before stays. */
   const personIn = ({ part, stops }: AboutYouInChat): AboutYouInChat => ({ stops, ...(part && !init.privateChat ? { part } : {}) });
-  const sessionOptions = (params: { sessionId: string; workspace: string; agentId: string }, lease = sessionLease()): AgentSessionInit & { sessionId: string } =>
+  const sessionOptions = (params: { sessionId: string; workspace: string; agentId: string }, lease = sessionLease(), steps = stepsOf(params.sessionId)): AgentSessionInit & { sessionId: string } =>
     ({
       workspace: params.workspace,
       sessionId: params.sessionId,
@@ -424,19 +449,12 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       ...(init.trialReview ? { rowStamp: { reviewedExample: true } } : {}),
       ...(init.detachedTask === undefined ? {} : { journalAllCalls: true }),
       harnessVersion: amcVersion,
-      compositionDigest: sha256Hex(JSON.stringify({ surface: "acp-native", provider: route.providerId, model: route.models?.[0], tools: init.tools ?? tools, maxTokens, maxSteps, approval, ...modeIdentity, mcp: mcpIdentity,
-        ...(init.trialReview === undefined ? {} : { trialReview: init.trialReview }),
-        ...(init.detachedTask === undefined ? {} : { detachedTask: init.detachedTask, recovery: "text-only", journal: "all", literalTask: true,
-          approvalFloor: "surface-and-tool", failedCall: "halt", system: sha256Hex(init.systemPrompt) }),
-        ...(init.askUser === true ? { askUser: "acp-client" } : {}), ...(webSearchProvider === undefined ? {} : { webSearch: webSearchProvider.origin }),
-        ...(route.providerId === "deepseek" ? { params: requestParams } : {}),
-        ...(validation === undefined ? {} : { validation }), ...(compaction === undefined ? {} : { compaction }),
-        ...toolScope })),
+      compositionDigest: compositionWith(steps),
       policyDigest: sha256Hex(JSON.stringify({ tools: init.tools ?? tools, signedTools: tools === "workspace" ? loadVerifiedToolsConfigSnapshot(params.workspace).digestSha256 : null, approval, ...modeIdentity, mcp: mcpIdentity,
         ...(validation === undefined ? {} : { validation }),
         ...toolScope })),
       ...(mode ? { composedApproval: mode } : {}),
-      tools, maxSteps, ...shellOptIn, commandLimits: init.commandLimits, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
+      tools, maxSteps: steps, ...shellOptIn, commandLimits: init.commandLimits, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
       ...(validation === undefined ? {} : { validation }), ...lease,
       // `agent` exists by the time any session is composed; its connection carries the client request.
       ...(init.askUser === true ? { askUser: acpAskUserAnswerer({ workspace: params.workspace, request: (method, body, signal) => agent.connection.request(method, body, signal) }) } : {}),
@@ -451,7 +469,10 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     ...(init.reviewerSessionTokenFile === undefined ? {} : { reviewer: { tokenFile: init.reviewerSessionTokenFile, ...(init.reviewerReason === undefined ? {} : { reason: init.reviewerReason }) } }),
     log: message => stderr.write(`amc acp: ${message}\n`) });
   const claimant = { pid: process.pid, hostId: hostname(), bootId: randomUUID(), startedAt: Date.now() };
-  const nativeSession = (session: AgentSessionInit & { sessionId: string }, signal: AbortSignal, resumed: boolean, approvalRaised?: AcpApprovalRaisedHook) => prepareAcpNativeSession({
+  const nativeSession = (session: AgentSessionInit & { sessionId: string }, signal: AbortSignal, resumed: boolean, approvalRaised?: AcpApprovalRaisedHook) => {
+    if (stop.conditions.length > 0) session = { ...session, runLimits: { limits: stop.limits, ...(resumed && stop.limits.maxTotalTokens !== undefined
+      ? priorTokensOf(sessionTokenCounts(loadSessionEventHistory({ workspace: session.workspace, sessionId: session.sessionId, agentId: session.agentId }).events)) : {}) } };
+    return prepareAcpNativeSession({
     // The original signed identity pins this recovery rule. A replacement writer can only summarize prior work.
     session: resumed && init.detachedTask ? recoveryOnly(session) : session, signal, ...(resumed ? { claimant } : {}),
     ...(approval && !(resumed && init.detachedTask) ? { approval } : {}), ...(mcp.length ? { mcp: mcp.map(entry => entry.config) } : {}),
@@ -462,6 +483,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       if (approvalRaised) approvalRaised(session.sessionId, event);
       else stderr.write(`amc acp: signed approval pending: ${event.approvalRequestId}\n`);
     } });
+  };
   /**
    * Both fork operations acquire the lease before opening a child. Standard fork
    * inherits supported verified context; the explicit legacy operation records
@@ -490,6 +512,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     promptRoute: registry.pin({ providerId: route.providerId, model: route.models?.[0] ?? "" }),
     orderedImageInput: true,
     audioInput: true,
+    ...(init.inputBytes === undefined ? {} : { inputBytes: init.inputBytes }),
     forkSessionFactory: params => init.forkSessionFactory === undefined
       ? forkNative(params, true) : init.forkSessionFactory({ ...params, ...sessionLease() }),
     lineageForkFactory: params => forkNative(params, params.words !== undefined),

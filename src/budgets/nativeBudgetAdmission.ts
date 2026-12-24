@@ -1,3 +1,4 @@
+import { bytesWithoutPictures } from "./pictureTokens.js";
 import { randomUUID } from "node:crypto";
 import { searchFee, searchLimit } from "../llm/web/webLimits.js";
 import { agentNumbers, ownNumber } from "../governor/agentDailyLimit.js";
@@ -70,9 +71,9 @@ function localStubDispatch(headerJson: string | undefined, dispatch: NativeBudge
 const ASSUMED_ANSWER_TOKENS = 50_000;
 const CHOOSE_THEIR_LENGTH: ReadonlySet<string> = new Set(["chatgpt", "helper-codex"]);
 
-function assumedTokens(headerJson: string | undefined, body: Buffer): number | null {
+function assumedTokens(headerJson: string | undefined, { body, url }: NativeBudgetDispatch): number | null {
   const header = headerJson === undefined ? null : parseRequestHeaderMeta(headerJson);
-  return header && CHOOSE_THEIR_LENGTH.has(header.providerId) ? body.length + ASSUMED_ANSWER_TOKENS : null;
+  return header && CHOOSE_THEIR_LENGTH.has(header.providerId) ? bytesWithoutPictures(body, JSON.parse(body.toString("utf8")), url) + ASSUMED_ANSWER_TOKENS : null;
 }
 
 type Spend = { kind: "llm"; nativeSessionId: string; headerEventId: string } |
@@ -139,7 +140,7 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
         if (usage.minute.llmTokens >= budget.perMinute.maxLlmTokens) {
           throw new NativeBudgetRefusal(capRefusal(`native model token budget exhausted: ${usage.minute.llmTokens} of ${budget.perMinute.maxLlmTokens} tokens counted in the last minute`, owner, false));
         }
-        if (!stub && dispatch) ceiling = requestTokenCeiling(dispatch.body) ?? assumedTokens(header?.meta_json, dispatch.body);
+        if (!stub && dispatch) ceiling = requestTokenCeiling(dispatch.body, dispatch.url) ?? assumedTokens(header?.meta_json, dispatch);
         if (stub) usd = { usdExposure: LOCAL_STUB_USD_EXPOSURE };
         else if (budget.daily.maxCostUsd !== null) {
           if (usage.daily.llmUnreservedCostRequests > 0) throw new NativeBudgetRefusal("USD exposure is unknown for a prior dispatch without a price reservation");

@@ -69,7 +69,7 @@ export async function readNoted() {
         return [{ ...known, busy: true, agent, at: noted().find((one) => one.id === id)?.at ?? Date.now(), asks: task.approvals?.length > 0 }];
       }
       unnote(id);
-      return known ? [{ ...known, ok: !endedBadly(task) && !["stopped", "failed"].includes(task.state) && task.turnEndReason !== "cancelled",
+      return known ? [{ ...known, ok: !endedBadly(task) && !task.stop && !["stopped", "failed"].includes(task.state) && task.turnEndReason !== "cancelled",
         needs: Boolean(task.handed) }] : [];
     });
   }));

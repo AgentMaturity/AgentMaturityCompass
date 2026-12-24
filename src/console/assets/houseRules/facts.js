@@ -1,10 +1,14 @@
 import { time } from "../self/facts.js";
 
 export const rules = {
-  asks: { title: "Questions to an AI in one day", question: "How often may one agent ask an AI in one day?", choices: [100,250,500,1000] },
-  small: { title: "Small changes in one day", question: "How many small changes may one agent make in one day?", choices: [20,50,100] },
-  big: { title: "Bigger changes in one day", question: "How many bigger changes may one agent make in one day?", choices: [2,5,10] }
+  asks: { title: "Questions to an AI in one day", question: "How often may one agent ask an AI in one day?", choices: [500,1000,5000] },
+  small: { title: "Small changes in one day", question: "How many small changes may one agent make in one day?", choices: [50,200,1000] },
+  big: { title: "Commands and bigger changes in one day", question: "How many commands and bigger changes may one agent make in one day?", choices: [5,50,300] },
+  tokens: { title: "Tokens in one day", question: "How many tokens may one agent use in one day?", choices: [5e6,20e6,100e6,500e6] }
 };
+
+export const least = key => key === "asks" || key === "tokens" ? 1 : 0;
+export const number = n => n >= 1e6 && n % 1e6 === 0 ? `${(n / 1e6).toLocaleString("en-GB")} million` : n.toLocaleString("en-GB");
 
 export function common(house) {
   const entry = house?.limits;
@@ -14,16 +18,17 @@ export function common(house) {
 export function limits(config) {
   const daily = config?.budgets?.perAgent?.default?.daily;
   if (!daily) return {};
-  return { asks: daily.maxLlmRequests, small: daily.maxToolExecutes?.WRITE_LOW, big: daily.maxToolExecutes?.WRITE_HIGH };
+  return { asks: daily.maxLlmRequests, tokens: daily.maxLlmTokens, small: daily.maxToolExecutes?.WRITE_LOW, big: daily.maxToolExecutes?.WRITE_HIGH };
 }
 
 export function change(config, key, value) {
-  if (!Object.hasOwn(rules, key) || !Number.isSafeInteger(value) || value < (key === "asks" ? 1 : 0))
+  if (!Object.hasOwn(rules, key) || !Number.isSafeInteger(value) || value < least(key))
     throw new RangeError("This number does not work here.");
   const { budgets } = config;
   const updated = structuredClone(budgets.perAgent.default);
   const { daily } = updated;
   if (key === "asks") daily.maxLlmRequests = value;
+  else if (key === "tokens") daily.maxLlmTokens = value;
   else daily.maxToolExecutes[key === "small" ? "WRITE_LOW" : "WRITE_HIGH"] = value;
   return { ...config, budgets: { ...budgets, perAgent: { ...budgets.perAgent, default: updated } } };
 }
@@ -64,7 +69,7 @@ export function lastSet(set) {
 export function limitRows(settings) {
   if (!settings) return [];
   const num = value => Number.isFinite(value) ? value.toLocaleString("en-GB", { maximumFractionDigits: 12 }) : "Not known";
-  const names = { READ_ONLY: "Reading", WRITE_LOW: "Small changes", WRITE_HIGH: "Bigger changes", DEPLOY: "Going live",
+  const names = { READ_ONLY: "Reading", WRITE_LOW: "Small changes", WRITE_HIGH: "Commands and bigger changes", DEPLOY: "Going live",
     NETWORK_EXTERNAL: "Messages to the outside", DATA_EXPORT: "Files sent out", SECURITY: "Security", FINANCIAL: "Money", IDENTITY: "Identity" };
   return [["Questions to an AI", num(settings.questionsPerDay), num(settings.questionsPerMinute)],
     ["Tokens", num(settings.tokensPerDay), num(settings.tokensPerMinute)],

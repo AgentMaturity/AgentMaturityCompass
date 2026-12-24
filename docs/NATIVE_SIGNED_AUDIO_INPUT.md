@@ -44,14 +44,14 @@ security inspection, semantic speech validation or provider qualification**.
 Model-specific modality support must be independently established; adapter
 selection does not prove that every model accepts this input.
 
-Native limits: eight audio files, eight images, 256 ordered parts, 4 MiB per audio,
+Native limits: eight audio files, twenty images, 256 ordered parts, 4 MiB per audio,
 8 MiB combined original image/audio bytes. Text and the canonical inbox envelope
 have a 16 MiB bound. Gemini2 applies media limits across its complete model-visible
 history and an independent 32 MiB request-body bound. No truncation or upload is
 performed to fit a limit.
 
 **Lower surface limits remain.** ACP ingress/public-client submission is 256 KiB
-per JSON line including metadata/base64. ACP history preflight is 900,000 bytes
+per JSON line including metadata/base64, or up to 12 MiB with `--input-bytes`. ACP history preflight is 900,000 bytes
 per update and 8 MiB aggregate. A valid larger native/CLI input can therefore be
 refused by ACP submission or load. Whole history preflight precedes any replay
 prefix. Audio did not widen those existing transport/output bounds.

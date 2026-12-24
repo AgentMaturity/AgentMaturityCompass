@@ -511,6 +511,21 @@ test("real stub turns are committed once, survive release/restart/resume and col
   expect(readFileSync(join(root, ".amc", "studio-native-tasks", `${task.taskId}.json`), "utf8")).not.toContain(request.prompt);
 }, 90_000);
 
+test("200 KB of words reach the program of a chat word for word, and the record gives them back after a restart", async () => {
+  const s = service(), long = "Zeile für Zeile, \"wörtlich\".\n".repeat(6_500).trim(), sent = input(long);
+  expect(Buffer.byteLength(long, "utf8")).toBeGreaterThan(200_000);
+  const words = (at: NativeTaskService, id: string) => at.poll(actor, id).events.filter(event => event.kind === "user").map(event => event.text === long);
+  let task = await idle(s, (await s.start(actor, sent)).taskId);
+  expect(words(s, task.taskId)).toEqual([true]);
+  await s.turn(actor, task.taskId, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: long });
+  task = await idle(s, task.taskId);
+  await s.release(actor, task.taskId, 2); await s.close();
+  const restarted = service();
+  task = await restarted.resume(actor, task.taskId, 2);
+  expect([task.state, words(restarted, task.taskId)]).toEqual(["idle", [true, true]]);
+  expect(readFileSync(join(root, ".amc", "studio-native-tasks", `${task.taskId}.json`), "utf8")).not.toContain("Zeile");
+}, 90_000);
+
 test("owner/selected-agent/demo and stale submission boundaries refuse without extra native requests", async () => {
   const s = service(), request = input();
   const task = await s.start(actor, request); await idle(s, task.taskId);

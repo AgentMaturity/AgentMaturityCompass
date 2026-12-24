@@ -92,6 +92,13 @@ export function parseRunLimits(conditions: readonly string[] | undefined): RunLi
   return { ok: true, limits: Object.freeze({ ...limits }), conditions: Object.freeze(snapshot) };
 }
 
+/** The `--stop` conditions that somebody typed, and those of `usual` that name something else: a limit in minutes takes no limit in dollars away. */
+export function joinStops(typed: readonly string[] | undefined, usual: readonly string[] | undefined): readonly string[] | undefined {
+  if (typed === undefined || usual === undefined) return typed ?? usual;
+  const named = new Set(typed.map(one => one.split(":")[0]));
+  return [...typed, ...usual.filter(one => !named.has(one.split(":")[0]))];
+}
+
 /** `max-cost-usd:D` and the stricter-only guard forms; null when `condition` is none of them. Mutates `limits` on "ok". */
 function parseSpecialLimit(condition: string, limits: { -readonly [K in keyof RunLimits]: RunLimits[K] }): "ok" | string | null {
   const cost = /^max-cost-usd:((?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,6})?)$/.exec(condition);
@@ -183,10 +190,13 @@ export class RunLimitTracker {
     return this.breached;
   }
 
-  /** Whether session turn `turn` may open. A session already past its cost limit (or with a request of unknown cost) opens none. */
+  /** Whether session turn `turn` may open. A session already past its token or cost limit (or with a request of unknown cost) opens none. */
   turnAllowed(turn: number): RunLimitBreach | null {
     if (this.recordCost() !== null) return this.breached;
-    if (this.limits.maxTurns !== undefined && turn > this.limits.maxTurns) {
+    if (this.limits.maxTotalTokens !== undefined && this.tokens > this.limits.maxTotalTokens) {
+      this.breached = { kind: "limit", condition: "max-tokens", bound: this.limits.maxTotalTokens };
+    }
+    else if (this.limits.maxTurns !== undefined && turn > this.limits.maxTurns) {
       this.breached = { kind: "limit", condition: "max-turns", bound: this.limits.maxTurns };
     }
     return this.breached;

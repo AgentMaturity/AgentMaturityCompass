@@ -4,6 +4,7 @@ import { eventMeta } from "../claims/evidenceProvenance.js";
 import { loadOpsPolicy } from "../ops/policy.js";
 import { killSwitchStatus } from "../runtime/killSwitch.js";
 import { readEventPayload } from "../session/eventPayload.js";
+import { readPersonWords } from "../session/spill/spillInput.js";
 import type { EvidenceEvent } from "../types.js";
 import { opened, type RecordReader } from "./recordList.js";
 import { name, object, accountEvent, type Fields } from "./recordWords.js";
@@ -156,7 +157,8 @@ export function describeRecord(reader: RecordReader, window: RecordWindow): Reco
   const text = read.status === "ok" || tooLong ? "kept" : read.status === "pruned" ? "removed"
     : read.status === "tampered" ? "changed" : read.reason === "payload-key-unavailable" ? "locked" : "missing";
   const allowed = reader.canReadContent(record.type);
-  const words = read.status === "ok" && read.bytes.length ? read.bytes.toString("utf8") : undefined;
+  const whole = read.status === "ok" && record.type === "user/message" ? readPersonWords(reader.workspace, row, undefined, read) : read;
+  const words = whole.status === "ok" && whole.bytes.length ? whole.bytes.toString("utf8") : undefined;
   let content: Fields = {};
   if ((record.type === "FLEET_AGENT_FROZEN" || record.type === "FLEET_AGENT_FREEZE_LIFTED") && words) {
     try { content = object(JSON.parse(words)); } catch { /* old text */ }

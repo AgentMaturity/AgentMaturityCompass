@@ -17,6 +17,7 @@ import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
 import { trialContext, trialReview } from "../src/studio/nativeTrial.js";
 import { NativeTaskDescriptors, nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
 import * as projection from "../src/studio/nativeTaskProjection.js";
+import * as profile from "../src/leases/regulatedProfile.js";
 import * as approvalEngine from "../src/approvals/approvalEngine.js";
 import { projectNativeRunUsage } from "../src/agent/nativeRunUsage.js";
 import type { NativeTaskActor, NativeTaskInputPart, NativeTaskService, NativeTaskStartRequest } from "../src/studio/nativeTaskTypes.js";
@@ -77,7 +78,7 @@ beforeEach(() => {
   current = { plans: [], usage: { ...usage, issueCount: issues.length }, history: { status: "authenticated", backend: "sqlite", headEventHash: "a".repeat(64), eventCount: 1,
       message: "Synthetic unit-test projection, not evidence acceptance" }, storeHeadEventHash: "a".repeat(64),
     validation: { status: "not-requested", turn: null, configSha256: null, checks: [] }, validationOutputs: [], events: [], messages: new Map(), writers: new Map(),
-    nextCursor: 0, firstCursor: 1, droppedEvents: 0, ending: null, endingId: null, endingTurn: null, lastCheck: undefined, closed: false, approvals: [], approvalError: null };
+    nextCursor: 0, firstCursor: 1, droppedEvents: 0, ending: null, endingId: null, endingTurn: null, spentUsd: null, memory: { size: null, used: null, shortened: [], long: [], placed: null }, lastCheck: undefined, closed: false, approvals: [], approvalError: null };
   vi.spyOn(projection, "readNativeTaskProjection").mockImplementation(() => current);
   vi.spyOn(AMCNativeClient, "start").mockImplementation(async () => {
     const value = client(); clients.push(value); return value as unknown as AMCNativeClient;
@@ -230,8 +231,8 @@ describe("P10 native task media lifecycle", () => {
       const s = service(), started = await s.start(actor, input());
       pending[0]!.cancel.mockImplementation(() => { current = { ...current, ending: "interrupted", endingId: `synthetic-ending-${++serial}` }; pending[0]!.settled = true; pending[0]!.resolve(); });
       current = { ...current, approvals: [stranded()] };
-      await vi.advanceTimersByTimeAsync(60 * 60_000);
-      await vi.waitFor(() => expect(s.poll(actor, started.taskId).task.error).toBe("AMC ends the program behind a chat after one hour, so the answer that was being written was stopped. "
+      await vi.advanceTimersByTimeAsync(180 * 60_000);
+      await vi.waitFor(() => expect(s.poll(actor, started.taskId).task.error).toBe("AMC ends the program behind a chat after 3 hours, so the answer that was being written was stopped. "
         + "Approval request apprreq_stranded was withdrawn. Send a message to go on. The action is asked for again."));
       expect(withdrawn).toEqual(["apprreq_stranded"]);
     } finally { vi.useRealTimers(); }
@@ -250,7 +251,7 @@ describe("P10 native task media lifecycle", () => {
       const close = clients[0]!.close;
       clients[0]!.close = vi.fn(async () => { if (!pending[0]!.settled) { pending[0]!.settled = true; pending[0]!.reject(new Error("native client closed")); } await close(); });
       current = { ...current, approvals: [stranded()] };
-      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      await vi.advanceTimersByTimeAsync(180 * 60_000);
       await vi.waitFor(() => expect(s.poll(actor, started.taskId).task.error).toBe("The native writer did not release cleanly. Inspect signed evidence before attempting recovery. "
         + "Approval request apprreq_stranded was withdrawn."), { timeout: 15_000 });
       expect(withdrawn).toEqual(["apprreq_stranded"]);
@@ -459,11 +460,11 @@ describe("P10 native task media lifecycle", () => {
   });
 
   // One answer stopped at 1,024 tokens and after two minutes, whatever model the person had chosen.
-  test("a chat may ask for 16,384 tokens and ten minutes, and without a number it gets what the terminal gives the same model", async () => {
+  test("a chat may ask for 16,384 tokens and works for an hour, and without a number it gets what the terminal gives the same model", async () => {
     const s = service();
     const ask = (provider: NativeTaskStartRequest["provider"], extra: { model?: string; maxTokens?: number } = {}): NativeTaskStartRequest =>
       ({ clientRequestId: randomUUID(), agentId: "default", provider, tools: "none", prompt: "hello", ...extra });
-    expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000 });
+    expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 256, steps: 64, maxTokens: 16_384, turnTimeoutMs: 3_600_000, lifetimeMs: 10_800_000 });
     await expect(s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 16_385 }))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
     expect((await s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 16_384 }))).maxTokens).toBe(16_384);
     for (const [provider, model] of [["openai", "gpt-4o-mini"], ["openai", "a-model-the-catalog-does-not-know"], ["stub", undefined]] as const) {
@@ -472,9 +473,9 @@ describe("P10 native task media lifecycle", () => {
       expect(new NativeTaskDescriptors(root).read(task.taskId)?.maxTokens).toBe(task.maxTokens);
       const options = vi.mocked(AMCNativeClient.start).mock.calls.at(-1)![0];
       expect(options.maxTokens).toBe(task.maxTokens);
-      // Ten minutes are for the answer alone. A start or a release that hangs is still given up after two.
+      // An hour is for the answer alone. A start or a release that hangs is still given up after two.
       expect(options.timeoutMs).toBe(120_000);
-      expect(studioTurn(options).turnTimeoutMs).toBe(600_000);
+      expect(studioTurn(options).turnTimeoutMs).toBe(3_600_000);
     }
   });
 
@@ -632,13 +633,29 @@ describe("a chat goes on without a button", () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     try {
       const s = service(), id = await chat(s);
-      for (const revision of [1, 2, 3]) { await vi.advanceTimersByTimeAsync(14 * MINUTE); await say(s, id, revision); await answered(s, id); }
-      expect(clients).toHaveLength(1); // 42 minutes old: 18 are left
-      await vi.advanceTimersByTimeAsync(12 * MINUTE);
-      expect(await say(s, id, 4)).toMatchObject({ state: "running", revision: 5, runtimeStopsAt: expect.any(Number) });
+      for (let revision = 1; revision <= 8; revision += 1) { await vi.advanceTimersByTimeAsync(14 * MINUTE); await say(s, id, revision); await answered(s, id); }
+      expect(clients).toHaveLength(1); // 112 minutes old: 68 are left
+      await vi.advanceTimersByTimeAsync(9 * MINUTE);
+      expect(await say(s, id, 9)).toMatchObject({ state: "running", revision: 10, runtimeStopsAt: expect.any(Number) });
       expect(clients).toHaveLength(2); expect(clients[0]!.session.release).toHaveBeenCalledOnce();
-      expect(s.poll(actor, id).task.runtimeStopsAt! - Date.now()).toBeGreaterThan(50 * MINUTE);
+      expect(s.poll(actor, id).task.runtimeStopsAt! - Date.now()).toBeGreaterThan(170 * MINUTE);
     } finally { vi.useRealTimers(); }
+  });
+
+  test("an answer that worked for its whole time says how long that was, also under a signed plan with a shorter pass", async () => {
+    const worked = async (s: NativeTaskService) => {
+      const { taskId, runtimeStopsAt } = await s.start(actor, text()), options = vi.mocked(AMCNativeClient.start).mock.lastCall![0];
+      const { turnTimeoutMs, cancelOnWorkLimit } = studioTurn(options);
+      cancelOnWorkLimit!();
+      const { state, error } = s.poll(actor, taskId).task;
+      return { state, error, turnTimeoutMs, life: Math.round((runtimeStopsAt! - Date.now()) / MINUTE) };
+    };
+    const words = (time: string) => `The answer worked for ${time}, so AMC stopped it. What was written stays. Send a message to go on.`;
+    expect(await worked(service())).toEqual({ state: "cancel-requested", error: words("60 minutes"), turnTimeoutMs: 60 * MINUTE, life: 180 });
+    vi.spyOn(profile, "regulatedLeaseProfile").mockReturnValue({ regulated: false, maxLeaseTtlMs: 60 * MINUTE, verified: true });
+    const s = service();
+    expect((await s.configuration(actor)).limits).toMatchObject({ turnTimeoutMs: 20 * MINUTE, lifetimeMs: 60 * MINUTE });
+    expect(await worked(s)).toEqual({ state: "cancel-requested", error: words("20 minutes"), turnTimeoutMs: 20 * MINUTE, life: 60 });
   });
 
   test("once for two pages that write at the same time, and the second is told what happens", async () => {
@@ -657,7 +674,7 @@ describe("a chat goes on without a button", () => {
     const s = service(), id = await chat(s);
     await s.release(actor, id, 1);
     await expect(say(s, id, 2)).rejects.toMatchObject({ code: "NATIVE_STALE_REVISION" });
-    await expect(s.turn(actor, id, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "x".repeat(20_000) })).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
+    await expect(s.turn(actor, id, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "x".repeat(262_145) })).rejects.toMatchObject({ code: "NATIVE_INPUT_TOO_LARGE" });
     const open = await chat(s);
     current = { ...current, closed: true };
     expect((await s.verify(actor, open, 1)).state).toBe("closed");

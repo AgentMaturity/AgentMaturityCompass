@@ -16,7 +16,7 @@ export function folderStartedEmpty(workspace: string): boolean {
   catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT"; }
 }
 import { captureMatureWorkspaceInitialization } from "./workspaceMatureInitialization.js";
-import { initWorkspace, type InitWorkspaceOptions } from "./workspace.js";
+import { initWorkspace, startsWithWorkingRules, type InitWorkspaceOptions } from "./workspace.js";
 import { keysetDeclared } from "./keys/keyset.js";
 import { captureWorkspaceColdOrgPrerequisites } from "./workspaceColdOrgPrerequisites.js";
 
@@ -37,7 +37,7 @@ export async function initWorkspaceAsync(input: InitWorkspaceOptions = {}, conse
     if (!folderAlreadyInitialised(workspace)) noteFolderInitialisedWithoutConsent(workspace);
     const mature = captureMatureWorkspaceInitialization(matureWorkspace, { ...options, workspacePath: matureWorkspace });
     initialized = mature !== null ? await mature.initialize()
-      : keysetDeclared(workspace) ? await captureWorkspaceColdOrgPrerequisites(workspace, options.agentId).initializeWorkspace(options) : initWorkspace(options);
+      : keysetDeclared(workspace) ? await captureWorkspaceColdOrgPrerequisites(workspace, options.agentId, startsWithWorkingRules(workspace, options)).initializeWorkspace(options) : initWorkspace(options);
   } finally { release(); }
   // Only the `amc init` handlers add a person's record on top, asking first when the folder has its own files.
   if (consent.recordConsent === true) await askFolderTrust(workspace, startedEmpty, consent.noQuestion === true);

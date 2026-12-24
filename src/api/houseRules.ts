@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import YAML from "yaml";
 import { budgetsPath, budgetsSchema, verifyBudgetsConfigSignature } from "../budgets/budgets.js";
+import { largerNumbers } from "../budgets/largerNumbers.js";
 import { approvalPolicyPath, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { actionPolicyPath, verifiedActionPolicy } from "../governor/actionPolicyStore.js";
 import { inspectToolhubContext } from "../toolhub/toolContext.js";
@@ -28,16 +29,16 @@ function limits(workspace: string) {
   try {
     const bytes = readFileSync(path);
     if (verifyBudgetsConfigSignature(workspace, bytes).valid) {
-      const { perAgent } = budgetsSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown).budgets;
+      const config = budgetsSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown), { perAgent } = config.budgets;
       const common = perAgent.default;
       return { state: "signed" as const, digest: sha256Hex(bytes),
         everyAgent: common ? { questionsPerDay: common.daily.maxLlmRequests, questionsPerMinute: common.perMinute.maxLlmRequests,
           tokensPerDay: common.daily.maxLlmTokens, tokensPerMinute: common.perMinute.maxLlmTokens,
           dollarsPerDay: common.daily.maxCostUsd, actionsPerDay: common.daily.maxToolExecutes } : null,
-        ownNumbers: Object.keys(perAgent).filter(id => id !== "default" && AGENT_ID.test(id)) };
+        ownNumbers: Object.keys(perAgent).filter(id => id !== "default" && AGENT_ID.test(id)), largerNumbers: largerNumbers(workspace, config) };
     }
   } catch { /* A damaged file must not hide the other rules. */ }
-  return { state: unavailable(path), digest: null, everyAgent: null, ownNumbers: [] };
+  return { state: unavailable(path), digest: null, everyAgent: null, ownNumbers: [], largerNumbers: null };
 }
 
 function approvals(workspace: string) {

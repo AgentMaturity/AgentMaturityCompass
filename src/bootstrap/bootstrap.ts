@@ -2,6 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { request as httpRequest, type RequestOptions } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { initWorkspaceAsync } from "../workspaceInitializationAsync.js";
+import { startsWithWorkingRules } from "../workspace.js";
 import { captureWorkspaceColdOrgPrerequisites, type WorkspaceColdOrgPrerequisites } from "../workspaceColdOrgPrerequisites.js";
 import { createVault, getVaultSecret, setVaultSecret, unlockVault, vaultExists, vaultStatus } from "../vault/vault.js";
 import { peopleState } from "../auth/firstPerson.js";
@@ -379,7 +380,7 @@ export async function runBootstrap(options: BootstrapOptions): Promise<Bootstrap
     const mature = keysetDeclared(workspace);
     if (mature && (!pathExists(opsPolicyPath(workspace)) || !pathExists(adaptersConfigPath(workspace)) || !pathExists(canonPath(workspace)) || !pathExists(diagnosticBankPath(workspace)) || !pathExists(assurancePolicyPath(workspace))))
       ensureVault({ ...options, workspace }); // Preserve the selected passphrase gate before any new cold provider request.
-    cold = mature ? captureWorkspaceColdOrgPrerequisites(workspace) : null;
+    cold = mature ? captureWorkspaceColdOrgPrerequisites(workspace, undefined, startsWithWorkingRules(workspace, { startingRules: true })) : null;
     assurance = mature ? captureAssurancePolicyInitialization(workspace, { beforePublish: cold!.assertCurrent }) : null;
     if (mature && !pathExists(opsPolicyPath(workspace))) await initOpsPolicyAsync(workspace, { onlyIfMissing: true, beforePublish: cold!.assertCurrent });
     cold?.assertCurrent();
