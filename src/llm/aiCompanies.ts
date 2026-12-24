@@ -3,7 +3,7 @@
  * keys begin. The web address and the name of the stored key are the ones AMC's own routes use (`nativeRouteDefaults`),
  * so a key can only go where the chats go. Key pages were read on 2026-12-23.
  */
-import { nativeRouteDefaults } from "./nativeRouteDefaults.js";
+import { defaultCredentialRefFor, nativeRouteDefaults } from "./nativeRouteDefaults.js";
 
 export const AI_COMPANY_IDS = ["anthropic", "openai", "gemini", "mistral", "deepseek", "xai", "groq", "openrouter", "together", "fireworks"] as const;
 export type AiCompanyId = typeof AI_COMPANY_IDS[number];
@@ -46,4 +46,14 @@ export function guessCompany(prefix: string): AiCompanyId | null {
 /** The name under which this company's key is stored, the same one every route of AMC reads. */
 export function companyKeyName(id: AiCompanyId): string {
   return nativeRouteDefaults(id)!.defaultCredentialRef!;
+}
+
+/**
+ * Why a key with this name stays here, or null: it is the usual name of one company's key, and the question goes to the
+ * usual address of another one. At an address of their own a person names the key that fits.
+ */
+export function keyOfAnotherCompany(providerId: string, baseUrl: string | undefined, name: string): string | null {
+  const own = defaultCredentialRefFor(providerId, baseUrl);
+  const other = own === null || own === name ? undefined : AI_COMPANIES.find(({ id }) => companyKeyName(id) === name);
+  return other === undefined ? null : `${name} is the usual name of the key for ${other.name}. AMC does not send it to another company. Leave out --credential to use ${own}, or save your key under a name of its own: amc credentials set <NAME>`;
 }

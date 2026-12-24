@@ -44,7 +44,7 @@ export async function beforeCommandUpdate(path: string, command: Command, frontD
   const explicit = service || /^(backup (create|restore)|_studio-daemon|connect hooks )/.test(path);
   const workspace = resolve(explicit && typeof opts.workspace === "string" ? opts.workspace :
     (service && process.env.AMC_WORKSPACE_DIR) || process.cwd());
-  const chats = !path || /^(up|studio start|_studio-daemon|chat|agent-loop (run|chat)|account|console)$/.test(path);
+  const chats = !path || /^(up|studio start|_studio-daemon|chat|ask|review|agent-loop (run|chat)|account|console)$/.test(path);
   const { notice } = probeUpdate(workspace, chats);
   if (!notice) return;
   const previous = process.env.AMC_UPDATE_REVIEW;

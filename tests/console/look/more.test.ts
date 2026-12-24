@@ -108,22 +108,44 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
   }));
 
   test("Delete says what stays, asks first, and opens the next chat", () => {
-    const chats = clinic(), id = [...chats.chats.keys()].at(-1)!;
+    const chats = clinic({ copies: ["The garden in winter"] }), id = [...chats.chats.keys()].at(-1)!;
     return withChat(browser, async ({ page }) => {
       await press(page, "Name, save or remove this chat");
       await box(page).getByRole("button", { name: /^Delete this chat/ }).click();
+      await box(page).getByRole("button", { name: "Delete it" }).waitFor();
       expect(await box(page).innerText()).toContain("AMC keeps a record that a chat took place, without the words.");
+      expect(await box(page).innerText()).toContain("because one was copied from the other: “The garden in winter”.");
       await picture(page, "delete-1440-dark");
       expect(chats.chats.get(id)!.gone).toBeUndefined();
       await box(page).getByRole("button", { name: "Delete it" }).click();
       await page.getByRole("heading", { level: 1, name: "Explain the new vaccine rules" }).waitFor();
       expect(chats.chats.get(id)!.gone).toBe(true);
       expect(await page.locator(".c-open").count()).toBe(4);
+      expect(chats.sent.slice(-2).map(({ path }) => path)).toEqual([`/api/v1/native-tasks/${id}/archive`, `/api/v1/chats/${id}/delete-words`]);
+    }, { chats });
+  });
+
+  test("a chat that AMC has to keep says why and stays open, and a hold that comes later leaves it closed with its words", () => {
+    const held = "This chat is kept because of a legal hold. AMC deleted nothing.", chats = clinic({ keeps: { ask: held } }), id = [...chats.chats.keys()].at(-1)!;
+    return withChat(browser, async ({ page }) => {
+      const wish = async (): Promise<void> => { await press(page, "Name, save or remove this chat"); await box(page).getByRole("button", { name: /^Delete this chat/ }).click(); };
+      await wish();
+      await box(page).getByText(held).waitFor();
+      await picture(page, "delete-kept-1440-dark");
+      expect(await box(page).getByRole("button", { name: "Delete it" }).count()).toBe(0);
+      expect(chats.chats.get(id)!.view.archived).toBe(false);
+      await box(page).getByRole("button", { name: "Close" }).first().click();
+      chats.keeps = { yes: held };
+      await wish();
+      await box(page).getByRole("button", { name: "Delete it" }).click();
+      await expect.poll(() => page.locator("#toast").innerText()).toContain(`The chat is closed for good. ${held}`);
+      expect(chats.chats.get(id)!).toMatchObject({ view: { archived: true } });
+      expect(chats.chats.get(id)!.gone).toBeUndefined();
     }, { chats });
   });
 
   test("an AMC that cannot copy, name or delete words offers none of it, and takes a chat out of the list", () => {
-    const chats = clinic({ later: false }), id = [...chats.chats.keys()].at(-1)!;
+    const chats = clinic({ later: false, marks: null }), id = [...chats.chats.keys()].at(-1)!;
     return withChat(browser, async ({ page }) => {
       await page.getByRole("heading", { level: 1, name: /^Write a short text for our patients/ }).waitFor(); // the first words name the chat
       await last(page).getByRole("button", { name: /^More for answer/ }).click();
@@ -131,21 +153,21 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       await page.keyboard.press("Escape");
       await press(page, "Name, save or remove this chat");
       expect(await box(page).getByRole("button", { name: /name/ }).count()).toBe(0);
-      await box(page).getByRole("button", { name: /^Take it out of the list/ }).click();
+      await box(page).getByRole("button", { name: /^Close for good/ }).click();
       expect(await box(page).innerText()).toContain("AMC keeps its words in the record on this computer.");
-      await box(page).getByRole("button", { name: "Take it out" }).click();
-      await expect.poll(() => page.locator("#toast").innerText()).toContain("The chat is out of the list.");
+      await box(page).getByRole("button", { name: "Close it for good" }).click();
+      await expect.poll(() => page.locator("#toast").innerText()).toContain("The chat is closed for good.");
       expect(chats.chats.get(id)!.view.archived).toBe(true);
     }, { chats });
   });
 
   test("a chat that broke off with AMC stays in the list, and the page says why", () => {
-    const chats = clinic({ forget: false }), id = [...chats.chats.keys()].at(-1)!, { view } = chats.chats.get(id)!;
+    const chats = clinic(), id = [...chats.chats.keys()].at(-1)!, { view } = chats.chats.get(id)!;
     chats.chats.get(id)!.view = { ...view, state: "closed", canResume: false, turnEndReason: "cancelled", error: "The prior submission may have started." };
     return withChat(browser, async ({ page }) => {
       await press(page, "Name, save or remove this chat");
-      await box(page).getByRole("button", { name: /^Take it out of the list/ }).click();
-      await box(page).getByRole("button", { name: "Take it out" }).click();
+      await box(page).getByRole("button", { name: /^Close for good/ }).click();
+      await box(page).getByRole("button", { name: "Close it for good" }).click();
       await expect.poll(() => page.locator("#toast").innerText()).toContain("This chat stays in the list.");
       expect(await page.locator(".c-open").count()).toBe(5);
       expect(await box(page).count()).toBe(0);
@@ -154,8 +176,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
 
   test("an AMC that names chats but cannot delete their words offers the name, and promises no deleting", () => withChat(browser, async ({ page }) => {
     await press(page, "Name, save or remove this chat");
-    expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual(["Give it another name", "Save it as a file", "Take it out of the list"]);
-  }, { chats: clinic({ forget: false }) }));
+    expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual(["Give it another name", "Pin it to the top", "Project", "Mark as unread", "Save it as a file", "Put it away", "Close for good"]);
+  }, { chats: clinic({ marks: null }) }));
 
   test("Find hides what does not fit, and leads to the chat", () => withChat(browser, async ({ page }) => {
     await page.getByRole("searchbox", { name: "Search your chats" }).fill("contract");

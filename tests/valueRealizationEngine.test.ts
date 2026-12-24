@@ -291,6 +291,11 @@ describe("value realization engine", () => {
     expect(out.snapshot.valueDimensions.valueScore).toBeNull();
     expect(out.snapshot.economicSignificance.score).toBeNull();
     expect(out.snapshot.reasons.length).toBeGreaterThan(0);
+    // Each result says why nobody is named for it, or why the link is weak.
+    const { entries } = out.snapshot.attributionSummary;
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) expect(entry.attributedTo.length > 0 || (entry.reasons?.length ?? 0) > 0, entry.kpiId).toBe(true);
+    expect(entries.flatMap((entry) => entry.reasons ?? [])).toContain("no kpi events in window");
   });
 
   test("with no diagnostic run the integrity gate input reads not measured (null), never 0", async () => {

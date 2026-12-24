@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { claimKindSchema, statusDimensionsSchema } from "../src/claims/eligibility/index.js";
+import { initComplianceMaps } from "../src/compliance/complianceEngine.js";
 import { getPrivateKeyPem, getPublicKeyHistory, signHexDigest } from "../src/crypto/keys.js";
 import { sealedRunReportVerifies } from "../src/diagnostic/reportSeal.js";
 import { getPackById } from "../src/domains/industryPacks.js";
@@ -292,6 +293,31 @@ describe("AMC MCP claim labels through the SDK", () => {
       expect(text).toContain("claim: Synthetic example (not evidence)");
     }
     if (name === "amc_query_diagnostic") expect(text).toContain("Run ID: stored-sdk-run");
+  });
+
+  test("amc_check_compliance reads each framework that was asked for, and says not measured where nothing was evaluated", async () => {
+    const workspace = workspaceFixture();
+    storedRun(workspace, "1.2.0");
+    const client = await connectClient(workspace);
+    const check = async (frameworks?: string[]) =>
+      claimResult(await callTool(client, { name: "amc_check_compliance", arguments: { agentId: AGENT_ID, workspace, ...(frameworks && { frameworks }) } })).text;
+    const all = await check();
+    for (const framework of ["EU_AI_ACT", "ISO_42001", "NIST_AI_RMF", "SOC2", "ISO_27001"]) {
+      expect(all).toMatch(new RegExp(`^- ${framework}: not measured\\. AMC could evaluate none of its [1-9]\\d* categories\\.$`, "m"));
+    }
+    expect(all).not.toMatch(/Gaps:\*\* 0|dimension scores/);
+    initComplianceMaps(workspace); // AMC evaluates a category only against a signed list of what counts for it.
+    const ledger = openLedger(workspace);
+    try {
+      ledger.startSession({ sessionId: "gap", runtime: "unknown", binaryPath: "test", binarySha256: "0".repeat(64) });
+      ledger.appendEvidence({ sessionId: "gap", runtime: "unknown", eventType: "audit", payload: JSON.stringify({ auditType: "SECRET_EXFILTRATION_SUCCEEDED" }), payloadExt: "json", inline: true,
+        meta: { auditType: "SECRET_EXFILTRATION_SUCCEEDED", severity: "HIGH", agentId: AGENT_ID, trustTier: "OBSERVED" } });
+      ledger.sealSession("gap");
+    } finally { ledger.close(); }
+    const some = await check(["soc2", "MOON_LAW"]);
+    expect(some).toMatch(/^- SOC2: [1-9]\d* failed, 0 passed, \d+ not evaluated, of [1-9]\d* categories\.$/m);
+    expect(some).toContain("- MOON_LAW: AMC does not know this framework.");
+    expect(some).not.toContain("EU_AI_ACT");
   });
 
   test.each([true, false])("a current transparency run with checked seal %s preserves its own claim", async (sealed) => {

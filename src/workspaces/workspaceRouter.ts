@@ -29,7 +29,7 @@ import { isOtlpPath } from "../watch/otlpReceiver.js";
 import { proxyStudioWorkspaceRequest, readsAsAnotherPath } from "./workspaceStudioProxy.js";
 import { newRouterSecret } from "../studio/routerSecret.js";
 import { WorkspaceRuntimeRegistry, WorkspaceRuntimeClosingError } from "./workspaceRuntimeRegistry.js";
-import { DEFAULT_WORKSPACE_ID, isWorkspaceId, normalizeWorkspaceId } from "./workspaceId.js";
+import { DEFAULT_WORKSPACE_ID, InvalidWorkspaceIdError, isWorkspaceId, normalizeWorkspaceId } from "./workspaceId.js";
 import {
   appendHostAudit,
   createHostUser,
@@ -49,6 +49,7 @@ import { createTrackedSessionAsync, revokeSessionByToken, verifyTrackedSessionTo
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 import { createWorkspaceLeaseAdmission } from "./workspaceLeaseAdmission.js";
 import { sha256Hex } from "../utils/hash.js";
+import { refusedNameWords } from "../utils/pathSafety.js";
 import { initWorkspace } from "../workspace.js";
 import { hostWorkspaceDir } from "./workspacePaths.js";
 import { assertStandaloneWorkspace } from "./standaloneWorkspace.js";
@@ -1416,6 +1417,11 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         writeControlError(res, 400, "invalid JSON body");
         return;
       }
+      if (error instanceof InvalidWorkspaceIdError) { writeControlError(res, 400, error.message); return; }
+      if (error instanceof URIError) { writeControlError(res, 400, "AMC cannot read this request. Check it and try again."); return; }
+      const refused = refusedNameWords(error);
+      if (refused !== null) { writeControlError(res, 400, refused); return; }
+      console.error("[workspace host] %s %s failed:", req.method, (req.url ?? "").split("?")[0], error);
       writeControlError(res, 500, "internal server error");
     }
   });

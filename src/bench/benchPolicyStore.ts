@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import YAML from "yaml";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { captureOrgPairs, orgPairBytes, publishOrgPairs, publishOrgPairsAsync, type OrgPairsOptions } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { readFileSync } from "node:fs";
@@ -86,11 +87,17 @@ export function verifyBenchPolicySignature(workspace: string) {
   return verifyBenchPair(workspace, benchPolicyPath(workspace));
 }
 
+function startingBenchPolicy(workspace: string): BenchPolicy {
+  const policy = defaultBenchPolicy();
+  assertStartingFile(workspace, benchPolicyPath(workspace), YAML.stringify(policy));
+  return policy;
+}
+
 export function initBenchPolicy(workspace: string): {
   path: string;
   sigPath: string;
 } {
-  return saveBenchPolicy(workspace, defaultBenchPolicy());
+  return saveBenchPolicy(workspace, startingBenchPolicy(workspace));
 }
 
 function defaultBenchRegistriesConfig(): BenchRegistryConfig {
@@ -171,7 +178,7 @@ export async function saveBenchPolicyAsync(workspace: string, policy: BenchPolic
   return (await publishOrgPairsAsync(workspace, [{ path, bytes }], options))[0]!;
 }
 export async function initBenchPolicyAsync(workspace: string, options: OrgPairsOptions = {}) {
-  return saveBenchPolicyAsync(workspace, defaultBenchPolicy(), options);
+  return saveBenchPolicyAsync(workspace, startingBenchPolicy(workspace), options);
 }
 export async function saveBenchRegistriesConfigAsync(workspace: string, config: BenchRegistryConfig, options: OrgPairsOptions = {}) {
   ensureBenchDirs(workspace);

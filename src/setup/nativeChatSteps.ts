@@ -1,0 +1,198 @@
+import chalk from "chalk";
+import { readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
+import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { extractEnvelope } from "../session/sessionTypes.js";
+import { extractSpillRef } from "../session/spill/spillTypes.js";
+import { redactSecrets } from "../shield/redaction/redactSecrets.js";
+import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { wrapLine } from "../utils/terminalMarkdown.js";
+import type { EvidenceEvent } from "../types.js";
+import { callArguments, callTarget, readText, simulatedCall, simulatedReason } from "./nativeInteractiveResults.js";
+
+/**
+ * The steps of the AI, as the terminal chat shows them. The program that answers reads each step from the signed record and
+ * sends it as one line that begins with LIVE_STEP (src/cli-agent-live-steps.ts); the chat draws it. `/show` reads the same
+ * steps from the record later. Names, paths and outputs are text from outside: they are escaped where they are drawn.
+ */
+export const LIVE_STEP = `${LIVE_FRAME}step `;
+/** Lines of a change that stand under its step. The rest opens with /show. */
+const SHOWN_LINES = 20;
+const MAX_LINE = 400;
+/** Letters of a command that /show writes. */
+const WHOLE_TARGET = 20_000;
+
+type Ending = "done" | "failed" | "refused" | "refused-by-person" | "simulated" | "stopped" | "unknown";
+export interface EndedStep {
+  readonly kind: "ended";
+  readonly id: string;
+  readonly tool: string;
+  readonly target: string;
+  /** The number for /show. */
+  readonly at: number;
+  readonly ending: Ending;
+  /** The reason of a refusal, or the first words of an output. */
+  readonly said: string;
+  readonly lines: readonly string[];
+  /** All lines, also those that are not in `lines`. */
+  readonly all: number;
+}
+export type StepFrame =
+  /** The record that these steps belong to. */
+  | { readonly kind: "chat"; readonly sessionId: string }
+  | { readonly kind: "begun"; readonly id: string; readonly tool: string; readonly target: string }
+  | EndedStep
+  | { readonly kind: "list"; readonly name: "todo" | "plan"; readonly items: readonly { readonly text: string; readonly status: string }[] }
+  /** AMC cannot check the record any more, so no further step is shown. */
+  | { readonly kind: "lost" };
+
+/** A tool in words: while it works, afterwards, and what did not happen. */
+const WORDS: Readonly<Record<string, readonly [string, string, string]>> = {
+  "fs.read": ["Reads", "Read", "read"], ls: ["Looks into", "Looked into", "look into"], glob: ["Looks for", "Looked for", "look for"],
+  grep: ["Searches for", "Searched for", "search for"], "fs.write": ["Writes", "Wrote", "write"], "fs.edit": ["Changes", "Changed", "change"],
+  apply_patch: ["Changes files", "Changed files", "change files"], bash: ["Runs", "Ran", "run"], job_start: ["Starts", "Started", "start"],
+  web_fetch: ["Opens", "Opened", "open"], web_search: ["Searches the web for", "Searched the web for", "search the web for"],
+  todo: ["Writes its to-do list", "Wrote its to-do list", "write its to-do list"], plan: ["Writes its plan", "Wrote its plan", "write its plan"],
+  delegate: ["Gives work to a helper", "Gave work to a helper", "give work to a helper"], ask_user: ["Asks you", "Asked you", "ask you"],
+  "skill.load": ["Loads the skill", "Loaded the skill", "load the skill"]
+};
+/** Tools whose words are the lines of a file, so they get colours. */
+export const CHANGES: ReadonlySet<string> = new Set(["fs.write", "fs.edit", "apply_patch"]);
+/** Tools whose first line says little: how many lines there were is enough. */
+const READS = new Set(["fs.read", "ls", "glob", "grep"]);
+
+const phrase = (tool: string, target: string, when: 0 | 1 | 2): string => {
+  const words = Object.hasOwn(WORDS, tool) ? WORDS[tool]![when] : `${(["Uses", "Used", "use"] as const)[when]} ${tool}`;
+  return escapeTerminalControls(target === "" ? words : `${words} ${target}`);
+};
+const cut = (line: string, max: number): string => line.length <= max ? line : `${line.slice(0, Math.max(1, max - 1))}…`;
+const hidden = (text: string): string => redactSecrets(text, type => `[REDACTED:${type}]`).redacted;
+
+/** A line of a change in colours: what goes red, what comes green. The signs stay, so it reads without colours too. A screen reader gets words for them. */
+export function colourChange(line: string): string {
+  if (/^(--- (a\/|\/dev\/null)|\+\+\+ (b\/|\/dev\/null))/.test(line)) return chalk.bold(line);
+  if (process.env.SCREEN_READER && /^[-+]/.test(line)) return `${line.startsWith("+") ? "added" : "removed"}: ${line.slice(1)}`;
+  return line.startsWith("+") ? chalk.green(line) : line.startsWith("-") ? chalk.red(line) : line.startsWith("@@") ? chalk.dim(line) : line;
+}
+
+const meta = (event: EvidenceEvent): Record<string, unknown> => {
+  try { return JSON.parse(event.meta_json) as Record<string, unknown>; } catch { return {}; }
+};
+
+/** The lines of a result for a person. A change shows only the change; of a new file, its words. */
+function linesOf(tool: string, text: string, call: Record<string, unknown>): string[] {
+  let body = text;
+  try { const parsed: unknown = JSON.parse(text); body = typeof parsed === "string" ? parsed : JSON.stringify(parsed, null, 2); } catch { /* plain text */ }
+  if (CHANGES.has(tool)) {
+    const change = body.search(/^--- a\//m);
+    if (change >= 0) body = tool === "apply_patch" ? body.slice(change) : body.slice(change).replace(/^--- a\/.*\n\+\+\+ b\/.*\n/, "");
+    // Behind the change AMC tells the AI things about older reads. A line of a change begins with one of these signs.
+    if (change >= 0) body = body.split("\n").filter(line => /^[-+ @\\]/.test(line)).join("\n");
+    else if (body.startsWith("created ") && typeof call.content === "string") body = call.content.replace(/\n$/, "").replace(/^/gm, "+");
+  }
+  return hidden(body).replace(/\s+$/, "").split("\n").filter((line, at, all) => line !== "" || all.length > 1);
+}
+
+/** Reads steps from checked rows, one row after the other. */
+export function createStepReader(workspace: string) {
+  const calls = new Map<string, { readonly tool: string; readonly at: number; readonly event: EvidenceEvent }>();
+  const asked = new Map<string, string>(), no = new Set<string>(), open = new Set<string>(), tried = new Set<string>();
+  let count = 0;
+  return {
+    /** What this row says about a step, or null. `whole` keeps every line. */
+    read(event: EvidenceEvent, whole = false): Exclude<StepFrame, { kind: "chat" | "list" | "lost" }> | null {
+      const row = meta(event), id = row.toolCallId;
+      if (event.event_type === "turn/start") { count = 0; calls.clear(); }
+      if (event.event_type === "approval/request" && typeof row.approvalId === "string" && typeof id === "string") asked.set(row.approvalId, id);
+      if (event.event_type === "approval/answer") {
+        const answer = readApprovalAnswerMeta(event.meta_json), call = answer === null ? undefined : asked.get(answer.approvalId);
+        if (call !== undefined && answer?.answer === "deny") no.add(call);
+        // The person stopped, or the time ran out.
+        if (call !== undefined && answer?.answer === "unavailable" && answer.approvalRequestId !== null) open.add(call);
+      }
+      if (event.event_type === "audit") { const call = simulatedCall(row); if (call !== null) tried.add(call); }
+      if (typeof id !== "string") return null;
+      if (event.event_type === "tool/call") {
+        const tool = typeof row.toolName === "string" ? row.toolName : "tool";
+        calls.set(id, { tool, at: count += 1, event });
+        return { kind: "begun", id, tool, target: callTarget(workspace, event) };
+      }
+      if (event.event_type !== "tool/result") return null;
+      const call = calls.get(id), tool = call?.tool ?? "tool", read = readText(workspace, event), text = "text" in read ? read.text : "";
+      const simulated = row.outcome === "OK" && tried.has(id);
+      const ending: Ending = simulated ? "simulated" : row.outcome === "OK" ? "done" : row.outcome === "DENIED" ? no.has(id) ? "refused-by-person" : "refused"
+        : row.outcome === "ERROR" ? "failed" : row.outcome === "CANCELLED" ? "stopped" : "unknown";
+      const lines = "problem" in read ? [] : linesOf(tool, text, callArguments(workspace, call?.event));
+      const spilled = extractSpillRef(event.meta_json) !== null, exit = Number.isSafeInteger(row.exitCode) && row.exitCode !== 0 ? `exit ${String(row.exitCode)}: ` : "";
+      const said = "problem" in read ? read.problem : ending === "refused" && open.has(id) ? "nobody said yes" : ending === "refused" ? hidden(text.replace(/^\[amc\] /, "")).replace(/\s+/g, " ").slice(0, 2000)
+        : simulated ? cut(simulatedReason(text), 240)
+        : ending === "done" && (CHANGES.has(tool) || READS.has(tool)) ? "" : `${row.timedOut === true ? "timed out: " : exit}${cut(lines.find(line => line.trim() !== "")?.trim() ?? "", 100)}`;
+      return { kind: "ended", id, tool, target: call === undefined ? "" : callTarget(workspace, call.event, whole ? WHOLE_TARGET : undefined), at: call?.at ?? 0, ending, said,
+        lines: whole ? [...lines, ...(spilled ? ["AMC kept only this part of a long output here."] : [])]
+          : CHANGES.has(tool) && (ending === "done" || ending === "simulated") ? lines.slice(0, SHOWN_LINES).map(line => cut(line, MAX_LINE)) : [],
+        all: lines.length };
+    }
+  };
+}
+
+/** The line of a step from the program that answers, or null for any other line. */
+export function readStepLine(raw: string): StepFrame | null {
+  if (!raw.startsWith(LIVE_STEP)) return null;
+  try {
+    const frame = JSON.parse(raw.slice(LIVE_STEP.length)) as StepFrame;
+    return typeof frame === "object" && frame !== null && typeof frame.kind === "string" ? frame : null;
+  } catch { return null; }
+}
+
+/** What the turning line says while a step works. */
+export const stepNow = (step: { readonly tool: string; readonly target: string }): string => phrase(step.tool, step.target, 0);
+
+const SIGNS: Readonly<Record<Ending, () => string>> = { done: () => chalk.green("✓"), failed: () => chalk.red("✗"), refused: () => chalk.red("✗"), "refused-by-person": () => chalk.red("✗"),
+  simulated: () => chalk.yellow("○"), stopped: () => chalk.yellow("○"), unknown: () => chalk.yellow("?") };
+
+function headOf(step: EndedStep): string {
+  const did = phrase(step.tool, step.target, 1), not = `Did not ${phrase(step.tool, step.target, 2)}`, said = escapeTerminalControls(step.said);
+  const words = step.ending === "done" ? `${did}${said === "" ? "" : ` · ${said}`}` : step.ending === "failed" ? `${did} · failed${said === "" ? "" : `: ${said}`}`
+    : step.ending === "refused-by-person" ? `${not} · you said no` : step.ending === "refused" ? `${not} · refused${said === "" ? "" : `: ${said}`}`
+      : step.ending === "simulated" ? `${not} · only simulated${said === "" ? "" : `: ${said}`}` : step.ending === "stopped" ? `${did} · stopped` : `${did} · AMC does not know how it ended${said === "" ? "" : `: ${said}`}`;
+  return `  ${SIGNS[step.ending]()} ${words}`;
+}
+
+/** A step for the screen, or the to-do list, or the sentence that ends the view. */
+export function stepLines(step: StepFrame, columns: number | null): string[] {
+  if (step.kind === "chat" || step.kind === "begun") return [];
+  if (step.kind === "lost") return ["AMC could not check the record while it was written, so it shows no steps. The answer is checked at its end, as always."];
+  if (step.kind === "list") {
+    const done = step.items.filter(one => one.status === "completed" || one.status === "done").length, title = step.name === "todo" ? "To do" : "Plan";
+    if (step.items.length === 0) return [];
+    if (done === step.items.length) return [`  ${chalk.bold(title)} ${chalk.dim(`· all ${done} done`)}`];
+    const open = step.items.filter(one => one.status !== "completed" && one.status !== "done");
+    return [`  ${chalk.bold(title)}${done === 0 ? "" : chalk.dim(` · ${done} done`)}`,
+      ...open.map(one => `    ${one.status === "in_progress" ? chalk.cyan("▸") : one.status === "blocked" ? chalk.red("✗") : "○"} ${escapeTerminalControls(one.text.replace(/\s+/g, " "))}`)];
+  }
+  // The list itself comes right after it.
+  if (step.ending === "done" && (step.tool === "todo" || step.tool === "plan")) return [];
+  const width = columns === null || columns < 21 ? MAX_LINE : columns - 5, more = step.all - step.lines.length;
+  const seen = step.lines.length > 0 ? 0 : step.said === "" ? 0 : 1;
+  const rest = more - seen <= 0 || step.ending === "refused" || step.ending === "refused-by-person" || step.ending === "simulated" ? ""
+    : `${more - seen}${step.lines.length + seen > 0 ? " more" : ""} line${more - seen === 1 ? "" : "s"}: /show ${step.at}`;
+  return [...wrapLine(`${headOf(step)}${rest !== "" && step.lines.length === 0 ? chalk.dim(` · ${rest}`) : ""}`, columns, "    "),
+    ...step.lines.map(line => `    ${colourChange(cut(escapeTerminalControls(line.replace(/\t/g, "  ")), width))}`),
+    ...(rest !== "" && step.lines.length > 0 ? [`    ${chalk.dim(rest)}`] : [])];
+}
+
+/** `/show`: one step of the last answer that had steps, the last one, or all of them, whole, read again from the checked record. */
+export function openSteps(workspace: string, sessionId: string, which: number | "last" | "all"): string[] {
+  const reader = createStepReader(workspace), events = loadSessionEventHistory({ workspace, sessionId }).events;
+  const turnOf = (event: EvidenceEvent) => extractEnvelope(event.meta_json)?.turn, turns = events.filter(event => event.event_type === "turn/start").map(turnOf);
+  // The screen names /show 4 behind a step, and an answer without steps can stand below it by now.
+  const from = [...events].reverse().find(event => event.event_type === "tool/result" && turns.includes(turnOf(event))), last = from === undefined ? undefined : turnOf(from);
+  const steps = events.filter(event => last !== undefined && turnOf(event) === last).flatMap(event => { const step = reader.read(event, true); return step?.kind === "ended" ? [step] : []; });
+  if (steps.length === 0) return ["No answer of this chat had steps yet."];
+  const answer = last === turns.at(-1) ? "The last answer" : "That answer";
+  const wanted = which === "all" ? steps : which === "last" ? steps.slice(-1) : steps.filter(step => step.at === which);
+  if (wanted.length === 0) return [`${answer} had ${steps.length} step${steps.length === 1 ? "" : "s"}. Type a number from 1 to ${steps.length}.`];
+  const squashed = (lines: readonly string[]) => lines.join(" ").replace(/\s+/g, " ");
+  return wanted.flatMap(step => [`${step.at}. ${headOf({ ...step, said: (step.ending === "refused" || step.ending === "simulated") && !squashed(step.lines).includes(step.said) ? step.said : "" }).trimStart()}`,
+    ...step.lines.map(line => `    ${CHANGES.has(step.tool) ? colourChange(escapeTerminalControls(line)) : escapeTerminalControls(line)}`)]);
+}

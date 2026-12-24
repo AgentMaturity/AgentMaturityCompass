@@ -38,7 +38,7 @@ export async function chatVaultPassphrase(workspace: string, deps: ChatVaultDeps
   return deps.ask(workspace, opens);
 }
 
-function defaultChatVaultDeps(): ChatVaultDeps {
+export function defaultChatVaultDeps(): ChatVaultDeps {
   return {
     env: process.env,
     vaultExists,

@@ -17,8 +17,8 @@ function partsOf(text) {
   return { you: text, files: [] };
 }
 
-/** A chat that takes no more words: closed, put away, gone on in a newer chat, or led by AMC itself. */
-export const over = task => Boolean(task && (task.trial || task.queue || task.archived || task.continuedBy || task.state === "closed"));
+/** A chat that takes no more words: closed, put away, gone on in a newer chat, led by AMC itself, or begun in the terminal. */
+export const over = task => Boolean(task && (task.trial || task.queue || task.terminal || task.archived || task.continuedBy || task.state === "closed"));
 
 /** A question can hold pictures, and each one is an event of its own: before the words or after them. */
 const goesWith = (event, turn) => turn && !turn.say && turn.steps.length === 0
