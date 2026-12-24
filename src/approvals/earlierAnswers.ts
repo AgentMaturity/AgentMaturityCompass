@@ -5,7 +5,7 @@
  */
 import { getInsiderRiskConfig } from "../audit/insiderRisk.js";
 import { readShellCommand } from "../enforce/shellCommandJudge.js";
-import { askedCalls, type AskedCall } from "../evidence/sessionAudit.js";
+import { askedCalls, earlierNo, type AskedCall } from "../evidence/sessionAudit.js";
 import { listAgents } from "../fleet/registry.js";
 import { callMatchesRequest } from "../setup/nativeApprovalPreview.js";
 import { secretRegions } from "../shield/redaction/redactSecrets.js";
@@ -63,7 +63,8 @@ export const earlierLine = inCheckPass((workspace: string, request: ApprovalRequ
   const what = shellStep(asking!.call!) === null ? "step" : "command", span = `in this folder in the last ${DAYS} days`;
   const yes = before.filter(({ asked }) => said(asked, YES)), no = before.filter(({ asked }) => said(asked, "DENY")).length;
   const yours = reader.userId === null ? 0 : yes.filter(({ asked }) => said(asked, YES, reader.userId!)).length, others = yes.length - yours;
-  if (yes.length === 0 && no === 0) return null;
+  // One no, given in this chat: the question names it already, with the time.
+  if (yes.length === 0 && (no === 0 || (no === 1 && earlierNo(workspace, request) !== null))) return null;
   const words = [yours > 0 ? `You allowed this same ${what} ${times(yours)} ${span}.` : others > 0 ? `Other people allowed this same ${what} ${times(others)} ${span}.` : `This same ${what} got no yes ${span}.`];
   if (yours > 0 && others > 0) words.push(`Other people allowed it ${times(others)}.`);
   if (no > 0) words.push(`It got a no ${times(no)}.`);

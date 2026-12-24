@@ -14,6 +14,7 @@ import { loadAllowed } from "./allowed.js";
 import { readEarlier } from "../approvals/earlier.js";
 import { ownerWords, STILL_ASKS } from "../approvals/smallChanges.js";
 import { noButton, noForm } from "./no.js";
+import { writing } from "./live.js";
 import { requestTitle } from "./workFacts.js";
 
 export function permission(s, pointer, agent) {
@@ -55,7 +56,7 @@ function waiting(p, stop, now) {
   const needed = p.required === 1 ? "one yes" : amount(p.required) + " people";
   const votes = p.received ? ", " + amount(p.received) + " said yes" : "";
   return html`<p>${kind && kind + ". "}It needs ${needed}${votes}. This chat waits until ${when(end, now)}.
-    ${roles && html`<span class="pro">${roles}</span>`}</p>`;
+    ${roles && html`<span class="pro">Who can answer: ${roles}.</span>`}</p>`;
 }
 
 export function waitingLine(task, decisions, stale) {
@@ -137,12 +138,15 @@ function card(task, p, slot) {
 const said = (words, stops) => html`${words && html`<p>“${words}”</p>`}${
   stops && html`<p>This work stops here.${words && " Your words stand in the record."}</p>`}`;
 
+/** "It can run now" is old once the answer is there: the step above says what happened. How long a yes lasts stays true. */
+const afterwards = (result, task) => result?.happened === "allowed" && !writing(task) ? result.lasts?.trim() : result?.detail;
+
 export function requests({ task, decisions = {}, stale }) {
   if (!task || task.trial) return "";
   const entries = Object.values(decisions).filter(d => d.taskId === task.taskId && d.revision === task.revision);
   return html`${entries.filter(d => d.result || d.sending && !task.approvals?.some(p => p.approvalRequestId === d.id))
     .map(d => html`<article role="status" class="c-work"><strong>${d.result?.title || "Recording your answer…"}</strong>
-      <p>${d.result?.detail}</p>${d.result?.step === "no" && said(d.result.reason, task.queue)}${link(task.agentId, d.id)}</article>`)}
+      <p>${afterwards(d.result, task)}</p>${d.result?.step === "no" && said(d.result.reason, task.queue)}${link(task.agentId, d.id)}</article>`)}
     ${task.approvalError || stale ? html`<p>AMC could not confirm pending requests. <a href="./approvals">Open Approvals</a></p>` :
     task.approvals?.map(p => {
       const d = entries.find(entry => entry.id === p.approvalRequestId);

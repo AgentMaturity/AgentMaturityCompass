@@ -97,3 +97,9 @@
 .d-one .d-qt > a.btn { justify-self: start; }
 .d-tick::before { content: ""; width: 20px; height: 20px; border: 2px solid currentColor; border-radius: 5px; }
 .d-tick[aria-checked="true"]::before { display: none; }
+.c-small, .c-allowed li { display: grid; gap: 12px; justify-items: start; }
+.c-allowed li { margin-top: 16px; }
+.c-allowed ul, .d-ideas ul { list-style: none; padding: 0; }
+.d-ideas { display: grid; gap: 14px; }
+.d-ideas :is(p, ul) { margin: 0; }
+.d-ideas ul { display: grid; gap: 12px; }

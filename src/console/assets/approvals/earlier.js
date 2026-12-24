@@ -15,7 +15,7 @@ export const readTeaching = () => apiNativeRequest(PATH).catch(() => null);
 export function ideasPart(teaching) {
   const { shown = [], others = 0, unread = 0 } = teaching?.ideas ?? {};
   if (!shown.length && !others) return "";
-  return html`<section class="block"><h2>Ideas for fewer questions</h2>
+  return html`<section class="block d-ideas"><h2>Ideas for fewer questions</h2>
     ${shown.length > 0 && html`<p>These commands always got a yes in the last 30 days. “Yes, for this chat” saves the questions until a chat ends.</p>
       <ul>${shown.map(({ command, folder, words }) => html`<li><code>${command}</code><p>${folder !== "." && `In ${folder}. `}${words}</p></li>`)}</ul>`}
     ${others > 0 && html`<p>${others} ${others === 1 ? "command" : "commands"} from the chats of other people always got a yes as well. AMC does not show their words here.</p>`}
@@ -24,7 +24,7 @@ export function ideasPart(teaching) {
 
 export function answersPart(teaching) {
   if (!teaching?.answers?.length) return "";
-  return html`<section class="pro block"><h2>How answers were given</h2><p>The last 30 days, at most 500 questions.</p>
+  return html`<section class="pro block"><div class="d-ideas"><h2>How answers were given</h2><p>The last 30 days, at most 500 questions.</p>
     <ul>${teaching.answers.map(({ who, words }) => html`<li><strong>${who ?? "You"}.</strong> ${words}</li>`)}</ul>
-    ${teaching.partly && html`<p>AMC could not check every record, so some answers are missing.</p>`}</section>`;
+    ${teaching.partly && html`<p>AMC could not check every record, so some answers are missing.</p>`}</div></section>`;
 }

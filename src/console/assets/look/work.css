@@ -96,6 +96,8 @@ ol.c-work { padding-inline-start: 0; }
   .c-vote .actions .btn { width: auto; flex: 1 1 40%; padding-inline: 8px; }
 }
 .c-request .c-why { display: grid; gap: 8px; }
+.c-request .c-why .small { justify-content: start; margin: 0; }
+.c-request .c-why .actions { margin-top: 8px; }
 .c-small { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .c-small p { flex: 1 1 16rem; margin: 0; }
 .c-paper { display: grid; gap: 14px; margin-top: 14px; }
