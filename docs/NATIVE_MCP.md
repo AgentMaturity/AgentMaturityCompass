@@ -47,7 +47,7 @@ amc mcp add notes -- node server.mjs                   # a program on this compu
 amc mcp add --from '{"mcpServers": {…}}'               # the text from the web page of a service, or a file with it
 ```
 
-At a terminal this is the whole job. AMC starts the server once, lists its tools and asks `Allow 3 tools as WRITE_HIGH? Type yes to sign, anything else to stop`. On `yes` it pins the catalog digest and one grant per tool in `<AMC home>/mcp/notion.json` (with `--scope project` in `.amc/mcp/notion.json`), adds each tool's AMC name and `tool_search` to the signed tool policy (`.amc/tools.yaml`), and signs the file. Then use it with the command it prints, for example `amc agent-loop chat --mcp notion --tools workspace --approve-tools WRITE_HIGH`.
+At a terminal this is the whole job. AMC starts the server once, lists its tools and asks `Allow 3 tools as WRITE_HIGH? Type yes to sign, anything else to stop`. On `yes` it pins the catalog digest and one grant per tool in `<AMC home>/mcp/notion.json` (with `--scope project` in `.amc/mcp/notion.json`), adds each tool's AMC name and `tool_search` to the signed tool policy (`.amc/tools.yaml`), and signs the file. From then on each new chat in this folder starts the server: `amc chat`. To stop that: `amc mcp off notion`.
 
 - Without `--scope` a server is saved only for you. `--scope project` puts it into this folder, for everybody who works there. A line for Claude Code fits too: `--transport http`, `-t` and `-s user` mean the same here.
 - A key never goes into the line or the text. AMC refuses it without showing it again, and says how to save it: `amc credentials set NOTION_TOKEN`, then `--header-ref Authorization=NOTION_TOKEN` for an address or `--env-ref NOTION_TOKEN=NOTION_TOKEN` for a program. The saved value is the whole header, so for most services it begins with the word Bearer. When a long file name only looks like a key, add `--not-a-key`.
@@ -66,6 +66,28 @@ At a terminal this is the whole job. AMC starts the server once, lists its tools
 - If the catalog changes, AMC reports the difference and refuses the mount by default. Run `amc mcp review <name>` to look at it again.
 - The tool policy is per folder, and so is a yes. A server in the user scope ("only for you") is saved once and works in every folder of yours after one yes in each; the next section says how.
 - The server's resources are not allowed by this step; grant `resources/list` or `resources/read` by hand as described above.
+
+## On and off in a folder
+
+Your yes to a server also switches it on in this folder. `amc chat` then starts it by itself, together with the other ones that are on.
+
+```sh
+amc mcp list              # says for each one: on, off, or a chat needs it
+amc mcp off notion        # new chats start without it; your yes stays
+amc mcp on notion         # on again, without a new look at its tools
+amc mcp on notion --must  # a chat does not start when this one fails
+amc chat --no-mcp         # one chat without any of them
+```
+
+- The servers start side by side. When one fails, the chat goes on without it, and one line says which one, its last words, and `amc mcp test <name>`. With `--must` the chat does not start.
+- A server whose tools or settings changed since your yes stays out until you look again with `amc mcp review <name>`.
+- A chat keeps the servers that it began with. When you switch one on or off, that counts from the next new chat. When a server of an older chat is gone or has a new yes, AMC goes on in a copy, and the first chat stays as it is.
+- The AI sees only the name of a tool at first. It searches for the tool, loads it and calls it. AMC asks you before a call, as the rules of this folder say.
+- Servers stay out of a chat that only plans, of a chat without the tools of this folder, and of a chat in which nobody can answer a question. The folder must be set up: `amc init --coding`.
+- To name servers for one chat yourself, use `--mcp <name>`. Then only those start, and each one is needed.
+- Which ones are on stands in `<AMC home>/state/mcp-use/this-computer.json`, only for you on this computer. A project cannot switch one on. The list is not a yes: a server without your yes in this folder never starts.
+- Only a person can switch. The signed record gets a row for each switch, and for each server that a chat left out. With a locked vault `on` is refused; `off` works, and says that the row is missing.
+- `amc mcp add --yes` in a script that an AI started allows the tools but does not switch the server on.
 
 ## Sign in, sign out and test
 

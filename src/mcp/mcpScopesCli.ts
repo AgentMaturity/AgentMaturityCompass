@@ -1,9 +1,12 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { Command } from "commander";
+import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
 import { loadNativeMcpConfiguration, mcpSignaturePath, NativeMcpConfigError, nativeMcpConfigurationBytes, recordAcceptedMcpBinding, recordProjectMcpReview } from "../setup/nativeMcpConfig.js";
 import { registerMcpAddCommand } from "./mcpAddCli.js";
 import { jsonForTerminal, shownServerText } from "./mcpAddReview.js";
+import { MCP_USE_UNREADABLE, mcpInUse, type McpUseState } from "./mcpUse.js";
 import { registerMcpDailyCommands } from "./mcpDailyCli.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 import { nativeMcpAllowsUnchangedSubset, nativeMcpPinLabel, nativeMcpPinState } from "./nativeMcpReviewPin.js";
@@ -25,8 +28,9 @@ export function scopeOf(value: string | undefined): McpScope {
   return value as McpScope;
 }
 /** The yes of this folder in words, with the next step. */
-function hereWords({ here, id }: { readonly here: ScopedMcpConfig["here"]; readonly id: string }): string {
-  return here === "allowed" ? "allowed in this folder" : `${here === "not-yet" ? "not allowed in this folder yet" : "changed since your yes"}: amc mcp review ${id}`;
+function hereWords({ here, id, use }: { readonly here: ScopedMcpConfig["here"]; readonly id: string; readonly use: McpUseState | null }): string {
+  const on = { on: " · on", must: " · on, a chat needs it", off: ` · off (amc mcp on ${id})` };
+  return here === "allowed" ? `allowed in this folder${use === null ? "" : on[use]}` : `${here === "not-yet" ? "not allowed in this folder yet" : "changed since your yes"}: amc mcp review ${id}`;
 }
 const dirsFor = (opts: { credentialsHome?: string }) => scopedMcpDirs(process.cwd(), opts.credentialsHome);
 
@@ -49,10 +53,11 @@ export function registerMcpScopeCommands(mcp: Command): void {
       try {
         const dirs = dirsFor(opts);
         const listed = listScopedMcpConfigs(process.cwd(), dirs);
+        const inUse = mcpInUse(process.cwd(), opts.credentialsHome);
         const servers = listed.entries.map(entry => {
           const validReview = entry.signatureValid !== false && entry.reviewBindingValid !== false && entry.rollbackStatus !== "refused";
           const pinState = validReview ? nativeMcpPinState(entry.config) : "unreviewed";
-          return { id: entry.id, scope: entry.scope, here: entry.here, path: entry.path, sha256: entry.sha256, transport: entry.transport, reviewed: entry.reviewed,
+          return { id: entry.id, scope: entry.scope, here: entry.here, use: inUse === "damaged" ? null : inUse[`${entry.scope}:${entry.id}`] ?? "off" as const, path: entry.path, sha256: entry.sha256, transport: entry.transport, reviewed: entry.reviewed,
             signatureValid: entry.signatureValid, reviewBindingValid: entry.reviewBindingValid, rollbackStatus: entry.rollbackStatus, reviewGeneration: entry.config.reviewGeneration ?? null,
             pinState, pinLabel: nativeMcpPinLabel(pinState), allowUnchangedSubset: validReview && nativeMcpAllowsUnchangedSubset(entry.config.pin),
             auth: entry.transport === "streamable-http" && "auth" in entry.config.server && entry.config.server.auth !== undefined
@@ -72,6 +77,7 @@ export function registerMcpScopeCommands(mcp: Command): void {
               + `${server.reviewBindingValid === false ? " · signed grant does not match config" : ""}`
               + `${server.allowUnchangedSubset ? " · unchanged subset allowed after catalog drift" : ""} ${shownServerText(server.path, 4096)} sha256=${server.sha256}`);
           }
+          if (inUse === "damaged") console.error(MCP_USE_UNREADABLE.replace(" See them: amc mcp list", ` The file is ${shownServerText(join(opts.credentialsHome ?? resolveAmcHome(), "state", "mcp-use", "this-computer.json"), 4096)}. Move it away, then switch them on again.`));
           for (const id of ambiguous) console.log(`${id} exists in both scopes: --mcp must say project:${id} or user:${id}`);
           for (const problem of listed.problems) console.error(`${problem.scope}: ${shownServerText(problem.path, 4096)}: ${shownServerText(problem.reason, 4096)}`);
           if (servers.length === 0) console.log(listed.problems.length === 0 ? "No scoped MCP servers." : "No usable MCP servers: each file above could not be read, for the reason after its path.");

@@ -12,6 +12,7 @@ import type { ActionClass } from "../types.js";
 import { jsonForTerminal, mcpAddReviewLines, selectMcpTools, shownServerText, type McpAddSelection } from "./mcpAddReview.js";
 import { whyMcpFailed } from "./mcpCheck.js";
 import { McpReviewStopped, mcpConfigForEveryFolder, prepareMcpYes, readMcpTools, sameMcpReview, saveMcpYes, signInForMcpTools, standingMcpYes, wantsSignIn, type McpReviewTarget, type McpSignInPerson, type McpToolsRead } from "./mcpReviewSteps.js";
+import { mcpInUse, switchMcp } from "./mcpUse.js";
 import { writeScopedMcpConfig } from "./mcpScopes.js";
 import { nativeMcpFailureDiagnostics, type NativeMcpCatalog } from "./nativeMcpClient.js";
 import { nativeMcpAllowsUnchangedSubset } from "./nativeMcpReviewPin.js";
@@ -129,6 +130,7 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   if (input.allowUnchangedSubset) say("This review allows only unchanged granted tools to mount after catalog drift.");
   if (selection.granted.length === 0) return stop(`No tool can be allowed. ${unreviewed(input)}`);
   say("Chats that are open in this folder cannot go on after this. A new chat starts with the new tools.");
+  say(`After your yes, each new chat in this folder starts ${id}. To stop that: amc mcp off ${id}`);
   const allowed = input.yes || await askYes(`Allow ${tools} as ${actionClass}? Type yes to sign, anything else to stop: `);
   if (!allowed) return stop(unreviewed(input));
   let saved: Awaited<ReturnType<typeof saveMcpYes>>;
@@ -139,16 +141,22 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
     return stop(`The pinned review or tool policy could not be signed (is the vault unlocked? amc vault unlock). ${unreviewed(input)}`, "mcp-add-signing-refused");
   }
   const { path, sha256, signaturePath, pinState, pinLabel, evidenceSession } = saved;
-  const use = `amc agent-loop chat --mcp ${id} --tools workspace --approve-tools ${actionClass}`;
+  // The yes stands. Whether each new chat starts it is a second thing, and one that can be switched later.
+  let off: string | null = null;
+  try {
+    const name = `${input.scope}:${id}`, before = mcpInUse(input.workspace, input.credentialsHome);
+    if (before === "damaged" || before[name] === undefined) switchMcp(input.workspace, name, "on", input.credentialsHome);
+  } catch (error) { off = `${id} is allowed, but it is not on. ${error instanceof Error ? error.message : ""}`.trim(); }
+  const use = off === null ? "amc chat" : `amc mcp on ${id}`;
   if (input.json) {
     console.log(jsonForTerminal({ ok: true, id, scope: input.scope, path, sha256, signaturePath, reviewed: true, pinState, pinLabel, evidenceSession,
       allowUnchangedSubset: nativeMcpAllowsUnchangedSubset(yes.config.pin),
-      actionClass, catalogDigest: catalog.digest, allowed: selection.granted, notAllowed: selection.skipped, next: use }));
+      actionClass, on: off === null, catalogDigest: catalog.digest, allowed: selection.granted, notAllowed: selection.skipped, next: use }));
     return;
   }
   say(`Allowed ${tools}. ${standing ? `Signed ${path} for this folder` : `Saved ${path} and signed it`}; added to the signed tool policy.`);
   if (input.scope === "user") say("Allowed in this folder. In another folder AMC asks you once more.");
-  say(`Use it: ${use}`);
+  say(off ?? `${id} is on in this folder. Start a chat: ${use}`);
   say(`MCP ${id} ${pinLabel}.`);
   say(`Review evidence: ${evidenceSession}. After a change of the server: amc mcp review ${id}`);
 }

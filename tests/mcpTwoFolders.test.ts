@@ -103,7 +103,7 @@ it("asks once in each folder, and a yes in the second one leaves the first one's
   const ledger = openLedger(f.b, { readonly: true });
   try {
     expect(ledger.getAllEvents().map(event => JSON.parse(event.meta_json) as Record<string, unknown>).filter(meta => meta.auditType === "NATIVE_MCP_PIN"))
-      .toMatchObject([{ serverId: "notes", status: "tools-read" }, { serverId: "notes", status: "created" }]);
+      .toMatchObject([{ serverId: "notes", status: "tools-read" }, { serverId: "notes", status: "created" }, { serverId: "notes", status: "switched-on" }]);
   } finally { ledger.close(); }
 
   const again = await amc(f.b, "review", "notes", "--yes");

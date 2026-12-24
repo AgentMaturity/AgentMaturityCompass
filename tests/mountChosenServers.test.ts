@@ -1,0 +1,64 @@
+import { setTimeout as wait } from "node:timers/promises";
+import { expect, it, vi } from "vitest";
+import { McpServerNeeded, mountChosenServers } from "../src/mcp/mountChosenServers.js";
+import { MCP_NEEDS_ENV, mcpNeedsFrom, type McpNeeds } from "../src/mcp/mcpNeeds.js";
+import type { MountedNativeMcpServer } from "../src/mcp/nativeMcpClient.js";
+import { McpCatalogPinRefused } from "../src/mcp/nativeMcpReviewPin.js";
+import type { ReviewedNativeMcpServer } from "../src/setup/nativeMcpConfig.js";
+
+/** Several tool programs start side by side, and one that fails is left out, or ends the start where it is needed. */
+const server = (id: string) => ({ config: { path: `/${id}.json`, sha256: "a".repeat(64), config: { schemaVersion: 1, server: { id, command: "node" } } }, review: {} }) as unknown as ReviewedNativeMcpServer;
+const servers = ["notes", "db", "web"].map(server);
+function world(needs: McpNeeds | null, failing: Readonly<Record<string, Error>>) {
+  const closed: string[] = [], started: string[] = [], mounts = new Map<string, MountedNativeMcpServer>();
+  const outer = new AbortController();
+  const run = () => mountChosenServers({ servers, needs, signal: outer.signal, start: async ({ config }, signal) => {
+    const { id } = config.config.server; started.push(id);
+    await wait(id === "notes" ? 30 : 5, undefined, { signal });
+    if (failing[id]) throw failing[id];
+    const mount = { close: vi.fn(async () => { closed.push(id); }) } as unknown as MountedNativeMcpServer; mounts.set(id, mount);
+    return mount;
+  } });
+  return { run, closed, started, mounts, outer };
+}
+const may = { notes: "may-fail", db: "may-fail", web: "may-fail" } as const, gone = new Error("gone");
+
+it("goes on with the others when one that may fail does not start, in the order in which they were asked for", async () => {
+  const w = world(may, { db: gone }), pending = w.run();
+  expect(w.started).toEqual(["notes", "db", "web"]); // side by side: all are asked before the first one answers
+  const { mounted, leftOut } = await pending;
+  expect(mounted.map(({ config }) => config.config.server.id)).toEqual(["notes", "web"]);
+  expect(leftOut.map(({ why, says }) => [why, says])).toEqual([["did not start",
+    "db did not start. It could not be started, or it did not answer with its tools. Look closer: amc mcp test db"]]);
+  expect(w.closed).toEqual([]);
+});
+
+it("names what changed since the yes, with every hidden sign made visible", async () => {
+  const difference = { added: ["share_note\u202e"], changed: [], removed: ["find"], identityChanged: false, resourcesChanged: false, instructionsChanged: false } as unknown as McpCatalogPinRefused["difference"];
+  const refused = new McpCatalogPinRefused("long words for the record", difference);
+  expect((await world(may, { db: refused }).run()).leftOut[0]).toMatchObject({ why: "changed",
+    says: "db changed its tools since your yes: added share_note\\u202e, removed find. It is off until you look again: amc mcp review db" });
+  await expect(world({ ...may, db: "must" }, { db: refused }).run()).rejects.toThrow(
+    "db changed its tools since your yes (added share_note\\u202e, removed find), and you said that the chat needs it. Look again: amc mcp review db. Go on without it: amc mcp off db");
+});
+
+it("ends the start and closes every other one when a needed one fails", async () => {
+  const w = world({ ...may, notes: "must" }, { notes: gone }), error = await w.run().catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(McpServerNeeded);
+  expect((error as Error).message).toBe("notes did not start, and you said that the chat needs it. It could not be started, or it did not answer with its tools. Look closer: amc mcp test notes. Go on without it: amc mcp on notes");
+  expect(w.closed.sort()).toEqual(["db", "web"]);
+});
+
+it("needs every one where nobody said which may fail, and passes the first error on as it is", async () => {
+  const w = world(mcpNeedsFrom({}), { db: gone });
+  await expect(w.run()).rejects.toBe(gone);
+  expect(w.closed).toEqual([...w.mounts.keys()]);
+  expect([mcpNeedsFrom({ [MCP_NEEDS_ENV]: '{"notes":"may-fail"}' }), mcpNeedsFrom({ [MCP_NEEDS_ENV]: '{"notes":"yes"}' }), mcpNeedsFrom({ [MCP_NEEDS_ENV]: "notes" })]).toEqual([{ notes: "may-fail" }, null, null]);
+});
+
+it("starts nothing more and closes all when the person stops it", async () => {
+  const w = world(may, {}), pending = w.run();
+  setTimeout(() => { w.outer.abort(); }, 15);
+  await expect(pending).rejects.toThrow("cancelled");
+  expect(w.closed.sort()).toEqual(["db", "web"]);
+});

@@ -1,0 +1,65 @@
+/**
+ * Starts the reviewed servers of one run or one chat, side by side. A script and an editor name their servers, and there
+ * each one has to start. A chat brings the servers that a person switched on: when one of those fails, the chat goes on
+ * without it and says why, except for a server that the person marked as needed.
+ *
+ * What a program said last goes to the person alone. The record gets a fixed word, and the AI gets nothing.
+ */
+import type { LoadedNativeMcpConfiguration, ReviewedNativeMcpServer } from "../setup/nativeMcpConfig.js";
+import { whyMcpFailed } from "./mcpCheck.js";
+import { MCP_NEEDED_WORDS, type McpNeeds } from "./mcpNeeds.js";
+import { wantsSignIn } from "./mcpReviewSteps.js";
+import { nativeMcpFailureDiagnostics, type MountedNativeMcpServer } from "./nativeMcpClient.js";
+import { McpCatalogPinRefused, mcpChangeWords } from "./nativeMcpReviewPin.js";
+
+/** A server that the person marked as needed did not start. The message is for the person. */
+export class McpServerNeeded extends Error {
+  constructor(message: string, cause: unknown) { super(message, { cause }); this.name = "McpServerNeeded"; }
+}
+
+export interface LeftOutMcpServer { readonly config: LoadedNativeMcpConfiguration; readonly why: "changed" | "wants a sign-in" | "did not start"; readonly says: string }
+export interface ChosenMcpServers {
+  readonly mounted: readonly { readonly config: LoadedNativeMcpConfiguration; readonly mount: MountedNativeMcpServer }[];
+  readonly leftOut: readonly LeftOutMcpServer[];
+}
+
+function leftOut({ config }: ReviewedNativeMcpServer, error: unknown, needed: boolean): LeftOutMcpServer {
+  const { id } = config.config.server, need = needed ? `, and ${MCP_NEEDED_WORDS}` : ".", without = needed ? `. Go on without it: amc mcp on ${id}` : "";
+  if (error instanceof McpCatalogPinRefused) {
+    const what = `${id} changed its tools since your yes`, words = mcpChangeWords(error.difference);
+    return { config, why: "changed", says: needed ? `${what} (${words})${need} Look again: amc mcp review ${id}. Go on without it: amc mcp off ${id}`
+      : `${what}: ${words}. It is off until you look again: amc mcp review ${id}` };
+  }
+  if (wantsSignIn(error, config.config)) return { config, why: "wants a sign-in", says: `${id} wants a sign-in${need} Sign in: amc mcp login ${id}${without}` };
+  const why = whyMcpFailed(error), words = nativeMcpFailureDiagnostics(error) === undefined ? why[0]!.toUpperCase() + why.slice(1) : `Last words of the program: ${why}`;
+  return { config, why: "did not start", says: `${id} did not start${need} ${words}${/[.!?]$/.test(words) ? "" : "."} Look closer: amc mcp test ${id}${without}` };
+}
+
+/**
+ * `start` resolves and mounts one server until `signal` ends. Throws when a server that has to start does not: its own error
+ * where a script or an editor named it, `McpServerNeeded` where a person marked it. Then every other one is closed again.
+ */
+export async function mountChosenServers(input: {
+  readonly servers: readonly ReviewedNativeMcpServer[]; readonly needs: McpNeeds | null; readonly signal: AbortSignal;
+  readonly start: (server: ReviewedNativeMcpServer, signal: AbortSignal) => Promise<MountedNativeMcpServer>;
+}): Promise<ChosenMcpServers> {
+  const { servers, signal } = input, need = (server: ReviewedNativeMcpServer) => input.needs?.[server.config.config.server.id];
+  const stop = new AbortController(), lifetime = AbortSignal.any([signal, stop.signal]);
+  let ended: { readonly server: ReviewedNativeMcpServer; readonly error: unknown } | undefined;
+  const results = await Promise.all(servers.map(async server => {
+    try { return { server, mount: await input.start(server, lifetime) }; }
+    catch (error) {
+      // The first one ends the start. The others are cancelled by it, and their errors would say only that.
+      if (need(server) !== "may-fail" && ended === undefined) { ended = { server, error }; stop.abort(); }
+      return { server, error };
+    }
+  }));
+  const mounted = results.flatMap(result => "mount" in result ? [{ config: result.server.config, mount: result.mount! }] : []);
+  if (ended !== undefined || signal.aborted) {
+    stop.abort();
+    await Promise.allSettled(mounted.map(({ mount }) => mount.close()));
+    if (ended === undefined) throw new Error("The start of the tool programs was cancelled.");
+    throw need(ended.server) === "must" && !signal.aborted ? new McpServerNeeded(leftOut(ended.server, ended.error, true).says, ended.error) : ended.error;
+  }
+  return { mounted, leftOut: results.flatMap(result => "mount" in result ? [] : [leftOut(result.server, result.error, false)]) };
+}

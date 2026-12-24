@@ -240,7 +240,7 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
     expect(added.code, added.err).toBe(0);
     expect(added.out).toContain("the server's own words");
     expect(added.out).toContain(`Allowed 1 tool. Saved ${join(dirs.project, "fixture.json")} and signed it; added to the signed tool policy.`);
-    expect(added.out).toContain("Use it: amc agent-loop chat --mcp fixture --tools workspace --approve-tools READ_ONLY");
+    expect(added.out).toContain("fixture is on in this folder. Start a chat: amc chat");
     expect(existsSync(join(dirs.project, "fixture.json.sig"))).toBe(true);
     expect(loadToolsConfig(workspace).tools.allowedTools.map((t) => [t.name, t.actionClass]))
       .toEqual(expect.arrayContaining([[nativeMcpToolName("fixture", "lookup"), "READ_ONLY"]]));
@@ -302,7 +302,7 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
     const ledger = openLedger(workspace, { readonly: true });
     try {
       expect(ledger.getAllEvents().map((event) => JSON.parse(event.meta_json) as Record<string, unknown>).filter((meta) => meta.auditType === "NATIVE_MCP_PIN"))
-        .toMatchObject([{ serverId: "keyed", status: "tools-read", reason: "with the key saved for it" }, { serverId: "keyed", status: "created" }]);
+        .toMatchObject([{ serverId: "keyed", status: "tools-read", reason: "with the key saved for it" }, { serverId: "keyed", status: "created" }, { serverId: "keyed", status: "switched-on" }]);
     } finally { ledger.close(); }
 
     writeFileSync(log, "");

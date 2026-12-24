@@ -8,6 +8,7 @@ import { McpReviewStopped, mcpRightsWords, signInForMcpTools } from "./mcpReview
 import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs, type ScopedMcpConfig } from "./mcpScopes.js";
 import { fail } from "./mcpScopesCli.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
+import { mcpInUse, switchMcp } from "./mcpUse.js";
 import { covers } from "./oauth/discovery.js";
 import { nativeMcpHttpEndpoint } from "./nativeMcpHttpTransport.js";
 
@@ -49,6 +50,33 @@ export function registerMcpDailyCommands(mcp: Command): void {
           allowUnpinned: opts.allowUnpinned === true || pin?.launch?.kind === "acknowledged-unpinned", allowUnchangedSubset: pin?.allowUnchangedSubset === true,
           ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }), again: { file, allowed: here === "allowed", asSaved } });
       } catch (error) { fail(error, opts.json === true); }
+    });
+  mcp.command("on <name>")
+    .description("Start a saved MCP server with each new chat in this folder; with --must a chat does not start without it")
+    .option("--must", "end the start of a chat when this server does not start")
+    .option("--credentials-home <dir>", "AMC home for the user scope")
+    .action((name: string, opts: { must?: boolean; credentialsHome?: string }) => {
+      try {
+        const workspace = process.cwd(), { id, scope, here } = findScopedMcp(workspace, name, scopedMcpDirs(workspace, opts.credentialsHome));
+        if (here !== "allowed") throw new McpScopeError(`${id} ${here === "changed" ? "changed since your yes" : "is not allowed in this folder yet"}. Look at its tools first: amc mcp review ${id}`);
+        switchMcp(workspace, `${scope}:${id}`, opts.must ? "must" : "on", opts.credentialsHome);
+        console.log(`${id} is on in this folder${opts.must ? ", and a chat does not start without it" : ""}. Start a chat: amc chat`);
+      } catch (error) { fail(error, false); }
+    });
+  mcp.command("off <name>")
+    .description("Stop starting a saved MCP server with each new chat in this folder; your yes to its tools stays")
+    .option("--credentials-home <dir>", "AMC home for the user scope")
+    .action((name: string, opts: { credentialsHome?: string }) => {
+      try {
+        const workspace = process.cwd(), use = mcpInUse(workspace, opts.credentialsHome);
+        // Also one whose file is gone. A list that AMC cannot read is refused by the switch itself.
+        const listed = use === "damaged" ? [] : Object.keys(use).filter(entry => entry === name || entry.endsWith(`:${name}`));
+        if (listed.length > 1) throw new McpScopeError(`${name} is on twice. Say which one: amc mcp off project:${name} or amc mcp off user:${name}`);
+        const entry = listed[0] ?? (({ scope, id }) => `${scope}:${id}`)(findScopedMcp(workspace, name, scopedMcpDirs(workspace, opts.credentialsHome)));
+        const { recorded } = switchMcp(workspace, entry, "off", opts.credentialsHome), id = entry.slice(entry.indexOf(":") + 1);
+        console.log(`${id} is off in this folder. Your yes to its tools stays. On again: amc mcp on ${id}`);
+        if (!recorded) console.error("AMC could not write that into its record (is the vault unlocked? amc vault unlock).");
+      } catch (error) { fail(error, false); }
     });
   mcp.command("login <name>")
     .description("Sign in to the service behind a saved MCP server, in your browser")

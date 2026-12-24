@@ -10,7 +10,8 @@ const pinAudit = { auditType: "NATIVE_MCP_PIN", schemaVersion: "2026-11-25" } as
 const pinStatuses = { "tools-read": "tools read before the review", created: "pin created", pinned: "earlier pin record", "catalog-mismatch": "catalog mismatch", "launch-refused": "launch refused",
   "binary-pinned": "binary pinned", "entry-file-pinned": "entry file pinned; imports not pinned", "catalog-pinned": "catalog pinned; server code not pinned",
   "acknowledged-unpinned": "not pinned (acknowledged)", "reviewed-before-pinning": "reviewed before pinning",
-  "signed-in": "a person signed in to it", "signed-out": "a person signed out of it" } as const;
+  "signed-in": "a person signed in to it", "signed-out": "a person signed out of it",
+  "switched-on": "switched on in this folder", needed: "switched on, and a chat needs it", "switched-off": "switched off in this folder", "left-out": "a chat went on without it" } as const;
 const changeKeys = ["added", "changed", "removed"] as const;
 
 type NativeMcpPinAudit = Readonly<{
