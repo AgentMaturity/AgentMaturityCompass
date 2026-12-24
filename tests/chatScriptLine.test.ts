@@ -86,7 +86,7 @@ describe("the line and its box", () => {
     expect(shown).toContain('data-act="save-question"');
     expect(typeof acts["save-question"]).toBe("function");
     expect(shown).toContain("- &lt; question.txt");
-    expect(shown).not.toContain("xxx");
+    expect(shown).not.toMatch(/xxx|holds the words/);
   });
 
   it("says where the folder is that AMC set up by itself, because the page knows no name for it", () => {

@@ -43,11 +43,11 @@ function body(view) {
   return html`<p>These commands work only in the folder of this chat${named && `: ${name}`}.${
     !named && " If you did not choose one, it is the folder AMC in your home folder."}</p>
     ${file && html`<p>The question is too long for one line. Save it as a file, and put question.txt into this folder first.</p>
-      ${btn("Save the question", { act: "save-question", icon: "save" })}`}
+      <div class="actions">${btn("Save the question", { act: "save-question", icon: "save" })}</div>`}
     <h3>Ask the last question</h3>${cmd(first, null)}
     ${again ? html`<h3>Go on with this chat, in a copy</h3>${cmd(again, null)}` : html`<p>To go on with this chat, wait for its answer.</p>`}
     ${(last.files?.length > 0 || last.pictures?.length > 0) && html`<p>The files of the question do not go along. Add them with <code>--file</code> or <code>--image</code>.</p>`}
-    <p>The command holds the words of your question.</p>
+    ${!file && html`<p>The command holds the words of your question.</p>`}
     <p>A folder with a passphrase of your own also needs a private file with it, named in <code>AMC_VAULT_PASSPHRASE_FILE</code>.</p>`;
 }
 
