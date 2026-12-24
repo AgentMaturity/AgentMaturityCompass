@@ -30,14 +30,18 @@ function onTop(steps) {
   return `${done} of ${steps.length} done${next ? ` · ${next.mark[1] === "Now" ? "Now" : "Next"}: ${next.words}` : ""}`;
 }
 
-/** One list: the steps of the work when the AI keeps them, else its plan. */
-export function steps(task) {
-  if (!task?.plans?.length || task.history?.status !== "authenticated") return "";
-  const list = task.plans.find(({ kind }) => kind === "todo") ?? task.plans[0];
+/** One list: the steps of the work when the AI keeps them, else its plan. null without one that AMC has checked. */
+export const listOf = (task) => (task?.plans?.length && task.history?.status === "authenticated"
+  ? task.plans.find(({ kind }) => kind === "todo") ?? task.plans[0] : null);
+
+/** @param more what stands under the first line of the open list */
+export function steps(task, more = "") {
+  const list = listOf(task);
+  if (!list) return "";
   const { steps: found, rest } = stepsOf(list.text);
   // A redraw keeps an open list open by its id. The finished one has another id, so it folds by itself.
   const over = found.length > 0 && found.every(({ mark }) => mark[1] === "Done");
-  return html`<details class="c-plan c-work" id="${over ? "c-plan-done" : "c-plan"}"><summary>${onTop(found)}</summary>
+  return html`<details class="c-plan c-work" id="${over ? "c-plan-done" : "c-plan"}"><summary>${onTop(found)}</summary>${more}
     ${rest.map((line) => html`<p>${line}</p>`)}
     <ol class="c-todo">${found.map(({ words, mark: [icon, said] }) => html`<li data-is="${said.toLowerCase()}"><span class="c-tick">${
       icon && ico(icon, 18)}</span><span><span class="sr">${said}: </span><bdi>${words}</bdi></span></li>`)}</ol>

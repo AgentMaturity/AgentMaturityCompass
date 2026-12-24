@@ -45,8 +45,9 @@
 .c-work li { list-style: none; }
 ol.c-work { padding-inline-start: 0; }
 #c-review { max-height: 22vh; overflow: auto; }
-.c-plan { max-height: 34vh; overflow: auto; }
+.c-plan { max-height: 26vh; overflow: auto; }
 .c-plan summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-dock > .c-note { margin-block: 6px 10px; }
 .c-todo { padding-inline-start: 0; }
 .c-todo li { display: flex; gap: 10px; padding-block: 4px; }
 .c-todo li[data-is=now] { font-weight: 650; }

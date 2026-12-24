@@ -23,3 +23,5 @@ A chat that waits for you says so in the list: "asks you something" or "has a pl
 Kept to the plan? Under finished work a chat says which changed files its plan had named, and which not. It compares names and does not judge the work.
 
 freeze-exception: SH-UI - `amc session plan` compares the files that a chat changed with the files that its plan named.
+
+Go on until the list is done. On the to-do list of a chat you can let AMC send "Go on with your list" by itself, up to 3, 5, 10 or 20 times. It stops when the list is done, when nothing gets done and when the AI needs you.

@@ -285,6 +285,20 @@ is good.
   are counted, and what a command or a helper changed is not in the list.
 - When the record of the chat does not check out, AMC compares nothing.
 
+**Go on until the list is done.** The open to-do list of a chat in the console
+has the button "Go on by itself until this is done", with up to 3, 5, 10 or 20
+more answers. After each answer AMC sends "Go on with your list. (AMC sent this
+for you, 2 of 5.)". The record holds the message with these words. Each one
+costs a question to the AI.
+
+- It is off in every new chat, and it lives in the open page: another chat, a
+  reload or a closed page ends it.
+- It stops when the list is done, when the last answer got nothing on it done,
+  at the number you allowed, when the AI hands over a plan or a question, when a
+  step got no yes, after a fault, at "Stop", and when you or another window
+  write to the chat. One sentence says which.
+- It never says yes for you. A change still waits for your answer.
+
 ## Published tool schemas
 
 `amc tools list --schemas [--json] [--tool <name>]` prints every native
