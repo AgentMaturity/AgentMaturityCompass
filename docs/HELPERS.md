@@ -118,7 +118,7 @@ AMC asks how many rounds it may use (5, at most 50) and which files must stay as
 - `/goal again` starts the last goal once more, with the same words and the same files that must stay. The other files are as the last round left them.
 - **Ctrl+C** stops it.
 
-It also ends when the same check fails in the same way three times, or when a file changed that must stay.
+AMC asks before a check as it asks before any other command, and the goal ends when nobody allows it. It also ends when the same check fails in the same way three times, or when a file changed that must stay.
 
 A goal needs a check. Either you start the chat with `--validation-config` and `--validate`, or an owner adds one to `.amc/tools.yaml` and runs `amc tools sign`:
 

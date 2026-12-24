@@ -61,6 +61,7 @@ export function lastGoal(workspace: string, agentId: string): LastGoal | null {
     startedAt: own[0]!.ts, endedAt: own.at(-1)!.ts };
 }
 
+const plain = (reason: string): string => reason.replace("(execution-denied)", "because a rule or a person did not allow it");
 const rounds = (count: number): string => count === 1 ? "1 round" : `${count} rounds`;
 
 function show({ say }: ChatCommandView, goal: LastGoal): void {
@@ -69,7 +70,7 @@ function show({ say }: ChatCommandView, goal: LastGoal): void {
   say(escapeTerminalControls(`Last goal: ${goal.text}`));
   say(escapeTerminalControls(`${rounds(goal.rounds)} in ${minutes < 1 ? "under a minute" : minutes === 1 ? "1 minute" : `${minutes} minutes`}. ${
     decision === "complete" ? "Reached: the checks passed." : decision === "continue" ? "Not reached: the checks did not pass."
-      : `Not reached: ${reason ?? (decision === "cancelled" ? "you stopped it" : "no check ran to its end")}.`}`));
+      : `Not reached: ${reason !== null ? plain(reason) : (decision === "cancelled" ? "you stopped it" : "no check ran to its end")}.`}`));
   say(`Its record: ${goal.sessionId}. /goal again starts it once more.`);
 }
 
@@ -103,7 +104,7 @@ async function work(chat: ChatCommandView, text: string, before: readonly string
   const { stoppedBy, reason, lastText, completionVerified } = result.goalRounds;
   if (lastText) say(escapeTerminalControls(lastText));
   say(escapeTerminalControls(completionVerified ? `The goal is reached after ${rounds(result.goalRounds.rounds)}. The checks passed.`
-    : `The goal is not reached after ${rounds(result.goalRounds.rounds)}: ${WHY[stoppedBy] ?? reason}.`));
+    : `The goal is not reached after ${rounds(result.goalRounds.rounds)}: ${WHY[stoppedBy] ?? plain(reason)}.`));
   say(`The goal has a record of its own: ${result.sessionId}. The AI of this chat sees the changed files, and not the talk of the rounds.${completionVerified ? "" : " /goal again goes on from here."}`);
 }
 

@@ -90,6 +90,12 @@ test("a file that must stay ends the goal when it changes", async () => {
   expect(said).toContain('The goal is not reached after 2 rounds: hands-off path "README.md" changed in round 2.');
 }, 120_000);
 
+test("a check that nobody allowed is said in words", async () => {
+  const stdout = JSON.stringify({ sessionId: "s", goalRounds: { rounds: 1, stoppedBy: "check-unavailable", reason: "check tests could not run (execution-denied) after round 1", lastText: "", answerHashes: [], completionVerified: false } });
+  const { said } = await type("it works", ["", ""], { run: () => Promise.resolve({ stdout }) });
+  expect(said).toContain("The goal is not reached after 1 round: check tests could not run because a rule or a person did not allow it after round 1.");
+});
+
 test("nothing starts without a check, a signed list, the tools or good answers", async () => {
   const refused = async (words: string, says: string, answers: (string | null)[] = [], view: Partial<ChatCommandView> = {}) => {
     const run = vi.fn<ChatCommandView["run"]>();
