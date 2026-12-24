@@ -82,6 +82,8 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
   const paths: Record<string, Record<string, OpenApiOperation>> = {
     [`${prefix}/{taskId}/draft`]: personal("Read your verified question and last finished answer on this computer. CHAT_UNREADABLE if incomplete.", "NativeTaskDraftResponse"),
     [`${prefix}/{taskId}/next`]: personal("Suggest the next permitted AI after a failure. Sends nothing. Null if unavailable.", "NativeTaskNextResponse"),
+    [`${prefix}/files`]: { get: { ...operation("List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out files that can hold keys or passwords. FILES_UNREADABLE if the search failed.",
+      "NativeTaskFilesResponse", false, undefined, "200", [agentParameter]), security: [{ sessionCookie: [] }] } },
     "/api/v1/triggers/{workflowId}": { post: {
       summary: "Signal one approved Studio workflow",
       description: "Owner-enabled preview. Send no body, query, browser credentials or other authorization. A dedicated event lease can admit one occurrence of its exact signed task. Repeat delivery returns the same ID while the permission is current.",
@@ -136,6 +138,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       folder: { ...object({ label: string, toolsDigest: digest }), type: ["object", "null"] },
       skills: { type: "array", items: object({ name: string, digest, review: { ...bool, const: true } }, ["name", "digest"]) }
     })),
+    NativeTaskFilesResponse: envelope(object({ files: { type: "array", maxItems: 5_000, items: string }, more: bool })),
     NativeTaskNextResponse: envelope({ ...object({ provider, model: string, name: string, online: bool, sentence: string }), type: ["object", "null"] }),
     NativeTaskError: { type: "object", required: ["error"], properties: {
       ok: { type: "boolean", const: false }, error: string, code: string
