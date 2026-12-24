@@ -20,6 +20,8 @@ import { takesPlace } from "./shorten.js";
 import { longLine, nearLine } from "./near.js";
 import { stopLine } from "./stopAt.js";
 import { failCard } from "./fails.js";
+import { folderNote } from "./folderNote.js";
+import { rememberCard } from "./remember.js";
 import { later } from "./later.js";
 import { ownPicture } from "./pictures.js";
 import { tookOver } from "./takeOver.js";
@@ -33,7 +35,13 @@ const WISH_LABELS = { shorter: "Shorter", simpler: "Simpler", steps: "As steps" 
 export const GO_ON = "Go on where you stopped.";
 /** What AMC knew about the person, in the order of its kinds. */
 const KINDS = {
-  name: "your name", work: "your work", answers: "how you like answers", language: "your language", tools: "which AI for what"
+  name: "your name", work: "your work", answers: "how you like answers", language: "your language", tools: "which AI for what", text: "your text for every AI",
+  way: "your own way of answering"
+};
+
+/** What a chosen way of answering asked for (src/prompt/answerStyles.ts). */
+export const WAYS = {
+  short: "short answers", thorough: "thorough answers", explains: "answers that explain", teaches: "answers that teach you", formal: "formal answers", asks: "answers that ask back"
 };
 
 /** The page Evidence, at the record of this answer. */
@@ -114,9 +122,9 @@ function cut({ turnEndReason, lastClientRequestId }, began, halted) {
   return turnEndReason === "max_steps" ? ["It reached the number of steps that it may take.", "Go on"] : null;
 }
 
-const usedLine = (lines) => lines.length > 0 && html`<button type="button" class="c-used" data-act="used">${
+const usedLine = (lines, way) => (lines.length > 0 || way) && html`<button type="button" class="c-used" data-act="used">${
   ico("memory", 16)}<span>Used: ${
-  Object.keys(KINDS).filter((kind) => lines.some((one) => one.kind === kind)).map((kind) => KINDS[kind]).join(", ")}</span></button>`;
+  Object.keys(KINDS).filter((kind) => lines.some((one) => one.kind === kind)).map((kind) => KINDS[kind]).concat(way || []).join(", ")}</span></button>`;
 
 /** One question after a wish, when AMC noticed that it is always the same one. It shows the very words that AMC would keep. */
 const everyTime = (ask) => ask && html`<div class="c-every"><span>${ico("memory", 20)}
@@ -154,7 +162,7 @@ function answer(turn, index, now, last) {
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
-    ${longLine(task, turn)}${last && nearLine(now.near)}${last && usedLine(used)}${turn.say && foot(turn, index, now, last)}${last && everyTime(ask)}${takesPlace(turn, last, now)}</div>`;
+    ${longLine(task, turn)}${last && nearLine(now.near)}${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}${takesPlace(turn, last, now)}</div>`;
 }
 
 const paper = (ai, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${nameOf(ai)}">
@@ -194,7 +202,7 @@ function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
   const by = tookOver(now.task, turn, index);
   const said = turn.say || turn.steps.length > 0 || (last && now.task && (now.task.stop || cut(now.task, turn.say)));
-  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${shortened(now.task, turn)}${
+  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${last && rememberCard(now, turn)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${shortened(now.task, turn)}${
     waits ? writingNow(turn, index, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${

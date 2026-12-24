@@ -3,6 +3,7 @@ import { parseSubagentStopConditions } from "../agent/subagentStopConditions.js"
 import { credentialRef } from "../credentials/credentialRef.js";
 import { isActionClass } from "../governor/actionCatalog.js";
 import { presetCompositionDigest, resolvePreset, type AgentPreset } from "../presets/agentPresets.js";
+import { styleWords } from "../prompt/answerStyles.js";
 import type { NativeFirstUseOptions } from "./nativeFirstUseGuide.js";
 
 export interface NativeChatProfileOptions extends NativeFirstUseOptions {
@@ -158,14 +159,15 @@ export function resolveNativeChatProfile(options: NativeChatProfileOptions, expe
 /**
  * Append these composition-only arguments to chat's existing provider/model/
  * credential/tool/budget/approval arguments, all from effectiveOptions + guide.
- * Free text stays one argv entry; it is never interpolated into a shell.
+ * Free text stays one argv entry; it is never interpolated into a shell. The words of a chosen way of answering stand
+ * behind the persona. Each turn brings them again, because a run without them has none.
  */
-export function nativeChatProfileArgv(profile: NativeChatProfile, surface: "run" | "chat" = "run"): readonly string[] {
-  const options = profile.effectiveOptions;
+export function nativeChatProfileArgv(profile: NativeChatProfile, surface: "run" | "chat" = "run", style: string | null = null): readonly string[] {
+  const options = profile.effectiveOptions, persona = [options.persona, styleWords(style)].filter(Boolean).join("\n\n");
   return [
     ...(profile.presetId === null ? [] : [`--preset=${profile.presetId}`]),
     ...(surface === "run" && profile.presetSnapshot !== null ? [`--preset-composition-sha256=${presetCompositionDigest(profile.presetSnapshot)}`] : []),
-    ...(options.persona === undefined ? [] : [`--persona=${options.persona}`]),
+    ...(persona === "" ? [] : [`--persona=${persona}`]),
     ...(surface === "run" ? ["--tool-mode=native"] : []),
     ...(options.leaseFile === undefined ? [] : [`--lease-file=${options.leaseFile}`]),
     ...(options.delegate ? ["--delegate", ...(surface === "run" ? ["--delegate-provider=in-process"] : []),

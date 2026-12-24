@@ -16,7 +16,7 @@ export interface NativeTaskApiContext {
   readonly plan?: NativeTaskActor["plan"];
   readonly service: NativeTaskService;
   readonly projectSigner?: ReturnType<typeof import("../studio/studioEsignRoutes.js").projectSigner>;
-  /** Only for the addresses of isOwnerPath, and only when an owner signed in at this computer. */
+  /** Only for the addresses of isOwnerPath and /api/v1/told, and only when an owner signed in at this computer. */
   readonly owner?: LocalOwner;
   readonly principalId: string;
   readonly demo: boolean;
@@ -25,7 +25,7 @@ export interface NativeTaskApiContext {
   readonly executionAllowed: () => boolean;
 }
 
-const agentIdSchema = z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/, "Choose a valid agent ID.");
+export const agentIdSchema = z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/, "Choose a valid agent ID.");
 const controlSchema = z.object({ expectedRevision: messageNumber }).strict();
 const releaseSchema = controlSchema.extend({ intent: z.literal("end-permission").optional() });
 const shortenSchema = controlSchema.extend({ message: z.number().int().min(1).max(1_000_000) });

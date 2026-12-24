@@ -94,6 +94,7 @@
 
 .c-line > span {
   flex: 1;
+  white-space: pre-line;
 }
 
 .c-name {

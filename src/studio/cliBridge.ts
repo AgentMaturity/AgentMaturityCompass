@@ -223,11 +223,13 @@ function listsActivityOnly(argv: readonly string[]): boolean {
 
 /**
  * The command, when it finds its person by the computer account (terminalPerson). Here that is the account that runs Studio
- * and not the person who signed in, who has their own chats and lines on the page.
+ * and not the person who signed in, who has their own chats and lines on the page. `told` reads a chat for whoever is at the terminal, and `instructions` writes down that somebody
+ * changed a file there.
  */
 function ownPersonCommand(argv: readonly string[]): string | null {
   const [command = "", sub = ""] = commandWords(argv);
-  if (command === "me" || command === "settings") return command;
+  if (command === "me" || command === "settings" || command === "told") return command;
+  if (command === "instructions" && ["add", "off", "on"].includes(sub)) return `instructions ${sub}`;
   if (command === "sandbox" && sub === "try") return "sandbox try";
   if (command === "session" && ["open", "rename", "away", "back", "find", "project", "commit"].includes(sub)) return `session ${sub}`;
   if ((command === "models" && sub === "first") || (command === "folders" && sub === "open")) return `${command} ${sub}`;

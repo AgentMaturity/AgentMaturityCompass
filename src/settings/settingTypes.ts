@@ -44,6 +44,8 @@ export interface Setting {
   readonly careful?: string;
   /** More words that find it. */
   readonly find?: string;
+  /** The words that a choice sends to an AI, by the name of the choice. The person can read them beside the setting. */
+  readonly reads?: Readonly<Record<string, string>>;
   /** Shown only in Pro. */
   readonly pro?: true;
   /** The pages of the console read it, so a page gets it with the sign-in. */

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
+import { isOwnWay, NO_OWN_WAY, ownWay } from "../you/ownWay.js";
 import { PersonalFile, type PersonalFileOptions, type PersonalFileRefusal } from "../you/personalFile.js";
 import { beforeLastChange, noteChange, type Before } from "./lastChanges.js";
 import { isSettingId, settingAt, SETTINGS, type SettingId, type ValueOf } from "./register.js";
@@ -121,6 +122,11 @@ export function assertValue(id: SettingId, value: SettingValue | null): void {
   if (settingsFrom({}).source(id) === "organisation") throw new SettingsError("SET_BY_ORGANISATION", 403, `Your organisation set "${setting.title}" for this computer.`);
 }
 
+/** Refuses the way of answering that the person would write, while there is none. */
+export function assertOwnWay(person: string | null, changes: SettingChanges, options: PersonalFileOptions = {}): void {
+  if (isOwnWay("chat.style", changes["chat.style"]) && ownWay(person, options) === null) throw new SettingsError("NO_OWN_WAY", 409, NO_OWN_WAY);
+}
+
 /** Keep the person's changes. `null` puts a setting back to what it began with, as that value itself does. */
 export function changeSettings(person: string, changes: SettingChanges, options: PersonalFileOptions = {}): void {
   const start = startsWith(person);
@@ -129,6 +135,7 @@ export function changeSettings(person: string, changes: SettingChanges, options:
     assertValue(id, value);
     return [id, value !== null && JSON.stringify(value) === JSON.stringify(start[id] ?? settingAt(id).control.default) ? null : value] as const;
   });
+  assertOwnWay(person, changes, options);
   let before: Before = {};
   file.change(person, kept => {
     const taken = new Set<string>(checked.map(([id]) => id));
