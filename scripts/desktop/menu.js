@@ -91,6 +91,15 @@ async function desktopFill(origin, words) {
   return false;
 }
 
+// Presses the file box of the checker, so that the page asks the app for its file (StudioFiles.h). Then the cursor waits for the code.
+function desktopCheck(origin) {
+  const file = document.getElementById("evidence"), code = document.getElementById("code");
+  if (location.origin !== origin || location.pathname !== "/console/assets/desktop-check.html" || !file || !code) return false;
+  file.click();
+  code.focus();
+  return true;
+}
+
 // What is new since the last look, for a notice of macOS. The first look only remembers. `status` is what desktopMenu found,
 // `before` is `seen` of the last look, `want` holds the choices of the person and whether AMC is in front.
 async function desktopNews(origin, status, before, want) {

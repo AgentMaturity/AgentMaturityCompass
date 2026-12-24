@@ -134,7 +134,7 @@ test("Windows qualification refuses an unsupported host before any packaging or 
   expect(run.stderr).toContain("requires native Windows");
 });
 
-function compileMacFixture(home: string, name: "Choices" | "FilePicker" | "Links" | "MainMenu" | "Notices" | "PageDialogs" | "QuickAsk" | "PreviewJourney") {
+function compileMacFixture(home: string, name: "CaseFile" | "Choices" | "FilePicker" | "Links" | "MainMenu" | "Notices" | "PageDialogs" | "QuickAsk" | "PreviewJourney") {
   const program = join(home, name);
   execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=13.3", ...MAC_FRAMEWORKS, "-o", program, "tests/fixtures/desktop/" + name + ".m"]);
   return program;
@@ -198,6 +198,12 @@ test.skipIf(process.platform !== "darwin")("a quick question of the Mac app goes
 test.skipIf(process.platform !== "darwin")("a link opens one of five places of the Mac app, and its words go in only after a yes", () => {
   expect(execFileSync(compileMacFixture(testHome(), "Links"), { encoding: "utf8" })).toBe("The links are right\n");
 }, 45_000);
+
+test.skipIf(process.platform !== "darwin")("a case file from the Finder goes into the checker once, and the person only types the code", () => {
+  const home = testHome();
+  // The page that travels with an export has the same script as the one in the app (the first test here).
+  expect(execFileSync(compileMacFixture(home, "CaseFile"), ["dist/console/assets/check-evidence.html", home], { encoding: "utf8" })).toBe("The case file is right\n");
+}, 60_000);
 
 test.skipIf(process.platform !== "darwin")("a page of the Mac app can ask, warn and print, and nobody else can", () => {
   expect(execFileSync(compileMacFixture(testHome(), "PageDialogs"), { encoding: "utf8" })).toBe("The dialogs are right\n");

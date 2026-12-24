@@ -92,6 +92,7 @@ static BOOL AMCStillWaits(void) { return AMCWaitingPage && AMCWaitingSince.timeI
   if (!AMCKnownPage(page) || self.terminating || [self.mode isEqual:@"demo"]) return;
   AMCWaitingPage = page;
   AMCWaitingWords = words;
+  AMCFileToCheck = nil;
   AMCWaitingSince = NSDate.date;
   [self refreshStatus];
 }
@@ -103,7 +104,7 @@ static BOOL AMCStillWaits(void) { return AMCWaitingPage && AMCWaitingSince.timeI
   NSString *page = AMCWaitingPage;
   AMCWaitingPage = nil;
   if (fresh) [self loadPage:page];
-  else AMCWaitingWords = nil;
+  else { AMCWaitingWords = nil; AMCFileToCheck = nil; }
 }
 
 // Two readings without an answer count as "nothing works".

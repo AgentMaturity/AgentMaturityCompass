@@ -32,7 +32,7 @@ int main(void) {
     NSArray *refused = @[@"amc-preview://chat/new", @"https://chat/new", @"file:///chat/new", @"amc:chat/new", @"amc://", @"amc://chat", @"amc://chat/", @"amc:///chat/new",
       @"amc://chat/new/", @"amc://chat/short", @"amc://chat/12345678/9", @"amc://chat/12345678%2F9", @"amc://chat/12345678%0A", @"amc://chat/..%2Fusers", @"amc://chat/../users", @"amc://chat/12345678?text=a", @"amc://chat/12345678&x=1",
       @"amc://chat/new?text=a&text=b", @"amc://chat/new?text=a&folder=/", @"amc://chat/new?folder=/Users", @"amc://chat/new?ai=codex", @"amc://chat/new?", @"amc://chat/new?text", @"amc://chat/new?text=%20",
-      @"amc://chat/new?chat=new&start=1", @"amc://chat/new#start=1", @"amc://approvals?yes=1", @"amc://approvals/1", @"amc://settings#computer", @"amc://users", @"amc://agent/default", @"amc://127.0.0.1:3232/console",
+      @"amc://chat/new?chat=new&start=1", @"amc://chat/new#start=1", @"amc://approvals?yes=1", @"amc://approvals/1", @"amc://settings#computer", @"amc://users", @"amc://assets/desktop-check.html", @"amc://check", @"amc://agent/default", @"amc://127.0.0.1:3232/console",
       @"amc://me@approvals", @"amc://me:pass@approvals", @"amc://approvals:80", [[@"amc://chat/new?text=" stringByAppendingString:longest] stringByAppendingString:@"a"]];
     for (NSString *link in refused) if (place(link)) { fprintf(stderr, "opened %s\n", [link substringToIndex:MIN(80, link.length)].UTF8String); return 1; }
     assert(!AMCLinkPlace(nil));

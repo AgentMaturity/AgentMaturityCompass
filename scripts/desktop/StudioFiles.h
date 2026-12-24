@@ -1,5 +1,52 @@
-// Files that a page asks for, and files that a page saves. The person chooses each one in a panel of macOS.
+// Files that a page asks for, and files that a page saves. The person chooses each one in a panel of macOS, or opens a case file
+// (.amcaudit) in the Finder. That one goes to the checker, which reads it on this Mac.
+static NSURL *AMCFileToCheck; // waits until the checker stands there
+static NSURL *AMCFileInHand;  // the app presses the file box of the checker right now, and this is its answer
+
+// One case file, and not a folder with such a name.
+static BOOL AMCIsCaseFile(NSURL *file) {
+  NSNumber *plain = nil;
+  return file.isFileURL && [file.pathExtension.lowercaseString isEqual:@"amcaudit"] &&
+    [file getResourceValue:&plain forKey:NSURLIsRegularFileKey error:nil] && plain.boolValue;
+}
+
 @implementation AMCStudioDelegate (Files)
+- (BOOL)isChecker:(NSURL *)page { return [self isConsoleURL:page] && [page.path isEqual:[@"/console/" stringByAppendingString:AMCCheckPage]]; }
+
+// A double-click in the Finder, a file on the Dock icon, or File, Check a File.
+- (void)openCaseFiles:(NSArray<NSURL *> *)files {
+  if (files.count > 1) [self tell:@"AMC checks one file at a time." detail:@"Open these files one after the other."];
+  else if (!AMCIsCaseFile(files.firstObject))
+    [self tell:@"AMC does not know this file." detail:@"AMC opens case files. Their names end in .amcaudit. To check a saved run, choose File, Check a File."];
+  else [self checkFile:files.firstObject];
+}
+- (void)chooseCaseFile:(id)sender {
+  if (!self.pageReady) return;
+  [self openAMC:nil];
+  [self chooseFilesForCheck:YES multiple:NO completion:^(NSArray<NSURL *> *files) {
+    // The sheet must be gone before the page opens.
+    if (files.count) dispatch_async(dispatch_get_main_queue(), ^{ [self checkFile:files.firstObject]; });
+  }];
+}
+- (void)checkFile:(NSURL *)file {
+  if ([self.mode isEqual:@"demo"]) { [self tell:@"The demo checks no files." detail:@"Choose Studio, Open My Workspace. Then open the file again."]; return; }
+  [self goTo:AMCCheckPage words:nil];
+  AMCFileToCheck = file;
+}
+
+// The checker stands there now. desktopCheck (menu.js) presses its file box, WebKit asks for a file, and this one goes in. Nothing is
+// said about the file before the person has typed the code.
+- (void)giveFileToChecker {
+  if (!AMCFileToCheck || !self.pageReady || self.webView.loading || ![self isChecker:self.webView.URL]) return;
+  AMCFileInHand = AMCFileToCheck;
+  AMCFileToCheck = nil;
+  [self.window makeFirstResponder:self.webView];
+  [self runScript:@"return desktopCheck(expected);" with:@{} done:^(id pressed) {
+    if (AMCFileInHand) [self tell:@"AMC could not put this file into the checker." detail:@"Choose it on this page yourself."];
+    AMCFileInHand = nil;
+  }];
+}
+
 // WebKit on macOS requires its delegate to offer the chooser. The page itself says which files it takes and how many;
 // only the checker, which reads one saved file on this Mac, gets a shorter list here.
 - (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple completion:(void (^)(NSArray<NSURL *> *))finish {
@@ -29,7 +76,13 @@
     finish(nil);
     return;
   }
-  BOOL check = [page.path isEqualToString:@"/console/assets/desktop-check.html"];
+  BOOL check = [self isChecker:page];
+  if (check && AMCFileInHand) {
+    NSURL *file = AMCFileInHand;
+    AMCFileInHand = nil;
+    finish(@[file]);
+    return;
+  }
   [self chooseFilesForCheck:check multiple:(!check && parameters.allowsMultipleSelection) completion:^(NSArray<NSURL *> *files) {
     // The chat gets its own address while the panel is open. The files still belong to it, but never to another page.
     NSURL *here = webView.URL;

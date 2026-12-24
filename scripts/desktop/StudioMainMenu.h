@@ -58,7 +58,7 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
   }
   if (action == @selector(pressChoice:))
     item.state = [[self chosen:item.representedObject[0]] isEqual:item.representedObject[1]] ? NSControlStateValueOn : NSControlStateValueOff;
-  if (action == @selector(openPage:)) return [self pageReady] && [self.mode isEqual:@"workspace"];
+  if (action == @selector(openPage:) || action == @selector(chooseCaseFile:)) return [self pageReady] && [self.mode isEqual:@"workspace"];
   if (action == @selector(stopAgents:)) return [self pageReady] && [self.mode isEqual:@"workspace"] && self.accountItem.hidden && self.stopLabel.hidden;
   if (action == @selector(pageBack:)) return seen && [self canGo:self.webView.backForwardList.backItem];
   if (action == @selector(pageForward:)) return seen && [self canGo:self.webView.backForwardList.forwardItem];
@@ -118,6 +118,8 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
   NSMenu *fileMenu = add(@"File");
   [self addPage:@"chat?chat=new" title:@"New Chat" key:@"n" to:fileMenu];
   [self addFoldersTo:fileMenu];
+  [fileMenu addItem:NSMenuItem.separatorItem];
+  [self addItem:@"Check a File…" action:@selector(chooseCaseFile:) key:@"" to:fileMenu];
   [fileMenu addItem:NSMenuItem.separatorItem];
   [self addItem:@"Print…" action:@selector(printPage:) key:@"p" to:fileMenu];
   [fileMenu addItem:NSMenuItem.separatorItem];

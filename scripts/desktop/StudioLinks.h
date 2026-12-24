@@ -5,7 +5,7 @@ static NSString * const AMCLinkScheme = @"amc-preview";
 #else
 static NSString * const AMCLinkScheme = @"amc";
 #endif
-static NSURL *AMCLastLink;
+static NSArray<NSURL *> *AMCLastLinks;
 
 // The page, and the words when the link brings some. Nil for everything that is not on this list: a link chooses no folder, no AI and no
 // rule, and it never says yes.
@@ -26,16 +26,18 @@ static NSDictionary<NSString *, NSString *> *AMCLinkPlace(NSURL *url) {
 }
 
 @implementation AMCStudioDelegate (Links)
-// The last link counts. It waits until macOS is done with the start of the app, and a question about it does not stop that start.
+// Links and case files. The last one counts. It waits until macOS is done with the start of the app, and a question about it does not stop that start.
 - (void)application:(NSApplication *)application openURLs:(NSArray<NSURL *> *)links {
-  AMCLastLink = links.lastObject;
+  AMCLastLinks = links;
   [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(followLink) object:nil];
   [self performSelector:@selector(followLink) withObject:nil afterDelay:0];
 }
 
 - (void)followLink {
-  NSDictionary *place = AMCLinkPlace(AMCLastLink);
+  NSURL *link = AMCLastLinks.lastObject;
+  NSDictionary *place = AMCLinkPlace(link);
   [self openAMC:nil];
+  if (link.isFileURL) { [self openCaseFiles:AMCLastLinks]; return; }
   if (!place) {
     [self tell:@"AMC does not know this link." detail:@"A link can open a chat, Approvals, Evidence, Settings, or a new chat with up to 5,000 characters in it."];
   } else if ([self.mode isEqual:@"demo"]) {

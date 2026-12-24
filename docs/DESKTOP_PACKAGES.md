@@ -143,7 +143,7 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 ### Menus, quitting and errors
 
 - **AMC** menu: About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log and the console account; Settings (Command-comma); [This Mac](#how-the-app-starts-stops-and-stays-awake); [Notices](#notices); Services; Hide (Command-H) and Quit (Command-Q).
-- **File**: New Chat (Command-N), Open Folder (Command-O), Open Recent, My Workspace, Show Folder in Finder, Print (Command-P) and Close Window (Command-W). **View**: Back (Command-[) and Forward (Command-]), Reload (Command-R), Bigger, Smaller and Actual Size (Command with plus, minus and 0), and full screen (Control-Command-F). AMC keeps the size of the page, from 75 to 200 percent, on this Mac.
+- **File**: New Chat (Command-N), Open Folder (Command-O), Open Recent, My Workspace, Show Folder in Finder, [Check a File](#check-a-case-file), Print (Command-P) and Close Window (Command-W). **View**: Back (Command-[) and Forward (Command-]), Reload (Command-R), Bigger, Smaller and Actual Size (Command with plus, minus and 0), and full screen (Control-Command-F). AMC keeps the size of the page, from 75 to 200 percent, on this Mac.
 - **Studio**: Open in Browser (Shift-Command-O), Keep my work, Try the Demo or Open My Workspace, Stop AMC, Show Logs. **Window**: Minimize (Command-M), Zoom, Keep on Top, Bring All to Front. **Help**: AMC Help (opens https://agentmaturity.co/docs/) and Show Logs.
 - Items that need a page of your workspace are grey while AMC starts and in the demo. A right click on the Dock icon offers New Chat, What Needs You and, with an owner account, Stop Every Agent.
 - **Print** under an answer and Command-P open the print window of the Mac, where you can also save a PDF. When a page asks "Are you sure?" or warns you, the question stands in the window of AMC. A frame inside a page cannot ask.
@@ -177,6 +177,12 @@ Press a notice to open the chat or **Approvals**. Three or more new things come 
 - **Marked text:** mark words in another program, then choose **Ask AMC** in its **Services** menu. If macOS does not show it, turn it on in **System Settings**, **Keyboard**, **Keyboard Shortcuts**, **Services**.
 
 AMC opens a new chat and puts the words into its field, after anything that stands there already. It sends nothing. You see which AI gets the words, and you press Return yourself. AMC takes up to 5,000 characters this way and leaves out signs that you cannot see. If another program uses the key already, AMC says so and keeps the key from before. macOS asks for no permission, because AMC hears only this one key.
+
+### Check a case file
+
+Somebody sent you a file that ends in `.amcaudit`? Double-click it, or drop it on the Dock icon of AMC. AMC opens its checker with this file in it. Type the check code that came another way, then choose **Check the file**. AMC says nothing about the file before that. The file stays where it is and goes nowhere.
+
+**File**, **Check a File** does the same with the file window of the Mac. There you can also choose a saved run (`.json`). AMC checks one file at a time. When you are signed out, AMC asks you to sign in first and then opens the checker, within ten minutes. The demo checks no files. If another program opens your `.amcaudit` files, choose AMC in the Finder: **Get Info**, **Open with**, **Change All**.
 
 ### Links that open AMC
 

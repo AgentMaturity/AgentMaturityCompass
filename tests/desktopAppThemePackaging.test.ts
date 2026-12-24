@@ -18,7 +18,8 @@ function desktopSources(): string {
 /** What the Info.plist of the app says to macOS. */
 function macInfo(name: string): Record<string, unknown> {
   const text = /"Info\.plist"\), `([^`]+)`/.exec(read("scripts/package-desktop-installers.mjs"))![1]!;
-  const filled = text.replaceAll("${studioAppName}", name).replaceAll("${studioMacLinkScheme}", name === "AMC" ? "amc" : "amc-preview").replaceAll(/\$\{\w+(?:\.\w+)?\}/g, "x");
+  const own = (_: string, yes: string, no: string) => name === "AMC" ? yes : no;
+  const filled = text.replaceAll("${studioAppName}", name).replaceAll(/\$\{studioMacOwnsCaseFiles \? "(\w+)" : "(\w+)"\}/g, own).replaceAll("${studioMacLinkScheme}", name === "AMC" ? "amc" : "amc-preview").replaceAll(/\$\{\w+(?:\.\w+)?\}/g, "x");
   return JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", "-"], { input: filled, encoding: "utf8" })) as Record<string, unknown>;
 }
 
@@ -28,6 +29,17 @@ describe("desktop app packaging and visual identity", () => {
     expect(read("scripts/desktop/StudioLinks.h")).toMatch(/#ifdef AMC_PREVIEW\n.*AMCLinkScheme = @"amc-preview";\n#else\n.*AMCLinkScheme = @"amc";/);
     for (const [name, scheme] of [["AMC", "amc"], ["AMC Preview", "amc-preview"]] as const)
       expect(macInfo(name).CFBundleURLTypes).toEqual([{ CFBundleTypeRole: "Viewer", CFBundleURLName: "x", CFBundleURLSchemes: [scheme] }]);
+  });
+
+  test.skipIf(process.platform !== "darwin")("a double-click on a case file opens AMC, and the preview only as a second choice", () => {
+    const type = "co.agentmaturity.case-file";
+    for (const [name, rank, key] of [["AMC", "Owner", "UTExportedTypeDeclarations"], ["AMC Preview", "Alternate", "UTImportedTypeDeclarations"]] as const) {
+      const info = macInfo(name);
+      expect(info.CFBundleDocumentTypes).toEqual([{ CFBundleTypeName: "AMC case file", CFBundleTypeRole: "Viewer", LSHandlerRank: rank, LSItemContentTypes: [type] }]);
+      expect(info[key]).toEqual([{ UTTypeConformsTo: ["public.data"], UTTypeDescription: "AMC case file", UTTypeIdentifier: type,
+        UTTypeTagSpecification: { "public.filename-extension": ["amcaudit"] } }]);
+    }
+    expect(read("scripts/package-desktop-installers.mjs")).toContain('const studioMacOwnsCaseFiles = studioMacBundleId === "co.agentmaturity.studio";');
   });
 
   test.skipIf(process.platform !== "darwin")("the Services menu offers marked text to the app by its own name", () => {

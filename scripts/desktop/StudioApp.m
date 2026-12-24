@@ -93,6 +93,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 @end
 @interface AMCStudioDelegate (Files) <WKDownloadDelegate>
 - (BOOL)isEvidenceURL:(NSURL *)url;
+- (void)giveFileToChecker;
+- (void)openCaseFiles:(NSArray<NSURL *> *)files;
 @end
 
 @interface AMCStudioDelegate (MainMenu) <NSMenuItemValidation>

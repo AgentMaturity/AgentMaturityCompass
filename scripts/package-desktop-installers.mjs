@@ -39,6 +39,8 @@ const studioMacDemoUrl = "http://127.0.0.1:3232/w/demo/console/";
 // AMC_DESKTOP_DEV_BUNDLE=1 builds a test copy with its own bundle id, WebKit profile and support folder.
 const studioMacBundleId = preview ? "co.agentmaturity.studio.preview"
   : process.env.AMC_DESKTOP_DEV_BUNDLE === "1" ? "co.agentmaturity.studio.dev" : "co.agentmaturity.studio";
+// AMC itself owns case files. A preview or a test copy opens one only when a person chooses it for that.
+const studioMacOwnsCaseFiles = studioMacBundleId === "co.agentmaturity.studio";
 // STUDIO_URL: the console URL launch-studio.sh printed (the port Studio bound); the default URL when it printed none.
 const studioMacBrowserOpenCommand = `open "\${STUDIO_URL:-${studioMacDemoUrl}}"`;
 const studioMacStopCommand = 'cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtime/node_modules/.bin/amc down';
@@ -276,6 +278,21 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   <string>en</string>
   <key>CFBundleDisplayName</key>
   <string>${studioAppName}</string>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>AMC case file</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>${studioMacOwnsCaseFiles ? "Owner" : "Alternate"}</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>co.agentmaturity.case-file</string>
+      </array>
+    </dict>
+  </array>
   <key>CFBundleExecutable</key>
   <string>${studioAppName}</string>
   <key>CFBundleIconFile</key>
@@ -331,6 +348,26 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
         <string>NSStringPboardType</string>
         <string>public.utf8-plain-text</string>
       </array>
+    </dict>
+  </array>
+  <key>${studioMacOwnsCaseFiles ? "UTExportedTypeDeclarations" : "UTImportedTypeDeclarations"}</key>
+  <array>
+    <dict>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeDescription</key>
+      <string>AMC case file</string>
+      <key>UTTypeIdentifier</key>
+      <string>co.agentmaturity.case-file</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>amcaudit</string>
+        </array>
+      </dict>
     </dict>
   </array>
   </dict>

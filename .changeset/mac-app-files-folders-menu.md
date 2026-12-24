@@ -19,3 +19,5 @@ The menu **AMC**, **This Mac** and the settings page of the app now hold how the
 Ask from any program: choose a key in **AMC**, **This Mac**, **Quick Question Key**, or mark text and choose **Ask AMC** in the Services menu. The words stand in a new chat and wait there until you send them. AMC takes no key until you choose one.
 
 Links open the Mac app at one place: `amc://chat/new`, `amc://chat/<number>`, `amc://approvals`, `amc://evidence` and `amc://settings`. A link can bring words for a new chat. AMC shows you all of them first and sends nothing.
+
+Double-click a case file (`.amcaudit`) and the Mac app opens its checker with the file in it. You type the check code and read whether the file was changed. **File**, **Check a File** does the same.

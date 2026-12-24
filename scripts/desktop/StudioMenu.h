@@ -1,8 +1,9 @@
 // The status item stays alive when the window closes. It holds no credentials.
 
 // The pages that a menu, a notice or a link may open: a fixed list, and one chat by its number.
+static NSString * const AMCCheckPage = @"assets/desktop-check.html"; // the checker that comes with AMC (copy-build-assets.mjs)
 static BOOL AMCKnownPage(NSString *page) {
-  return [@[@"chat?chat=new", @"approvals", @"evidence", @"settings"] containsObject:page] || ([page isKindOfClass:NSString.class] &&
+  return [@[@"chat?chat=new", @"approvals", @"evidence", @"settings", AMCCheckPage] containsObject:page] || ([page isKindOfClass:NSString.class] &&
     [[NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"chat[?](agent=[a-z0-9][a-z0-9_-]{0,127}&)?chat=[a-zA-Z0-9_-]{8,128}"] evaluateWithObject:page]);
 }
 
@@ -144,6 +145,7 @@ static BOOL AMCKnownPage(NSString *page) {
     [self renderStatus:status];
     [self lookForNews:status];
     if (status) [self openWaitingPage];
+    [self giveFileToChecker];
   }];
   // A suspended web process cannot leave a stale number indefinitely.
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
