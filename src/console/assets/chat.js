@@ -28,6 +28,7 @@ import { talk } from "./chat/talk.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
+import { moveSeconds } from "./chat/waits.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
 import { ico } from "./look/icons.js";
@@ -171,6 +172,7 @@ function mount(main, api) {
   readRequests(api);
   void suggest(api);
   followOpen(api);
+  moveSeconds(api);
   twoAgain(state);
   if (!first) return;
   first = false;

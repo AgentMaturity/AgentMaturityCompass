@@ -8,6 +8,7 @@ import { btn } from "../look/kit.js";
 import { known, nameOf } from "./ais.js";
 import { writing } from "./live.js";
 import { clock, dayOf } from "./turns.js";
+import { asksAgain } from "./waits.js";
 
 const LONGEST = 60; // characters, as many as AMC gives to a name
 const day = (time) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
@@ -33,8 +34,9 @@ function entry(task, { names, open, chat, decisions, stale }) {
   const current = task.taskId === open;
   const wait = waitingLine(current && chat ? chat.task : task, decisions, current && stale);
   const resting = !task.archived && !task.queue && ["idle", "released"].includes(task.state);
+  const writes = asksAgain(current && chat ? chat.task : task) ? "asks again soon" : "is writing";
   const status = resting ? when(task.updatedAt) : withWork(task) || task.archived
-    ? taskStateLabel(task) + " · " + when(task.updatedAt) : writing(task) ? "is writing" : when(task.updatedAt);
+    ? taskStateLabel(task) + " · " + when(task.updatedAt) : writing(task) ? writes : when(task.updatedAt);
   return html`<li><button type="button" class="c-open" data-native-task-id="${task.taskId}"${wait && html` data-waiting`} data-act="open" data-val="${task.taskId}"${
   task.taskId === open && html` aria-current="true"`}><strong>${nameOfChat(task, names)}</strong><small>${task.helperId && "Helper · "}${nameOf(known(task))} · ${
   wait || status}</small></button></li>`;

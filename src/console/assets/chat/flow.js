@@ -232,8 +232,8 @@ async function seen(api, chat) {
     return api.draw({ ...patch, stopping: false, sent: null, notice: "Another window changed this chat." });
   }
   const changed = before.events.length !== chat.events.length || before.task.state !== chat.task.state
-    || JSON.stringify([before.task.approvals, before.task.plans, before.task.queue, before.task.approvalError])
-      !== JSON.stringify([chat.task.approvals, chat.task.plans, chat.task.queue, chat.task.approvalError]);
+    || JSON.stringify([before.task.approvals, before.task.plans, before.task.queue, before.task.approvalError, before.task.waiting?.again])
+      !== JSON.stringify([chat.task.approvals, chat.task.plans, chat.task.queue, chat.task.approvalError, chat.task.waiting?.again]);
   if (changed) api.draw(patch); else api.set(patch);
 }
 

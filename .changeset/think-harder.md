@@ -9,3 +9,5 @@ An answer has more room when the AI thinks harder: up to 32,768 tokens from "Har
 AMC gives the whole answer of a thinking AI from every company it knows: Mistral, Groq, Fireworks, Together, OpenRouter, and the programs vLLM, llama.cpp and LM Studio on your own computer. The thinking stands apart from the answer in the signed record and is not sent again. DeepSeek can think in a chat that uses no folder.
 
 You can choose how hard GPT thinks with an OpenAI key, in the chat, as the usual choice and with `amc chat --effort`. A new chat with GPT 5.4 or later takes OpenAI's newer way by itself, so the newest GPT can use a folder and the web. An open chat stays as it is.
+
+While you wait, the chat says for how long no word has come. When the service is busy or cannot be reached, it says so, counts down to the next try and names which try it is. A chat on the page waits as long as the service asks, up to a minute, as the terminal does.

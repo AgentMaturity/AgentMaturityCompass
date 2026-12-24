@@ -150,6 +150,8 @@ export interface NativeTaskHistory {
 }
 export interface NativeTaskView {
   readonly leftOut?: number;
+  /** While an answer is being written: since when AMC waits for the AI, or when it asks again. */
+  readonly waiting?: import("./nativeTaskWaiting.js").NativeTaskWaiting;
   readonly failure?: import("../llm/aiFailures.js").AiFailure;
   readonly queue?: import("./taskQueueStore.js").QueueView;
   readonly trial?: TrialBinding;

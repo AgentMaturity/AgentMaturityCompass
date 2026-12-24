@@ -3,6 +3,7 @@ import { completionStatuses, completionReasons } from "../agent/taskCompletion.j
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
 import { NATIVE_TASK_MAX_MESSAGES, STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
+import { WAITING_REASONS } from "./nativeTaskWaiting.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -229,12 +230,14 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       approvals: { type: "array", items: ref("NativeTaskApproval") }, approvalError: nullableString,
       nextCursor: integer, firstCursor: integer, droppedEvents: integer, canResume: bool,
       failure: object({ code: { type: "string", enum: aiCodes }, returnsAt: integer }, ["code"]),
+      waiting: { description: "Only while an answer is being written: since when AMC waits for the AI, or when it asks again.", oneOf: [object({ since: integer }),
+        object({ again: integer, reason: { type: "string", enum: [...WAITING_REASONS] }, attempt: integer, of: { type: ["integer", "null"] } })] },
       leftOut: { type: "integer", minimum: 1, description: "Messages omitted from the latest request to the small AI." },
       resumeBlockedReason: nullableString, runtimeStopsAt: { type: ["integer", "null"] }, history: ref("NativeTaskHistory"),
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
+    }, undefined, ["settings", "failure", "waiting", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

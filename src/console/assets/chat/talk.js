@@ -11,6 +11,7 @@ import { words } from "../look/words.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
 import { failCard } from "./fails.js";
 import { clock, costOf, over } from "./turns.js";
+import { waitWords } from "./waits.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
 export const WISHES = {
@@ -100,11 +101,12 @@ function writingNow(turn, view) {
   const { writer: ai, task, stopping } = view;
   const step = turn.steps.at(-1);
   const searching = task?.tools === "web" && step?.status === "in_progress" && step.text === "web_search";
-  const state = stopping ? "is stopping" : waitingLine(task, view.decisions, view.stale) ||
-    (searching ? "Searching the web" : task ? "is writing" : "is getting ready");
+  const fixed = stopping ? "is stopping" : waitingLine(task, view.decisions, view.stale) || (searching && "Searching the web");
+  // Until the first reading of the chat nobody knows more than that the question is on its way.
+  const other = task && (ai.helperId || task.queue || turn.steps.length > 0) ? "is writing" : "is getting ready", state = fixed || waitWords(task) || other;
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
-  return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>${
-    state}</span>${madeUpNote(ai)}</p>${steps(turn.steps)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
+  return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span${
+    !fixed && html` id="c-wait" data-other="${other}"`}>${state}</span>${madeUpNote(ai)}</p>${steps(turn.steps)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
     ${note("chat", "AMC shows the answer when it is complete.", "c-complete")}
     ${note("lock", "AMC shows the rest when the answer is complete. This part may hold a password.", "c-held")}
     ${note("retry", "AMC does not answer right now. This page asks again by itself.", "c-lost")}
