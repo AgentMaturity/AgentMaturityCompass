@@ -659,8 +659,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
             (await import("./setup/nativeInteractiveMcp.js")).reportNativeInteractiveMcpMount(mount, progress);
           }
         }
-        let priorTurnEndings = 0;
-        let outcome: Awaited<ReturnType<typeof runner.runComposedTurn>>, cleanupUnconfirmed = false;
+        let outcome: Awaited<ReturnType<typeof runner.runComposedTurn>>, priorTurnEndings = 0, cleanupUnconfirmed = false;
         try { outcome = await runner.runComposedTurn({
           sessionId: turnSessionId,
           ...(opts.session === undefined ? {} : { resume: { claimant, ...(opts.takeoverExpiredWriter === undefined ? {} : { takeover: { reason: opts.takeoverExpiredWriter } }) } }),

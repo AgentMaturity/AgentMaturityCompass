@@ -142,8 +142,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // Only after trust: a resumed session's saved choices fill in what the person did not pass (nativeChatInput.ts). Address,
   // credential and approval settings are never among them; the person's own flags for those go on the resume line.
   let opening: ChatOpening;
-  try { ({ options } = opening = openingOf(options, resolve(options.workspace))); }
-  catch (error) { io.error((error as Error).message); io.fail(); return; }
+  try { ({ options } = opening = openingOf(options, resolve(options.workspace))); } catch (error) { io.error((error as Error).message); io.fail(); return; }
   const { saved } = opening, { stop, maxSteps } = options;
   if (saved !== null) options = withChatSettings(options, saved);
   const begun = options;
