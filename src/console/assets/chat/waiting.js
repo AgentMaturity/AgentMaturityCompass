@@ -97,11 +97,7 @@ export const whileBusy = (api, other) => {
 async function sendFirst(api) {
   const { open } = api.state, { items: [first, ...items] } = listOf(open);
   if (!first) return;
-  if (first.lost.length) {
-    change(0, null, api);
-    refuse(api, "Add the file again, then send your words. After a reload AMC has only the name of a file.");
-    return;
-  }
+  if (first.lost.length) return void change(0, null, api);
   keep(open, { items, after: NEXT });
   if (await ask(api, first.text, first.files)) return;
   keep(open, { items: [first, ...listOf(open).items], after: null });
@@ -157,6 +153,7 @@ function change(index, _, api) {
   api.draw({ typed, files: [...one.files, ...files] });
   field().focus();
   field().setSelectionRange(typed.length, typed.length);
+  if (one.lost.length) refuse(api, `Add the file again, then send your words. After a reload AMC has only the name: ${one.lost.join(", ")}.`);
 }
 
 export const waitingActs = {
