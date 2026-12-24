@@ -108,6 +108,7 @@ const OWNER_MUTATION_PREFIXES = [
   "/api/v1/guardrails",
   "/api/v1/fleet",
   "/api/v1/policy",
+  "/api/v1/account/network",
   "/api/v1/ci/policy",
   "/api/v1/enforce/resources",
   "/api/v1/assurance/policy",
@@ -182,7 +183,7 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
   if (matchesPrefix(pathname, "/api/v1/program-chats")) return { access: "operate", roles: [...OPERATOR_ROLES] };
 
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
-    if (pathname === "/api/v1/mcp/servers" || pathname.startsWith("/api/v1/vault/secret/")) {
+    if (pathname === "/api/v1/mcp/servers" || pathname === "/api/v1/account/network" || pathname.startsWith("/api/v1/vault/secret/")) {
       return { access: "owner", roles: [...OWNER_ROLES] };
     }
     if (pathname === "/api/v1/config/logs") {

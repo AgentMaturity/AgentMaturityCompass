@@ -60,6 +60,7 @@ import { handleMarketplaceRoute } from '../marketplace/marketplaceRouter.js';
 import { handleDomainProofRoute } from './domainProofRouter.js';
 import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
+import { handleAccountRoute } from './accountRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
@@ -189,6 +190,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleBringRoute
+  },
+  {
+    id: 'account',
+    description: 'This computer: the way out through the network of a company (docs/COMPANY_NETWORK.md)',
+    prefixes: ['/api/v1/account'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleAccountRoute
   },
   {
     id: 'about-you',

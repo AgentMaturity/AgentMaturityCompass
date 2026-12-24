@@ -851,6 +851,26 @@
       "reason": "MCP OAuth challenge, metadata, token and registration requests check mcp-http residency and the kill switch with the operator workspace carried by resolveNativeMcpServer/authorizeNativeMcpCatalog (scoped fallback for direct library calls) immediately before fetch, outside the request catch. Typed refusal propagates past NativeMcpOAuthRefused and the config's oauthFailure mapping. Agent-path traffic: a kill refuses it. Unknown classes; identity-region applicability is the registry's."
     },
     {
+      "siteId": "src/net/certificates.ts:request:6ad32c95892827db:1",
+      "path": "src/net/certificates.ts",
+      "line": 89,
+      "call": "request",
+      "source": "const asked = request({ host, method: \"HEAD\", path: \"/\", signal: AbortSignal.timeout(10_000) }, (response) => {",
+      "status": "gated",
+      "gate": "checkEgress",
+      "reason": "An owner presses \"Try it\" in Settings or \"Look who opens the traffic\" in Connections. src/net/tryWayOut.ts asks assertMayAsk (managed policy, workspace rules, stop switch) for the fixed address of that AI company, then starts src/net/tryNetwork.ts, which sends HEAD / without a key and without words. This request reads the certificates that the company's address shows."
+    },
+    {
+      "siteId": "src/net/tryNetwork.ts:fetch:dddd93b75571b62d:1",
+      "path": "src/net/tryNetwork.ts",
+      "line": 17,
+      "call": "fetch",
+      "source": "await fetch(address, { method: \"HEAD\", redirect: \"manual\", signal: AbortSignal.timeout(15_000) }).catch(wayOutFailure(address));",
+      "status": "gated",
+      "gate": "checkEgress",
+      "reason": "An owner presses \"Try it\" in Settings or \"Look who opens the traffic\" in Connections. src/net/tryWayOut.ts asks assertMayAsk (managed policy, workspace rules, stop switch) for the fixed address of that AI company, then starts src/net/tryNetwork.ts, which sends HEAD / without a key and without words. This request shows whether the address is reached. Redirects are not followed."
+    },
+    {
       "siteId": "src/observability/otelExportTransport.ts:fetch:c21cb4233d507042:1",
       "path": "src/observability/otelExportTransport.ts",
       "line": 75,
