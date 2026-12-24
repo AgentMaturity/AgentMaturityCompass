@@ -23,6 +23,7 @@ import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
 import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { decide, readRequests } from "./chat/requests.js";
+import { followMade, madeActs, shutMade } from "./chat/made.js";
 import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
 import { plans } from "./chat/workView.js";
 import { keepChoices } from "./chat/kept.js";
@@ -178,6 +179,7 @@ function mount(main, api) {
   readRequests(api);
   void suggest(api);
   followOpen(api);
+  followMade(api);
   twoAgain(state);
   if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
   if (state.fresh) queueMicrotask(() => sendNext(api)); // one drawing must not start inside another
@@ -200,6 +202,7 @@ function mount(main, api) {
     stopSecond();
     emptyLists();
     forgetPictures();
+    shutMade();
     person = null;
   }, { once: true });
   addEventListener("offline", () => {
@@ -287,6 +290,7 @@ const acts = {
   ...wayActs,
   ...waitingActs,
   ...atActs,
+  ...madeActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   async send(_, form, api) {
     const other = form?.dataset?.other === "";

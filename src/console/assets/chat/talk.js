@@ -25,7 +25,7 @@ const KINDS = {
 };
 
 /** The page Evidence, at the record of this answer. */
-const recordOf = ({ record }, agent = "default") => `./evidence?agent=${encodeURIComponent(agent)}${record ? `&record=${encodeURIComponent(record)}` : ""}`;
+export const recordOf = ({ record }, agent = "default") => `./evidence?agent=${encodeURIComponent(agent)}${record ? `&record=${encodeURIComponent(record)}` : ""}`;
 
 /** Reading 100 long answers takes a fifth of a second. Each is read once, and the page is drawn often. */
 const drawn = new Map();

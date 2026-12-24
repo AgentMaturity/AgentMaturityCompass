@@ -17,3 +17,5 @@ A reload of a new chat keeps the AI, the web, the folder and the limits that wer
 After a box or a list closes, the field that opened it takes letters again. Before, the words could get lost after a press beside the box.
 
 Drop a picture or a text file anywhere on the chat, and it goes along with your next message. AMC makes a picture that is too large smaller by itself and says so beside its name. A picture that fits goes out as it is. You see your own pictures in the message bar and in your question for as long as this window is open. After a reload AMC shows the size of a picture and not the picture itself.
+
+Show it opens a page, a drawing or a document that the AI wrote beside the chat. When the AI writes a changed one, it stands there as the next version, and the versions before it stay one press away. Each has a line that says which AI wrote it and when, with the way to its record. Copy, Save as a file, Print for a document, and Ask for a change stand below it. AMC runs no program in such a page and loads nothing from the web for it.

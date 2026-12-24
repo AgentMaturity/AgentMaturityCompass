@@ -243,7 +243,15 @@ const cellText = (text) => String(html`${inline(text)}`).replace(/<[^>]+>/g, (ta
   .replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => SIGNS[name]).replace(/\s+/g, " ");
 const asSheet = (rows, width) => rows.map((cells) => Array.from({ length: width }, (_, at) => cellText(cells[at] ?? "")).join("\t")).join("\n");
 
-function fence(lines, from, { live }) {
+/** What a finished block can be beside the chat (chat/made.js): a page, a drawing, a document, or nothing. */
+export function madeKind(language, text) {
+  const name = language.toLowerCase(), draws = /^\s*(?:<\?xml[^>]*>\s*)?(?:<!doctype[^>]*>\s*)?<svg[\s>]/i.test(text);
+  if (name === "svg" || (draws && ["xml", "html", "code"].includes(name))) return "drawing";
+  if (["html", "htm"].includes(name) || (name === "code" && /^\s*<!doctype html/i.test(text))) return "page";
+  return ["md", "markdown"].includes(name) ? "document" : "";
+}
+
+function fence(lines, from, { live, found }) {
   const [, sign, about] = FENCE.exec(lines[from]);
   const margin = indentOf(lines[from]);
   const closes = (line) => /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1].startsWith(sign);
@@ -252,7 +260,9 @@ function fence(lines, from, { live }) {
   const text = lines.slice(from + 1, end).map((line) => dedent(line, margin)).join("\n");
   const language = /^\s*([\w+#.-]{1,20})/.exec(about)?.[1] ?? "Code";
   const whole = !live || end < lines.length; // as long as the words arrive the block is drawn again and again
-  return [html`<div class="w-code"><div class="w-head"><span>${language}</span><label class="w-wrap"><input type="checkbox"${
+  const kind = !live && end < lines.length && text.trim() ? madeKind(language, text) : "";
+  if (kind) found?.push({ kind, text });
+  return [html`<div class="w-code"><div class="w-head"><span>${language}</span>${kind && html`<button type="button" class="w-show" data-act="made" data-val="${kind}">Show it</button>`}<label class="w-wrap"><input type="checkbox"${
     chosen("look.code-wrap") === true && html` checked`}>Wrap</label>${copyButton(text, "Copy the code")}</div><pre tabindex="0"><code>${
     whole ? coloured(text, language) : text}</code></pre></div>`, end + 1];
 }
@@ -327,7 +337,7 @@ function halfLines(lines, from) {
 }
 
 /** The rules for what stands inside a block. Only the end of the whole text can still grow. */
-const deeper = ({ live, depth }, lines, end, tight) => ({ live: live && end >= lines.length, depth: depth + 1, tight });
+const deeper = ({ live, depth, found }, lines, end, tight) => ({ live: live && end >= lines.length, depth: depth + 1, tight, found });
 
 function blockAt(lines, at, options) {
   const line = lines[at];
@@ -357,7 +367,14 @@ function parse(lines, options) {
   return drawn;
 }
 
-const blocks = (text, live) => parse(String(text ?? "").replace(/\r\n?/g, "\n").split("\n"), { live, depth: 0, tight: false });
+const blocks = (text, live, found) => parse(String(text ?? "").replace(/\r\n?/g, "\n").split("\n"), { live, depth: 0, tight: false, found });
+
+/** The blocks of a complete answer that can be shown beside the chat, in their order: [{ kind, text }]. */
+export function madeIn(text) {
+  const found = [];
+  if (/^[ \t>*+\-\d.)]*(?:`{3}|~{3})/m.test(String(text ?? ""))) blocks(text, false, found);
+  return found;
+}
 
 export function words(text, { live = false } = {}) {
   return html`${blocks(text, live)}`;
