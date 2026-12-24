@@ -83,7 +83,9 @@ export interface RewindPlan {
 }
 
 export class SessionRewindRefused extends Error {
-  constructor(readonly code: "NOT_FOUND" | "TURN" | "FORK" | "LIVE_WRITER" | "CONFLICTS" | "PRE_IMAGE" | "PERSON" | "UNREADABLE" | "CONFIRM" | "PLATFORM" | "INTERRUPTED" | "CHOICE", message: string) {
+  constructor(readonly code: "NOT_FOUND" | "TURN" | "FORK" | "LIVE_WRITER" | "CONFLICTS" | "PRE_IMAGE" | "PERSON" | "UNREADABLE" | "CONFIRM" | "PLATFORM" | "INTERRUPTED" | "CHOICE", message: string,
+    /** With LIVE_WRITER: the chat that is still open. */
+    readonly openSessionId: string | null = null) {
     super(message); this.name = "SessionRewindRefused";
   }
 }
@@ -130,7 +132,7 @@ function assertNoLiveWriter(events: readonly EvidenceEvent[]): void {
   for (const [sessionId, row] of last) {
     if (readSessionWriter(row)?.state !== "active") continue;
     try { assertSessionOwnerAvailable(row); }
-    catch { throw new SessionRewindRefused("LIVE_WRITER", `A chat of this folder is still open (${sessionId}). Close it, or wait 15 minutes until AMC lets go of it, then try again. Nothing was changed.`); }
+    catch { throw new SessionRewindRefused("LIVE_WRITER", `A chat of this folder is still open (${sessionId}). Close it, or wait 15 minutes until AMC lets go of it, then try again. Nothing was changed.`, sessionId); }
   }
 }
 
