@@ -18,6 +18,8 @@ const STUCK = {
 };
 
 export function stopWords(stop) {
+  if (stop.condition === "month") return stop.unmeasured ? "AMC does not know what one of the steps cost, and you have a limit for a month. So it stopped here."
+    : "This answer reached what was left of your limit for the month, so AMC stopped it.";
   if (!stop.holds) return STUCK[stop.condition]?.(stop.at) ?? "AMC stopped it at a limit.";
   if (stop.fixed) return `This chat reached ${amount(stop, stop.at)}, the limit that your organisation set. A new chat begins at zero.`;
   if (stop.unmeasured) return `AMC does not know what one of the steps ${isMoney(stop) ? "cost" : "used"}, so it can no longer hold this chat to your limit of ${amount(stop, stop.at)}. It stopped.`;

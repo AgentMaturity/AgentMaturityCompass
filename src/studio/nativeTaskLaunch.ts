@@ -6,6 +6,7 @@ import { programOptions } from "../settings/chatSettings.js";
 import { taskApprovalOptions } from "./folderChatApproval.js";
 import { operatorRef } from "./nativeTaskConnections.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { withMonth } from "./personMonth.js";
 import { isPersonOnlyProvider } from "./nativeTaskTypes.js";
 
 export interface ChatProgram extends Pick<AMCNativeClientOptions, "command" | "leaseToken" | "validationConfig" | "credentialsHome" | "credentialsFile" | "timeoutMs" | "startupSignal"> {
@@ -15,10 +16,12 @@ export interface ChatProgram extends Pick<AMCNativeClientOptions, "command" | "l
   /** The agent's own signed instructions, or null for AMC's plain ones. */
   readonly systemPrompt: string | null;
   readonly unconfinedShell: boolean;
+  /** What is left of the month of its person (src/studio/personMonth.ts). */
+  readonly monthUsd: number | null;
 }
 
-export function chatProgram({ task: d, environment, systemPrompt, unconfinedShell, validationConfig, leaseToken, ...setup }: ChatProgram): AMCNativeClientOptions {
-  const credential = operatorRef(d.provider);
+export function chatProgram({ task: d, environment, systemPrompt, unconfinedShell, monthUsd, validationConfig, leaseToken, ...setup }: ChatProgram): AMCNativeClientOptions {
+  const credential = operatorRef(d.provider), usual = programOptions(d.provider, d.settings ?? {}), stop = withMonth(usual.stop, monthUsd);
   return {
     ...setup, ...(leaseToken === undefined ? {} : { leaseToken }), env: { ...environment,
       ...(systemPrompt === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: systemPrompt }),
@@ -29,7 +32,7 @@ export function chatProgram({ task: d, environment, systemPrompt, unconfinedShel
     provider: d.provider, ...(d.model === null ? {} : { model: d.model }), agentId: d.agentId, tools: d.tools,
     ...(credential ? { credential } : {}),
     ...taskApprovalOptions(setup.workspace, d),
-    ...programOptions(d.provider, d.settings ?? {}),
+    ...usual, ...(stop ? { stop } : {}),
     // A reviewed example and work without a person refuse these options.
     ...(d.trial || d.detached ? { contextWindow: undefined, compactThreshold: undefined, autoCompact: undefined, stop: undefined } : {}),
     ...(d.tools === "web" || d.trial || d.detached || isPersonOnlyProvider(d.provider) ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),

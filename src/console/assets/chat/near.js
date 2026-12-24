@@ -9,6 +9,7 @@ const WORDS = {
   tokens: (n) => html`${n} percent of the tokens for today are used. ${HOUSE}`,
   dollars: (n) => html`${n} percent of the dollars for today are used. ${HOUSE}`,
   actions: (n) => html`${n} percent of one kind of step with tools for today is used. ${HOUSE}`,
+  month: (n) => html`You used ${n} percent of your own limit for this month. <a href="./settings#limit.month-usd">Change it in Settings.</a>`,
   chat: (n) => html`This chat used ${n} percent of the price that you chose for it.`
 };
 

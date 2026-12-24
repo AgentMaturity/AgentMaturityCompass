@@ -1,11 +1,11 @@
 // The settings of one chat (docs/SETTINGS.md). The server knows what each AI takes, so the box shows only what works with
 // the AI that answers. A choice here counts for this chat. A chat that runs already goes on in a new one with the same words.
 import { apiNativeRequest, getCurrentUser, keepChoices } from "../api.js";
-import { chosenHere } from "../choices.js";
+import { chosen, chosenHere } from "../choices.js";
 import { fill, html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { controlOf, row, typedValue, valueWords } from "../preferences/rows.js";
-import { nameOf, same } from "./ais.js";
+import { nameOf, onThisComputer, PLAN, same } from "./ais.js";
 import { now } from "./flow.js";
 import { menu } from "./menus.js";
 import { canMove } from "./server.js";
@@ -32,6 +32,12 @@ export async function chosenFor({ tune = {}, web, folder }, ai) {
   if (!withoutAccount() || !keptHere()) return tune;
   const usual = (await rowsFor(ai, toolsOf({ web, folder }))).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]);
   return { ...Object.fromEntries(usual), ...tune };
+}
+
+/** Whether the person has a limit for a month and AMC cannot add up this AI. Nobody pays by use for one on this computer or in a plan. */
+export async function uncounted({ web, folder }, ai) {
+  if (typeof chosen("limit.month-usd") !== "number" || ai.provider === PLAN || onThisComputer(ai)) return false;
+  return (await rowsFor(ai, toolsOf({ web, folder }))).find(({ id }) => id === "chat.stop-usd")?.offered?.length === 0;
 }
 
 /** Another AI takes over. A choice that it does not have goes, and the person hears it. */

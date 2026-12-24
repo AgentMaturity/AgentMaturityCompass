@@ -50,6 +50,10 @@ export function registerUsageCommand(program: Command): void {
           ...(opts.expectMonitor === undefined ? {} : { expectedMonitorFingerprint: opts.expectMonitor }),
           ...(explicitAgent === undefined ? {} : { agentId: explicitAgent }) });
         console.log(opts.json ? JSON.stringify(report, null, 2) : renderUsageReport(report));
+        if (opts.json) return;
+        const { monthLine } = await import("./studio/personMonth.js"), { terminalPerson } = await import("./you/aboutYouPerson.js");
+        const month = monthLine(process.cwd(), terminalPerson(process.cwd()));
+        if (month !== null) console.log(month);
       } catch (error) {
         await reportVerifiedReadError("Usage", error);
       }

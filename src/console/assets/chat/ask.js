@@ -13,7 +13,7 @@ import { askProgram, stopProgram } from "./program.js";
 import { confirmControl } from "./record.js";
 import { archive, deliver } from "./send.js";
 import { act, modelsOf } from "./server.js";
-import { carried, chosenFor, fitTo } from "./tune.js";
+import { carried, chosenFor, fitTo, uncounted } from "./tune.js";
 import { turnsOf } from "./turns.js";
 
 /** A number for one question. crypto.randomUUID is missing where a page came over http from another computer. */
@@ -125,6 +125,7 @@ async function go(api, sent) {
     const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before));
     const chosen = { ...sent, ai, tune: before ? sent.tune : await chosenFor(sent, ai) };
     if (!stillHere(api, sent)) return;
+    if (!sent.uncounted && !(before && same(ai, before)) && await uncounted(chosen, ai)) return failed(api, sent, "uncounted", {}, { ...sent, uncounted: true });
     if (exact) api.set({ sent: { ...api.state.sent, ai } });
     const task = exact ? await admit(api, chosen, capture(chosen, ai, before))
       : await deliver({ ...chosen, words: sent.body }, before ?? null);

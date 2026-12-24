@@ -44,6 +44,8 @@ import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness 
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
 import { parseRunLimits } from "../agent/runLimits.js";
 import { chatApprovalMode, chatDefaults, usualLimits, usualSteps, usualThinking } from "./nativeChatDefaults.js";
+import { assertMonth, monthLine, monthStop, withMonth } from "../studio/personMonth.js";
+import { terminalPerson } from "../you/aboutYouPerson.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
@@ -401,7 +403,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     // shared skill root. Keep both on every child and on the printed resume.
     const validationArgs = validation === undefined ? [] : ["--validation-config", resolve(options.validationConfig!), "--validation-config-sha256", validation.configSha256,
       ...validation.checks.flatMap(check => ["--validate", check.id]), ...(validation.repair === undefined ? [] : ["--validation-repair", JSON.stringify(validation.repair)])];
-    const routeBaseArgs = () => ["--agent", guide.agentId, "--provider", provider!, ...(guide.baseUrl === null ? [] : ["--base-url", guide.baseUrl]), "--model", model,
+    const routeBaseArgs = (stop = options.stop) => ["--agent", guide.agentId, "--provider", provider!, ...(guide.baseUrl === null ? [] : ["--base-url", guide.baseUrl]), "--model", model,
       ...(options.credentialsHome === undefined ? [] : ["--credentials-home", options.credentialsHome]), "--credentials-file", credentialFile,
       ...(guide.credential === null ? [] : ["--credential", guide.credential.ref]),
       "--tools", tools, "--max-steps", maxSteps, "--max-tokens", maxTokens, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
@@ -413,11 +415,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ...(options.contextWindow === undefined ? [] : ["--context-window", options.contextWindow]),
       ...(options.compactThreshold === undefined ? [] : ["--compact-threshold", options.compactThreshold]),
       ...(options.autoSummary === false ? ["--no-auto-summary"] : []), ...(options.autoCompact === false ? ["--no-auto-compact"] : []),
-      ...(options.stop ?? []).flatMap(condition => ["--stop", condition]),
+      ...(stop ?? []).flatMap(condition => ["--stop", condition]),
       ...(approvalClass === undefined ? [] : ["--approve-tools", approvalClass, "--approve-risk", approvalRisk]),
       ...(approvalMode === undefined || !approvalMode.ok ? [] : ["--approval-mode", approvalMode.mode]), ...mcpArgs, ...validationArgs,
       ...(options.verifyOnStop === false ? ["--no-verify-on-stop"] : [])];
-    const routeArgs = () => [...routeBaseArgs(), ...nativeChatProfileArgv(profile)];
+    const routeArgs = (stop?: readonly string[]) => [...routeBaseArgs(stop), ...nativeChatProfileArgv(profile)];
     const chatProfileArgs = [...(options.trustWorkspace === true ? ["--trust-workspace"] : []), ...nativeChatProfileArgv(profile, "chat")];
     // What `--session`/`--continue` restores from the saved settings (nativeChatInput.ts); the rest stays on the resume line.
     // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
@@ -462,6 +464,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       : "Type /help for commands. Tab completes them. Arrow keys recall your words here. Ctrl-C asks AMC to cancel or leaves an idle chat.");
     say("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it.");
     if (usual.note !== undefined) say(usual.note);
+    const monthNote = monthLine(cwd, terminalPerson(cwd), { provider: provider!, model });
+    if (monthNote !== null) say(monthNote);
     if (saved !== null) say(`Continuing chat ${sessionId} with its original settings.`);
     if (options.session !== undefined) io.log("The first answer includes earlier answers from this chat.");
     say("Ask a question, or type /exit to leave. Try: What is missing from a meeting invite with no time?");
@@ -676,6 +680,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         try { assertNativeInteractiveSelection(cwd, guide.agentId, selectedHistory); }
         catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session selection changed; use /resume again.")); continue; }
       }
+      let stop: readonly string[] | undefined; // the person's own limit for a month holds this answer too
+      try { assertMonth(cwd, terminalPerson(cwd), provider!); stop = withMonth(options.stop, monthStop(cwd, terminalPerson(cwd), { provider: provider!, model }, forkFrom === null ? sessionId : null)); }
+      catch (error) { io.error((error as Error).message); continue; }
       chatDisplay.beginTurn();
       // Once per chat, from this process's own readiness check (never from the child's output); not on a resumed session.
       if (!confinementShown && tools === "workspace" && options.session === undefined) {
@@ -688,7 +695,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       else chatDisplay.busy(`Working · ${provider}/${model}`);
       const priorSession = sessionId;
       const pendingFork = forkFrom;
-      const outcome = await execute(["agent-loop", "run", ...routeArgs(), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions),
+      const outcome = await execute(["agent-loop", "run", ...routeArgs(stop), ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions),
         ...(approvalClass === undefined && !modeGated ? [] : ["--interactive-approvals"]), ...(tools === "workspace" ? ["--interactive-ask-user"] : []),
         "--keep-open", "--json", "--stream",
         ...(forkFrom !== null ? ["--fork-from", forkFrom] : sessionId === null ? [] : ["--session", sessionId]), "--", "-"],

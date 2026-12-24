@@ -22,10 +22,14 @@ export function stopOf(chat: Stoppable, cause: StopCause | null | undefined): Na
   if (!cause) return undefined;
   const setting = chosenFor(cause), at = cause.bound;
   if (setting === undefined) return { condition: cause.condition, at, holds: false };
-  const now = chat.settings?.[setting];
-  if (typeof now !== "number" || now > at) return undefined; // raised or taken away since
+  const now = chat.settings?.[setting], step = chat.stopSteps?.[setting];
+  if (typeof now !== "number" || now > at) {
+    // Not the number of the chat, and nobody raised it or took it away since: what was left of the month (personMonth.ts).
+    const month = setting === "chat.stop-usd" && (step === undefined || typeof now === "number" && Math.abs(now - step - at) > 0.005);
+    return month ? { condition: "month", at, holds: false, ...(cause.unmeasured ? { unmeasured: true } : {}) } : undefined;
+  }
   if (settingsFrom({}).source(setting) === "organisation") return { condition: cause.condition, at, holds: true, fixed: true };
-  const more = chat.stopSteps?.[setting] ?? now, { control } = settingAt(setting);
+  const more = step ?? now, { control } = settingAt(setting);
   return { condition: cause.condition, at, holds: true,
     ...(cause.unmeasured ? { unmeasured: true } : control.kind === "number" && now + more <= control.max ? { more } : {}) };
 }
@@ -41,7 +45,7 @@ export function goPast(chat: Stoppable, cause: StopCause | null | undefined, how
   if (!stop?.holds || setting === undefined) throw new NativeTaskServiceError("NO_STOP", 409, "This chat is not stopped at a limit. Write your next message.");
   if (stop.fixed) throw new NativeTaskServiceError("SET_BY_ORGANISATION", 403, "Your organisation set this limit for this computer. A new chat begins at zero.");
   const { [setting]: now, ...others } = chat.settings ?? {};
-  if (how === "none") return { settings: others };
+  if (how === "none") return { settings: others, stopSteps: { ...chat.stopSteps, [setting]: chat.stopSteps?.[setting] ?? Number(now) } };
   if (stop.more === undefined) throw new NativeTaskServiceError("STOP_UNCOUNTED", 409, "A larger limit does not help this chat. Go on without the limit, or start a new chat.");
   return { settings: { ...others, [setting]: Math.round((Number(now) + stop.more) * 100) / 100 }, stopSteps: { ...chat.stopSteps, [setting]: stop.more } };
 }

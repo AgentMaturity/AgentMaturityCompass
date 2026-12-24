@@ -427,6 +427,7 @@ function staticAssets() {
     assetPath("assets/preferences/parts/copies.js"),
     assetPath("assets/preferences/parts/here.js"),
     assetPath("assets/preferences/parts/note.js"),
+    assetPath("assets/preferences/parts/month.js"),
     assetPath("assets/preferences/parts/places.js"),
     assetPath("assets/preferences/rows.js"),
     assetPath("assets/preferences/view.js"),

@@ -36,6 +36,13 @@ export const LIMIT_SETTINGS = {
     find: "context window length tokens ollama lm studio local model size memory", pro: true, chat: true, takesEffect: "chat",
     control: { kind: "map", most: 50, longest: 8, between: [4_000, 10_000_000], default: {} }
   },
+  "limit.month-usd": {
+    group: "ai", title: "My limit for a month",
+    help: "AMC adds up what your chats in this workspace cost in a month, by the prices that it knows, and stops at this number. Answers that are running end first.",
+    careful: "It is an estimate and not a bill. It counts for your own chats. The limits of the workspace stay.",
+    find: "budget dollars money cost limit month monthly price spend", page: true, takesEffect: "now",
+    control: { kind: "number", min: 1, max: 100_000, step: 0.01, unit: "dollars", default: null }
+  },
   "limit.notice": {
     group: "messages", title: "Tell me before a limit",
     help: "AMC says once a day in the chat when a limit for the day is nearly used up, and once when a chat comes near its price.",

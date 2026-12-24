@@ -57,6 +57,8 @@ const FAILS = {
   limit: () => ["Your spending limit is older than this version of AMC.",
     html`${KEPT} Look at the limit and sign it again in the terminal: <code>amc budgets sign</code>`, AGAIN],
   stop: ({ stop }) => [stop?.holds ? stopWords(stop) : "This chat reached the limit that you chose for it.", `${KEPT} They go out when you go on.`, stop?.holds && !stop.fixed ? wayPast(stop) : NEW],
+  month: ({ why }) => [why || "You reached your limit for this month.", KEPT, ["Open Settings", { to: "./settings#limit.month-usd" }]],
+  uncounted: ({ ai }) => [`AMC does not know what ${nameOf(ai)} costs, so it cannot count it for your limit for a month.`, `${KEPT} Send them all the same?`, ["Send them all the same", { act: "again" }]],
   pictureLimit: () => ["This workspace has a limit in dollars, and that limit does not cover pictures or PDFs.",
     `${KEPT} Send them without the file, or ask the owner.`, AGAIN],
   day: () => ["This workspace reached its limit for today.", `${KEPT} An owner can review the limits in House rules.`, HOUSE],
@@ -105,7 +107,7 @@ const FAILS = {
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
   NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
-  NATIVE_READ_ONLY: "signatures", NATIVE_CHAT_STOP_REACHED: "stop", NATIVE_EVIDENCE_UNAVAILABLE: "closed", ACCOUNT_NEEDED: "account",
+  NATIVE_READ_ONLY: "signatures", NATIVE_CHAT_STOP_REACHED: "stop", NATIVE_MONTH_USED_UP: "month", NATIVE_MONTH_UNCOUNTED: "month", NATIVE_EVIDENCE_UNAVAILABLE: "closed", ACCOUNT_NEEDED: "account",
   NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
   NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_CHAT_TOO_LONG: "full", NATIVE_TASK_RECORD_FULL: "full",
   NATIVE_INPUT_TOO_LARGE: "long", NATIVE_TASK_HISTORY_LIMIT: "many", NATIVE_CAPACITY: "four", [MOVED_ON]: "window",

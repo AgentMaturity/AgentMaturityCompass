@@ -4,7 +4,7 @@ import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { projectTurnChecks, type TurnCheckRow } from "../agent/turnVerification.js";
 import { finalTurnCheck, taskCompletion } from "../agent/taskCompletion.js";
 import type { ExecutionStatus } from "../execution/executionContract.js";
-import { singleRequestPrice } from "../budgets/nativeCostProjection.js";
+import { foldNativeRequestCosts, singleRequestPrice } from "../budgets/nativeCostProjection.js";
 import { projectNativeRunUsage } from "../agent/nativeRunUsage.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
@@ -255,14 +255,16 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     } catch { approvals.length = 0; approvalError = "Pending approval records could not be authenticated; use the signed approval inbox before deciding."; }
   }
   const validation = projectNativeValidation(workspace, history.stored);
-  const { requestReports: _reports, cost, issues, ...usage } = projectNativeRunUsage(rows, sessionId);
+  const { requestReports: reports, cost, issues, ...usage } = projectNativeRunUsage(rows, sessionId);
+  const unsent = new Set(reports?.flatMap(({ dispatchAttempted, headerEventId }) => dispatchAttempted === false ? [headerEventId] : []));
+  const spent = foldNativeRequestCosts(cost?.requests.filter(({ headerEventId }) => !unsent.has(headerEventId)) ?? [], cost?.status === "invalid");
   const apiCost = usage.status === "recorded" && usage.syntheticRequests === 0 ? singleRequestPrice(cost) : undefined;
   const newest = history.stored.at(-1)!, validationOutputs = readNativeTaskValidationOutputs(workspace, rows, validation);
   return { writer: readSessionWriter(newest), ...(interrupted ? { interruptedAt: newest.ts } : {}),
     ...(requests.size || validationOutputs.length ? {} : { sameWhile: { historySha256: history.historySha256, builtAt: Date.now() } }),
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
-    storeHeadEventHash: history.storeHeadEventHash, validation, spentUsd: cost?.status === "complete" ? cost.attributedSubtotalUsd : null, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,
+    storeHeadEventHash: history.storeHeadEventHash, validation, spentUsd: spent.status === "complete" ? spent.attributedSubtotalUsd : null, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,
     memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), events, messages, web, writers, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn, ...(stopCause ? { stopCause } : {}),
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }

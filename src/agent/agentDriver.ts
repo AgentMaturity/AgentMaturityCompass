@@ -38,7 +38,7 @@ import {
 import { runStep, type LoopLlm, type LoopRoute, type StepRunnerInit } from "./stepRunner.js";
 import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "./toolSeam.js";
 import { firstStop, sentByPerson, TurnGuards, turnPolicies, type TurnPolicy } from "./turnGuards.js";
-import { projectNativeCost } from "../budgets/nativeCostProjection.js";
+import { projectNativeCost, sentRequests } from "../budgets/nativeCostProjection.js";
 import { freezeNativeValidationPlan, NativeValidationTurn, type NativeValidationPlan } from "./nativeValidation.js";
 import { NativeValidationRepair, NativeValidationRepairStop } from "./nativeValidationRepair.js";
 import { TurnChecks, type VerifyOnStopInit } from "./verifyOnStop.js";
@@ -185,7 +185,7 @@ export class AgentDriver {
     this.limits = init.runLimits === undefined ? null
       // ponytail: the cost limit re-reads the session at each step and turn, only while one is set.
       : new RunLimitTracker(init.runLimits.limits, init.runLimits.priorTokens ?? 0, init.runLimits.priorUnmeasured === true,
-        () => projectNativeCost(this.session.readEvents(), this.session.sessionId));
+        () => projectNativeCost(sentRequests(this.session.readEvents()), this.session.sessionId));
     this.policies = turnPolicies(this.limits, this.guards);
     if (this.limits?.deadlineMs !== undefined) {
       // Armed from construction: the deadline bounds the whole run, idle time included, like a child's timeout-ms.

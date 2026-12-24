@@ -33,6 +33,8 @@ import { loadTrustContext } from "../trust/trustContext.js";
 import { answerStopWords, chatTimes, LONGEST_TIMES } from "./chatTimes.js";
 import { chatProgram } from "./nativeTaskLaunch.js";
 import { assertNoStop, goPast, stopOf } from "./nativeTaskStop.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
+import { assertChatMonth, assertMonth, chatMonthStop } from "./personMonth.js";
 import { nearLimit } from "./nativeTaskNear.js";
 import { chosenSteps, recordedSize, settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
@@ -325,7 +327,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     // stays current until the session is ours. A competing Studio cannot create its own lease.
     if (lease) persist(entry, { retiringLeaseIds: [lease.payload.leaseId] });
     entry.client = await AMCNativeClient.start(bindTaskWaitCheck(bindStudioTurn(bindStudioSteeringLaunch(chatProgram({ workspace, command, task: d, environment: childEnv,
-      systemPrompt: agentContext.systemPrompt, leaseToken: lease?.token, unconfinedShell, validationConfig, credentialsHome: amcHome, credentialsFile: file,
+      systemPrompt: agentContext.systemPrompt, leaseToken: lease?.token, unconfinedShell, monthUsd: chatMonthStop(workspace, d), validationConfig, credentialsHome: amcHome, credentialsFile: file,
       timeoutMs: REQUEST_TIMEOUT_MS, startupSignal: entry.startupAbort.signal }), d.taskId),
       { turnTimeoutMs: d.trial ? REQUEST_TIMEOUT_MS : entry.times.turnTimeoutMs, ...(typeof mode === "object" && mode.words ? { forkWords: mode.words } : {}),
         ...(d.trial || d.detached ? {} : { onLiveText: notice => { if (notice.sessionId === entry.descriptor.sessionId) entry.live.take(notice); },
@@ -488,6 +490,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       assertChosenAi(actor, input, !!trial);
       if ((input.tools === "workspace") !== (input.toolsDigest !== undefined)) throw new NativeTaskServiceError("SCOPE_PIN_REQUIRED", 400, "Check which tools this chat can use, then try again.");
       if (!trial) assertPersonal(actor, input);
+      if (!trial && !input.detached && !descriptors.read(nativeTaskId(actor.principalId, input.clientRequestId))) assertMonth(workspace, browserPerson(actor.principalId), input.provider);
       if (input.detached) supervisor.assertAdmission(actor, input, !!trial);
       if (trial) validateTrial(actor, input, trial);
       const taskId = nativeTaskId(actor.principalId, input.clientRequestId), bodyHash = taskBodyHash(input);
@@ -638,6 +641,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         preparedInput = prepareNativeTaskInput(input, entry.descriptor.provider);
         assertQueuedInputWithinCap(preparedInput, queuedInputCap());
         refresh(entry); assertNoStop(entry.descriptor, entry.projection?.stopCause);
+        assertChatMonth(workspace, entry.descriptor);
+        // The program holds the price that it began with. The month may have more now.
+        if (entry.client && entry.projection?.stopCause?.condition === "max-cost-usd") await stop(entry);
         const signal = await wake(actor, entry);
         checkStart(entry, signal);
       }

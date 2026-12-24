@@ -11,9 +11,10 @@
 //   acts    what its buttons do (look/frame.js). note(api, id, patch) puts what an act found out beside the data
 import { copies } from "./parts/copies.js";
 import { here } from "./parts/here.js";
+import { month } from "./parts/month.js";
 import { places } from "./parts/places.js";
 
-export const PARTS = [copies, here, places];
+export const PARTS = [copies, here, month, places];
 export const partsFor = (me) => me.thisComputer ? [] : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);
