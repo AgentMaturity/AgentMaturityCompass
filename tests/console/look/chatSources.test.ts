@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { WebRecord } from "../../../src/llm/web/webEvidence.js";
 import { talk } from "../../../src/console/assets/chat/talk.js";
 import { turnsOf } from "../../../src/console/assets/chat/turns.js";
@@ -106,6 +106,8 @@ test("only a successful copy offers one editable agent brief for the open chat",
   const chat = clinic().add(["Hello", "World"], { provider: "anthropic" });
   const state = { chat: { task: chat.view, events: chat.events }, open: chat.view.taskId, times: [], used: [], canBuild: true };
   let copied = false;
+  // A copy is made in a page. What it holds is tested in a browser, in code.test.ts.
+  vi.stubGlobal("document", { createElement: () => ({ content: { querySelectorAll: () => [] } }) });
   const api = { state, copy: () => copied, draw: (patch: object) => Object.assign(state, patch) };
   const view = () => String(talk({ ...state, task: chat.view, turns: turnsOf(chat.events, chat.view), writer: chat.view }));
   await acts.copy("0", {}, api);
@@ -115,4 +117,5 @@ test("only a successful copy offers one editable agent brief for the open chat",
   await acts.copy("0", {}, api);
   expect(view().match(/Let an agent do this/g)).toHaveLength(1);
   expect(view()).toContain("./a4?new=1#chat=" + chat.view.taskId + "&amp;agent=default");
+  vi.unstubAllGlobals();
 });
