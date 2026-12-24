@@ -22,7 +22,7 @@ export function waitFor({ task, fail }, go) {
   stopWaiting();
   const { taskId, revision } = task, at = fail.returnsAt;
   wait = { taskId, revision, at, timer: setTimeout(() => { wait = null; go({ taskId, revision }); }, at + SPARE - Date.now()) };
-  return `${nameOf(task)} goes on ${moment(at)}. Leave this chat open until then.`;
+  return `${nameOf(fail.ai)} goes on ${moment(at)}. Leave this chat open until then.`;
 }
 
 export function stopWaiting() {
