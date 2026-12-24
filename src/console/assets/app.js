@@ -38,7 +38,6 @@ import { renderPluginTable } from "./components/pluginTable.js";
 import { renderPluginDetail } from "./components/pluginDetail.js";
 import { renderRegistryManager } from "./components/registryManager.js";
 import { renderPluginDiff } from "./components/pluginDiff.js";
-import { renderTrustPage } from "./trust.js";
 import { renderForecastScopePage } from "./forecast.js";
 import { renderAdvisoriesPage } from "./advisories.js";
 import { awaitingEvidence, notYetScoredReason, confirmedAssessment } from "./firstScore.js";
@@ -4358,15 +4357,6 @@ async function renderPage() {
     }
     if (page === "compliance") return await renderCompliance();
     if (page === "integrations") return await renderIntegrations();
-    if (page === "trust") {
-      return await renderTrustPage({
-        root,
-        apiGet,
-        card,
-        htmlEscape,
-        plainCodeHtml
-      });
-    }
     if (page === "plugins") return await renderPlugins();
     if (page === "northstar") {
       return await renderNorthstarPage({
