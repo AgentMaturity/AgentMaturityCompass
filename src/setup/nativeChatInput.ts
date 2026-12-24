@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
+import { chatServersSchema, type ChatServers } from "../mcp/mcpForChat.js";
 import { canonicalImportRefusal } from "../prompt/context/instructionImports.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 
@@ -66,12 +67,13 @@ function readBounded(path: string, size: number): Buffer {
  * never inside the workspace, and read only after the workspace is trusted. Where requests go (base URL), which credential
  * and credentials file are used, and every approval setting are never saved or restored: they come from the command line
  * each time, and resume itself refuses a session whose recorded composition differs. The unconfined shell, MCP servers,
- * extensions, presets and validation are never restored either.
+ * extensions, presets and validation are never restored either. The servers that were switched on are kept by name and digest
+ * (src/mcp/mcpForChat.ts): a chat goes on with exactly these, and each start checks the yes to them again.
  */
 const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget",
   "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold"] as const;
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
-export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false };
+export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false; readonly servers?: ChatServers };
 
 function settingsDir(workspace: string, amcHome: string): string {
   let real: string;
@@ -86,7 +88,7 @@ function settingsPath(workspace: string, sessionId: string, amcHome: string): st
 export function saveChatSettings(workspace: string, sessionId: string, settings: ChatSettings, amcHome = resolveAmcHome()): void {
   const path = settingsPath(workspace, sessionId, amcHome);
   if (path === null) return;
-  const kept = Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact"].flatMap(key => {
+  const kept = Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact", "servers"].flatMap(key => {
     const value = (settings as Record<string, unknown>)[key];
     return value === undefined ? [] : [[key, value]];
   }));
@@ -106,7 +108,8 @@ export function loadChatSettings(workspace: string, sessionId: string, amcHome =
     const settings: Record<string, string | false> = {};
     for (const key of RESTORED_CHAT_OPTIONS) if (typeof row.settings[key] === "string" && row.settings[key] !== "") settings[key] = row.settings[key] as string;
     for (const key of ["autoSummary", "autoCompact"]) if (row.settings[key] === false) settings[key] = false;
-    return settings as ChatSettings;
+    const servers = chatServersSchema.safeParse(row.settings.servers);
+    return { ...settings as ChatSettings, ...(servers.success ? { servers: servers.data } : {}) };
   } catch { return null; }
 }
 

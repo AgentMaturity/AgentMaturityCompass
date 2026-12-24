@@ -32,6 +32,8 @@ import { listNativeInteractiveSessions, renderNativeInteractiveSession, assertNa
 import type { ChatCommandView } from "./chat-commands/command.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
 import { runNativeInteractiveCommand } from "./nativeInteractiveCommandAudit.js";
+import { chatWithoutMcp, mcpForChat, NO_MCP_FOR_CHAT, type ChatServers, type McpForChat } from "../mcp/mcpForChat.js";
+import { MCP_NEEDED_WORDS, MCP_NEEDS_ENV } from "../mcp/mcpNeeds.js";
 import { createNativeInteractiveMcpView } from "./nativeInteractiveMcp.js";
 import { renderNativeInteractiveToolResults } from "./nativeInteractiveResults.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
@@ -61,8 +63,8 @@ export interface NativeChatOptions extends NativeChatProfileOptions {
   /** One reviewed config per server; each grant keeps its signed action class. */
   readonly mcpConfig?: readonly string[];
   readonly mcpConfigSha256?: readonly string[];
-  /** Scoped server ids (SH-EXT-02), resolved to paths and pins before the review. */
-  readonly mcp?: readonly string[];
+  /** Scoped server ids (SH-EXT-02), resolved to paths and pins before the review. `false` is `--no-mcp`. */
+  readonly mcp?: readonly string[] | false;
   readonly approveTools?: string;
   readonly approveRisk?: string;
   /** SH-SANDBOX-04: forwarded verbatim to every turn's child run, which validates and composes it. */
@@ -219,6 +221,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // No shell, alternate runner, approval bypass, or background session writer.
   // `display.stdin` is written to the child's stdin and closed (the turn prompt: `run -` reads it, so the entered text
   // is never an argv word and a bare "-" is a prompt, not a flag); without it the child's stdin is closed from the start.
+  let mcp: McpForChat = NO_MCP_FOR_CHAT, serverNeeded = false;
   const execute = (args: readonly string[], display: { interactiveApprovals?: boolean; askUser?: boolean; stream?: boolean; stdin?: string } = {}): Promise<{ code: number | null; stdout: string; truncated: boolean; cancelRequested: boolean; vaultLocked: boolean }> => new Promise(resolveResult => {
     let vaultLocked = false;
     let stdout = "";
@@ -234,6 +237,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // The piped child follows this terminal's colour decision (chalk honours NO_COLOR, --no-color, TERM=dumb).
       const env: NodeJS.ProcessEnv = { ...runtimeChildEnv(process.env, true), ...(vaultPassphrase === null ? {} : { AMC_VAULT_PASSPHRASE: vaultPassphrase }),
         ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream ? { [LIVE_FRAME_ENV]: "1" } : {}) };
+      delete env[MCP_NEEDS_ENV];
+      if (stream && mcp.needs !== null) env[MCP_NEEDS_ENV] = JSON.stringify(mcp.needs);
       if (args[0] === "agent-loop" && args[1] === "run") delete env[TRUST_WORKSPACE_ENV];
       const command = steer ? [...args.slice(0, 2), "--interactive-steer", ...args.slice(2)] : args;
       running = spawn(process.execPath, [...process.execArgv, resolve(entry), ...(selectedAgentId === null ? [] : ["--agent", selectedAgentId]), ...command], {
@@ -281,6 +286,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     });
     running.stderr!.on("data", (text: string) => {
       if (text.includes(VAULT_LOCKED_PREFIX)) vaultLocked = true;
+      if (stream && text.includes(MCP_NEEDED_WORDS)) serverNeeded = true;
       if (stream) chatDisplay.child(text);
       else io.error(text.trimEnd());
     });
@@ -365,27 +371,35 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         (options.approveRisk !== undefined && approvalClass === undefined)) {
       io.error("Choose a valid --approve-tools action class and --approve-risk low, medium, high, or critical."); io.fail(); return;
     }
-    try { options = mergeScopedMcpSelection(options, cwd); }
+    try { options = { ...options, ...mergeScopedMcpSelection({ ...options, mcp: options.mcp === false ? undefined : options.mcp }, cwd), mcp: options.mcp }; }
     catch (error) { io.error(error instanceof Error ? error.message : "MCP scope resolution refused."); io.fail(); return; }
     if (options.mcpConfigSha256 !== undefined && options.mcpConfig === undefined) {
       io.error("--mcp-config-sha256 requires --mcp-config."); io.fail(); return;
     }
     let mcpArgs: string[] = [];
+    const asksPerson = modeGated || approvalClass !== undefined, reviewClass = approvalClass !== undefined && isActionClass(approvalClass) ? approvalClass : "WRITE_HIGH";
     if (options.mcpConfig !== undefined) {
-      if (options.tools !== "workspace" || approvalClass === undefined || !isActionClass(approvalClass)) {
-        io.error("MCP chat requires explicit --tools workspace and --approve-tools. Catalog discovery and grant review are separate explicit steps."); io.fail(); return;
+      if (tools !== "workspace" || !asksPerson) {
+        io.error("MCP chat needs the tools of this folder (--tools workspace) and a way of asking (--approval-mode default, or --approve-tools). Catalog discovery and grant review are separate explicit steps."); io.fail(); return;
       }
       try {
         // The run child repeats this review against the forwarded pins before any server starts.
-        mcpArgs = reviewNativeMcpConfigurations(options.mcpConfig, options.mcpConfigSha256, cwd, approvalClass)
+        mcpArgs = reviewNativeMcpConfigurations(options.mcpConfig, options.mcpConfigSha256, cwd, reviewClass)
           .flatMap(({ config }) => ["--mcp-config", config.path, "--mcp-config-sha256", config.sha256]);
       } catch (error) {
         io.error(error instanceof NativeMcpConfigError ? error.message : "MCP chat preflight refused before server startup."); io.fail(); return;
       }
     }
-    // Checked before the first task: each turn's run refuses a workspace that is not ready, and chat would stop there. MCP and
-    // delegation add tools only the run knows, so those chats are left to the run's own check.
-    const readiness = tools === "workspace" && mcpArgs.length === 0 && options.delegate !== true ? checkToolsetReadiness(cwd) : null;
+    // The servers that are switched on in this folder, or the ones that a chat began with (src/mcp/mcpForChat.ts).
+    const chosenMcp = (began: ChatServers | null | undefined): McpForChat => mcpForChat({ workspace: cwd, credentialsHome: options.credentialsHome, began, approvalClass: reviewClass,
+      without: chatWithoutMcp({ tools, toolsTyped: options.tools !== undefined, fixedTools: profile.presetSnapshot?.toolNames !== undefined, onlyPlans: approvalMode?.ok === true && approvalMode.mode === "plan", asks: asksPerson }),
+      typed: { paths: options.mcpConfig ?? [], pins: options.mcpConfigSha256 } });
+    mcp = options.mcp === false ? NO_MCP_FOR_CHAT : chosenMcp(sessionId === null ? undefined : saved === null ? null : saved.servers ?? null);
+    if (mcp.stop !== null) { io.error(mcp.stop); io.fail(); return; }
+    if (mcp.copy && sessionId !== null) { forkFrom = sessionId; sessionId = null; }
+    // Checked before the first task: each turn's run refuses a workspace that is not ready, and chat would stop there.
+    // Servers named by hand and delegation add tools only the run knows, so those chats are left to the run's own check.
+    const readiness = tools === "workspace" && mcpArgs.length === 0 && options.delegate !== true ? checkToolsetReadiness(cwd, { additionalCapabilities: mcp.reviewed.flatMap(({ review }) => review.capabilities) }) : null;
     if (readiness !== null && !readiness.ready) {
       io.error(["Workspace tools are not ready in this folder, so chat did not start:", ...readiness.blockers.map(line => `  - ${line}`),
         "Run the command on each line above, then start chat again (a new folder set up with `amc init --coding` has all of these). To chat without tools, start again with --tools none."].join("\n"));
@@ -409,7 +423,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ...(options.compactThreshold === undefined ? [] : ["--compact-threshold", options.compactThreshold]),
       ...(options.autoSummary === false ? ["--no-auto-summary"] : []), ...(options.autoCompact === false ? ["--no-auto-compact"] : []),
       ...(approvalClass === undefined ? [] : ["--approve-tools", approvalClass, "--approve-risk", approvalRisk]),
-      ...(approvalMode === undefined || !approvalMode.ok ? [] : ["--approval-mode", approvalMode.mode]), ...mcpArgs, ...validationArgs,
+      ...(approvalMode === undefined || !approvalMode.ok ? [] : ["--approval-mode", approvalMode.mode]), ...mcpArgs, ...mcp.args, ...validationArgs,
       ...(options.verifyOnStop === false ? ["--no-verify-on-stop"] : [])];
     const routeArgs = () => [...routeBaseArgs(), ...nativeChatProfileArgv(profile)];
     const chatProfileArgs = [...(options.trustWorkspace === true ? ["--trust-workspace"] : []), ...nativeChatProfileArgv(profile, "chat")];
@@ -419,7 +433,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
       maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay,
       contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
-      autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined
+      autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined,
+      servers: mcp.kept.length === 0 ? undefined : mcp.kept
     }).filter(([, value]) => value !== undefined)) as ChatSettings;
     const resumeCommand = (id: string, full = false) => renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat",
       ...(full ? routeBaseArgs() : ["--agent", guide.agentId, ...passedFlags, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
@@ -443,6 +458,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (approvalMode !== undefined && approvalMode.ok) say(`Approval mode: ${approvalMode.mode}${modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
       if (approvalClass !== undefined) say(`Approval required: ${approvalClass}, risk ${approvalRisk}. ${asks}`);
       if (mcpArgs.length > 0) say("MCP tools use each reviewed catalog and pinned config. Each turn starts and disposes its own configured servers; a changed catalog or config refuses the run. /mcp shows each mount.");
+      if (mcp.kept.length > 0) say(`Tool programs in this chat: ${mcp.kept.map(({ name }) => name.slice(name.indexOf(":") + 1)).join(", ")}. A chat keeps the ones it began with. Without them: amc chat --no-mcp`);
+      for (const line of mcp.says) say(line);
       if (extensions.list().length > 0) say(`Signed native extensions: ${extensions.list().map(item => item.id).join(", ")}. /extensions lists their commands and reviewed digests.`);
       if (validation) say(`Public task checks: ${validation.checks.map(check => check.title).join(", ")}. Existing shell permissions and approvals still apply.`);
       say(`Limits per question: ${maxSteps} steps. Each AI answer can use up to ${maxTokens} tokens.`);
@@ -456,7 +473,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       : "Type /help for commands. Tab completes them. Arrow keys recall your words here. Ctrl-C asks AMC to cancel or leaves an idle chat.");
     say("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it.");
     if (usual.note !== undefined) say(usual.note);
-    if (saved !== null) say(`Continuing chat ${sessionId} with its original settings.`);
+    if (saved !== null && sessionId !== null) say(`Continuing chat ${sessionId} with its original settings.`);
     if (options.session !== undefined) io.log("The first answer includes earlier answers from this chat.");
     say("Ask a question, or type /exit to leave. Try: What is missing from a meeting invite with no time?");
     const handleBuiltin = async (text: string): Promise<boolean> => {
@@ -529,9 +546,13 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           const confirm = await question("Type resume to select this session (blank cancels): ");
           if (confirm !== "resume") { io.log("Session selection cancelled; no writer acquired."); return false; }
           selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
-          sessionId = selected.sessionId; forkFrom = null; previousSummary = null;
-          options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags };
-          io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
+          const its = options.mcp === false ? NO_MCP_FOR_CHAT : chosenMcp(loadChatSettings(cwd, selected.sessionId)?.servers ?? null);
+          if (its.stop !== null) { io.error(its.stop); return false; }
+          mcp = its;
+          for (const line of its.says) say(line);
+          sessionId = its.copy ? null : selected.sessionId; forkFrom = its.copy ? selected.sessionId : null; previousSummary = null;
+          options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: selected.sessionId }, { provider: provider!, model, tools }).flags };
+          io.log(`Session selected: ${selected.sessionId}. The next explicit task verifies history before acquiring its writer.`);
         } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }
         return false;
       }
@@ -687,6 +708,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         requestedSessionId: priorSession, forkFrom: pendingFork, previousSummary, childVaultLocked: outcome.vaultLocked });
       if (!result.ok) {
         unresolvedOutcome = true;
+        // The line above names the server and the way on. The question was not sent.
+        if (serverNeeded) { io.fail(); break; }
         if (result.code === "VAULT_LOCKED") { io.error(result.message); io.fail(); break; }
         io.error(`${result.code}: ${result.message} Chat has stopped without guessing a session ID or retrying the task. Inspect AMC's session evidence before continuing.`);
         io.fail(); break;

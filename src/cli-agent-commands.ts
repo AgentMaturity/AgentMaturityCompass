@@ -48,9 +48,9 @@ import { continuedSession, reportContinueRefusal, reportEvidenceIntegrityRefusal
 import { agentToolset, toolsetConfinementNotice, type AgentToolset } from "./agent/agentToolset.js";
 import { runLease } from "./leases/runLease.js";
 import { NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools } from "./agent/nativeToolCapabilities.js";
-import type { MountedNativeMcpServer } from "./mcp/nativeMcpClient.js";
+import { mcpNeedsFrom } from "./mcp/mcpNeeds.js";
 import { resolveNativeValidationSelection } from "./setup/nativeValidationConfig.js";
-import { recordMountedMcpReview } from "./mcp/nativeMcpReviewPin.js";
+import type { RunServers } from "./mcp/mountRunServers.js";
 import { NativeMcpConfigError, reviewedNativeMcpApprovalOptions, type ReviewedNativeMcpServer } from "./setup/nativeMcpConfig.js";
 import { DEFAULT_MAX_DELEGATION_DEPTH } from "./agent/delegationIdentity.js";
 import { parseDelegationScope } from "./agent/delegationScope.js";
@@ -134,6 +134,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--mcp-config <path>", "reviewed MCP JSON; repeat to mount more servers, each grant keeping its reviewed action class; requires --tools workspace and --approve-tools", collectOption)
     .option("--mcp-config-sha256 <digest>", "require these exact reviewed MCP config bytes; one per --mcp-config, in the same order", collectOption)
     .option("--mcp <id>", "mount a scoped server by id (project:<id> or user:<id> when both exist); repeatable; reviewed exactly like --mcp-config", collectOption)
+    .option("--no-mcp", "start without the MCP servers that are switched on in this folder")
     .option("--approve-tools <actionClass>", "require the signed approval gate before each tool call")
     .option("--approve-risk <tier>", "approval risk tier (default high)")
     .option("--approval-mode <mode>", "plan, default, accept-edits or untrusted: which calls a human is asked about, on top of every signed policy; plan runs nothing (SIMULATE); not with --approve-tools")
@@ -507,7 +508,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       };
       let toolSeam: AgentToolSeam | null = null;
       let workspaceToolset: AgentToolset | null = null;
-      const mcpMounts: MountedNativeMcpServer[] = [];
+      let chosenMcp: RunServers | null = null;
       const progress = opts.json ? io.error : io.log;
       if (approvalMode === undefined) {
         io.error(gate === undefined
@@ -548,7 +549,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         const restricted = applySkillToolRestriction(toolset.registry, skillTurn, agentId);
         if (restricted !== undefined) { toolset.close(); io.error(chalk.red(restricted)); io.fail(); return; }
         if (skillTurn.loaded !== undefined) toolset.recordSkillLoad?.(skillTurn.loaded as GovernedSkill); // HP-29 M5: a person's /name load
-        bindToolSession = (session) => { boundSession = session; mcpMounts.forEach((mount, index) => recordMountedMcpReview(process.cwd(), mcpServers[index]!.config, mount.receipt.catalogDigest, meta => session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }))); };
+        bindToolSession = (session) => { boundSession = session; chosenMcp?.record(meta => session.recordProjectedEvidence({ eventType: "audit", payload: "", meta })); };
         if (wantsDelegation) {
           // Said up front, not discovered mid-run. The capability and the signed
           // allowlist are granted by different parties, so an operator who
@@ -647,16 +648,10 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       try {
         if (shadow !== undefined) toolSeam = shadow.guardTools(toolMode, workspaceToolset, toolSeam, gate); // HP-42: before any dispatch
         if (mcpServers.length && workspaceToolset !== null) {
-          const { resolveNativeMcpServer } = await import("./setup/nativeMcpConfig.js");
-          const { mountNativeMcpServerForSession } = await import("./mcp/nativeMcpClient.js");
-          for (const { config, review } of mcpServers) {
-            const server = await resolveNativeMcpServer(config.config, { ...opts, workspace: process.cwd() });
-            const mount = await mountNativeMcpServerForSession({ server, workspace: process.cwd(), agentId,
-              toolset: workspaceToolset, ...review, signal: mcpAbort.signal }, mcpSampling?.forServer(config, process.cwd()));
-            mcpMounts.push(mount);
-            mcpStatus.push(bindNativeMcpResourceStatus(mount, workspaceToolset.registry, agentId));
-            (await import("./setup/nativeInteractiveMcp.js")).reportNativeInteractiveMcpMount(mount, progress);
-          }
+          const { mountRunServers } = await import("./mcp/mountRunServers.js");
+          chosenMcp = await mountRunServers({ servers: mcpServers, toolset: workspaceToolset, agentId, options: opts, signal: mcpAbort.signal, sampling: mcpSampling, progress, error: io.error });
+          if (chosenMcp === null) { io.fail(); return; }
+          mcpStatus.push(...chosenMcp.mounted.map(({ mount }) => bindNativeMcpResourceStatus(mount, workspaceToolset!.registry, agentId)));
         }
         let priorTurnEndings = 0;
         let outcome: Awaited<ReturnType<typeof runner.runComposedTurn>>;
@@ -695,7 +690,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
             // `literal` exactly as it does for AGENTS.md: one place decides that
             // workspace text is data, not two that could drift.
             ...((plugins: ContextPlugin[]) => plugins.length === 0 ? {} : { extraContextPlugins: plugins })(
-              [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins, ...(await import("./setup/nativeInteractiveMcp.js")).mcpScanPlugins(mcpMounts), ...aboutYou])
+              [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins, ...(await import("./setup/nativeInteractiveMcp.js")).mcpScanPlugins(chosenMcp?.mounted.map(({ mount }) => mount) ?? [], mcpNeedsFrom() !== null), ...aboutYou])
           },
           ...(gate === undefined
             ? {}
@@ -779,7 +774,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         for (const timer of timers) clearTimeout(timer);
         disarmSignals();
         disarmSteer();
-        const closed = await Promise.allSettled(mcpMounts.map(mount => mount.close()));
+        const closed = await Promise.allSettled((chosenMcp?.mounted ?? []).map(({ mount }) => mount.close()));
         try { if (closed.some(result => result.status === "rejected")) { io.error("MCP cleanup failed; this mount must not be reused."); io.fail(); } }
         finally {
           process.removeListener("SIGINT", cancelMcp);

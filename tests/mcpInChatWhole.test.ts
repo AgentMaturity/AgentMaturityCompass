@@ -1,0 +1,98 @@
+/**
+ * The whole way, with the built program: a folder as `amc init --coding` makes it, a tool program that is on, a stand-in
+ * for the AI on this computer, and a person who types a question and a y.
+ */
+import { rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+vi.mock("node:readline", async original => (await import("./helpers/terminalChat.js")).typedLines(await original()));
+// Which keys count as an answer has its own tests (tests/nativeApprovalAnswer.test.ts).
+vi.mock("../src/setup/nativeApprovalAnswer.js", () => ({ readApprovalAnswer: async () => "y" }));
+
+import { runNativeInteractiveSession, type NativeChatOptions } from "../src/setup/nativeInteractiveSession.js";
+import { applyStarterProfile } from "../src/setup/starterProfiles.js";
+import { initWorkspace } from "../src/workspace.js";
+import { mcpFolders } from "./helpers/mcpFolder.js";
+import { asTerminal, talk } from "./helpers/terminalChat.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
+
+asTerminal();
+interface Message { readonly role: string; readonly content: unknown }
+interface Tool { readonly name: string; readonly schemaDigestSha256: string }
+const [node, args, argv] = [process.execPath, process.execArgv, process.argv];
+let f: ReturnType<typeof mcpFolders>, folder: string, ai: Server, last: string[];
+beforeEach(async () => {
+  f = mcpFolders(); folder = f.temp("whole"); last = [];
+  initWorkspace({ workspacePath: folder }); applyStarterProfile(folder, "coding", { username: "owner", password: "a-password-of-this-test" });
+  trustFolderForTest(folder);
+  process.execArgv = []; process.argv = [node, resolve("dist/cli.js")];
+  // "note" makes it search, load and call, one step for each answer. It keeps the last thing that a tool told it.
+  ai = createServer((request, response) => { void (async () => {
+    let body = ""; for await (const part of request) body += String(part);
+    const answer = (value: unknown) => { response.setHeader("content-type", "application/x-ndjson"); response.end(`${JSON.stringify(value)}\n`); };
+    if (request.url !== "/api/chat") { answer({ models: [{ name: "small" }] }); return; }
+    const asked = JSON.parse(body) as { messages: Message[]; tools?: { function: { name: string } }[] };
+    const at = asked.messages.map(({ role, content }) => role === "user" && !String(content).startsWith("Current runtime context")).lastIndexOf(true);
+    const told = asked.messages.slice(at + 1).filter(({ role }) => role === "tool").map(({ content }) => (JSON.parse(String(content)) as { output: string }).output);
+    const offered = asked.tools?.map(tool => tool.function.name).find(name => name.startsWith("mcp_"));
+    const call = (name: string, value: object) => ({ role: "assistant", content: "", tool_calls: [{ function: { name, arguments: value } }] });
+    let message: object = { role: "assistant", content: "Done." };
+    if (/note/.test(String(asked.messages[at]?.content)) && told.length < 3) {
+      const found = told.length === 1 && offered === undefined ? (JSON.parse(told[0]!) as { tools: Tool[] }).tools.find(({ name }) => name.startsWith("mcp_")) : undefined;
+      if (offered !== undefined && told.length > 0) message = call(offered, { text: "milk" });
+      else if (found) message = call("tool_search", { activate: { name: found.name, schemaDigestSha256: found.schemaDigestSha256 } });
+      else if (told.length === 0) message = call("tool_search", { query: "add_note" });
+    }
+    if (told.length > 0) last.push(told.at(-1)!);
+    answer({ model: "small", created_at: new Date().toISOString(), message, done: true, done_reason: "stop", prompt_eval_count: 40, eval_count: 9 });
+  })(); });
+  await new Promise<void>(ready => { ai.listen(0, "127.0.0.1", ready); });
+});
+afterEach(() => { process.execArgv = args; process.argv = argv; ai.closeAllConnections(); ai.close(); f.end(); });
+const chat = (lines: readonly string[], more: Partial<NativeChatOptions> = {}) => talk(runNativeInteractiveSession, { project: folder, home: f.home }, lines,
+  { provider: "ollama", model: "small", baseUrl: `http://127.0.0.1:${(ai.address() as AddressInfo).port}`, tools: undefined, credentialsFile: undefined, ...more } as unknown as Partial<NativeChatOptions>);
+const calls = () => f.log(folder).filter(line => line.includes("call"));
+
+test("the AI finds the tool, loads it, a person says y, and the program gets the call; a broken one does not stop the chat", async () => {
+  await f.add(folder, "notes"); await f.add(folder, "db");
+  writeFileSync(join(folder, "db.broken"), ""); writeFileSync(join(folder, "program.log"), "");
+  const first = await chat(["add a note", "hello"]);
+  expect(first.problems, first.said).toEqual([]);
+  expect(calls()).toEqual(['notes call {"text":"milk"}']);
+  expect(last.at(-1)).toContain("the note is saved");
+  const screen = vi.mocked(process.stderr.write).mock.calls.map(([part]) => String(part)).join("").replace(/\s+/g, " ");
+  expect(screen).toContain("db did not start. Last words of the program: Error: the file with the notes is gone. Look closer: amc mcp test db");
+  // The record knows both and holds no word of the program. Every program that was started has ended.
+  const { rows, text } = f.rows(folder);
+  expect(rows.filter(row => row.status === "left-out").map(row => [row.serverId, row.reason])).toEqual([["db", "did not start"], ["db", "did not start"]]);
+  expect(text).not.toContain("the file with the notes is gone");
+  await vi.waitFor(() => { const log = f.log(folder); expect(log.filter(line => line.endsWith("end"))).toHaveLength(log.filter(line => line.endsWith("start")).length); });
+
+  // Back into it from a new chat, after the list changed: it gets its own servers again, or its record would refuse the answer.
+  await f.amc(folder, "off", "db");
+  const back = await chat(["/resume", "1", "resume", "hello again"]);
+  expect(back.problems, back.said).toEqual([]);
+  expect(back.said).toContain("Session selected:");
+
+  // Now the other way round: what started then fails now, and the chat goes on all the same.
+  rmSync(join(folder, "db.broken")); writeFileSync(join(folder, "notes.broken"), "");
+  const session = /--session (\S+)/.exec(first.said)![1]!;
+  const on = await chat(["hello again", "/plan", "and a plan"], { session });
+  expect(on.problems, on.said).toEqual([]);
+  expect(on.said).toContain(`Continuing chat ${session}`);
+
+  await f.amc(folder, "on", "notes", "--must");
+  const stopped = await chat(["hello"]);
+  expect(stopped.problems).toEqual(["failed"]);
+}, 240_000);
+
+test("a tool of the kind Reading only is loaded, and the answer says why the program was not called", async () => {
+  await f.add(folder, "notes", "--action-class", "READ_ONLY");
+  const { problems, said } = await chat(["add a note"]);
+  expect(problems, said).toEqual([]);
+  expect(calls()).toEqual([]);
+  expect(last.at(-1)).toContain("The program was not called. The signed rules of this folder only try out tools of the kind Reading only");
+}, 120_000);
