@@ -70,6 +70,10 @@ project MCP servers and its project `.env`. A folder `amc init` set up here befo
 committed here and its signed `amc.config.yaml` verifies). A folder is judged by its real path, so naming it through a
 symlink changes nothing.
 
+Programs and environment values that the folder names in its own `.amc/amc.config.yaml` need one thing more: the file must
+be signed as it stands (`amc verify --sign-config`). Otherwise AMC starts its own programs and says why. See
+[RUNTIMES.md](RUNTIMES.md).
+
 A `.env` in a folder this machine has not trusted is no longer read into credential lookup, so a key kept there is not
 used and lookup falls through to your user `.env`. In a folder that has an AMC workspace (`amc init`, by a person or
 headless), when `amc agent-loop run` then refuses with `MISSING_CREDENTIAL` and when the first-use guide (which

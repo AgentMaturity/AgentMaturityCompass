@@ -78,7 +78,7 @@ export function goToFolder(person: () => boolean): void {
 }
 
 /** The typed question with its files, then the text from the pipe. A name with an @ counts only where a person typed it. */
-async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost, moved: boolean): Promise<string> {
+async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost, moved: boolean): Promise<{ readonly question: string; readonly pictures: readonly string[] }> {
   const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-";
   const attached = attachMentionedFiles(process.cwd(), fromPipe ? "" : typed, opts.file);
   const missing = moved && attached.notes.length > 0 ? [MOVED(process.cwd())] : [];
@@ -90,7 +90,7 @@ async function questionOf(words: readonly string[], opts: AskOptions, host: AskH
   if (read === null || read === "") throw new AskRefusal(read === null && said.length > 0 ? said.join("\n") : NO_QUESTION);
   for (const note of said) host.error(note); // How much came through the pipe.
   // `/name` at the beginning loads a skill or a command, and only a person who types it decides about that.
-  return fromPipe ? (read.startsWith("/") ? `Text from the pipe:\n${fencedText(read)}` : read) + attached.prompt : read;
+  return { question: fromPipe ? (read.startsWith("/") ? `Text from the pipe:\n${fencedText(read)}` : read) + attached.prompt : read, pictures: attached.pictures };
 }
 
 /** The key of the folder: from the environment, from a named file, or from a person at the terminal. `nobody` decides when there is no person. */
@@ -160,7 +160,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const shape = opts.shape === undefined ? null : readShape(opts.shape, process.cwd());
     goToFolder(person);
     if (opts.tools === "ask" && !person()) throw new AskRefusal(NOBODY_FOR_A_YES);
-    const question = await questionOf(words, opts, host, process.cwd() !== typedIn), folder = process.cwd();
+    const { question, pictures } = await questionOf(words, opts, host, process.cwd() !== typedIn), folder = process.cwd(), images = [...(opts.image ?? []), ...pictures];
     if (!existsSync(join(folder, ".amc"))) {
       if (!person()) throw new AskRefusal(NEW_FOLDER);
       host.setUp(folder, "default");
@@ -184,7 +184,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const { flags } = usualThinking(folder, { ...(earlier === null ? {} : { forkFrom: earlier.id }), ...(opts.set === undefined ? {} : { set: opts.set }) }, { ...ai, tools });
     if (shape !== null) {
       const { value, problem, result: end } = await askForShape({ folder, agentId, ai, question, shape, route: address, maxTokens: Number(maxTokens),
-        flags, ...(opts.image === undefined ? {} : { images: opts.image }) });
+        flags, ...(images.length === 0 ? {} : { images }) });
       result = end;
       if (opts.json) host.write(askJson(ai, end, problem ?? undefined)); else if (value !== null) host.write(`${JSON.stringify(value)}\n`);
       if (problem !== null) host.error(problem);
@@ -196,7 +196,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
       ...(opts.baseUrl === undefined ? [] : ["--base-url", opts.baseUrl]), ...(opts.credential === undefined ? [] : ["--credential", opts.credential]),
       "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...asSwitches(flags),
-      ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...(opts.image ?? []).flatMap(file => ["--image", file]), ...(opts.stop ?? []).flatMap(limit => ["--stop", limit])],
+      ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...images.flatMap(file => ["--image", file]), ...(opts.stop ?? []).flatMap(limit => ["--stop", limit])],
       question, opts, host, answer, agentId);
     result = answer.result(exitCode);
     if (opts.json) host.write(askJson(ai, result, undefined, answer.notes(exitCode).join(" ") || null));

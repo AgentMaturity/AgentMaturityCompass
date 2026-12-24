@@ -7,6 +7,7 @@ import type { Command } from "commander";
 import { inspectNativeFirstUse, NATIVE_FIRST_USE_PROVIDER_LIST, renderNativeFirstUseGuide, type NativeFirstUseOptions } from "./setup/nativeFirstUseGuide.js";
 import { NativeMcpConfigError } from "./setup/nativeMcpConfig.js";
 import type { AgentLoopCliIo } from "./cli-agent-options.js";
+import { registerCompletionCommand } from "./cli-agent-completion.js";
 import { reportMcpPromptRefused, showNativeMcpPrompts } from "./cli/nativeMcpPromptOptions.js";
 
 export function selectedAgentOption(command: Command): string | undefined {
@@ -14,6 +15,7 @@ export function selectedAgentOption(command: Command): string | undefined {
 }
 
 export function registerAgentGuideCommands(group: Command, io: AgentLoopCliIo): void {
+  if (group.parent !== null) registerCompletionCommand(group.parent, io);
   group
     .command("guide")
     .option("--agent <id>", "agent identity; defaults to AMC_AGENT_ID, the current agent, then default")

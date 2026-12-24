@@ -3,6 +3,7 @@ import { readFileBounded } from "./utils/boundedRead.js";
 import { assertNoDuplicateJsonKeys } from "./utils/json.js";
 import "./storage/nativeGuard.js";
 import { beforeCommandUpdate } from "./setup/updateNotice.js";
+import { questionHasCome } from "./setup/nativeChatNextRun.js";
 import { registerEvalOnlineCommands } from "./cli-eval-online-commands.js";
 import { withWorkspaceScope } from "./enforce/evidenceEmitter.js";
 import { randomUUID } from "node:crypto";
@@ -335,6 +336,7 @@ import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, op
 import { VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { homeFolder } from "./setup/homeFolder.js";
 import { success, fold, table } from "./cliFormat.js";
+import { coloursOff } from "./setup/terminalChoices.js";
 import { chatAtTerminal, linkTerminal, prepareFirstChat, registerAccountCommand } from "./cli-account-commands.js";
 import { STARTING, openChat, runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo } from "./setup/frontDoor.js";
 import { ensureInstantVaultMode, type InstantVaultMode } from "./cli/instantVaultMode.js";
@@ -1999,6 +2001,7 @@ function normalizeCliErrorMessage(error: unknown): string {
 // Global crash handlers: a bounded diagnostic with the original stack and causes, then a nonzero exit (DXA-10).
 installFatalHandlers((line) => console.error(chalk.red(line)));
 
+if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath = "1"; // Windows takes no program out of the folder before its own ones.
 const program = new Command();
 program
   .name("amc")
@@ -2153,6 +2156,7 @@ let inHomeFolder = false;
 const opensFrontDoor = (workspace: string): boolean => shouldShowFrontDoor({ args: process.argv.slice(2), env: process.env,
   stdinTTY: process.stdin.isTTY === true, stdoutTTY: process.stdout.isTTY === true, operatorOk: interactiveOperator({ workspace }).ok });
 program.hook("preAction", async (_thisCommand, actionCommand) => {
+  if (!await questionHasCome(commandPath(actionCommand))) process.exit(1); // the chat loaded this program early; nothing of the folder is read before its question
   const command = commandPath(actionCommand);
   // Bare amc moves to a folder of its own only for a person at a terminal. A pipe or an agent reads the folder it is in.
   const folder = command !== "" || opensFrontDoor(process.cwd()) ? homeFolder(command) : null;
@@ -2161,7 +2165,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   if (opts.agent && opts.agent.trim().length > 0) {
     process.env.AMC_AGENT_ID = opts.agent.trim();
   }
-  if (opts.color === false || process.env.NO_COLOR) {
+  if (opts.color === false || process.env.NO_COLOR || (chalk.level > 0 && coloursOff())) {
     process.env.NO_COLOR = "1";
     chalk.level = 0;
   }
