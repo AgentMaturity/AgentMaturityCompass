@@ -1,15 +1,11 @@
-import { AI_COMPANIES } from "../../llm/aiCompanies.js";
 import { nativeRouteDefaults } from "../../llm/nativeRouteDefaults.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../../llm/studioProviders.js";
-import { aiName, mainAi } from "../../you/aboutYouCompanies.js";
+import { companyName, mainAi } from "../../you/aboutYouCompanies.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { listChats } from "../nativeInteractiveNavigation.js";
 import { aiList, sameAi, type AiChoice } from "./aiList.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 import { turned } from "./own.js";
-
-/** Who gets the words. */
-export const companyName = (provider: string): string => AI_COMPANIES.find(one => one.id === provider)?.name ?? aiName(provider);
 
 /** Null when the person takes nothing. */
 async function fromList(chat: ChatCommandView, only?: string): Promise<AiChoice | null> {

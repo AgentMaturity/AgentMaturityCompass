@@ -1,12 +1,6 @@
 // While no word of an answer has come: for how long it is quiet, and when AMC asks again. The seconds move by themselves,
-// without drawing the page anew.
-import { companyOf, known, nameOf } from "./ais.js";
-
+// without drawing the page anew. Why AMC waits comes as a sentence from src/studio/nativeTaskWaiting.ts.
 const LONG = 60; // seconds of silence after which the page says that this can be normal
-const WHY = {
-  busy: ai => `${companyOf(ai)} is busy.`, away: ai => `AMC did not reach ${companyOf(ai)}.`,
-  silent: ai => `${nameOf(ai)} stayed silent.`, broken: ai => `The answer of ${nameOf(ai)} broke off.`
-};
 
 const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** 72 is "1 minute 12 seconds". */
@@ -26,10 +20,9 @@ export function waitWords(task, at = Date.now()) {
     const quiet = Math.max(0, Math.round((at - waiting.since) / 1000));
     return `No word yet. ${span(quiet)}.${quiet >= LONG ? " Hard thinking can take several minutes." : ""}`;
   }
-  const left = Math.max(0, Math.ceil((waiting.again - at) / 1000)), { attempt, of } = waiting;
+  const left = Math.max(0, Math.ceil((waiting.again - at) / 1000)), { attempt, of, reason, words } = waiting, when = left > 0 ? `in ${span(left)}` : "now";
   // AMC's own limit, not a failure of the company, so no try counts.
-  if (waiting.reason === "minute") return `Many requests in one minute. AMC goes on ${left > 0 ? `in ${span(left)}` : "now"}.`;
-  return `${(WHY[waiting.reason] ?? WHY.busy)(known(task))} AMC asks again ${left > 0 ? `in ${span(left)}` : "now"}. Try ${attempt}${of ? ` of ${of}` : ""}.`;
+  return reason === "minute" ? `${words} AMC goes on ${when}.` : `${words} AMC asks again ${when}. Try ${attempt}${of ? ` of ${of}` : ""}.`;
 }
 
 let timer = 0, said = 0;

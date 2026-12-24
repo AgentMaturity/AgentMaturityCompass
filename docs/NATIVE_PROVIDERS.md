@@ -239,7 +239,7 @@ Each route freezes a retry policy at registration (`normal`: 5 retries of `EMPTY
 
 Without a fallback list, a step retries on the exact route it pinned, and an exhausted budget ends the turn with the typed error and a provider-outage incident when the session journaled actions.
 
-For chats two settings say the same: `chat.retries` (0 to 10 tries more, 5 to start with, 0 means never) and `chat.longest-pause` (10 to 60 seconds, 60 to start with). In `amc chat` they stand in for `--max-retries` and `--retry-max-provider-delay` when nobody typed those, and a chat that goes on keeps what it had. AMC's own pauses stay at 10 seconds or less. The number counts for a busy service: a silent AI is asked again once at most, and never when you chose 0. A chat that searches the web and work in the background ask once, so that nothing is paid twice. For a ChatGPT plan and the AI of this Mac, AMC decides. Each try can cost money.
+For chats two settings say the same: `chat.retries` (0 to 10 tries more, 5 to start with, 0 means never) and `chat.longest-pause` (10 to 300 seconds, 60 to start with). In `amc chat` they stand in for `--max-retries` and `--retry-max-provider-delay` when nobody typed those, and a chat that goes on keeps what it had. AMC's own pauses stay at 10 seconds or less. The number counts for a busy service: a silent AI is asked again once at most, and never when you chose 0. A chat that searches the web and work in the background ask once, so that nothing is paid twice. For a ChatGPT plan and the AI of this Mac, AMC decides. Each try can cost money.
 
 ### A silent AI
 

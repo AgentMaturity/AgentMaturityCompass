@@ -5,7 +5,7 @@ import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "../llm/providers/ollamaContract.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
-import { aiName } from "../you/aboutYouCompanies.js";
+import { companyName } from "../you/aboutYouCompanies.js";
 import { canonicalize } from "../utils/json.js";
 import { isDeviceDestination } from "./deviceDestination.js";
 import { OFFLINE_REHEARSAL, type DestinationRecordV1, type DestinationRegistryV1 } from "./types.js";
@@ -31,7 +31,7 @@ export function aiRoute(id: string): { provider: Provider; name: string; origin:
   if (!base) return null;
   const url = new URL(base);
   const name = provider === "openai-responses" ? "OpenAI Responses" : provider === "gemini-audio" ? "Gemini Audio"
-    : AI_COMPANIES.find(row => row.id === provider)?.name ?? aiName(provider);
+    : companyName(provider);
   return { provider, name, origin: url.origin, host: url.hostname, onThisComputer: STUDIO_LOCAL_PROVIDERS.some(p => p === id) && isLoopbackHttp(url) };
 }
 

@@ -2711,6 +2711,22 @@ components:
             the AI has it and what it costs. Not with the web and not for detached work.
           enum:
             - true
+        setup:
+          type: object
+          additionalProperties: false
+          required:
+            - name
+            - fingerprint
+          properties:
+            name:
+              type: string
+              minLength: 1
+              maxLength: 200
+            fingerprint:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+          description: Start with this signed set-up from GET /setups. Its values count, and the others of this request
+            can only be stricter.
       oneOf:
         - required:
             - prompt
@@ -3729,6 +3745,9 @@ components:
           description: The chat asks for the faster way, at a higher price. The record of each answer says which speed ran.
           enum:
             - true
+        setup:
+          type: string
+          description: The name of the set-up the chat started with.
         state:
           type: string
           enum:
@@ -3862,6 +3881,7 @@ components:
               required:
                 - again
                 - reason
+                - words
                 - attempt
                 - of
               properties:
@@ -3876,6 +3896,9 @@ components:
                     - silent
                     - broken
                     - minute
+                words:
+                  type: string
+                  description: Why AMC asks again, as a sentence for a person.
                 attempt:
                   type: integer
                   minimum: 0

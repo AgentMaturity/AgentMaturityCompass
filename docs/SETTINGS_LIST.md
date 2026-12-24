@@ -391,7 +391,7 @@ Each try can cost money.
 A busy service can say how long to wait. AMC waits that long, but never longer than this.
 
 - Name: `chat.longest-pause`
-- Can be: a number from 10 to 60 seconds
+- Can be: a number from 10 to 300 seconds
 - Without your choice: 60 seconds
 - Counts: in new chats
 

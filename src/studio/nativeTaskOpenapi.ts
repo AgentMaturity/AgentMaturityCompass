@@ -279,7 +279,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       nextCursor: integer, firstCursor: integer, droppedEvents: integer, canResume: bool,
       failure: object({ code: { type: "string", enum: aiCodes }, returnsAt: integer }, ["code"]),
       waiting: { description: "Only while an answer is being written: since when AMC waits for the AI, or when it asks again.", oneOf: [object({ since: integer }),
-        object({ again: integer, reason: { type: "string", enum: [...WAITING_REASONS] }, attempt: integer, of: { type: ["integer", "null"] } })] },
+        object({ again: integer, reason: { type: "string", enum: [...WAITING_REASONS] }, words: { ...string, description: "Why AMC asks again, as a sentence for a person." }, attempt: integer, of: { type: ["integer", "null"] } })] },
       leftOut: { type: "integer", minimum: 1, description: "Messages omitted from the latest request to the small AI." },
       resumeBlockedReason: nullableString, runtimeStopsAt: { type: ["integer", "null"] }, history: ref("NativeTaskHistory"),
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },

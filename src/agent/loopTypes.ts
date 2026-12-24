@@ -177,6 +177,8 @@ export type LoopNotification =
       readonly attempt: number;
       readonly decision: "retry" | "give-up";
       readonly delayMs: number | null;
+      /** Which company was asked, and the code of its failure. */
+      readonly asked?: { readonly provider: string; readonly code: string };
       /** AMC waits for its own number for one minute. No AI failed. */
       readonly minute?: true;
     }

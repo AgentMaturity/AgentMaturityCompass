@@ -351,7 +351,7 @@ async function dispatchOnRoute(
         delaySource: verdict.delaySource,
         attemptsRemaining: verdict.attemptsRemaining
       });
-      init.notify({ kind: "retry", turn, step, attempt, decision: verdict.decision, delayMs: verdict.delayMs });
+      init.notify({ kind: "retry", turn, step, attempt: attempt - waits, decision: verdict.decision, delayMs: verdict.delayMs, asked: { provider: route.providerId, code: error.failure.code } });
       if (verdict.decision === "give-up") {
         // A context-window overflow may still be compacted and asked once more (HP-05); the driver records the outage
         // only when the turn ends on it (noteOverflowOutage).

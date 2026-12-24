@@ -27,7 +27,7 @@ import { chatCopyFor, nothingWasSent, recordGone, type ChatCopy } from "./native
 import { readLine, unknownCommand } from "./chat-commands/find.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
 import { hasAnswer } from "./chat-commands/copy.js";
-import { companyName } from "./chat-commands/model.js";
+import { companyName } from "../you/aboutYouCompanies.js";
 import { runNativeInteractiveCommand } from "./nativeInteractiveCommandAudit.js";
 import { createNativeInteractiveMcpView } from "./nativeInteractiveMcp.js";
 import { renderNativeInteractiveToolResults } from "./nativeInteractiveResults.js";

@@ -702,7 +702,7 @@ export function renderNotification(notification: LoopNotification): string | nul
       return notification.decision === "retry"
         ? chalk.yellow(
             `  step ${notification.turn}.${notification.step} attempt ${notification.attempt} failed; ` +
-              `retrying in ${notification.delayMs ?? 0}ms`
+              `retrying in ${notification.delayMs ?? 0}ms${notification.asked ? ` (${notification.asked.provider}, ${notification.asked.code})` : ""}`
           )
         : chalk.red(
             `  step ${notification.turn}.${notification.step} attempt ${notification.attempt} failed; not retrying`

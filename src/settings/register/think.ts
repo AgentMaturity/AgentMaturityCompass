@@ -27,7 +27,7 @@ export const THINK_SETTINGS = {
     group: "ai", title: "Longest pause before the next try",
     help: "A busy service can say how long to wait. AMC waits that long, but never longer than this.",
     find: "retry delay pause busy wait seconds", chat: true, pro: true, takesEffect: "chat",
-    control: { kind: "number", min: 10, max: 60, unit: "seconds", default: 60 }
+    control: { kind: "number", min: 10, max: 300, unit: "seconds", default: 60 }
   },
   "chat.cache": {
     group: "ai", title: "Keep the beginning of a chat ready",
