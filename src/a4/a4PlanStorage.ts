@@ -1,5 +1,5 @@
 /** Workspace owners may declare local storage or prepare a profile under the same signed settings.
- * No remote provider, location inference, registry replacement or plan activation is authorized here. */
+ * No location inference, registry replacement or plan activation is authorized here. */
 import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { appendHumanActionEvent } from "../auth/humanLog.js";
@@ -10,7 +10,8 @@ import type { SignedPlan } from "../catalog/compiler/types.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { declaredStorageDestination, inspectPlanStorage } from "../residency/checkEgress.js";
 import { createLocalRegistry, loadDestinationRegistrySnapshot, loadPinnedDeploymentProfile, prepareStorageProfile } from "../residency/destinationRegistry.js";
-import { OFFLINE_REHEARSAL, type DestinationRegistryV1 } from "../residency/types.js";
+import { aiDestinations, AiRuleError, aisSchema, declaredAis, practiceDestination } from "../residency/allowedAis.js";
+import type { DestinationRegistryV1 } from "../residency/types.js";
 import { localExampleDestination, reviewedDeviceModel } from "../residency/deviceDestination.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -21,10 +22,10 @@ import { a4Fail, callOf, precheck, priorReplay, readJson, type A4Route } from ".
 import { clientRequestIdSchema, headSeqSchema } from "./a4Schema.js";
 import { A4StoreError, refreshVolatileFacts } from "./a4Store.js";
 import { boundPlanOf } from "./adaptPolicy.js";
-import { profileIdOf } from "./spec/adapt.js";
+import { catalogTerms, profileIdOf } from "./spec/adapt.js";
 
 const common = { clientRequestId: clientRequestIdSchema, expectedHeadSeq: headSeqSchema, jurisdiction: z.string().min(1).max(128) };
-const initial = { ...common, allowOfflineProbe: z.literal(true).optional(), allowDeviceExample: z.literal(true).optional() };
+const initial = { ...common, ais: aisSchema.optional(), allowOfflineProbe: z.literal(true).optional(), allowDeviceExample: z.literal(true).optional() };
 const storageInput = z.discriminatedUnion("action", [
   z.strictObject({ ...initial, action: z.literal("inspect") }),
   z.strictObject({ ...initial, action: z.literal("prepare"), reviewDigest: z.string().regex(/^[a-f0-9]{64}$/), confirmLocalStorage: z.literal(true) }),
@@ -84,19 +85,24 @@ function localReview(route: A4Route, projectId: string, input: z.infer<typeof st
   }
   const allowOfflineProbe = input.action !== "stage" && input.allowOfflineProbe === true;
   const allowDeviceExample = input.action !== "stage" && input.allowDeviceExample === true;
-  if (previous && (allowOfflineProbe || allowDeviceExample)) throw stale();
+  if (previous && (allowOfflineProbe || allowDeviceExample || (input.action !== "stage" && input.ais))) throw stale();
   if (allowDeviceExample && !onDeviceModel()) throw a4Fail(409, "A4_MODEL_UNAVAILABLE", "Use the AMC app with its built-in model on this computer.");
-  const offline = { destinationId: OFFLINE_REHEARSAL, match: { hosts: ["stub.invalid"], pathPrefixes: ["/v1/messages"] },
-    channels: ["provider"] as const, region: { jurisdiction: input.jurisdiction, code: "in-process" }, transferBasis: null };
+  const destinations = (() => {
+    try { return aiDestinations(input.action === "stage" ? [] : input.ais ?? [], input.jurisdiction, catalogTerms()?.jurisdictions ?? []); }
+    catch (error) {
+      if (error instanceof AiRuleError) throw a4Fail(400, error.code, error.message);
+      throw error;
+    }
+  })();
   const registry: DestinationRegistryV1 = snapshot.state === "verified" ? snapshot.registry : {
     schemaVersion: "amc.residency-destinations/v1",
     // An identifier in the reserved .invalid namespace. No network call is made.
     profile: { path: `.amc/residency/a4-${plan.profile.sha256}.json`, storageUrl: "https://workspace.invalid/evidence" },
     destinations: [{ destinationId: "a4-local", match: { hosts: ["workspace.invalid"], pathPrefixes: ["/evidence"] }, channels: ["storage"],
-      region: { jurisdiction: input.jurisdiction, code: `local-${backend}` }, transferBasis: null }, ...(allowOfflineProbe ? [offline] : []),
-      ...(allowDeviceExample ? [localExampleDestination(input.jurisdiction)] : [])],
+      region: { jurisdiction: input.jurisdiction, code: `local-${backend}` }, transferBasis: null }, ...(allowOfflineProbe ? [practiceDestination(input.jurisdiction)] : []),
+      ...(allowDeviceExample ? [localExampleDestination(input.jurisdiction)] : []), ...destinations],
     rules: [{ ruleId: "a4-local-only", controlId: "L0-DAT-04", appliesTo: { dataClasses: classes.length ? classes : ["undeclared"], jurisdictions },
-      allowedJurisdictions: [input.jurisdiction], acceptsTransferBasis: false }]
+      allowedJurisdictions: [input.jurisdiction], acceptsTransferBasis: destinations.some(row => !!row.transferBasis) }]
   };
   const action = previous ? "stage" : "prepare";
   const previousPlan = previous?.signed.plan.digest ?? null;
@@ -105,9 +111,10 @@ function localReview(route: A4Route, projectId: string, input: z.infer<typeof st
     action, activeEntry, registrySha256: snapshot.state === "verified" ? snapshot.digestSha256 : null };
   const reviewDigest = sha256Hex(canonicalize(review));
   const view = { projectId, jurisdiction: input.jurisdiction, dataClasses: classes, backend, action, previousPlan, allowOfflineProbe,
+    ais: declaredAis(registry).map(({ provider, place, basisKind }) => ({ provider, jurisdiction: place, basisKind })),
     allowDeviceExample, deviceModel: reviewedDeviceModel(registry, input.jurisdiction),
     providerAccess: registry.destinations.some(row => row.channels.includes("provider")), reviewDigest };
-  if (input.action === "inspect") return { ...view, status: "REVIEW" };
+  if (input.action === "inspect") return { ...view, status: "REVIEW", registrySha256: review.registrySha256 };
   if (input.action !== action || input.reviewDigest !== reviewDigest) throw stale();
 
   const current = () => {

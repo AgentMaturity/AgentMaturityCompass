@@ -5,6 +5,7 @@
 import { planReviewIntent } from "../catalog/compiler/sign.js";
 import { declaredStorageDestination } from "../residency/checkEgress.js";
 import { loadDestinationRegistrySnapshot, loadPinnedDeploymentProfile } from "../residency/destinationRegistry.js";
+import { declaredAis, pageList } from "../residency/allowedAis.js";
 import { reviewedDeviceModel } from "../residency/deviceDestination.js";
 import { OFFLINE_REHEARSAL } from "../residency/types.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -52,7 +53,11 @@ export function planStorageView(workspace: string, state: A4ReadinessState, comp
     const channels = [...new Set(registry.destinations.flatMap(row => [...row.channels]))].sort();
     const mayReadScope = canInspectRoutes(state, viewer);
     const providers = registry.destinations.filter(row => row.channels.includes("provider"));
-    const declared = { ...binding,
+    const declared = { ...binding, ais: declaredAis(registry).map(ai => {
+      const basis = mayReadScope && providers.find(row => row.destinationId === ai.id)?.transferBasis;
+      return basis ? { ...ai, reference: basis.reference, reviewedBy: basis.reviewedBy } : ai;
+    }), byHand: !pageList(registry),
+      practice: providers.some(row => row.destinationId === OFFLINE_REHEARSAL),
       deviceModel: reviewedDeviceModel(registry, selected.region.jurisdiction),
       offlineOnly: providers.length === 1 && providers[0]?.destinationId === OFFLINE_REHEARSAL,
       destinationId: selected.destinationId, jurisdiction: selected.region.jurisdiction, region: selected.region.code,
