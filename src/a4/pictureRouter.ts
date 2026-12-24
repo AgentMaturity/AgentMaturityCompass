@@ -25,7 +25,7 @@ export async function handlePicture(asked: A4Route): Promise<void> {
   try {
     const key = await savedKey(route, "openai", localChatPerson);
     localChatPerson(route); // the key store may have taken a moment
-    const picture = await makePicture(route.workspace, "default", native.principalId, key, body);
+    const picture = await makePicture(route.workspace, native.principalId, key, body);
     localChatPerson(route);
     apiSuccess(route.res, picture);
   } catch (error) {

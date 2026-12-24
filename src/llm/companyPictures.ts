@@ -26,7 +26,8 @@ const PRICES = { quick: { square: 0.025, wide: 0.02, tall: 0.02 }, fine: { squar
 const USD_FOR_A_MILLION = { words: 5, picture: 30 };
 const TIME_LIMIT_MS = 180_000, MOST_BYTES = 40 * 1024 * 1024;
 
-export const pictureWish = z.strictObject({ words: z.string().trim().min(1).max(4000), shape: z.enum(["square", "wide", "tall"]), quality: z.enum(["quick", "fine"]) });
+/** `agentId`: the agent of the open chat. Its limits count. */
+export const pictureWish = z.strictObject({ agentId: z.string().max(128).regex(/^[a-z0-9][a-z0-9_-]*$/), words: z.string().trim().min(1).max(4000), shape: z.enum(["square", "wide", "tall"]), quality: z.enum(["quick", "fine"]) });
 export type PictureWish = z.infer<typeof pictureWish>;
 export interface MadePicture {
   /** A JPEG as base64. */
@@ -52,7 +53,7 @@ function assertMayMake(workspace: string, agentId: string, url: string): void {
   assertManagedDirectModel(loadManagedState(), { providerId: COMPANY, model: MODEL, url });
   const limits = evaluateBudgetStatus(workspace, agentId);
   if (!limits.budgetConfigValid) throw new PictureRefused(409, "PICTURE_LIMITS", `AMC cannot check the limits of this folder. Type amc budgets verify in the terminal. ${NOTHING}`);
-  if (limits.nativeAdmissionPolicy.costLimit !== "disabled") throw new PictureRefused(409, "PICTURE_LIMITS", `This folder has a limit in dollars, and AMC cannot count a picture toward it yet. ${NOTHING}`);
+  if (limits.nativeAdmissionPolicy.costLimit !== "disabled") throw new PictureRefused(409, "PICTURE_LIMITS", `The limits here count dollars, and AMC cannot count a picture toward them yet. ${NOTHING}`);
   if (!limits.ok) throw new PictureRefused(409, "PICTURE_LIMITS", `The limits of this folder are reached for now. ${NOTHING}`);
 }
 
@@ -73,11 +74,11 @@ async function refusalOf(response: Response): Promise<PictureRefused> {
 const isJpeg = (bytes: Buffer): boolean => bytes.length > 100 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 
 /** `by`: the person who is signed in. Throws PictureRefused with a sentence for the person. */
-export async function makePicture(workspace: string, agentId: string, by: string, key: string, { words, shape, quality }: PictureWish): Promise<MadePicture> {
+export async function makePicture(workspace: string, by: string, key: string, { agentId, words, shape, quality }: PictureWish): Promise<MadePicture> {
   const { name } = aiCompany(COMPANY), url = `${companyOrigin(COMPANY)}${PATH}`, size = SIZES[shape], [width = 0, height = 0] = size.split("x").map(Number);
   let intended: string | null = null;
   const row = (auditType: string, more: Record<string, unknown>): string => appendOpsAuditEvent({ workspace, auditType, subjectId: by,
-    payload: { by, provider: COMPANY, model: MODEL, size, quality: QUALITIES[quality], wordsSha256: sha256Hex(words), ...more } }).eventId;
+    payload: { by, agentId, provider: COMPANY, model: MODEL, size, quality: QUALITIES[quality], wordsSha256: sha256Hex(words), ...more } }).eventId;
   try {
     assertRulesHere(workspace, name);
     assertMayMake(workspace, agentId, url);
