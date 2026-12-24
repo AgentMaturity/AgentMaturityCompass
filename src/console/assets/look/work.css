@@ -47,6 +47,15 @@ a.c-act { text-decoration: none; }
 .c-work p { margin-block: 6px; }
 .c-work li { list-style: none; }
 ol.c-work { padding-inline-start: 0; }
+/* The steps of an answer stand together on one quiet card, a thin line between them. */
+.c-say :is(ol, details).c-work:not(.c-work *) {
+  margin-block: 10px 14px;
+  padding: 4px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--solid) 46%, transparent);
+}
+.c-say ol.c-work > li + li { border-top: 1px solid var(--line); }
 .c-plan, #c-review { max-height: 22vh; overflow: auto; }
 .c-plan summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-dock:has(.c-work, #nativeTaskNotice) { max-height: calc(50vh / var(--z)); overflow-y: auto; }
