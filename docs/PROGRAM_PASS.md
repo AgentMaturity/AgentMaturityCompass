@@ -28,7 +28,7 @@ curl -H @"$HOME/report.header" http://127.0.0.1:3212/api/v1/score/latest
 | `amc pass list` | Shows each pass, how long it holds, and when it was last used |
 | `amc pass end report` | Ends a pass at once |
 
-Only an owner makes and ends passes. The folder needs an owner's account first. An AI agent cannot do it: AMC refuses in a folder in agent mode, and when another assistant started the command. When AMC keeps the passphrase of the folder, it asks before it signs.
+Only an owner makes and ends passes. The folder needs an owner's account first (`amc account`). An AI agent cannot do it: AMC refuses in a folder in agent mode, and when another assistant started the command. When AMC keeps the passphrase of the folder, it asks before it signs.
 
 A pass that an owner made in AMC ends with that owner's account, and when that person is no owner any more. A pass from a terminal belongs to the computer: end it with `amc pass end`. After you put a folder back from a backup, look at `amc pass list`: a pass that you ended after the backup works again.
 

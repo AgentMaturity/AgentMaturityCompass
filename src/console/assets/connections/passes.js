@@ -2,6 +2,7 @@
 import { apiNativeRequest } from "../api.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
+import { table } from "../look/parts/table.js";
 import { when } from "./facts.js";
 import { again, back, command, lede } from "./parts.js";
 import { canManage } from "./review.js";
@@ -24,7 +25,7 @@ const shown = ({ name, pass, lastTs, page }) => html`<section class="block" data
 const form = html`<form class="block pane l-teams" data-act="makePass" autocomplete="off"><h2>Let my program read</h2>
   <p>It can read scores, records and what runs now. It cannot change anything, and it cannot read your chats or your settings.</p>
   <label for="pass-name">Name of the program</label>
-  <input class="l-input" id="pass-name" name="name" required maxlength="40" pattern="[a-z0-9][a-z0-9\-]*" title="Small letters, digits and hyphens" placeholder="report">
+  <input class="l-input" id="pass-name" name="name" required maxlength="40" pattern="[a-z0-9][a-z0-9\\-]*" title="Small letters, digits and hyphens" placeholder="report">
   <label for="pass-days">How many days it holds</label>
   <input class="l-input" id="pass-days" name="days" type="number" required min="1" max="90" value="30">
   <label for="pass-from">Address of a web page that uses it</label>
@@ -40,9 +41,8 @@ export function passes(s) {
   return html`${back}${lede("Passes for your programs.")}
     ${s.made && shown(s.made)}
     ${!list ? html`<p role="status">${s.programsWhy || "AMC could not read the list of passes."}</p><div class="actions">${again()}</div>` : list.length > 0 && html`<section class="block"><h2>Your passes</h2>
-      ${list.map(p => html`<div class="block"><h3>${p.name}</h3>
-        <p>${p.ended ? "Ended" : `Until ${day(p.lastTs)}`} · ${p.usedTs === null ? "Never used" : `Last used ${when(p.usedTs, s.now)}`}${p.from.length > 0 && ` · For ${p.from.join(", ")}`}</p>
-        ${!p.ended && html`<div class="actions">${btn(`End the pass ${p.name}`, { act:"endPass", val:p.name })}</div>`}</div>`)}</section>`}
+      ${table(["Program", "How long", "Last use", "Web page", "End"], list.map(p => [p.name, p.ended ? "Ended" : `Until ${day(p.lastTs)}`,
+        p.usedTs === null ? "Never used" : when(p.usedTs, s.now), p.from.join(", ") || "None", p.ended ? "" : btn(`End the pass ${p.name}`, { act:"endPass", val:p.name })]))}</section>`}
     ${form}`;
 }
 
@@ -55,7 +55,10 @@ async function makePass(_, form, api) {
   const made = await send(api, PATH, { name, days:Number(value("days")), from:page ? [page] : [], password });
   const list = await readPasses();
   form.reset();
-  if (api.me) api.draw({ made:{ ...made, name, page }, ...list, now:Date.now(), result:"" });
+  if (!api.me) return;
+  api.draw({ made:{ ...made, name, page }, ...list, now:Date.now(), result:"" });
+  // Takes the place of an earlier note, for example about a wrong password.
+  api.toast(`The pass ${name} is ready. Copy it now.`);
 }
 
 function endPass(name, _, api) {

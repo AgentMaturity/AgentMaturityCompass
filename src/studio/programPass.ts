@@ -137,7 +137,7 @@ export async function makePass(workspace: string, wish: PassWish, actor: PassAct
   if (wish.from.length > 10) throw refuse(400, "PASS_ADDRESS", "A pass names up to 10 web pages.");
   const from = [...new Set(wish.from.map(pageAddress))];
   // The roles of a workspace come from its signed accounts. Without them AMC would refuse the pass at the door.
-  if (!verifyUsersConfigSignature(workspace).valid) throw refuse(409, "ACCOUNT_NEEDED", "This folder has no owner's account that AMC can check. Make one in AMC first, then make the pass.");
+  if (!verifyUsersConfigSignature(workspace).valid) throw refuse(409, "ACCOUNT_NEEDED", "This folder has no owner's account that AMC can check. Type amc account to make one, then make the pass.");
   const pass = `amc_pass_${randomBytes(32).toString("base64url")}`, lastTs = now + wish.days * DAY;
   await change(workspace, passes => {
     if (passes.some(one => one.name === wish.name && !isOver(one, now))) throw refuse(409, "PASS_NAME_TAKEN", `There is a pass with the name ${wish.name} already. End it first, or choose another name.`);
