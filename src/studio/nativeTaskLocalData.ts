@@ -4,6 +4,7 @@
  * holds the chats of all folders on this computer: a chat's number is nowhere the same twice.
  */
 import { z } from "zod";
+import { redactSdkText } from "../sdk/amcEvidence.js";
 import { PersonalFile, type PersonalFileOptions, type PersonalFileRefusal } from "../you/personalFile.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 
@@ -19,12 +20,14 @@ const markShape = z.strictObject({
   /** The number of messages when the person brought an old chat back (list.put-away-after). It stays in the list until the next one. */
   back: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   /** The name of a chat of the terminal, with secrets hidden. A chat of the browser keeps its name in its own record. */
-  name: z.string().min(1).max(6_000).optional()
+  name: z.string().min(1).max(6_000).optional(),
+  /** The project that the person counts the chat to, with secrets hidden. */
+  project: z.string().min(1).max(6_000).optional()
 });
 export type ChatMark = Readonly<z.infer<typeof markShape>>;
 /** What the page may change. Null takes a mark off again. */
 export const markChange = z.strictObject({ away: markShape.shape.away.unwrap().nullable().optional(), pinned: markShape.shape.pinned.unwrap().nullable().optional(),
-  seen: markShape.shape.seen.unwrap().nullable().optional(), back: markShape.shape.back.unwrap().nullable().optional() });
+  seen: markShape.shape.seen.unwrap().nullable().optional(), back: markShape.shape.back.unwrap().nullable().optional(), project: z.string().max(6_000).nullable().optional() });
 export type ChatMarkChange = Readonly<z.infer<typeof markChange>> & { readonly name?: string | null };
 
 export const MOST_MARKS = 2000;
@@ -51,8 +54,17 @@ export function chatMarks(person: string, options: PersonalFileOptions = {}): { 
     : "AMC cannot read how you sorted your chats, so all of them stand in the list." };
 }
 
+const LONGEST_PROJECT = 80;
+/** A project name on one line, as AMC keeps it. An empty one takes the project off. */
+export function projectName(typed: string): string | null {
+  const name = typed.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  if ([...name].length > LONGEST_PROJECT) throw new NativeTaskServiceError("MARKS_PROJECT", 400, `A project name can have up to ${LONGEST_PROJECT} letters.`);
+  return name === "" ? null : redactSdkText(name);
+}
+
 /** Changes the marks of some chats and returns all marks. A chat without a mark has no entry. */
-export function markChats(person: string, changes: Readonly<Record<string, ChatMarkChange>>, options: PersonalFileOptions = {}): Readonly<Record<string, ChatMark>> {
+export function markChats(person: string, asked: Readonly<Record<string, ChatMarkChange>>, options: PersonalFileOptions = {}): Readonly<Record<string, ChatMark>> {
+  const changes = Object.fromEntries(Object.entries(asked).map(([id, change]) => [id, change.project ? { ...change, project: projectName(change.project) } : change.project === "" ? { ...change, project: null } : change]));
   return file.change(person, kept => {
     const chats: Record<string, ChatMark> = { ...kept.chats };
     for (const [id, change] of Object.entries(changes)) {

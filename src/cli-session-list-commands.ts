@@ -44,7 +44,7 @@ const STATES: Readonly<Record<ChatRow["state"], string | null>> = { open: null, 
 function rowLine(row: ChatRow, number: string): string {
   const ai = row.ai && [row.ai.provider, row.ai.model].filter(Boolean).join(" ");
   return oneLineText([`${number}  ${row.name}`, when(row.at), row.messages === 1 ? "1 message" : `${row.messages} messages`, ai,
-    row.begun === "browser" ? "begun in the browser" : null, row.state === "busy" && row.begun === "browser" ? "an answer is being written" : STATES[row.state], row.away ? "put away" : null].filter(Boolean).join(" · "), 1024);
+    row.begun === "browser" ? "begun in the browser" : null, row.state === "busy" && row.begun === "browser" ? "an answer is being written" : STATES[row.state], row.away ? "put away" : null, row.project === undefined ? null : `project ${row.project}`].filter(Boolean).join(" · "), 1024);
 }
 
 /** The lines of `amc sessions list`. A record that cannot be read stands first, for every agent, and is never left out. */
@@ -121,7 +121,7 @@ async function deleteHere(workspace: string, list: ChatList, row: ChatRow, ask: 
   if ((await ask("To delete it, type yes: ")).trim().toLowerCase() !== "yes") { say("AMC deleted nothing."); return; }
   if (row.state !== "closed") closeHere(workspace, list, row.sessionId);
   await deleteChatWords(workspace, chat, { account: list.person, descriptors });
-  markChats(list.person, { [row.number]: { away: null, name: null } }, { workspace });
+  markChats(list.person, { [row.number]: { away: null, name: null, project: null } }, { workspace });
   say("The chat is deleted. AMC signed a note of it, without the words.");
 }
 
@@ -194,6 +194,11 @@ export function registerSessionListCommands(session: Command, start: StartAmc = 
   person(session.command("back <chat>").description("Bring a chat that you put away back into the list."), (list, row, workspace) => {
     mark(list, row, workspace, null);
     say(`Back in the list: “${row.name}”`);
+  });
+  person(session.command("project <chat> <name>").description("Give one of your chats a project name. An empty name (\"\") takes it off."), (list, row, workspace, name) => {
+    if (list.person === null) throw new Error(list.notes[0]);
+    const { project } = markChats(list.person, { [row.number]: { project: name } }, { workspace })[row.number] ?? {};
+    say(project === undefined ? `This chat has no project now: “${row.name}”` : `“${row.name}” belongs to “${project}” now. To see what your projects cost, type: amc usage --by project`);
   });
   person(session.command("delete <chat>").description("Delete the words of one of your chats, after a question. A signed note stays."), (list, row, workspace) => deleteHere(workspace, list, row, ask));
   session.command("find <words...>").description("Find the chats in which you or the AI said these words.")

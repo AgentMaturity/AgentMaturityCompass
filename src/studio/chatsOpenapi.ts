@@ -4,7 +4,8 @@ import { full, integer, object, only, protectedEndpoints, text, type Paths } fro
 const away = { ...integer, minimum: 0, description: "The number of messages when the person put the chat away. A new message brings it back." };
 const seen = { ...integer, minimum: 0, description: "The number of messages whose answer the person had on the screen. Only while an answer is written or was not read yet." };
 const back = { ...integer, minimum: 0, description: "The number of messages when the person brought back a chat that was put away because of its age." };
-const marks = { type: "object", additionalProperties: object({ away, pinned: { const: true, description: "The chat stands at the top of the list." }, seen, back }), description: "By the number of the chat. A chat without a mark is not here." };
+const project = { type: "string", description: "The project that the person counts the chat to. Up to 80 letters, with secrets hidden." };
+const marks = { type: "object", additionalProperties: object({ away, pinned: { const: true, description: "The chat stands at the top of the list." }, seen, back, project }), description: "By the number of the chat. A chat without a mark is not here." };
 const kept = { "404": { description: "The person has no such chat." }, "409": { description: "A rule, a legal hold, or the record of work keeps the words, or the chat is still open. The answer says which. AMC deleted nothing." } };
 const number = { ...text, description: "The number of the chat, as the list of chats gives it." };
 const session = { ...text, description: "The number of the chat, as the list of the terminal gives it." };
@@ -18,9 +19,9 @@ export function chatsOperations(): Paths {
     { method: "GET", path: "/chats/marks", summary: "Read how the signed-in person sorted their chats", sessionOnly: true, query: { agentId: text },
       data: full({ marks, closed: { ...integer, description: "How many of the person's chats with this agent are closed for good." },
         problem: { type: ["string", "null"], description: "Why AMC cannot use the marks." } }), responses: nobody },
-    { method: "POST", path: "/chats/marks", summary: "Put chats away, bring them back, pin them or mark them as unread", sessionOnly: true, nativeIntent: true, data: full({ marks }),
+    { method: "POST", path: "/chats/marks", summary: "Put chats away, bring them back, pin them, mark them as unread or give them a project", sessionOnly: true, nativeIntent: true, data: full({ marks }),
       description: "Changes up to 200 chats together. null takes a mark off. The chats themselves do not change, and nothing is signed.",
-      body: only({ chats: { type: "object", minProperties: 1, maxProperties: 200, additionalProperties: object({ away: { type: ["integer", "null"], minimum: 0 }, pinned: { enum: [true, null] }, seen: { type: ["integer", "null"], minimum: 0 }, back: { type: ["integer", "null"], minimum: 0 } }) } }),
+      body: only({ chats: { type: "object", minProperties: 1, maxProperties: 200, additionalProperties: object({ away: { type: ["integer", "null"], minimum: 0 }, pinned: { enum: [true, null] }, seen: { type: ["integer", "null"], minimum: 0 }, back: { type: ["integer", "null"], minimum: 0 }, project: { type: ["string", "null"] } }) } }),
       responses: { ...nobody, "400": { description: "AMC did not understand the change. Nothing changed." },
         "409": { description: "AMC cannot change the file, or it holds 2,000 marks." }, "503": { description: "Another window is changing the marks. Try again." } } },
     { method: "GET", path: "/chats/{number}/page", parameters: { number }, summary: "Save a whole chat with every word, for somebody who checks it", sessionOnly: true, query: { agentId: text, as: { ...text, enum: ["html", "json"] } },

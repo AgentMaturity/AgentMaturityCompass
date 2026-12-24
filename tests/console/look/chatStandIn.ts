@@ -101,7 +101,7 @@ export class ChatStandIn {
   about: { used: { chat: string; turn: number; lines: { id: string; kind: string; text: string }[] }[]; ask: Json | null } | null = null;
   skills: Json[] | null = null;
   /** What the account keeps about the list of chats, or null: this AMC does not keep it, so the browser does. */
-  marks: Record<string, { away?: number; pinned?: true; seen?: number; back?: number }> | null = {};
+  marks: Record<string, { away?: number; pinned?: true; seen?: number; back?: number; project?: string }> | null = {};
   /** What stands in the terminal: rows of the list and their words. */
   terminal: { row: Json & { number: string }; events: ChatEvent[] }[] = [];
   terminalNotes: string[] = [];

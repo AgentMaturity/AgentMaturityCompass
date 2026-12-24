@@ -76,6 +76,36 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the order of the list
     }, { chats });
   });
 
+  test("a project name groups the list, and the last names are offered again", () => {
+    const chats = clinic({ settings: pro() });
+    return withChat(browser, async ({ page }) => {
+      const project = async () => {
+        await page.getByRole("button", { name: "Name, save or remove this chat" }).click();
+        await page.getByRole("dialog").getByRole("button", { name: /^Project/ }).click();
+      };
+      await project();
+      await page.getByLabel("Name of the project").fill("North Clinic");
+      await picture(page, "project-box-1440-dark");
+      await page.getByRole("button", { name: "Keep this project" }).click();
+      await expect.poll(() => Object.values(chats.marks!)).toEqual([{ project: "North Clinic" }]);
+      await page.locator(".c-list .c-open", { hasText: OLD }).click();
+      await page.getByRole("heading", { level: 1, name: OLD }).waitFor();
+      await project();
+      await page.getByRole("button", { name: "North Clinic" }).click();
+      await page.emulateMedia({ colorScheme: "light" });
+      await picture(page, "project-last-1440-light");
+      await page.keyboard.press("Enter");
+      await expect.poll(() => Object.values(chats.marks!).length).toBe(2);
+      await show(page, "By project");
+      await expect.poll(() => heads(page)).toEqual(["North Clinic", "No project"]);
+      expect((await names(page)).slice(0, 2).sort()).toEqual(["Holiday opening hours", OLD].sort());
+      await picture(page, "project-list-1440-light");
+      await project();
+      await page.getByRole("button", { name: "Take the project off" }).click();
+      await expect.poll(() => Object.values(chats.marks!).length).toBe(1);
+    }, { chats });
+  });
+
   test("the list shows only what waits, says so, and has the way back", () => {
     const chats = clinic({ settings: pro() }), [first] = [...chats.chats.values()];
     first!.view = { ...first!.view, approvals: [{ approvalRequestId: "one" }] as unknown as typeof first.view.approvals };

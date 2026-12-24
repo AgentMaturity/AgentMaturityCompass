@@ -37,6 +37,8 @@ export interface ChatRow {
   /** `busy`: another window has it open, or an answer is being written in the browser. `stopped`: an answer in it did not end. */
   readonly state: "open" | "busy" | "stopped" | "closed";
   readonly away: boolean;
+  /** The project that the person gave it. */
+  readonly project?: string;
 }
 export interface ChatList {
   /** Newest first, the put-away ones among them. */
@@ -58,7 +60,7 @@ const SEVERAL = "The record of a terminal chat does not say who wrote it. With s
 const NO_ACCOUNTS = "AMC cannot check the accounts of this folder, so it does not show whose chats these are. Type: amc doctor";
 const NO_BROWSER = "AMC cannot check the records of the chats from the browser, so it does not show whose they are.";
 
-const LOCKED = "The words of these chats are locked. Type amc vault unlock, then try again.";
+export const LOCKED = "The words of these chats are locked. Type amc vault unlock, then try again.";
 
 /** Names and words of chats are for a person, not for an AI that runs commands here. */
 export function assertChatPerson(workspace: string): void {
@@ -113,6 +115,8 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
   if (sorted?.problem) notes.push(sorted.problem);
   const put = (number: string, messages: number): boolean => messages <= (marks[number]?.away ?? -1);
 
+  const project = (number: string): Pick<ChatRow, "project"> => marks[number]?.project === undefined ? {} : { project: marks[number].project };
+
   const descriptors = new NativeTaskDescriptors(workspace);
   let kept: NativeTaskDescriptor[] | null = null;
   try { kept = [...descriptors.scan()]; } catch { notes.push(NO_BROWSER); }
@@ -128,7 +132,7 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
     const { taskId, sessionId, provider, model, revision, updatedAt, closed, pendingTurn } = chat.descriptor, session = sessions.get(sessionId ?? "");
     return { number: taskId, sessionId, name: names.title(chat), begun: "browser", ai: { provider, model }, at: Math.max(updatedAt, session?.updatedAt ?? 0),
       // The page keeps the record open for a while after an answer. Only an answer that is being written stands in the way.
-      messages: revision, state: closed ? "closed" : session && (pendingTurn || session.state !== "active") ? stateOf(session) : "open", away: put(taskId, revision) } satisfies ChatRow;
+      messages: revision, state: closed ? "closed" : session && (pendingTurn || session.state !== "active") ? stateOf(session) : "open", away: put(taskId, revision), ...project(taskId) } satisfies ChatRow;
   });
 
   // Without the records of the browser chats AMC cannot leave them out here, and one of them can be somebody else's.
@@ -143,7 +147,7 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
     const words = firstWordsIn(workspace, own.filter(row => row.event_type === "user/message")), asked = header && parseRequestHeaderMeta(header.meta_json);
     return { number: session.sessionId, sessionId: session.sessionId, name: noWordsLeft(words) ? words.title : marks[session.sessionId]?.name ?? words.title, begun: "terminal",
       ai: asked ? { provider: asked.providerId, model: asked.model } : null, at: session.updatedAt, messages: session.turns, state: stateOf(session),
-      away: put(session.sessionId, session.turns) } satisfies ChatRow;
+      away: put(session.sessionId, session.turns), ...project(session.sessionId) } satisfies ChatRow;
   })].sort((a, b) => b.at - a.at || a.number.localeCompare(b.number));
   if (all.some(row => row.name === UNREADABLE) && vaultExists(workspace) && !vaultStatus(workspace).unlocked) notes.push(LOCKED);
   return { agentId, person: here.person, notes, history, unreadable, rows: all };

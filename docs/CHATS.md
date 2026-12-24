@@ -25,6 +25,14 @@ With **Pro** a button above the list says what it shows. Press it to choose:
 
 AMC keeps the order as the setting `list.order` (`amc settings set list.order name`). Which chats you see counts until you load the page again.
 
+## Give chats a project
+
+Open the menu of a chat and choose **Project**. Type a name of up to 80 letters, or press one of your last ones. In Pro, **Show** above the list has **By project**: chats of one project stand together, and those without one stand last under **No project**. When another AI goes on with a chat, the project goes along. A copy that you make yourself starts without one.
+
+`amc usage --by project` shows what each project used and cost, from the signed records. It counts the chats in your own list, with the helpers that they started. Chats of other people and deleted chats are not in it, and it says how many requests that leaves out. It looks at the last 7 days. For more, add `--since 30d`. The numbers are a view and not a bill: where a company reported no price, AMC estimates it or says that it does not know.
+
+The project names are your own marks. The signed record does not hold them.
+
 ## See which answers are new
 
 You can ask a question and open another chat while the AI writes. When the answer is there, the chat gets a dot in the list, and **1 new answer** above the list opens it. The dot goes when you have the answer in front of you. To read an answer later, choose **Mark as unread** in the menu of the chat. With **Pro**, **Show** has **Only new answers**. Chats of the terminal and of helpers get no dot.
@@ -146,6 +154,8 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 | `amc sessions list --away` | Shows what you put away |
 | `amc session open 3f2a` | Goes on with the chat |
 | `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words |
+| `amc session project 3f2a "North Clinic"` | Gives it a project. `""` takes the project off |
+| `amc usage --by project` | Shows what your projects cost |
 | `amc session delete 3f2a` | Deletes its words, after a question |
 | `amc session away 3f2a`, `amc session back 3f2a` | Puts it away, brings it back |
 | `amc session away --older-than 90d` | Puts away all that nobody used for 90 days |
@@ -162,7 +172,7 @@ AMC shows you the browser chats of the account that has the same name as your ac
 
 ## Where AMC keeps your order
 
-One file for each account, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`): `state/chats/<account number>.json`. It holds the number of each chat that you put away and how many messages it had then, and which chats are pinned. While an answer waits to be read, the number of messages before it stands there too, and so does the number of messages of an old chat that you brought back. The name that you give a chat of the terminal stands there too, with secrets hidden. The name of a browser chat is locked in its own signed record, like its messages. No other words are in the file. It is not signed, because your order says nothing about the work. A signed record of a chat never changes when you sort your list.
+One file for each account, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`): `state/chats/<account number>.json`. It holds the number of each chat that you put away and how many messages it had then, and which chats are pinned. While an answer waits to be read, the number of messages before it stands there too, and so does the number of messages of an old chat that you brought back. The name that you give a chat of the terminal stands there too, with secrets hidden. So do your project names. The name of a browser chat is locked in its own signed record, like its messages. No other words are in the file. It is not signed, because your order says nothing about the work. A signed record of a chat never changes when you sort your list.
 
 The file holds 2,000 marks at most. Without an account on this computer, or when you open AMC from another computer, your browser keeps your order.
 
@@ -172,7 +182,7 @@ The file holds 2,000 marks at most. Without an account on this computer, or when
 | --- | --- |
 | `POST /api/v1/native-tasks` | With `"settings":{"chat.private":true}` it begins a private chat |
 | `GET /api/v1/chats/marks?agentId=` | Your marks, and how many chats with this agent are closed for good |
-| `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back. `"pinned":true` pins, `null` takes the pin off. `seen` is the number of messages whose answer you have read, `null` says that there is nothing new. `back` is the number of messages when you brought back an old chat |
+| `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back. `"pinned":true` pins, `null` takes the pin off. `seen` is the number of messages whose answer you have read, `null` says that there is nothing new. `back` is the number of messages when you brought back an old chat. `project` is the project name, `null` takes it off |
 | `POST /api/v1/chats/search?agentId=` | Looks in what was said: `{"words":"tomatoes"}`. `after` in the answer is set when the time was over: send the same words with it to go on |
 | `GET /api/v1/chats/terminal?agentId=` | The chats that were begun in the terminal, and notes about those that are not there |
 | `GET /api/v1/chats/terminal/<number>?agentId=` | One of them, with its words and steps |

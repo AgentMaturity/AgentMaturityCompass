@@ -26,6 +26,8 @@ A chat whose answer came while you were somewhere else gets a dot in the list, a
 
 You can hide the list of chats beside a chat, bring it back, and make it narrow or wide. New settings: `list.hidden` and `list.width`.
 
+Chats can have a project name. Choose **Project** in the menu of a chat, group the list with **By project**, and see what a project cost with `amc usage --by project`. It counts only the chats in your own list.
+
 **New private chat** starts a chat whose words go when you end it. AMC asks once, deletes the words and keeps a signed line that the chat took place. The AI gets no lines from **About you** there. Folders, the web and Gemini do not work in a private chat yet.
 
 Old chats can leave the list by themselves after 30 days, 90 days or a year. They stand under **Put away**, and nothing is deleted. Pinned chats and chats that wait for you stay. New setting: `list.put-away-after`, never at first.
@@ -35,4 +37,5 @@ freeze-exception: SH-UI - `amc session rename` Give one of your chats another na
 freeze-exception: SH-UI - `amc session away` Put a chat away. It leaves the list and does not end.
 freeze-exception: SH-UI - `amc session back` Bring a chat that you put away back into the list.
 freeze-exception: SH-UI - `amc session find` Find the chats in which you or the AI said these words.
+freeze-exception: SH-UI - `amc session project` Give one of your chats a project name. An empty name ("") takes it off.
 freeze-exception: SH-UI - `amc session delete` Delete the words of one of your chats, after a question. A signed note stays.

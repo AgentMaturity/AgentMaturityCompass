@@ -176,7 +176,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
 
   test("an AMC that names chats but cannot delete their words offers the name, and promises no deleting", () => withChat(browser, async ({ page }) => {
     await press(page, "Name, save or remove this chat");
-    expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual(["Give it another name", "Pin it to the top", "Mark as unread", "Save it as a file", "Put it away", "Close for good"]);
+    expect(await box(page).getByRole("button").locator("strong").allInnerTexts()).toEqual(["Give it another name", "Pin it to the top", "Project", "Mark as unread", "Save it as a file", "Put it away", "Close for good"]);
   }, { chats: clinic({ marks: null }) }));
 
   test("Find hides what does not fit, and leads to the chat", () => withChat(browser, async ({ page }) => {

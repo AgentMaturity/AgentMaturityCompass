@@ -13,6 +13,7 @@ import { isAway, isPinned, shown } from "./marks.js";
 import { dot, isNew, toNews } from "./news.js";
 import { FILTERS, groupsOf, ORDERS } from "./order.js";
 import { newPrivate } from "./private.js";
+import { projectOf } from "./project.js";
 import { tidyable, tidyList } from "./tidy.js";
 import { alive, clock, dayOf } from "./turns.js";
 
@@ -59,7 +60,7 @@ const pin = (task, name, on) => html`<button type="button" class="c-pin" data-ac
 /** The chats under their headings, in the order that the person chose. */
 function groups(chats, state) {
   const name = (task) => nameOfChat(task, state.names), pinned = (task) => isPinned(task, state.sorted);
-  return groupsOf(chats, orderNow(), { pinned, name, ai: (task) => nameOf(known(task)) || "Terminal" }).map(({ title, rows }) =>
+  return groupsOf(chats, orderNow(), { pinned, name, ai: (task) => nameOf(known(task)) || "Terminal", project: (task) => projectOf(task, state.sorted) }).map(({ title, rows }) =>
     html`<section><h2>${title}</h2><ul>${rows.map(({ task, below }) => {
       const from = below > 0 && chats.find(({ taskId }) => taskId === task.forkedFrom);
       return entry(task, state, html`${from && html`<span class="sr">A copy of ${name(from)}</span>`}${state.sorted && pin(task, name(task), pinned(task))}`, below);

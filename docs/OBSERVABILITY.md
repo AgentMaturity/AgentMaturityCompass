@@ -139,10 +139,12 @@ session.
 ## `amc usage`: usage and cost across sessions
 
 ```
-amc usage [--since 7d|12h|30m|<iso>] [--until <iso>] [--by day|session|model|provider|agent] [--agent <id>] [--utc] [--expect-monitor <sha256>] [--include-eval] [--json]
+amc usage [--since 7d|12h|30m|<iso>] [--until <iso>] [--by day|session|model|provider|agent|project] [--agent <id>] [--utc] [--expect-monitor <sha256>] [--include-eval] [--json]
 ```
 
 Reads every native row through the verified budget reader (chain, signatures, session envelopes and seals checked; `SQLite` plus the JSONL or Postgres session store). If the evidence does not verify the command exits 2 and prints no table. Folding is per request: each `request/header` is paired with its settlement and classified exactly as `amc session show` classifies it, then attributed by the header's timestamp to its bucket. A session that crosses midnight or switches model is split accordingly. Day buckets use the local calendar day budgets use (`--utc` switches).
+
+`--by project` puts the requests under the project names that a person gave their own chats ([Your chats](CHATS.md#give-chats-a-project)). The names are marks of that person and not part of the signed record. Requests of all other chats stay out, and the report says how many in `ownChats.otherRequests`.
 
 Each bucket reports request counts (reported, unreported, synthetic, failed, pending, invalid), per-field token totals as `observed | unreported` with the number of reporting requests, cost as the reported subtotal and the catalog-estimate subtotal with the cost status and the number of unknown requests, and latency p50/p95 (nearest rank) over measured requests. A bucket holding an invalid request withholds its totals. The stub provider's zero tokens are synthetic and never counted as observed. `--json` emits `amc.usage-report/v2`; `verification` says `signed-rows (anchored)` only when `--expect-monitor` pinned the key, otherwise `signed-rows (unanchored)` (internal consistency, not authorship).
 

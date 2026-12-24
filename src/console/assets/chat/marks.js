@@ -83,9 +83,11 @@ export async function keep(api, changes) {
   }
 }
 
-/** Another AI, or another try, goes on in a new chat that takes the place of the old one. The pin goes along. */
+/** Another AI, or another try, goes on in a new chat that takes the place of the old one. The pin and the project go along. */
 export async function pinAlong(api, from, to) {
-  if (from !== to && api.state.sorted?.marks[from]?.pinned) await keep(api, { [from]: { pinned: null }, [to]: { pinned: true } });
+  const { pinned, project } = api.state.sorted?.marks[from] ?? {};
+  if (from === to || !pinned && !project) return;
+  await keep(api, { ...(pinned && { [from]: { pinned: null } }), [to]: { ...(pinned && { pinned }), ...(project && { project }) } });
 }
 
 /** Another window can have sorted the list meanwhile. */
@@ -98,7 +100,7 @@ export async function marksAgain(api) {
 /** What stands open after a chat left the list: the newest of the others, or a new one. */
 export const nextOpen = (state) => shown(state).find(({ terminal }) => !terminal)?.taskId ?? "new";
 
-const ORDER_ICONS = { days: "list", name: "edit", ai: "cloud", copies: "copy" }, FILTER_ICONS = { all: "chat", waits: "approvals", news: "chat", folder: "folder" };
+const ORDER_ICONS = { days: "list", name: "edit", ai: "cloud", copies: "copy", project: "book" }, FILTER_ICONS = { all: "chat", waits: "approvals", news: "chat", folder: "folder" };
 const showList = (_, button, api) => menu(api, button, "Order of your chats", html`${Object.entries(ORDERS).map(([order, words]) =>
   line(ORDER_ICONS[order], words, { act: "show-order", val: order, on: order === orderNow() }))}<h2 class="menu-head">Which chats</h2>${
   Object.entries(FILTERS).map(([only, words]) => line(FILTER_ICONS[only], words, { act: "show-only", val: only, on: only === (api.state.only ?? "all") }))}`);
