@@ -20,6 +20,8 @@ Requests of people for their data stand on a list with the day they are due and 
 
 A person can let the words of their closed chats go after 7, 30 or 90 days (`list.words-go-after`).
 
+A lock on words, notes or copies is off only when an owner signed `.amc/ops-policy.yaml` like that. Until then AMC keeps the lock on and names the command `amc ops sign`.
+
 New routes under `/api/v1/keeping` for the owner who is signed in at this computer. `docs/BACKUPS.md` explains them.
 
 freeze-exception: SH-UI - `amc backup list` List the copies of this workspace on this computer.
