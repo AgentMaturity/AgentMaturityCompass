@@ -11,10 +11,10 @@ export const lead = (quiet, loud, text) => html`<header class="m-lead"><h1><span
 export const backTo = (to, label) => html`<a class="m-back" href="${to}">${pic("back", 20)}<span>${label}</span></a>`;
 export const note = (picture, title, text) => html`<div class="m-note">${pic(picture, 22)}<p><strong>${title}</strong> ${text}</p></div>`;
 
-const pill = (act, value, label, on, picture) => html`<button type="button" class="pill" data-act="${act}" data-val="${value}" aria-pressed="${String(on)}">${
+export const pill = (act, value, label, on, picture) => html`<button type="button" class="pill" data-act="${act}" data-val="${value}" aria-pressed="${String(on)}">${
   on ? ico("check", 18) : picture && pic(picture, 18)}<span>${label}</span></button>`;
 const repairs = lines => html`<ul class="m-hint" data-result>${lines.map(({ words, id }) => html`<li>${words} <small>(${id})</small></li>`)}</ul>`;
-const sayWhy = state => Array.isArray(state.hint) ? repairs(state.hint) : state.hint && html`<p class="m-hint" data-result>${state.hint}</p>`;
+export const sayWhy = state => Array.isArray(state.hint) ? repairs(state.hint) : state.hint && html`<p class="m-hint" data-result>${state.hint}</p>`;
 export const fieldId = (at) => `m-in-${at}`;
 
 const bigText = ({ id, ask, hint }, at, value) => html`<textarea class="m-text" id="${fieldId(at)}" name="${id}" rows="${id === "job" || id === "good" ? 2 : 1}"
@@ -59,8 +59,8 @@ function box(state) {
     /outside/i.test(answers.readers) && question.id === "readers" && note("eye", "They cannot see what the agent did.", "Let a person in your team read an answer before it goes out.")}`;
 }
 
-const row = (state) => html`<div class="m-row">${state.at > 0 && btn("Back", { act: "turn", val: state.at - 1, quiet: true })}<span></span>${
-  state.at > 0 && !isAnswered(state.answers, QUESTIONS[state.at].id) && btn("I do not know yet", { act: "later", quiet: true })}<button type="button" class="btn go" data-act="next" data-a4-q-next><span>${
+export const row = (state, questions = QUESTIONS) => html`<div class="m-row">${(state.back ?? state.at > 0) && btn("Back", { act: "turn", val: state.back == null ? state.at - 1 : "back", quiet: true })}<span></span>${
+  (questions[state.at].optional ?? (state.at > 0 && !isAnswered(state.answers, questions[state.at].id))) && btn("I do not know yet", { act: "later", quiet: true })}<button type="button" class="btn go" data-act="next" data-a4-q-next><span>${
   isSettled(state) ? "Save this answer" : "Next"}</span></button></div>`;
 
 /* ---- the name, and what AMC must know before it writes ---- */
@@ -94,15 +94,15 @@ const finish = (state) => html`<div class="pane m-ask"><label class="m-named"><s
   ${!state.idea && risk(state)}${stillOpen(state.answers)}${options(state)}${writeRow(state)}</div>`;
 
 /** The server did not take it, or did not answer. What was typed stays, and the same request goes out again. */
-const stuck = ({ stuck: { words, sure, wrong }, sent, answers }) => {
-  const made = Boolean(sent.projectId), change = sure && made && wrong; // the same answers would be refused once more
+export const stuck = ({ stuck: { words, sure, wrong }, sent, answers, part }) => {
+  const made = Boolean(sent?.projectId), change = sure && made && wrong; // the same answers would be refused once more
   return html`<div class="pane m-ask m-stuck" data-result><h2${words.hold && html` id="a4StorageHold"`}>${words[0]}</h2>${words.repairs?.length ? repairs(words.repairs) : html`<p>${words[1]}</p>`}
   ${made && html`<p>The agent exists already. AMC goes on where it stopped.${!sent.answered && countAnswered(answers) > 0 && " If you open it now, the answers on this page are lost."}</p>`}
-  <div class="actions">${change && btn("Change an answer", { act: "unstick", go: true })}${
+  <div class="actions">${part ? html`${btn(sure ? "Change an answer" : "Try again", { act: sure ? "unstick" : "write", go: true })}${btn("Back to the plan", { act: "leave", quiet: true })}` : html`${change && btn("Change an answer", { act: "unstick", go: true })}${
   made || !sure ? btn("Try again", { act: "write", go: !change }) : btn("Go back", { act: "unstick", go: true })}${
-  sure && made && !change && btn("Change an answer", { act: "unstick" })}${made ? btn("Open what is there", { act: "leave", quiet: true }) : !sure && btn("Look at your agents", { to: "./a4", quiet: true })}</div></div>`;
+  sure && made && !change && btn("Change an answer", { act: "unstick" })}${made ? btn("Open what is there", { act: "leave", quiet: true }) : !sure && btn("Look at your agents", { to: "./a4", quiet: true })}`}</div></div>`;
 };
-const writing = ({ busy, project }) => html`<div class="pane m-ask" data-result><h2>${project ? "AMC saves the change." : "AMC writes the plan."}</h2><p>${project ? "" : `Step ${busy} of 3. `}Nothing runs yet.</p></div>`;
+export const writing = ({ busy, project }) => html`<div class="pane m-ask" data-result><h2>${project ? "AMC saves the change." : "AMC writes the plan."}</h2><p>${project ? "" : `Step ${busy} of 3. `}Nothing runs yet.</p></div>`;
 export const planAddress = (id) => `./a4Project?project=${encodeURIComponent(id)}&stage=aspire`;
 export const briefAddress = (id) => `./a4?new=1&project=${encodeURIComponent(id)}`;
 
@@ -116,11 +116,11 @@ function paper({ answers, at, fresh, mayChange }, { id, short }, index) {
     ? html`<button type="button" class="m-strip" data-act="turn" data-val="${index}" aria-label="Change: ${short}"><b>${short}</b><span dir="auto">${done ? shown(answers[id]) : "Not known yet"}</span></button>`
     : html`<p class="m-strip"><b>${short}</b>${done && html`<span dir="auto">${shown(answers[id])}</span>`}</p>`}</li>`;
 }
-function folder(state) {
-  const n = countAnswered(state.answers), full = n === LAST;
-  return html`<section class="m-file${full && " full"}" data-lamp aria-label="Your answers"><ol>${QUESTIONS.map((question, index) => paper(state, question, index))}</ol>
+export function folder(state, questions = QUESTIONS) {
+  const n = questions.filter(q => isAnswered(state.answers, q.id)).length, full = n === questions.length;
+  return html`<section class="m-file${full && " full"}" data-lamp aria-label="Your answers"><ol>${questions.map((question, index) => paper(state, question, index))}</ol>
     <div class="m-front"><svg viewBox="0 0 460 262" preserveAspectRatio="none" aria-hidden="true"><path d="${FRONT}"/></svg>
-      <p><small>${full ? "Everything AMC needs" : `${n} of ${LAST} answers`}</small><strong id="m-name" dir="auto">${state.name || "New agent"}</strong></p></div></section>`;
+      <p><small>${full ? "Everything AMC needs" : `${n} of ${questions.length} answers`}</small><strong id="m-name" dir="auto">${state.name || "New agent"}</strong></p></div></section>`;
 }
 
 /* ---- the page ---- */

@@ -503,3 +503,23 @@ button.m-strip:hover b {
 .m-chat .m-ask, .m-chat label { display: grid; gap: 12px; min-width: 0; }
 .m-chat .m-ask { margin-block: 20px; }
 .m-chat textarea { width: 100%; resize: vertical; }
+
+/* The later parts have a different number of papers as each answer comes in. */
+.m-part .m-file { height: auto; }
+.m-part .m-file ol { display: grid; grid-auto-rows: 46px; }
+.m-part .m-p { position: relative; inset: auto; margin-inline: 10px; }
+.m-part .m-p:first-child { margin-inline: 25px; }
+.m-part .m-front { position: relative; inset: auto; height: 262px; }
+.m-part .m-ask .pill {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.m-part .pill small { display: block; margin-top: 4px; font-weight: 400; }
+.m-part .m-row { flex-wrap: wrap; }
+.m-part dd { overflow-wrap: anywhere; }
+.m-part .m-rows { display: grid; gap: 4px; margin: 0; }
+.m-part dt { color: var(--ink-2); font-size: 15px; }
+.m-part dd { margin: 0 0 12px; }
