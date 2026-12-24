@@ -14,6 +14,7 @@ import { canMove, modelsOf, skills } from "./server.js";
 import { staying } from "./kept.js";
 import { fitPictures, readMedia } from "./pictures.js";
 import { blankLeft, ownQuestions, questionLines } from "./keptQuestions.js";
+import { OFFICE, isOffice, readOfficeFile } from "./officeFile.js";
 import { helperGroup, scope } from "./programView.js";
 import { everything } from "./slash.js";
 import { factsLine, pricesNote } from "./aiFacts.js";
@@ -281,7 +282,7 @@ async function add(_, button, api) {
     return undefined;
   }
   menu(api, button, "Add to your message", html`
-    ${line("file", "A file", { act: "pick", val: "file", text: "A text, a table or code, up to 16 KB" })}
+    ${line("file", "A file", { act: "pick", val: "file", text: "Text, Word, Excel, PowerPoint or code" })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
     ${line("folder", "A file of the folder", { act: "at-list", text: "Its name goes into your message" })}
     ${line("search", "Research a question", { act: "study", text: "A plan, many sources, and a report" })}
@@ -294,7 +295,7 @@ async function add(_, button, api) {
 function pick(kind, _, api) {
   const input = document.getElementById("c-file");
   // AMC makes a JPEG of a kind of picture that the AI does not take.
-  input.accept = kind === "picture" ? "image/*" : kind === "audio" ? "audio/wav" : TEXTS;
+  input.accept = kind === "picture" ? "image/*" : kind === "audio" ? "audio/wav" : `${TEXTS},${OFFICE}`;
   api.shut();
   input.click();
 }
@@ -359,7 +360,7 @@ async function readFiles(api, files, here) {
   const { can, ai } = api.state, input = pictures(api.state).length > 0 || audio(api.state) ? offerOf(can, ai).input : null;
   const fitted = await fitPictures(files, input, { words: field()?.value ?? "", there: api.state.files });
   const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/") || file.type.startsWith("audio/") || /\.wav$/i.test(file.name)
-    ? readMedia(file, input, fitted.get(file)) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
+    ? readMedia(file, input, fitted.get(file)) : isOffice(file.name) ? readOfficeFile(file, can.limits.maxPromptBytes) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
   if (api.state.signedOut) return "";
   if (!here()) return refuse(`“${files[0].name}” does not go along, because you opened another chat.`);
   if (api.state.ai?.helperId) return refuse(scope(api.state.programs));
