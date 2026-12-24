@@ -213,6 +213,52 @@
   margin-top: 16px;
 }
 
+/* What an AI was told: one part under the other, closed until a person opens it. */
+.c-told {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.c-parts {
+  margin-top: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.c-parts details {
+  border-top: 1px solid var(--line);
+}
+
+.c-parts summary {
+  display: grid;
+  gap: 2px;
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+}
+
+.c-parts strong {
+  overflow-wrap: anywhere;
+}
+
+.c-parts small,
+.c-parts .c-small {
+  color: var(--ink-3);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.c-parts pre {
+  margin: 10px 0 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 640px) {
   .c-page {
     padding: 28px 24px;

@@ -29,6 +29,7 @@ import { notice as noticeWish, rememberActs } from "./chat/remember.js";
 import { talk } from "./chat/talk.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
+import { acts as toldActs } from "./chat/told.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
@@ -254,7 +255,7 @@ const acts = {
   ...recordActs,
   ...admissionActs,
   ...setupActs,
-  ...answerActs,
+  ...answerActs, ...toldActs,
   ...programActs,
   ...menuActs,
   ...tuneActs,

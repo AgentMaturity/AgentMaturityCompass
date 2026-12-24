@@ -174,6 +174,8 @@ export const used = (id, turn) => maybe("about", async () => {
   const { turns } = await apiNativeRequest(`${ABOUT}/used?chat=${id}`);
   return turns.find((one) => one.turn === turn)?.lines ?? [];
 }, []);
+/** What the AI was told for one question of a chat, counted from 1. The error of a refusal is for the person. */
+export const toldFor = (id, question) => apiNativeRequest(`/api/v1/told?chat=${id}&question=${question}`);
 /** Tells AMC which button was pressed. It can answer with one question. A press is never worth an error message. */
 export const signal = (name, id) => maybe("about", async () => (await change(`${ABOUT}/signals`, { signal: name, chat: id })).ask, null);
 export const answerAsk = (id, body) => change(`${ABOUT}/asked/${id}`, body);

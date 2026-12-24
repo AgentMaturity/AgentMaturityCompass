@@ -42,6 +42,9 @@ const copyAnswer = async (index, button, api) => {
   return copied;
 };
 
+/** AMC kept a record of what went to the AI: not for a program that a person signed in to, and only for a person with an account. */
+const canTell = (api, { n }) => Boolean(n) && !api.me?.thisComputer && !api.state.ai?.helperId;
+
 /** An AI can change only its last answer. An older one can be read, saved, and gone on from. */
 function more(index, button, api) {
   const view = now(api.state), last = Number(index) === view.turns.length - 1;
@@ -52,6 +55,7 @@ function more(index, button, api) {
     ${canAskBoth(view) && line("agents", "Ask another AI", { act: "other", text: "Two answers side by side" })}`}
     ${brief && line("agents", "Let an agent do this", { to: brief })}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
+    ${canTell(api, view.turns[index]) && line("evidence", "What was this AI told?", { act: "told", val: index, text: "Every part, word for word" })}
     ${from && line("chat", "Start a new chat from here", { act: "branch", val: index, text: "This one stays as it is" })}`);
 }
 
@@ -73,7 +77,7 @@ function page(index, _, api) {
 
 /** A name that every system takes for a file. */
 const fileName = (name) => `${name.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "chat"}.md`;
-function saveText(name, text) {
+export function saveText(name, text) {
   const href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
   const link = Object.assign(document.createElement("a"), { download: fileName(name), href });
   link.click();
@@ -95,9 +99,13 @@ async function branch(index, _, api) {
 /* ---- what AMC knew about the person, and the one question ---- */
 
 const styleLine = (style) => WAYS[style] && html`<div class="c-line"><span>You chose ${WAYS[style]}.</span>${btn("All settings", { to: "./settings#told", quiet: true })}</div>`;
+function toldLine(api) {
+  const { turns } = now(api.state), last = turns.length - 1;
+  return last >= 0 && canTell(api, turns[last]) && line("evidence", "What was this AI told?", { act: "told", val: last, text: "Every part, word for word" });
+}
 const usedBox = (_, button, api) => menu(api, button, "What the AI knew about you", html`${api.state.used.map(({ id, kind, text }) =>
   html`<div class="c-line"><span>${text ?? "The words of this line were deleted."}</span>${
-    kind === "text" ? btn("Change it", { to: "./about-you", quiet: true }) : btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}${styleLine(api.state.chat?.task.settings?.["chat.style"])}`);
+    kind === "text" ? btn("Change it", { to: "./about-you", quiet: true }) : btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}${styleLine(api.state.chat?.task.settings?.["chat.style"])}${toldLine(api)}`);
 
 async function forget(id, _, api) {
   await forgetLine(id);
