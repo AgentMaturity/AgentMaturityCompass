@@ -1,5 +1,4 @@
-import { helpReport } from "../../doctor/helpReport.js";
-import { runDoctorRules } from "../../doctor/doctorRules.js";
+import type { DoctorReport } from "../../doctor/doctorRules.js";
 import { doctorNeeds } from "../../doctor/doctorWords.js";
 import type { ChatCommand } from "./command.js";
 
@@ -7,11 +6,14 @@ import type { ChatCommand } from "./command.js";
 export const doctor: ChatCommand = {
   name: "doctor",
   group: "see",
-  whileWorking: true,
   description: "Check this AMC and say what is wrong",
   run: async (_, chat) => {
-    chat.say("Checking this AMC…");
-    const { checks } = await runDoctorRules(chat.workspace), needs = doctorNeeds(checks);
+    // A process of its own: the check waits for other programs, and the chat goes on taking keys meanwhile.
+    const { stdout, cancelRequested } = await chat.amc(["doctor", "--json"]);
+    if (cancelRequested) return;
+    let checks: DoctorReport["checks"];
+    try { ({ checks } = JSON.parse(stdout) as DoctorReport); } catch { throw new Error("AMC could not finish the check. Type amc doctor in another window."); }
+    const needs = doctorNeeds(checks);
     if (needs.length === 0) return chat.say(`${checks.length} checks finished. None need a look.`);
     for (const { says, run } of needs) {
       chat.say(`- ${says}`);
@@ -25,10 +27,12 @@ export const bug: ChatCommand = {
   name: "bug",
   also: ["feedback"],
   group: "see",
-  whileWorking: true,
   description: "Make a report for somebody who helps",
   run: async (_, chat) => {
-    chat.log(await helpReport(chat.workspace));
+    const { code, stdout, cancelRequested } = await chat.amc(["doctor", "--report"]);
+    if (cancelRequested) return;
+    if (code !== 0) throw new Error("AMC could not make the report. Type amc doctor --report in another window.");
+    chat.log(stdout.trimEnd());
     chat.say("Read it before you give it to somebody. AMC sends it nowhere. To keep it as a file, type this in another window: amc doctor --report > report.txt");
   }
 };
