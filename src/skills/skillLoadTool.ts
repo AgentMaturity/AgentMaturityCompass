@@ -8,7 +8,7 @@ import { compilePathGlob, matchPathGlob, pathBudget, PATH_ACTIVATION_LIMITS } fr
 import { readSkillTrust, realSkillPath } from "./skillTrustStore.js";
 import { defineTool } from "../tools/toolRegistry.js";
 import type { ToolDefinition } from "../tools/toolTypes.js";
-import { receiptedBody, type NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
+import { onlySimulated, receiptedBody, type NativeReceiptRecorder } from "../tools/builtin/nativeToolBreadth/nativeReceipt.js";
 import { NativeToolRefusal } from "../tools/builtin/nativeToolBreadth/originPolicy.js";
 import type { Skill, SkillCatalog } from "./skillCatalog.js";
 import { toolsClosedWith } from "../agent/nativeToolCapabilities.js";
@@ -186,7 +186,7 @@ export function skillLoadTool(options: { readonly roots: readonly string[]; read
           ? `skill "${name}" could not be loaded: ${broken.reason}`
           : `no loadable skill named "${name}"; available: ${known.length === 0 ? "none" : known.join(", ")}`);
       }
-      if (execution.effectiveMode === "SIMULATE") return { ok: true, output: `[amc: SIMULATE skill.load ${skill.name}${file === undefined ? "" : ` ${cleanLabel(file)}`}; not loaded]` };
+      if (onlySimulated(execution)) return { ok: true, output: `[amc: SIMULATE skill.load ${skill.name}${file === undefined ? "" : ` ${cleanLabel(file)}`}; not loaded]` };
       const governance = (skill as GovernedSkill).governance;
       // The bytes handed over must be the ones the tier was decided on (review M, 2026-11-24).
       const changed = guard?.().check(skill) ?? null;
