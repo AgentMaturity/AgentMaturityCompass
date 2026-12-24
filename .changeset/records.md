@@ -18,6 +18,8 @@ The page says whether stored words are locked, how old their key is, what a powe
 
 Requests of people for their data stand on a list with the day they are due and the next command. `amc vault dsar list` shows the signed ones as well.
 
+A person can let the words of their closed chats go after 7, 30 or 90 days (`list.words-go-after`).
+
 New routes under `/api/v1/keeping` for the owner who is signed in at this computer. `docs/BACKUPS.md` explains them.
 
 freeze-exception: SH-UI - `amc backup list` List the copies of this workspace on this computer.
