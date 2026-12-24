@@ -140,7 +140,8 @@ describe("a value as a person types it", () => {
   });
 
   test("what does not fit goes on as it was typed, so that AMC refuses it", () => {
-    expect([typed({ control: number }, ["many"]), typed({ control: number }, [" "]), typed({ control: { kind: "switch", default: true } }, ["maybe"])]).toEqual(["many", " ", "maybe"]);
+    expect([typed({ control: number }, ["many"]), typed({ control: number }, [" "]), typed({ control: { kind: "switch", default: true } }, ["maybe"]), typed({ control: map }, ["send=enter", "new"])])
+      .toEqual(["many", " ", "maybe", "send=enter new"]);
   });
 
   test("nothing is said as nothing", () => {

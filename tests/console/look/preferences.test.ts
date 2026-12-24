@@ -15,6 +15,7 @@ test("the first paint has the whole look of the person", () => {
 
 const COMPUTER: Record<string, ReturnType<typeof ok>> = {
   "/api/v1/health": ok({ version: "2.0", status: "ok", uptime: 1, dbStatus: "ok" }),
+  "/ops/maintenance/stats": ok({ dbSizeBytes: 700, blobs: { bytes: 200 }, archive: { bytes: 90 }, logsBytes: 10 }),
   "/ops/backup/status": ok({ lastBackupTs: null, backupAgeDays: null, warning: true, warningThresholdDays: 7 }),
   "/api/v1/config/status": data({ workspace: "clinic", vault: { unlocked: true }, fleet: { initialized: false } }),
   "/api/v1/config/doctor": data({ ok: true, checks: [{ id: "a", status: "WARN", message: "Check again" }], text: "Check again" })
@@ -34,19 +35,19 @@ screen("settings", ".y-win", () => ({ instead }), async ({ page }) => {
   }
   await page.reload();
   await page.locator("html[data-solid][data-calm][data-depth=pro] .y-win").waitFor();
-  await part(page, "Copies and space");
+  await part(page, "Records and copies");
   await page.getByText(/last 500 seals/).waitFor();
   await press(page, "How to make a copy");
   await page.getByRole("dialog").getByText(/export AMC_BACKUP/).waitFor();
   await page.keyboard.press("Escape");
-  await part(page, "This AMC");
+  await part(page, "This computer");
   await page.getByText("clinic", { exact: true }).waitFor();
   await press(page, "Check this AMC");
   await page.getByText("One check needs a look.").waitFor();
   await part(page, "The workspace");
   await page.getByRole("heading", { name: "The workspace" }).waitFor();
   expect(await page.locator(".y-lines a").evaluateAll((links) => links.map((link) => link.getAttribute("href"))))
-    .toEqual(["./house-rules", "./users", "./integrations", "./budgets", "./leases", "./trust", "./ops"]);
+    .toEqual(["./house-rules", "./fleet", "./users", "./integrations", "./budgets", "./leases", "./trust", "./ops"]);
 }, async (page) => {
   // A real AMC keeps the change in the account, so a browser that knows nothing about it shows it too.
   await part(page, "Chat");
@@ -59,7 +60,7 @@ screen("settings", ".y-win", () => ({ instead }), async ({ page }) => {
   await press(page, "Put everything back");
   await page.getByRole("dialog").getByRole("button", { name: "Put everything back" }).click();
   await page.getByRole("button", { name: "What I changed 0" }).waitFor();
-  await part(page, "This AMC");
+  await part(page, "This computer");
   await press(page, "Check this AMC");
   await page.locator("[data-result]").waitFor();
   expect(await page.locator("[data-result]").innerText()).not.toContain("did not finish");
@@ -106,9 +107,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
 
   test("each part and each setting has an address, and an unknown one opens the first part", () => open(async ({ page, console, trouble }) => {
     expect([await heading(page), await current(page), await rows(page)]).toEqual([["Chat"], ["Chat"], ["How hard the AI thinks"]]);
-    await part(page, "This AMC");
-    await expect.poll(() => heading(page)).toEqual(["This AMC"]);
-    expect([new URL(page.url()).hash, await current(page), await focused(page)]).toEqual(["#computer", ["This AMC"], "set-head"]);
+    await part(page, "This computer");
+    await expect.poll(() => heading(page)).toEqual(["This computer"]);
+    expect([new URL(page.url()).hash, await current(page), await focused(page)]).toEqual(["#computer", ["This computer"], "set-head"]);
     await page.goBack();
     await expect.poll(() => heading(page)).toEqual(["Chat"]);
 
@@ -149,11 +150,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
     for (const [words, ...found] of [["thinks", "How hard the AI thinks"], ["reasoning", "How hard the AI thinks"], ["blur", "See-through panels"], ["simple", "How much you see"]]) {
       await field.fill(words!);
       await expect.poll(() => rows(page)).toEqual(found);
-      expect([await current(page), await page.locator("#set-part [role=status]").innerText()]).toEqual([[], "1 setting"]);
+      expect([await current(page), await page.locator("#set-part [role=status]").innerText()]).toEqual([[], "1 found"]);
     }
     expect(await focused(page)).toBe("set-find");
     await field.fill("the");
-    await expect.poll(() => heading(page)).toEqual(["Chat", "Look and reading"]); // the best hit stands first
+    await expect.poll(async () => (await heading(page)).slice(0, 2)).toEqual(["Chat", "Look and reading"]); // the best hit stands first
     await field.fill("xyzzy");
     await page.getByText("No setting has the words “xyzzy”. Try one word, such as “text”, “thinking” or “sound”.").waitFor();
     await part(page, "Chat");
@@ -373,8 +374,75 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
 
   test("an approver sees no size of the records and hears who may see the last copy", () => open(async ({ page }) => {
     await page.getByText("An owner or operator can check the last copy.").waitFor();
-    expect(await page.locator("[data-act=measure]").count()).toBe(0);
+    expect(await page.locator("[data-act=copies-measure]").count()).toBe(0);
   }, { at: "#records", me: APPROVER }));
+
+  test("an owner changes what counts for everybody, and says a second yes before AMC gets less strict", () => open(async ({ page, settings, trouble }) => {
+    const days = page.locator("#set-records-copy-warning"), locked = page.getByRole("switch", { name: "Copies need a password" });
+    expect(await rows(page)).toEqual(["When a copy is too old", "Copies need a password"]);
+    expect(await page.locator("#set-records-copy-warning-row").innerText()).toContain("For everybody here");
+    await days.fill("3");
+    await days.press("Enter");
+    await expect.poll(() => said(page)).toBe("When a copy is too old: 3 days. Saved for everybody here.");
+    expect(settings.asked).toEqual([{ method: "POST", values: { "records.copy-warning": 3 }, seen: "a".repeat(64) }]);
+    expect(await count(page)).toBe("0"); // what counts for everybody is no change of this person
+
+    await locked.click();
+    const box = page.getByRole("dialog", { name: "Make AMC less strict?" });
+    expect(await box.innerText()).toContain("This makes AMC less strict. Copies need a password: from on to off.");
+    await picture(page, "settings-weaker-1440-dark");
+    await box.getByRole("button", { name: "Leave it" }).click();
+    await box.waitFor({ state: "hidden" });
+    expect([await locked.getAttribute("aria-checked"), settings.shared]).toEqual(["true", { "records.copy-warning": 3 }]);
+    await locked.click();
+    await box.getByRole("button", { name: "Make it less strict" }).click();
+    await expect.poll(() => locked.getAttribute("aria-checked")).toBe("false");
+    expect(settings.asked.at(-1)).toEqual({ method: "POST", values: { "records.copy-locked": false }, seen: "b".repeat(64), confirmed: true });
+
+    // A number that makes AMC less strict stays as it was until the owner has said yes.
+    await days.fill("30");
+    await days.press("Enter");
+    await box.waitFor();
+    expect(await days.inputValue()).toBe("3");
+    await page.keyboard.press("Escape");
+    await press(page, "Put back: Copies need a password");
+    await expect.poll(() => locked.getAttribute("aria-checked")).toBe("true");
+    expect(trouble.filter((what) => !what.includes("409"))).toEqual([]); // the question about "less strict" is an answer of AMC
+  }, { at: "#records" }));
+
+  test("when somebody else was faster the owner sees what counts now, and nothing of theirs is lost", () => open(async ({ page, settings }) => {
+    settings.seen = "c".repeat(64);
+    settings.shared = { "records.copy-warning": 5 };
+    await page.locator("#set-records-copy-warning").fill("2");
+    await page.locator("#set-records-copy-warning").press("Enter");
+    await page.locator("#toast").getByText("Somebody changed these settings while you read them. Look at them again.").waitFor();
+    expect([await page.locator("#set-records-copy-warning").inputValue(), settings.shared]).toEqual(["5", { "records.copy-warning": 5 }]);
+  }, { at: "#records" }));
+
+  test("others read what counts for everybody and hear who can change it", () => open(async ({ page }) => {
+    await page.getByText("Only an owner can change what counts for everybody here.").waitFor();
+    expect([await page.locator("#set-records-copy-warning").isDisabled(), await page.getByRole("switch", { name: "Copies need a password" }).isDisabled()]).toEqual([true, true]);
+  }, { at: "#records", me: APPROVER }));
+
+  test("a file whose signature AMC cannot check stays as it is, and the page says why once", () => open(async ({ page }) => {
+    expect(await page.getByText("AMC cannot check the signature of .amc/ops-policy.yaml").count()).toBe(1);
+    expect(await page.locator("#set-records-copy-warning").isDisabled()).toBe(true);
+  }, { at: "#records", settings: { sharedProblem: "AMC cannot check the signature of .amc/ops-policy.yaml, so it changes nothing there. Run amc verify all to see what is wrong." } }));
+
+  test("the search also finds what has a page or a button of its own, and what AMC does not have", () => open(async ({ page, trouble }) => {
+    const field = page.getByRole("searchbox"), titles = () => page.locator("#set-part .y-lines h3").allInnerTexts();
+    await field.fill("storage");
+    await expect.poll(titles).toEqual(["Space for records"]);
+    await press(page, "Measure space");
+    await page.getByText("Records, stored files, archives and logs use 1,000 bytes.").waitFor(); // the answer stands in the search too
+    expect(await field.inputValue()).toBe("storage");
+    await field.fill("yolo");
+    await expect.poll(titles).toEqual(["Allow everything"]);
+    expect(await heading(page)).toEqual(["What AMC does not have"]);
+    expect(await page.getByRole("link", { name: "House rules" }).last().getAttribute("href")).toBe("./house-rules");
+    await picture(page, "settings-never-1440-dark");
+    expect(trouble).toEqual([]);
+  }));
 
   test("the words in the small picture of both looks stay whole, or leave", () => open(async ({ page }) => {
     for (const width of [900, 1000, 1024, 1060, 1100, 1200, 1300]) {
@@ -387,12 +455,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page", {
   for (const [colorScheme, width] of [["dark", 1440], ["light", 390], ["light", 1024], ["dark", 390]] as const) {
     test(`everybody can read it and press it: ${colorScheme}, ${width}`, () => open(async ({ page }) => {
       const { AxeBuilder } = await import("@axe-core/playwright"), wrong: string[] = [];
-      for (const name of ["Look and reading", "Chat", "Copies and space", "This AMC", "The workspace"]) {
+      for (const name of ["Look and reading", "Chat", "Records and copies", "This computer", "The workspace"]) {
         await part(page, name);
         await expect.poll(() => heading(page)).toContain(name);
+        if (name === "Records and copies") await page.getByText(/last 500 seals/).waitFor(); // the page draws again when AMC has answered
+        if (name === "This computer") await page.getByText("AMC 2.0.").waitFor();
         await page.mouse.move(3, 3);
         await page.waitForTimeout(300);
-        if (["Look and reading", "Chat"].includes(name)) await picture(page, `settings-${name.split(" ")[0]!.toLowerCase()}-pro-${width}-${colorScheme}`);
+        await picture(page, `settings-${name.replaceAll(" ", "-").toLowerCase()}-pro-${width}-${colorScheme}`);
         const { violations } = await new AxeBuilder({ page }).analyze();
         wrong.push(...[...violations.map(({ id, nodes }) => `axe ${id} ${nodes.map(({ target }) => target.join(" ")).join(", ")}`), ...(await tooSmall(page)).map((what) => `small ${what}`),
           ...(await cutOff(page)).filter((what) => what !== "y-look").map((what) => `cut off ${what}`), // the picture of both looks is no text

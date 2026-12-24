@@ -35,7 +35,7 @@ export function typed({ control }: Pick<Setting, "control">, words: readonly str
     case "switch": return ON_OFF[text.toLowerCase()] ?? text;
     case "number": return text.trim() !== "" && Number.isFinite(Number(text)) ? Number(text) : text;
     case "list": return [...words];
-    case "map": return Object.fromEntries(words.map(word => [word.split("=", 1)[0]!, word.slice(word.indexOf("=") + 1)]));
+    case "map": return words.every(word => word.includes("=")) ? Object.fromEntries(words.map(word => [word.split("=", 1)[0]!, word.slice(word.indexOf("=") + 1)])) : text;
     default: return text;
   }
 }

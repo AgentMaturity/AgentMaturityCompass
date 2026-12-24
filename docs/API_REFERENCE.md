@@ -1277,7 +1277,7 @@ AMC provides 1,534 public CLI command paths in the live command inventory.
 | 1258 | `amc settings` | Show and change how AMC looks and works for you |
 | 1259 | `amc settings get` | Show one setting with everything it can be |
 | 1260 | `amc settings list` | Show all settings, or the ones with these words |
-| 1261 | `amc settings reset` | Put one setting back, or all of them |
+| 1261 | `amc settings reset` | Put one setting back, or all of your own |
 | 1262 | `amc settings set` | Change one setting |
 | 1263 | `amc setup` | Setup wizard for the full-score path and Studio gateway |
 | 1264 | `amc shell` | Interactive AMC session — natural language + commands |
@@ -11914,12 +11914,22 @@ Show all settings, or the ones with these words
 
 #### `amc settings reset`
 
-Put one setting back, or all of them
+Put one setting back, or all of your own
 
 
 | Option | Description |
 |--------|-------------|
 | `--all` | - |
+| `--yes` | - |
+
+#### `amc settings set`
+
+Change one setting
+
+
+| Option | Description |
+|--------|-------------|
+| `--yes` | - |
 
 #### `amc setup`
 

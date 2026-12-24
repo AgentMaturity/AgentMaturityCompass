@@ -1,13 +1,18 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { KEEPERS, type KeptView } from "../../../src/settings/keptSettings.js";
 import { chatChoices, recordedChoices, type ChatAi, type Choices } from "../../../src/settings/chatSettings.js";
 import { settingAt } from "../../../src/settings/register.js";
 import { settingsFrom, SettingsError } from "../../../src/settings/settingsStore.js";
-import { valueSchema, type SettingValue } from "../../../src/settings/settingTypes.js";
+import { inWords, TAKES_EFFECT, valueSchema, type SettingValue } from "../../../src/settings/settingTypes.js";
 import { settingsView, type SettingsView, type SettingView } from "../../../src/settings/settingsView.js";
 
 /** One setting as the page gets it. A test can make up a row that AMC does not have yet. */
 export type Row = Omit<SettingView, "id"> & { readonly id: string };
 type Values = Record<string, SettingValue>;
+/** Which change of a file makes AMC less strict. The real rules are in operatingProfileActivation.ts. */
+const LESS_STRICT: Record<string, (from: SettingValue, to: SettingValue) => boolean> = {
+  "records.copy-warning": (from, to) => Number(to) > Number(from), "records.copy-locked": (_, to) => to === false
+};
 
 /**
  * AMC's settings with the answers of src/api/settingsRouter.ts: the real words and the real rules, and no file.
@@ -25,8 +30,12 @@ export class SettingsStandIn {
   problem: string | null = null;
   /** The answer to the next change, in place of a saved one. */
   refusal: { status: number; code: string; error: string } | null = null;
+  /** What an owner changed for everybody here, and the digest of that file. A problem means that nobody can change it. */
+  shared: Values = {};
+  seen = "a".repeat(64);
+  sharedProblem: string | null = null;
   /** Every change the page asked for, in order. */
-  readonly asked: { method: string; values?: Record<string, SettingValue | null> }[] = [];
+  readonly asked: { method: string; values?: Record<string, SettingValue | null>; seen?: string; confirmed?: boolean }[] = [];
 
   constructor(patch: Partial<SettingsStandIn> = {}) {
     Object.assign(this, patch);
@@ -62,6 +71,39 @@ export class SettingsStandIn {
       else next[id] = value;
     }
     this.values = next;
+  }
+
+  /** The settings that count for everybody here, as src/api/keptSettingsRouter.ts gives them. */
+  sharedView(): KeptView {
+    return {
+      settings: KEEPERS.flatMap(({ file, settings }) => Object.entries(settings).map(([id, setting]) => ({
+        id, ...setting, value: this.shared[id] ?? setting.control.default, from: id in this.shared ? "workspace" as const : "default" as const, takesEffect: TAKES_EFFECT[setting.takesEffect], file
+      }))),
+      files: KEEPERS.map(({ file }) => ({ file, seen: this.sharedProblem ? null : this.seen, problem: this.sharedProblem }))
+    };
+  }
+
+  async answerShared(request: IncomingMessage, response: ServerResponse, roles: readonly string[]): Promise<void> {
+    const give = (status: number, body: unknown) => { response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body)); };
+    if (request.method === "GET") return give(200, { ok: true, data: this.sharedView() });
+    let text = "";
+    for await (const part of request) text += String(part);
+    const { values, seen, confirmed } = JSON.parse(text) as { values: Record<string, SettingValue | null>; seen: string; confirmed?: boolean };
+    this.asked.push({ method: "POST", values, seen, ...(confirmed && { confirmed }) });
+    if (request.headers["x-amc-native-intent"] !== "task-workspace-v1" || request.headers["x-amc-native-csrf"] !== "stand-in") return give(403, { ok: false, code: "NATIVE_CSRF_REQUIRED", error: "Refresh the page." });
+    if (!roles.includes("OWNER")) return give(403, { ok: false, error: "Only a local owner can change this." });
+    if (seen !== this.seen) return give(409, { ok: false, code: "SETTINGS_CHANGED", error: "Somebody changed these settings while you read them. Look at them again." });
+    const next = { ...this.shared };
+    for (const [id, to] of Object.entries(values)) {
+      const one = this.sharedView().settings.find((row) => row.id === id)!, wanted = to ?? one.control.default!;
+      if (LESS_STRICT[id]?.(one.value!, wanted) && !confirmed)
+        return give(409, { ok: false, code: "WEAKER_NEEDS_YES", error: `This makes AMC less strict. ${one.title}: from ${inWords(one.control, one.value)} to ${inWords(one.control, wanted)}.` });
+      if (wanted === one.control.default) delete next[id];
+      else next[id] = wanted;
+    }
+    this.shared = next;
+    this.seen = this.seen === "a".repeat(64) ? "b".repeat(64) : "a".repeat(64);
+    return give(200, { ok: true, data: this.sharedView() });
   }
 
   async answer(request: IncomingMessage, response: ServerResponse, path: string, url: URL, account: boolean): Promise<void> {

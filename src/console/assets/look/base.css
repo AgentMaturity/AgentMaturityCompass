@@ -512,7 +512,7 @@ button {
   }
 }
 
-/* Preferences can also reduce movement and transparency on this browser. */
+/* Settings can also reduce movement and transparency. */
 [data-solid] :is(.glass, .pane, .pop-in, .y-badge, .y-find) {
   background: var(--solid);
   -webkit-backdrop-filter: none;

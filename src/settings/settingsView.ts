@@ -12,6 +12,7 @@ export interface SettingView extends Omit<Setting, "takesEffect"> {
   readonly takesEffect: string;
 }
 export interface SettingsView {
+  /** All of them. The page leaves out a group that has nothing in it for this person. */
   readonly groups: readonly { readonly id: SettingGroup; readonly title: string; readonly about: string }[];
   readonly settings: readonly SettingView[];
   /** Whether AMC keeps changes for this person. Without an account the browser keeps them. */
@@ -28,13 +29,16 @@ export function settingsView(person: string | null, options: PersonalFileOptions
     const setting = settingAt(id);
     return { id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect] };
   });
-  const groups = (Object.keys(SETTING_GROUPS) as SettingGroup[]).filter(id => settings.some(setting => setting.group === id)).map(id => ({ id, ...SETTING_GROUPS[id] }));
+  const groups = (Object.keys(SETTING_GROUPS) as SettingGroup[]).map(id => ({ id, ...SETTING_GROUPS[id] }));
   return { groups, settings, keeps: person !== null && mine.problem === null, problem: mine.problem };
 }
 
 /** What a new chat with this AI can choose, and what it starts with when nobody chooses. */
-export function chatView(person: string | null, ai: ChatAi): { readonly settings: readonly (Setting & ChatChoice)[] } {
-  return { settings: chatChoices(ai, settingsOf(person)).map(choice => ({ ...settingAt(choice.id), ...choice })) };
+export function chatView(person: string | null, ai: ChatAi): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string })[] } {
+  return { settings: chatChoices(ai, settingsOf(person)).map(choice => {
+    const setting = settingAt(choice.id);
+    return { ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] };
+  }) };
 }
 
 /** The settings that pages need before they draw, without the ones that have their default. Null: the person never changed one, so the browser's own choices stay. */

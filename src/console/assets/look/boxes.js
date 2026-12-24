@@ -18,9 +18,9 @@ const nameOf = (element) => [element.tagName, element.id, element.getAttribute("
 const allWith = (name) => [...document.querySelectorAll(CONTROLS)]
   .filter((element) => element.getClientRects().length > 0 && nameOf(element) === name);
 
-/** Remembers a control. The function it returns finds the control again, also when that part of the page was drawn anew. */
+/** Remembers a control, or a heading or a row that has an id. The function it returns finds it again, also when that part of the page was drawn anew. */
 export function bookmark(control) {
-  if (!control?.matches(CONTROLS)) return () => undefined;
+  if (!control?.matches(CONTROLS)) return () => control?.id ? document.getElementById(control.id) ?? undefined : undefined;
   const name = nameOf(control);
   const at = allWith(name).indexOf(control);
   return () => (control.isConnected ? control : allWith(name)[at]);

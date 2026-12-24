@@ -1,8 +1,13 @@
 import { expect, test } from "vitest";
 import { backup, checks, locations } from "../../../src/console/assets/preferences/facts.js";
-import { view, acts, placeAt } from "../../../src/console/assets/preferences/view.js";
+import { acts } from "../../../src/console/assets/preferences/change.js";
+import { NEVER } from "../../../src/console/assets/preferences/never.js";
+import { PARTS } from "../../../src/console/assets/preferences/parts.js";
+import { view, placeAt } from "../../../src/console/assets/preferences/view.js";
 import { settingsView } from "../../../src/settings/settingsView.js";
+import { SETTING_GROUPS } from "../../../src/settings/settingTypes.js";
 import { checkView, person, states } from "./selfChecks.js";
+import { SettingsStandIn } from "./settingsStandIn.js";
 
 test("a missing backup only describes the last 500 seals", () => {
   expect(backup({ lastBackupTs: null })).toBe("AMC finds no copy among its last 500 seals.");
@@ -18,17 +23,31 @@ test("a check distinguishes warnings and failed checks from an unreadable result
   expect(locations({ workspace: "clinic", vault: { unlocked: false } }, "address").flat()).toContain("locked");
 });
 test("the controls and links of every part work without one of the reads", () => {
-  const at = (part: string, state: object = {}) => ({ me: person, view: settingsView(null), here: {}, at: { part, one: "" }, ...state });
+  const at = (part: string, state: object = {}) => ({ me: person, view: settingsView(null), kept: new SettingsStandIn().sharedView(), here: {}, at: { part, one: "" }, ...state });
   for (const part of ["look", "chat", "records", "computer", "workspace"]) {
     for (const state of states) checkView(view(at(part, state)), "settings", acts, part === "computer" ? 1 : 0);
   }
-  for (const state of [{ typed: "thinks" }, { typed: "<b>nothing" }, { mine: true }, { mine: true, here: { "chat.effort": "high" } }]) {
+  for (const state of [{ typed: "thinks" }, { typed: "<b>nothing" }, { typed: "yolo" }, { typed: "people" }, { mine: true }, { mine: true, here: { "chat.effort": "high" } }]) {
     checkView(view(at("look", state)), "settings", acts, 0);
   }
-  const page = checkView(view(at("computer", { version: "<b>", result: [{ status: "WARN", message: "<b>" }], copy: null })), "settings", acts);
+  const page = checkView(view(at("computer", { data: { here: { version: "<b>", result: [{ status: "WARN", message: "<b>" }] } } })), "settings", acts);
   expect(page).toContain("&lt;b&gt;");
   expect(page).toContain("The check");
   expect([...page.matchAll(/<a href="(#[^"]+)"/g)].map(([, link]) => placeAt(at("look"), link!).part)).toEqual(["look", "chat", "records", "computer", "workspace"]);
   expect(String(view(at("records")))).toContain("Measure space");
   expect(String(view(at("records", { me: { roles: ["VIEWER"] } })))).not.toContain("Measure space");
+});
+
+test("every part stands in a group of the page, and its acts carry its name", () => {
+  expect(new Set(PARTS.map(({ id }) => id)).size).toBe(PARTS.length);
+  for (const { id, group, acts: own = {} } of PARTS as { id: string; group: string; acts?: object }[]) {
+    expect(Object.keys(SETTING_GROUPS)).toContain(group);
+    for (const name of Object.keys(own)) expect(name).toMatch(new RegExp(`^${id}-`));
+  }
+});
+test("an answer about a switch that AMC does not have finds the words people use for it, and promises nothing", () => {
+  const found = (typed: string) => String(view({ me: person, view: settingsView(null), kept: null, here: {}, at: { part: "look", one: "" }, typed })).match(/What AMC does not have[\s\S]*?<h3>([^<]+)</)?.[1];
+  for (const [typed, title] of [["yolo", "Allow everything"], ["auto approve", "An AI that says yes for you"], ["telemetry", "Tell the maker how you use AMC"], ["unsigned", "Records without a signature"],
+    ["sandbox", "Commands without the fence"], ["insecure", "Ignore certificates"], ["publish", "Share a chat by link"]]) expect([typed, found(typed!)]).toEqual([typed, title]);
+  for (const { title, text } of NEVER) expect(`${title} ${text}`).not.toMatch(/guarantee|tamper-proof|proven|immutable|certified|compliant|powerful|unlock|—|\bwe\b|\bour\b/i);
 });

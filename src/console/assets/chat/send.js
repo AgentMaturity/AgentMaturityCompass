@@ -51,7 +51,7 @@ const copied = (task, { copy, ai, upTo, beside, tune }) => withRoom(() => act(ta
 const tuned = (tune) => tune && Object.keys(tune).length > 0 && { settings: tune };
 
 /** Only the two numeric limits apply to company searches, even after switching from folder work. */
-export function startOptions({ web = false, folder, settings = {}, tune }) {
+export function startOptions({ web = false, folder, settings = {}, tune = undefined }) {
   if (!web) return { tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...settings, ...tuned(tune) };
   const { maxSteps, maxTokens } = settings;
   return { tools: "web", ...tuned(tune), ...(maxSteps != null && { maxSteps }), ...(maxTokens != null && { maxTokens }) };

@@ -14,12 +14,18 @@ const choice = (name, act, now, options) => html`<div class="menu-row"><span>${n
 const freeze = (me) => me?.roles?.includes("OWNER")
   && line("stopped", "Stop every agent", { to: "./stop-all", cls: "stop" });
 
-export function openPersonMenu(me) {
+/** The choice on which each of the two switches of the menu stands, as the page shows it now. */
+export function choicesNow() {
   const root = document.documentElement.dataset;
+  return { "amc-look": themeChoice(root), "amc-detail": root.depth ?? "simple" };
+}
+
+export function openPersonMenu(me) {
+  const now = choicesNow();
   show(html`<div class="menu-who">${face(me?.thisComputer ? "" : me?.username)}<span><strong>${me ? accountName(me) : "You are not signed in"}</strong>${
     me && html`<small>${me.roles.map(plainCode).join(", ")}, ${workspaceName()}</small>`}</span></div>
-    ${choice("Look", "amc-look", themeChoice(root), LOOKS)}
-    ${choice("Detail", "amc-detail", root.depth ?? "simple", DETAILS)}
+    ${choice("Look", "amc-look", now["amc-look"], LOOKS)}
+    ${choice("Detail", "amc-detail", now["amc-detail"], DETAILS)}
     ${line("person", "Your profile", { to: "./profile" })}
     ${line("memory", "About you", { to: "./about-you" })}
     ${line("edit", "Skills", { to: "./skills" })}

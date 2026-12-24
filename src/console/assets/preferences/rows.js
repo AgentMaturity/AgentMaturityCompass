@@ -14,6 +14,13 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const settingsNow = ({ view, here }) => view.settings.map((one) => one.from === "organisation" || !(one.id in here) || same(here[one.id], one.control.default)
   ? one : { ...one, value: here[one.id], from: "you" });
 
+/** The settings that count for everybody here (src/settings/keptSettings.ts), each with what AMC says about its file. */
+const keptRows = ({ me, kept }) => {
+  const files = new Map((kept?.files ?? []).map((one) => [one.file, one]));
+  return (kept?.settings ?? []).map((one) => ({ ...one, problem: files.get(one.file).problem, locked: !me.roles?.includes("OWNER") || files.get(one.file).seen === null }));
+};
+export const rowsOf = (s) => [...settingsNow(s), ...keptRows(s)];
+
 /** Words in a field, as the setting keeps them. An empty field goes back to what AMC came with. */
 export function typedValue({ control }, words) {
   const text = words.trim();
@@ -32,7 +39,7 @@ export const valueWords = ({ control, value }) => control.kind === "choice" ? co
   : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? "Automatic" : "";
 
 function field(one, name, does) {
-  const { control, id, value } = one, off = ["organisation", "ai"].includes(one.from) && html` disabled`;
+  const { control, id, value } = one, off = (one.locked || ["organisation", "ai"].includes(one.from)) && html` disabled`;
   const what = html`id="${name}" name="words" data-setting="${id}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}`;
   if (control.kind === "switch") return html`<button type="button" class="s-sw" role="switch" id="${name}" data-act="${does}-switch" data-val="${id}"
     aria-checked="${String(value)}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}><i></i>${value ? "On" : "Off"}</button>`;
@@ -55,15 +62,16 @@ const WIDE = ["text", "list", "map"];
 const from = (one, does) => ({
   organisation: html`<span>Your organisation set this for this computer.</span>`,
   chat: html`<button type="button" class="s-back" data-act="${does}-back" data-val="${one.id}" aria-label="As usual: ${one.title}">As usual</button>`,
-  you: does === "set" && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`
+  you: does === "set" && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`,
+  workspace: !one.locked && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`
 })[one.from];
 
 export function row(one, does = "set") {
   const name = nameOf(one.id);
   return html`<li class="s-row${WIDE.includes(one.control.kind) ? " wide" : ""}${one.pro ? " pro" : ""}" id="${name}-row" tabindex="-1">
     <div><h3 id="${name}-title">${one.title}</h3><p id="${name}-help">${one.help}</p>
-      ${one.note && html`<p class="s-note">${one.note}</p>`}
-      <p class="s-from">${from(one, does)}
+      ${[one.careful, one.note].filter(Boolean).map((words) => html`<p class="s-note">${words}</p>`)}
+      <p class="s-from">${from(one, does)}${one.file && html`<span>For everybody here</span>`}
         ${does === "set" && one.takesEffect !== "At once" && html`<span>${one.takesEffect}</span>`}<code class="pro">${one.id}</code></p></div>
     ${field(one, name, does)}</li>`;
 }

@@ -14,6 +14,7 @@ import { follow, pour, tail, writing } from "./live.js";
 import { anotherAi, choices, leavesNow, menu } from "./menus.js";
 import { archive, deliver } from "./send.js";
 import { canMove, read, rename } from "./server.js";
+import { carried } from "./tune.js";
 import { costOf, turnsOf, wordsOnly } from "./turns.js";
 
 /** A second AI needs the chat up to the question. Where AMC cannot copy it, only a first question can go to both. */
@@ -75,7 +76,9 @@ async function askBoth(api) {
   api.say(`${nameOf(wanted)} is writing.`);
   try {
     const ai = await withModel(wanted), upTo = turns.at(-1).n - 1;
-    const other = await deliver({ id: newNumber(), copy: newNumber(), upTo, beside: true, words: body, ai }, turns.length === 1 ? null : task);
+    // A copy takes its choices along (nativeTaskSettings.ts). A first question starts a new chat, so they go with it.
+    const tune = turns.length === 1 ? await carried(task, ai) : undefined;
+    const other = await deliver({ id: newNumber(), copy: newNumber(), upTo, beside: true, words: body, ai, tune }, turns.length === 1 ? null : task);
     change({ ai, task: other });
     if (ours()) await watch(api, other, change, ours);
   } catch (error) {

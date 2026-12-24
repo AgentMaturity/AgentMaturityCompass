@@ -4,7 +4,7 @@ AMC works without a change to any setting. When you want something else, open yo
 
 ## The page
 
-Look for a word, or choose a part at the left. A change counts at once, unless the setting says **In new chats**. **What I changed** shows only the settings that you changed. **Put back** gives one setting its first value again, and **Put everything back** does this for all of them. Pro shows more settings than Simple.
+Look for a word, or choose a part at the left. A change counts at once, unless the setting says **In new chats**. **What I changed** shows only the settings that you changed. **Put back** gives one setting its first value again, and **Put everything back** does this for all of them. Pro shows more settings than Simple. The search also finds the pages that change something else, and it says so when AMC has no such switch, with the reason.
 
 Every setting has an address. `/console/settings#chat` opens a part, and `/console/settings#chat.effort` opens one setting.
 
@@ -79,7 +79,6 @@ The routes under `/api/v1/settings` work on the file of the signed-in person. No
 | `PATCH /api/v1/settings` | Changes some: `{"values":{"chat.effort":"high","look.glass":null}}`. `null` puts one back. When one value does not fit, nothing changes |
 | `DELETE /api/v1/settings` | Puts everything back. The body is `{"confirmed":true}` |
 | `GET /api/v1/settings/chat?provider=&model=&tools=` | What a new chat with this AI can choose, and what it starts with |
-
 | `GET /api/v1/policy/settings` | The settings of the workspace, with the signed file each one stands in |
 | `POST /api/v1/policy/settings` | An owner changes some of one file: `{"values":{"records.copy-warning":3},"seen":"<digest from the answer above>"}`. AMC answers 409 `WEAKER_NEEDS_YES` with a sentence when the change makes it less strict. `"confirmed":true` does it |
 

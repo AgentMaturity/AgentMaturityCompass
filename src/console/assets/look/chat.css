@@ -727,7 +727,7 @@
   }
 }
 
-/* ---- wishes of the person: from the system, or from Preferences in this browser ---- */
+/* ---- wishes of the person: from the system, or from Settings ---- */
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .c-you,

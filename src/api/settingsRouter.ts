@@ -24,7 +24,8 @@ export async function handleSettingsRoute(
   if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`)) return false;
   res.setHeader("cache-control", "no-store");
   if (!context.nativeTasks) { apiError(res, 503, "Open AMC in the browser and sign in."); return true; }
-  const person = browserPerson(context.nativeTasks.principalId);
+  // The browser of this computer has no account yet, so its choices stay in that browser.
+  const person = context.nativeTasks.admissionActor.thisComputer ? null : browserPerson(context.nativeTasks.principalId);
 
   /** Reads the words of a change and applies it, unless the sign-in ended while they were on their way: then the check has answered. */
   const change = async <T>(schema: z.ZodType<T>, apply: (own: string, input: T) => void): Promise<void> => {
@@ -36,9 +37,12 @@ export async function handleSettingsRoute(
   };
 
   try {
+    const query = new URL(req.url ?? "/", "http://amc.invalid").searchParams;
+    // A question that names something twice, or something that nothing here reads, is a mistake of the program that asks.
+    if (query.size !== (pathname === PREFIX ? 0 : new Set(query.keys()).size)) throw notUnderstood();
     if (pathname === PREFIX && method === "GET") apiSuccess(res, settingsView(person));
     else if (pathname === `${PREFIX}/chat` && method === "GET") {
-      const ai = oneAi.safeParse(Object.fromEntries(new URL(req.url ?? "/", "http://amc.invalid").searchParams));
+      const ai = oneAi.safeParse(Object.fromEntries(query));
       if (!ai.success) throw notUnderstood();
       apiSuccess(res, chatView(person, { ...ai.data, model: ai.data.model ?? null }));
     }

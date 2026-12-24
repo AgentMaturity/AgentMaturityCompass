@@ -734,7 +734,7 @@
   }
 }
 
-/* The same, chosen in Preferences for this browser. */
+/* The same, chosen in Settings. */
 [data-solid] .u-lock {
   background: rgb(10 14 12);
   -webkit-backdrop-filter: none;

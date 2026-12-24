@@ -116,7 +116,8 @@ function collectWords(): { what: string; large: boolean; ink: [number, number, n
   const found: ReturnType<typeof collectWords> = [];
   const add = (element: Element, what: string, { x, y, width: w, height: h }: DOMRect, colour: string, icon = false) => {
     if (w < 2 || h < 2 || x + w / 2 < 0 || y + h / 2 < 0 || x + w / 2 > innerWidth || y + h / 2 > innerHeight || element.closest(".sr")) return;
-    if (!element.contains(document.elementFromPoint(x + w / 2, y + h / 2))) return; // covered, or cut off by a list that scrolls
+    // Covered, or cut off by a list that scrolls. A word that only half shows counts when a person has scrolled to it.
+    if ([0.2, 0.5, 0.8].some((part) => !element.contains(document.elementFromPoint(x + w / 2, y + h * part)))) return;
     const { fontSize, fontWeight } = getComputedStyle(element);
     const size = Number.parseFloat(fontSize);
     found.push({ what: what.trim().slice(0, 40), large: icon || size >= 24 || (size >= 18.66 && Number(fontWeight) >= 700), ink: inkOf(colour), box: { x, y, w, h }, aside: icon ? 0.5 : 0.02 });

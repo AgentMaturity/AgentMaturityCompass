@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 
 import { SETTING_IDS } from "../../src/settings/register.js";
+import { SETTING_GROUPS } from "../../src/settings/settingTypes.js";
 import { changeSettings, resetSettings } from "../../src/settings/settingsStore.js";
 import { chatView, pageSettings, settingsView } from "../../src/settings/settingsView.js";
 import { installLayer } from "../helpers/managedLayer.js";
@@ -13,12 +14,12 @@ ownHome();
 const row = (id: string, person: string | null = PERSON) => settingsView(person).settings.find(setting => setting.id === id);
 
 describe("the settings of a person", () => {
-  test("every setting is there with its words, its value and where the value comes from, under groups that have one", () => {
+  test("every setting is there with its words, its value and where the value comes from, beside every group", () => {
     const view = settingsView(PERSON);
     expect(view).toMatchObject({ keeps: true, problem: null });
     expect(view.settings.map(({ id }) => id)).toEqual(SETTING_IDS);
     expect(view.groups.slice(0, 2)).toEqual([{ id: "look", title: "Look and reading", about: "How AMC looks to you." }, { id: "chat", title: "Chat", about: "How your chats work." }]);
-    expect(view.groups.map(({ id }) => id).filter(id => !view.settings.some(({ group }) => group === id))).toEqual([]);
+    expect(view.groups.map(({ id }) => id)).toEqual(Object.keys(SETTING_GROUPS));
     expect(row("look.glass")).toMatchObject({ group: "look", title: "See-through panels", value: true, from: "default", takesEffect: "At once", page: true, control: { kind: "switch", default: true } });
     expect(row("chat.effort")).toMatchObject({ value: "auto", from: "default", takesEffect: "In new chats", chat: true });
   });
@@ -68,7 +69,7 @@ test("a new chat shows each chat setting with what this AI takes of it", () => {
   changeSettings(PERSON, { "chat.effort": "high" });
   const effort = (provider: string, model: string | null, tools = "none", person: string | null = PERSON) => chatView(person, { provider, model, tools }).settings.find(({ id }) => id === "chat.effort");
   expect(chatView(PERSON, { provider: "stub", model: null, tools: "none" }).settings.every(({ chat }) => chat)).toBe(true);
-  expect(effort("anthropic", "claude-opus-5")).toMatchObject({ title: "How hard the AI thinks", value: "high", from: "you", offered: ["off", "low", "medium", "high", "max"] });
+  expect(effort("anthropic", "claude-opus-5")).toMatchObject({ title: "How hard the AI thinks", value: "high", from: "you", offered: ["off", "low", "medium", "high", "max"], takesEffect: "In new chats" });
   expect(effort("anthropic", "claude-opus-5", "none", null)).toMatchObject({ value: "auto", from: "default" });
   expect(effort("deepseek", "deepseek-chat")).toMatchObject({ value: "off", from: "ai", note: "DeepSeek can think only in a chat that uses a folder." });
 });

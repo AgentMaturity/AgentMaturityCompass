@@ -1,24 +1,20 @@
-import { apiGet, apiNativeRequest } from "./api.js";
+import { apiNativeRequest } from "./api.js";
 import { chosenHere } from "./choices.js";
 import { plainErrorText } from "./plainError.js";
 import { themeChoice } from "./shell.js";
-import { readApi } from "./hpKit.js";
 import { start } from "./look/frame.js";
 import { onReturn, stale } from "./self/reads.js";
-import { canMeasure } from "./preferences/facts.js";
+import { acts, asKept, changed, drawPart, followLook, open, readKept } from "./preferences/change.js";
 import { nameOf } from "./preferences/rows.js";
-import { acts, asKept, changed, drawPart, fillIn, followLook, open, placeAt, view } from "./preferences/view.js";
+import { placeAt, shown, view } from "./preferences/view.js";
 
 const root = document.documentElement;
 const choices = () => ({ theme: themeChoice(root.dataset), depth: root.dataset.depth });
-
-const version = () => apiGet("/api/v1/health").then(v => v.version, () => "");
-const configuration = () => readApi("/api/v1/config/status").catch(() => null);
-const backup = () => apiGet("/ops/backup/status").catch(() => null);
+const read = ({ load }, me) => load(me).catch(() => null);
 
 async function load({ me }) {
-  const settings = await apiNativeRequest("/api/v1/settings");
-  const state = { me, view: settings, here: me.settings ? {} : chosenHere(), origin: location.origin, ...choices(), version: me.thisComputer ? "" : await version() };
+  const [settings, kept] = await Promise.all([apiNativeRequest("/api/v1/settings"), me.thisComputer ? undefined : readKept()]);
+  const state = { me, view: settings, kept, data: {}, here: me.settings ? {} : chosenHere(), origin: location.origin, ...choices() };
   return { ...state, at: placeAt(state, location.hash), read: Date.now() };
 }
 
@@ -32,24 +28,27 @@ function goTo(api) {
   row?.scrollIntoView({ block: "center" });
 }
 
+/** Each part reads its data when it comes on the screen for the first time. */
+const asked = new Set();
+function readShown(api) {
+  for (const part of shown(api.state).parts) {
+    if (!part.load || asked.has(part.id)) continue;
+    asked.add(part.id);
+    void read(part, api.me).then((data) => api.draw({ data: { ...api.state.data, [part.id]: data && { ...api.state.data?.[part.id], ...data } } }));
+  }
+}
+
 let went = "";
 function mount(main, api) {
   if (api.state.signedOut) return undefined;
-  const update = () => {
-    api.set(choices());
-    if (!api.me?.thisComputer && api.state.depth === "pro" && api.state.config === undefined) {
-      api.set({ config: "loading" });
-      void configuration().then(config => fillIn(api, { config }));
-    }
-  };
   const observer = new MutationObserver(() => {
     const { theme, depth } = api.state;
-    update();
+    api.set(choices());
     if (!api.state.saving && (theme !== api.state.theme || depth !== api.state.depth)) followLook(api);
   });
   observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "data-theme-auto", "data-depth"] });
-  update();
-  const typed = ({ target }) => { if (target.id === "set-find") { api.set({ typed: target.value }); drawPart(api); } };
+  api.set(choices());
+  const typed = ({ target }) => { if (target.id === "set-find") { api.set({ typed: target.value }); drawPart(api); readShown(api); } };
   const chose = ({ target }) => { if (target.dataset?.setting) void changed(api, target)?.catch(error => { api.toast(plainErrorText(error), { stay: true }); asKept(target); api.draw(); }); };
   const moved = () => {
     open(api, { at: placeAt(api.state, location.hash), mine: false });
@@ -58,9 +57,9 @@ function mount(main, api) {
     head.focus({ preventScroll: true });
     head.scrollIntoView({ block: "nearest" });
   };
-  // The address does not change when a person comes back from a search to the part where they were.
+  // The address does not change when a person comes back from a search to the group where they were.
   const again = ({ target }) => { if (target.closest(".s-parts a")?.hash === location.hash) moved(); };
-  // On a phone the parts stand in one line that slides, and a new drawing starts at its left end.
+  // On a phone the groups stand in one line that slides, and a new drawing starts at its left end.
   const parts = main.querySelector(".s-parts"), now = parts.querySelector("[aria-current]");
   if (now) parts.scrollLeft += now.getBoundingClientRect().left - parts.getBoundingClientRect().left - 16;
   main.addEventListener("click", again);
@@ -68,18 +67,14 @@ function mount(main, api) {
   main.addEventListener("change", chose);
   addEventListener("hashchange", moved);
   if (went !== location.hash) { went = location.hash; goTo(api); }
-  // Without an account there are only this person's settings. The server keeps the rest for people with a name.
-  if (!api.me?.thisComputer && canMeasure(api.me) && !api.state.fetching && api.state.copy === undefined) {
-    api.set({ fetching: true });
-    void backup().then(copy => fillIn(api, { copy }));
-  }
+  readShown(api);
   const leave = api.me?.thisComputer ? () => undefined : onReturn(api, async me => {
-    const [current, copy, config, settings] = await Promise.all([
-      version(), canMeasure(me) ? backup() : null, api.state.depth === "pro" ? configuration() : undefined, apiNativeRequest("/api/v1/settings").catch(() => null)
-    ]);
-    if (!current || !settings || (!copy && api.state.copy) || (config === null && api.state.config))
-      return api.toast(stale(api.state.read), { stay: true });
-    api.draw({ version: current, copy, config, view: settings, studio: undefined, result: null, message: "", read: Date.now() });
+    const { parts } = shown(api.state);
+    const [settings, kept, ...data] = await Promise.all([apiNativeRequest("/api/v1/settings").catch(() => null), readKept(), ...parts.map((part) => part.load ? read(part, me) : {})]);
+    if (!settings || !kept || data.includes(null)) return api.toast(stale(api.state.read), { stay: true });
+    asked.clear(); // the parts that are not on the screen read again when they come back
+    for (const { id } of parts) asked.add(id);
+    api.draw({ view: settings, kept, data: Object.fromEntries(parts.map(({ id }, at) => [id, data[at]])), read: Date.now() });
   });
   return () => {
     leave();

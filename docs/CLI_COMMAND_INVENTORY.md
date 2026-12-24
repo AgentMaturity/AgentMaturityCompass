@@ -1264,8 +1264,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc settings` | Show and change how AMC looks and works for you | `--json` | - |
 | `amc settings get` | Show one setting with everything it can be | `--json` | - |
 | `amc settings list` | Show all settings, or the ones with these words | `--json` | - |
-| `amc settings reset` | Put one setting back, or all of them | `--all` | - |
-| `amc settings set` | Change one setting | - | - |
+| `amc settings reset` | Put one setting back, or all of your own | `--all`<br>`--yes` | - |
+| `amc settings set` | Change one setting | `--yes` | - |
 | `amc setup` | Setup wizard for the full-score path and Studio gateway | `--provider <name>`<br>`--auto`<br>`--non-interactive`<br>`--demo` | - |
 | `amc shell` | Interactive AMC session — natural language + commands | `--agent <id>`<br>`--no-color` | - |
 | `amc shield` | Threat detection and security scanning | - | - |

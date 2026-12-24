@@ -30,9 +30,9 @@ describe("the route by itself", () => {
   let signedIn = true;
   beforeEach(() => { signedIn = true; });
   /** One request as Studio hands it over, after sign-in and the browser checks. */
-  const send = async (method: string, path = "", body?: unknown, principalId: string | null = ME) => {
+  const send = async (method: string, path = "", body?: unknown, principalId: string | null = ME, thisComputer?: true) => {
     const { handled, status, headers, json } = await callRoute((pathname, verb, req, res) => handleSettingsRoute(pathname, verb, req, res,
-      { ...(principalId === null ? {} : { nativeTasks: { principalId } as NativeTaskApiContext }), revalidateAuthority: () => signedIn }), at.project, method, `/api/v1/settings${path}`, body);
+      { ...(principalId === null ? {} : { nativeTasks: { principalId, admissionActor: { thisComputer } } as NativeTaskApiContext }), revalidateAuthority: () => signedIn }), at.project, method, `/api/v1/settings${path}`, body);
     return { handled, status, headers, data: json?.data as Answer | undefined, code: (json as { code?: string } | undefined)?.code, error: json?.error };
   };
   const refused = async (...request: Parameters<typeof send>) => { const { status, code, error } = await send(...request); return [status, code, error]; };
@@ -62,6 +62,12 @@ describe("the route by itself", () => {
       for (const [method, body] of [["PATCH", { values: { "look.theme": "dark" } }], ["DELETE", { confirmed: true }]] as const)
         expect(await refused(method, "", body, nobody)).toEqual([403, "NO_PERSON", "Without an account AMC keeps no settings here. This browser can keep them."]);
     }
+    expect(existsSync(file())).toBe(false);
+  });
+
+  test("the browser of this computer without an account keeps its choices itself", async () => {
+    expect((await send("GET", "", undefined, ME, true)).data).toMatchObject({ keeps: false });
+    expect((await send("PATCH", "", { values: { "look.theme": "dark" } }, ME, true)).status).toBe(403);
     expect(existsSync(file())).toBe(false);
   });
 
@@ -96,8 +102,9 @@ describe("the route by itself", () => {
     expect(valueIn((await chat("?provider=anthropic&model=claude-opus-5&tools=none")).data, "chat.effort")).toEqual(["high", "you"]);
     expect(valueIn((await chat("?provider=deepseek&model=deepseek-chat&tools=none")).data, "chat.effort")).toEqual(["off", "ai"]);
     expect(valueIn((await chat("?provider=stub&tools=none")).data, "chat.effort")).toEqual(["auto", "default"]);
-    for (const wrong of ["", "?provider=anthropic", "?provider=Anthropic&tools=none", "?provider=anthropic&tools=all", "?provider=anthropic&model=&tools=none", `?provider=anthropic&model=${"x".repeat(201)}&tools=none`, "?provider=stub&tools=none&person=me"])
+    for (const wrong of ["", "?provider=anthropic", "?provider=Anthropic&tools=none", "?provider=anthropic&tools=all", "?provider=anthropic&model=&tools=none", `?provider=anthropic&model=${"x".repeat(201)}&tools=none`, "?provider=stub&tools=none&person=me", "?provider=stub&tools=none&tools=none"])
       expect(await refused("GET", `/chat${wrong}`), wrong).toEqual(NOT_UNDERSTOOD);
+    expect(await refused("GET", "?person=somebody")).toEqual(NOT_UNDERSTOOD);
   });
 
   test("another address, another way to ask, and Studio without chats", async () => {

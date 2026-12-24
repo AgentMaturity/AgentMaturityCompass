@@ -110,6 +110,18 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("start()", { timeout: 
     expect(await log(look)).toEqual(["load for owner", "render 1", "mount in MAIN"]);
   }));
 
+  test("a choice that the account cannot keep goes back, on its button and on the page, and the reason stays to be read", () => probe(async (look) => {
+    const { page: at, answers } = look, pressed = () => at.locator("[data-act=amc-look][aria-pressed=true]").innerText(), before = await at.evaluate(() => document.documentElement.dataset.theme);
+    await button(look, "You and your settings").click();
+    const usual = await pressed();
+    answers.chat.settings.refusal = { status: 409, code: "NOT_SAVED", error: "AMC could not save this." };
+    await button(look, usual === "Light" ? "Dark" : "Light").click();
+    await at.locator("#toast").getByText("AMC could not save this.").waitFor();
+    expect([await pressed(), await at.evaluate(() => document.documentElement.dataset.theme), answers.chat.settings.values]).toEqual([usual, before, null]);
+    await button(look, usual === "Light" ? "Dark" : "Light").click();
+    await expect.poll(() => answers.chat.settings.values).toEqual({ "look.theme": usual === "Light" ? "dark" : "light" });
+  }));
+
   test("a drawing keeps typed words, the caret, opened parts, the focus and the place on the page, and cleans up first", () => probe(async (look) => {
     await look.page.locator("#name").fill("Lena <b>");
     await look.page.locator("#long").fill("One\\nTwo");

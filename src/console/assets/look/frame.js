@@ -37,7 +37,7 @@ import { fill, html } from "./html.js";
 import { ico, word } from "./icons.js";
 import { btn, face } from "./kit.js";
 import { lightUp } from "./light.js";
-import { openMoreMenu, openPersonMenu } from "./menus.js";
+import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
 import { PLACES, workspaceName } from "./places.js";
 
 /** When a session ends, the frame empties every page. Decision pages handle their own cleanup. */
@@ -321,8 +321,8 @@ const frameActs = (api, frame, begin) => ({
   "amc-shut": shut,
   "amc-quiet": quiet,
   "amc-again": begin,
-  "amc-look": async (look) => { choose("amc-look", look); await keepChoices({ "look.theme": look }); },
-  "amc-detail": async (detail) => { choose("amc-detail", detail); await keepChoices({ "look.depth": detail }); },
+  "amc-look": (look) => pick("amc-look", "look.theme", look),
+  "amc-detail": (detail) => pick("amc-detail", "look.depth", detail),
   "amc-copy": (text, button) => copy(text, { button }),
   "amc-out": async () => {
     // Also when AMC did not answer: the page for signing in then says what is wrong.
@@ -335,4 +335,9 @@ const choose = (act, value) => {
   for (const button of document.querySelectorAll(`[data-act="${act}"]`)) {
     button.setAttribute("aria-pressed", String(button.dataset.val === value));
   }
+};
+/** The button shows the choice at once. When AMC could not keep it, the button goes back with the page. */
+const pick = async (act, id, value) => {
+  choose(act, value);
+  try { await keepChoices({ [id]: value }); } catch (error) { choose(act, choicesNow()[act]); throw error; }
 };

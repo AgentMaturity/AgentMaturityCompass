@@ -83,6 +83,7 @@ async function reply(request: IncomingMessage, response: ServerResponse, answers
   const instead = answers.instead?.(path, request.method ?? "GET") ?? false;
   if (instead === "gone") { request.socket.destroy(); return; }
   if (!instead && answers.me && /^\/api\/v1\/settings(?:\/|$)/.test(path)) { await answers.chat.settings.answer(request, response, path, url, hasAccount(answers)); return; }
+  if (!instead && answers.me && path === "/api/v1/policy/settings") { await answers.chat.settings.answerShared(request, response, answers.me.roles); return; }
   if (!instead && await answers.chat.answers(request, response, path, url)) return;
   const given = instead || answer(path, url, answers);
   if (given) {

@@ -2,7 +2,7 @@
  * Every personal setting of AMC, described once. The settings page, `amc settings`, the search, the API description and
  * docs/SETTINGS.md read it. A setting without a reader in the code fails tests/settings/register.test.ts.
  *
- * Settings of a workspace are not here: they stay in their signed files, and the page links to the place that changes them.
+ * What counts for everybody in a workspace is not here. It stands in the signed files of the workspace (keptSettings.ts).
  */
 import { CHAT_SETTINGS } from "./register/chat.js";
 import { LOOK_SETTINGS } from "./register/look.js";
