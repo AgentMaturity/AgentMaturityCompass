@@ -76,6 +76,7 @@ export function createNativeSandboxBash(options: {
   readonly scrubValues?: readonly string[];
   readonly onRun?: BashToolDeps["onRun"];
   readonly fullCapture?: BashToolDeps["fullCapture"];
+  readonly hasJobs?: BashToolDeps["hasJobs"];
   readonly record: (execution: ToolExecution, outcome: SandboxOutcome) => void;
   /** Records each egress proxy decision; without it a signed egress allowlist refuses the call. */
   readonly recordEgress?: (execution: ToolExecution, row: ShellEgressRow) => void;
@@ -83,7 +84,7 @@ export function createNativeSandboxBash(options: {
   const { workspace, record, recordEgress } = options;
   const scrubValues = Object.freeze([...(options.scrubValues ?? [])]);
   const admissions = new WeakMap<ToolExecution, NativeSandboxValidationPermit>();
-  const tool: ToolDefinition = Object.freeze(bashTool({ scrubValues, onRun: options.onRun, fullCapture: options.fullCapture, runConfined: async (execution, command, timeoutMs, cwd, capture) => {
+  const tool: ToolDefinition = Object.freeze(bashTool({ scrubValues, onRun: options.onRun, fullCapture: options.fullCapture, hasJobs: options.hasJobs, runConfined: async (execution, command, timeoutMs, cwd, capture) => {
     const permit = admissions.get(execution);
     admissions.delete(execution);
     const admission = permit && permits.get(permit);

@@ -152,6 +152,7 @@ export function toolEvidenceFor(execution: RecordedToolCall, outcome: ToolOutcom
     parentToken: execution.parentToken,
     callId: execution.callId,
     ...(execution.ownerStep === undefined ? {} : { ownerStep: execution.ownerStep }),
+    ...(outcome.beside === undefined ? {} : { beside: outcome.beside }),
     // The record this call ran (or was refused) under, on every row (P1-02).
     ...(execution.authorization === undefined ? {} : {
       authorizationId: execution.authorization.authorizationId,

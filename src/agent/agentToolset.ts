@@ -481,7 +481,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const fullCapture = fullCaptures({ workspace, sessionId: () => options.sessionId, skip: execution => background.ownsShell(execution), writer: () => recorder?.retainOversizeInput === undefined ? null : recorder as FullCaptureWriter });
   if (shell.decision === "confined") registry.define(createNativeSandboxBash({
     workspace,
-    scrubValues, fullCapture,
+    scrubValues, fullCapture, hasJobs: background.offered,
     onRun: onShellRun,
     // The per-call refusal stays: availability at composition is a prerequisite, not proof.
     onOutput: (execution, _stream, text) => background.outputShell(execution, text),

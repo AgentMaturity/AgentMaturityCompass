@@ -119,6 +119,8 @@ export class TurnChecks {
     const now = computeTurnVerification(this.session.readEvents(), turn,
       { setting: this.setting, backgroundWork: tools.hasBackgroundWork?.() === true, finishErrored: false });
     if (now.status !== "changed-unchecked" || !CHECKABLE_REASONS.has(now.reason ?? "")) return null;
+    // A server that runs on from an earlier turn starts no check when this turn changed nothing, or when one ran already.
+    if (now.reason === "background-work-running" && (now.changes === 0 || now.checkEventId !== null)) return null;
     const round = this.runs++;
     const check = new NativeValidationTurn({ session: this.session, tools, plan: this.plan, turn, signal, abandonGraceMs: this.abandonGraceMs, ...(round === 0 ? {} : { round }) });
     try { await check.run(step); } finally { check.finish(signal.aborted ? "cancelled" : "turn-ended"); }

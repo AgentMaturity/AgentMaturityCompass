@@ -8,6 +8,8 @@ On a Mac, tools such as `tsx` can use socket files in the temporary folder of th
 
 Commands cannot change Git's hooks and settings, what these settings name, or the folders from which an editor or another assistant starts programs. They can still commit, branch, merge and stash. When a folder holds no name for commits, AMC says what to type. A rebase that a command left unfinished is named. A rule against `git push` also stops `git -C . push`.
 
+An AI can start a command that runs on, such as a development server or a long build, while it goes on changing files. One question starts it, it may run for up to 2 hours, and the checks after a change run beside it.
+
 In `amc chat`, a line that begins with `!` runs a command of your own inside the same fence, and its output goes along with your next message. With `!!` it stays out of the chat. `amc sandbox try -- npm test` does it from your shell. `amc sandbox try` and the button **Try the fence** under Settings run three harmless commands and show what the fence stopped. New route `POST /api/v1/fence/try`, which takes no command.
 
 freeze-exception: SH-UI - `amc sandbox try` Try the fence around commands: three fixed tries, or a command of your own after --.

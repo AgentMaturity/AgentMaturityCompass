@@ -153,7 +153,7 @@ describe("what it inherits from the substrate", () => {
     const outcome = await h.run({ command: "sleep 30", timeoutMs: 300 });
 
     expect(outcome.timedOut, "orthogonal to the exit code, as everywhere else").toBe(true);
-    expect(outcome.output).toContain("killed after 300ms");
+    expect(outcome.output).toContain("stopped after 0.3 seconds");
     expect(outcome.ok, "a timed-out command is not a success").toBe(false);
   });
 
