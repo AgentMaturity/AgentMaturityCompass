@@ -58,8 +58,8 @@ function fixedValues(): Readonly<Record<string, SettingValue>> {
 /** Default, then these values, then the organisation's. A value that does not fit its setting counts as not there. */
 export function settingsFrom(values: Readonly<Record<string, SettingValue>>, fixed: Readonly<Record<string, SettingValue>> = fixedValues()): Pick<Settings, "get" | "source"> {
   const find = (id: SettingId): readonly [SettingSource, SettingValue | null] => {
-    const { control } = SETTINGS[id];
-    if (fits(control, fixed[id])) return ["organisation", fixed[id]];
+    const { control, once }: Setting = SETTINGS[id];
+    if (!once && fits(control, fixed[id])) return ["organisation", fixed[id]];
     return fits(control, values[id]) ? ["you", values[id]] : ["default", control.default];
   };
   return { get: <K extends SettingId>(id: K) => find(id)[1] as ValueOf<K>, source: id => find(id)[0] };
@@ -78,7 +78,7 @@ export function settingsOf(person: string | null, options: PersonalFileOptions =
 
 /** The setting behind a name a person typed or a page sent. */
 export function knownSetting(id: string): SettingId {
-  if (!isSettingId(id)) throw new SettingsError("SETTING_UNKNOWN", 404, `AMC has no setting ${id}.`);
+  if (!isSettingId(id) || settingAt(id).once) throw new SettingsError("SETTING_UNKNOWN", 404, `AMC has no setting ${id}.`);
   return id;
 }
 

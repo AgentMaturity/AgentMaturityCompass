@@ -9,7 +9,7 @@ import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from
 import { approvalUpdates, type ApprovalNotice, answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, planPassStopWords, restingError,
   stopOutcomeWords, workspaceToolBlockers } from "./nativeTaskGuidance.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
-import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput,
+import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, inputBytes, dispatchNativeTaskInput,
   nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, type PreparedNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES } from "./nativeTaskInput.js";
 import { sessionSpillCap } from "../session/sessionPayloadCap.js";
 import { resolve } from "node:path";
@@ -28,6 +28,7 @@ import { verificationNotice } from "./nativeTaskVerdict.js";
 import { nativeTaskSealing } from "./nativeTaskSealing.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { chatProgram } from "./nativeTaskLaunch.js";
+import { assertPrivateInput, checkedPrivate } from "./nativeTaskPrivate.js";
 import { settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
@@ -523,12 +524,15 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           task.trial?.approvedPlan && task.trial.projectId === trial.binding.projectId))
           throw new NativeTaskServiceError("APPROVED_EXAMPLE_BUSY", 409, "This project is already running an example. Wait for it to finish.");
         if (tasks.length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
+        const ai = { provider: input.provider, model: input.model ?? null, tools: input.tools };
+        const chosen = actor.pageChat ? checkedPrivate(workspace, actor.principalId, ai, settingsForChat(actor.principalId, ai, input.settings)) : {};
+        assertPrivateInput(workspace, chosen, inputBytes(preparedInput));
         const now = Date.now();
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
           ...(!trial && !source && !input.detached && input.tools === "workspace" ? folderChatMode(workspace, actor) : {}),
           ...(admittedNames ? { toolNames: admittedNames } : {}),
-          ...(actor.pageChat ? settingsForChat(actor.principalId, { provider: input.provider, model: input.model ?? null, tools: input.tools }, input.settings) : {}),
+          ...chosen,
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
@@ -628,6 +632,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         assertToolPin(entry.descriptor);
         preparedInput = prepareNativeTaskInput(input, entry.descriptor.provider);
         assertQueuedInputWithinCap(preparedInput, queuedInputCap());
+        assertPrivateInput(workspace, entry.descriptor, inputBytes(preparedInput));
         const signal = await wake(actor, entry);
         checkStart(entry, signal);
       }

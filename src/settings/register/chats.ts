@@ -2,6 +2,10 @@ import type { Setting } from "../settingTypes.js";
 
 /** How the list of chats looks (src/console/assets/chat/list.js). */
 export const CHATS_SETTINGS = {
+  "chat.private": {
+    group: "chat", title: "Private chat", help: "The words of the chat go when you end it. AMC keeps a signed line that it took place.",
+    chat: true, once: true, takesEffect: "chat", control: { kind: "switch", default: false }
+  },
   "list.order": {
     group: "chat", title: "Order of your chats", help: "How AMC sorts the list of your chats. Pinned chats stand at the top in every order.",
     find: "sort group list pin branches", pro: true, page: true, takesEffect: "now",

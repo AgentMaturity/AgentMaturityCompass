@@ -115,9 +115,10 @@ export type PreparedNativeTaskInput =
   | { readonly kind: "image"; readonly parts: readonly QueuedNativeInputPart[] }
   | { readonly kind: "audio"; readonly parts: readonly QueuedNativeAudioPart[] };
 
+export const inputBytes = (input: PreparedNativeTaskInput): number =>
+  Buffer.byteLength(input.kind === "text" ? input.text : input.kind === "image" ? encodeNativeOrderedInput(input.parts) : encodeNativeAudioInput(input.parts), "utf8");
 export function assertQueuedInputWithinCap(input: PreparedNativeTaskInput, cap: number): void {
-  const encoded = input.kind === "text" ? input.text : input.kind === "image" ? encodeNativeOrderedInput(input.parts) : encodeNativeAudioInput(input.parts);
-  const bytes = Buffer.byteLength(encoded, "utf8");
+  const bytes = inputBytes(input);
   if (bytes > cap) throw new NativeTaskServiceError("INPUT_TOO_LARGE", 413, `The task input is ${bytes} bytes once queued, above the ${cap}-byte limit for one queued input (the smaller of the ${NATIVE_TASK_MAX_PARTS_BYTES}-byte prompt frame bound and retention.maxBlobBytes in .amc/ops-policy.yaml). Nothing was admitted. Attach smaller media or split the input across turns; an operator can raise the policy limit by editing retention.maxBlobBytes in .amc/ops-policy.yaml and re-signing it with amc ops sign.`);
 }
 

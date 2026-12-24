@@ -119,6 +119,11 @@ export async function handleNativeTasksRoute(
       const input = await bodyJsonSchema(req, startSchema);
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Ask the owner to check its signatures before starting a chat.");
+      if (input.settings?.["chat.private"]) {
+        const { directChatSession } = await import("../studio/chatDraft.js");
+        if (context.revalidateAuthority?.() === false) return true;
+        if (!directChatSession(req, native)) { apiError(res, 403, "Sign in on this computer to start a private chat. Only there AMC can end it.", "CHAT_PRIVATE"); return true; }
+      }
       const actor = actorFor(context.workspace, native, input.agentId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools, detached: input.detached });
       apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
