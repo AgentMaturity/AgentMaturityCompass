@@ -1,7 +1,7 @@
-import { closeSync, constants, existsSync, fstatSync, mkdtempSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { NAMESPACE_FLAGS, bwrapBackend, bwrapCommandExit, linuxSocketDenyFilter, unconsumedFds } from "../sandbox/bwrapBackend.js";
+import { NAMESPACE_FLAGS, bwrapBackend, bwrapCommandExit, linuxSocketDenyFilter, pinMountSource, unconsumedFds } from "../sandbox/bwrapBackend.js";
 import { rootOwnedDirectories } from "../sandbox/rootOwnedPath.js";
 import { outermost, refuseWhatLeadsOutside, within, writeGrantAtOnce } from "../sandbox/writeGrant.js";
 import { afterCommand, closedMounts, closedPlacesAtOnce, type ClosedPlaces } from "../sandbox/closedPlaces.js";
@@ -94,14 +94,9 @@ export function prepareNativePtyLaunch(cwd: string, policy: SandboxPolicy, cols:
     descriptors.push(openSync(filterPath, constants.O_RDONLY));
     const argv = ["/usr/bin/bwrap", ...NAMESPACE_FLAGS, "--json-status-fd", "3", "--seccomp", "4", "--dev", "/dev", "--tmpfs", "/tmp", "--chmod", "1777", "/tmp"];
     const bind = (path: string, writable: boolean): string => {
-      const canonical = realpathSync(path);
-      const fd = openSync(canonical, constants.O_RDONLY | constants.O_NOFOLLOW);
-      descriptors.push(fd);
-      if (readlinkSync(`/proc/self/fd/${fd}`) !== canonical) throw new Error("Terminal mount source changed during admission.");
-      const info = fstatSync(fd);
-      if (!info.isFile() && !info.isDirectory()) throw new Error("Invalid terminal mount source.");
+      const source = pinMountSource(path, descriptors);
       argv.push(writable ? "--bind-fd" : "--ro-bind-fd", String(descriptors.length + 2), path);
-      return `/proc/self/fd/${fd}/.`;
+      return source;
     };
     for (const root of RUNTIME_ROOTS) if (existsSync(root)) bind(root, false);
     for (const file of RUNTIME_FILES) if (existsSync(file)) bind(file, false);
