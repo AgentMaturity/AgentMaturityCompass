@@ -135,6 +135,10 @@ A new workspace only tries out calls that reach the network, so a web page does 
 - Going live, security settings, money, taking data out and access have no button here. They change in the signed file only, and AMC refuses them over the API as well.
 - A kind that your organisation forbids on this computer stays closed.
 
+### Choose which acts need a signature
+
+**House rules**, **Signatures**, in **Pro**, lists every kind of act. An act with a tick needs a yes with a password and a written meaning, for example "Approval" or "Review". An owner at this computer can add acts there. Taking a signature away needs the terminal: `amc esign policy install`. See [Electronic signatures](ELECTRONIC_SIGNATURES.md).
+
 ### Choose who can decide
 
 An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. What you do not change stays as it is: a new time leaves the number and the people alone.

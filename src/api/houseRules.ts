@@ -6,6 +6,7 @@ import { approvalPolicyPath, defaultApprovalPolicy, loadVerifiedApprovalPolicy }
 import type { ApprovalClassPolicy } from "../approvals/approvalPolicySchema.js";
 import { peopleStayDifferent } from "./houseApproval.js";
 import { actionPolicyPath, verifiedActionPolicy } from "../governor/actionPolicyStore.js";
+import { signatureRules } from "../esign/esignPolicyPage.js";
 import { ruleKinds } from "../governor/ruleKinds.js";
 import { inspectToolhubContext } from "../toolhub/toolContext.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
@@ -92,7 +93,7 @@ function snapshot(workspace: string) {
     mode: firewall.integrity !== "trusted" || !firewall.policy ? null : firewall.policy.enabled ? firewall.policy.mode : "disabled" };
   const action = verifiedActionPolicy(workspace) ? "signed" : unavailable(actionPolicyPath(workspace));
   const destinations = places(workspace);
-  return { limits: budget, approvals: approval, tools, places: destinations, filter, ruleSet: lastRuleSet(workspace), kinds: ruleKinds(workspace),
+  return { limits: budget, approvals: approval, tools, places: destinations, filter, ruleSet: lastRuleSet(workspace), kinds: ruleKinds(workspace), signatures: signatureRules(workspace),
     files: [
       { path: ".amc/budgets.yaml", state: budget.state, signWith: "amc budgets sign" },
       { path: ".amc/approval-policy.yaml", state: approval.state, signWith: null },

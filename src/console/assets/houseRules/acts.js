@@ -10,6 +10,7 @@ import { actions, editor, review } from "../self/policy.js";
 import { close } from "../self/parts.js";
 import { issue, houseRules, stillHere, workspace } from "../self/reads.js";
 import { previewKind, signKind } from "./kinds.js";
+import { addSignatures, previewSignatures } from "./signatures.js";
 import { change, limits, rules, validDiff } from "./facts.js";
 
 
@@ -154,6 +155,8 @@ export const acts = {
   saveRule: write(saveRule),
   previewKind: write(previewKind),
   signKind: write(async (_, api) => { const message = await signKind(api); if (message) api.draw({ ...await load(api), message }); }),
+  previewSignatures: write((_, api, form) => previewSignatures(api, form)),
+  addSignatures: write(async (_, api, form) => { const message = await addSignatures(api, form); if (message) api.draw({ ...await load(api), message }); }),
   allowSmall: write(async (_, api, form) => { const message = await allowSmall(form); if (message) api.draw({ ...await load(api), message }); }),
   endSmall: write(async (id, api) => { const message = await endSmall(id); api.draw({ ...await load(api), message }); }),
   async pill(key, _, api) {

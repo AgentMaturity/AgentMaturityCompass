@@ -17,6 +17,7 @@ export function consoleReportOperations(): Paths {
       data: object({ evaluatedAt: text, person: { type: ["object", "null"] }, sources: object({}), problems: items, items }), responses: invalid },
     { method: "GET", path: "/console/house-rules", summary: "Read signed workspace rules and the last rule set",
       data: object({ limits: object({}), approvals: object({}), tools: object({}), places: object({}), filter: object({}),
+        signatures: { ...object({}), description: "Which acts need a signature, with which words and roles, and where these rules were last set." },
         kinds: { type: ["array", "null"], items: object({}), description: "The nine kinds of action: what a yes leads to, and the note beside the rule. Null: AMC cannot check the signed rules." },
         ruleSet: { type: ["object", "null"] }, files: items }, ["limits","approvals","tools","places","filter","ruleSet","kinds","files"]) },
     { method: "GET", path: "/console/evolve/runs", summary: "Review recent improvement trials and pending proposals",

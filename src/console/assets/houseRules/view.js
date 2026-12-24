@@ -10,6 +10,7 @@ import { smallChangesPart } from "../approvals/smallChanges.js";
 import { markedPaper } from "../make/switchOn.js";
 import { aiPaper, whereOf } from "../make/switchView.js";
 import { kindsPart } from "./kinds.js";
+import { signaturesPart } from "./signatures.js";
 import { aiRequestText, aiStatus, common, destinations, integrity, lastSet, limitRows, priceWarning, rules, toolsText, traffic } from "./facts.js";
 
 const edit = s => owner(s.me) && !s.readOnly;
@@ -118,6 +119,7 @@ export function view(s) {
       ${canEdit && policy?.state === "missing" && btn("Set up approval rules", { act: "setup" })}</section>
     ${smallChangesPart(s.small, canEdit)}
     ${kindsPart(s.house?.kinds, canEdit)}
+    ${signaturesPart(s.house?.signatures, canEdit)}
     <section class="pro block">${rows.length > 0 && html`<h2>Every limit for one agent</h2>
     <div class="card">${table(["Limit","A day","A minute"],rows)}</div>`}<h2>Files</h2>${files(s)}</section>
     ${cmd("amc policy controls","Rules for actions, approvals and text checks.")}

@@ -26,6 +26,8 @@ In House rules, an owner who changes how long a question waits changes nothing e
 
 A question says how it went before: "You allowed this same command 5 times in this folder in the last 30 days. The last time it ended without an error, 12 minutes ago." Approvals shows owners which commands always got a yes, and under Pro how answers were given: how many, how many a no, and how many came too fast to read the question.
 
+House rules shows under Pro which acts need a signature: a yes with a password and a written meaning. An owner can ask for one more there. Taking one away still needs the terminal.
+
 freeze-exception: SH-UI - `amc approvals` Answer what an agent asks, one question after the other.
 
 freeze-exception: SH-UI - `amc approvals allowed` See what runs without a question in this folder, and end it.
