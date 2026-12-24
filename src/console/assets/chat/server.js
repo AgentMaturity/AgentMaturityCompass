@@ -133,7 +133,8 @@ export const begin = (body) => change(CHATS, { ...body, agentId: agent() });
 /** turn, cancel, release, resume, verify, archive, fork, forget: all of them name the state that the page has seen. */
 export const act = (task, name, more) => change(`${CHATS}/${task.taskId}/${name}?${AGENT}`, { expectedRevision: task.revision, ...more });
 export const rename = (task, title) => change(`${CHATS}/${task.taskId}/title?${AGENT}`, { title });
-export const rows = async (id) => (await apiNativeRequest(`${CHATS}/${id}/timeline?${AGENT}`)).events;
+/** The rows of the record of a chat, and what the whole chat cost: { events, cost }. */
+export const rows = (id) => apiNativeRequest(`${CHATS}/${id}/timeline?${AGENT}`);
 export const liveAddress = (id) => withBase(id.startsWith("program:") ? programPath(id) + "/live" : `${CHATS}/${id}/live?${AGENT}`);
 
 /* What AMC learns next. These two are the only places that know whether it is there. */

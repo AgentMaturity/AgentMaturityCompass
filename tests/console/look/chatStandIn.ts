@@ -35,16 +35,17 @@ export interface Say {
   readonly heldAt?: number;
   /** The answer stops after so many characters, until the test calls goOn(). */
   readonly waitAt?: number;
+  /** What the provider's list says that it cost, as AMC puts it into the record. */
   readonly costUsd?: number;
 }
 type Words = Exclude<LiveEvent, { event: "idle" }>;
-type ChatEvent = NativeTaskEvent & { at?: number; provider?: string; model?: string; costUsd?: number | null };
+type ChatEvent = NativeTaskEvent & { at?: number; provider?: string; model?: string };
 export type ChatView = NativeTaskView & { title?: string; continuedBy?: string };
 
 export interface Chat {
   view: ChatView;
   events: ChatEvent[];
-  ends: { turn: number; at: number }[];
+  ends: { turn: number; at: number; from?: number; costUsd?: number | null }[];
   /** The words of the answer that is being written. */
   words: string;
   held: boolean;
@@ -122,7 +123,7 @@ export class ChatStandIn {
     const chat: Chat = { view: this.#view({ provider: "anthropic", createdAt: at, updatedAt: at, state: "released", ...patch }), events: [], ends: [], words: "", held: false, readers: new Set() };
     for (const [index, text] of talk.entries()) {
       this.#event(chat, index % 2 === 0 ? "user" : "assistant", text, at + index * 1000);
-      if (index % 2 === 1) chat.ends.push({ turn: (index + 1) / 2, at: at + index * 1000 });
+      if (index % 2 === 1) chat.ends.push({ turn: (index + 1) / 2, at: at + index * 1000, from: at + (index - 1) * 1000 });
     }
     const turns = Math.ceil(talk.length / 2);
     this.#set(chat, { updatedAt: at, revision: Math.max(turns, 1), turnEndReason: patch.turnEndReason ?? "complete", title: patch.title ?? firstWords(talk[0] ?? "") });
@@ -149,9 +150,9 @@ export class ChatStandIn {
     chat.view = { ...chat.view, canResume: state === "released" && chat.events.length > 0, updatedAt: Date.now(), ...patch, nextCursor: chat.events.length };
   }
 
-  #event(chat: Chat, kind: "user" | "assistant", text: string, at = Date.now(), costUsd: number | null = null): void {
+  #event(chat: Chat, kind: "user" | "assistant", text: string, at = Date.now()): void {
     const { provider, model } = chat.view;
-    const more = kind === "user" ? {} : { recordId: id(), ...(this.later && { at, provider, model: model ?? undefined, costUsd }) };
+    const more = kind === "user" ? {} : { recordId: id(), ...(this.later && { at, provider, model: model ?? undefined }) };
     chat.events.push({ cursor: chat.events.length + 1, kind, text, evidence: "committed", ...more } as ChatEvent);
   }
 
@@ -165,7 +166,7 @@ export class ChatStandIn {
 
   async #write(chat: Chat, question: string): Promise<void> {
     const turn = chat.view.revision;
-    const { text, end = "complete", code, returnsAt, pace = 15, piece = 12, heldAt, waitAt, costUsd = null } = this.say(question, chat.view);
+    const { text, end = "complete", code, returnsAt, pace = 15, piece = 12, heldAt, waitAt, costUsd = null } = this.say(question, chat.view), from = Date.now();
     let stopped = false, waited = false;
     chat.goOn = undefined;
     chat.stop = () => { stopped = true; chat.goOn?.(); };
@@ -190,8 +191,8 @@ export class ChatStandIn {
     if (stopped) await wait(30);
     chat.held = false;
     const said = stopped ? chat.words : text;
-    if (said) this.#event(chat, "assistant", said, Date.now(), costUsd);
-    chat.ends.push({ turn, at: Date.now() });
+    if (said) this.#event(chat, "assistant", said, Date.now());
+    chat.ends.push({ turn, at: Date.now(), from, costUsd });
     const failed = !stopped && (end === "error" || end === "interrupted");
     this.#set(chat, {
       state: failed ? "failed" : "idle", turnEndReason: stopped ? "cancelled" : end,
@@ -369,8 +370,11 @@ export class ChatStandIn {
   #read(chat: Chat, action: string, url: URL, request: IncomingMessage, response: ServerResponse, done: (status: number, data: unknown) => void): void {
     if (action === "live") return this.#listen(chat, request, response);
     if (action === "timeline") {
-      const events = chat.ends.flatMap(({ turn, at }) => [{ index: turn * 6, type: "turn/end", ts: at, eventHash: id() }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
-      return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "not-needed" });
+      const paid = chat.ends.flatMap(({ costUsd }) => (typeof costUsd === "number" ? [costUsd] : []));
+      const cost = { usd: paid.length > 0 ? paid.reduce((sum, usd) => sum + usd, 0) : null, estimate: paid.length > 0, unpriced: chat.ends.length - paid.length };
+      const events = chat.ends.flatMap(({ turn, at, from = at, costUsd }) => [{ index: turn * 6 - 1, type: "turn/start", ts: from, eventHash: id() },
+        { index: turn * 6, type: "turn/end", ts: at, eventHash: id(), ...(typeof costUsd === "number" && { cost: { usd: costUsd, estimate: true } }) }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
+      return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "none-flagged", cost });
     }
     const cursor = Number(url.searchParams.get("cursor") ?? 0);
     return done(200, { task: this.#shown(chat), events: chat.events.slice(cursor), truncated: false });

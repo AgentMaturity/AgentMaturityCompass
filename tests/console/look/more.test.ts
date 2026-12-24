@@ -2,6 +2,7 @@ import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { canChange } from "../../../src/console/assets/chat/turns.js";
 import { CLAUDE, GPT, HOURS, MEDICINE, QWEN, SHORT, clinic, withChat } from "./clinic.js";
+import { SettingsStandIn } from "./settingsStandIn.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
 /** What a person can do with an answer and with a chat, beside asking the next question. */
@@ -255,6 +256,42 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       await expect.poll(async () => (await field(page).inputValue()).length).toBe(LONG.length);
     }, { chats, options: { viewport: { width, height: 844 }, colorScheme } });
   });
+
+  for (const [width, colorScheme] of [[1440, "dark"], [390, "light"]] as const) test(`each answer says how long it took and what it cost, and the menu what the chat cost: ${width} ${colorScheme}`, () => {
+    const usage = { scope: "recorded-session", status: "recorded", issueCount: 0, requests: 2, syntheticRequests: 0, reportedRequests: 2, completeRequests: 2, unreportedRequests: 0, pendingRequests: 0,
+      totals: Object.fromEntries([["inputTokens", 12_000], ["outputTokens", 2300], ["cacheReadTokens", 0], ["cacheWriteTokens", 0], ["reasoningTokens", 0]].map(([field, observedTokens]) => [field, { reportedRequests: 2, observedTokens }])) };
+    const chats = clinic({ say: () => ({ text: "A made-up answer.", costUsd: 0.04 }) });
+    chats.add(["How many letters?", "Twelve."], { provider: "anthropic", model: "claude-opus-5-6", usage: usage as never });
+    return withChat(browser, async ({ page }) => {
+      const meta = (at: number) => page.locator(".c-turn").nth(at).locator(".c-meta");
+      await expect.poll(() => meta(0).innerText()).toMatch(/\d\d:\d\d\s*1 second\s*Recorded/);
+      for (const text of ["And tomorrow?", "And on Sunday?"]) {
+        await field(page).fill(text);
+        await field(page).press("Enter");
+        await complete(page);
+      }
+      await expect.poll(() => meta(2).innerText()).toMatch(/(?:under a second|\d seconds?)\s*about \$0\.04\s*Recorded/);
+      expect(await meta(1).innerText()).toContain("about $0.04");
+      expect(await meta(0).innerText()).not.toContain("$");
+      await picture(page, `line-cost-${width}-${colorScheme}`);
+      await press(page, "Name, save or remove this chat");
+      expect(await box(page).locator(".c-sum").innerText()).toBe("This chat so far: at least about $0.08.");
+      await picture(page, `menu-cost-${width}-${colorScheme}`);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => { document.documentElement.dataset.depth = "pro"; });
+      await press(page, "Name, save or remove this chat");
+      expect(await box(page).locator(".c-sum").innerText()).toBe("This chat so far: at least about $0.08. 12,000 tokens in, 2,300 out.");
+    }, { chats, options: { viewport: { width, height: 844 }, colorScheme } });
+  });
+
+  for (const [id, gone, stays] of [["look.line-time", ".c-took", ".c-cost"], ["look.line-cost", ".c-cost", ".c-took"]] as const) test(`the setting ${id} takes its part out of the line`, () => withChat(browser, async ({ page }) => {
+    await field(page).fill("And tomorrow?");
+    await field(page).press("Enter");
+    await complete(page);
+    await last(page).locator(stays).waitFor();
+    expect(await last(page).locator(gone).isVisible()).toBe(false);
+    expect(await last(page).locator(gone).count()).toBe(1);
+  }, { chats: clinic({ say: () => ({ text: "A made-up answer.", costUsd: 0.04 }), settings: new SettingsStandIn({ values: { [id]: false } }) }) }));
 
   test("another name stands in the head and in the list", () => withChat(browser, async ({ page }) => {
     await press(page, "Name, save or remove this chat");

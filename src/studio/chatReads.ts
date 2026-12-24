@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import { projectNativeCost } from "../budgets/nativeCostProjection.js";
+import type { EvidenceEvent } from "../types.js";
 import { canonicalImportRefusal } from "../prompt/context/instructionImports.js";
 import type { SearchResult, SearchWorkerInput } from "../tools/builtin/grepWorker.js";
 import { searchInWorker } from "../tools/builtin/searchTools.js";
@@ -36,4 +38,34 @@ export async function folderFiles(workspace: string,
     await new Promise(resolve => setImmediate(resolve)); // an answer that is being written goes on meanwhile
   }
   return { files, more: remarks.some(line => !line.startsWith("[amc: no files match")) };
+}
+
+/** What the requests of an answer or of a whole chat cost. estimate: at least one price comes from a price list and not from the provider. */
+export interface ReadCost { readonly usd: number; readonly estimate: boolean }
+/** unpriced: requests without a known price. They are not in the sum, so with one of them the sum is only a lower end. */
+export interface ChatCost { readonly usd: number | null; readonly estimate: boolean; readonly unpriced: number }
+
+/**
+ * The cost of each answer, by the id of its turn/end, and of the whole chat. It takes all rows of the record, not a cut list.
+ * An answer has no cost when one of its requests has no known price: an unknown price is not zero. A request between two answers
+ * counts only for the chat.
+ */
+export function costsOf(rows: readonly EvidenceEvent[], sessionId: string): { answers: ReadonlyMap<string, ReadCost>; chat: ChatCost } {
+  const cost = projectNativeCost(rows, sessionId);
+  const prices = new Map(cost.requests.map(request => [request.headerEventId, request]));
+  const answers = new Map<string, ReadCost>(), estimated = (basis: string) => basis === "catalog-estimate";
+  let open: typeof cost.requests[number][] | null = null;
+  for (const { id, event_type: type, session_id: session } of rows) {
+    if (session !== sessionId) continue;
+    const price = type === "request/header" ? prices.get(id) : undefined;
+    if (type === "turn/start") open = [];
+    else if (price) open?.push(price);
+    else if (type === "turn/end") {
+      if (open?.length && open.every(({ attributedCostUsd }) => attributedCostUsd !== null))
+        answers.set(id, { usd: open.reduce((sum, { attributedCostUsd }) => sum + attributedCostUsd!, 0), estimate: open.some(({ costBasis }) => estimated(costBasis)) });
+      open = null;
+    }
+  }
+  return { answers, chat: { usd: cost.attributedSubtotalUsd, estimate: cost.requests.some(({ costBasis }) => estimated(costBasis)),
+    unpriced: cost.requests.filter(({ attributedCostUsd }) => attributedCostUsd === null).length } };
 }

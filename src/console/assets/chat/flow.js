@@ -11,7 +11,7 @@ import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
 import { webAccess, withWork, workingRules } from "./setup.js";
 import { chatLocation } from "./taskAddress.js";
-import { alive, timesOf, turnsOf } from "./turns.js";
+import { alive, endsOf, timesOf, turnsOf } from "./turns.js";
 
 /* ---- the state, and what is drawn of it ---- */
 
@@ -22,8 +22,8 @@ const asked = ({ text, files, ai: { provider, model, helperId } }) => ({
 
 /** The state of the page as the parts draw it: the turns of the open chat, and whether somebody writes in it. */
 export function now(state) {
-  const { open, chat, sent, times, fail } = state, task = chat?.task ?? null, mine = sent?.open === open;
-  const all = (chat ? turnsOf(chat.events, task) : []).map((turn, index) => ({ ...turn, at: turn.at ?? times[index] ?? null }));
+  const { open, chat, sent, times, ends = [], fail } = state, task = chat?.task ?? null, mine = sent?.open === open;
+  const all = (chat ? turnsOf(chat.events, task) : []).map((turn, index) => ({ ...turn, at: turn.at ?? times[index] ?? null, ...ends[index] }));
   // Another AI answers the last question once more: until AMC has the copy of the chat, the old try does not count.
   const told = mine && !sent.there ? all.slice(0, sent.before) : all;
   const waits = Boolean(mine && told.length <= sent.before), busy = (waits && !fail && !state.pending) || writing(task);
@@ -104,7 +104,7 @@ export function stateFor(state, chat) {
     observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null, ...start
+    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null, ...start
   };
 }
 
@@ -130,7 +130,7 @@ export function leave() {
 /** Reads the open chat now, and not only after the usual pause. */
 export const look = () => following?.look();
 
-/** The times of older answers, and what went along with the last one. They come after the words, so nobody waits. */
+/** The times of older answers, how long each took and what it cost, and what went along with the last one. They come after the words, so nobody waits. */
 export async function learnMore(api) {
   const { chat } = api.state;
   if (!chat || writing(chat.task)) return;
@@ -145,12 +145,12 @@ export async function learnMore(api) {
     if (api.state.chat === chat && times.some((time, i) => time && time !== api.state.times[i])) api.draw({ times, fresh: false });
     return;
   }
-  const [times, lines] = await Promise.all([
-    turns.every(({ at }) => at) ? [] : rows(id).then((all) => timesOf(all, turns.length)).catch(() => []),
+  const [{ events, cost: sum }, lines] = await Promise.all([
+    rows(id).catch(() => ({ events: [] })),
     api.me?.thisComputer ? [] : used(id, chat.task.revision) // notes about a person belong to an account
   ]);
   // A waiting message can have gone out meanwhile. What AMC knew then does not belong under the next question.
-  if (api.state.chat === chat && api.state.open === id) api.draw({ times, ...(!api.state.sent && { used: lines }), fresh: false });
+  if (api.state.chat === chat && api.state.open === id) api.draw({ times: timesOf(events, turns.length), ends: endsOf(events, turns.length), sum: sum ?? null, ...(!api.state.sent && { used: lines }), fresh: false });
 }
 
 /** @param {string} id of the chat, or "new" */

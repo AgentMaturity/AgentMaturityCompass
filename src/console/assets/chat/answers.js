@@ -16,7 +16,8 @@ import { canAskBoth } from "./two.js";
 import { archive } from "./send.js";
 import { act, answerAsk, canForget, canMove, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
-import { canChange, clock, over, wordsOnly } from "./turns.js";
+import { usageFacts } from "../nativeTasksView.js";
+import { canChange, clock, over, sumOf, wordsOnly } from "./turns.js";
 
 const LANGUAGES = {
   de: "German", en: "English", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", tr: "Turkish", ar: "Arabic",
@@ -185,9 +186,17 @@ const GONE = {
 /** A chat that used a folder has a record of real work. Its words cannot go. */
 const wayOut = ({ can, chat: { task } }) => (canForget(can) && task.tools === "none" ? "forget" : "archive");
 
+/** What the chat cost until now. Tokens are the pieces in which an AI counts words, so they stand there in Pro only. AMC gives
+ *  the two counts as they were reported and never adds them. */
+function soFar(task, sum) {
+  const cost = sumOf(sum), counts = usageFacts(task), count = (field) => (counts.usage.totals[field].observedTokens ?? 0).toLocaleString("en-GB");
+  const tokens = counts && `${counts.usage.status === "partial" ? "At least " : ""}${count("inputTokens")} tokens in, ${count("outputTokens")} out`;
+  return (cost || tokens) && html`<p class="c-sum${!cost && html` pro`}">This chat so far: ${cost && `${cost}. `}${tokens && html`<span class="pro">${tokens}.</span>`}</p>`;
+}
+
 function chatMenu(_, button, api) {
   const { task } = api.state.chat, out = GONE[wayOut(api.state)];
-  menu(api, button, nameNow(api), html`${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
+  menu(api, button, nameNow(api), html`${soFar(task, api.state.sum)}${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
     ${line("save", "Save it as a file", { act: "save-chat" })}${
       task.trial ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
         : !task.helperId && line("close", out.line, { act: "gone", text: out.small })}`, "c-right");

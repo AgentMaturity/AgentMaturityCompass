@@ -54,7 +54,7 @@ export function turnsOf(events, task) {
       }
       change({
         say: [turn.say, event.text].filter(Boolean).join("\n\n"), at: event.at ?? null, record: event.recordId ?? null,
-        provider: event.provider ?? task.provider, model: event.model ?? task.model, costUsd: event.costUsd ?? null
+        provider: event.provider ?? task.provider, model: event.model ?? task.model
       });
     } else if (event.kind.startsWith("tool")) {
       if (!turn) turns.push({ n: null, you: "Earlier question unavailable", files: [], pictures: [], say: "", steps: [] });
@@ -90,6 +90,29 @@ export function timesOf(rows, count) {
   return Array.from({ length: count }, (_, index) => ends[ends.length - count + index] ?? null);
 }
 
+/** What stands at each of `count` answers in the record: how long it took from the question on, in milliseconds, and its cost. */
+export function endsOf(rows, count) {
+  const ends = [];
+  let start = null;
+  for (const { type, ts, cost } of rows) {
+    if (type === "turn/start") start = ts;
+    if (type !== "turn/end") continue;
+    ends.push({ took: start === null ? null : Math.max(0, ts - start), cost: cost ?? null });
+    start = null;
+  }
+  return Array.from({ length: count }, (_, index) => ends[ends.length - count + index] ?? null);
+}
+
+const many = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
+/** A length of time in words: "under a second", "12 seconds", "2 minutes 5 seconds", "1 hour 3 minutes". */
+export function tookWords(took) {
+  const seconds = Math.round(took / 1000), minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60);
+  if (seconds < 1) return "under a second";
+  const [first, second] = hours ? [many(hours, "hour"), minutes % 60 && many(minutes % 60, "minute")]
+    : [minutes ? many(minutes, "minute") : "", seconds % 60 && many(seconds % 60, "second")];
+  return [first, second].filter(Boolean).join(" ");
+}
+
 export const clock = (time) => new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 /** A time that comes: "at 14:30", with its day when it is not today. */
 export const moment = (time) => (new Date(time).toDateString() === new Date().toDateString() ? `at ${clock(time)}`
@@ -97,13 +120,20 @@ export const moment = (time) => (new Date(time).toDateString() === new Date().to
 
 const dollars = (usd) => (usd === 0 ? "free" : usd < 0.01 ? "under $0.01" : `$${usd.toFixed(2)}`);
 
+const priced = ({ usd, estimate }) => (estimate && usd >= 0.01 ? `about ${dollars(usd)}` : dollars(usd));
+
 /** What an answer cost, or null when nobody knows. The sum of a chat is the cost of its answer only when it has one. */
-export function costOf({ costUsd }, task, answers) {
-  if (typeof costUsd === "number") return dollars(costUsd);
+export function costOf({ cost }, task, answers) {
+  if (cost) return priced(cost);
   const { basis, usd } = task?.usage?.apiCost ?? {};
-  if (answers !== 1 || typeof usd !== "number") return null;
-  if (basis === "provider-reported") return dollars(usd);
-  return basis === "catalog-estimate" ? (usd < 0.01 ? dollars(usd) : `about ${dollars(usd)}`) : null;
+  if (answers !== 1 || typeof usd !== "number" || !["provider-reported", "catalog-estimate"].includes(basis)) return null;
+  return priced({ usd, estimate: basis === "catalog-estimate" });
+}
+/** What the whole chat cost, or null. unpriced: requests whose price nobody knows, so the sum is the lower end. */
+export function sumOf(cost) {
+  if (typeof cost?.usd !== "number") return null;
+  if (cost.unpriced > 0) return cost.usd < 0.01 ? null : `at least ${priced(cost)}`;
+  return priced(cost);
 }
 
 /** A chat that failed before its first question was kept holds nothing. It is no chat for a person. */

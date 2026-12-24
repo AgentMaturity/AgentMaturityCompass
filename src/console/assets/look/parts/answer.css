@@ -247,6 +247,17 @@
   border-radius: 16px;
 }
 
+[data-look-line-time="false"] .c-took,
+[data-look-line-cost="false"] .c-cost {
+  display: none;
+}
+
+.c-sum {
+  padding: 0 12px 10px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
 /* An answer as a page: white paper in a dark room. */
 .c-sheet {
   width: min(720px, 100vw - 28px);

@@ -20,6 +20,14 @@ export const PAGE_SETTINGS = {
     group: "look", title: "Letters of code", help: "AMC brings letters for code. You can use the ones of your computer instead.", find: "font typeface monospace", pro: true, page: true, takesEffect: "now",
     control: { kind: "choice", values: { amc: "The ones of AMC", computer: "The ones of this computer" }, default: "amc" }
   },
+  "look.line-time": {
+    group: "look", title: "Time an answer took", help: "The line under an answer says how long it took, from your question to the end.", find: "duration seconds latency speed", pro: true, page: true, takesEffect: "now",
+    control: { kind: "switch", default: true }
+  },
+  "look.line-cost": {
+    group: "look", title: "Cost of an answer", help: "The line under an answer says what it cost, when AMC knows the price.", find: "price money dollars", pro: true, page: true, takesEffect: "now",
+    control: { kind: "switch", default: true }
+  },
   "keys.while-busy": {
     group: "keys", title: "What Enter does while the AI works",
     help: "Your message can wait for the answer, or go into the running work of a chat with a folder. Cmd or Ctrl with Enter does the other one once.",

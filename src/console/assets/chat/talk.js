@@ -11,7 +11,7 @@ import { words } from "../look/words.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
 import { failCard } from "./fails.js";
 import { ownPicture } from "./pictures.js";
-import { canChange, clock, costOf, over } from "./turns.js";
+import { canChange, clock, costOf, over, tookWords } from "./turns.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
 export const WISHES = {
@@ -75,7 +75,8 @@ function foot(turn, index, view, last) {
     ${keep && html`<a class="c-act" href="${keepFromChat(task.taskId, turn.n, task.agentId)}">${ico("edit", 18)}Keep this as a skill</a>`}
     <button type="button" class="c-act" data-act="more" data-val="${index}" aria-label="More for answer ${n}">${
     ico("more", 18)}<span>More</span></button></div>
-    <p class="c-meta"><span>${modelOf(known(turn))}</span>${at && html`<span>${clock(at)}</span>`}${cost && html`<span>${cost}</span>`}${
+    <p class="c-meta"><span>${modelOf(known(turn))}</span>${at && html`<span>${clock(at)}</span>`}${typeof turn.took === "number" && html`<span class="c-took" title="From your question to the end, with the time that AMC waited for you.">${tookWords(turn.took)}</span>`}${
+      cost && html`<span class="c-cost">${cost}</span>`}${
       (task.helperId ? turn.record : task.history?.status === "authenticated") && html`<a href="${recordOf(turn, task.agentId)}">${ico("evidence", 16)}Recorded</a>`}</p></div>
     ${offer && html`<a class="c-act" href="${offer}">${ico("agents", 18)}Let an agent do this</a>`}
     <p class="c-pro mono pro">${turn.helperId || turn.provider}${turn.model && ` · ${turn.model}`} · chat ${task.taskId.replace(/^program:/, "").slice(0, 12)}</p>
