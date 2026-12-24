@@ -122,7 +122,7 @@ export async function governedTurnProbe(options) {
       const { status, headers } = await call("/auth/login", { method: "POST", body: { username, password } });
       expect(status !== 202, "Use a separate OPERATOR account for the deployment check. Keep the owner authenticator private.");
       expect(status === 200, `POST /auth/login answered ${status}`);
-      const session = (headers.getSetCookie?.() ?? []).find((value) => value.startsWith("amc_session="));
+      const session = (headers.getSetCookie?.() ?? []).find((value) => /^amc_session(_[0-9a-f]{10})?=./.test(value));
       expect(session, "login set no amc_session cookie");
       cookie = session.split(";")[0];
       return { httpStatus: status };

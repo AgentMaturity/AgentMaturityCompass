@@ -3,8 +3,7 @@ import { URL } from "node:url";
 import { resolve } from "node:path";
 import type { UserRole } from "../auth/roles.js";
 import type { ActionClass } from "../types.js";
-import { sessionFromRequest } from "../auth/authApi.js";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
+import { sessionFromRequest, signInFrom } from "../auth/authApi.js";
 import { nativeCsrfTokenForSession } from "./nativeAdmission.js";
 import { authenticateStudioAgent } from "./agentCredentialAuth.js";
 import { loadGatewayConfig } from "../gateway/config.js";
@@ -175,7 +174,7 @@ export function captureStudioToolhubIntentAuthority(req: IncomingMessage, option
   const credentialInputs = () => {
     const admin = req.headers["x-amc-admin-token"];
     if (identity.isAdmin) return canonicalize({ admin });
-    const session = parseCookieHeader(req.headers.cookie, "amc_session");
+    const session = signInFrom(workspace, req.headers.cookie);
     if (identity.agentId === null) return canonicalize({ admin, session });
     const names: string[] = [];
     for (let index = 0; index < req.rawHeaders.length; index += 2) {
