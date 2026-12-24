@@ -10,10 +10,11 @@ import { connect } from "./connect.js";
 import { now, openChat } from "./flow.js";
 import { acts as menuActs, take } from "./menus.js";
 import { nameOfChat } from "./list.js";
+import { isPrivate, privateActs } from "./private.js";
 import { saveText } from "./save.js";
 import { webAccess } from "./setup.js";
 import { pageOf } from "./sources.js";
-import { MOST_PARTS, checkSources, cleanParts, isReport, partAsk, planAsk, reportAsk, reportFile, shownAs, sourcesIn, studyIn } from "./studyWords.js";
+import { GO_ON, MOST_PARTS, checkSources, cleanParts, isReport, partAsk, planAsk, plannedIn, reportAsk, reportFile, shownAs, sourcesIn, studyIn } from "./studyWords.js";
 import { over } from "./turns.js";
 import { waitsIn } from "./waiting.js";
 
@@ -25,17 +26,17 @@ const quiet = (view) => view.busy || view.readOnly || view.stale || view.pending
 /* ---- the question ---- */
 
 /** The places where this AI can look, each with why not. */
-function places({ can, ai }) {
-  const web = webAccess(can, ai), files = can.scope?.ready && !can.demo && can.providers?.find(({ id }) => id === ai?.provider)?.tools !== false;
+function places(view) {
+  const { can, ai } = view, secret = isPrivate(view), web = webAccess(can, ai), files = !secret && can.scope?.ready && !can.demo && can.providers?.find(({ id }) => id === ai?.provider)?.tools !== false;
   return [["web", "On the web", web.available, web.text],
-    ["folder", "In my files", Boolean(files), files ? "It reads the files in the folder of this workspace." : "This AI cannot use a folder here."]];
+    ["folder", "In my files", Boolean(files), files ? "It reads the files in the folder of this workspace." : secret ? "A private chat cannot work in a folder, because AMC keeps the record of that work." : "This AI cannot use a folder here."]];
 }
 
 let from = ""; // the words of the field that the box began with
 function open(_, __, api) {
   const view = now(api.state), typed = field()?.value.trim() ?? "", all = places(view), here = placeOf(view);
   if (!view.ai) return connect(api, { then: async (page, ai) => { await take(page, ai); open(_, __, page); } });
-  if (view.busy) return refuse(api, "Wait until this answer is complete.");
+  if (view.busy) { api.shut(); return refuse(api, "Wait until this answer is complete."); }
   from = typed === "/" ? "" : typed;
   const first = all.find(([id, , yes]) => yes && id === here) ?? all.find(([, , yes]) => yes);
   if (!first) return api.ask("Research a question", all.map(([, name, , why]) => html`<p><strong>${name}:</strong> ${why}</p>`), btn("Close", { act: "amc-shut" }));
@@ -58,7 +59,8 @@ async function plan(_, __, api) {
   if (from && field()?.value.trim() === from) { write(""); keepDraft(api.state.open, ""); api.set({ typed: "" }); }
   if (placeOf(now(api.state)) !== where) {
     const { ai } = api.state;
-    if (api.state.chat || api.state.sent) await openChat(api, "new");
+    // A private chat goes on in a private one.
+    if (api.state.chat || api.state.sent) await (isPrivate(now(api.state)) ? privateActs["new-private"](null, null, api) : openChat(api, "new"));
     if (api.state.open !== "new" || api.state.chat || api.state.signedOut) return undefined; // the page waits for AMC and has said so
     api.set({ ai });
     await menuActs.use(where, null, api);
@@ -79,11 +81,13 @@ function draw(api, rows) {
   api.draw({ study: { open: api.state.open, of: studyOf(now(api.state)).question, rows } });
 }
 
-export function studyPlan(view) {
+/** The plan takes the place of the answer that holds it, also when the person asked something else in between. */
+export function studyPlan(view, turn) {
+  if (!plannedIn(turn.you) && turn.you !== GO_ON) return "";
   const study = view.task && studyOf(view);
-  if (!study?.offer || quiet(view)) return "";
+  if (!study?.offer || study.offered !== turn || quiet(view)) return "";
   const rows = rowsOf(view, study), where = placeOf(view), { length } = rows;
-  return html`<form class="pane c-study-plan" data-act="study-start">${!study.offer.length && html`<div class="words">${words(view.turns.at(-1).say)}</div>`}<header><h2>Is this the right plan?</h2><button type="submit" class="btn go"${!where && html` disabled`}><span>Start the research</span></button></header>
+  return html`<form class="pane c-study-plan" data-act="study-start">${!study.offer.length && html`<div class="words">${words(turn.say)}</div>`}<header><h2>Is this the right plan?</h2><button type="submit" class="btn go"${!where && html` disabled`}><span>Start the research</span></button></header>
     <p>Change the lines as you like. AMC asks them one after the other, and then for the report.</p>
     <ol class="c-study-lines">${rows.map((row, at) => html`<li><label class="sr" for="c-part-${at}">Part ${at + 1}</label><input id="c-part-${at}" value="${row}" maxlength="400" autocomplete="off">${
       length > 1 && html`<button type="button" class="c-act" data-act="study-out" data-val="${at}" aria-label="Take out part ${at + 1}">Take out</button>`}</li>`)}</ol>

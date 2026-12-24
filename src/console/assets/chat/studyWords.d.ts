@@ -6,6 +6,8 @@ export interface Study<T extends StudyTurn> {
   /** Null until the person started. Then `offer` holds the lines of the AI, or null when it has not answered. */
   readonly parts: readonly string[] | null;
   readonly offer?: readonly string[] | null;
+  /** The turn that holds this plan. */
+  readonly offered?: T;
   readonly answers?: readonly (T | undefined)[];
   /** All turns that the answered parts took. */
   readonly read?: readonly T[];

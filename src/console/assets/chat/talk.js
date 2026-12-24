@@ -147,7 +147,7 @@ function writingNow(turn, index, view) {
 
 function answer(turn, index, now, last) {
   const { task, used, ask, fresh, fail, halted } = now, ai = turn.provider ? known(turn) : now.writer;
-  const plan = last && !fail && studyPlan(now);
+  const plan = !(last && fail) && studyPlan(now, turn);
   const began = Boolean(turn.say) || turn.steps.length > 0; // steps without words are work too: "Go on" must not ask the question again
   const ended = !task.trial && !task.queue && last && !fail, end = ended && !task.stop && cut(task, began, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
