@@ -46,7 +46,8 @@ export function handedOver(workspace: string, rows: readonly EvidenceEvent[], [l
   return now ?? (earlier?.text === undefined ? undefined : { ...earlier, answered: true });
 }
 
-function handedIn(workspace: string, rows: readonly EvidenceEvent[], { turn, reason }: EndedAnswer): HandedOver | undefined {
+/** What one ended answer handed over. `rows` may be the rows of that answer alone. */
+export function handedIn(workspace: string, rows: readonly EvidenceEvent[], { turn, reason }: EndedAnswer): HandedOver | undefined {
   if (turn === null || (reason !== "complete" && reason !== "blocked")) return undefined;
   const audits = rows.filter((row) => row.event_type === "audit" && extractEnvelope(row.meta_json)?.turn === turn);
   const asked = audits.filter((row) => metaOf(row).auditType === QUESTION_READY_AUDIT).at(-1);

@@ -19,3 +19,7 @@ If you do not know how to describe a task, press **Ask me first, then plan** und
 With Pro you can give one chat fewer tools: **What may it use in this chat?**, **A folder**, **Choose the tools**. In the terminal: `amc chat --only-tools fs.read,ls,glob`, and the same for `amc agent-loop run`. The choice only takes tools away and holds for the whole chat.
 
 A chat that waits for you says so in the list: "asks you something" or "has a plan for you". Home shows these chats first, and `/resume` in `amc chat` says the same.
+
+Kept to the plan? Under finished work a chat says which changed files its plan had named, and which not. It compares names and does not judge the work.
+
+freeze-exception: SH-UI - `amc session plan` compares the files that a chat changed with the files that its plan named.

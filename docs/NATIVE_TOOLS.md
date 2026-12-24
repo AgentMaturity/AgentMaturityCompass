@@ -271,6 +271,20 @@ something", and Home shows these chats first. `/resume` in `amc chat` and
 the event `CHAT_WAITS`, which names neither the chat nor what waits. The words
 of a plan or a question stand only in the chat itself.
 
+**Kept to the plan?** Under finished work the console says which changed files
+the plan had named: "4 of 5 changed files were in the plan. Not in it:
+package.json." `amc session plan <chat>` says the same, with `--json` for a
+program. It compares names and asks no AI, so it does not say whether the work
+is good.
+
+- The plan is the last one before the work. When you changed its words, your
+  words count. After a second plan, new changes are compared with that one.
+- A file counts as named when its path, its name or a folder of it with a slash
+  at the end (`src/console/`) stands in the plan.
+- Only changes by `fs.write`, `fs.edit` and `apply_patch` are listed. Commands
+  are counted, and what a command or a helper changed is not in the list.
+- When the record of the chat does not check out, AMC compares nothing.
+
 ## Published tool schemas
 
 `amc tools list --schemas [--json] [--tool <name>]` prints every native

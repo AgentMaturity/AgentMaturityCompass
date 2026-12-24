@@ -67,6 +67,19 @@ export function planCard(view) {
     ${plan.sha256 && html`<p class="pro mono">${plan.sha256}</p>`}</section>`;
 }
 
+/** Under finished work: which changed files the plan had named (src/studio/keptToPlan.ts). It opens on a press. */
+export function keptNote({ task, busy, fail, stale }) {
+  const kept = task?.kept;
+  if (!kept || busy || fail || stale) return "";
+  const { line, named, outside, before, commands } = kept, files = (title, list) => list.length > 0 && html`<p>${title}</p>
+    <ul>${list.map((path) => html`<li><bdi class="mono">${path}</bdi></li>`)}</ul>`;
+  if (named.length + outside.length === 0) return html`<p class="c-note">${ico("alert", 18)}<span>${line}</span></p>`;
+  return html`<details class="c-work c-kept" id="c-kept"><summary>${line}</summary>
+    ${files("In the plan", named)}${files("Not in the plan", outside)}${files("Changed before there was a plan", before)}
+    ${commands > 0 && html`<p>${commands === 1 ? "1 command ran." : `${commands} commands ran.`}</p>`}
+    <p>This compares names. It does not judge whether the work is good. What a command or a helper changed does not show up here as a file.</p></details>`;
+}
+
 export const planActs = {
   "plan-do"(_, __, api) {
     api.set({ way: undefined });
