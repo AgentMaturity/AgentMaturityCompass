@@ -94,9 +94,9 @@ async function branch(index, _, api) {
 
 /* ---- what AMC knew about the person, and the one question ---- */
 
-const usedBox = (_, button, api) => menu(api, button, "What the AI knew about you", html`${api.state.used.map(({ id, text }) =>
+const usedBox = (_, button, api) => menu(api, button, "What the AI knew about you", html`${api.state.used.map(({ id, kind, text }) =>
   html`<div class="c-line"><span>${text ?? "The words of this line were deleted."}</span>${
-    btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}`);
+    kind === "text" ? btn("Change it", { to: "./about-you", quiet: true }) : btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}`);
 
 async function forget(id, _, api) {
   await forgetLine(id);
