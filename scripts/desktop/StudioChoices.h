@@ -15,6 +15,8 @@ static NSArray<NSString *> *AMCPageChoices(void) {
   return @[@"start.at-login", @"start.on-quit", @"computer.keep-awake", @"window.menu-bar", @"window.on-top"];
 }
 
+static NSString * const AMCNoNotices = @"macOS does not let AMC send notices. Allow it in System Settings, Notifications. Then choose it here again.";
+
 @implementation AMCStudioDelegate (Choices)
 // Tests have a login item of their own, so they register nothing.
 - (SMAppService *)loginItem { return SMAppService.mainAppService; }
@@ -38,6 +40,8 @@ static NSArray<NSString *> *AMCPageChoices(void) {
 // Every part of the app asks here for a value.
 - (NSString *)chosen:(NSString *)name {
   NSArray<NSString *> *values = AMCChoiceValues()[name];
+  NSString *account = AMCAccountChoice(name);
+  if ([values containsObject:account]) return account;
   if ([name isEqual:@"start.at-login"]) return self.loginItem.status == SMAppServiceStatusEnabled ? @"on" : @"off";
   if ([name isEqual:@"window.quick-key"]) return AMCHeldKey ?: values[0];
   if ([name isEqual:@"window.on-top"]) return [self.choices boolForKey:AMCKeepOnTopKey] ? @"on" : @"off";
@@ -66,7 +70,7 @@ static NSArray<NSString *> *AMCPageChoices(void) {
   BOOL asks = ([name isEqual:@"messages.answer-ready"] || [name isEqual:@"messages.needs-me"]) && ![value isEqual:AMCChoiceValues()[name][0]];
   if (asks) [self mayNotify:^(BOOL yes) {
     if (yes) keep();
-    else done(@"macOS does not let AMC send notices. Allow it in System Settings, Notifications. Then choose it here again.");
+    else done(AMCNoNotices);
   }];
   else keep();
 }
@@ -74,6 +78,11 @@ static NSArray<NSString *> *AMCPageChoices(void) {
 // A line with a tick: a switch goes on and off, a choice is one of several.
 - (void)pressChoice:(NSMenuItem *)item {
   NSString *name = item.representedObject[0], *value = item.representedObject[1];
+  if (AMCAccountChoice(name)) { // the account keeps this one, so the page opens where the person changes it
+    [self openAMC:nil];
+    [self loadPage:AMCNoticeSettings];
+    return;
+  }
   if ([value isEqual:@"on"] && [[self chosen:name] isEqual:@"on"]) value = @"off";
   [self choose:value for:name done:^(NSString *problem) { if (problem) [self tell:@"Nothing changed" detail:problem]; }];
 }
@@ -136,6 +145,10 @@ static NSArray<NSString *> *AMCPageChoices(void) {
   };
   if (!body.count) { answer(nil); return; }
   NSString *name = body[@"name"], *value = body[@"value"];
+  if (body.count == 2 && [name isEqual:@"messages.allow"]) { // the button Allow (preferences/parts/notices.js)
+    [self mayNotify:^(BOOL yes) { answer(yes ? nil : AMCNoNotices); }];
+    return;
+  }
   if (body.count != 2 || ![AMCPageChoices() containsObject:name] || ![value isKindOfClass:NSString.class]) { answer(@"AMC does not know this choice."); return; }
   [self choose:value for:name done:answer];
 }
