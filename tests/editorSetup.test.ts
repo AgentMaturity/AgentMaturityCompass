@@ -45,7 +45,7 @@ describe("amc editor", () => {
     changeAboutYou(terminalPerson(here.folder)!, value => ({ ...value, order: [{ provider: "anthropic", model: "claude-opus-4-5" }, { provider: "chatgpt", model: "gpt-x" }, { provider: "ollama", model: "small" }] }));
     const { block, notes } = await text("zed", {});
     expect(Object.keys(block.agent_servers).map(name => name.split(", ").at(-1))).toEqual(["Claude (claude-opus-4-5)", "Ollama (small)"]);
-    expect(notes[0]).toBe("ChatGPT is left out: it answers only in the browser.");
+    expect(notes[0]).toBe("ChatGPT is left out: it answers only on the pages of AMC.");
   });
 
   it("refuses an unknown editor, an unknown AI and a new folder", async () => {
@@ -56,7 +56,7 @@ describe("amc editor", () => {
   });
 
   it("a folder with a passphrase of a person needs a file outside the folder, by its full path", async () => {
-    const theirs = newFolder(), file = join(newFolder(), "passphrase.txt"), inside = join(theirs, "passphrase.txt");
+    const theirs = newFolder(), file = join(newFolder(), "passphrase.txt"), inside = join(theirs, "..passphrase.txt");
     vi.stubEnv("AMC_VAULT_PASSPHRASE", PASSPHRASE);
     initWorkspace({ workspacePath: theirs, trustBoundaryMode: "isolated" });
     asNewProcess(theirs); process.chdir(theirs);

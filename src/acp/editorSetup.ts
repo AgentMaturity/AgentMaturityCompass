@@ -4,13 +4,14 @@
  * into the editor's files, and the text holds no key and no passphrase.
  */
 import { existsSync, realpathSync } from "node:fs";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { aiInWords, findAi, splitAi, type AskAi } from "../cli/ask/askAi.js";
 import { setupDeps } from "../cli/ask/askSetup.js";
 import { AskRefusal, NEW_FOLDER } from "../cli/ask/askWords.js";
 import { chatDefaults } from "../setup/nativeChatDefaults.js";
 import { NATIVE_FIRST_USE_PROVIDERS } from "../setup/nativeFirstUseGuide.js";
 import { KEPT_FOLDER_WORDS } from "../vault/keptFolder.js";
+import { isWithin } from "../utils/pathSafety.js";
 import { loadLocalVaultPassphrase } from "../vault/localPassphrase.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { vaultPassphraseFromEnv } from "../vault/passphraseFile.js";
@@ -40,7 +41,7 @@ function passphraseEnv(folder: string, file: string | undefined): Record<string,
   }
   if (!isAbsolute(file)) throw new AskRefusal(`Give the full path of the file, for example: --passphrase-file ${resolve(folder, "..", "passphrase.txt")}`);
   if (!existsSync(file)) throw new AskRefusal("AMC found no file at the path after --passphrase-file.");
-  if (!relative(folder, realpathSync(file)).startsWith("..")) throw new AskRefusal("Keep the file with the passphrase outside this folder. Else a copy of the folder takes the passphrase along.");
+  if (isWithin(folder, realpathSync(file))) throw new AskRefusal("Keep the file with the passphrase outside this folder. Else a copy of the folder takes the passphrase along.");
   let passphrase: string | null;
   try { passphrase = vaultPassphraseFromEnv({ AMC_VAULT_PASSPHRASE_FILE: file }); }
   catch { throw new AskRefusal("AMC cannot use this file. It has to be yours, and nobody else may read it: chmod 600 and its path."); }
@@ -54,7 +55,7 @@ async function aisFor(folder: string, options: EditorOptions, log: (line: string
   const person = terminalPerson(folder), mine = options.ai === undefined && person !== null ? readAboutYou(person) : null;
   const order = mine === null || mine === "damaged" ? [] : mine.order;
   const ais = order.filter(({ provider }) => NATIVE_FIRST_USE_PROVIDERS.includes(provider) && provider !== "stub");
-  const notes = order.filter(one => !ais.includes(one)).map(({ provider }) => `${aiName(provider)} is left out: it answers only in the browser.`);
+  const notes = order.filter(one => !ais.includes(one)).map(({ provider }) => `${aiName(provider)} is left out: it answers only on the pages of AMC.`);
   if (ais.length > 0) return { ais: ais.map(({ provider, model }) => ({ provider, model })), notes };
   return { ais: [await findAi({ workspace: folder, agentId: "default", ...(options.ai === undefined ? {} : splitAi(options.ai)), ...address },
     setupDeps(log, interactiveOperator({ workspace: folder }).ok))], notes };

@@ -24,7 +24,7 @@ import { RUN_EXIT_CODES } from "../agentLoopOutputOptions.js";
 import type { AskAi } from "./askAi.js";
 import { plainLine, type AskResult } from "./askAnswer.js";
 import { AskRefusal, ENDED, PROBLEMS } from "./askWords.js";
-import type { Shape } from "./shapeFile.js";
+import { shapeNote, type Shape } from "./shapeFile.js";
 
 export const ANSWER_SHAPE = "ANSWER_SHAPE", ANSWER_SHAPE_RESULT = "ANSWER_SHAPE_RESULT";
 const OUTPUT = "amc_output", TRIES = 2;
@@ -98,14 +98,14 @@ export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
   try {
     try {
       session = openAgentSession({ workspace: folder, agentId, sessionId: record, systemPrompt: PERSONA, tools: "none", verifyOnStop: false, maxSteps: TRIES,
-        harnessVersion: amcVersion, compositionDigest: sha256Hex(JSON.stringify({ surface: "ask-shape", provider: route.providerId, model, shape: shape.noted.shapeSha256, maxTokens: input.maxTokens })),
+        harnessVersion: amcVersion, compositionDigest: sha256Hex(JSON.stringify({ surface: "ask-shape", provider: route.providerId, model, shape: shape.shapeSha256, maxTokens: input.maxTokens })),
         policyDigest: sha256Hex(JSON.stringify({ tools: "none", output: OUTPUT })),
         route: { providerId: route.providerId, model, params: paramsFor(route.providerId, input.maxTokens, { ...(input.route.baseUrl === undefined ? {} : { baseUrl: input.route.baseUrl }), ...(input.effort === undefined ? {} : { effort: input.effort }) }) },
         makeLlm: own => new LlmRuntime({ session: own, registry, credentials }),
         bindTools: ({ session: own }) => { writer = own; return seam; } });
     } catch (error) { throw new AskRefusal(plainLine(error instanceof Error ? error.message : ENDED[1]!)); }
     process.on("SIGINT", stop); process.on("SIGTERM", stop);
-    note(ANSWER_SHAPE, shape.noted);
+    note(ANSWER_SHAPE, shapeNote(shape, folder));
     let answer = await session.prompt(input.question, images);
     if (answer.ok && answer.turnEndReason === "complete" && state.value === null && state.requests < TRIES) {
       note("automatic-schema-retry", {}); // The next words come from AMC, not from the person.

@@ -59,6 +59,7 @@ describe("amc ask --shape", () => {
       expect(here.ai.sent).toHaveLength(2);
     }
     expect(noted("ANSWER_SHAPE_RESULT").map(row => row.requests)).toEqual([2, 2]);
+    expect((await verifyLedgerIntegrity(here.folder)).errors).toEqual([]);
     expect(noted("automatic-schema-retry")).toHaveLength(1);
   });
 
@@ -110,6 +111,23 @@ describe("amc ask --shape", () => {
     expect((await ask([filled(RIGHT)], { shape: join(outside, "private-name.json") })).code).toBe(0);
     expect(noted("ANSWER_SHAPE")[0]).not.toHaveProperty("shape");
     expect(JSON.stringify(rows())).not.toContain("private-name");
+  });
+
+  it("keeps the place out of the record when AMC goes from the home folder to its own folder", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-shape-home-")));
+    others.push(home); mkdirSync(join(home, "Documents"));
+    vi.stubEnv("HOME", home); vi.stubEnv("AMC_HOME", undefined); vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", undefined);
+    process.chdir(home); here.person(true);
+    writeFileSync(join(home, "private-name.json"), JSON.stringify(SCHEMA));
+    const { code } = await ask([filled(RIGHT)], { shape: "private-name.json" });
+    expect(code).toBe(0);
+    expect(realpathSync(process.cwd())).toBe(join(home, "AMC"));
+    const ledger = openLedger(process.cwd());
+    try {
+      const kept = ledger.getAllEvents().map(row => row.meta_json);
+      expect(kept.some(row => row.includes("\"ANSWER_SHAPE\""))).toBe(true);
+      expect(kept.join("\n")).not.toContain("private-name");
+    } finally { ledger.close(); }
   });
 
   it("names the switches that do not go along", async () => {

@@ -1,9 +1,10 @@
 /** The file of `amc ask --shape`: a JSON schema on this computer that describes an object. AMC never fetches a part of it. */
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, relative, resolve } from "node:path";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { freezeToolArguments } from "../../tools/toolArguments.js";
 import { sha256Hex } from "../../utils/hash.js";
+import { isWithin } from "../../utils/pathSafety.js";
 import { AskRefusal } from "./askWords.js";
 
 const MAX_SHAPE_BYTES = 64 * 1024;
@@ -12,9 +13,13 @@ const WEB = "A shape is read from a file on this computer, not from a web addres
 export interface Shape {
   readonly schema: Readonly<Record<string, unknown>>;
   readonly fits: (value: unknown) => boolean;
-  /** What the record holds: the fingerprint of the file, and its place only inside the folder. */
-  readonly noted: { readonly shapeSha256: string; readonly shape?: string };
+  readonly path: string;
+  readonly shapeSha256: string;
 }
+
+/** What the record holds: the fingerprint of the file, and its place only inside the folder where AMC works. */
+export const shapeNote = ({ path, shapeSha256 }: Shape, folder: string): { readonly shapeSha256: string; readonly shape?: string } =>
+  ({ shapeSha256, ...(isWithin(folder, path) ? { shape: relative(folder, path) } : {}) });
 
 const webAddress = (text: string): boolean => /^([a-z][a-z0-9+.-]*:)?\/\//i.test(text);
 
@@ -55,7 +60,5 @@ export function readShape(written: string, folder: string): Shape {
     if ("$async" in schema) throw new Error("not for an answer");
     check = new AjvJsonSchemaValidator().getValidator(schema);
   } catch { throw new AskRefusal(`AMC cannot check answers with the file ${name}, because its JSON schema has a mistake.`); }
-  const inside = relative(realpathSync(folder), realpathSync(path));
-  return { schema, fits: value => check(value).valid,
-    noted: { shapeSha256: sha256Hex(bytes), ...(inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside) ? {} : { shape: inside }) } };
+  return { schema, fits: value => check(value).valid, path: realpathSync(path), shapeSha256: sha256Hex(bytes) };
 }
