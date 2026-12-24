@@ -99,6 +99,7 @@ function staticAssets() {
     assetPath("assets/connections/messages.js"),
     assetPath("assets/connections/parts.js"),
     assetPath("assets/connections/plug.js"),
+    assetPath("assets/connections/servers.js"),
     assetPath("assets/connections/view.js"),
     assetPath("native-tasks"),
     assetPath("a4"),
